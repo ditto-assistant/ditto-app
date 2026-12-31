@@ -157,6 +157,7 @@ import {
   chatSocketRoutesAvailable,
   isCommandInProgress,
   isDefinitiveCommandRejection,
+  isTurnAlreadyOver,
   isUnknownCommandOutcome,
   listChatMessagesREST,
   newClientMessageID,
@@ -1998,6 +1999,8 @@ export default function SendMessage(props: SendMessageProps) {
     isAnySessionStreaming,
     startRemoteStream,
     finishRemoteStream,
+    confirmRemoteStreamCompletion,
+    invalidateConversation,
     settleUnstartedRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
@@ -5360,6 +5363,27 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
+    // The turn is over: release what this composer holds for it.
+    const settleStoppedTurnWaiting = (
+      agentID: string,
+      graphID: string,
+      turnID: string
+    ) => {
+      flush()
+      setThreadWaiting(
+        agentID,
+        isSessionStreaming(agentID, graphID),
+        undefined,
+        graphID
+      )
+      if (submitting?.turnID === turnID) releaseSubmittingTurn(submitting.token)
+      flush()
+      if (stillVisible()) {
+        if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
+        setIsWaitingForResponse(isAnyThreadWaiting())
+      }
+    }
+
     const retryable = usesBackendQueueScheduler()
     if (!retryable && stopRequest() && !stopRequest()!.retryable) return
     const request = {
@@ -5388,8 +5412,17 @@ export default function SendMessage(props: SendMessageProps) {
             ? (submitting?.turnID ?? "")
             : "")
         const topic = activeThreadTopic()
-        if (!turnID || !topic)
-          throw new Error("The running response is not available to stop yet.")
+        if (!turnID || !topic) {
+          if (stillVisible())
+            toast.info(
+              t(
+                msg(
+                  "Couldn't stop the response yet. Press Stop once it starts."
+                )
+              )
+            )
+          return
+        }
         const agentID = activeAgentId()
         const graphID = activeKgID()
         // Mark before sending: the worker can close the stream before the
@@ -5407,7 +5440,18 @@ export default function SendMessage(props: SendMessageProps) {
           })
         } catch (error) {
           clearTurnStopRequested(turnID)
-          throw error
+          if (!isTurnAlreadyOver(error)) throw error
+          if (!sameAccount()) return
+          // The reply ended before the stop reached the server, so there is
+          // nothing to stop and nothing to report. A stopped reply can end
+          // with the same frame as a finished one, so one that arrived while
+          // the stop was in flight reads "You stopped this response": reload
+          // the saved reply, which says which it was. If its last frames were
+          // lost instead, recover the turn so Stop does not stay on screen.
+          void invalidateConversation(agentID, graphID)
+          confirmRemoteStreamCompletion(agentID, graphID, { turnID })
+          settleStoppedTurnWaiting(agentID, graphID, turnID)
+          return
         }
         if (!sameAccount()) return
         applyQueueCommandEvent(result.event)
@@ -5446,20 +5490,7 @@ export default function SendMessage(props: SendMessageProps) {
             { turnID },
             STOPPED_REPLY_MESSAGE
           )
-        flush()
-        setThreadWaiting(
-          agentID,
-          isSessionStreaming(agentID, graphID),
-          undefined,
-          graphID
-        )
-        if (submitting?.turnID === turnID)
-          releaseSubmittingTurn(submitting.token)
-        flush()
-        if (stillVisible()) {
-          if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
-          setIsWaitingForResponse(isAnyThreadWaiting())
-        }
+        settleStoppedTurnWaiting(agentID, graphID, turnID)
         return
       }
       if (!isLegacyStopTargetBusy()) return
@@ -5485,15 +5516,21 @@ export default function SendMessage(props: SendMessageProps) {
     } catch (error) {
       if (stillVisible()) {
         setStopRequest({ ...request, state: "unconfirmed" })
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : t(
-                msg(
-                  "Couldn't confirm cancellation. The response may still be running."
-                )
+        // No answer, so the stop may still have landed. A refusal is shown
+        // through the shared classifier, never as the server's own text.
+        if (isUnknownCommandOutcome(error))
+          toast.error(
+            t(
+              msg(
+                "Couldn't confirm cancellation. The response may still be running."
               )
-        )
+            )
+          )
+        else
+          notifyError(error, t, {
+            operation: t(msg("Couldn't stop the response")),
+            where: "Chat composer",
+          })
       }
     } finally {
       // Receipt writes are deferred; settle them before checking whether this

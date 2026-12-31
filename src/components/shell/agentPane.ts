@@ -14,9 +14,11 @@ import {
 } from "@/hooks/useActiveGraph"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { mainSurface } from "@/hooks/useHomeScreen"
+import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
 import { activeChatEmote } from "@/lib/chatEmote"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
+import { withStoppedMessage } from "@/lib/stoppedSidebarMessage"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   dittoCodeAgentIds,
@@ -426,6 +428,7 @@ export function createAgentMembership(read: () => Set<string>) {
 
 /** The agent directory split into agents, coding clients and apps. */
 export function useAgentPaneDirectory() {
+  const { user } = useAuth()
   const activeGraph = useActiveGraphState()
   const threads = useThreads()
   const directory = useChatAgentDirectory(
@@ -467,6 +470,15 @@ export function useAgentPaneDirectory() {
     }
     return merged
   })
+  const withStopped = (agent: ChatAgent) => {
+    const kgID = activeGraph().kgID
+    return withStoppedMessage(
+      agent,
+      user()?.uid ?? "",
+      kgID,
+      mainThreadIdOf(agent, kgID)
+    )
+  }
   const agents = createMemo(() => {
     const kgID = activeGraph().kgID
     return listed()
@@ -481,17 +493,19 @@ export function useAgentPaneDirectory() {
           ? { ...agent, kind: "main" }
           : agent
       )
+      .map(withStopped)
   })
   // Ditto leads the pane from the first load (DITTO-2145). A new account or
   // newly created Space has no Main row until its first message or customize
   // write, and on a large account Main can sit on a directory page not read
   // yet; either way Main still exists, opening it opens Main's draft, and
   // customizing it materializes Main in that Space.
-  const primary = createMemo(
-    () =>
-      agents().find((agent) => agent.kind === "main") ??
-      fallbackMainAgent(activeGraph())
-  )
+  const primary = createMemo(() => {
+    const listedMain = agents().find((agent) => agent.kind === "main")
+    if (listedMain) return listedMain
+    const main = fallbackMainAgent(activeGraph())
+    return main && withStopped(main)
+  })
   const others = createMemo(() =>
     agents().filter((agent) => agent.kind !== "main")
   )

@@ -49874,6 +49874,10 @@
       "hash": "3a321d2425fe2d60",
       "source": "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
     },
+    "Couldn't stop the response": {
+      "hash": "6a3b86aec1a06c00",
+      "source": "Couldn't stop the response"
+    },
     "Couldn't stop the response yet. Press Stop once it starts.": {
       "hash": "178f1111455578cc",
       "source": "Couldn't stop the response yet. Press Stop once it starts."
@@ -94773,6 +94777,30 @@
     "Keep new agent drafts safe": {
       "hash": "f3d1ae65140c0889",
       "source": "Keep new agent drafts safe"
+    },
+    "Holding Enter no longer skips release notes": {
+      "source": "Holding Enter no longer skips release notes",
+      "hash": "b01adc1025995513"
+    },
+    "If you hold Enter while viewing release notes, Ditto no longer advances through them or closes the screen unexpectedly.": {
+      "source": "If you hold Enter while viewing release notes, Ditto no longer advances through them or closes the screen unexpectedly.",
+      "hash": "edc50c3c0f878481"
+    },
+    "Read release notes at your own pace": {
+      "source": "Read release notes at your own pace",
+      "hash": "33f176dbf55849e9"
+    },
+    "Holding Enter no longer repeats a failed agent-list retry": {
+      "hash": "dbe3865f91675b7f",
+      "source": "Holding Enter no longer repeats a failed agent-list retry"
+    },
+    "Retry loading agents with confidence": {
+      "hash": "5fda81779c90b5c1",
+      "source": "Retry loading agents with confidence"
+    },
+    "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once.": {
+      "hash": "a2bc5e3bb3b52a33",
+      "source": "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once."
     },
     "A large Space can take several minutes. It finishes on its own, even if you close Ditto.": {
       "hash": "89065e308c85e321",

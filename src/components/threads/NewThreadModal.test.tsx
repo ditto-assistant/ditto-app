@@ -1240,6 +1240,48 @@ describe("NewThreadModal", () => {
     expect(save).toBeDisabled()
   })
 
+  it("shows a failed save in the window, and drops it once a save works (DITTO-5040)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent()
+    mockUpdateThread
+      .mockRejectedValueOnce(new Error("Failed to update thread"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(undefined)
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited" },
+    })
+    flush()
+    const save = screen.getByRole("button", { name: "Save changes" })
+    save.focus()
+
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update agentYour changes aren't saved yet."
+      )
+    )
+    expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+
+    // The next try starts clean, and says when the connection is the reason.
+    fireEvent.click(save)
+    flush()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/connection/i)
+    )
+
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+    flush()
+    expect(screen.queryByText("Failed to update agent")).toBeNull()
+    expect(toast.success).toHaveBeenCalledWith("Agent updated")
+    // A notification would wait until the window closed and then be wrong.
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it("lets a still-unnamed chat stay unnamed until the person types one", () => {
     mockEditingSession = {
       ...editableAgent(),
@@ -1435,7 +1477,11 @@ describe("NewThreadModal", () => {
     mockKgID = "app_other_space"
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
-    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update Ditto"
+      )
+    )
     expect(mockFetch).not.toHaveBeenCalled()
     expect(mockUpdateThread).not.toHaveBeenCalled()
     expect(mockCreateCloseHandler).not.toHaveBeenCalled()
@@ -1527,7 +1573,11 @@ describe("NewThreadModal", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
-    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update Ditto"
+      )
+    )
     expect(mockUpdateThread).not.toHaveBeenCalled()
     expect(toast.success).not.toHaveBeenCalled()
     expect(mockCreateCloseHandler).not.toHaveBeenCalled()

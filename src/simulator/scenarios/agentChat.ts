@@ -1034,7 +1034,7 @@ function cancelTurn(
     socket.send({
       type: "command.nack",
       commandID,
-      error: "turn is missing or no longer editable",
+      error: "turn is missing or no longer cancelable",
       code: "turn_not_editable",
       retryable: false,
     })

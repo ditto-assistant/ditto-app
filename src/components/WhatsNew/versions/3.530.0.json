@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry loading agents with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Holding Enter no longer repeats a failed agent-list retry",
+          "description": "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once."
+        }
+      ]
+    }
+  ]
+}
