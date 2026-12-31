@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent dialog actions in reach",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep buttons visible when an error appears",
+          "description": "In agent merge, move, and transfer dialogs, error details and action buttons stay in view on short screens while the rest of the dialog scrolls."
+        }
+      ]
+    }
+  ]
+}
