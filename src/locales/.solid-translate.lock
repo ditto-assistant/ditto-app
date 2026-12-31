@@ -94969,6 +94969,102 @@
     "This schedule was already removed.": {
       "hash": "4fcd8065264d27c0",
       "source": "This schedule was already removed."
+    },
+    "After you copy a link, its button confirms the action, and open dialogs show the results of saves and other actions right away. You no longer have to close a window to see whether the action succeeded or what needs attention.": {
+      "source": "After you copy a link, its button confirms the action, and open dialogs show the results of saves and other actions right away. You no longer have to close a window to see whether the action succeeded or what needs attention.",
+      "hash": "2f348e22fa63e531"
+    },
+    "After you remove a bookmark, Ditto now says “Bookmark removed” so you know the action succeeded.": {
+      "source": "After you remove a bookmark, Ditto now says “Bookmark removed” so you know the action succeeded.",
+      "hash": "6f69e724f51400d1"
+    },
+    "Confirm bookmark removal": {
+      "source": "Confirm bookmark removal",
+      "hash": "5f5be191c49f11b4"
+    },
+    "Customize agent now announces the selected outfit, so screen reader users can tell which appearance is active.": {
+      "source": "Customize agent now announces the selected outfit, so screen reader users can tell which appearance is active.",
+      "hash": "c87d989b639cc0ca"
+    },
+    "Get clear bookmark updates": {
+      "source": "Get clear bookmark updates",
+      "hash": "e1df21678d70f22b"
+    },
+    "Get immediate feedback on copies and saves": {
+      "source": "Get immediate feedback on copies and saves",
+      "hash": "1c26017259b0af6d"
+    },
+    "Get updated help after a failed action": {
+      "source": "Get updated help after a failed action",
+      "hash": "308e95c5a128adf1"
+    },
+    "Hear the selected outfit": {
+      "source": "Hear the selected outfit",
+      "hash": "5994954ce5328c47"
+    },
+    "Keep save errors in the open dialog": {
+      "source": "Keep save errors in the open dialog",
+      "hash": "c7a1af32c91989bb"
+    },
+    "Keep the Main agent easy to identify": {
+      "source": "Keep the Main agent easy to identify",
+      "hash": "3a857e8fd3be553d"
+    },
+    "Make agent customization easier to hear": {
+      "source": "Make agent customization easier to hear",
+      "hash": "bbf2ee81705c62f2"
+    },
+    "Manage scheduled workflows in one place": {
+      "source": "Manage scheduled workflows in one place",
+      "hash": "fb851c4249b65489"
+    },
+    "Open schedules from the workflow page": {
+      "source": "Open schedules from the workflow page",
+      "hash": "4d67b17d9da052ac"
+    },
+    "Scheduled workflows now open on the workflow’s full page, where you can see earlier runs, steps, status, and archive options alongside the schedule. Older schedule links lead to this page too, and the controls make it clearer when you’re resuming a workflow or retrying after a save fails.": {
+      "source": "Scheduled workflows now open on the workflow’s full page, where you can see earlier runs, steps, status, and archive options alongside the schedule. Older schedule links lead to this page too, and the controls make it clearer when you’re resuming a workflow or retrying after a save fails.",
+      "hash": "ceecc206ae926ce0"
+    },
+    "See results without closing a dialog": {
+      "source": "See results without closing a dialog",
+      "hash": "898cee74e93e68c2"
+    },
+    "See save problems while you work": {
+      "source": "See save problems while you work",
+      "hash": "93f498c31e1d8c0c"
+    },
+    "See the latest notice when an action fails": {
+      "source": "See the latest notice when an action fails",
+      "hash": "336e6445fba6661e"
+    },
+    "See the Main identifier with long names": {
+      "source": "See the Main identifier with long names",
+      "hash": "264737907769e6f9"
+    },
+    "The Main agent identifier stays visible when an agent has a long name, making it easier to distinguish Main from other agents in the sidebar.": {
+      "source": "The Main agent identifier stays visible when an agent has a long name, making it easier to distinguish Main from other agents in the sidebar.",
+      "hash": "c240b9684416b0c7"
+    },
+    "When a save fails in agent customization, Projects, message sharing, project editing, group chat creation, or computer settings, the open dialog now explains the problem so you can respond without waiting for a notification after it closes. Agent and Space skill errors also use clearer wording.": {
+      "source": "When a save fails in agent customization, Projects, message sharing, project editing, group chat creation, or computer settings, the open dialog now explains the problem so you can respond without waiting for a notification after it closes. Agent and Space skill errors also use clearer wording.",
+      "hash": "fa47f90942a57d39"
+    },
+    "When an action you try fails again, its notice now appears with actions for the latest attempt, without creating a duplicate notice. Notices for failures that do not follow an attempted action remain limited to avoid repetition.": {
+      "source": "When an action you try fails again, its notice now appears with actions for the latest attempt, without creating a duplicate notice. Notices for failures that do not follow an attempted action remain limited to avoid repetition.",
+      "hash": "769522569b8c0c90"
+    },
+    "Make text fields easier to see": {
+      "hash": "4ac404759c04c2db",
+      "source": "Make text fields easier to see"
+    },
+    "See a clear border around text fields": {
+      "hash": "b0f449cf34d4174e",
+      "source": "See a clear border around text fields"
+    },
+    "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them.": {
+      "hash": "778722e5b4f01439",
+      "source": "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them."
     }
   }
 }

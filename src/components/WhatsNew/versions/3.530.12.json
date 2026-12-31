@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See results without closing a dialog",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get immediate feedback on copies and saves",
+          "description": "After you copy a link, its button confirms the action, and open dialogs show the results of saves and other actions right away. You no longer have to close a window to see whether the action succeeded or what needs attention."
+        }
+      ]
+    }
+  ]
+}
