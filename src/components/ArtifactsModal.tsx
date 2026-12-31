@@ -914,6 +914,10 @@ const isAppProjectArtifact = (artifact: AgentArtifact) => {
   return meta?.projectType === "app"
 }
 
+const canSmartNameArtifact = (artifact: AgentArtifact) =>
+  artifactActionCapabilities(artifact).canSmartName &&
+  !isAppProjectArtifact(artifact)
+
 const projectDirForArtifact = (artifact: AgentArtifact) => {
   const meta = artifact.metadata as Record<string, unknown> | undefined
   return typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
@@ -8535,7 +8539,7 @@ ${instruction}`
                         when={
                           isGraphWritable() &&
                           !isReaderMode() &&
-                          !isAppProjectArtifact(artifact)
+                          canSmartNameArtifact(artifact)
                         }
                       >
                         <SmartNameArtifactButton
@@ -9031,7 +9035,7 @@ ${instruction}`
                           when={
                             isGraphWritable() &&
                             !isReaderMode() &&
-                            !isAppProjectArtifact(artifact)
+                            canSmartNameArtifact(artifact)
                           }
                         >
                           <span class="md:hidden">
@@ -9647,7 +9651,7 @@ ${instruction}`
                           when={
                             isGraphWritable() &&
                             !isReaderMode() &&
-                            !isAppProjectArtifact(artifact)
+                            canSmartNameArtifact(artifact)
                           }
                         >
                           <span class="md:hidden">
