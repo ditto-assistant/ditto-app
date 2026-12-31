@@ -498,6 +498,59 @@ describe("Workbook editor persistence and permissions", () => {
     expect(screen.getByRole("button", { name: "A2: $900" })).toBeVisible()
   })
 
+  it("says where a reopened spreadsheet is saved", async () => {
+    const status = () => document.querySelector(".preview-status")?.textContent
+    let save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(status()).toBe("Saved to Library")
+    cleanup()
+
+    await seedDraft(3, false)
+    save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(status()).toBe("Saved to Library")
+    cleanup()
+
+    await seedDraft(3, true)
+    save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(status()).toBe("Saved locally")
+  })
+
+  it("drops an edit's error once a later edit works", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = formulaBar().getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.click(screen.getByRole("button", { name: /^A2:/ }))
+    await fireEvent.input(formula, { target: { value: "Tea" } })
+    flush()
+    await fireEvent.keyDown(formula, { key: "Enter" })
+    flush()
+    await fireEvent.click(screen.getByRole("button", { name: /^A1:/ }))
+    flush()
+    await fireEvent.click(toolbar().getByRole("button", { name: "Data" }))
+    flush()
+    const summarize = () =>
+      fireEvent.click(
+        toolbar().getByRole("button", { name: "Summarize selection" })
+      )
+    await summarize()
+    flush()
+    expect(screen.getByRole("alert")).toHaveTextContent(/Select a header row/)
+
+    await fireEvent.click(screen.getByRole("button", { name: /^B2:/ }), {
+      shiftKey: true,
+    })
+    flush()
+    await summarize()
+    flush()
+    expect(sheetTabs().getByRole("button", { name: /^Summary/ })).toBeVisible()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("clears a half-typed cell address on Escape before the file can close", async () => {
     await seedDraft(3, true)
     const save = mount()

@@ -11,6 +11,7 @@ import {
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { notifyError } from "@/lib/errors"
+import { forgetStoredWorkbook } from "@/components/workbook/workbookDrafts"
 import { forgetRecentFile } from "@/lib/recentFiles"
 import { toast } from "@/lib/toast"
 import {
@@ -1467,11 +1468,17 @@ export function useDeleteAgentArtifact(
     onSuccess: (_, input) => {
       const agentId = normalizedAgentId(input.agentId)
       removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
-      if (input.openedBy)
+      if (input.openedBy) {
         forgetRecentFile(input.openedBy, input.kg ?? "", {
           agentId,
           id: input.artifactId,
         })
+        void forgetStoredWorkbook(
+          input.openedBy,
+          input.kg ?? "",
+          input.artifactId
+        )
+      }
       queryClient.invalidateQueries({
         queryKey: ["agent-artifacts"],
       })
