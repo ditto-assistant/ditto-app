@@ -50,8 +50,8 @@ export function useSpaceMergePreview(
  * Merge one of your Spaces into another and delete it. On success the Space
  * lists refresh before the promise resolves, and a person who was inside the
  * merged Space is moved into the one that received it. A large Space merges as
- * a job: `queued` turns true, and the mutation settles when the job does, also
- * after the dialog that started it has closed.
+ * a job: `queued` is true while that job runs, also after the dialog that
+ * started it has closed.
  */
 export function useMergeSpace() {
   const t = useT()
@@ -67,15 +67,15 @@ export function useMergeSpace() {
       sourceAlias?: string
     }
   >(() => ({
-    mutationFn: async ({ sourceAppID, into, confirmName }) =>
-      unwrap(
-        await mergeSpace(
-          { sourceAppID, into, confirmName },
-          { userID: auth.user()?.uid, onQueued: () => setQueued(true) }
-        )
-      ),
-    onSettled: () => {
+    mutationFn: async ({ sourceAppID, into, confirmName }) => {
+      const answer = await mergeSpace(
+        { sourceAppID, into, confirmName },
+        { userID: auth.user()?.uid, onQueued: () => setQueued(true) }
+      )
+      // Here, not in a callback: what those set shows only after the refresh
+      // in onSuccess, and the merge is already done.
       setQueued(false)
+      return unwrap(answer)
     },
     onSuccess: async (result, input) => {
       // ?graph= may name the Space by app id, alias or storage kg id.

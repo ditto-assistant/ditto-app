@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { DittoHTTPError, getErrorCode } from "@/types/errors"
+import {
+  DittoHTTPError,
+  getErrorCode,
+  ResponseValidationError,
+} from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI: mocks.fetch }))
@@ -64,13 +68,15 @@ describe("mergeSpace", () => {
       running,
       { err: new TypeError("Failed to fetch") },
       { err: new DittoHTTPError(503, "restarting") },
+      { err: new DittoHTTPError(408, "timeout") },
+      { err: new DittoHTTPError(401, "renewing the sign-in") },
       { ok: { id: "7", status: "completed", result } }
     )
     const { done, onQueued, waits } = merge()
     expect((await done).ok).toEqual(result)
     expect(onQueued).toHaveBeenCalledTimes(1)
     expect(mocks.fetch.mock.calls[1]?.[0]).toBe("/api/v5/space-merges/7")
-    expect(waits).toEqual([2000, 3000, 4500, 6750])
+    expect(waits).toEqual([2000, 3000, 4500, 6750, 10000, 10000])
   })
 
   it("reports why a queued merge did not run", async () => {
@@ -80,8 +86,11 @@ describe("mergeSpace", () => {
     expect(getErrorCode((await merge().done).err)).toBe("space_merge_saving")
   })
 
-  it("stops when the merge can't be read any more", async () => {
-    answers(running, { err: new DittoHTTPError(404, "gone") })
+  it.each([
+    new DittoHTTPError(404, "gone"),
+    new ResponseValidationError("a status this version doesn't know"),
+  ])("stops when the merge can't be read any more: %s", async (err) => {
+    answers(running, { err })
     expect(getErrorCode((await merge().done).err)).toBe(
       "space_merge_status_unavailable"
     )

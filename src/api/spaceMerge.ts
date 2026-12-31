@@ -1,7 +1,12 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
-import { DittoBackendError, getErrorStatus } from "@/types/errors"
+import {
+  DittoBackendError,
+  getErrorStatus,
+  isTerminalPollError,
+  ResponseValidationError,
+} from "@/types/errors"
 
 // Space merge (DITTO-2669): fold one of your own Spaces into another one you
 // own (or into your personal Space). The source Space is deleted; there is no
@@ -159,10 +164,18 @@ async function followSpaceMerge(
     }
     if (next.err.name === "AbortError") return { err: next.err }
     // The merge goes on without the app, so a lost connection or a server
-    // restart only delays the answer. A refusal will not change.
-    const status = getErrorStatus(next.err)
-    if (status !== undefined && status >= 400 && status < 500 && status !== 429)
-      return { err: mergeError(status, "space_merge_status_unavailable") }
+    // restart only delays the answer. A refusal, or an answer this version
+    // can't read, will not change.
+    if (
+      isTerminalPollError(next.err) ||
+      next.err instanceof ResponseValidationError
+    )
+      return {
+        err: mergeError(
+          getErrorStatus(next.err) ?? 500,
+          "space_merge_status_unavailable"
+        ),
+      }
   }
   if (merge.status === "completed" && merge.result) return { ok: merge.result }
   return {

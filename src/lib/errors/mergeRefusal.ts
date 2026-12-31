@@ -244,6 +244,12 @@ export function mergeRefusal(
           )
         )
       )
+    // A transfer, a delete or an account merge holds one of the Spaces.
+    case "space_merge_busy":
+      return wait(
+        t(msg("The merge didn't start")),
+        t(msg("Nothing was changed. Try again later."))
+      )
     case "space_merge_status_unavailable":
       return refused(
         t(msg("The merge's status couldn't be loaded")),

@@ -81,6 +81,7 @@ describe("merge error copy", () => {
     [500, "account_merge_failed", "The merge didn't finish"],
     [409, "space_merge_saving", "Ditto is still saving the latest memories"],
     [409, "space_merge_running", "Ditto is still merging your Spaces"],
+    [409, "space_merge_busy", "The merge didn't start"],
     [
       500,
       "space_merge_status_unavailable",
