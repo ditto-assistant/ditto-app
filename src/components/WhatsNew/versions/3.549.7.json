@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable spreadsheets",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep spreadsheet edits and status clear",
+          "description": "The editor keeps unsaved edits if you move a spreadsheet to Trash, while deleting a spreadsheet removes its contents from the browser. Saved amounts now match the formatting of other cells, and reopened spreadsheets clearly show that they remain in your Library."
+        }
+      ]
+    }
+  ]
+}
