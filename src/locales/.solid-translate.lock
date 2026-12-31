@@ -34,6 +34,10 @@
       "hash": "911b14a9b9aeba4a",
       "source": "Anywhere"
     },
+    "Check that Ditto Computer Use is on in System Settings, under Screen & System Audio Recording.": {
+      "hash": "837daef2a3d8c2a3",
+      "source": "Check that Ditto Computer Use is on in System Settings, under Screen & System Audio Recording."
+    },
     "Choose one Google sign-in or individual services": {
       "hash": "f7e794b8579180ec",
       "source": "Choose one Google sign-in or individual services"
@@ -57,6 +61,10 @@
     "Couldn't refresh remote sessions. Showing their last known status.": {
       "hash": "b06493f6c2a0920f",
       "source": "Couldn't refresh remote sessions. Showing their last known status."
+    },
+    "Ditto can't see your screen": {
+      "hash": "e39502d5029a265c",
+      "source": "Ditto can't see your screen"
     },
     "Failed, can resume": {
       "hash": "9d481d71c933e268",
@@ -84026,13 +84034,49 @@
       "hash": "f25793c19146473e",
       "source": "{0} used · {1} reserved · {2} remaining"
     },
-    "6× the monthly usage of Plus": {
-      "hash": "e205d279ecba45a9",
-      "source": "6× the monthly usage of Plus"
+    "{{percent}} of weekly usage left": {
+      "hash": "2d1574dad49ee897",
+      "source": "{{percent}} of weekly usage left"
     },
-    "6× the weekly usage of Plus": {
-      "hash": "d260d35bee22a803",
-      "source": "6× the weekly usage of Plus"
+    "{{percent}} of weekly usage left + {{topUp}} top-up": {
+      "hash": "6db864d4e3e0ac68",
+      "source": "{{percent}} of weekly usage left + {{topUp}} top-up"
+    },
+    "{{ratio}}× the monthly usage of Plus": {
+      "hash": "cde92d198c1b4654",
+      "source": "{{ratio}}× the monthly usage of Plus"
+    },
+    "{{ratio}}× the weekly usage of Plus": {
+      "hash": "be289355ac7d4ef9",
+      "source": "{{ratio}}× the weekly usage of Plus"
+    },
+    "Weekly usage, projected pace, and resource capacities.": {
+      "hash": "fb15a6d394bedec6",
+      "source": "Weekly usage, projected pace, and resource capacities."
+    },
+    "{{percent}} of weekly usage": {
+      "hash": "684bf789c9bd92d1",
+      "source": "{{percent}} of weekly usage"
+    },
+    "{{amount}} Ditto usage credits": {
+      "hash": "0a77886110d62cb7",
+      "source": "{{amount}} Ditto usage credits"
+    },
+    "Included in your plan": {
+      "hash": "262d7593174263d5",
+      "source": "Included in your plan"
+    },
+    "Plan usage": {
+      "hash": "eb55e9232d2a7503",
+      "source": "Plan usage"
+    },
+    "Usage credits": {
+      "hash": "fbc841b791a14110",
+      "source": "Usage credits"
+    },
+    "Plan usage and usage credits": {
+      "hash": "5cdc142a0ee33500",
+      "source": "Plan usage and usage credits"
     },
     "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used.": {
       "hash": "83ef3436edfd184f",
@@ -96597,6 +96641,74 @@
     "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent.": {
       "hash": "7bd2e2a6d9517292",
       "source": "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent."
+    },
+    "Browse lists from one shared cache": {
+      "source": "Browse lists from one shared cache",
+      "hash": "3d96dbf79e6c1a64"
+    },
+    "See your launcher lists together": {
+      "source": "See your launcher lists together",
+      "hash": "0f897a6c2fb8628a"
+    },
+    "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results.": {
+      "source": "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results.",
+      "hash": "c741a7abb4474f2d"
+    },
+    "Chat details now identify assistant files and images as attached or created here, with the time, instead of showing a storage path. Chat details call text attachments 'Text file' and show images in the Media tab.": {
+      "hash": "564555790bc3a2d4",
+      "source": "Chat details now identify assistant files and images as attached or created here, with the time, instead of showing a storage path. Chat details call text attachments 'Text file' and show images in the Media tab."
+    },
+    "Control music from the Desktop launcher": {
+      "hash": "e9169c9a3fbd91ed",
+      "source": "Control music from the Desktop launcher"
+    },
+    "Find file details in chat": {
+      "hash": "641ba742ff3c4975",
+      "source": "Find file details in chat"
+    },
+    "Focus the composer only for pointer clicks": {
+      "hash": "b1bb55c3dfb17127",
+      "source": "Focus the composer only for pointer clicks"
+    },
+    "Holding Enter while changing an agent's model no longer triggers repeated actions.": {
+      "hash": "6182e3230e613c2d",
+      "source": "Holding Enter while changing an agent's model no longer triggers repeated actions."
+    },
+    "Keep keyboard and pointer controls predictable": {
+      "hash": "4423a31fe5beff61",
+      "source": "Keep keyboard and pointer controls predictable"
+    },
+    "Leave the Drive folder filter behind": {
+      "hash": "af23c27aaf454b6d",
+      "source": "Leave the Drive folder filter behind"
+    },
+    "Make file actions clearer": {
+      "hash": "5fb1ea9d97ee8966",
+      "source": "Make file actions clearer"
+    },
+    "Opening a chat focuses the message box when you click with a mouse or trackpad, while touch, pen, keyboard, and assistive-technology navigation keep their place without unexpectedly opening the keyboard.": {
+      "hash": "862aa2fa563e94fa",
+      "source": "Opening a chat focuses the message box when you click with a mouse or trackpad, while touch, pen, keyboard, and assistive-technology navigation keep their place without unexpectedly opening the keyboard."
+    },
+    "Prevent held Enter from repeating model actions": {
+      "hash": "b9714b24d4dfd075",
+      "source": "Prevent held Enter from repeating model actions"
+    },
+    "See what's playing and control playback": {
+      "hash": "db8c03a550e3fbd1",
+      "source": "See what's playing and control playback"
+    },
+    "See where chat files came from": {
+      "hash": "608c6f09ea7f4200",
+      "source": "See where chat files came from"
+    },
+    "The Files view clears the Google Drive-only filter when you leave its folder, so it won't unexpectedly narrow a later view. File actions also explain invalid names and keep folder filtering from lingering after navigation.": {
+      "hash": "ec197609d5945bfc",
+      "source": "The Files view clears the Google Drive-only filter when you leave its folder, so it won't unexpectedly narrow a later view. File actions also explain invalid names and keep folder filtering from lingering after navigation."
+    },
+    "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback.": {
+      "hash": "43b86de98b05c369",
+      "source": "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback."
     }
   }
 }

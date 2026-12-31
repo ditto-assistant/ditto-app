@@ -23,11 +23,16 @@ import {
   resolveStagedCliVersion,
   stageHeydittoCli,
 } from "./desktop-heyditto-cli.mjs"
+import { LIVE_PIXEL } from "./desktop/build-live-pixel.mjs"
 
 const root = resolve(".")
 if (!existsSync("build/index.html"))
   throw new Error(
     "Built web renderer is missing. Run bun run desktop:build:renderer before packaging."
+  )
+if (!existsSync(LIVE_PIXEL))
+  throw new Error(
+    "The Live window's 3D Pixel is missing. Run bun run desktop:build before packaging."
   )
 if (
   process.platform === "darwin" &&

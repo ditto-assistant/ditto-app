@@ -273,7 +273,8 @@ export const terminalScript = (line: string, shell: string) =>
     "left=$(mktemp)",
     "trap : INT",
     // On a line of its own, so a comment or "&" at the end stays the command's.
-    `${shell} -i -l -c ${quote(`${line}\n`)}"rm -f -- '$left'; exec ${shell} -i -l"`,
+    // The empty line is for a "\\" at the end, which takes in the next one.
+    `${shell} -i -l -c ${quote(`${line}\n\n`)}"rm -f -- '$left'; exec ${shell} -i -l"`,
     '[[ -e "$left" ]] || exit 0',
     'rm -f -- "$left"',
     `exec ${shell} -i -l`,

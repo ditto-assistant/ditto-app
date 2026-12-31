@@ -20,6 +20,15 @@ export const ReceiptSchema = z.object({
   durationSeconds: z.number().optional(),
   hourlyRateMicroUsd: z.number().optional(),
   dittoTokens: z.number().default(0),
+  /**
+   * Fraction of one week's plan usage this charge took (0.01 is 1%). Present
+   * only when a weekly plan paid some of it.
+   */
+  planShare: z.number().optional(),
+  /** The part of the charge a credit balance paid. */
+  walletCredits: z.number().optional(),
+  /** Receipts one operation wrote, when more than one. */
+  receiptCount: z.number().optional(),
   estimatedTokens: z.number().default(0),
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
@@ -34,6 +43,9 @@ export const ReceiptSummaryLineSchema = z.object({
   appName: z.string().optional(),
   calls: z.number().default(0),
   dittoTokens: z.number().default(0),
+  /** Weeks of plan usage these calls took (0.01 is 1% of a week). */
+  planShare: z.number().optional(),
+  walletCredits: z.number().optional(),
   estimatedTokens: z.number().default(0),
 })
 export type ReceiptSummaryLine = z.infer<typeof ReceiptSummaryLineSchema>

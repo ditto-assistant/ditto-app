@@ -1,6 +1,6 @@
 import type { TokenUsage } from "@/api/LLM"
 import { msg, type TranslateFn } from "@/i18n"
-import { formatMessageCost } from "@/lib/billingFormat"
+import { formatMessageCost, weeklyChargeParts } from "@/lib/billingFormat"
 
 /**
  * The one-line price of a reply: its cost, or why there is none to show.
@@ -14,5 +14,7 @@ export function usageCostLabel(usage: TokenUsage, t: TranslateFn): string {
     })
   if (!usage.billed) return t(msg("No Ditto charge"))
   if (!usage.costAvailable) return t(msg("Cost unavailable"))
+  if (usage.planShare !== undefined)
+    return weeklyChargeParts(usage, t).join(" + ")
   return formatMessageCost(usage.costCredits)
 }

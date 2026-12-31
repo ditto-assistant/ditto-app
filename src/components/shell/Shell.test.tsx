@@ -493,6 +493,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => false,
   useFeature: (flag: string) => () =>
     flag === "fold_threads" && mocks.threadsFolded,
   useFeatures: () => ({ dataUpdatedAt: 0 }),

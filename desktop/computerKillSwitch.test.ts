@@ -76,6 +76,7 @@ function fakePolicy(): ComputerLocalPolicyLike {
       }
       return { ...state }
     },
+    setComputerUseOn: () => {},
     addDeniedApp: (app: string) => {
       state = { ...state, deniedApps: [...state.deniedApps, app] }
       return { ...state }

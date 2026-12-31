@@ -7,7 +7,7 @@ function render(status) {
   $("enable").disabled = busy || !status.accessibility || !status.screenRecording || status.enabled;
   $("stop").disabled = busy || !status.running;
   $("status").textContent = status.enabled
-    ? "Computer Use is on for Ditto Live until you stop it or quit Ditto."
+    ? "Computer Use is on for Ditto Live until you stop it."
     : status.running
       ? "Computer Use is off. Complete setup, then enable it."
       : "Computer Use is stopped.";

@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
+import { weeklyChargeParts } from "@/lib/billingFormat"
 import { readableModelName } from "@/lib/model-display-names"
 import { formatSpendingUSD, TOKENS_PER_USD } from "@/lib/oauthSpendingConsent"
 import { formatDateTime } from "@/lib/time"
@@ -73,7 +74,12 @@ export function formatComputeDetail(receipt: Receipt): string | null {
   if (receipt.durationSeconds && receipt.durationSeconds > 0) {
     parts.push(formatComputeDuration(receipt.durationSeconds))
   }
-  if (receipt.hourlyRateMicroUsd && receipt.hourlyRateMicroUsd > 0) {
+  // Plan usage is shown as a share of the week, never as money.
+  if (
+    receipt.planShare === undefined &&
+    receipt.hourlyRateMicroUsd &&
+    receipt.hourlyRateMicroUsd > 0
+  ) {
     parts.push(`$${(receipt.hourlyRateMicroUsd / 1_000_000).toFixed(3)}/hr`)
   }
   return parts.length > 0 ? parts.join(" · ") : null
@@ -87,6 +93,15 @@ export function formatComputeDetail(receipt: Receipt): string | null {
 export function receiptTitle(receipt: Receipt): string {
   if (receipt.model) return readableModelName(receipt.model)
   return receipt.serviceName || receipt.provider || "—"
+}
+
+/** Who paid a Ditto-billed receipt on an account with weekly plan usage. */
+function fundingLabel(receipt: Receipt): string {
+  const credits = (receipt.walletCredits ?? 0) > 0
+  if (receipt.planShare !== undefined && credits) {
+    return msg("Plan usage and usage credits")
+  }
+  return credits ? msg("Usage credits") : msg("Plan usage")
 }
 
 /** Whether a summary line belongs to the active billing and app filters. */
@@ -128,6 +143,14 @@ const ReceiptsSection: Component = () => {
           amount: formatSpendingUSD(TOKENS_PER_USD / 10_000),
         })
       : formatSpendingUSD(tokens)
+  // A charge with neither part was paid by an earlier monthly allowance.
+  const chargeParts = (charge: {
+    planShare?: number
+    walletCredits?: number
+  }): string[] => {
+    const parts = weeklyChargeParts(charge, t)
+    return parts.length > 0 ? parts : [t(msg("Included in your plan"))]
+  }
   const { user } = useAuth()
   const [leg, setLegSignal] = createSignal<ReceiptLeg>("")
   const [app, setAppSignal] = createSignal("")
@@ -192,15 +215,35 @@ const ReceiptsSection: Component = () => {
   // The summary covers the whole window whatever the filters are, so narrow it
   // here: totals for other receipts would contradict the list below them.
   const totals = createMemo(() => {
-    const out: Record<string, { tokens: number; calls: number }> = {}
+    const out: Record<
+      string,
+      {
+        tokens: number
+        calls: number
+        planShare: number
+        walletCredits: number
+      }
+    > = {}
     for (const line of data()?.summary ?? []) {
       if (!matchesFilters(line, leg(), app())) continue
-      const entry = (out[line.leg] ??= { tokens: 0, calls: 0 })
+      const entry = (out[line.leg] ??= {
+        tokens: 0,
+        calls: 0,
+        planShare: 0,
+        walletCredits: 0,
+      })
       entry.tokens += line.dittoTokens
+      entry.planShare += line.planShare ?? 0
+      entry.walletCredits += line.walletCredits ?? 0
       entry.calls += line.calls
     }
     return out
   })
+  // A weekly plan pays before the balance does, so any weekly share in the
+  // window means this account is on weekly usage. Other accounts keep amounts.
+  const weekly = createMemo(() =>
+    (data()?.summary ?? []).some((line) => (line.planShare ?? 0) > 0)
+  )
   // Ranges describe the rows on screen. While the next page loads those are
   // still the previous page's rows, so read the count that page carries
   // rather than the page just requested. It counts rows actually shown, so a
@@ -309,9 +352,23 @@ const ReceiptsSection: Component = () => {
                     {t(LEG_LABELS[legId] ?? legId)}
                   </dt>
                   <dd class="font-medium">
-                    {legId === "ditto"
-                      ? formatCharge(entry.tokens)
-                      : t(msg("No Ditto charge"))}
+                    <Show
+                      when={legId === "ditto" && weekly()}
+                      fallback={
+                        legId === "ditto"
+                          ? formatCharge(entry.tokens)
+                          : t(msg("No Ditto charge"))
+                      }
+                    >
+                      <For
+                        each={chargeParts({
+                          ...entry,
+                          planShare: entry.planShare || undefined,
+                        })}
+                      >
+                        {(part) => <div>{part}</div>}
+                      </For>
+                    </Show>
                   </dd>
                   <dd class="text-xs text-muted-foreground">
                     {entry.calls === 1
@@ -393,6 +450,13 @@ const ReceiptsSection: Component = () => {
                             </div>
                           )}
                         </Show>
+                        <Show when={(r().receiptCount ?? 1) > 1}>
+                          <div class="text-xs text-muted-foreground">
+                            {t(msg("{{count}} calls"), {
+                              count: r().receiptCount!.toLocaleString(),
+                            })}
+                          </div>
+                        </Show>
                         <Show when={r().appID}>
                           <div class="text-xs text-muted-foreground">
                             <T>
@@ -410,12 +474,23 @@ const ReceiptsSection: Component = () => {
                         </Show>
                       </td>
                       <td class="py-2 pr-3 whitespace-nowrap">
-                        {t(LEG_LABELS[r().leg] ?? r().leg)}
+                        {weekly() && r().leg === "ditto"
+                          ? t(fundingLabel(r()))
+                          : t(LEG_LABELS[r().leg] ?? r().leg)}
                       </td>
                       <td class="py-2 text-right whitespace-nowrap tabular-nums">
-                        {r().leg === "ditto"
-                          ? formatCharge(r().dittoTokens)
-                          : t(msg("—"))}
+                        <Show
+                          when={weekly() && r().leg === "ditto"}
+                          fallback={
+                            r().leg === "ditto"
+                              ? formatCharge(r().dittoTokens)
+                              : t(msg("—"))
+                          }
+                        >
+                          <For each={chargeParts(r())}>
+                            {(part) => <div>{part}</div>}
+                          </For>
+                        </Show>
                       </td>
                     </tr>
                   )}

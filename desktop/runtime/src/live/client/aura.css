@@ -1,12 +1,11 @@
 /* Unified Floating Ditto Pixel Live Mode (Desktop).
-   Replaces the legacy orb with the exact holographic Ditto Pixel avatar,
-   emotions, audio-reactive halo, frosted status/approval chip, and controls.
+   Shows the app's 3D Ditto Pixel with its emotions, audio-reactive halo,
+   frosted status/approval chip, and controls.
    Transparent background stays click-through outside `.aura-hit` regions. */
 
 :root {
   --pixel-tint: #5ce1e6;
   --pixel-rim: #b9f6f8;
-  --pixel-core: #0b2236;
   --pixel-surface: rgb(14 18 27 / 0.88);
   --pixel-surface-hover: rgb(26 32 46 / 0.96);
   --pixel-border: rgb(255 255 255 / 0.16);
@@ -359,7 +358,20 @@ body {
   transform-origin: 48.4% 40.2%;
 }
 
+.ditto-pixel-3d {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+.ditto-pixel-3d[hidden] {
+  display: none;
+}
+.ditto-pixel-art {
+  position: relative;
+}
+
 .ditto-pixel-host {
+  position: relative;
   transform-origin: 50% 74%;
   filter: drop-shadow(0 8px 18px rgb(0 0 0 / 0.36));
 }

@@ -457,11 +457,11 @@ describe.skipIf(process.platform === "win32")("running a command", () => {
 
   it("quotes a command for the terminal's script", () => {
     expect(terminalScript("say 'hi'", "/bin/zsh")).toContain(
-      `-c 'say '\\''hi'\\''\n'"rm -f`
+      `-c 'say '\\''hi'\\''\n\n'"rm -f`
     )
   })
 
-  it.each(["echo ran # why", "echo ran &", 'echo ran; echo "'])(
+  it.each(["echo ran # why", "echo ran &", "echo ran \\", 'echo ran; echo "'])(
     "leaves a shell behind after %s",
     async (line) => {
       const shell = join(home, "shell")
