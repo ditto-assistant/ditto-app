@@ -96341,6 +96341,34 @@
     "Use menus more easily on phones": {
       "hash": "a1f2fead4a3eea49",
       "source": "Use menus more easily on phones"
+    },
+    "After retrying notification preferences, keyboard focus returns to the right place so you can continue navigating with your keyboard.": {
+      "hash": "88ff0610dc073cf1",
+      "source": "After retrying notification preferences, keyboard focus returns to the right place so you can continue navigating with your keyboard."
+    },
+    "If connected computers or their remote sessions fail to load, you can retry to load them again.": {
+      "hash": "f53349eb9f9b4850",
+      "source": "If connected computers or their remote sessions fail to load, you can retry to load them again."
+    },
+    "Keep keyboard focus after retrying notification settings": {
+      "hash": "039d5ab7c0afd1d4",
+      "source": "Keep keyboard focus after retrying notification settings"
+    },
+    "Keep your work in one place": {
+      "hash": "74d75004e12b65da",
+      "source": "Keep your work in one place"
+    },
+    "Retry loading connected computers and sessions": {
+      "hash": "7352010d5868b501",
+      "source": "Retry loading connected computers and sessions"
+    },
+    "See tasks, workflows, pull requests, and sessions together": {
+      "hash": "c08414eba55a6502",
+      "source": "See tasks, workflows, pull requests, and sessions together"
+    },
+    "The Code start page now brings your work into one list, grouped by what needs your attention, what is in progress, and what is finished. Filter by place, project, or type; sort in four ways; pin items; or arrange them yourself. Open the full pull request inbox and connected computers from the list.": {
+      "hash": "9f95f639d21419e5",
+      "source": "The Code start page now brings your work into one list, grouped by what needs your attention, what is in progress, and what is finished. Filter by place, project, or type; sort in four ways; pin items; or arrange them yourself. Open the full pull request inbox and connected computers from the list."
     }
   }
 }
