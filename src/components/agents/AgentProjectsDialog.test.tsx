@@ -106,7 +106,7 @@ describe("AgentProjectsDialog", () => {
     api.listProjects.mockRejectedValueOnce(new Error("offline"))
     openDialog(new QueryClient(), vi.fn())
     expect(
-      await screen.findByText("Couldn't load this Ditto's projects.")
+      await screen.findByText("Couldn't load this agent's projects.")
     ).toBeInTheDocument()
     expect(screen.queryByText(/No projects in this space/)).toBeNull()
     expect(screen.getByTestId("agent-projects-save")).toBeDisabled()
@@ -174,7 +174,7 @@ describe("AgentProjectsDialog", () => {
 
     pending.reject(new TypeError("Failed to fetch"))
     const alert = await screen.findByRole("alert")
-    expect(alert).toHaveTextContent("Couldn't update this Ditto's projects")
+    expect(alert).toHaveTextContent("Couldn't update this agent's projects")
     expect(alert).toHaveTextContent("Check your connection and try again.")
     expect(notifyError).not.toHaveBeenCalled()
     await waitFor(() => expect(save).toBeEnabled())

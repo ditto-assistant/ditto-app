@@ -21,9 +21,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Link2, Loader2, Share2 } from "@/components/shell/AppIcons"
+import { Check, Link2, Loader2, Share2 } from "@/components/shell/AppIcons"
 import { msg, T, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { notifyError } from "@/lib/errors"
 
 interface MemoryShareDialogProps {
@@ -49,6 +49,7 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   const [share, setShare] = createSignal<AgentArtifactShareState | null>(null)
   const [busy, setBusy] = createSignal(false)
   const failure = createDialogFailure(() => props.open && props.pairID)
+  const linkCopy = createCopyFeedback()
 
   const load = async () => {
     setBusy(true)
@@ -67,6 +68,7 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   createEffect(
     () => [props.open, props.pairID] as const,
     ([open]) => {
+      linkCopy.reset()
       if (open) void load()
       else setShare(null)
     }
@@ -117,9 +119,7 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   const copy = async (url: string) => {
     if (!url) return
     failure.clear()
-    if (await copyTextToClipboard(url)) toast.success(t(msg("Link copied")))
-    else if (props.open) failure.show(t(msg("Failed to copy link")))
-    else toast.error(t(msg("Failed to copy link")))
+    if (!(await linkCopy.copy(url))) failure.show(t(msg("Failed to copy link")))
   }
 
   const nativeShare = async () => {
@@ -215,8 +215,15 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
             disabled={!share()?.publicUrl}
             onClick={() => void copy(share()?.publicUrl ?? "")}
           >
-            <Link2 class="h-4 w-4" aria-hidden="true" />
-            <T>Copy link</T>
+            <Show
+              when={linkCopy.copied()}
+              fallback={<Link2 class="h-4 w-4" aria-hidden="true" />}
+            >
+              <Check class="h-4 w-4" aria-hidden="true" />
+            </Show>
+            <span aria-live="polite">
+              {linkCopy.copied() ? t(msg("Copied")) : t(msg("Copy link"))}
+            </span>
           </Button>
           <Show when={canNativeShare()}>
             <Button

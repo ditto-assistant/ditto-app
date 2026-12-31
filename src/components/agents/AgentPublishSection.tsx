@@ -19,10 +19,13 @@ import {
   saveAgentPublish,
 } from "@/api/agentPublish"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
-import { notifyError } from "@/lib/errors"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import {
   CREDITS_PER_USD,
   formatCredits,
@@ -125,6 +128,10 @@ export const AgentPublishSection: Component<{
   )
   onCleanup(() => props.onUnsavedChange?.(false))
 
+  // Each shows beside the button that was pressed: Unpublish is far above Save.
+  const saveResult = createDialogFailure(() => props.agentId)
+  const unpublishResult = createDialogFailure(() => props.agentId)
+
   const save = useMutation(() => ({
     mutationFn: async (update: AgentPublishUpdate) => {
       const user = auth.user()
@@ -148,18 +155,21 @@ export const AgentPublishSection: Component<{
   const submit = async (
     update: AgentPublishUpdate,
     keepEdits = false
-  ): Promise<boolean> => {
+  ): Promise<ReturnType<typeof saveResult.begin> | undefined> => {
+    saveResult.clear()
+    unpublishResult.clear()
+    const report = (keepEdits ? unpublishResult : saveResult).begin()
     setFieldError(undefined)
     setNeedsUsername(false)
     try {
       const { next, key } = await save.mutate(update)
-      if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return false
+      if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return
       // Unpublishing clears the server profile. Keep the local draft while editing.
       if (next.settings && !keepEdits) {
         setDraft(draftFrom(next.settings))
         setEdited(false)
       }
-      return true
+      return report
     } catch (error) {
       const refusal = publishRefusal(error)
       if (refusal?.kind === "field") {
@@ -173,19 +183,19 @@ export const AgentPublishSection: Component<{
         )
         void query.refetch()
       } else {
-        notifyError(error, t, {
+        report(error, {
           operation: t(msg("Couldn't save this agent's publish settings")),
           where: "Edit agent › Publish",
         })
       }
-      return false
+      return undefined
     }
   }
 
   const unpublish = async () => {
-    if (!save.isPending && (await submit({ public: false }, true))) {
-      toast.success(t(msg("This agent is private again")))
-    }
+    if (save.isPending) return
+    const report = await submit({ public: false }, true)
+    report?.done(t(msg("This agent is private again")))
   }
 
   const saveDetails = async () => {
@@ -198,30 +208,22 @@ export const AgentPublishSection: Component<{
     }
     // Private agents cannot store a public profile. Publish it with its fee.
     const publishing = !settings()?.public
-    const ok = await submit({
+    const report = await submit({
       ...(publishing ? { public: true } : {}),
       public_name: d.name.trim(),
       public_description: d.description.trim(),
       shared_note: d.sharedNote.trim(),
       public_fee_credits: fee.credits,
     })
-    if (ok)
-      toast.success(
-        publishing
-          ? t(msg("Agent published"))
-          : t(msg("Publish settings saved"))
-      )
+    report?.done(
+      publishing ? t(msg("Agent published")) : t(msg("Publish settings saved"))
+    )
   }
 
   const update = (patch: Partial<Draft>) => {
     setEdited(true)
     setDraft((current) => (current ? { ...current, ...patch } : current))
   }
-
-  const copy = (text: string) =>
-    void copyTextToClipboard(text).then((copied) => {
-      if (copied) toast.success(t(msg("Link copied")))
-    })
 
   const errorFor = (field: PublishField) => fieldError() === field
 
@@ -254,6 +256,7 @@ export const AgentPublishSection: Component<{
             </Button>
           </div>
         </Show>
+        <DialogFailure failure={unpublishResult.current()} />
         <p class="text-sm text-muted-foreground">
           <T>
             People with paid messaging can find this agent on your share page.
@@ -466,6 +469,7 @@ export const AgentPublishSection: Component<{
             </Show>
           </Button>
         </div>
+        <DialogFailure failure={saveResult.current()} />
 
         <Show when={settings()?.public}>
           <div class="space-y-2 rounded-xl border border-border p-3 text-sm">
@@ -474,7 +478,6 @@ export const AgentPublishSection: Component<{
                 <LinkRow
                   label={t(msg("Talk link"))}
                   url={url()}
-                  onCopy={() => copy(url())}
                   copyLabel={t(msg("Copy talk link"))}
                 />
               )}
@@ -484,7 +487,6 @@ export const AgentPublishSection: Component<{
                 <LinkRow
                   label={t(msg("Share page"))}
                   url={url()}
-                  onCopy={() => copy(url())}
                   copyLabel={t(msg("Copy share page link"))}
                 />
               )}
@@ -518,30 +520,40 @@ const LinkRow: Component<{
   label: string
   url: string
   copyLabel: string
-  onCopy: () => void
-}> = (props) => (
-  <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-    <div class="min-w-0 flex-1">
-      <div class="text-xs text-muted-foreground">{props.label}</div>
-      <a
-        href={props.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="block truncate text-primary underline-offset-2 hover:underline"
+}> = (props) => {
+  const t = useT()
+  const linkCopy = createCopyFeedback()
+  return (
+    <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <div class="text-xs text-muted-foreground">{props.label}</div>
+        <a
+          href={props.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="block truncate text-primary underline-offset-2 hover:underline"
+        >
+          {props.url}
+        </a>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={linkCopy.copied() ? t(msg("Copied")) : props.copyLabel}
+        onClick={() => void linkCopy.copy(props.url)}
       >
-        {props.url}
-      </a>
+        <span aria-live="polite">
+          {linkCopy.copied() ? t(msg("Copied")) : t(msg("Copy"))}
+        </span>
+      </Button>
+      <Show when={linkCopy.outcome(props.url) === "failed"}>
+        <p role="alert" class="w-full text-destructive">
+          <T>Failed to copy link</T>
+        </p>
+      </Show>
     </div>
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      aria-label={props.copyLabel}
-      onClick={props.onCopy}
-    >
-      <T>Copy</T>
-    </Button>
-  </div>
-)
+  )
+}
 
 export default AgentPublishSection

@@ -28,7 +28,7 @@ import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGrap
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
@@ -71,6 +71,7 @@ export default function SpaceFileDialog(props: {
   const [resultName, setResultName] = createSignal("")
   const [resultTitle, setResultTitle] = createSignal("")
   const [edited, setEdited] = createSignal(false)
+  const linkCopy = createCopyFeedback()
   const hintId = createUniqueId()
   let disposed = false
   onCleanup(() => {
@@ -226,16 +227,19 @@ export default function SpaceFileDialog(props: {
               <p class="text-sm break-words">
                 {t(msg("Saved in {{space}}"), { space: resultName() })}
               </p>
+              <Show when={linkCopy.outcome() === "failed"}>
+                <p role="alert" class="text-sm text-destructive">
+                  {t(msg("Could not copy the link"))}
+                </p>
+              </Show>
               <DialogFooter>
                 <Button
                   variant="outline"
-                  onClick={async () => {
-                    if (await copyTextToClipboard(resultLink()))
-                      toast.success(t(msg("Link copied")))
-                    else toast.error(t(msg("Could not copy the link")))
-                  }}
+                  onClick={() => void linkCopy.copy(resultLink())}
                 >
-                  {t(msg("Copy link"))}
+                  <span aria-live="polite">
+                    {linkCopy.copied() ? t(msg("Copied")) : t(msg("Copy link"))}
+                  </span>
                 </Button>
                 <Button
                   onClick={() =>

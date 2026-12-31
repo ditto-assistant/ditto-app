@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   DialogDescription,
@@ -7,8 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { msg, T, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
-import { toast } from "@/lib/toast"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import RecoveryKit from "./RecoveryKit"
 
 interface RecoveryKitHandoffProps {
@@ -27,6 +26,7 @@ interface RecoveryKitHandoffProps {
 export default function RecoveryKitHandoff(props: RecoveryKitHandoffProps) {
   const t = useT()
   const [saved, setSaved] = createSignal(false)
+  const codeCopy = createCopyFeedback()
 
   createEffect(
     () => props.code,
@@ -43,15 +43,6 @@ export default function RecoveryKitHandoff(props: RecoveryKitHandoffProps) {
   }
   window.addEventListener("beforeunload", warnBeforeUnload)
   onCleanup(() => window.removeEventListener("beforeunload", warnBeforeUnload))
-
-  const copyCode = async () => {
-    const copied = await copyTextToClipboard(props.code)
-    if (copied) {
-      toast.success(t(msg("Recovery code copied")))
-      return
-    }
-    toast.error(t(msg("Couldn't copy. Select the code and copy it manually.")))
-  }
 
   return (
     <div>
@@ -86,11 +77,20 @@ export default function RecoveryKitHandoff(props: RecoveryKitHandoffProps) {
           type="button"
           variant="outline"
           class="min-h-11 flex-1"
-          onClick={() => void copyCode()}
+          onClick={() => void codeCopy.copy(props.code)}
         >
-          <T>Copy code</T>
+          <span aria-live="polite">
+            {codeCopy.copied(props.code)
+              ? t(msg("Copied"))
+              : t(msg("Copy code"))}
+          </span>
         </Button>
       </div>
+      <Show when={codeCopy.outcome(props.code) === "failed"}>
+        <p role="alert" class="mt-2 text-sm text-destructive">
+          <T>Couldn't copy. Select the code and copy it manually.</T>
+        </p>
+      </Show>
 
       <label class="mt-4 flex items-start gap-2 text-sm">
         <input

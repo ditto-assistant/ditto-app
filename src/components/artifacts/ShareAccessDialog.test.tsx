@@ -21,6 +21,9 @@ vi.mock("@/api/shareAccess", () => ({
   revokeShareAccess: vi.fn(async () => {}),
 }))
 
+const clipboard = vi.hoisted(() => ({ copy: vi.fn(async () => true) }))
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: clipboard.copy }))
+
 const notifyError = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/errors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/errors")>()),
@@ -149,7 +152,26 @@ describe("ShareAccessDialog friend checkboxes (FB-153)", () => {
     fireEvent.click(box)
     flush()
 
-    await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1))
+    // In the window: notifications wait until it has closed (DITTO-5049).
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't share with them"
+    )
+    expect(notifyError).not.toHaveBeenCalled()
     expect(box.checked).toBe(false)
+  })
+
+  it("says on the button that the link was copied, or why not", async () => {
+    await openShareAccessDialog()
+    const button = screen.getByRole("button", { name: "Copy" })
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toHaveTextContent("Copied"))
+    expect(clipboard.copy).toHaveBeenCalledWith("https://example.com/s/share-1")
+
+    clipboard.copy.mockResolvedValueOnce(false)
+    fireEvent.click(button)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to copy link"
+    )
+    expect(button).toHaveTextContent("Copy")
   })
 })

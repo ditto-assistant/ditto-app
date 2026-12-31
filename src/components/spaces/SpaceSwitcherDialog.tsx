@@ -29,7 +29,7 @@ import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
-import { copyTextToClipboard } from "@/lib/clipboard"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { createHotkey } from "@/lib/hotkeys"
 import {
@@ -319,15 +319,19 @@ export default function SpaceSwitcherDialog(
   // viewer's own and a subscribed Space (@handle) is not a membership.
   const canLink = (space: CloudSpace) =>
     !space.graph.isMain && !space.id.startsWith("@")
+  const linkCopy = createCopyFeedback(4_000)
   const copyLink = async (space: CloudSpace): Promise<void> => {
     const link = buildSpaceLink(space.id)
     if (!link) return
     track("graph_switcher", { action: "copy_link" })
-    if (await copyTextToClipboard(link))
-      toast.success(
-        t(msg("Link copied. Only members of this Space can open it."))
-      )
-    else toast.error(t(msg("Failed to copy link")))
+    await linkCopy.copy(link)
+  }
+  const linkResult = (space: CloudSpace) => {
+    const link = canLink(space) && buildSpaceLink(space.id)
+    const outcome = link ? linkCopy.outcome(link) : undefined
+    if (outcome === "copied")
+      return t(msg("Link copied. Only members of this Space can open it."))
+    return outcome === "failed" ? t(msg("Failed to copy link")) : ""
   }
 
   const startNewSpace = (name = "") => {
@@ -914,11 +918,21 @@ export default function SpaceSwitcherDialog(
                     <SpaceMark space={space()} class="is-large" />
                     <div class="space-cloud-card-text">
                       <b>{space().name}</b>
-                      <small>
-                        {space().id === current()?.id
-                          ? t(msg("You are here"))
-                          : detail(space())}
-                      </small>
+                      <Show
+                        when={linkResult(space())}
+                        fallback={
+                          <small>
+                            {space().id === current()?.id
+                              ? t(msg("You are here"))
+                              : detail(space())}
+                          </small>
+                        }
+                      >
+                        {(text) => <small class="is-notice">{text()}</small>}
+                      </Show>
+                      <span class="sr-only" role="status">
+                        {linkResult(space())}
+                      </span>
                     </div>
                     <Show when={canLink(space())}>
                       <button
@@ -931,7 +945,13 @@ export default function SpaceSwitcherDialog(
                         title={t(msg("Copy link to this Space"))}
                         onClick={() => void copyLink(space())}
                       >
-                        <BrandIcon name="link" />
+                        <BrandIcon
+                          name={
+                            linkCopy.copied(buildSpaceLink(space().id) ?? "")
+                              ? "check"
+                              : "link"
+                          }
+                        />
                       </button>
                     </Show>
                     <Show

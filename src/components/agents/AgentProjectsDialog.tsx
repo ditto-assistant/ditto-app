@@ -139,7 +139,7 @@ export function AgentProjectsDialog(props: {
     },
     onError: (err) => {
       failed?.(err, {
-        operation: t(msg("Couldn't update this Ditto's projects")),
+        operation: t(msg("Couldn't update this agent's projects")),
       })
     },
   }))
@@ -173,7 +173,7 @@ export function AgentProjectsDialog(props: {
         <Switch>
           <Match when={attached.isError || projects.isError()}>
             <p class="code-repo-note" role="status">
-              <T>Couldn't load this Ditto's projects.</T>
+              <T>Couldn't load this agent's projects.</T>
             </p>
             <Button type="button" variant="outline" onClick={retry}>
               <T>Try again</T>
