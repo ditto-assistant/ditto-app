@@ -95405,6 +95405,26 @@
     "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended.": {
       "hash": "351f655743801bd8",
       "source": "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended."
+    },
+    "Avoid offering to send an agent that is already transferring": {
+      "hash": "6db072cf73b655c6",
+      "source": "Avoid offering to send an agent that is already transferring"
+    },
+    "Ditto now checks for a pending transfer before offering to send an agent, and resumes checking after a temporary loading error.": {
+      "hash": "323ab3d742030c24",
+      "source": "Ditto now checks for a pending transfer before offering to send an agent, and resumes checking after a temporary loading error."
+    },
+    "Library filter Clear buttons now have specific labels, and Tab stays within the filter panel while it is open.": {
+      "hash": "b5d9822dde9569ad",
+      "source": "Library filter Clear buttons now have specific labels, and Tab stays within the filter panel while it is open."
+    },
+    "Navigate the library and agent transfers more easily": {
+      "hash": "260697781cd12811",
+      "source": "Navigate the library and agent transfers more easily"
+    },
+    "Use filters with a keyboard or screen reader": {
+      "hash": "bfa501801a7d81bf",
+      "source": "Use filters with a keyboard or screen reader"
     }
   }
 }
