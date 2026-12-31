@@ -1502,6 +1502,10 @@
       "hash": "3acb8ddd24c092b1",
       "source": "Add a step here"
     },
+    "Select a step to edit it. Use the + between two steps to add one there.": {
+      "hash": "eb05ebf9e9e6a9fb",
+      "source": "Select a step to edit it. Use the + between two steps to add one there."
+    },
     "Add account": {
       "hash": "ee7ee5830f091690",
       "source": "Add account"
