@@ -238,6 +238,9 @@ interface WFStep extends SimpleStep {
 
 type RunMode = "manual" | "once" | "cron" | "event"
 
+// The most runs a schedule may be limited to (backend MaxScheduleMaxRuns).
+const MAX_SCHEDULE_RUNS = 1000
+
 interface WFState {
   name: string
   // "Things that change each time": the workflow's declared inputs.
@@ -247,7 +250,7 @@ interface WFState {
   cronExpr: string
   runAt: string // <input type=datetime-local> local wall-clock
   timezone: string
-  maxRuns: string // "" or "0" = unlimited
+  maxRuns: string // "" = unlimited; see runLimitInvalid
   expiresAt: string // <input type=datetime-local> optional end time
 }
 
@@ -481,6 +484,26 @@ export const WorkflowEditor: Component<{
     return f.runMode === "cron" && !!f.expiresAt && hasPassed(f.expiresAt)
   }
   const needsLaterEnd = () => endPassed() && !keepsSavedEnd()
+  // The run limit a saved schedule was opened with. The backend takes an old
+  // one above the maximum only if it is unchanged.
+  const savedMaxRuns = untrack(() =>
+    savedWorkflow() && props.existing?.automationId ? f.maxRuns : ""
+  )
+  // Blank is how to ask for no limit; the 0 that stands for it in a saved
+  // schedule is never shown here, so a 0 in the field was typed.
+  const runLimitInvalid = () => {
+    if (f.runMode !== "cron" || f.maxRuns.trim() === "") return false
+    if (f.maxRuns === savedMaxRuns) return false
+    const runs = Number(f.maxRuns)
+    return !Number.isInteger(runs) || runs < 1 || runs > MAX_SCHEDULE_RUNS
+  }
+  const runLimitMessage = () =>
+    t(
+      msg(
+        "To limit the runs, enter a whole number from 1 to {{max}}. For no limit, leave it blank."
+      ),
+      { max: MAX_SCHEDULE_RUNS }
+    )
   createEffect(
     () =>
       f.runMode === "once" ? f.runAt : f.runMode === "cron" ? f.expiresAt : "",
@@ -1717,12 +1740,6 @@ export const WorkflowEditor: Component<{
 
   const validationError = (): string | null => {
     if (!f.name.trim()) return t(msg("Give your workflow a name."))
-    if (
-      f.runMode === "cron" &&
-      f.maxRuns.trim() !== "" &&
-      (!Number.isFinite(Number(f.maxRuns)) || Number(f.maxRuns) < 0)
-    )
-      return t(msg("Stop after N runs must be a non-negative number."))
     if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
     if (f.runMode === "cron" && isCronWithoutDay(f.cronExpr))
       return t(msg("Pick a day."))
@@ -1777,6 +1794,7 @@ export const WorkflowEditor: Component<{
     const invalid = validationError()
     if (invalid) return invalid
     if (needsLaterTime()) return t(msg("Pick a time in the future."))
+    if (runLimitInvalid()) return runLimitMessage()
     if (needsLaterEnd()) return t(msg("Pick an end time in the future."))
     if (!inChat() && !isWorkflowRoutingValid(outputRouting())) {
       return t(msg("Enter a chat thread ID for output delivery."))
@@ -2989,7 +3007,7 @@ export const WorkflowEditor: Component<{
               </span>
               <Input
                 type="number"
-                min="0"
+                min="1"
                 step="1"
                 placeholder={t(msg("Unlimited"))}
                 value={f.maxRuns}
@@ -3000,6 +3018,10 @@ export const WorkflowEditor: Component<{
                   })
                 }}
                 class="w-36"
+                aria-invalid={runLimitInvalid() ? "true" : undefined}
+                aria-describedby={
+                  runLimitInvalid() ? "wf-max-runs-invalid" : undefined
+                }
               />
             </label>
             <label class="flex flex-col gap-1">
@@ -3033,6 +3055,11 @@ export const WorkflowEditor: Component<{
               </TextAction>
             </Show>
           </div>
+          <Show when={runLimitInvalid()}>
+            <p id="wf-max-runs-invalid" class="text-xs text-destructive">
+              {runLimitMessage()}
+            </p>
+          </Show>
           <Show when={endPassed()}>
             <p
               id="wf-end-passed"

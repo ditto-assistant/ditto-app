@@ -63434,9 +63434,9 @@
       "hash": "603ac09159317bb7",
       "source": "Stop after N runs (optional)"
     },
-    "Stop after N runs must be a non-negative number.": {
-      "hash": "5d27c02fe7e2ee38",
-      "source": "Stop after N runs must be a non-negative number."
+    "To limit the runs, enter a whole number from 1 to {{max}}. For no limit, leave it blank.": {
+      "hash": "10af6a66f1e38ca1",
+      "source": "To limit the runs, enter a whole number from 1 to {{max}}. For no limit, leave it blank."
     },
     "View final run": {
       "hash": "a5a182dd27f94d3b",
