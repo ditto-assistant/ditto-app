@@ -3,7 +3,8 @@ import { canCopyFile, spaceFileLink } from "./spaceFileActions"
 import SpaceFileDialog from "./SpaceFileDialog"
 import GeneratedImageReportDialog from "./GeneratedImageReportDialog"
 import { Download, Flag } from "lucide-solid"
-import { createSignal, lazy, Loading, Show } from "solid-js"
+import { createSignal, lazy, Loading, onCleanup, Show } from "solid-js"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
@@ -212,6 +213,17 @@ export default function FileRowMenu(props: {
         <DropdownMenuTrigger
           ref={(element: HTMLElement) => {
             trigger = element
+            // Cancel returns focus before keyup. Intercept repeats before Kobalte.
+            const stopRepeat = (event: KeyboardEvent) => {
+              if ((event.key !== "Enter" && event.key !== " ") || !event.repeat)
+                return
+              if (!isComposingKey(event)) event.preventDefault()
+              event.stopPropagation()
+            }
+            element.addEventListener("keydown", stopRepeat, true)
+            onCleanup(() =>
+              element.removeEventListener("keydown", stopRepeat, true)
+            )
           }}
           class="file-row-menu"
           aria-label={t(msg("File actions for {{name}}"), {
