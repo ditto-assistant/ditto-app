@@ -1219,6 +1219,59 @@ it("runs strictly via Desktop local model IPC in local mode, fails closed, and r
       )
     ).rejects.toThrow("Paused")
     expect(receivedDeltas).toEqual(["before-pause "])
+
+    // 9. sovereign-local delta listener also ignores deltas when session is locked/superseded (ctx.current() -> false).
+    const lockedDeltas: string[] = []
+    let isCurrent = true
+    desktopCtx.current = () => isCurrent
+    ;(globalThis as { window?: unknown }).window = {
+      dittoDesktop: {
+        capabilities: {
+          onEvent: (cb: (event: Record<string, unknown>) => void) => {
+            eventCb = cb
+            return () => {
+              eventCb = null
+            }
+          },
+          sovereignLocalAnswer: async (
+            _accountId: string,
+            req: Record<string, unknown>
+          ) => {
+            eventCb?.({
+              scope: "sovereign-local",
+              type: "delta",
+              runId: req.runId,
+              delta: "before-lock ",
+            })
+            isCurrent = false
+            eventCb?.({
+              scope: "sovereign-local",
+              type: "delta",
+              runId: req.runId,
+              delta: "after-lock",
+            })
+            return {
+              ok: true,
+              value: { runId: String(req.runId), answer: "done", rounds: 1 },
+            }
+          },
+        },
+      },
+    }
+    try {
+      await expect(
+        recall.ask(
+          "Locked delta test",
+          "delta-lock-thread",
+          undefined,
+          () => true,
+          (partial) => lockedDeltas.push(partial)
+        )
+      ).rejects.toThrow("Locked")
+      expect(lockedDeltas).toEqual(["before-lock "])
+    } finally {
+      desktopCtx.current = () => true
+    }
   } finally {
     ;(globalThis as { window?: unknown }).window = prevWindow
   }

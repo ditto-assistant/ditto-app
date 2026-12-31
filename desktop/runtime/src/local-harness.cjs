@@ -39,7 +39,10 @@ const SOVEREIGN_MAX_IMAGES = 8
 const SOVEREIGN_MAX_IMAGE_DATA_URL_CHARS = 12 * 1024 * 1024
 const SOVEREIGN_DEFAULT_TIMEOUT_MS = 120_000
 const SOVEREIGN_MAX_TIMEOUT_MS = 300_000
-const SOVEREIGN_IMAGE_TOKEN_ESTIMATE = 1600
+const SOVEREIGN_VISION_PATCH_SIZE = 28
+const SOVEREIGN_MIN_IMAGE_TOKENS = 16
+const SOVEREIGN_IMAGE_FRAMING_TOKENS = 4
+const SOVEREIGN_MAX_IMAGE_DIMENSION = 16_384
 const SOVEREIGN_MIN_OUTPUT_HEADROOM = 256
 const SOVEREIGN_MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
 
@@ -291,6 +294,209 @@ async function probeOpenAiCompatible(baseUrl, fetchImpl = globalThis.fetch, apiK
   }
 }
 
+/**
+ * Decode pixel dimensions from inline PNG, JPEG, GIF, WebP, or BMP headers.
+ * Returns `{ width, height }` or `null` if the header is unrecognized/corrupt.
+ */
+function parseImageDimensionsFromBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 10) return null
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A + length(4) + "IHDR" + width(4BE) + height(4BE)
+  if (
+    buf.length >= 24 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a &&
+    buf.toString("ascii", 12, 16) === "IHDR"
+  ) {
+    const width = buf.readUInt32BE(16)
+    const height = buf.readUInt32BE(20)
+    return width > 0 && height > 0 ? { width, height } : null
+  }
+
+  // GIF: "GIF87a" or "GIF89a" + width(2LE) + height(2LE)
+  if (
+    buf.length >= 10 &&
+    (buf.toString("ascii", 0, 6) === "GIF87a" ||
+      buf.toString("ascii", 0, 6) === "GIF89a")
+  ) {
+    const width = buf.readUInt16LE(6)
+    const height = buf.readUInt16LE(8)
+    return width > 0 && height > 0 ? { width, height } : null
+  }
+
+  // WebP: "RIFF" + size(4) + "WEBP" + chunk ("VP8X" | "VP8L" | "VP8 ")
+  if (
+    buf.length >= 30 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    const chunk = buf.toString("ascii", 12, 16)
+    if (chunk === "VP8X" && buf.length >= 30) {
+      const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16))
+      const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16))
+      return width > 0 && height > 0 ? { width, height } : null
+    }
+    if (chunk === "VP8L" && buf.length >= 25 && buf[20] === 0x2f) {
+      const bits = buf.readUInt32LE(21)
+      const width = (bits & 0x3fff) + 1
+      const height = ((bits >>> 14) & 0x3fff) + 1
+      return width > 0 && height > 0 ? { width, height } : null
+    }
+    if (
+      chunk === "VP8 " &&
+      buf.length >= 30 &&
+      buf[23] === 0x9d &&
+      buf[24] === 0x01 &&
+      buf[25] === 0x2a
+    ) {
+      const width = buf.readUInt16LE(26) & 0x3fff
+      const height = buf.readUInt16LE(28) & 0x3fff
+      return width > 0 && height > 0 ? { width, height } : null
+    }
+  }
+
+  // BMP: "BM" + ... + width(4LE) at 18 + height(4LE) at 22
+  if (buf.length >= 26 && buf[0] === 0x42 && buf[1] === 0x4d) {
+    const width = Math.abs(buf.readInt32LE(18))
+    const height = Math.abs(buf.readInt32LE(22))
+    return width > 0 && height > 0 ? { width, height } : null
+  }
+
+  // JPEG: FF D8 ... walk marker segments to SOF0..SOF15 (excluding DHT/DAC/JPG)
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let pos = 2
+    while (pos + 3 < buf.length) {
+      if (buf[pos] !== 0xff) {
+        pos += 1
+        continue
+      }
+      while (pos < buf.length && buf[pos] === 0xff) pos += 1
+      if (pos >= buf.length) break
+      const marker = buf[pos]
+      pos += 1
+      if (
+        marker === 0x00 ||
+        marker === 0x01 ||
+        (marker >= 0xd0 && marker <= 0xd9)
+      ) {
+        continue
+      }
+      if (pos + 1 >= buf.length) break
+      const segLen = buf.readUInt16BE(pos)
+      if (segLen < 2) break
+      const isSof =
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf)
+      if (isSof && pos + 7 <= buf.length) {
+        const height = buf.readUInt16BE(pos + 3)
+        const width = buf.readUInt16BE(pos + 5)
+        return width > 0 && height > 0 ? { width, height } : null
+      }
+      pos += segLen
+    }
+  }
+
+  return null
+}
+
+/**
+ * Estimate visual token cost for an inline `data:image/*;base64,...` image
+ * from its actual decoded pixel dimensions (Qwen3.5 / Qwen-VL 28x28 merged
+ * patch upper bound) and enforce a maximum dimension limit fail-closed.
+ */
+function estimateInlineImageTokens(dataUrl) {
+  const commaIdx = typeof dataUrl === "string" ? dataUrl.indexOf(",") : -1
+  if (commaIdx < 0) {
+    const err = new Error("Inline image data URL is malformed.")
+    err.code = "sovereign_local_context_exceeded"
+    throw err
+  }
+  const b64 = dataUrl.slice(commaIdx + 1).trim()
+  // Decode header prefix first (fast for PNG/GIF/WebP/typical JPEG); if JPEG
+  // has large EXIF/APP segments before SOF, fall back to full buffer scan.
+  const prefixLen = Math.min(b64.length, 262_144)
+  const alignedPrefix = prefixLen - (prefixLen % 4)
+  let dims = parseImageDimensionsFromBuffer(
+    Buffer.from(b64.slice(0, alignedPrefix || b64.length), "base64")
+  )
+  if (!dims && b64.length > alignedPrefix) {
+    dims = parseImageDimensionsFromBuffer(Buffer.from(b64, "base64"))
+  }
+  if (!dims) {
+    const err = new Error(
+      "Could not read inline image dimensions (supported formats: PNG, JPEG, WebP, GIF, BMP)."
+    )
+    err.code = "sovereign_local_context_exceeded"
+    throw err
+  }
+  if (
+    dims.width > SOVEREIGN_MAX_IMAGE_DIMENSION ||
+    dims.height > SOVEREIGN_MAX_IMAGE_DIMENSION
+  ) {
+    const err = new Error(
+      `Inline image dimensions (${dims.width}x${dims.height}) exceed the local limit (${SOVEREIGN_MAX_IMAGE_DIMENSION}px).`
+    )
+    err.code = "sovereign_local_context_exceeded"
+    throw err
+  }
+  const patchTokens =
+    Math.ceil(dims.width / SOVEREIGN_VISION_PATCH_SIZE) *
+    Math.ceil(dims.height / SOVEREIGN_VISION_PATCH_SIZE)
+  return Math.max(
+    SOVEREIGN_MIN_IMAGE_TOKENS,
+    patchTokens + SOVEREIGN_IMAGE_FRAMING_TOKENS
+  )
+}
+
+/**
+ * Read an HTTP response body with a strict byte cap before parsing JSON,
+ * cancelling the Fetch reader on early exit so connections are released cleanly.
+ */
+async function readBoundedResponseText(
+  res,
+  maxBytes,
+  { code = "sovereign_local_model_failed", label = "Local Sovereign model response" } = {}
+) {
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader()
+    const chunks = []
+    let totalBytes = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        const chunk = value instanceof Uint8Array ? value : Buffer.from(value)
+        totalBytes += chunk.byteLength
+        if (totalBytes > maxBytes) {
+          const err = new Error(`${label} exceeded ${maxBytes} bytes.`)
+          if (code) err.code = code
+          throw err
+        }
+        chunks.push(chunk)
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+    return Buffer.concat(chunks).toString("utf8")
+  }
+  const text = await res.text()
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    const err = new Error(`${label} exceeded ${maxBytes} bytes.`)
+    if (code) err.code = code
+    throw err
+  }
+  return text
+}
+
 function sanitizeSovereignMessages(rawMessages) {
   if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
     throw new Error("Sovereign local completion requires a non-empty messages array.")
@@ -452,6 +658,7 @@ async function consumeOpenAiSseStream(response, onDelta) {
         }
       }
     } finally {
+      await reader.cancel?.().catch(() => {})
       reader.releaseLock?.()
     }
   } else {
@@ -1400,48 +1607,17 @@ class LocalHarness {
       if (!res.ok) {
         throw new Error(`Local model endpoint returned HTTP ${res.status}.`)
       }
-      let rawJsonText = ""
-    if (res.body && typeof res.body.getReader === "function") {
-      const reader = res.body.getReader()
-      const chunks = []
-      let totalBytes = 0
+      const rawJsonText = await readBoundedResponseText(
+        res,
+        SOVEREIGN_MAX_HTTP_RESPONSE_BYTES,
+        { code: "sovereign_local_model_failed", label: "Local model response" }
+      )
+      let data = null
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          const chunk =
-            value instanceof Uint8Array ? value : Buffer.from(value)
-          totalBytes += chunk.byteLength
-          if (totalBytes > SOVEREIGN_MAX_HTTP_RESPONSE_BYTES) {
-            const err = new Error(
-              `Local Sovereign model response exceeded ${SOVEREIGN_MAX_HTTP_RESPONSE_BYTES} bytes.`
-            )
-            err.code = "sovereign_local_model_failed"
-            throw err
-          }
-          chunks.push(chunk)
-        }
-      } finally {
-        reader.releaseLock()
+        data = rawJsonText ? JSON.parse(rawJsonText) : null
+      } catch {
+        data = null
       }
-      rawJsonText = Buffer.concat(chunks).toString("utf8")
-    } else {
-      rawJsonText = await res.text()
-      if (Buffer.byteLength(rawJsonText, "utf8") > SOVEREIGN_MAX_HTTP_RESPONSE_BYTES) {
-        const err = new Error(
-          `Local Sovereign model response exceeded ${SOVEREIGN_MAX_HTTP_RESPONSE_BYTES} bytes.`
-        )
-        err.code = "sovereign_local_model_failed"
-        throw err
-      }
-    }
-
-    let data = null
-    try {
-      data = rawJsonText ? JSON.parse(rawJsonText) : null
-    } catch {
-      data = null
-    }
       const rawText =
         typeof data?.choices?.[0]?.message?.content === "string"
           ? data.choices[0].message.content
@@ -1536,9 +1712,9 @@ class LocalHarness {
     )
 
     // Estimate prompt token footprint against the runtime's reported max_model_len.
-    // Count multimodal images realistically (~1,600 vision tokens per image, not URL length).
+    // Count multimodal images from their actual decoded pixel dimensions (28x28 visual patches).
     let promptTextChars = 0
-    let promptImageCount = 0
+    let promptImageTokens = 0
     for (const m of messages) {
       if (typeof m.content === "string") {
         promptTextChars += m.content.length
@@ -1547,14 +1723,13 @@ class LocalHarness {
           if (p.type === "text") {
             promptTextChars += p.text.length
           } else if (p.type === "image_url") {
-            promptImageCount += 1
+            promptImageTokens += estimateInlineImageTokens(p.image_url?.url)
           }
         }
       }
     }
     const estimatedInputTokens =
-      Math.ceil(promptTextChars / 4) +
-      promptImageCount * SOVEREIGN_IMAGE_TOKEN_ESTIMATE
+      Math.ceil(promptTextChars / 4) + promptImageTokens
     const remainingContextTokens = maxModelLen - estimatedInputTokens
     if (remainingContextTokens < SOVEREIGN_MIN_OUTPUT_HEADROOM) {
       const err = new Error(
@@ -1652,41 +1827,14 @@ class LocalHarness {
       }
     }
 
-    let rawJsonText = ""
-    if (res.body && typeof res.body.getReader === "function") {
-      const reader = res.body.getReader()
-      const chunks = []
-      let totalBytes = 0
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          const chunk =
-            value instanceof Uint8Array ? value : Buffer.from(value)
-          totalBytes += chunk.byteLength
-          if (totalBytes > SOVEREIGN_MAX_HTTP_RESPONSE_BYTES) {
-            const err = new Error(
-              `Local Sovereign model response exceeded ${SOVEREIGN_MAX_HTTP_RESPONSE_BYTES} bytes.`
-            )
-            err.code = "sovereign_local_model_failed"
-            throw err
-          }
-          chunks.push(chunk)
-        }
-      } finally {
-        reader.releaseLock()
+    const rawJsonText = await readBoundedResponseText(
+      res,
+      SOVEREIGN_MAX_HTTP_RESPONSE_BYTES,
+      {
+        code: "sovereign_local_model_failed",
+        label: "Local Sovereign model response",
       }
-      rawJsonText = Buffer.concat(chunks).toString("utf8")
-    } else {
-      rawJsonText = await res.text()
-      if (Buffer.byteLength(rawJsonText, "utf8") > SOVEREIGN_MAX_HTTP_RESPONSE_BYTES) {
-        const err = new Error(
-          `Local Sovereign model response exceeded ${SOVEREIGN_MAX_HTTP_RESPONSE_BYTES} bytes.`
-        )
-        err.code = "sovereign_local_model_failed"
-        throw err
-      }
-    }
+    )
 
     let data = null
     try {

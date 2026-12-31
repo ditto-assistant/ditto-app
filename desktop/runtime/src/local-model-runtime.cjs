@@ -148,7 +148,18 @@ function buildEngineLaunchSpec({
         ],
         baseUrl: `http://${safeHost}:${safePort}/v1`,
       }
-    case "ollama":
+    case "ollama": {
+      if (
+        typeof modelPath === "string" &&
+        modelPath.trim() &&
+        (/\.gguf$/i.test(modelPath.trim()) ||
+          path.isAbsolute(modelPath.trim()) ||
+          fs.existsSync(modelPath.trim()))
+      ) {
+        throw new Error(
+          "Ollama cannot directly serve raw downloaded model files; install llama-server for GGUF artifacts."
+        )
+      }
       return {
         command: binaryPath || "ollama",
         args: ["serve"],
@@ -157,6 +168,7 @@ function buildEngineLaunchSpec({
           OLLAMA_HOST: `${safeHost}:${safePort}`,
         },
       }
+    }
     default:
       throw new Error(`Unsupported local model runtime engine "${String(engine)}".`)
   }
@@ -305,10 +317,20 @@ class LocalModelRuntimeSupervisor {
   pickEngineForManifest(manifest, preferredEngine = null) {
     const detected = this.detectEngines()
     const available = detected.filter((e) => e.available)
+    const format = manifest?.format || null
+    const formatAllowed =
+      format === "mlx"
+        ? new Set(["vllm-mlx", "mlx_vlm.server", "mlx_lm.server"])
+        : format === "gguf"
+          ? new Set(["llama-server"])
+          : format === "ollama"
+            ? new Set(["ollama"])
+            : null
+
     const manifestEngines = Array.isArray(manifest?.runtime?.engines)
       ? manifest.runtime.engines.filter((e) => typeof e === "string" && e.trim())
       : []
-    const allowSet =
+    const manifestAllowSet =
       manifestEngines.length > 0
         ? new Set([
             ...manifestEngines,
@@ -316,30 +338,34 @@ class LocalModelRuntimeSupervisor {
           ])
         : null
 
-    const allowedAvailable = allowSet
-      ? available.filter((e) => allowSet.has(e.id))
-      : available
+    const allowedAvailable = available.filter((e) => {
+      if (formatAllowed && !formatAllowed.has(e.id)) return false
+      if (manifestAllowSet && !manifestAllowSet.has(e.id)) return false
+      return true
+    })
 
     const wantedOrder = []
     if (preferredEngine) {
-      if (!allowSet || allowSet.has(preferredEngine)) {
+      if (
+        (!formatAllowed || formatAllowed.has(preferredEngine)) &&
+        (!manifestAllowSet || manifestAllowSet.has(preferredEngine))
+      ) {
         wantedOrder.push(preferredEngine)
       }
     }
     if (manifest?.runtime?.engine) wantedOrder.push(manifest.runtime.engine)
     if (manifestEngines.length > 0) wantedOrder.push(...manifestEngines)
 
-    if (manifest?.format === "mlx") {
+    if (format === "mlx") {
       if (manifest?.runtime?.supports_vision) {
         wantedOrder.push("vllm-mlx", "mlx_vlm.server", "mlx_lm.server")
       } else {
         wantedOrder.push("vllm-mlx", "mlx_lm.server", "mlx_vlm.server")
       }
-    } else if (manifest?.format === "gguf") {
-      // Do not silently fall back to Ollama for raw downloaded GGUF files unless
-      // the manifest explicitly allows it or the caller explicitly requests it.
+    } else if (format === "gguf") {
+      // Raw downloaded GGUF files require llama-server; never fall back to Ollama.
       wantedOrder.push("llama-server")
-    } else if (manifest?.format === "ollama") {
+    } else if (format === "ollama") {
       wantedOrder.push("ollama")
     } else {
       wantedOrder.push("vllm-mlx", "mlx_lm.server", "llama-server", "ollama")
@@ -350,7 +376,7 @@ class LocalModelRuntimeSupervisor {
       if (found) return found
     }
     // Never fall back outside the manifest's declared format or engine allow-list.
-    if (allowSet || manifest?.format === "mlx" || manifest?.format === "gguf" || manifest?.format === "ollama") {
+    if (manifestAllowSet || formatAllowed) {
       return null
     }
     return allowedAvailable[0] || null
@@ -542,45 +568,15 @@ class LocalModelRuntimeSupervisor {
       }
       const probe = await probeLoopbackRuntime(spec.baseUrl, this.fetchImpl, 1000)
       if (probe.healthy) {
-        // When Ollama is explicitly selected with a local GGUF artifact on disk,
-        // import/register it under servedModel before reporting healthy (fail closed).
-        if (
-          picked.id === "ollama" &&
-          resolvedModelPath &&
-          fs.existsSync(resolvedModelPath) &&
-          fs.statSync(resolvedModelPath).isFile()
-        ) {
-          const rootUrl = spec.baseUrl.replace(/\/v1$/, "")
-          const safeModelPath = resolvedModelPath.replace(/"/g, '\\"')
-          const numCtx = Math.min(
-            DEFAULT_MAX_CONTEXT_CAP,
-            Number(manifest?.context_window) || DEFAULT_MAX_CONTEXT_CAP
+        // For Ollama manifests (pre-registered Ollama tags), fail closed if
+        // the requested servedModel is not actually loaded/registered in Ollama.
+        if (picked.id === "ollama" && servedModel) {
+          const hasModel = probe.models.some(
+            (m) => m.id === servedModel || m.id === `${servedModel}:latest`
           )
-          const modelfile = `FROM "${safeModelPath}"\nPARAMETER num_ctx ${numCtx}\n`
-          let createRes
-          try {
-            createRes = await this.fetchImpl(`${rootUrl}/api/create`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              redirect: "manual",
-              body: JSON.stringify({
-                name: servedModel,
-                model: servedModel,
-                modelfile,
-                stream: false,
-              }),
-              signal: AbortSignal.timeout(Math.max(5_000, this.startupTimeoutMs)),
-            })
-          } catch (err) {
+          if (!hasModel) {
             await this.stop()
-            const msg = `Failed to register downloaded GGUF in Ollama: ${err?.message || "request failed"}`
-            this._state.status = "error"
-            this._state.lastError = msg
-            throw new Error(msg)
-          }
-          if (!createRes.ok) {
-            await this.stop()
-            const msg = `Failed to register downloaded GGUF in Ollama (HTTP ${createRes.status}).`
+            const msg = `Selected Ollama model "${servedModel}" is not registered in Ollama.`
             this._state.status = "error"
             this._state.lastError = msg
             throw new Error(msg)

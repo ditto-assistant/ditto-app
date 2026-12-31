@@ -71,10 +71,12 @@ export function SovereignLocalModelsCard(props: {
       bridge.localModelsStatus(uid),
       bridge.localModelsRuntimeStatus?.(uid, { probe: true }),
     ])
-    const nextMode: SovereignInferenceMode =
-      vaultState?.inferenceMode === "local" ? "local" : "cloud_zdr"
-    setMode(nextMode)
-    props.onModeChange?.(nextMode)
+    if (vaultState) {
+      const nextMode: SovereignInferenceMode =
+        vaultState.inferenceMode === "local" ? "local" : "cloud_zdr"
+      setMode(nextMode)
+      props.onModeChange?.(nextMode)
+    }
     if (modelsRes.ok) {
       setCatalogStatus(modelsRes.value)
     }

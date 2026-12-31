@@ -36,6 +36,8 @@ import {
 import SovereignMemoryPanel, {
   SovereignMemorySection,
 } from "./SovereignMemoryPanel"
+import { useLocalSovereignDevice } from "@/hooks/useSovereignMemory"
+import { queryData } from "@/lib/queryData"
 
 const uid = "panel-user"
 const [activeUid, setActiveUid] = createSignal(uid)
@@ -666,10 +668,73 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
         ).toHaveTextContent("Local model mode is on")
       )
 
+      // A transient loadState failure during refresh must NOT overwrite saved local mode with cloud_zdr.
+      const origGet = IDBObjectStore.prototype.get
+      const failStateSpy = vi
+        .spyOn(IDBObjectStore.prototype, "get")
+        .mockImplementation(function (this: IDBObjectStore, ...args) {
+          if (this.name === "state") {
+            throw new Error("transient storage read error")
+          }
+          return origGet.apply(this, args)
+        })
+      try {
+        await fireEvent.click(
+          screen.getByTestId("sovereign-check-model-updates")
+        )
+        await waitFor(() => expect(checkUpdatesMock).toHaveBeenCalledTimes(2))
+        expect(
+          screen.getByTestId("sovereign-flow-inference")
+        ).toHaveTextContent("Local model mode is on")
+        expect(
+          screen.getByTestId("sovereign-flow-inference").textContent
+        ).not.toContain("zero data retention model")
+      } finally {
+        failStateSpy.mockRestore()
+      }
+
       // Must still pass strict customer copy hygiene check.
       expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
     } finally {
       ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
+  })
+
+  it("preserves useLocalSovereignDevice error state when loadState rejects", async () => {
+    await enrollThisBrowser()
+    const origGet = IDBObjectStore.prototype.get
+    const failStateSpy = vi
+      .spyOn(IDBObjectStore.prototype, "get")
+      .mockImplementation(function (this: IDBObjectStore, ...args) {
+        if (this.name === "state") {
+          throw new Error("storage read failed")
+        }
+        return origGet.apply(this, args)
+      })
+    try {
+      const queryRef: {
+        current: ReturnType<typeof useLocalSovereignDevice> | null
+      } = { current: null }
+      function Probe() {
+        const local = useLocalSovereignDevice(() => true)
+        queryRef.current = local
+        return (
+          <div data-testid="local-device-probe">
+            {local.isError ? "error" : local.isSuccess ? "ok" : "pending"}
+          </div>
+        )
+      }
+      mount(() => <Probe />)
+      await waitFor(() =>
+        expect(screen.getByTestId("local-device-probe")).toHaveTextContent(
+          "error"
+        )
+      )
+      expect(queryRef.current?.isSuccess).toBe(false)
+      expect(queryRef.current?.isError).toBe(true)
+      expect(queryData(queryRef.current!)).toBeUndefined()
+    } finally {
+      failStateSpy.mockRestore()
     }
   })
 })

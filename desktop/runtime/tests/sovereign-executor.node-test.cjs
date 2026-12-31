@@ -14,6 +14,20 @@ const {
   buildSovereignMessages,
 } = require("../src/sovereign-executor.cjs")
 
+function makePngDataUrl(width, height) {
+  const buf = Buffer.alloc(33)
+  // PNG magic
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0)
+  // IHDR chunk length (13) + type ("IHDR") + width/height
+  buf.writeUInt32BE(13, 8)
+  buf.write("IHDR", 12, "ascii")
+  buf.writeUInt32BE(width, 16)
+  buf.writeUInt32BE(height, 20)
+  buf[24] = 8 // bit depth
+  buf[25] = 2 // RGB
+  return `data:image/png;base64,${buf.toString("base64")}`
+}
+
 const SIDECAR_BIN = path.resolve(
   __dirname,
   "../native/bin",
@@ -133,7 +147,7 @@ test("LocalHarness.runSovereignLocalCompletion lifts limits up to max_model_len,
             { type: "text", text: "U".repeat(12000) },
             {
               type: "image_url",
-              image_url: { url: "data:image/png;base64,iVBORw0KGgo=" },
+              image_url: { url: makePngDataUrl(280, 280) },
             },
           ],
         },
@@ -525,29 +539,107 @@ test("SovereignLocalExecutor buffers intermediate text from tool-call rounds and
     (err) => err?.code === "sovereign_local_context_exceeded"
   )
 
-  // 3. Single image counts realistically (~1600 tokens) and rejects against 1024-token context.
+  // 3. Resolution-aware image token estimation:
+  //    - A 280x280 PNG (~104 visual tokens) fits cleanly inside a 1024-token context.
+  //    - A 4096x4096 PNG (~21,613 visual tokens, well above 1,600) is rejected locally
+  //      with sovereign_local_context_exceeded without hitting /chat/completions.
+  mode = "tool"
+  let chatCallsBeforeImage = round
+  const smallImgRes = await harness.runSovereignLocalCompletion({
+    baseUrl,
+    model: "ditto-2b-smallctx",
+    stream: true,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Describe" },
+          { type: "image_url", image_url: { url: makePngDataUrl(280, 280) } },
+        ],
+      },
+    ],
+  })
+  assert.equal(smallImgRes.ok, true)
+  assert.ok(round > chatCallsBeforeImage)
+
+  // High-res image exceeding 1,600 tokens AND exceeding an 8,192-token window must reject locally.
+  let highResChatCalls = 0
+  const highResHarness = new LocalHarness({
+    dbPath: path.join(dir, "h-img.sqlite"),
+    bindingPath: path.join(dir, "missing.node"),
+    openaiCompatBaseUrl: baseUrl,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/models")) {
+        return new Response(
+          JSON.stringify({ data: [{ id: "ditto-9b-vlm", max_model_len: 8192 }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      highResChatCalls += 1
+      return new Response("{}", { status: 200 })
+    },
+  })
   await assert.rejects(
     () =>
-      harness.runSovereignLocalCompletion({
+      highResHarness.runSovereignLocalCompletion({
         baseUrl,
-        model: "ditto-2b-smallctx",
+        model: "ditto-9b-vlm",
         messages: [
           {
             role: "user",
             content: [
-              { type: "image_url", image_url: { url: "data:image/png;base64,AA==" } },
+              { type: "image_url", image_url: { url: makePngDataUrl(4096, 4096) } },
             ],
           },
         ],
       }),
     (err) => err?.code === "sovereign_local_context_exceeded"
   )
+  assert.equal(highResChatCalls, 0)
 
-  // 4. Oversized non-stream JSON response body is rejected before JSON.parse.
-  mode = "oversized"
+  // 4. Oversized non-stream JSON response body is rejected before JSON.parse and cancels the reader.
+  let readerCancelled = false
+  let readerReleased = false
+  const oversizedHarness = new LocalHarness({
+    dbPath: path.join(dir, "h-over.sqlite"),
+    bindingPath: path.join(dir, "missing.node"),
+    openaiCompatBaseUrl: baseUrl,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/models")) {
+        return new Response(
+          JSON.stringify({ data: [{ id: "ditto-2b-smallctx", max_model_len: 8192 }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      let reads = 0
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          getReader() {
+            return {
+              async read() {
+                reads += 1
+                if (reads <= 4) {
+                  return { done: false, value: Buffer.alloc(700 * 1024, 0x61) }
+                }
+                return { done: true, value: undefined }
+              },
+              async cancel() {
+                readerCancelled = true
+              },
+              releaseLock() {
+                readerReleased = true
+              },
+            }
+          },
+        },
+      }
+    },
+  })
   await assert.rejects(
     () =>
-      harness.runSovereignLocalCompletion({
+      oversizedHarness.runSovereignLocalCompletion({
         baseUrl,
         model: "ditto-2b-smallctx",
         stream: false,
@@ -555,4 +647,6 @@ test("SovereignLocalExecutor buffers intermediate text from tool-call rounds and
       }),
     (err) => err?.code === "sovereign_local_model_failed"
   )
+  assert.equal(readerCancelled, true)
+  assert.equal(readerReleased, true)
 })

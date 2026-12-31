@@ -146,11 +146,7 @@ export function useLocalSovereignDevice(enabled: Accessor<boolean>) {
     queryFn: async (): Promise<LocalDeviceView> => {
       const uid = user()?.uid ?? ""
       const device = uid ? await store().loadDevice(uid) : null
-      const state = uid
-        ? await store()
-            .loadState(uid)
-            .catch(() => null)
-        : null
+      const state = uid ? await store().loadState(uid) : null
       return {
         deviceId: device?.deviceId ?? null,
         platform: sovereignPlatform(),

@@ -79,13 +79,14 @@ test("ensureTokenizerToolParserConfig patches tokenizer_config.json with tool_pa
   assert.throws(() => ensureTokenizerToolParserConfig(dir, "qwen3_coder"))
 })
 
-test("LocalModelRuntimeSupervisor enforces manifest engines allow-list, imports GGUF on Ollama with port + fail-closed, and ignores stale child events", async (t) => {
+test("LocalModelRuntimeSupervisor excludes Ollama for raw GGUF files, enforces engines allow-list, validates Ollama model presence, and ignores stale child events", async (t) => {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-rt-ollama-"))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const ggufPath = path.join(dir, "model.gguf")
   await fsp.writeFile(ggufPath, Buffer.from("GGUF-test"))
 
-  // 1. Raw GGUF manifest without Ollama in engines must NOT silently fall back to Ollama.
+  // 1. Raw GGUF manifests MUST NOT select Ollama when llama-server is unavailable
+  //    (even if Ollama is listed in engines or requested as preferredEngine).
   const onlyOllama = new LocalModelRuntimeSupervisor({
     platform: "linux",
     whichImpl: (cmd) => (cmd === "ollama" ? "/usr/bin/ollama" : null),
@@ -97,6 +98,27 @@ test("LocalModelRuntimeSupervisor enforces manifest engines allow-list, imports 
     }),
     null
   )
+  assert.equal(
+    onlyOllama.pickEngineForManifest(
+      {
+        format: "gguf",
+        runtime: { engines: ["llama-server", "ollama"] },
+      },
+      "ollama"
+    ),
+    null
+  )
+  assert.throws(
+    () =>
+      buildEngineLaunchSpec({
+        engine: "ollama",
+        modelPath: ggufPath,
+        servedModel: "ditto-2b",
+        port: 8781,
+      }),
+    /cannot directly serve raw downloaded model files/i
+  )
+
   // Manifest engines allow-list rejects unlisted engines even if available.
   const mlxOnly = new LocalModelRuntimeSupervisor({
     platform: "darwin",
@@ -110,27 +132,13 @@ test("LocalModelRuntimeSupervisor enforces manifest engines allow-list, imports 
     null
   )
 
-  // 2. When Ollama is explicitly allowed/selected, honor OLLAMA_HOST port and register GGUF via /api/create (failing closed on error).
-  let createCalls = []
-  let failCreate = false
-  const server = createServer(async (req, res) => {
-    const chunks = []
-    for await (const c of req) chunks.push(c)
+  // 2. For native `format: "ollama"` manifests, honor OLLAMA_HOST port and verify
+  //    the selected servedModel is registered in /v1/models (failing closed if absent).
+  let availableModels = [{ id: "ditto-2b:latest" }]
+  const server = createServer((req, res) => {
     if (req.url === "/health" || req.url === "/v1/models") {
       res.writeHead(200, { "content-type": "application/json" })
-      res.end(JSON.stringify({ status: "ok", data: [{ id: "ditto-2b" }] }))
-      return
-    }
-    if (req.url === "/api/create" && req.method === "POST") {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
-      createCalls.push(body)
-      if (failCreate) {
-        res.writeHead(500, { "content-type": "application/json" })
-        res.end(JSON.stringify({ error: "import failed" }))
-        return
-      }
-      res.writeHead(200, { "content-type": "application/json" })
-      res.end(JSON.stringify({ status: "success" }))
+      res.end(JSON.stringify({ status: "ok", data: availableModels }))
       return
     }
     res.writeHead(404).end()
@@ -149,7 +157,6 @@ test("LocalModelRuntimeSupervisor enforces manifest engines allow-list, imports 
     child.stdout = new EventEmitter()
     child.stderr = new EventEmitter()
     child.kill = () => {
-      // Simulate delayed exit so stale child events can be tested explicitly.
       setImmediate(() => child.emit("exit", 0, "SIGTERM"))
       return true
     }
@@ -166,30 +173,23 @@ test("LocalModelRuntimeSupervisor enforces manifest engines allow-list, imports 
 
   const started = await supervisor.start({
     port,
-    engine: "ollama",
-    modelPath: ggufPath,
-    modelId: "ditto/qwen35-2b-gguf",
+    modelId: "ditto-2b",
     manifest: {
-      format: "gguf",
+      format: "ollama",
       context_window: 32768,
-      runtime: { engines: ["llama-server", "ollama"], served_model: "ditto-2b" },
+      runtime: { engines: ["ollama"], served_model: "ditto-2b" },
     },
   })
   assert.equal(started.status, "running")
   assert.equal(lastSpawnEnv.OLLAMA_HOST, `127.0.0.1:${port}`)
-  assert.equal(createCalls.length, 1)
-  assert.equal(createCalls[0].name, "ditto-2b")
-  assert.match(createCalls[0].modelfile, new RegExp(ggufPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
 
   // 3. Stale child error/exit events must NEVER clobber replacement supervisor state.
   const firstChild = children[0]
   await supervisor.start({
     port,
-    engine: "ollama",
-    modelPath: ggufPath,
-    modelId: "ditto/qwen35-2b-gguf",
+    modelId: "ditto-2b",
     manifest: {
-      format: "gguf",
+      format: "ollama",
       context_window: 32768,
       runtime: { engines: ["ollama"], served_model: "ditto-2b" },
     },
@@ -201,23 +201,42 @@ test("LocalModelRuntimeSupervisor enforces manifest engines allow-list, imports 
   assert.equal(supervisor._state.pid, secondPid)
   assert.equal(supervisor._state.lastError, null)
 
-  // 4. Fail closed if Ollama GGUF import fails.
-  failCreate = true
+  // 4. Fail closed if the requested Ollama model is not registered.
+  availableModels = [{ id: "other-model:latest" }]
   await assert.rejects(
     () =>
       supervisor.start({
         port,
-        engine: "ollama",
-        modelPath: ggufPath,
-        modelId: "ditto/qwen35-2b-gguf",
+        modelId: "ditto-2b",
         manifest: {
-          format: "gguf",
+          format: "ollama",
           runtime: { engines: ["ollama"], served_model: "ditto-2b" },
         },
       }),
-    /Failed to register downloaded GGUF in Ollama/
+    /not registered in Ollama/
   )
   assert.equal(supervisor._state.status, "error")
+
+  // 5. Failed tokenizer_config.json patch prevents MLX runtime from spawning.
+  const brokenMlxDir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-broken-mlx-"))
+  t.after(() => fs.rmSync(brokenMlxDir, { recursive: true, force: true }))
+  await fsp.writeFile(path.join(brokenMlxDir, "tokenizer_config.json"), "{broken", "utf8")
+  let spawnedBroken = false
+  const brokenSup = new LocalModelRuntimeSupervisor({
+    platform: "darwin",
+    spawnImpl: () => {
+      spawnedBroken = true
+      return new EventEmitter()
+    },
+    whichImpl: (cmd) => (cmd === "mlx_lm.server" ? "/usr/local/bin/mlx_lm.server" : null),
+  })
+  await assert.rejects(() =>
+    brokenSup.start({
+      modelPath: brokenMlxDir,
+      manifest: { format: "mlx", runtime: { engines: ["mlx_lm.server"] } },
+    })
+  )
+  assert.equal(spawnedBroken, false)
 })
 
 test("LocalModelRuntimeSupervisor probes /health + /v1/models max_model_len and manages start/stop cleanly", async (t) => {
