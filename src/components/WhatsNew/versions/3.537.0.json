@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A smoother way to start a conversation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep long launcher prompts in view",
+          "description": "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing."
+        },
+        {
+          "type": "improved",
+          "title": "Start typing right after choosing an agent",
+          "description": "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click."
+        }
+      ]
+    }
+  ]
+}

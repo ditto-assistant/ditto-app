@@ -96397,6 +96397,98 @@
     "Run workflows with the information they need": {
       "hash": "404d2f56e16a7690",
       "source": "Run workflows with the information they need"
+    },
+    "A smoother way to start a conversation": {
+      "source": "A smoother way to start a conversation",
+      "hash": "a7419cda7af9ca78"
+    },
+    "Browse your ChatGPT chats from the Desktop launcher": {
+      "source": "Browse your ChatGPT chats from the Desktop launcher",
+      "hash": "8d8c68f4ce1ae463"
+    },
+    "Clear mobile chat searches when you leave": {
+      "source": "Clear mobile chat searches when you leave",
+      "hash": "ec385ceea81f13c7"
+    },
+    "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click.": {
+      "source": "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click.",
+      "hash": "a97cbb01189e7423"
+    },
+    "Close the Desktop launcher reliably": {
+      "source": "Close the Desktop launcher reliably",
+      "hash": "312155276746f3c9"
+    },
+    "Closing the phone drawer or pressing Escape now clears your All chats search, so an old search won’t filter the list the next time you open it.": {
+      "source": "Closing the phone drawer or pressing Escape now clears your All chats search, so an old search won’t filter the list the next time you open it.",
+      "hash": "70939bfc19861938"
+    },
+    "Escape and clicks outside the launcher now dismiss it consistently, including when you reopen it quickly.": {
+      "source": "Escape and clicks outside the launcher now dismiss it consistently, including when you reopen it quickly.",
+      "hash": "ab67baf98f1e3410"
+    },
+    "Find and open the conversations you need": {
+      "source": "Find and open the conversations you need",
+      "hash": "2b4d81f753593efa"
+    },
+    "Holding Enter while moving between memory topics no longer disrupts keyboard navigation.": {
+      "source": "Holding Enter while moving between memory topics no longer disrupts keyboard navigation.",
+      "hash": "15b54b9c9db7e897"
+    },
+    "Keep long launcher prompts in view": {
+      "source": "Keep long launcher prompts in view",
+      "hash": "220f9f9a76d1abc8"
+    },
+    "Keep memory topic navigation steady": {
+      "source": "Keep memory topic navigation steady",
+      "hash": "44d6425411e18527"
+    },
+    "Keep navigation and the launcher predictable": {
+      "source": "Keep navigation and the launcher predictable",
+      "hash": "a9f04894ea6fefc8"
+    },
+    "Keep workflow Try it results in view": {
+      "source": "Keep workflow Try it results in view",
+      "hash": "adc212049c9b8207"
+    },
+    "Start typing right after choosing an agent": {
+      "source": "Start typing right after choosing an agent",
+      "hash": "05401a28c40ade39"
+    },
+    "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing.": {
+      "source": "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing.",
+      "hash": "52984420c9369745"
+    },
+    "The launcher can now list chats from ChatGPT and open the conversation you choose. If ChatGPT needs to be brought into view first, the launcher lets you know and checks again once it is visible.": {
+      "source": "The launcher can now list chats from ChatGPT and open the conversation you choose. If ChatGPT needs to be brought into view first, the launcher lets you know and checks again once it is visible.",
+      "hash": "fbc3217ec030ef72"
+    },
+    "When Try it takes you to a required workflow field or its report, the page now stays scrolled to the relevant content instead of jumping back to its previous position.": {
+      "source": "When Try it takes you to a required workflow field or its report, the page now stays scrolled to the relevant content instead of jumping back to its previous position.",
+      "hash": "3c940ed8a1445292"
+    },
+    "Links in to-do items are now easier to distinguish and read, so you can tell where they lead.": {
+      "hash": "8bc748e21920b3e8",
+      "source": "Links in to-do items are now easier to distinguish and read, so you can tell where they lead."
+    },
+    "Make to-do links easier to read": {
+      "hash": "b7ce653f0c8caa3e",
+      "source": "Make to-do links easier to read"
+    },
+    "Message agents from any Space in the Desktop launcher": {
+      "hash": "c9b6bcd88b8761ba",
+      "source": "Message agents from any Space in the Desktop launcher"
+    },
+    "Reach agents across your Spaces": {
+      "hash": "89a8194954326ffb",
+      "source": "Reach agents across your Spaces"
+    },
+    "See links clearly in your to-dos": {
+      "hash": "f4e3ac4a505d596e",
+      "source": "See links clearly in your to-dos"
+    },
+    "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there.": {
+      "hash": "9b443f54ff5f986d",
+      "source": "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there."
     }
   }
 }
