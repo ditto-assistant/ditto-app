@@ -95197,6 +95197,18 @@
     "The Edit agent view now shows every top subject, making it easier to review the full set while updating your agent.": {
       "hash": "2bb2ee3ccdb514d7",
       "source": "The Edit agent view now shows every top subject, making it easier to review the full set while updating your agent."
+    },
+    "Holding Enter while answering a workflow question or loading older notifications no longer repeats the action. Enter still works to confirm text from an input method editor.": {
+      "hash": "6230553baa32636e",
+      "source": "Holding Enter while answering a workflow question or loading older notifications no longer repeats the action. Enter still works to confirm text from an input method editor."
+    },
+    "Prevent repeated actions from a held key": {
+      "hash": "2298c255743dc5e2",
+      "source": "Prevent repeated actions from a held key"
+    },
+    "Use Enter without repeating notification actions": {
+      "hash": "1b18e681242d4753",
+      "source": "Use Enter without repeating notification actions"
     }
   }
 }
