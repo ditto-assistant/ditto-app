@@ -56,6 +56,7 @@ import { LinkPreviewCard } from "@/components/chat-message/LinkPreviewCard"
 import { InlineLinkPreviewPopover } from "@/components/chat-message/InlineLinkPreviewPopover"
 import {
   buildCompactLinkFallback,
+  formatLinkTail,
   isCustomLinkLabel,
   isPreviewableLinkUrl,
 } from "@/lib/linkPreview"
@@ -712,6 +713,18 @@ const withDittoLinksDisabled = <T,>(run: () => T): T => {
 // hover or long press) and a link alone in its paragraph as a full preview
 // card, while non-chat surfaces render the exact plain anchor HTML as before.
 let linkPreviewsEnabled = false
+// Set while rendering text a person typed: indents and runs of spaces show,
+// and a bare link shows its path as well as its site.
+let typedText = false
+const withTypedText = <T,>(run: () => T): T => {
+  const previous = typedText
+  typedText = true
+  try {
+    return run()
+  } finally {
+    typedText = previous
+  }
+}
 // Set while rendering a paragraph whose only content is one previewable link.
 let standaloneLinkParagraph = false
 
@@ -795,8 +808,9 @@ marked.use({
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
     paragraph({ tokens }: Tokens.Paragraph) {
+      const open = typedText ? '<p class="typed-text">' : "<p>"
       if (!linkPreviewsEnabled || !isStandaloneLinkParagraph(tokens)) {
-        return `<p>${this.parser.parseInline(tokens)}</p>\n`
+        return `${open}${this.parser.parseInline(tokens)}</p>\n`
       }
       standaloneLinkParagraph = true
       try {
@@ -804,6 +818,12 @@ marked.use({
       } finally {
         standaloneLinkParagraph = false
       }
+    },
+    text(token: Tokens.Text | Tokens.Escape) {
+      // Only a list item's own line is a text block with inline tokens.
+      return typedText && "tokens" in token && token.tokens
+        ? `<span class="typed-text">${this.parser.parseInline(token.tokens)}</span>`
+        : false
     },
     html({ text, block }: Tokens.HTML | Tokens.Tag) {
       return block ? renderSafeStyledHtml(text) : renderSafeInlineHtmlTag(text)
@@ -894,12 +914,17 @@ marked.use({
         }
         // In prose: a globe and the link text, underlined. The preview (with
         // Copy) opens on hover, focus or long press. A bare URL reads as its
-        // domain; the full URL is in the preview. The globe is drawn by our
-        // own CSS, so showing a reply loads nothing.
+        // domain; the full URL is in the preview. In a person's own message it
+        // reads as domain and path, so two links to one site differ. The globe
+        // is drawn by our own CSS, so showing a reply loads nothing.
         const icon = `<span class="chat-inline-link-icon" aria-hidden="true"></span>`
         const label = customLabel
           ? renderLinkText(text)
           : escapeHtml(fallback.domain || href)
+        const tail =
+          typedText && !customLabel && !fallback.intentBadge
+            ? formatLinkTail(href)
+            : ""
         const ariaLabel = customLabel
           ? ""
           : ` aria-label="${escapeHtmlAttribute(href)}"`
@@ -911,7 +936,7 @@ marked.use({
           plainLabel && firstSpace > 0
             ? `<span class="chat-inline-link-lead">${icon}${label.slice(0, firstSpace)}</span>${label.slice(firstSpace)}`
             : plainLabel
-              ? `<span class="chat-inline-link-lead">${icon}${label}</span>`
+              ? `<span class="chat-inline-link-lead">${icon}${label}</span>${tail && `<wbr>${escapeHtml(tail)}`}`
               : `${icon}${label}`
         return `<a class="chat-inline-link" href="${escapedHref}" target="_blank" rel="noopener noreferrer" data-inline-link-url="${escapedHref}"${labelAttr}${ariaLabel}><span class="chat-inline-link-label">${glued}</span></a>`
       }
@@ -1046,7 +1071,11 @@ export const renderMarkdownBlocks = (
       ? brandedConnectorsVersion()
       : 0
     const render = (token: Token) =>
-      sanitizeRenderedMarkdown(marked.parser([token]) as string)
+      sanitizeRenderedMarkdown(
+        (typed
+          ? withTypedText(() => marked.parser([token]))
+          : marked.parser([token])) as string
+      )
     let growing = -1
     if (streaming)
       for (let index = tokens.length - 1; index >= 0; index -= 1)

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read more CSV files correctly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep columns aligned in CSV files",
+          "description": "CSV files that use semicolons or tabs as separators now open with their values in the correct columns. Separator detection also ignores commas in the header when choosing how to split the file."
+        }
+      ]
+    }
+  ]
+}

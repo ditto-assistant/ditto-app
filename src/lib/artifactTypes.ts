@@ -243,10 +243,21 @@ export function uploadArtifactPlan(
     : { encoding: "unsupported" }
 }
 
+/**
+ * A tab-separated file. The Library stores it as a text document
+ * ("rows.tsv.md"); a `.tsv` attachment has no readable text to show as a table.
+ */
+export const isTsvArtifact = (artifact: AgentArtifact) =>
+  isMarkdownArtifact(artifact) &&
+  /\.tsv(\.md)?(?:[?#].*)?$/i.test(
+    artifact.originalFilename || artifact.path || artifact.title
+  )
+
 // Filename endings are included so `.csv` files stored under the markdown
 // file type still get the spreadsheet display route: Ditto Code outputs keep
 // the bare `.csv` name, and the artifacts tool wraps documents as `.csv.md`.
 export const isCsvArtifact = (artifact: AgentArtifact) => {
+  if (isTsvArtifact(artifact)) return true
   if (
     artifact.contentType.toLowerCase().split(";")[0]?.trim() === "text/csv" ||
     artifact.fileType.toLowerCase() === "csv"
@@ -598,6 +609,7 @@ export const getArtifactKindLabel = (
   if (isSpreadsheetArtifact(artifact)) return "Spreadsheet"
   if (isVideoArtifact(artifact, attachment)) return "Video"
   if (isAudioArtifact(artifact)) return "Audio"
+  if (isTsvArtifact(artifact)) return "TSV"
   if (isCsvArtifact(artifact)) return "CSV"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"

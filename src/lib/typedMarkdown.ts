@@ -21,8 +21,51 @@ export function opensTypedEmphasis(before: string): boolean {
 
 const literal = (raw: string): Tokens.Text => ({ type: "text", raw, text: raw })
 
+// marked ends a paragraph at an indented "# note"; the box shows it as text.
+const paragraphRules = new WeakMap<RegExp, RegExp>()
+const typedParagraph = (rule: RegExp) => {
+  let typed = paragraphRules.get(rule)
+  if (!typed) {
+    typed = new RegExp(
+      rule.source.replaceAll(" {0,3}#{1,6}", "#{1,6}"),
+      rule.flags
+    )
+    paragraphRules.set(rule, typed)
+  }
+  return typed
+}
+
 /** marked's tokenizer with the message box's rules. Use one per lexer. */
 export class TypedTextTokenizer extends Tokenizer {
+  // An indent is layout here, not Markdown: the box has no indented code
+  // blocks or headings, so pasted code keeps its indents and "# comments".
+  override code(): undefined {
+    return undefined
+  }
+
+  override heading(src: string) {
+    return src.startsWith(" ") ? undefined : super.heading(src)
+  }
+
+  // "Total" over "---" is a line of text and a rule.
+  override lheading(): undefined {
+    return undefined
+  }
+
+  override paragraph(src: string) {
+    const { block } = this.rules
+    const match = typedParagraph(block.paragraph).exec(src)
+    if (!match) return undefined
+    const raw = match[0]
+    const text = raw.endsWith("\n") ? raw.slice(0, -1) : raw
+    return {
+      type: "paragraph" as const,
+      raw,
+      text,
+      tokens: this.lexer.inline(text),
+    }
+  }
+
   // The box writes emphasis with `*` and leaves `_` as text. The whole run is
   // taken at once, or its second mark would be read as a run of its own.
   override emStrong(src: string, maskedSrc: string, prevChar = "") {

@@ -12490,6 +12490,12 @@ html.dark .mobile-sidebar-wave {
   margin-bottom: 0.75em;
 }
 
+/* The box sends a line typed under a list item as a paragraph of its own;
+   it still reads as the next line. */
+.product-shell .chat-message-card .prose li > .typed-text ~ .typed-text {
+  margin-block: 0;
+}
+
 /* Markdown owns the rendered paragraphs inside the prose wrapper. */
 .product-shell .chat-message-card .markdown-content,
 .product-shell .chat-message-card .markdown-content :where(p, li) {

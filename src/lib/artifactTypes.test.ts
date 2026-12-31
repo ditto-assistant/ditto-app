@@ -316,6 +316,30 @@ describe("artifactDisplayKind", () => {
 
     expect(artifactDisplayKind(wrappedCsv)).toBe("csv")
   })
+
+  it("shows .tsv text files as tables, but not .tsv attachments", () => {
+    for (const path of ["rows.tsv.md", "Data/rows (2).TSV.md", "out/rows.tsv"])
+      expect(
+        artifactDisplayKind(
+          artifact("tsv", {
+            path,
+            artifactType: "markdown",
+            fileType: "markdown",
+            contentType: "text/markdown",
+          })
+        )
+      ).toBe("csv")
+    expect(
+      artifactDisplayKind(
+        artifact("attached", {
+          path: "rows.tsv",
+          artifactType: "attachment",
+          fileType: "tsv",
+          contentType: "application/octet-stream",
+        })
+      )
+    ).not.toBe("csv")
+  })
 })
 
 describe("artifactCapabilities", () => {
