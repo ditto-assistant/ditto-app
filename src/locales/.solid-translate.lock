@@ -97585,6 +97585,42 @@
     "Spreadsheet totals now include values entered as money or percentages, so calculations reflect the numbers you typed.": {
       "hash": "bfc1971c7a09e793",
       "source": "Spreadsheet totals now include values entered as money or percentages, so calculations reflect the numbers you typed."
+    },
+    "Customize agents more easily": {
+      "source": "Customize agents more easily",
+      "hash": "bc6a7e7f4508ee6c"
+    },
+    "Keep Customize actions visible": {
+      "source": "Keep Customize actions visible",
+      "hash": "055c194c61610e5e"
+    },
+    "The Customize actions remain visible when translated text takes up more space, so you can still finish updating your agent.": {
+      "source": "The Customize actions remain visible when translated text takes up more space, so you can still finish updating your agent.",
+      "hash": "76c6ca35a0cefd3d"
+    },
+    "After you press Enter to move to the next spreadsheet cell, its existing value is selected. Start typing to replace it instead of accidentally adding text to the end.": {
+      "hash": "b57432f50f30981d",
+      "source": "After you press Enter to move to the next spreadsheet cell, its existing value is selected. Start typing to replace it instead of accidentally adding text to the end."
+    },
+    "Bookmarked messages no longer offer Smart name, which could not rename a bookmark.": {
+      "hash": "ea99094522a34adf",
+      "source": "Bookmarked messages no longer offer Smart name, which could not rename a bookmark."
+    },
+    "Edit spreadsheet cells more smoothly": {
+      "hash": "b10376eff077e2e2",
+      "source": "Edit spreadsheet cells more smoothly"
+    },
+    "Manage saved conversations": {
+      "hash": "6532fe79ba703d87",
+      "source": "Manage saved conversations"
+    },
+    "Replace the next cell's value after pressing Enter": {
+      "hash": "38dcafb20c3b987d",
+      "source": "Replace the next cell's value after pressing Enter"
+    },
+    "See the right options for bookmarked messages": {
+      "hash": "90de5f020bc3de6b",
+      "source": "See the right options for bookmarked messages"
     }
   }
 }
