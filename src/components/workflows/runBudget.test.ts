@@ -3,6 +3,7 @@ import type { TranslateFn } from "@/i18n"
 import {
   completionSummaryText,
   isCompletedByLimit,
+  isOneTimeDone,
   runsLeftLabel,
   runsRemainingOf,
 } from "./runBudget"
@@ -106,5 +107,28 @@ describe("runBudget helpers", () => {
     expect(expiredMsg).toContain("[es] Finished because the end time passed")
     expect(expiredMsg).toContain("4 scheduled runs")
     expect(expiredMsg).not.toContain("\u2014")
+  })
+})
+
+describe("isOneTimeDone", () => {
+  const ran = {
+    triggerType: "once" as const,
+    enabled: false,
+    runAt: "2026-12-31T13:44:00Z",
+    nextRunAt: null,
+    lastRunAt: "2026-12-31T13:44:02Z",
+  }
+
+  it("is true once the run has happened", () => {
+    expect(isOneTimeDone(ran)).toBe(true)
+  })
+
+  it.each([
+    ["still to come", { enabled: true, nextRunAt: ran.runAt, lastRunAt: null }],
+    ["paused before it ran", { lastRunAt: null }],
+    ["moved to a later time, then paused", { runAt: "2027-01-02T09:00:00Z" }],
+    ["a paused repeating one", { triggerType: "cron" as const, runAt: null }],
+  ])("is false for one that is %s", (_name, over) => {
+    expect(isOneTimeDone({ ...ran, ...over })).toBe(false)
   })
 })

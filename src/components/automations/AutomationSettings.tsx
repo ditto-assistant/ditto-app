@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import {
   completionSummaryText,
   isCompletedByLimit,
+  isOneTimeDone,
   runsLeftLabel,
 } from "@/components/workflows/runBudget"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
@@ -17,7 +18,7 @@ export function scheduleText(a: Automation, t: TranslateFn): string {
   if (a.triggerType === "event") return t(msg("When an event arrives"))
   if (a.triggerType === "once")
     return a.runAt
-      ? t(msg("Once at {{time}}"), { time: fmtDateTime(a.runAt) })
+      ? t(msg("Once at {{time}}"), { time: fmtShortDateTime(a.runAt) })
       : t(msg("Once"))
   return formatCron(a.cronExpr, a.timezone)
 }
@@ -47,7 +48,9 @@ function mainRows(x: Automation, t: TranslateFn, ofWorkflow: boolean): Row[] {
           ? t(msg("Completed"))
           : x.enabled
             ? fmtShortDateTime(x.nextRunAt)
-            : t(msg("paused")),
+            : isOneTimeDone(x)
+              ? t(msg("none"))
+              : t(msg("paused")),
     ],
     [
       t(msg("Last run")),

@@ -1,6 +1,6 @@
 import { waitsForCreator } from "./workflowAttention"
 import { AlertTriangle, Bot, CheckCircle2, Clock, Send } from "lucide-solid"
-import { Component, For, Show } from "solid-js"
+import { Component, createEffect, For, Show } from "solid-js"
 import {
   fmtShortDateTime,
   StatusBadge,
@@ -12,6 +12,7 @@ import { requestThread } from "@/hooks/useHomeScreen"
 import { useWorkflowStatus } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
 import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
+import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import {
   cardBox,
@@ -47,11 +48,24 @@ function sessionIdFromChatHref(href: string | undefined): string | null {
 export const WorkflowStatusCard: Component<{
   recipeId: string
   onSelectRun?: (runId: string) => void
+  // Stands for the runs and schedules the page shows, undefined until they have
+  // loaded. When it changes, this card is out of date and reads again.
+  basis?: string
+  // The page's only schedules were for one time, and have run.
+  scheduleDone?: boolean
   class?: string
 }> = (props) => {
   const t = useT()
   const activeGraph = useActiveGraphState()
   const statusQuery = useWorkflowStatus(() => props.recipeId)
+
+  createEffect(
+    () => props.basis,
+    (next, prev) => {
+      if (prev !== undefined && next !== undefined && next !== prev)
+        void statusQuery.refetch()
+    }
+  )
 
   const openChatSession = (sessionId: string, kgId?: string) => {
     const targetKg = kgId || activeGraph().kgID || ""
@@ -59,7 +73,7 @@ export const WorkflowStatusCard: Component<{
   }
 
   return (
-    <Show when={statusQuery.isSuccess && statusQuery.data}>
+    <Show when={latestQueryData(statusQuery)}>
       {(status) => {
         const s = () => status()
         const ownerName = () => {
@@ -95,9 +109,11 @@ export const WorkflowStatusCard: Component<{
               time: fmtShortDateTime(next),
             })
           }
+          if (st === "paused" && props.scheduleDone) return t(msg("Finished"))
           if (st === "paused") return t(msg("Paused"))
           if (st === "disabled") return t(msg("Disabled"))
-          if (st === "completed") return t(msg("Completed"))
+          if (st === "completed" || st === "completed_by_limit")
+            return t(msg("Completed"))
           if (st === "active") return t(msg("Scheduled"))
           return t(msg("Runs on demand"))
         }

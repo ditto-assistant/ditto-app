@@ -79,6 +79,7 @@ import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
 import {
   completionSummaryText,
   isCompletedByLimit,
+  isOneTimeDone,
   runsLeftLabel,
 } from "./runBudget"
 import {
@@ -1258,7 +1259,7 @@ const WorkflowsSurface: Component = () => {
       : a.triggerType === "once"
         ? a.runAt
           ? t(msg("Once at {{time}}"), {
-              time: new Date(a.runAt).toLocaleString(),
+              time: fmtShortDateTime(a.runAt),
             })
           : t(msg("Once"))
         : formatCron(a.cronExpr, a.timezone)
@@ -2106,7 +2107,9 @@ const AutomationRow: Component<{
               }
             >
               <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                <T>paused</T>
+                <Show when={isOneTimeDone(a())} fallback={<T>paused</T>}>
+                  <T>Finished</T>
+                </Show>
               </span>
             </Show>
             <ChevronRight size={14} class="text-muted-foreground" />

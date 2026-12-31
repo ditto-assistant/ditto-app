@@ -6,6 +6,26 @@ export function isCompletedByLimit(a: Pick<Automation, "status">): boolean {
   return a.status === "completed_by_limit"
 }
 
+/**
+ * Whether a one-time schedule is over because it ran. The server turns it off
+ * then, which looks like a pause; one turned off before its time is a pause.
+ */
+export function isOneTimeDone(
+  a: Pick<
+    Automation,
+    "triggerType" | "enabled" | "runAt" | "nextRunAt" | "lastRunAt"
+  >
+): boolean {
+  return (
+    a.triggerType === "once" &&
+    !a.enabled &&
+    !a.nextRunAt &&
+    !!a.runAt &&
+    !!a.lastRunAt &&
+    Date.parse(a.lastRunAt) >= Date.parse(a.runAt)
+  )
+}
+
 /** Number of scheduled runs left before a bounded workflow stops, or null if unlimited. */
 export function runsRemainingOf(
   a: Pick<

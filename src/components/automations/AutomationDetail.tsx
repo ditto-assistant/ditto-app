@@ -22,7 +22,7 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { AutomationForm } from "./AutomationForm"
 import { EventTriggersPanel } from "./EventTriggersPanel"
@@ -44,7 +44,10 @@ import {
   attentionFor,
   waitsForCreator,
 } from "@/components/workflows/workflowAttention"
-import { isCompletedByLimit } from "@/components/workflows/runBudget"
+import {
+  isCompletedByLimit,
+  isOneTimeDone,
+} from "@/components/workflows/runBudget"
 
 /**
  * AutomationDetail exposes every aspect of one automation: its full
@@ -73,11 +76,7 @@ export const AutomationDetail: Component<{
   // Check isPending before reading data: a cold or re-keyed query read here
   // would suspend the whole page, not just the run history below.
   const sortedRuns = createMemo(() =>
-    sortRuns(
-      runs.isPending ? [] : (queryData(runs)?.runs ?? []),
-      runOrder(),
-      (r) => r.createdAt
-    )
+    sortRuns(latestQueryData(runs)?.runs ?? [], runOrder(), (r) => r.createdAt)
   )
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
@@ -111,11 +110,8 @@ export const AutomationDetail: Component<{
   const completedByLimit = () => isCompletedByLimit(a())
   const finalRunId = () =>
     a().finalRunId ||
-    sortRuns(
-      runs.isPending ? [] : (queryData(runs)?.runs ?? []),
-      "newest",
-      (r) => r.createdAt
-    )[0]?.id ||
+    sortRuns(latestQueryData(runs)?.runs ?? [], "newest", (r) => r.createdAt)[0]
+      ?.id ||
     ""
 
   return (
@@ -149,7 +145,9 @@ export const AutomationDetail: Component<{
                 when={!completedByLimit() && !a().enabled && !attentionFor(a())}
               >
                 <span class="mt-1 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                  <T>paused</T>
+                  <Show when={isOneTimeDone(a())} fallback={<T>paused</T>}>
+                    <T>Finished</T>
+                  </Show>
                 </span>
               </Show>
             </div>
@@ -275,7 +273,9 @@ export const AutomationDetail: Component<{
           </div>
           {/* Guard cold/re-keyed query reads so loading stays local to run history. */}
           <Show
-            when={!runs.isPending && (queryData(runs)?.runs ?? []).length > 0}
+            when={
+              !runs.isPending && (latestQueryData(runs)?.runs ?? []).length > 0
+            }
             fallback={
               <Show
                 when={runs.isError}
