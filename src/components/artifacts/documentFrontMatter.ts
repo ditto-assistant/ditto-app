@@ -21,7 +21,7 @@ const readFrontMatter = (markdown: string): FrontMatterToken | null => {
   if (!lines[0]!.trim() || markLine.test(lines[0]!)) return null
   // A document can also start with a dividing line and have another one later.
   // With a blank line in between, only a setting right at the top, or below comments, counts.
-  if (lines.some((line) => !line.trim()) && !topSetting.test(text)) return null
+  if (lines.includes("") && !topSetting.test(text)) return null
   return { type: "frontMatter", raw: match[0], text }
 }
 
@@ -51,7 +51,8 @@ export function frontMatterMarkdown(text: string): string {
   const markdown = write(lines)
   return startsWithFrontMatter(markdown)
     ? markdown
-    : write(lines.filter((line) => line.trim()))
+    : // A space keeps an empty line from counting as one.
+      write(lines.map((line) => line || " "))
 }
 
 /** Front matter can only be the first block of a document. */

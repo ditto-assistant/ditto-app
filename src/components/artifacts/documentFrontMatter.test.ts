@@ -177,6 +177,12 @@ describe("front matter in documents", () => {
     }
   })
 
+  it("keeps empty lines when the first line is not a setting", () => {
+    const saved = frontMatterMarkdown("a b\n\nx")
+    expect(saved).toBe("---\na b\n \nx\n---")
+    expect(mount(saved).state.doc.firstChild!.textContent).toBe("a b\n \nx")
+  })
+
   it.each([
     "---\n\nIntro\n\n---\n\nMore",
     "---\n\nNote: this\n\n---\n",
