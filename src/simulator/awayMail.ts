@@ -53,6 +53,17 @@ const mail = [
 
 const sentKey = (thread: string) => "sim-away-mail-sent-" + thread
 
+/** What was chosen about an entry in this tab, as the server would save it. */
+export function simulatorAwayChoice(entry: string) {
+  const saved = sessionStorage.getItem("sim-away-" + entry) ?? ""
+  const until = saved.match(/^snooze (.+)$/)?.[1]
+  return {
+    ...(saved === "skip" && { state: "skipped" as const }),
+    ...(saved === "open" && { state: "opened" as const }),
+    ...(until && { snoozedUntil: until }),
+  }
+}
+
 export const simulatorAwayEmails = () =>
   mail.map(({ ref, row }) => ({ ...ref, label: row.name }))
 

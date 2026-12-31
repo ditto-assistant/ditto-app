@@ -92934,6 +92934,30 @@
       "hash": "dad518bff3c212cc",
       "source": "Sent an attachment"
     },
+    "Dismissed: {{name}}": {
+      "hash": "6c8632264d35ae95",
+      "source": "Dismissed: {{name}}"
+    },
+    "In 3 hours": {
+      "hash": "f7a57925f56775fc",
+      "source": "In 3 hours"
+    },
+    "Snooze": {
+      "hash": "52102940fe58e07e",
+      "source": "Snooze"
+    },
+    "Snooze until": {
+      "hash": "878817e2e6a36cf5",
+      "source": "Snooze until"
+    },
+    "Snoozed until {{time}}: {{name}}": {
+      "hash": "96b1d956b9e67681",
+      "source": "Snoozed until {{time}}: {{name}}"
+    },
+    "Tomorrow at {{time}}": {
+      "hash": "3dca3e02430d4936",
+      "source": "Tomorrow at {{time}}"
+    },
     "Skipped: {{name}}": {
       "hash": "82bb1a255d4f8560",
       "source": "Skipped: {{name}}"

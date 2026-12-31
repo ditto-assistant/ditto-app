@@ -34,10 +34,10 @@ import {
 import { latestQueryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
-import { cn } from "@/lib/utils"
+import { AwayLaterButtons, awayQuiet } from "./AwayLater"
 import { AwayReplyBox } from "./AwayReplyBox"
 import { awayLatestKey, useAwayLatestMessage } from "./awayLatestMessage"
-import { awayQuiet, AwayRow } from "./AwayRow"
+import { AwayRow } from "./AwayRow"
 
 /** What one message can carry in the app it goes to. */
 const imageLimits = (provider?: string) =>
@@ -61,6 +61,7 @@ export function AwayReplyRow(props: {
   busy: boolean
   onOpen: () => void
   onClose: () => void
+  onSnooze: () => void
   onClear: () => void
   onOpenChat: () => void
   onHandled: (handled: boolean) => void
@@ -251,6 +252,7 @@ export function AwayReplyRow(props: {
         busy={props.busy}
         onAction={() => (unread() ? props.onOpenChat() : props.onOpen())}
         onClose={() => props.onClose()}
+        onSnooze={() => props.onSnooze()}
         onClear={() => props.onClear()}
       >
         <AwayReplyBox
@@ -277,14 +279,11 @@ export function AwayReplyRow(props: {
           >
             {t(msg("Open chat"))}
           </button>
-          <button
-            type="button"
-            class={cn(awayQuiet, "md:hidden")}
-            {...busyControlAttrs(props.busy)}
-            onClick={() => props.onClear()}
-          >
-            {t(msg("Skip"))}
-          </button>
+          <AwayLaterButtons
+            busy={props.busy}
+            onSnooze={() => props.onSnooze()}
+            onClear={() => props.onClear()}
+          />
         </AwayReplyBox>
       </AwayRow>
     </Show>

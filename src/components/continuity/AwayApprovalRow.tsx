@@ -22,9 +22,9 @@ import { msg, useAppLocale } from "@/i18n"
 import type { AwayAction } from "@/lib/awaySnapshot"
 import { awayMoment } from "@/lib/awayDigestTime"
 import { hydratedCardState, toolApprovalCardKey } from "@/lib/chatCardState"
-import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { latestQueryData } from "@/lib/queryData"
-import { awayQuiet, AwayRow } from "./AwayRow"
+import { AwayLaterButtons } from "./AwayLater"
+import { AwayRow } from "./AwayRow"
 
 /** What the request is about, in the words the person will decide on. */
 function subject(row: ToolApproval | undefined): string {
@@ -42,6 +42,7 @@ export function AwayApprovalRow(props: {
   busy: boolean
   onOpen: () => void
   onClose: () => void
+  onSnooze: () => void
   onClear: () => void
   onHandled: (handled: boolean) => void
   result: (text: string, bad?: boolean) => JSX.Element
@@ -124,6 +125,7 @@ export function AwayApprovalRow(props: {
         busy={props.busy}
         onAction={() => props.onOpen()}
         onClose={() => props.onClose()}
+        onSnooze={() => props.onSnooze()}
         onClear={() => props.onClear()}
       >
         <Loading
@@ -142,14 +144,11 @@ export function AwayApprovalRow(props: {
           />
         </Loading>
         <div class="-ml-3 md:hidden">
-          <button
-            type="button"
-            class={awayQuiet}
-            {...busyControlAttrs(props.busy)}
-            onClick={() => props.onClear()}
-          >
-            {t(msg("Skip"))}
-          </button>
+          <AwayLaterButtons
+            busy={props.busy}
+            onSnooze={() => props.onSnooze()}
+            onClear={() => props.onClear()}
+          />
         </div>
       </AwayRow>
     </Show>

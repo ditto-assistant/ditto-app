@@ -8873,14 +8873,18 @@ const handleSimulatorRequest = (
     const event = ((options.body ?? {}) as { event?: string }).event
     const mode = simulatorAwayDigestMode()
     if (event === "choice" && (mode === "speak" || mode === "empty")) {
-      const { choice, index, target } = options.body as {
+      const { choice, index, target, until } = options.body as {
         choice: string
         index?: number
-        target?: "email"
+        target?: "email" | "workflow" | "update"
+        until?: string
       }
+      // The server refuses a snooze without a time as well.
+      if (choice === "snooze" && !Date.parse(until ?? ""))
+        return { handled: true, status: 400, body: {} }
       sessionStorage.setItem(
         "sim-away-" + (target ? target + "-" : "") + (index ?? "summary"),
-        choice
+        choice === "snooze" ? `snooze ${until}` : choice
       )
       return { handled: true, status: 200, body: { state: "saved" } }
     }
