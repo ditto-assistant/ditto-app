@@ -400,6 +400,25 @@ describe("Todos", () => {
     })
   })
 
+  it.each([
+    ["open", true],
+    ["doing", true],
+    ["done", false],
+    ["dropped", false],
+  ])("offers to ship a to-do that is %s: %s", (status, offered) => {
+    mocks.query.data.items = [todo({ id: "s", title: "Fix login", status })]
+    render(() => <Todos />)
+    if (status === "dropped") {
+      fireEvent.click(screen.getByRole("button", { name: /^Won’t do/ }))
+      flush()
+    }
+    expand("Fix login")
+    expect(screen.getByRole("textbox", { name: "Comment" })).toBeTruthy()
+    expect(
+      screen.queryAllByRole("button", { name: "Ship in Ditto Code" })
+    ).toHaveLength(offered ? 1 : 0)
+  })
+
   it("preserves long titles", () => {
     render(() => <Todos />)
     const input = screen.getByLabelText("New to-do") as HTMLInputElement
