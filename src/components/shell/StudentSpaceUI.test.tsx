@@ -137,6 +137,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
   useOptionalComposeContext: () => ({ focusMainInput: mocks.focusMainInput }),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => false,
   useFeature: () => () => false,
   useFeatures: () => ({ dataUpdatedAt: 0 }),
 }))
