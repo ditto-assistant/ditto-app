@@ -133,6 +133,7 @@ export interface LocalDeviceView {
   /** The device here was never confirmed as part of a vault. */
   leftover?: boolean
   pendingRevocation: string | null
+  inferenceMode: "local" | "cloud_zdr"
 }
 
 export function useLocalSovereignDevice(enabled: Accessor<boolean>) {
@@ -145,7 +146,7 @@ export function useLocalSovereignDevice(enabled: Accessor<boolean>) {
     queryFn: async (): Promise<LocalDeviceView> => {
       const uid = user()?.uid ?? ""
       const device = uid ? await store().loadDevice(uid) : null
-      const state = device ? await store().loadState(uid) : null
+      const state = uid ? await store().loadState(uid) : null
       return {
         deviceId: device?.deviceId ?? null,
         platform: sovereignPlatform(),
@@ -154,6 +155,7 @@ export function useLocalSovereignDevice(enabled: Accessor<boolean>) {
         leftover:
           !!device && (await deviceStanding(store(), device)) !== "confirmed",
         pendingRevocation: state?.pendingRotation?.targetDeviceId ?? null,
+        inferenceMode: state?.inferenceMode === "local" ? "local" : "cloud_zdr",
       }
     },
   }))

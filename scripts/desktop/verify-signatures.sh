@@ -213,6 +213,7 @@ fi
 
 # 3. Verify every standalone sidecar binary
 required_sidecars=(
+  "ditto-codemode-sidecar"
   "ditto-computer-launcher"
   "ditto-computer-use"
   "ditto-device-key"

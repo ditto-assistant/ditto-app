@@ -1,4 +1,5 @@
 import { ApprovalRequired, DesktopPaused } from "@/lib/sovereign/pairedRecall"
+import { LocalModelUnavailableError } from "@/lib/sovereign/privateSession"
 import { createSignal, flush } from "solid-js"
 import {
   cleanup,
@@ -208,3 +209,45 @@ it.each(["private_answer_unavailable", "sovereign_model_not_zdr"])(
     expect(screen.queryByText(/Private chat can’t answer right now/)).toBeNull()
   }
 )
+
+it("distinguishes LocalModelUnavailableError codes with tailored guidance", async () => {
+  const cases: Array<[string, RegExp]> = [
+    [
+      "sovereign_local_runtime_unavailable",
+      /local model runtime is not running/i,
+    ],
+    [
+      "sovereign_local_desktop_required",
+      /require a compatible Ditto Desktop app/i,
+    ],
+    [
+      "sovereign_local_context_exceeded",
+      /exceeded your local model’s context limit/i,
+    ],
+    [
+      "sovereign_local_model_failed",
+      /local model returned an error while answering/i,
+    ],
+    ["sovereign_local_empty_answer", /local model returned an empty reply/i],
+  ]
+  for (const [code, expected] of cases) {
+    const session = fixture()
+    session.ask.mockRejectedValueOnce(new LocalModelUnavailableError(code))
+    render(() => <SovereignConversation session={session} lock={vi.fn()} />)
+    flush()
+    await screen.findByText("Austin")
+    const paste = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, "clipboardData", {
+      value: {
+        files: [],
+        getData: (type: string) =>
+          type === "text/plain" ? "Check local?" : "",
+      },
+    })
+    screen.getByTestId("chat-composer-textarea").dispatchEvent(paste)
+    flush()
+    fireEvent.click(screen.getByText("Send"))
+    await screen.findByText(expected)
+    cleanup()
+  }
+})
