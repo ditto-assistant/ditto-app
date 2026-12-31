@@ -4599,6 +4599,13 @@ describe("BotSidebar", () => {
           control(scenario === "previous" ? "first" : "third")
         ).toHaveFocus()
       if (scenario !== "next") return
+      if (mobile) {
+        const neighbor = control("third")
+        expect(
+          fireEvent.keyDown(neighbor, { key: "Enter", repeat: true })
+        ).toBe(false)
+        expect(fireEvent.keyDown(neighbor, { key: "Enter" })).toBe(true)
+      }
       const undo = mocks.toastSuccess.mock.calls[0]![1] as {
         action: { onClick: () => void }
       }
