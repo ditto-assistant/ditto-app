@@ -19,6 +19,7 @@ import {
   chatProviderName,
   connectionForSession,
 } from "@/components/shell/chatContacts"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
@@ -67,6 +68,8 @@ import {
 
 /** The bar takes 300; a server's channels can run past that. */
 const MAX_PUBLISHED = 300
+/** How long a chat found once is offered without the server naming it again. */
+const REMEMBER_MS = 10 * 60 * 1000
 
 const CLOUD_LIMITS: LauncherChatLimits = {
   files: CONNECTOR_SEND_MAX_FILES,
@@ -277,6 +280,20 @@ export function useLauncherChats() {
     }
   )
 
+  const activeKgID = useActiveGraphKgID()
+  /**
+   * Every chat found lately. Each letter typed is a new search that starts out
+   * empty, and someone already listed must not vanish while it runs.
+   */
+  let seen = { scope: "", since: 0, sessions: new Map<string, Session>() }
+  const remember = (found: readonly Session[]) => {
+    const scope = JSON.stringify([uid(), activeKgID() ?? ""])
+    if (seen.scope !== scope)
+      seen = { scope, since: Date.now(), sessions: new Map() }
+    for (const session of found) seen.sessions.set(session.id, session)
+    return [...seen.sessions.values()]
+  }
+
   const linked = createMemo((): readonly Connection[] => {
     if (!wanted()) return []
     return untrackedQueryData(connections) ?? []
@@ -285,14 +302,10 @@ export function useLauncherChats() {
   const found = createMemo((): string => {
     const current = request()
     if (!current) return ""
-    const sessions = new Map(
-      [...inApp.sessions(), ...everywhere.sessions()].map((session) => [
-        session.id,
-        session,
-      ])
-    )
-    const external = [...sessions.values()].filter(
-      (session) => session.type === "external"
+    const external = remember(
+      [...inApp.sessions(), ...everywhere.sessions()].filter(
+        (session) => session.type === "external"
+      )
     )
     const qualifiers = connectorThreadQualifiers(external)
     const chats: LauncherChat[] = []
@@ -402,6 +415,9 @@ export function useLauncherChats() {
   const find = (query: string, appId: string | null) => {
     const owner = untrack(uid)
     if (!owner) return
+    // Between two uses of the bar, so nothing on screen changes.
+    if (!untrack(asked) && Date.now() - seen.since > REMEMBER_MS)
+      seen.scope = ""
     setAsked({ uid: owner, query, appId })
     if (!bridge()) return
     // Choosing where to send is the person asking for these apps. One they
