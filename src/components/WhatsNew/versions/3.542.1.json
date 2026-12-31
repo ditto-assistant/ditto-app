@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Use Desktop Live with more confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read windows and keep Computer Use ready",
+          "description": "Desktop Live can read text from the front window or a window you name, and can use its Computer Use helper when macOS blocks direct screen capture. Your Computer Use setting stays on across launches until you turn it off, press STOP, or sign out."
+        },
+        {
+          "type": "improved",
+          "title": "See Ditto in the floating Live window",
+          "description": "The floating Live window now shows Ditto's 3D character, with a matching flat version when 3D graphics aren't available."
+        }
+      ]
+    }
+  ]
+}

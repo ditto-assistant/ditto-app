@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Prevent held Enter from repeating sidebar actions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the app menu and shared agents from reopening",
+          "description": "Holding Enter after opening the app menu or a shared agent no longer reopens it when the key repeats."
+        }
+      ]
+    }
+  ]
+}
