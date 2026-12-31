@@ -2018,10 +2018,10 @@ export function NewThreadModal() {
                     data-testid="edit-agent-projects-button"
                     onKeyDown={preventRepeatedToggle}
                     onClick={() => setCapabilityDialog("projects")}
-                    class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    class="flex min-h-16 items-center gap-[min(0.75rem,12px)] rounded-2xl border border-border px-[min(1rem,16px)] py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <BrandIcon name="projects-folder" size={20} />
-                    <span class="min-w-0 flex-1">
+                    <span class="min-w-0 flex-1 wrap-anywhere">
                       <span class="block text-sm font-semibold">
                         <T>Projects</T>
                       </span>
@@ -2044,10 +2044,10 @@ export function NewThreadModal() {
                     data-testid="edit-agent-skills-button"
                     onKeyDown={preventRepeatedToggle}
                     onClick={() => setCapabilityDialog("skills")}
-                    class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    class="flex min-h-16 items-center gap-[min(0.75rem,12px)] rounded-2xl border border-border px-[min(1rem,16px)] py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <BrandIcon name="bolt" size={20} />
-                    <span class="min-w-0 flex-1">
+                    <span class="min-w-0 flex-1 wrap-anywhere">
                       <span class="block text-sm font-semibold">
                         <T>Skills</T>
                       </span>
@@ -2079,10 +2079,10 @@ export function NewThreadModal() {
               >
                 <summary
                   onKeyDown={preventRepeatedToggle}
-                  class="flex min-h-20 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+                  class="flex min-h-20 cursor-pointer list-none items-center gap-[min(0.75rem,12px)] px-[min(1rem,16px)] py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
                 >
                   <BrandIcon name="connections-settings" size={22} />
-                  <span class="min-w-0 flex-1">
+                  <span class="min-w-0 flex-1 wrap-anywhere">
                     <span class="block text-sm font-semibold">
                       <T>Tool permissions</T>
                     </span>
