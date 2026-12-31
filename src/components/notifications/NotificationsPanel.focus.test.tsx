@@ -79,6 +79,11 @@ describe("Notifications full view focus (DITTO-4020)", () => {
       expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(
         false
       )
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(
+          fireEvent.keyDown(button, { key: "Enter", repeat: true, ...ime })
+        ).toBe(true)
+      }
       expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
       expect(fireEvent.keyDown(button, { key: " " })).toBe(true)
     } finally {

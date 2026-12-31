@@ -202,7 +202,8 @@ export const kindIcon = (entry: Notification) => {
 }
 
 const preventRepeatedEnter = (event: KeyboardEvent) => {
-  if (event.key === "Enter" && event.repeat) event.preventDefault()
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
 }
 
 /** The drawer stays compact until asked. Keep a started answer mounted when

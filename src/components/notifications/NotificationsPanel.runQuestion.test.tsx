@@ -322,6 +322,11 @@ describe("V2 notification workflow questions", () => {
       expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
         false
       )
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(
+          fireEvent.keyDown(toggle, { key: "Enter", repeat: true, ...ime })
+        ).toBe(true)
+      }
       expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
       expect(fireEvent.keyDown(toggle, { key: " " })).toBe(true)
       fireEvent.click(toggle)
