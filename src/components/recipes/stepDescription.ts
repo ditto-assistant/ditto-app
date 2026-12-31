@@ -324,7 +324,7 @@ export function toolActionTitle(name: string, t: TranslateFn): string {
  */
 export function scriptDescription(script: string, t: TranslateFn): string {
   const names = scriptToolCalls(script)
-  if (names.length === 0) return t(msg("Prepares results for the next step"))
+  if (names.length === 0) return t(msg("Prepares the results"))
   return sentence(
     actionSequence(
       names.map((n) => toolSummary(n, t)),

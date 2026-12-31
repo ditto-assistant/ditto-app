@@ -21,6 +21,7 @@ import {
 } from "./feedCards"
 import { parsePRCard, type PRCard } from "@/api/prPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
+import { literalTags } from "@/lib/literalTags"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
@@ -1019,6 +1020,8 @@ interface MessagePartsRendererProps {
    * intentionally off for secondary views. Not a rollout flag: gen_ui is retired.
    */
   genUIEnabled?: boolean
+  /** Show text in angle brackets that isn't HTML ("<plan>") as written. */
+  keepsLiteralTags?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
   /**
@@ -2531,6 +2534,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     props.isMessageStreaming
       ? part.content
       : removeInlineGeneratedImageArtifactLinks(part.content)
+  const withLiteralTags = (text: string) =>
+    props.keepsLiteralTags ? literalTags(text) : text
 
   // The live browser a promoted tool result carries, when the browser is the
   // only reason it is in the answer. Login, question, approval and generative
@@ -2620,7 +2625,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             streaming={props.isMessageStreaming}
             linkPreviews
           >
-            {textPartSource(part)}
+            {withLiteralTags(textPartSource(part))}
           </MarkdownRenderer>
         )
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
@@ -5515,7 +5520,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 const textSource = () => {
                   const value = item()
                   return value.type === "part"
-                    ? textPartSource(value.part) + feedTextTail(value.part)
+                    ? withLiteralTags(
+                        textPartSource(value.part) + feedTextTail(value.part)
+                      )
                     : ""
                 }
                 const truncatedPart = () => {
