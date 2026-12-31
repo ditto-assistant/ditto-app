@@ -106,4 +106,18 @@ describe("watchBottomEdge", () => {
     expect(marked()).toBe(false)
     expect(disconnect).toHaveBeenCalled()
   })
+
+  it("watches rows coming and going when nothing wraps them", async () => {
+    const box = document.createElement("div")
+    Object.defineProperty(box, "clientHeight", { value: 288 })
+    Object.defineProperty(box, "scrollHeight", { value: 288, writable: true })
+    const stop = watchBottomEdge(box)
+    expect(observed).toEqual([box])
+
+    Object.assign(box, { scrollHeight: 500 })
+    box.append(document.createElement("div"))
+    await Promise.resolve()
+    expect(box.hasAttribute("data-scroll-end")).toBe(true)
+    stop()
+  })
 })

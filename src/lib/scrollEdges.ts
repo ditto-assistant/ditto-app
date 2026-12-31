@@ -68,10 +68,11 @@ export function watchTableEdges(container: HTMLElement) {
 }
 
 /**
- * Marks `scroller` while `content` goes on below its bottom edge, so CSS can
- * fade that edge. Returns the way to stop.
+ * Marks `scroller` while its content goes on below its bottom edge, so CSS can
+ * fade that edge. Pass `content` when one element wraps it all; otherwise rows
+ * coming and going are watched instead. Returns the way to stop.
  */
-export function watchBottomEdge(scroller: HTMLElement, content: HTMLElement) {
+export function watchBottomEdge(scroller: HTMLElement, content?: HTMLElement) {
   const mark = () =>
     scroller.toggleAttribute(
       SCROLL_END_ATTRIBUTE,
@@ -83,9 +84,12 @@ export function watchBottomEdge(scroller: HTMLElement, content: HTMLElement) {
   const sizes =
     typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(mark)
   sizes?.observe(scroller)
-  sizes?.observe(content)
+  if (content) sizes?.observe(content)
+  const rows = content ? undefined : new MutationObserver(mark)
+  rows?.observe(scroller, { childList: true, subtree: true })
   return () => {
     sizes?.disconnect()
+    rows?.disconnect()
     scroller.removeEventListener("scroll", mark)
   }
 }
