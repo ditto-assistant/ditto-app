@@ -23486,6 +23486,7 @@
   "You no longer have permission to move this agent.": "이 에이전트를 이동할 권한이 더 이상 없습니다.",
   "You only need to set up Secrets if you want Ditto to use a login or key. Your memory settings won’t change.": "Ditto가 로그인이나 키를 사용하도록 하려는 경우에만 Secrets를 설정하면 됩니다. 메모리 설정은 변경되지 않습니다.",
   "You paid": "결제 금액",
+  "You pay for an organization, which needs Pro. Lock enough for Pro, then check again.": "조직 요금을 결제하고 있어 Pro가 필요합니다. Pro에 충분한 양을 잠근 뒤 다시 확인하세요.",
   "You pay for the model that answered. Each reply shows which model Auto picked; open its cost line for the reason, the cost and the time.": "답변을 생성한 모델에 대해 비용을 지불합니다. 각 답변에는 Auto가 선택한 모델이 표시됩니다. 비용 항목을 열면 선택 이유, 비용, 소요 시간이 표시됩니다.",
   "You receive": "받습니다",
   "You said this on {{date}}": "{{date}}에 말씀하셨습니다",

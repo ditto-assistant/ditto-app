@@ -23486,6 +23486,7 @@
   "You no longer have permission to move this agent.": "You no longer have permission to move this agent.",
   "You only need to set up Secrets if you want Ditto to use a login or key. Your memory settings won’t change.": "You only need to set up Secrets if you want Ditto to use a login or key. Your memory settings won’t change.",
   "You paid": "You paid",
+  "You pay for an organization, which needs Pro. Lock enough for Pro, then check again.": "You pay for an organization, which needs Pro. Lock enough for Pro, then check again.",
   "You pay for the model that answered. Each reply shows which model Auto picked; open its cost line for the reason, the cost and the time.": "You pay for the model that answered. Each reply shows which model Auto picked; open its cost line for the reason, the cost and the time.",
   "You receive": "You receive",
   "You said this on {{date}}": "You said this on {{date}}",

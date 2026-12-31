@@ -23486,6 +23486,7 @@
   "You no longer have permission to move this agent.": "このエージェントを移動する権限がなくなりました。",
   "You only need to set up Secrets if you want Ditto to use a login or key. Your memory settings won’t change.": "Dittoでログインまたはキーを使用したい場合のみ、Secretsを設定する必要があります。メモリの設定は変わりません。",
   "You paid": "支払い済み",
+  "You pay for an organization, which needs Pro. Lock enough for Pro, then check again.": "組織の支払いをしているため、Proが必要です。Proに必要な量をロックしてから、もう一度確認してください。",
   "You pay for the model that answered. Each reply shows which model Auto picked; open its cost line for the reason, the cost and the time.": "回答に使用されたモデルの料金を支払います。各返信にはAutoが選択したモデルが表示されます。料金の行を開くと、その理由、料金、所要時間を確認できます。",
   "You receive": "受け取る",
   "You said this on {{date}}": "{{date}}に発言しました",

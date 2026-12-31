@@ -156,6 +156,7 @@ export async function lockAlpha(
   onSubmitted?: () => void
 ): Promise<void> {
   let chain: AlphaLockChain | undefined
+  let submitted = false
   try {
     chain = await deps.connect({
       rpcUrl: status.rpcUrl,
@@ -176,10 +177,21 @@ export async function lockAlpha(
         hotkey: status.lockHotkey,
         addUnits: add > 0n ? add : 0n,
       },
-      onSubmitted
+      () => {
+        submitted = true
+        onSubmitted?.()
+      }
     )
   } catch (error) {
-    throw asLockError(error)
+    const known = asLockError(error)
+    // Losing the node after the lock was sent says nothing about the lock.
+    if (
+      submitted &&
+      (!(known instanceof AlphaLockError) ||
+        known.code === "alpha_lock_chain_unavailable")
+    )
+      throw new AlphaLockError("alpha_lock_tx_pending")
+    throw known
   } finally {
     await chain?.disconnect()
   }

@@ -434,6 +434,18 @@ describe("alpha lock", () => {
     expect(await chain.lockedUnits(PAYMENT_KEY, VALIDATOR)).toBe(want)
   })
 
+  it("doesn't call a node that can't read stake an empty wallet", async () => {
+    fake.create.mockResolvedValue({
+      genesisHash: { toHex: () => FINNEY_GENESIS },
+      call: {},
+      disconnect: fake.apiDisconnect,
+    })
+    const chain = await connectAlphaLock(endpoint)
+    await expect(chain.stakedUnits(PAYMENT_KEY)).rejects.toMatchObject({
+      code: "chain_gamma_unavailable",
+    })
+  })
+
   it("refuses to guess at a lock it can't read", async () => {
     fakeLockApi({ lock: { amount: 5 } })
     const chain = await connectAlphaLock(endpoint)

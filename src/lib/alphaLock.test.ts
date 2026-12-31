@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { alphaLockFixture } from "@/simulator/routes/alphaLock"
 import {
+  type AlphaLockChain,
   asLockError,
   formatAlpha,
   formatUsage,
@@ -70,7 +71,7 @@ describe("locking", () => {
         hotkey: status.lockHotkey,
         addUnits: alpha(12_000),
       }),
-      undefined,
+      expect.any(Function),
     ])
     expect(fake.disconnect).toHaveBeenCalledOnce()
   })
@@ -103,6 +104,23 @@ describe("locking", () => {
       })
     }
   )
+
+  it.each([
+    [new Error("socket closed"), "alpha_lock_tx_pending"],
+    [new ChainGammaError("chain_gamma_unavailable"), "alpha_lock_tx_pending"],
+    [new ChainGammaError("chain_gamma_tx_failed"), "alpha_lock_tx_failed"],
+  ])("after sending, treats %s as %s", async (error, code) => {
+    const fake: AlphaLockChain = {
+      ...chain(alpha(20_000)),
+      lock: async (_, sent) => {
+        sent?.()
+        throw error
+      },
+    }
+    await expect(
+      lockAlpha(status, input, { connect: async () => fake })
+    ).rejects.toMatchObject({ code })
+  })
 
   it("leaves a wallet's own error alone", () => {
     const cancelled = new Error("Cancelled")
