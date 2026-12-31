@@ -95917,6 +95917,78 @@
     "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart.": {
       "hash": "e05f8705059d6e65",
       "source": "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart."
+    },
+    "Choose how to subscribe": {
+      "source": "Choose how to subscribe",
+      "hash": "7de4223cf79598d7"
+    },
+    "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving.": {
+      "source": "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving.",
+      "hash": "2b010288faf29c5d"
+    },
+    "Keep agent names and chats in place": {
+      "source": "Keep agent names and chats in place",
+      "hash": "cd29d1c739b1d053"
+    },
+    "Keep long recipient handles visible": {
+      "source": "Keep long recipient handles visible",
+      "hash": "5cdfe116ea5e2d0a"
+    },
+    "Keep task chats visible": {
+      "source": "Keep task chats visible",
+      "hash": "24e3674c2c358c0d"
+    },
+    "Lock alpha to a subscription": {
+      "source": "Lock alpha to a subscription",
+      "hash": "adc026b0f9f56a27"
+    },
+    "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach.": {
+      "source": "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach.",
+      "hash": "e9c40d5143d1cdb5"
+    },
+    "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.": {
+      "source": "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.",
+      "hash": "14f11c2c77491203"
+    },
+    "Review transfer recipients more easily": {
+      "source": "Review transfer recipients more easily",
+      "hash": "0769506a1ef6655c"
+    },
+    "See the end of your chat above the message box": {
+      "source": "See the end of your chat above the message box",
+      "hash": "4f2b94fa883bab1d"
+    },
+    "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header.": {
+      "source": "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header.",
+      "hash": "b5a96605b30a240e"
+    },
+    "Work with long agent names more easily": {
+      "source": "Work with long agent names more easily",
+      "hash": "e2a902d49271c7d8"
+    },
+    "After you approve an alpha lock, the subscription card now keeps the lock action unavailable until the network confirms the transaction, helping prevent an accidental duplicate. The card also distinguishes an unreadable stake from an empty one and explains when a lock is too small for an organization plan.": {
+      "hash": "83e2dd4af3fb4436",
+      "source": "After you approve an alpha lock, the subscription card now keeps the lock action unavailable until the network confirms the transaction, helping prevent an accidental duplicate. The card also distinguishes an unreadable stake from an empty one and explains when a lock is too small for an organization plan."
+    },
+    "Edit notes without removing and re-adding them": {
+      "hash": "0ad55a3dd299f9ba",
+      "source": "Edit notes without removing and re-adding them"
+    },
+    "Make alpha subscriptions clearer": {
+      "hash": "a63210e0be4f51a5",
+      "source": "Make alpha subscriptions clearer"
+    },
+    "Update an agent's saved notes": {
+      "hash": "f6e8d5d6b71bcb25",
+      "source": "Update an agent's saved notes"
+    },
+    "Wait for a pending alpha lock to confirm": {
+      "hash": "da935081eaf14ea3",
+      "source": "Wait for a pending alpha lock to confirm"
+    },
+    "You can now change a note directly while creating or editing an agent. Save your changes to update the existing note in place.": {
+      "hash": "b0e87728cb55b962",
+      "source": "You can now change a note directly while creating or editing an agent. Save your changes to update the existing note in place."
     }
   }
 }

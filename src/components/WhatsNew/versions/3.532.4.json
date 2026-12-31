@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review transfer recipients more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep long recipient handles visible",
+          "description": "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer."
+        }
+      ]
+    }
+  ]
+}

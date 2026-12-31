@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Update an agent's saved notes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Edit notes without removing and re-adding them",
+          "description": "You can now change a note directly while creating or editing an agent. Save your changes to update the existing note in place."
+        }
+      ]
+    }
+  ]
+}
