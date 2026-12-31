@@ -1455,6 +1455,15 @@ export default function Shell(props: ShellProps) {
               }
               aria-expanded={!desktopSidebarCollapsed() ? "true" : "false"}
               aria-controls="desktop-context-pane"
+              onKeyDown={(event) => {
+                // Dismissing Search can return focus here before Enter is released.
+                if (
+                  event.key === "Enter" &&
+                  event.repeat &&
+                  !isComposingKey(event)
+                )
+                  event.preventDefault()
+              }}
               onClick={toggleDesktopSidebar}
             >
               <BrandIcon name="sidebar" />
