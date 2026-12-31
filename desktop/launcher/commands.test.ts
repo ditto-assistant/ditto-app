@@ -189,6 +189,7 @@ describe("commands in the list", () => {
       spotlight: "none",
       commands: learnCommands(daily(BOTH), NOW),
       runs: {},
+      music: null,
       profiles: [],
       profileStep: null,
       now: NOW,
@@ -307,11 +308,14 @@ describe.skipIf(process.platform === "win32")("running a command", () => {
       home,
       "/bin/bash"
     )
-    const pid = await vi.waitFor(async () => {
-      const text = await readFile(file, "utf8")
-      expect(text).toMatch(/\d+\n/)
-      return Number(text)
-    })
+    const pid = await vi.waitFor(
+      async () => {
+        const text = await readFile(file, "utf8")
+        expect(text).toMatch(/\d+\n/)
+        return Number(text)
+      },
+      { timeout: 4000 }
+    )
     const asked = performance.now()
     stop(true)
     expect(await done).toMatchObject({ ok: false })

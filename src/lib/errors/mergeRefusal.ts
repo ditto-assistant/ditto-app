@@ -77,6 +77,7 @@ export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "space_merge_encryption_unavailable",
   "account_merge_encryption_unavailable",
   "account_merge_status_unavailable",
+  "space_merge_status_unavailable",
   "account_merge_finishing",
 ])
 
@@ -233,6 +234,20 @@ export function mergeRefusal(
       return wait(
         t(msg("Ditto is still saving the latest memories")),
         t(msg("Wait a minute for them to finish saving, then try again."))
+      )
+    case "space_merge_running":
+      return wait(
+        t(msg("Ditto is still merging your Spaces")),
+        t(
+          msg(
+            "A large Space can take several minutes. It finishes on its own, even if you close Ditto."
+          )
+        )
+      )
+    case "space_merge_status_unavailable":
+      return refused(
+        t(msg("The merge's status couldn't be loaded")),
+        t(msg("Refresh the page to see whether your Spaces were merged."))
       )
     case "account_merge_saving":
       return wait(

@@ -9,16 +9,14 @@ import {
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { ChatAgent } from "@/api/chatAgents"
-import {
-  FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH,
-  FLAG_FOLD_THREADS,
-} from "@/api/features"
+import { FLAG_FOLD_THREADS } from "@/api/features"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useOptionalComposeContext } from "@/contexts/ComposeContext"
+import { clickMovesFocusToComposer } from "@/lib/clickMovesFocusToComposer"
 import { useFeature } from "@/hooks/useFeatures"
 import { notifyError } from "@/lib/errors"
 import { activeGroupChatId } from "@/lib/groupChatState"
@@ -192,9 +190,6 @@ function RailAgents(props: {
   const navigation = useShellNavigation()
   const threads = useThreads()
   const compose = useOptionalComposeContext()
-  const focusComposerOnAgentSwitch = useFeature(
-    FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH
-  )
   const queryClient = tryUseQueryClient()
   const isStudent = () => !!props.student
   const modal = useModal()
@@ -270,14 +265,13 @@ function RailAgents(props: {
       ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
-  const openBot = (agent: ChatAgent): void => {
+  const openBot = (agent: ChatAgent, event: MouseEvent): void => {
     finishSelection?.()
     const generation = ++openGeneration
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
-    const switchingAgent = !isActive(agent)
-    const focusAfterSwitch = () => {
-      if (switchingAgent && focusComposerOnAgentSwitch())
-        compose?.focusMainInput()
+    const focusComposer = clickMovesFocusToComposer(event)
+    const focusAfterOpen = () => {
+      if (focusComposer) compose?.focusMainInput()
     }
     if (isStudent()) {
       const kg = studentScopeKg(agent)
@@ -293,7 +287,7 @@ function RailAgents(props: {
         threads.registerThreadMetadata(existing, [agent])
         surfaces.openThread(existing.id)
         selection?.finish()
-        focusAfterSwitch()
+        focusAfterOpen()
         return
       }
       if (kg && selection) {
@@ -318,7 +312,7 @@ function RailAgents(props: {
             threads.registerThreadMetadata(res.ok, [agent])
             invalidateStudentPrivateThreadQueries(queryClient, agent.id)
             surfaces.openThread(res.ok.id)
-            focusAfterSwitch()
+            focusAfterOpen()
           })
           .finally(selection.finish)
         return
@@ -329,7 +323,7 @@ function RailAgents(props: {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))
     }
-    focusAfterSwitch()
+    focusAfterOpen()
   }
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main"
@@ -532,7 +526,7 @@ function RailAgents(props: {
             label={agentLabel(main())}
             current={isActive(main())}
             badge={status(main())}
-            onClick={() => openBot(main())}
+            onClick={(event) => openBot(main(), event)}
             suppressMenu={isStudent()}
             onContextMenu={(event) => {
               contextMenus.openAgentContextMenu(event, main(), {
@@ -648,7 +642,7 @@ function RailAgents(props: {
             label={agentLabel(agent())}
             current={isActive(agent())}
             badge={status(agent())}
-            onClick={() => openBot(agent())}
+            onClick={(event) => openBot(agent(), event)}
             suppressMenu={isStudent()}
             onContextMenu={
               isOptimisticAgentId(agent().id)

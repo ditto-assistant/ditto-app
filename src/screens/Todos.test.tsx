@@ -661,6 +661,41 @@ describe("Todos", () => {
     expect(chips[2].getAttribute("href")).toBe("https://example.com/a")
   })
 
+  it("tells two links to one site apart and removes the right one", () => {
+    const link = (id: string, url: string) => ({
+      id,
+      url,
+      ref: "",
+      provider: "web",
+      kind: "link",
+      createdAt: "",
+    })
+    mocks.query.data = {
+      extractionEnabled: true,
+      items: [
+        todo({
+          id: "two",
+          title: "Compare",
+          links: [
+            link("a", "https://example.com/a/long/path"),
+            link("b", "https://example.com/other"),
+          ],
+        }),
+      ],
+    }
+    render(() => <Todos />)
+    expand("Compare")
+    const chips = screen.getAllByTestId("todo-link")
+    expect(chips.map((c) => c.textContent)).toEqual([
+      "example.com/a/long/path",
+      "example.com/other",
+    ])
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove link example.com/other" })
+    )
+    expect(mocks.removeLink).toHaveBeenCalledWith({ id: "two", linkId: "b" })
+  })
+
   it("hides Medium, the default priority", () => {
     mocks.query.data = {
       extractionEnabled: false,

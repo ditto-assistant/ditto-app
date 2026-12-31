@@ -713,6 +713,7 @@ function Profile(data: D.ProfileData, env: Env) {
                 type="search"
                 aria-label="Search notes"
                 placeholder="Search notes"
+                maxlength={100}
               />
               <ul aria-label="Published notes" />
               <p role="status" hidden>

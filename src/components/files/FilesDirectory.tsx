@@ -188,6 +188,10 @@ interface FilesDirectory {
   selectCategory: (category: FileCategory) => void
   selectAgentFilter: (agentId: string | null) => void
   selectSourceFilter: (source: FileSourceFilter) => void
+  /** The Google Drive folder: All, showing only Drive until it is left. */
+  openDriveFolder: () => void
+  /** Only Google Drive is shown, and no Drive file has come up in a chat. */
+  driveFolderEmpty: Accessor<boolean>
   selectSort: (sort: FileSort) => void
   recentAccessedAt: (artifact: AgentArtifact) => number
   openArtifact: (artifact: AgentArtifact) => void
@@ -318,7 +322,18 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [view, setView] = createSignal<FilesView>("list")
   const [category, setCategory] = createSignal<FileCategory>("recents")
   const [agentFilter, setAgentFilter] = createSignal<string | null>(null)
-  const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
+  const [sourceFilter, updateSourceFilter] =
+    createSignal<FileSourceFilter>("all")
+  // The Google Drive folder is the All list with a source filter. Unlike a
+  // filter someone picked, that one belongs to the folder and ends with it.
+  let driveFolderOpen = false
+  const setSourceFilter = (source: FileSourceFilter): void => {
+    driveFolderOpen = false
+    updateSourceFilter(source)
+  }
+  const leaveDriveFolder = (): void => {
+    if (driveFolderOpen) setSourceFilter("all")
+  }
   const [selectedArtifact, setSelectedArtifact] =
     createSignal<AgentArtifact | null>(null)
   const [previewTarget, setPreviewTarget] =
@@ -416,6 +431,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       setStarredOnly(false)
       setFolderFilter(null)
       setTypeFilter(new Set<LibraryTypeFilter>())
+      leaveDriveFolder()
     }
   )
   const savePreferences = (next: ReturnType<typeof preferences>): void => {
@@ -1235,7 +1251,15 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       setRecentRevision((revision) => revision + 1)
     setCategory(nextCategory)
     setFolderFilter(null)
+    leaveDriveFolder()
     showList(nextCategory)
+  }
+
+  const openDriveFolder = (): void => {
+    if (deferSurfaceLeave(openDriveFolder)) return
+    selectCategory("all")
+    setSourceFilter("google-drive")
+    driveFolderOpen = true
   }
 
   createEffect(
@@ -1453,6 +1477,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         return
       const applyRoute = () => {
         invalidateProjectOpen()
+        if (route.category !== category()) leaveDriveFolder()
         setCategory(route.category)
         setSelectedArtifact(null)
         setPreviewTarget(
@@ -1893,6 +1918,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         selectCategory,
         selectAgentFilter: setAgentFilter,
         selectSourceFilter: setSourceFilter,
+        openDriveFolder,
+        driveFolderEmpty: () =>
+          sourceFilter() === "google-drive" &&
+          library.available() &&
+          library.items().length === 0,
         selectSort,
         recentAccessedAt,
         openArtifact,

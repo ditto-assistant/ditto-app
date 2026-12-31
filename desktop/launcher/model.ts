@@ -6,6 +6,7 @@
 
 import type { OpenChats } from "./openChatView"
 import type { FieldDescription } from "./messageField"
+import type { Size } from "./size"
 
 /** Panel <-> main. */
 export const LAUNCHER_PANEL_CHANNEL = "launcher:panel"
@@ -49,6 +50,10 @@ export interface LauncherAgent {
   lastActivityAt: number
   /** A picture of the agent as a PNG data URL, or empty for none. */
   face: string
+  /** The Space it is in, or empty when the person has only one. */
+  space: string
+  /** That Space is not the one open in Ditto. */
+  elsewhere: boolean
 }
 
 export interface LauncherResult {
@@ -126,6 +131,8 @@ export type LauncherAppEvent =
   | { type: "open-agent"; agentId: string }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand; agentId: string | null }
+  /** The bar was opened. */
+  | { type: "shown" }
   | { type: "search"; query: string }
   /** The chat picker is open. `appId` is null for every app. */
   | { type: "chats"; query: string; appId: string | null }
@@ -186,6 +193,26 @@ export interface LauncherUsage {
   learned: Record<string, { id: string; at: number }>
 }
 
+export type MusicCommand = "toggle" | "next" | "previous" | "shuffle" | "repeat"
+
+/** What plays on this Mac, or is paused. Never stored, logged or sent on. */
+export interface NowPlaying {
+  /** The app in the launcher's list, or empty when it isn't one of those. */
+  appId: string
+  appName: string
+  title: string
+  artist: string
+  playing: boolean
+  /** Whether the app takes a skip: a live stream has nowhere to go. */
+  next: boolean
+  previous: boolean
+  /** Null when the app takes no word on it. */
+  repeat: "off" | "one" | "all" | null
+  shuffle: boolean | null
+  /** The cover as a data URL, or empty. */
+  art: string
+}
+
 /** What main sends the panel. */
 export type LauncherPanelEvent =
   | {
@@ -202,8 +229,11 @@ export type LauncherPanelEvent =
       runs: Record<string, ShellRun>
     }
   | { type: "icons"; icons: Record<string, string> }
+  | { type: "music"; music: NowPlaying | null }
   /** What another app's window lists. Read on this Mac, and kept on it. */
   | { type: "open-chats"; listed: OpenChats }
+  /** How much of the screen there is to grow into. */
+  | { type: "room"; room: Size }
   | { type: "shown" }
   /** Hidden long enough that the next open starts empty. */
   | { type: "reset" }
@@ -271,6 +301,8 @@ export function parseSnapshot(value: unknown): LauncherSnapshot | null {
       unread: count(row.unread),
       lastActivityAt: count(row.lastActivityAt),
       face: parseFace(row.face),
+      space: str(row.space, 200).trim(),
+      elsewhere: row.elsewhere === true,
     })
   }
   return { agents }

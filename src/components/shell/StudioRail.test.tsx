@@ -38,7 +38,6 @@ const mocks = vi.hoisted(() => ({
   surface: "chat",
   openMainAgent: vi.fn(),
   focusMainInput: vi.fn(),
-  focusOnSwitch: false,
   openThread: vi.fn(),
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
@@ -108,8 +107,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
   useOptionalComposeContext: () => ({ focusMainInput: mocks.focusMainInput }),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (flag: string) => () =>
-    flag === "composer_focus_on_agent_switch" && mocks.focusOnSwitch,
+  useFeature: () => () => false,
 }))
 vi.mock("@/hooks/usePendingAgentThread", () => ({
   pendingAgentThread: () => null,
@@ -202,7 +200,6 @@ beforeEach(() => {
   ]
   mocks.activeThreadId = "thread-romanee"
   mocks.sessions = []
-  mocks.focusOnSwitch = false
   mocks.surface = "chat"
 })
 
@@ -329,15 +326,18 @@ describe("StudioRail", () => {
   })
 
   it("ignores a late private thread after a newer agent click", async () => {
-    mocks.focusOnSwitch = true
     mocks.activeThreadId = "another-thread"
     const first = Promise.withResolvers<{ ok: Session }>()
     vi.mocked(ensureStudentPrivateThread)
       .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce({ ok: { id: "private-b" } as Session })
     renderRail(true)
-    fireEvent.click(screen.getByRole("button", { name: "Romanee" }))
-    fireEvent.click(screen.getByRole("button", { name: /^subnet/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Romanee" }), {
+      detail: 1,
+    })
+    fireEvent.click(screen.getByRole("button", { name: /^subnet/ }), {
+      detail: 1,
+    })
     await Promise.resolve()
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
     first.resolve({ ok: { id: "private-a" } as Session })
@@ -690,19 +690,18 @@ describe("StudioRail", () => {
       "Telegram, 98 unread messages",
     ])
   })
-  it.each([false, true])(
-    "requests composer focus only on agent changes when enabled (flag=%s)",
-    (enabled) => {
-      mocks.focusOnSwitch = enabled
-      renderRail()
-      fireEvent.click(screen.getByRole("button", { name: "Romanee" }))
-      expect(mocks.focusMainInput).not.toHaveBeenCalled()
-      fireEvent.click(screen.getByRole("button", { name: /^subnet/ }))
-      expect(mocks.openThread).toHaveBeenLastCalledWith("thread-subnet")
-      expect(mocks.focusMainInput).toHaveBeenCalledTimes(enabled ? 1 : 0)
-      fireEvent.click(screen.getByRole("button", { name: /^Ditto/ }))
-      expect(mocks.openMainAgent).toHaveBeenCalledOnce()
-      expect(mocks.focusMainInput).toHaveBeenCalledTimes(enabled ? 2 : 0)
-    }
-  )
+  it("moves focus to the composer on a mouse click, not on Enter", () => {
+    renderRail()
+    const subnet = screen.getByRole("button", { name: /^subnet/ })
+    fireEvent.click(subnet, { detail: 0 })
+    expect(mocks.openThread).toHaveBeenLastCalledWith("thread-subnet")
+    expect(mocks.focusMainInput).not.toHaveBeenCalled()
+    fireEvent.click(subnet, { detail: 1 })
+    expect(mocks.focusMainInput).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: /^Ditto/ }), {
+      detail: 1,
+    })
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.focusMainInput).toHaveBeenCalledTimes(2)
+  })
 })

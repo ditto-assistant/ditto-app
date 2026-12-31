@@ -20,6 +20,32 @@ export interface OpenChats {
   chats: ListedChat[]
   /** Pictures of the chats that have one, by name. */
   faces?: Record<string, string>
+  /** It lists its chats only once its window was in view. */
+  hidden?: true
+}
+
+/** A saved list. What is open now is anyone's guess, so it doesn't say. */
+export function parseOpenChats(saved: unknown): OpenChats | null {
+  const row = (saved ?? {}) as Partial<Record<keyof OpenChats, unknown>>
+  if (typeof row.appId !== "string" || !Array.isArray(row.chats)) return null
+  const chats = row.chats.flatMap((raw: unknown): ListedChat[] => {
+    const chat = (raw ?? {}) as Partial<Record<keyof ListedChat, unknown>>
+    const { name, section, nth, project } = chat
+    return typeof name === "string" &&
+      name &&
+      Number(nth) >= 0 &&
+      Number.isInteger(nth)
+      ? [
+          {
+            name,
+            section: typeof section === "string" ? section : "",
+            nth: nth as number,
+            project: project === true,
+          },
+        ]
+      : []
+  })
+  return { appId: row.appId, open: "", chats }
 }
 
 /**
@@ -119,7 +145,7 @@ export function openChatGroup(
     kind,
     action: { type: "send-open-chat", app, target },
   })
-  const { open, chats, faces }: Omit<OpenChats, "appId"> =
+  const { open, chats, faces, hidden }: Omit<OpenChats, "appId"> =
     listed?.appId === app.id ? listed : { open: "", chats: [] }
   const faceOf = (name: string) =>
     faces && Object.hasOwn(faces, name) ? faces[name] : undefined
@@ -147,7 +173,9 @@ export function openChatGroup(
         : row(
             "current",
             "Current conversation",
-            `Whatever is open in ${app.name}`
+            hidden
+              ? `Bring ${app.name} into view once to list its chats`
+              : `Whatever is open in ${app.name}`
           ),
       ...(hasNewChat(app)
         ? [

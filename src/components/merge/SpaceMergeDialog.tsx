@@ -61,7 +61,7 @@ function SpaceMergeDialog(props: {
 }) {
   const t = useT()
   const spaces = useMergeableSpaces()
-  const merge = useMergeSpace()
+  const { mutation: merge, queued } = useMergeSpace()
   const [source, setSource] = createSignal("")
   const [into, setInto] = createSignal(MERGE_INTO_MAIN)
   const [typed, setTyped] = createSignal("")
@@ -174,7 +174,8 @@ function SpaceMergeDialog(props: {
     <Dialog
       open={props.open}
       onOpenChange={(open) => {
-        if (!open && merge.isPending) return
+        // A queued merge goes on without the dialog.
+        if (!open && merge.isPending && !queued()) return
         props.onOpenChange(open)
       }}
     >
@@ -455,15 +456,30 @@ function SpaceMergeDialog(props: {
           </Show>
         </MergeDialogBody>
 
+        <Show when={queued()}>
+          <p
+            class="text-sm text-muted-foreground"
+            role="status"
+            data-testid="space-merge-queued"
+          >
+            <T>
+              Ditto is merging this Space. A large Space can take several
+              minutes. You can close this window; the merge goes on.
+            </T>
+          </p>
+        </Show>
+
         <MergeDialogFooter divided={overflowing()}>
           <Button
             type="button"
             variant="outline"
             class="min-h-11 md:min-h-9"
-            disabled={merge.isPending}
+            disabled={merge.isPending && !queued()}
             onClick={() => props.onOpenChange(false)}
           >
-            <T>Cancel</T>
+            <Show when={queued()} fallback={<T>Cancel</T>}>
+              <T>Close</T>
+            </Show>
           </Button>
           <Button
             type="submit"

@@ -122,6 +122,7 @@ vi.mock("@/lib/untrackedQueryData", async (original) => ({
   useQueryCacheRevision: () => () => mocks.cacheRevisionRead?.() ?? 0,
 }))
 vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => false,
   useFeature: () => () => false,
   useFeatures: () => ({ dataUpdatedAt: 1, isPending: false }),
 }))

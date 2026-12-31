@@ -2,6 +2,7 @@ import { cpSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { defineConfig, externalizeDepsPlugin } from "electron-vite"
+import { buildLivePixel } from "./scripts/desktop/build-live-pixel.mjs"
 
 const configDir = dirname(fileURLToPath(import.meta.url))
 const desktopURL = process.env.DITTO_DESKTOP_URL ?? ""
@@ -25,6 +26,10 @@ export default defineConfig({
     },
     plugins: [
       externalizeDepsPlugin(),
+      {
+        name: "live-pixel",
+        buildStart: () => buildLivePixel(configDir),
+      },
       {
         name: "desktop-panels",
         writeBundle({ dir }) {

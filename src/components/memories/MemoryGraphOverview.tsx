@@ -13,7 +13,10 @@ import { ArrowLeft, ArrowRight, List, Network, Search } from "lucide-solid"
 import { getKGGraphOverview, type KGGraphOverview } from "@/api/kg"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, Plural, T, useT } from "@/i18n"
-import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  ignoreHeldEnter,
+} from "@/lib/restoreFocusIfDropped"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { clusterColor } from "./map/colors"
 import { useMemoryViewMode } from "./useMemoryViewMode"
@@ -372,6 +375,7 @@ const MemoryGraphOverview: Component<{
                                 clusterButtons.set(cluster.id, element)
                               }
                               type="button"
+                              onKeyDown={ignoreHeldEnter}
                               onClick={() => openCluster(cluster)}
                               aria-label={t(
                                 cluster.size === 1
@@ -463,6 +467,7 @@ const MemoryGraphOverview: Component<{
                   backButton = element
                 }}
                 type="button"
+                onKeyDown={ignoreHeldEnter}
                 onClick={closeCluster}
                 class="flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >

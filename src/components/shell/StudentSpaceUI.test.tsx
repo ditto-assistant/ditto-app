@@ -35,7 +35,6 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   focusMainInput: vi.fn(),
-  focusOnSwitch: false,
   openNewChat: vi.fn(),
   openSettings: vi.fn(),
   openSidebar: vi.fn(),
@@ -138,8 +137,8 @@ vi.mock("@/contexts/ComposeContext", () => ({
   useOptionalComposeContext: () => ({ focusMainInput: mocks.focusMainInput }),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (flag: string) => () =>
-    flag === "composer_focus_on_agent_switch" && mocks.focusOnSwitch,
+  useCachedFeature: () => () => false,
+  useFeature: () => () => false,
   useFeatures: () => ({ dataUpdatedAt: 0 }),
 }))
 
@@ -261,7 +260,6 @@ describe("Student Space UI and private thread routing", () => {
     mocks.threadsPending = false
     mocks.openAgentContextMenu.mockReset()
     mocks.focusMainInput.mockReset()
-    mocks.focusOnSwitch = false
     mocks.openFiles.mockReset()
     mocks.openPrimary.mockReset()
     mocks.openThread.mockReset()
@@ -358,7 +356,6 @@ describe("Student Space UI and private thread routing", () => {
   )
 
   it("replaces Code with Lessons on StudioRail and opens the student private thread on agent click", async () => {
-    mocks.focusOnSwitch = true
     mocks.activeThreadId = "another-thread"
     mocks.createChatAgentThread.mockResolvedValue({ ok: privateCoachSession })
 
@@ -386,7 +383,9 @@ describe("Student Space UI and private thread routing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Lessons" }))
     expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
 
-    fireEvent.click(screen.getByRole("button", { name: "Course Coach" }))
+    fireEvent.click(screen.getByRole("button", { name: "Course Coach" }), {
+      detail: 1,
+    })
     await waitFor(() => {
       expect(mocks.createChatAgentThread).toHaveBeenCalledWith(
         "coach-agent-1",
@@ -409,7 +408,6 @@ describe("Student Space UI and private thread routing", () => {
   })
 
   it("surfaces errors via notifyError when student private thread creation fails on StudioRail", async () => {
-    mocks.focusOnSwitch = true
     mocks.activeThreadId = "another-thread"
     mocks.createChatAgentThread.mockResolvedValue({
       err: new Error("network failed"),
@@ -432,7 +430,9 @@ describe("Student Space UI and private thread routing", () => {
     ))
     flush()
 
-    fireEvent.click(screen.getByRole("button", { name: "Course Coach" }))
+    fireEvent.click(screen.getByRole("button", { name: "Course Coach" }), {
+      detail: 1,
+    })
     await waitFor(() => {
       expect(mocks.notifyError).toHaveBeenCalled()
     })

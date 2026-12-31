@@ -40,6 +40,9 @@ const NOT_CHATS = new Set(
 )
 const MORE_BELOW = /^more unreads? (above|below)$/
 const OPTIONS = /^More options for (.+)$/
+/** What ChatGPT puts on a project, which only folds out its chats. */
+const FOLDER = /^Project actions for /
+const IN_FOLDER = /^Chats in (.+)$/
 /** What an app adds to a name for a screen reader. */
 const STATUS =
   /, (running|unread activity|main bot|needs attention|\d+ (threads?|unread|new)\b.*)$/i
@@ -123,19 +126,33 @@ export function readChats(elements: unknown, window: Frame): ChatList {
     .filter(({ frame }) => inSidebar(frame!))
     .sort((a, b) => a.frame!.y - b.frame!.y)
 
+  // Text without a place is only for a screen reader, such as "Pinned chat".
   const firstText = (index: number) =>
-    list.find(({ role, parent }) => role === "AXStaticText" && parent === index)
+    list.find(
+      ({ role, parent, frame }) =>
+        role === "AXStaticText" && parent === index && frame
+    )
+  const folders = new Set(
+    list.flatMap(({ label, parent }) => (FOLDER.test(label) ? [parent] : []))
+  )
   // The menu beside a row carries its exact name.
   const menus = list.flatMap(({ label, frame }) => {
     const name = OPTIONS.exec(label)?.[1]
     return name && frame ? [{ name, y: frame.y + frame.h / 2 }] : []
   })
 
-  const found: (Omit<ChatRow, "nth"> & { frame: Frame })[] = []
+  let found: (Omit<ChatRow, "nth"> & {
+    frame: Frame
+    link: boolean
+    /** The heading above it, and whether it is in a list under that. */
+    under?: Element
+    listed: boolean
+  })[] = []
   for (const [index, { role, label, parent, token, frame }] of all) {
     if (!ROW_ROLES.has(role) || !label || !token || !frame) continue
     if (!inSidebar(frame) || frame.w < 100 || frame.h < 20) continue
-    if (all.get(parent)?.role === "AXHeading") continue
+    const holder = all.get(parent)
+    if (holder?.role === "AXHeading" || folders.has(index)) continue
     const above = sections.filter((heading) => heading.frame!.y < frame.y)
     // With headings, what comes before the first is the app's own menu.
     if (sections.length > 0 && above.length === 0) continue
@@ -150,13 +167,24 @@ export function readChats(elements: unknown, window: Frame): ChatList {
     if (NOT_CHATS.has(plain) || MORE_BELOW.test(plain)) continue
     found.push({
       name: name.slice(0, 200),
-      section: above.at(-1)?.label ?? "",
+      section:
+        IN_FOLDER.exec(holder?.label ?? "")?.[1] ?? above.at(-1)?.label ?? "",
       project: role === "AXButton",
       token,
       face: faceArea(frame, firstText(index)?.frame),
       frame,
+      link: role === "AXLink",
+      under: above.at(-1),
+      listed: holder?.role === "AXList",
     })
   }
+  // Where a heading has a list, what is below the list is the app's own.
+  const withList = new Set(
+    found.flatMap(({ under, listed }) => (under && listed ? [under] : []))
+  )
+  found = found.filter(
+    ({ under, listed }) => listed || !under || !withList.has(under)
+  )
   // Grok Bot says where the name is only on a tile that has a badge.
   for (const row of found) {
     const { frame } = row
@@ -177,34 +205,59 @@ export function readChats(elements: unknown, window: Frame): ChatList {
       : { x: frame.x + 8, y: frame.y + 8, w: frame.w - 16, h: frame.h * 0.7 }
   }
   // Claude makes a chat a link and a project a button.
-  const mixed = [...all.values()].some(
-    ({ role, frame }) => role === "AXLink" && frame && inSidebar(frame)
-  )
+  const mixed = found.some(({ link }) => link)
   const seen = new Map<string, number>()
   const rows = found
     .sort((a, b) => a.frame.y - b.frame.y || a.frame.x - b.frame.x)
     .slice(0, MAX_CHATS)
-    .map(({ frame: _frame, ...row }): ChatRow => {
-      const nth = seen.get(row.name) ?? 0
-      seen.set(row.name, nth + 1)
-      return { ...row, project: mixed && row.project, nth }
+    .map(({ name, section, project, token, face }): ChatRow => {
+      const nth = seen.get(name) ?? 0
+      seen.set(name, nth + 1)
+      return { name, section, project: mixed && project, token, face, nth }
     })
 
-  // The title at the top of the page, or else the window's own.
+  // The title at the top of the page, or else the page's or the window's own.
+  // Below a bar at the top, a heading is part of the conversation.
+  const bar = list.find(
+    ({ role, frame }) =>
+      role === "AXToolbar" &&
+      frame &&
+      frame.x >= edge - 40 &&
+      frame.y < window.y + 20
+  )?.frame
+  const under = bar ? bar.y + bar.h : window.y + window.h * 0.12
   const top = headings
-    .filter(
-      ({ frame, label }) =>
-        label && frame!.x >= edge - 4 && frame!.y < window.y + window.h * 0.12
-    )
+    .filter(({ frame, label }) => label && frame!.x >= edge - 4)
+    .filter(({ frame }) => frame!.y < under)
     .sort((a, b) => a.frame!.y - b.frame!.y || a.frame!.x - b.frame!.x)[0]
-  const title = list.find(({ role }) => role === "AXWindow")?.label ?? ""
-  const named = rows.find(
-    ({ name }) =>
-      title === name ||
-      title.startsWith(`${name} — `) ||
-      title.startsWith(`${name} - `)
+  if (top) return { open: top.label, rows }
+  const titles = list.flatMap(({ role, label, frame }) =>
+    role === "AXWindow" ||
+    (role === "AXWebArea" && frame && frame.w > window.w * 0.9)
+      ? [label]
+      : []
   )
-  return { open: top?.label ?? named?.name ?? "", rows }
+  // The open one can be scrolled out of the list, which leaves it no place.
+  const names = [
+    ...rows.map(({ name }) => name),
+    ...list.flatMap(({ role, label, frame, parent }) =>
+      ROW_ROLES.has(role) && !frame && all.get(parent)?.role === "AXList"
+        ? [label]
+        : []
+    ),
+  ]
+  const named = names.find(
+    (name) =>
+      name &&
+      !NOT_CHATS.has(name.toLowerCase()) &&
+      titles.some(
+        (title) =>
+          title === name ||
+          title.startsWith(`${name} — `) ||
+          title.startsWith(`${name} - `)
+      )
+  )
+  return { open: named ?? "", rows }
 }
 
 export const findChat = (

@@ -1073,10 +1073,31 @@ test("shared pixel-engine computes every emotion and head shape and builds float
   });
   const svg = buildPixelSvgMarkup(focused, {
     shape: "ears",
-    rimColor: "#86F7B8",
-    coreColor: "#0A2E1D",
+    headColor: "#44D7DF",
   });
   assert.ok(svg.includes('class="pixel-companion-svg"'));
   assert.ok(svg.includes('href="./openbook.png"'));
   assert.ok(svg.includes(COMPANION_HEAD_SHAPES.ears.outer));
+  // Over the 3D Pixel only the effects are drawn.
+  const effects = buildPixelSvgMarkup(focused, { shape: "ears", flat: false });
+  assert.ok(!effects.includes(COMPANION_HEAD_SHAPES.ears.outer));
+  assert.ok(!effects.includes("openbook.png"));
+});
+
+test("a call keeps its controls visible while Computer Use can be turned on", async () => {
+  const { controlsPinned } = await client("pixelView");
+  const call = { state: "listening", computerUseAvailable: true };
+
+  assert.equal(controlsPinned(call), true);
+  assert.equal(controlsPinned({ ...call, state: "connecting" }), true);
+  assert.equal(controlsPinned({ ...call, computerUseActive: true }), true);
+
+  // Accounts without Computer Use still see the controls on hover only.
+  const without = { state: "listening", computerUseAvailable: false };
+  assert.equal(controlsPinned(without), false);
+  assert.equal(controlsPinned({ ...without, muted: true }), true);
+  assert.equal(controlsPinned({ ...without, state: "resume_unavailable" }), true);
+  assert.equal(controlsPinned({ ...without, pendingApproval: { id: "a" } }), true);
+
+  assert.equal(controlsPinned({ ...call, state: "idle" }), false);
 });

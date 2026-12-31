@@ -69,6 +69,8 @@ const agent = (id: string, more: Partial<LauncherAgent> = {}) => ({
   unread: 0,
   lastActivityAt: 0,
   face: "",
+  space: "",
+  elsewhere: false,
   ...more,
 })
 const agents = [
@@ -99,6 +101,7 @@ const view = (input: Partial<ViewInput>) =>
     },
     commands: [],
     runs: {},
+    music: null,
     shortcutActive: true,
     spotlight: "none",
     now: NOW,
@@ -122,6 +125,70 @@ describe("agent faces", () => {
 
   it("drops a picture that is too long instead of cutting it short", () => {
     expect(face(`data:image/png;base64,${"A".repeat(60_000)}`)).toBe("")
+  })
+})
+
+describe("agents in other Spaces", () => {
+  const here = [
+    agent("Ditto", { main: true, space: "Personal Space" }),
+    agent("Research", { space: "Personal Space" }),
+  ]
+  const away = agent('["r","acme"]', {
+    name: "Research",
+    space: "Acme",
+    elsewhere: true,
+    needsYou: 1,
+    lastActivityAt: NOW,
+  })
+  const all = [away, ...here]
+  const rowsOf = (input: Partial<ViewInput>) =>
+    view({ agents: all, apps: [], ...input }).groups.flatMap(({ rows }) => rows)
+  const used = recordUsage(none, `agent:${away.id}`, "", NOW)
+
+  it("says which Space each one is in", () => {
+    const found = rowsOf({ text: "research" }).filter(
+      ({ action }) => action.type === "open-agent"
+    )
+    expect(found.map(({ kind }) => kind).sort()).toEqual([
+      "Acme",
+      "Personal Space",
+    ])
+  })
+
+  it("finds one by its Space, below those found by name", () => {
+    expect(rowsOf({ text: "research acme" })[0]).toMatchObject({
+      kind: "Acme",
+      action: { type: "open-agent", id: away.id },
+    })
+    const named = agent("Acme helper", { space: "Personal Space" })
+    expect(
+      rowsOf({ text: "acme", agents: [away, named] }).map(({ title }) => title)
+    ).toEqual(["Acme helper", "Research", expect.any(String)])
+  })
+
+  it("leaves them out of an untouched bar until one is used", () => {
+    const kinds = (usage: LauncherUsage) =>
+      rowsOf({ usage }).map(({ kind }) => kind)
+    expect(kinds(none)).not.toContain("Acme")
+    expect(kinds(used)).toContain("Acme")
+  })
+
+  it("never puts one ahead of this Space's main agent for a prompt", () => {
+    const targets = (usage: LauncherUsage) =>
+      rowsOf({ text: "write this up for me please", usage })
+        .filter(({ action }) => action.type === "ask")
+        .map(({ title, kind }) => `${title} in ${kind}`)
+    const [ditto, near, far] = [
+      "Ditto in Personal Space",
+      "Research in Personal Space",
+      "Research in Acme",
+    ]
+    expect(targets(none)).toEqual([ditto, near, far])
+    expect(targets(used)).toEqual([ditto, far, near])
+  })
+
+  it("keeps the Space through the published snapshot", () => {
+    expect(parseSnapshot({ agents: [away] })?.agents[0]).toEqual(away)
   })
 })
 
@@ -189,6 +256,27 @@ describe("launcher view", () => {
     const row = "Open Ditto to See Your Agents"
     expect(titles({ agents: [], connected: false })).toContain(row)
     expect(titles({ agents: [] })).not.toContain(row)
+  })
+
+  it("puts what plays on top, and its buttons under the app it plays in", () => {
+    const music = {
+      appId: apps[1].id,
+      appName: "Slack",
+      title: "Tide",
+      artist: "",
+      playing: true,
+      next: true,
+      previous: true,
+      repeat: null,
+      shuffle: null,
+      art: "",
+    }
+    expect(titles({ music })[0]).toBe("Tide")
+    expect(titles({ music, text: "slack" }).slice(0, 2)).toEqual([
+      "Slack",
+      "Tide",
+    ])
+    expect(titles({ music, text: "pause" })[0]).toBe("Pause")
   })
 
   it("keeps a name search on the app, with asking Ditto one step away", () => {

@@ -22,6 +22,8 @@ import {
   type LauncherUsage,
   MAX_FILE_BYTES,
   MAX_FILES,
+  type MusicCommand,
+  type NowPlaying,
   type ShellCommand,
   type ShellRun,
   type SpotlightConflict,
@@ -33,8 +35,16 @@ import {
   type OpenChatTarget,
   parseChatTarget,
 } from "./openChatView"
+import { commandGlyph, commandTitle, musicKeys, offered } from "./music"
 import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
+import {
+  FIELD_HEIGHT,
+  fitHeight,
+  fitWidth,
+  LAUNCHER_SIZE,
+  type Size,
+} from "./size"
 import { buildView, type Row, type RowAction, type View } from "./view"
 
 const GLYPHS = {
@@ -49,6 +59,14 @@ const GLYPHS = {
     "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h.01M11 10h.01M15 10h.01M8 14h8",
   sum: "M8 5v6M5 8h6M14 8h5M5.5 14.5l5 5M10.5 14.5l-5 5M14 15.5h5M14 18.5h5",
   terminal: "m5 7 5 5-5 5M12.5 17H19",
+  play: "M8 5.5v13l10.5-6.5Z",
+  pause: "M9 5.5v13M15 5.5v13",
+  next: "M6 6v12l8.5-6ZM18 6v12",
+  previous: "M18 6v12l-8.5-6ZM6 6v12",
+  shuffle:
+    "M4 7h2.5c4.5 0 6.5 10 11 10H20M4 17h2.5c1.6 0 2.9-1.3 4-3M13.5 10c1.1-1.7 2.4-3 4-3H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5",
+  repeat:
+    "M4 11V9.5A2.5 2.5 0 0 1 6.5 7H20M17.5 4.5 20 7l-2.5 2.5M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5H4M6.5 14.5 4 17l2.5 2.5",
   check: "m5 12.5 4.5 4.5L19 7.5",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-6 8a6 6 0 0 0 12 0M12 17v4",
 } as const
@@ -71,6 +89,7 @@ const state = {
   spotlight: "none" as SpotlightConflict,
   commands: [] as ShellCommand[],
   runs: {} as Record<string, ShellRun>,
+  music: null as NowPlaying | null,
   results: [] as LauncherResult[],
   resultsQuery: "",
   asking: false,
@@ -157,10 +176,35 @@ function picture(src: string): HTMLImageElement {
 
 function rowIcon(row: Row): Node {
   const { icon } = row
+  if (icon.type === "cover") {
+    const cover = picture(icon.src)
+    cover.className = "row__cover"
+    return cover
+  }
   if (icon.type === "glyph") return glyph(icon.name)
   if (icon.type === "face") return picture(icon.src)
   const src = icons.get(icon.id)
   return src ? picture(src) : document.createTextNode("")
+}
+
+/** For a pointer. musicKeys tells a screen reader the keys that do the same. */
+function musicButtons(music: NowPlaying): HTMLElement {
+  const box = element("span", "music")
+  box.setAttribute("aria-hidden", "true")
+  for (const command of offered(music)) {
+    const button = element("button", "music__button")
+    button.type = "button"
+    button.tabIndex = -1
+    button.dataset.music = command
+    button.title = commandTitle(command, music)
+    const on =
+      (command === "shuffle" && music.shuffle) ||
+      (command === "repeat" && music.repeat !== "off")
+    button.classList.toggle("is-on", !!on)
+    button.append(glyph(commandGlyph(command, music)))
+    box.append(button)
+  }
+  return box
 }
 
 function build() {
@@ -189,8 +233,10 @@ function build() {
   const mic = button("Speak a prompt", "mic")
   const live = button("Start Live Mode", "live")
   const quote = element("div", "quote")
+  const field = element("div", "bar__field")
+  field.append(input)
   const bar = element("header", "bar")
-  bar.append(mark, input, mic, live)
+  bar.append(mark, field, mic, live)
   const attachments = element("div", "files")
   const list = element("div", "list")
   list.id = "list"
@@ -204,6 +250,9 @@ function build() {
   document.body.append(bar, quote, attachments, list, foot)
   return {
     input,
+    field,
+    bar,
+    foot,
     mark,
     mic,
     live,
@@ -224,8 +273,10 @@ function run(ui: Elements) {
     ui.notice.textContent = text
   }
 
+  /** Enter without looking opens an agent, as it does when nothing plays. */
+  const firstRow = () => rows.find((row) => !row.music) ?? rows[0]
   const selectedRow = () =>
-    rows.find((row) => row.key === state.selected) ?? rows[0]
+    rows.find((row) => row.key === state.selected) ?? firstRow()
 
   /** On an untouched bar, Tab keeps meaning "Send to a chat". */
   const tabOf = (row: Row | undefined): Row["tab"] =>
@@ -266,7 +317,9 @@ function run(ui: Elements) {
                 ? "Copy"
                 : selected.action.type === "run"
                   ? "Run"
-                  : "Choose"
+                  : selected.action.type === "music" && state.music
+                    ? commandTitle(selected.action.command, state.music)
+                    : "Choose"
     const hint = (key: string, text: string) => {
       const node = element("span")
       node.append(element("kbd", "", key), document.createTextNode(text))
@@ -277,6 +330,9 @@ function run(ui: Elements) {
     if (selected?.action.type === "open-agent") hints.push(hint("→", "Write"))
     if (selected?.action.type === "run" && !selected.action.terminal)
       hints.push(hint("⌥↵", `Run in ${state.settings.terminal}`))
+    const music = selected?.music
+    if (music && !input.value && (music.next || music.previous))
+      hints.push(hint("←→", "Skip"))
     if (view.mode === "prompt") hints.push(hint("↑↓", "Pick agent"))
     if (selected?.action.type === "open-profile")
       hints.push(hint("⌘E", "Nickname"))
@@ -318,6 +374,7 @@ function run(ui: Elements) {
       spotlight: state.spotlight,
       commands: state.commands,
       runs: state.runs,
+      music: state.music,
       now: Date.now(),
     })
     rows = view.groups.flatMap((group) => group.rows)
@@ -353,7 +410,14 @@ function run(ui: Elements) {
                 row.badge.text
               )
             )
-          if (row.kind) node.append(element("span", "row__kind", row.kind))
+          if (row.music) {
+            node.append(musicButtons(row.music))
+            node.setAttribute(
+              "aria-description",
+              musicKeys(row.music, !!input.value)
+            )
+          } else if (row.kind)
+            node.append(element("span", "row__kind", row.kind))
           box.append(node)
         }
         return box
@@ -392,15 +456,71 @@ function run(ui: Elements) {
     if (to?.step === "open-chat") return `Message ${to.app.name}`
     if (to?.app?.id === EMAIL_APP) return "Email address"
     if (to) return to.app ? `Find a ${to.app.name} chat` : "Send to…"
+    const row = selectedRow()
     return state.asking
-      ? `Message ${selectedRow()?.title ?? "Ditto"}`
+      ? [`Message ${row?.title ?? "Ditto"}`, row?.kind]
+          .filter(Boolean)
+          .join(" in ")
       : "Search apps, agents and people, or ask Ditto"
   }
 
+  /** The window's size once it has grown, and the screen it can grow into. */
+  let size: Size = LAUNCHER_SIZE
+  let room: Size = {
+    width: window.screen.availWidth,
+    height: window.screen.availHeight,
+  }
+
+  /** How tall the text is in a launcher this wide, whatever its size is now. */
+  const textHeight = (width: number) => {
+    const beside = window.innerWidth - ui.field.clientWidth
+    input.style.width = `${width - beside}px`
+    input.style.height = `${FIELD_HEIGHT}px`
+    return input.scrollHeight
+  }
+
+  /**
+   * Lays the text out for the size the launcher is growing to, so no line
+   * breaks again on the way there, and asks for that size.
+   */
   const fit = () => {
-    input.style.height = "36px"
-    input.style.height = `${Math.min(156, input.scrollHeight)}px`
     input.placeholder = placeholder()
+    const { scrollTop } = input
+    const atEnd = input.selectionEnd === input.value.length
+    // A scroll bar would narrow the text being measured.
+    input.style.overflowY = "hidden"
+    // The message is out of the field while a chat is picked for it. The
+    // launcher waits as it is, instead of closing up and opening again.
+    const picking = state.to?.step === "pick"
+    const width = picking
+      ? size.width
+      : fitWidth(
+          textHeight(LAUNCHER_SIZE.width),
+          size.width > LAUNCHER_SIZE.width,
+          room
+        )
+    const text = textHeight(width)
+    const fitted = fitHeight(
+      {
+        text,
+        extras: ui.quote.offsetHeight + ui.attachments.offsetHeight,
+        chrome:
+          ui.bar.offsetHeight -
+          ui.field.offsetHeight +
+          ui.foot.offsetHeight +
+          document.body.offsetHeight -
+          document.body.clientHeight,
+      },
+      picking ? size.height : 0,
+      room
+    )
+    input.style.height = `${fitted.text}px`
+    input.style.overflowY = fitted.text < text ? "auto" : "hidden"
+    input.scrollTop = atEnd ? input.scrollHeight : scrollTop
+    ui.list.style.height = `${fitted.list}px`
+    if (width === size.width && fitted.height === size.height) return
+    size = { width, height: fitted.height }
+    void invoke("size", size.width, size.height)
   }
 
   const edited = () => {
@@ -542,6 +662,7 @@ function run(ui: Elements) {
         return chip
       })
     )
+    fit()
   }
 
   const attach = async (picked: File[]) => {
@@ -799,6 +920,10 @@ function run(ui: Elements) {
         clear()
         await invoke("copy", action.text)
         return
+      case "music":
+        clear()
+        await invoke("music", action.command, true)
+        return
       case "open-app":
         clear()
         await invoke("open-app", action.id, query)
@@ -845,6 +970,9 @@ function run(ui: Elements) {
         await invoke("keyboard-settings")
     }
   }
+
+  /** From a button: the bar stays, to press another. */
+  const press = (command: MusicCommand) => void invoke("music", command, false)
 
   const move = (step: number) => {
     if (rows.length === 0) return
@@ -921,6 +1049,14 @@ function run(ui: Elements) {
     )
       startAsking(row.action.id)
     else if (
+      (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
+      !input.value &&
+      !command &&
+      !event.shiftKey &&
+      row?.music
+    ) {
+      if (!event.repeat) press(event.key === "ArrowRight" ? "next" : "previous")
+    } else if (
       event.key === "ArrowRight" &&
       atEnd &&
       !command &&
@@ -962,7 +1098,7 @@ function run(ui: Elements) {
     } else if (event.metaKey && event.key === ",")
       void act({ type: "command", command: "launcher-settings" })
     else if (event.metaKey && /^[1-9]$/.test(event.key)) {
-      const nth = rows[Number(event.key) - 1]
+      const nth = rows.filter((one) => !one.music)[Number(event.key) - 1]
       if (nth) void act(nth.action)
     } else if (event.key === "Tab") {
       // Focus stays in the field; the list is driven from here.
@@ -1008,6 +1144,10 @@ function run(ui: Elements) {
   ui.list.addEventListener("click", (event) => {
     const row = rowAt(event)
     if (!row) return
+    const button = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-music]"
+    )
+    if (button) return press(button.dataset.music as MusicCommand)
     state.selected = row.key
     void act(row.action)
   })
@@ -1038,6 +1178,7 @@ function run(ui: Elements) {
     if (state.to?.step === "pick") {
       state.message = [state.message, text].filter(Boolean).join(" ")
       draw()
+      fit()
       return
     }
     input.value = input.value ? `${input.value} ${text}` : text
@@ -1104,6 +1245,10 @@ function run(ui: Elements) {
             icons.set(id, src)
           draw()
           break
+        case "music":
+          state.music = message.music
+          draw()
+          break
         case "results":
           state.results = message.results
           state.resultsQuery = message.query
@@ -1125,6 +1270,10 @@ function run(ui: Elements) {
           }, SENT_MS)
           break
         }
+        case "room":
+          room = message.room
+          fit()
+          break
         case "hidden":
           clearTimeout(sentTimer)
           // It is still on its way, and comes back here if it fails.

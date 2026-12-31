@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reach agents across your Spaces",
+      "features": [
+        {
+          "type": "new",
+          "title": "Message agents from any Space in the Desktop launcher",
+          "description": "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there."
+        }
+      ]
+    }
+  ]
+}

@@ -106,6 +106,76 @@ describe("ReceiptsSection charge precision", () => {
     }
   )
 
+  it("shows plan usage as a share and balance charges as usage credits", () => {
+    const at = "2026-12-31T12:00:00Z"
+    const row = (id: number, model: string, rest: object) => ({
+      id,
+      timestamp: at,
+      leg: "ditto",
+      model,
+      ...rest,
+    })
+    mocks.data = ReceiptsResponseSchema.parse({
+      receipts: [
+        row(4, "Plan paid", {
+          dittoTokens: 42_000,
+          planShare: 0.0000036,
+          receiptCount: 3,
+          vcpu: 4,
+          memoryGiB: 8,
+          hourlyRateMicroUsd: 48_000,
+        }),
+        row(3, "Both paid", {
+          dittoTokens: 2_500_000_000,
+          planShare: 0.125,
+          walletCredits: 1_500_000_000,
+        }),
+        row(2, "Balance paid", {
+          dittoTokens: 30_000_000,
+          walletCredits: 30_000_000,
+        }),
+        row(1, "Monthly paid", { dittoTokens: 5_000_000 }),
+      ],
+      summary: [
+        {
+          leg: "ditto",
+          calls: 4,
+          dittoTokens: 2_535_042_000,
+          planShare: 0.1250036,
+          walletCredits: 1_530_000_000,
+        },
+      ],
+    })
+    const { container } = render(() => <ReceiptsSection />)
+    const cells = (model: string) =>
+      within(screen.getByText(model).closest("tr")!)
+        .getAllByRole("cell")
+        .slice(1)
+        .map((cell) => cell.textContent)
+
+    expect(cells("Plan paid")).toEqual([
+      "Plan paid4 vCPU / 8 GiB3 calls",
+      "Plan usage",
+      "0.00036% of weekly usage",
+    ])
+    expect(cells("Both paid").slice(1)).toEqual([
+      "Plan usage and usage credits",
+      "12.5% of weekly usage1.5B Ditto usage credits",
+    ])
+    expect(cells("Balance paid").slice(1)).toEqual([
+      "Usage credits",
+      "30M Ditto usage credits",
+    ])
+    expect(cells("Monthly paid").slice(1)).toEqual([
+      "Plan usage",
+      "Included in your plan",
+    ])
+    expect(container.querySelector("dd")).toHaveTextContent(
+      "12.5% of weekly usage1.53B Ditto usage credits"
+    )
+    expect(container).not.toHaveTextContent("$")
+  })
+
   it.each(["byok", "covered"])(
     "does not present %s usage as a Ditto charge",
     (leg) => {

@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Make file actions clearer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Leave the Drive folder filter behind",
+          "description": "The Files view clears the Google Drive-only filter when you leave its folder, so it won't unexpectedly narrow a later view. File actions also explain invalid names and keep folder filtering from lingering after navigation."
+        }
+      ]
+    },
+    {
+      "title": "Keep keyboard and pointer controls predictable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from repeating model actions",
+          "description": "Holding Enter while changing an agent's model no longer triggers repeated actions."
+        },
+        {
+          "type": "improved",
+          "title": "Focus the composer only for pointer clicks",
+          "description": "Opening a chat focuses the message box when you click with a mouse or trackpad, while touch, pen, keyboard, and assistive-technology navigation keep their place without unexpectedly opening the keyboard."
+        }
+      ]
+    }
+  ]
+}

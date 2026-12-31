@@ -8,6 +8,7 @@ import {
   Notification,
   screen,
   shell,
+  systemPreferences,
 } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
@@ -16,6 +17,7 @@ import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
 import { learnCommands, mergeRuns } from "./commands"
 import { readAppHistory } from "./history"
+import { ListCache, type ListSource } from "./listCache"
 import type { FieldDescription, Frame } from "./messageField"
 import {
   EMAIL_APP,
@@ -60,7 +62,12 @@ import {
   openChatProblem,
   type OpenChats,
   parseChatTarget,
+  parseOpenChats,
 } from "./openChatView"
+import { watchKeyboard } from "./keyboard"
+import { isMusicCommand } from "./music"
+import { MusicPlayer, type RunScript } from "./nowPlaying"
+import type { SecretCipher } from "../localWallet"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage, runKey } from "./rank"
 import {
@@ -71,13 +78,26 @@ import {
   TERMINALS,
   watchShellHistory,
 } from "./shell"
+import {
+  type Anchor,
+  type Bounds,
+  boundsAt,
+  boundsBetween,
+  defaultAnchor,
+  GROW_MS,
+  LAUNCHER_SIZE,
+  parseSize,
+  sameBounds,
+  type Size,
+} from "./size"
 import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
 import { isLauncherShortcut, LauncherStore } from "./store"
 import { markLauncherWindow } from "./windows"
 
-const SIZE = { width: 720, height: 460 } as const
 /** Reopening sooner than this continues where the person left off. */
 const KEEP_DRAFT_MS = 90_000
+/** Longer after a click away, which may be to fetch something for the prompt. */
+const KEEP_LEFT_MS = 10 * 60_000
 /** A prompt waiting for Ditto to open is dropped after this, never sent late. */
 const PENDING_MS = 120_000
 const ICON_SIZE = 64
@@ -85,6 +105,10 @@ const ICON_SIZE = 64
 const PICK_FIELD_MS = 6_000
 /** How old the record of opened apps may get before it is read again. */
 const HISTORY_MS = 10 * 60_000
+/** How often the open launcher looks at what plays. */
+const MUSIC_MS = 2_000
+/** How old the chats of an app may get before they are read ahead of time. */
+const CHATS_MS = 10 * 60_000
 
 export interface LauncherOptions {
   /** The bundled panel page. */
@@ -92,6 +116,8 @@ export interface LauncherOptions {
   preload: string
   /** The Mac helper that lends the clipboard to a paste. */
   computerHelper: string
+  /** Seals the lists that are kept for the next time Ditto starts. */
+  cipher: SecretCipher
   /** The page that lights up the boxes a message could go in. */
   boxPicker: string
   /** Ditto's computer use driver, which types into other apps. */
@@ -111,6 +137,8 @@ export interface LauncherOptions {
   renderIcon?: (path: string) => Promise<Buffer | null>
   readSpotlight?: () => Promise<SpotlightConflict>
   readHistory?: typeof readAppHistory
+  /** Asks macOS what plays. */
+  runMusicScript?: RunScript
   /** Where the shell keeps its history, and commands start. */
   home?: string
 }
@@ -118,6 +146,10 @@ export interface LauncherOptions {
 export interface LauncherHandle {
   open: () => void
   start: () => Promise<void>
+  /** Which Ditto account is signed in now, or null for none. */
+  setAccount: (uid: string | null) => void
+  /** This account was signed out on this computer. */
+  forgetAccount: (uid: string) => Promise<void>
 }
 
 async function renderMacIcon(path: string): Promise<Buffer | null> {
@@ -180,7 +212,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let shortcutActive = false
   let registered: string | null = null
   let spotlight: SpotlightConflict = "none"
-  /** macOS takes focus to ask for the microphone; that must not hide us. */
   let dictating = false
   let shownAt = 0
   const home = options.home ?? app.getPath("home")
@@ -189,9 +220,11 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   const quietRuns = new QuietRuns(home)
   /** A command that finished while the launcher was closed. */
   let finished = ""
+  let account: string | null = null
   let unwatchHistory: (() => void) | undefined
   let resetTimer: ReturnType<typeof setTimeout> | undefined
-  /** A message waits in the bar while the person is in System Settings. */
+  let unwatchKeyboard: (() => void) | undefined
+  /** A message waits in the bar until the person opens it again. */
   let keepDraft = false
   /** The conversations the bar was last told an app has. */
   let listed: OpenChats | null = null
@@ -204,36 +237,38 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         src,
       ])
     )
-  /** What each app listed last. Only in memory, like the faces. */
-  const lists = new Map<string, OpenChats>()
-  const reading = new Map<string, ReturnType<typeof readNow>>()
-  const readNow = async (chatApp: LauncherApp) => {
-    const read = await readOpenChats(chatApp, options.computer())
-    if (!read) return null
-    const { pictured, ...rest } = read
-    const list: OpenChats = { appId: chatApp.id, ...rest }
-    lists.set(chatApp.id, list)
-    return { list, pictured }
-  }
-  const readList = (chatApp: LauncherApp) => {
-    const read =
-      reading.get(chatApp.id) ??
-      readNow(chatApp).finally(() => reading.delete(chatApp.id))
-    reading.set(chatApp.id, read)
-    return read
-  }
-  let warmed = false
+  /** The lists taken from other apps. */
+  const lists = new ListCache({
+    dir: () => join(app.getPath("userData"), "launcher-lists"),
+    cipher: options.cipher,
+    logError: options.logError,
+  })
+  /** The apps whose last look showed chats with pictures. */
+  const pictured = new Set<string>()
+  const chatsOf = (chatApp: LauncherApp): ListSource<OpenChats> => ({
+    key: `chats:${chatApp.id}`,
+    read: async () => {
+      const read = await readOpenChats(chatApp, options.computer())
+      if (!read) return null
+      const { pictured: has, ...list } = read
+      if (has) pictured.add(chatApp.id)
+      else pictured.delete(chatApp.id)
+      return { appId: chatApp.id, ...list }
+    },
+    keep: (list) => !list.hidden,
+    parse: parseOpenChats,
+  })
   /**
    * An app that is on another Space takes seconds to describe its window the
-   * first time. For the apps that were written in before, that happens as the
-   * bar opens. It asks for no permission.
+   * first time. For the apps that were used from here before, that happens as
+   * the bar opens. It asks for no permission.
    */
   const warmUp = async () => {
-    if (warmed || !apps.length) return
-    warmed = true
     for (const row of apps) {
       const id = chatAppId(row)
-      if (id && Object.hasOwn(store.fields, id)) await readList(row)
+      const source = chatsOf(row)
+      if (id && (Object.hasOwn(store.fields, id) || lists.peek(source)))
+        await lists.refresh({ ...source, freshMs: CHATS_MS })
     }
   }
   /** Stops waiting for a permission. Set while one is asked for. */
@@ -287,6 +322,24 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       commands,
       runs,
     })
+
+  const sendMusic = () => send({ type: "music", music: music.now })
+  const music = new MusicPlayer(
+    () => apps,
+    sendMusic,
+    options.logError,
+    options.runMusicScript
+  )
+  let musicTimer: ReturnType<typeof setInterval> | undefined
+  const followMusic = () => {
+    clearInterval(musicTimer)
+    void music.refresh()
+    musicTimer = setInterval(() => {
+      if (panel && !panel.isDestroyed() && panel.isVisible())
+        void music.refresh()
+      else clearInterval(musicTimer)
+    }, MUSIC_MS)
+  }
 
   let historyAt = -Infinity
   const refreshHistory = async () => {
@@ -395,7 +448,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   }
 
   const refreshProfiles = async () => {
-    profiles = await readProfiles(apps)
+    const found = await readProfiles(apps, lists)
+    if (JSON.stringify(found) === JSON.stringify(profiles)) return
+    profiles = found
     sendState()
   }
 
@@ -421,8 +476,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     return scanning
   }
 
-  const hide = () => {
+  const hide = (keepMs = KEEP_DRAFT_MS) => {
     if (!panel || panel.isDestroyed() || !panel.isVisible()) return
+    unwatchKeyboard?.()
     panel.hide()
     send({ type: "hidden" })
     // They have been told now.
@@ -437,20 +493,78 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
     if (!keepDraft)
-      resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
+      resetTimer = setTimeout(() => send({ type: "reset" }), keepMs)
+  }
+
+  const watchBar = (window: BrowserWindow) => {
+    unwatchKeyboard?.()
+    unwatchKeyboard = watchKeyboard({
+      visible: () => !window.isDestroyed() && window.isVisible(),
+      focused: () => window.isFocused(),
+      // macOS takes focus to ask for the microphone.
+      held: () => dictating,
+      takeEscape: (pressed) => {
+        if (!globalShortcut.register("Escape", pressed)) return () => {}
+        return () => globalShortcut.unregister("Escape")
+      },
+      close: () => hide(KEEP_LEFT_MS),
+    })
+  }
+
+  /** What the panel asked for, where it hangs from, and where it was last put. */
+  let wanted: Size = LAUNCHER_SIZE
+  let anchor: Anchor = { x: 0, y: 0 }
+  let placed: Bounds | null = null
+  let growTimer: ReturnType<typeof setTimeout> | undefined
+  let room: Size | null = null
+
+  const tellRoom = ({ width, height }: Size) => {
+    if (room?.width === width && room.height === height) return
+    room = { width, height }
+    send({ type: "room", room })
+  }
+
+  const put = (window: BrowserWindow, bounds: Bounds) => {
+    placed = bounds
+    window.setBounds(bounds)
   }
 
   const place = (window: BrowserWindow) => {
     const { workArea } = screen.getDisplayNearestPoint(
       screen.getCursorScreenPoint()
     )
-    window.setBounds({
-      ...SIZE,
-      x: Math.round(workArea.x + (workArea.width - SIZE.width) / 2),
-      y: Math.round(
-        workArea.y + Math.max(0, (workArea.height - SIZE.height) * 0.3)
-      ),
-    })
+    clearTimeout(growTimer)
+    anchor = defaultAnchor(workArea)
+    put(window, boundsAt(anchor, wanted, workArea))
+    tellRoom(workArea)
+  }
+
+  /** Follows the prompt to its new size. */
+  const grow = (window: BrowserWindow) => {
+    clearTimeout(growTimer)
+    // The next open places it.
+    if (!window.isVisible()) return
+    const from = window.getBounds()
+    // The person dragged it, so it grows from there. A pixel is only rounding.
+    const moved = placed && { x: from.x - placed.x, y: from.y - placed.y }
+    if (moved && Math.max(Math.abs(moved.x), Math.abs(moved.y)) > 1)
+      anchor = { x: anchor.x + moved.x, y: anchor.y + moved.y }
+    const { workArea, displayFrequency } = screen.getDisplayMatching(from)
+    tellRoom(workArea)
+    const to = boundsAt(anchor, wanted, workArea)
+    if (sameBounds(from, to)) return
+    const still = systemPreferences.getAnimationSettings().prefersReducedMotion
+    const started = performance.now()
+    const step = () => {
+      if (window.isDestroyed() || !window.isVisible()) return
+      const ms = still ? GROW_MS : performance.now() - started
+      put(window, boundsBetween(from, to, ms))
+      if (ms < GROW_MS)
+        growTimer = setTimeout(step, 1000 / (displayFrequency || 60))
+      // macOS keeps the shadow of the shape it had.
+      else if (process.platform === "darwin") window.invalidateShadow()
+    }
+    step()
   }
 
   const show = () => {
@@ -464,12 +578,17 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     shownAt = performance.now()
     if (!window.isVisible()) place(window)
     send({ type: "shown" })
+    tellShown()
     // A macOS panel takes the keyboard when shown without activating Ditto, so
     // the app underneath stays in front and gets focus back on hide.
     window.show()
     if (process.platform !== "darwin") window.focus()
+    followMusic()
+    watchBar(window)
     if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
     void warmUp()
+    // One may have been added in Chrome since the bar was last open.
+    if (!scanning) void refreshProfiles()
     // macOS may not be allowed to show the notification that said so.
     if (finished) send({ type: "notice", text: `Finished: ${finished}` })
     finished = ""
@@ -516,8 +635,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   function ensurePanel(): BrowserWindow {
     if (panel && !panel.isDestroyed()) return panel
     panelReady = false
+    wanted = LAUNCHER_SIZE
+    room = null
     const window = new BrowserWindow({
-      ...SIZE,
+      ...LAUNCHER_SIZE,
       show: false,
       frame: false,
       transparent: true,
@@ -567,18 +688,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       options.logError(`Launcher window stopped (${details.reason})`)
       window.destroy()
     })
-    // Hiding reports its blur late, and by then the bar may be open again.
-    let hadFocus = false
-    window.on("focus", () => (hadFocus = true))
-    window.on("hide", () => (hadFocus = false))
-    window.on("blur", () => {
-      if (!hadFocus || dictating) return
-      setTimeout(() => {
-        if (!window.isDestroyed() && !window.isFocused()) hide()
-      }, 30)
-    })
     window.once("closed", () => {
       if (panel !== window) return
+      unwatchKeyboard?.()
       clearTimeout(resetTimer)
       panel = null
       panelReady = false
@@ -610,6 +722,16 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     place(window)
     // Without the keyboard: the person may be typing somewhere else by now.
     window.showInactive()
+    // Esc may be meant for the app in front, so closing must not lose it.
+    keepDraft = true
+    watchBar(window)
+  }
+
+  const tellShown = () => {
+    if (appContents && !appContents.isDestroyed())
+      appContents.send(LAUNCHER_APP_EVENT, {
+        type: "shown",
+      } satisfies LauncherAppEvent)
   }
 
   const deliver = (event: LauncherAppEvent, reveal: boolean): void => {
@@ -661,6 +783,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       case "ready": {
         panelReady = true
         sendState()
+        sendMusic()
         send({ type: "icons", icons: icons.known() })
         if (openWhenReady) {
           openWhenReady = false
@@ -673,6 +796,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           `launcher painted ${(performance.now() - shownAt).toFixed(1)}ms after it was asked for`
         )
         return true
+      case "size": {
+        const size = parseSize(args[0], args[1])
+        if (!size || !panel || panel.isDestroyed()) return false
+        wanted = size
+        grow(panel)
+        return true
+      }
       case "hide":
         hide()
         return true
@@ -682,6 +812,20 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         clipboard.writeText(text)
         hide()
         return true
+      }
+      case "music": {
+        const [command, done] = args
+        if (!isMusicCommand(command)) return false
+        if (done === true) hide()
+        if (await music.press(command)) return true
+        if (done === true) show()
+        send({
+          type: "notice",
+          text: music.now
+            ? "Could not change what is playing. Try again."
+            : "Nothing is playing now.",
+        })
+        return false
       }
       case "open-app": {
         // Only something the scan found: the panel never names a path to open.
@@ -703,18 +847,19 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const chatApp = apps.find((row) => row.id === args[0])
         if (!chatApp || !chatAppId(chatApp)) return false
         // Seen before: shown at once, without saying which one is open now.
-        const before = lists.get(chatApp.id)
+        const source = chatsOf(chatApp)
+        const before = lists.peek(source)
         if (before) {
           listed = { ...before, open: "", faces: facesOf(chatApp.id) }
           send({ type: "open-chats", listed })
         }
-        const read = await readList(chatApp)
+        const read = await lists.refresh(source)
         // The bar may have moved on to another app meanwhile. It checks.
-        if (!read) return false
-        const shown = { ...read.list, faces: facesOf(chatApp.id) }
+        if (!read || read === before || (read.hidden && before)) return false
+        const shown = { ...read, faces: facesOf(chatApp.id) }
         listed = shown
         send({ type: "open-chats", listed })
-        if (!read.pictured) return true
+        if (!pictured.has(chatApp.id)) return true
         // The names come first: a picture of the window can take a while.
         void readFaces(chatApp, options.computer(), cutFaces).then((seen) => {
           if (!Object.keys(seen).length) return
@@ -1089,6 +1234,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           pending = null
           clearTimeout(pendingTimer)
           if (waiting) event.sender.send(LAUNCHER_APP_EVENT, waiting.event)
+          if (panel?.isVisible()) tellShown()
           return true
         }
         case "preferences":
@@ -1160,8 +1306,22 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     }
   )
 
+  const forgetLists = () => {
+    faces.clear()
+    listed = null
+  }
+
   return {
     open: show,
+    setAccount(uid) {
+      if (uid !== account) forgetLists()
+      account = uid
+      void lists.setOwner(uid)
+    },
+    forgetAccount(uid) {
+      if (uid === account) forgetLists()
+      return lists.forget(uid)
+    },
     async start() {
       await store.load()
       applyShortcut()
@@ -1172,6 +1332,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       })
       app.once("will-quit", () => {
         stopWatching()
+        music.stop()
         unwatchHistory?.()
         quietRuns.stopAll()
         if (registered) globalShortcut.unregister(registered)
