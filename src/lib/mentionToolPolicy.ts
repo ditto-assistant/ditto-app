@@ -1,4 +1,8 @@
 import type { AgentTool } from "@/api/agentTools"
+import {
+  GOOGLE_SUPER_SLUG,
+  isGoogleMentionSlug,
+} from "@/lib/googleProductMentions"
 
 /**
  * Which @mention targets an agent may be offered, derived from its tool
@@ -62,6 +66,13 @@ export function mentionPolicyTarget(option: {
 
 const GITHUB_CONNECTIONS = ["github-app", "github"]
 const GOOGLE_WORKSPACE_CONNECTION = "google-workspace"
+const OLDER_GOOGLE_TOOL_PRODUCTS: Record<string, string> = {
+  gmail: "gmail",
+  calendar: "googlecalendar",
+  docs: "googledocs",
+  sheets: "googlesheets",
+  drive: "googledrive",
+}
 const SPACE_READ_TOOL_NAMES = new Set(["list_spaces", "get_space"])
 
 /**
@@ -95,6 +106,12 @@ export function mentionToolPolicy(
     if (!allowed.has(tool.name)) continue
     if (SPACE_READ_TOOL_NAMES.has(tool.name)) allowsSpaces = true
     if (tool.connectionId) connections.add(tool.connectionId)
+    // The older Google connection's tools are named for their product, so an
+    // agent allowed only calendar_* is not offered Gmail.
+    if (tool.connectionId === GOOGLE_WORKSPACE_CONNECTION) {
+      const product = OLDER_GOOGLE_TOOL_PRODUCTS[tool.name.split("_", 1)[0]]
+      if (product) connections.add(product)
+    }
     if (tool.group === "github") connections.add("github-app")
   }
   return { kind: "restricted", connections, allowsSpaces }
@@ -129,7 +146,11 @@ export function mentionAllowedByPolicy(
       if (target.id === GOOGLE_WORKSPACE_CONNECTION) {
         return has(GOOGLE_WORKSPACE_CONNECTION)
       }
-      return has(toolkitConnectionID(target.id))
+      // One Google sign-in serves every Google product.
+      return (
+        has(toolkitConnectionID(target.id)) ||
+        (isGoogleMentionSlug(target.id) && has(GOOGLE_SUPER_SLUG))
+      )
     }
   }
 }
