@@ -152,7 +152,7 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
             </span>
             <span
               id={descriptionId}
-              class="block truncate text-[11px] text-muted-foreground"
+              class="block text-[11px] leading-snug wrap-anywhere text-muted-foreground"
             >
               <Show
                 when={props.description}

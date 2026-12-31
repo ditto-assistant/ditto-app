@@ -75,11 +75,11 @@ export const AgentPublishSection: Component<{
   const query = useAgentPublish(() => props.agentId)
   const view = () => queryData(query)
   const settings = () => view()?.settings
+  const needsHandle = () => !!view()?.needs_username
   const maxFee = () => view()?.max_fee_credits ?? 0
 
   const [draft, setDraft] = createSignal<Draft | null>(null)
   const [fieldError, setFieldError] = createSignal<PublishField | "form">()
-  const [needsUsername, setNeedsUsername] = createSignal(false)
   // Unpublishing clears the saved profile but keeps the text here, so a draft
   // that differs from the server isn't always something the person typed.
   const [edited, setEdited] = createSignal(false)
@@ -96,7 +96,6 @@ export const AgentPublishSection: Component<{
       setDraft(draftFrom(s))
       setEdited(false)
       setFieldError(undefined)
-      setNeedsUsername(false)
     }
   )
 
@@ -160,7 +159,8 @@ export const AgentPublishSection: Component<{
     unpublishResult.clear()
     const report = (keepEdits ? unpublishResult : saveResult).begin()
     setFieldError(undefined)
-    setNeedsUsername(false)
+    const account = auth.user()?.uid
+    const agentId = props.agentId
     try {
       const { next, key } = await save.mutate(update)
       if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return
@@ -175,7 +175,12 @@ export const AgentPublishSection: Component<{
       if (refusal?.kind === "field") {
         setFieldError(refusal.field ?? "form")
       } else if (refusal?.kind === "needs_username") {
-        setNeedsUsername(true)
+        // Kept with the answer it corrects, so the next answer from the server
+        // (after a handle is claimed elsewhere) allows publishing again.
+        queryClient.setQueryData<AgentPublishResponse>(
+          [...agentPublishKey(agentId), account],
+          (current) => current && { ...current, needs_username: true }
+        )
       } else if (refusal?.kind === "unavailable") {
         // The section hides once the refetch says so; say why first.
         toast.error(
@@ -192,6 +197,9 @@ export const AgentPublishSection: Component<{
     }
   }
 
+  const claimHandle = () =>
+    props.leave ? props.leave(openHandleField) : openHandleField()
+
   const unpublish = async () => {
     if (save.isPending) return
     const report = await submit({ public: false }, true)
@@ -201,7 +209,7 @@ export const AgentPublishSection: Component<{
   const saveDetails = async () => {
     const d = draft()
     const fee = feeInput()
-    if (!d || save.isPending) return
+    if (!d || save.isPending || needsHandle()) return
     if (!fee.ok) {
       setFieldError("public_fee_credits")
       return
@@ -265,7 +273,7 @@ export const AgentPublishSection: Component<{
           </T>
         </p>
 
-        <Show when={needsUsername() || view()?.needs_username}>
+        <Show when={needsHandle()}>
           <div
             role="status"
             class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3 text-sm"
@@ -277,9 +285,7 @@ export const AgentPublishSection: Component<{
               type="button"
               variant="outline"
               size="sm"
-              onClick={() =>
-                props.leave ? props.leave(openHandleField) : openHandleField()
-              }
+              onClick={claimHandle}
             >
               <T>Claim a handle</T>
             </Button>
@@ -454,10 +460,27 @@ export const AgentPublishSection: Component<{
             generating the answer.
           </T>
         </p>
-        <div class="flex justify-end">
+        <div class="flex flex-wrap items-center justify-end gap-3">
+          {/* The notice above is out of view by here, so the reason is repeated
+              beside the button it turns off. */}
+          <Show when={needsHandle()}>
+            <p
+              id="agent-publish-blocked"
+              class="min-w-0 flex-1 basis-48 text-sm text-muted-foreground"
+            >
+              <T>Claim a Ditto handle before you publish an agent.</T>
+            </p>
+            <Button type="button" variant="outline" onClick={claimHandle}>
+              <T>Claim a handle</T>
+            </Button>
+          </Show>
           <Button
             type="button"
+            aria-describedby={
+              needsHandle() ? "agent-publish-blocked" : undefined
+            }
             disabled={
+              needsHandle() ||
               (!!settings()?.public && !dirty()) ||
               save.isPending ||
               !feeInput().ok
