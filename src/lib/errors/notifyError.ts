@@ -28,6 +28,12 @@ export type NotifyErrorOptions = {
    * unread count, or `/api/v5/notifications/errors` (DITTO-3586).
    */
   transient?: boolean
+  /**
+   * Nobody pressed anything: a socket frame, an effect or a scroll raised it.
+   * The same failure is then shown once, not each time it repeats. Leave it
+   * unset for something the person did, which must always get an answer.
+   */
+  background?: boolean
 }
 
 export function errorActionLabel(
@@ -92,6 +98,7 @@ export function notifyError(
     where: options.where,
     id: options.id,
     retention: options.transient ? "transient" : "history",
+    showAgain: !options.background,
     actions: [
       ...(primary
         ? [{ id: "primary", label: primary.label, role: "primary" as const }]
