@@ -98,11 +98,21 @@ export function installIOSViewportPanGuard(): () => void {
     lastY = event.touches.length === 1 ? event.touches[0].clientY : null
   }
   const onMove = (event: TouchEvent) => {
-    if (lastY === null || event.touches.length !== 1) return
+    if (event.touches.length !== 1) return
     const y = event.touches[0].clientY
+    // Seed lastY when installed mid-touch (TLA+ counterexample:
+    // Init -> installMidTouch -> moveOnePxDown).
+    if (lastY === null) {
+      lastY = y
+      return
+    }
     const dy = y - lastY
+    // Check threshold before updating lastY so sub-pixel 120Hz moves
+    // accumulate (TLA+ counterexample: Init -> touchStartOneFinger ->
+    // moveHalfPxDown -> moveHalfPxDown).
+    if (Math.abs(dy) < 1) return
     lastY = y
-    if (Math.abs(dy) < 1 || !event.cancelable || !keyboardOpen()) return
+    if (!event.cancelable || !keyboardOpen()) return
     if (isNativeDragControl(event.target)) return
     if (!touchCanScroll(event.target, dy > 0 ? "down" : "up"))
       event.preventDefault()

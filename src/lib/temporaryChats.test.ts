@@ -181,4 +181,49 @@ describe("temporary chats store", () => {
     expect(formatTemporaryChatTimeLeft(23.6 * 3_600_000, now)).toBe("24h")
     expect(formatTemporaryChatTimeLeft(2 * 3_600_000, now)).toBe("2h")
   })
+
+  it("flushes throttled streamed output before switching user scope", () => {
+    hydrateTemporaryChats(UID)
+    const chat = createTemporaryChat()
+    const messageID = beginTemporaryChatTurn(chat.id, [
+      { type: "text", content: "hi" },
+    ])
+    updateTemporaryChatOutput(chat.id, messageID, (output) => {
+      output.push({ type: "text", content: "buffered partial reply" })
+    })
+
+    // Switch accounts before the 250ms persistSoon timer fires.
+    hydrateTemporaryChats("user-b")
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "[]") as Array<{
+      messages: Array<{ output: Array<{ content: string }> }>
+    }>
+    expect(stored).toHaveLength(1)
+    expect(stored[0].messages[0].output[0].content).toBe(
+      "buffered partial reply"
+    )
+  })
+
+  it("clears stale active storage key when hydrate prunes an expired active chat", () => {
+    const now = Date.now()
+    const activeKey = `ditto:v2-temporary-chats:active:${UID}`
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([
+        {
+          id: "expired-active",
+          title: "Old",
+          createdAt: now - TEMPORARY_CHAT_TTL_MS - 10,
+          expiresAt: now - 1,
+          messages: [],
+        },
+      ])
+    )
+    localStorage.setItem(activeKey, "expired-active")
+
+    hydrateTemporaryChats(UID)
+
+    expect(activeTemporaryChatID()).toBeNull()
+    expect(localStorage.getItem(activeKey)).toBeNull()
+  })
 })

@@ -369,4 +369,26 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
       { expectedUserID: "user-1", keepalive: false }
     )
   })
+
+  it("keeps the tab live marker until the last overlapping heartbeat stops", async () => {
+    const stopA = startTemporaryChatHeartbeat("user-1")
+    const stopB = startTemporaryChatHeartbeat("user-1")
+
+    // Stopping handle A while handle B is still active must not erase this tab's heartbeat.
+    stopA()
+    expect(
+      localStorage.getItem("ditto:temporary-uploads:tab-live:user-1:tab-me")
+    ).not.toBeNull()
+
+    // Calling stopA again is idempotent and must not decrement handle B's count.
+    stopA()
+    expect(
+      localStorage.getItem("ditto:temporary-uploads:tab-live:user-1:tab-me")
+    ).not.toBeNull()
+
+    stopB()
+    expect(
+      localStorage.getItem("ditto:temporary-uploads:tab-live:user-1:tab-me")
+    ).toBeNull()
+  })
 })

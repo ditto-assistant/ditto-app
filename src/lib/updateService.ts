@@ -920,6 +920,13 @@ export const initUpdateService = () => {
         reloadIfCurrent()
         return
       }
+      // Guard against stale timed-out consent attempts clearing a newer retry
+      // (TLA+ counterexample: Init -> deployWaitingWorker -> userApplyUpdate ->
+      // tickClock -> fireActivationTimeout -> userApplyUpdate -> staleConsentReturnsFalse)
+      // and resume abandoned fetches when no worker activated (TLA+ counterexample:
+      // Init -> deployWaitingWorker -> userApplyUpdate -> consentWorkerRedundantNoReplacement).
+      if (attempt !== activationAttempt) return
+      resumeAbandonedFetches()
       state.status = "idle"
       state.needsRefresh = false
       clearActivationTimeout()

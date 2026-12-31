@@ -338,6 +338,9 @@ export function sweepExpiredTemporaryChats(now = Date.now()): boolean {
  */
 export function hydrateTemporaryChats(uid: string): void {
   if (scope() === uid) return
+  // Flush buffered throttled output for the outgoing user before switching
+  // scope (TLA+ counterexample: Init -> streamTokenU1 -> switchAwayFromU1).
+  if (persistTimer !== undefined) persistNow()
   clearTimeout(persistTimer)
   persistTimer = undefined
   setScope(uid)
@@ -363,13 +366,16 @@ export function hydrateTemporaryChats(uid: string): void {
     reconcile(chats, "id")(state.chats)
   })
   const storedActive = readStoredActiveID(uid)
-  setActiveChatIDSignal(
+  const validActive =
     storedActive && chats.some((chat) => chat.id === storedActive)
       ? storedActive
       : null
-  )
+  setActiveChatIDSignal(validActive)
   flush()
   writeStoredChats(uid, chats)
+  // Remove stale active key if hydrate pruned the expired active chat
+  // (TLA+ counterexample: Init -> expireU1Chat -> switchAwayFromU1 -> hydrateU1).
+  if (storedActive && !validActive) writeStoredActiveID(uid, null)
   // After the flush, so the scope the deletes read is this user's.
   dropUploadsOf(stored.filter((chat) => !chats.includes(chat)))
   if (!sweepTimer && typeof setInterval === "function") {
