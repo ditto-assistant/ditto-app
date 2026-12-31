@@ -94841,6 +94841,14 @@
     "Stop replies smoothly": {
       "hash": "df6cfd2f5771b369",
       "source": "Stop replies smoothly"
+    },
+    "Save schedule": {
+      "hash": "387f355f83e2679c",
+      "source": "Save schedule"
+    },
+    "Scheduled runs that couldn't start:": {
+      "hash": "7cc398ffe5e266ef",
+      "source": "Scheduled runs that couldn't start:"
     }
   }
 }
