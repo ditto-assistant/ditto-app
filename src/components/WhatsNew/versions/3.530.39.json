@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See how a to-do fits into its epic",
+      "features": [
+        {
+          "type": "improved",
+          "title": "View an epic and its to-dos together",
+          "description": "A to-do’s page now shows its parent epic and the to-dos under it, so you can see related work without returning to the board."
+        }
+      ]
+    }
+  ]
+}
