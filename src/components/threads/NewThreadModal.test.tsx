@@ -2180,6 +2180,24 @@ describe("NewThreadModal", () => {
     expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
   })
 
+  it("keeps large agent labels inside the space between their icons", () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent()
+    render(() => <NewThreadModal />)
+    flush()
+    for (const row of [
+      screen.getByTestId("edit-agent-projects-button"),
+      screen.getByTestId("edit-agent-skills-button"),
+      screen.getByText("Tool permissions").closest("summary"),
+    ]) {
+      expect(row).toHaveClass("gap-[min(0.75rem,12px)]", "px-[min(1rem,16px)]")
+      expect(row?.querySelector(".flex-1")).toHaveClass(
+        "min-w-0",
+        "wrap-anywhere"
+      )
+    }
+  })
+
   it.each(["skills", "projects"])(
     "ignores Enter held when focus returns to the %s button",
     (kind) => {
