@@ -647,7 +647,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           <p class="text-sm font-medium">
             <T>Ditto handle</T>
           </p>
-          <p class="mt-1 text-base text-muted-foreground">
+          <p class="mt-1 text-base text-muted-foreground [overflow-wrap:anywhere]">
             {currentHandle()
               ? `@${currentHandle()}`
               : t(msg("Claim a public handle for shared files."))}
