@@ -11,6 +11,8 @@ import {
   type LauncherResult,
   type LauncherSettings,
   type LauncherUsage,
+  type MusicCommand,
+  type NowPlaying,
   type ShellCommand,
   type ShellRun,
   type SpotlightConflict,
@@ -37,6 +39,7 @@ import {
   runKey,
 } from "./rank"
 import { calculate } from "./calculate"
+import { musicHits, nowPlayingRow } from "./music"
 import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
 import {
   chatAppId,
@@ -62,6 +65,7 @@ export type RowAction =
   | { type: "pick-profile"; appId: string }
   | { type: "name-profile"; id: string; nickname: string }
   | { type: "copy"; text: string }
+  | { type: "music"; command: MusicCommand }
   | { type: "open-agent"; id: string }
   | { type: "ask"; agentId: string | null }
   | { type: "pick-app"; app: LauncherChatApp }
@@ -82,6 +86,7 @@ export type RowAction =
 export type RowIcon =
   | { type: "app"; id: string }
   | { type: "face"; src: string }
+  | { type: "cover"; src: string }
   | {
       type: "glyph"
       name:
@@ -95,6 +100,9 @@ export type RowIcon =
         | "check"
         | "sum"
         | "terminal"
+        | "play"
+        | "pause"
+        | Exclude<MusicCommand, "toggle">
     }
 
 export interface Row {
@@ -109,6 +117,8 @@ export interface Row {
   action: RowAction
   /** Where Tab and Right arrow go from this row, instead of sending to a chat. */
   tab?: { label: string; action: RowAction }
+  /** This row is what plays, and shows buttons for it. */
+  music?: NowPlaying
 }
 
 export interface Group {
@@ -142,6 +152,7 @@ export interface ViewInput {
   spotlight: SpotlightConflict
   commands: readonly ShellCommand[]
   runs: Readonly<Record<string, ShellRun>>
+  music: NowPlaying | null
   now: number
 }
 
@@ -449,6 +460,10 @@ export function buildView(input: ViewInput): View {
         .map((command) => shellRow(command, input))
     const groups: Group[] = [
       {
+        label: input.music?.playing ? "Now playing" : "Paused",
+        rows: input.music ? [nowPlayingRow(input.music)] : [],
+      },
+      {
         label: "Commands",
         rows: ran(false),
       },
@@ -526,6 +541,7 @@ export function buildView(input: ViewInput): View {
       row: agentRow(hit.item, { type: "open-agent", id: hit.item.id }),
     })),
     ...rankCommands(input, query),
+    ...musicHits(query, input.music),
     ...[...COMMANDS.map(commandRow), settings].map((row) => {
       const match = matchScore(query, row.title)
       // An app or agent of the same name is what was meant.
@@ -538,7 +554,12 @@ export function buildView(input: ViewInput): View {
     .slice(0, MATCHES)
   const matches: Group = {
     label: "Results",
-    rows: scored.map((hit) => hit.row),
+    rows: scored.flatMap(({ row }) =>
+      // The app that plays has its buttons right under it.
+      input.music && !hasFiles && row.key === `app:${input.music.appId}`
+        ? [row, nowPlayingRow(input.music)]
+        : [row]
+    ),
   }
   const named = input.asking ? [] : namedChats(input)
   const message: Group = { label: "Message", rows: named.map((hit) => hit.row) }

@@ -60,6 +60,7 @@ const view = (input: Partial<ViewInput>) =>
     },
     commands: [],
     runs: {},
+    music: null,
     shortcutActive: true,
     spotlight: "none",
     now: Date.UTC(2026, 11, 1),

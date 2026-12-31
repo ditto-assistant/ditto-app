@@ -65,6 +65,8 @@ import {
   parseOpenChats,
 } from "./openChatView"
 import { watchKeyboard } from "./keyboard"
+import { isMusicCommand } from "./music"
+import { MusicPlayer, type RunScript } from "./nowPlaying"
 import type { SecretCipher } from "../localWallet"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage, runKey } from "./rank"
@@ -103,6 +105,8 @@ const ICON_SIZE = 64
 const PICK_FIELD_MS = 6_000
 /** How old the record of opened apps may get before it is read again. */
 const HISTORY_MS = 10 * 60_000
+/** How often the open launcher looks at what plays. */
+const MUSIC_MS = 2_000
 /** How old the chats of an app may get before they are read ahead of time. */
 const CHATS_MS = 10 * 60_000
 
@@ -133,6 +137,8 @@ export interface LauncherOptions {
   renderIcon?: (path: string) => Promise<Buffer | null>
   readSpotlight?: () => Promise<SpotlightConflict>
   readHistory?: typeof readAppHistory
+  /** Asks macOS what plays. */
+  runMusicScript?: RunScript
   /** Where the shell keeps its history, and commands start. */
   home?: string
 }
@@ -316,6 +322,24 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       commands,
       runs,
     })
+
+  const sendMusic = () => send({ type: "music", music: music.now })
+  const music = new MusicPlayer(
+    () => apps,
+    sendMusic,
+    options.logError,
+    options.runMusicScript
+  )
+  let musicTimer: ReturnType<typeof setInterval> | undefined
+  const followMusic = () => {
+    clearInterval(musicTimer)
+    void music.refresh()
+    musicTimer = setInterval(() => {
+      if (panel && !panel.isDestroyed() && panel.isVisible())
+        void music.refresh()
+      else clearInterval(musicTimer)
+    }, MUSIC_MS)
+  }
 
   let historyAt = -Infinity
   const refreshHistory = async () => {
@@ -559,6 +583,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     // the app underneath stays in front and gets focus back on hide.
     window.show()
     if (process.platform !== "darwin") window.focus()
+    followMusic()
     watchBar(window)
     if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
     void warmUp()
@@ -758,6 +783,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       case "ready": {
         panelReady = true
         sendState()
+        sendMusic()
         send({ type: "icons", icons: icons.known() })
         if (openWhenReady) {
           openWhenReady = false
@@ -786,6 +812,20 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         clipboard.writeText(text)
         hide()
         return true
+      }
+      case "music": {
+        const [command, done] = args
+        if (!isMusicCommand(command)) return false
+        if (done === true) hide()
+        if (await music.press(command)) return true
+        if (done === true) show()
+        send({
+          type: "notice",
+          text: music.now
+            ? "Could not change what is playing. Try again."
+            : "Nothing is playing now.",
+        })
+        return false
       }
       case "open-app": {
         // Only something the scan found: the panel never names a path to open.
@@ -1292,6 +1332,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       })
       app.once("will-quit", () => {
         stopWatching()
+        music.stop()
         unwatchHistory?.()
         quietRuns.stopAll()
         if (registered) globalShortcut.unregister(registered)
