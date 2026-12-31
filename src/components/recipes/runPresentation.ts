@@ -1060,20 +1060,23 @@ export function runInputLines(
   })
 }
 
+/** Cuts text to at most `max`, never through the middle of an emoji. */
+export function shortenText(text: string, max: number): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
+  return `${cut.trimEnd()}…`
+}
+
 // A row shows one line of this; the rest would only weigh the page down.
 const SUMMARY_VALUE_MAX = 120
 
 /** A run's inputs on one line: "City: Boston · Days: 7". */
 export function runInputSummary(lines: RunInputLine[]): string {
   return lines
-    .map(({ label, value }) => {
-      const flat = value.replace(/\s+/g, " ")
-      const short =
-        flat.length > SUMMARY_VALUE_MAX
-          ? `${flat.slice(0, SUMMARY_VALUE_MAX).trimEnd()}…`
-          : flat
-      return `${label}: ${short}`
-    })
+    .map(
+      ({ label, value }) =>
+        `${label}: ${shortenText(value.replace(/\s+/g, " "), SUMMARY_VALUE_MAX)}`
+    )
     .join(" · ")
 }
 

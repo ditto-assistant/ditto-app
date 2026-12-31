@@ -118,6 +118,7 @@ import {
   runInputs,
   runProgress,
   selectResultStep,
+  shortenText,
   stepKindLabel,
   stepToolNames,
   toolLabel,
@@ -1944,9 +1945,9 @@ const RunInputRow: Component<{ line: RunInputLine }> = (props) => {
     <div class="min-w-0">
       <dt class={helperText}>{props.line.label}</dt>
       <dd class="whitespace-pre-wrap wrap-anywhere">
-        {long() && !open()
-          ? `${props.line.value.slice(0, INPUT_PREVIEW_MAX).trimEnd()}…`
-          : props.line.value}
+        {open()
+          ? props.line.value
+          : shortenText(props.line.value, INPUT_PREVIEW_MAX)}
         <Show when={long()}>
           <div class="mt-1">
             <TextAction

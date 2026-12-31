@@ -8,7 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { InputParam, Recipe } from "@/api/recipes"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -301,6 +301,27 @@ describe("telling runs apart, and coming back to them", () => {
     sortBy("newest")
     expect(onRunOrderChange).toHaveBeenCalledExactlyOnceWith("newest")
   })
+})
+
+// The page can stay on screen while the workflow it shows changes.
+it("does not carry one workflow's order over to the next", () => {
+  mocks.detail = undefined
+  mocks.runsState = "success"
+  mocks.runs = [
+    run("old", "completed", "2026-10-01T10:00:00Z"),
+    run("new", "completed", "2026-10-02T10:00:00Z"),
+  ]
+  const [shown, setShown] = createSignal(recipe)
+  show(undefined, {
+    get recipe() {
+      return shown()
+    },
+  })
+  sortBy("oldest")
+  expect(rowIds()).toEqual(["old", "new"])
+  setShown({ ...recipe, id: "r2" })
+  flush()
+  expect(rowIds()).toEqual(["new", "old"])
 })
 
 // DITTO-5129: a run can cost credits.

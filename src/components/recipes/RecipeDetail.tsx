@@ -280,11 +280,19 @@ export const RecipeDetail: Component<{
   // Known, not assumed: the list is also empty while it loads or has failed.
   const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
   // One list, newest first unless the person picks another order.
-  const [runOrder, setRunOrder] = createSignal<RunSortOrder>(
-    untrack(() => props.initialRunOrder) ?? "newest"
-  )
+  // The pick belongs to one workflow: this page can stay for the next one.
+  const [pickedOrder, setPickedOrder] = createSignal<{
+    id: string
+    order: RunSortOrder
+  }>()
+  const runOrder = (): RunSortOrder => {
+    const picked = pickedOrder()
+    return picked?.id === props.recipe.id
+      ? picked.order
+      : (props.initialRunOrder ?? "newest")
+  }
   const pickRunOrder = (order: RunSortOrder) => {
-    setRunOrder(order)
+    setPickedOrder({ id: props.recipe.id, order })
     props.onRunOrderChange?.(order)
   }
   const sortedRuns = createMemo(() => sortRuns(runsList(), runOrder()))

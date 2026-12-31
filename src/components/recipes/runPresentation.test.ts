@@ -30,6 +30,7 @@ import {
   runProgress,
   selectFinalOutput,
   selectResultStep,
+  shortenText,
   sortRuns,
   stepToolNames,
   stoppedAtLine,
@@ -871,6 +872,8 @@ describe("a failed run", () => {
     expect(runInputSummary(line("x".repeat(500)))).toBe(
       `Notes: ${"x".repeat(120)}…`
     )
+    // Not through the middle of an emoji.
+    expect(shortenText("ab😀cd", 3)).toBe("ab…")
   })
 
   describe("reconnectTarget", () => {

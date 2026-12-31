@@ -13,7 +13,6 @@ import {
   For,
   onCleanup,
   Show,
-  untrack,
 } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
@@ -78,11 +77,19 @@ export const AutomationDetail: Component<{
   const runs = useAutomationRuns(() => props.automation.id)
   // Newest first unless the person picks another order. The list shows when
   // each run was queued, so that is what it sorts by.
-  const [runOrder, setRunOrder] = createSignal<RunSortOrder>(
-    untrack(() => props.initialRunOrder) ?? "newest"
-  )
+  // The pick belongs to one workflow: this page can stay for the next one.
+  const [pickedOrder, setPickedOrder] = createSignal<{
+    id: string
+    order: RunSortOrder
+  }>()
+  const runOrder = (): RunSortOrder => {
+    const picked = pickedOrder()
+    return picked?.id === props.automation.id
+      ? picked.order
+      : (props.initialRunOrder ?? "newest")
+  }
   const pickRunOrder = (order: RunSortOrder) => {
-    setRunOrder(order)
+    setPickedOrder({ id: props.automation.id, order })
     props.onRunOrderChange?.(order)
   }
   // Check isPending before reading data: a cold or re-keyed query read here
