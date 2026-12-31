@@ -4556,6 +4556,27 @@ describe("Shell desktop sidebar", () => {
     )
   })
 
+  it("shows one back arrow in Settings on phones", () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "settings"
+    flush()
+    render(() => <Shell chatFeed={<div>Settings canvas</div>} />)
+    const leading = document.querySelector<HTMLElement>(
+      ".studio-header-leading"
+    )!
+    expect(
+      within(leading).getByRole("button", { name: "Open app menu" })
+    ).toBeVisible()
+    expect(screen.queryByTestId("configuration-exit")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Back to / })).toBeNull()
+
+    setIsDesktop(true)
+    flush()
+    expect(screen.getByTestId("configuration-exit")).toHaveAccessibleName(
+      "Back to Chats"
+    )
+  })
+
   it("gives up its level 1 heading while the page has its own", () => {
     const [pageReady, setPageReady] = createSignal(false)
     render(() => (
