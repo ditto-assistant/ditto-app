@@ -95161,6 +95161,42 @@
     "When a question card includes a text box for another answer, the “Other” choice now appears only once, so you can select it and enter your response.": {
       "hash": "f0d9654be5e21578",
       "source": "When a question card includes a text box for another answer, the “Other” choice now appears only once, so you can select it and enter your response."
+    },
+    "Avoid repeated agent context retries": {
+      "hash": "bf4ed3e2a072835b",
+      "source": "Avoid repeated agent context retries"
+    },
+    "Choose and enter another answer more smoothly": {
+      "hash": "ceac5b909999b958",
+      "source": "Choose and enter another answer more smoothly"
+    },
+    "Editing paragraphs, lists, quotes, or tables now saves the text and line breaks you entered. Ditto keeps nested list markers and indented lines when saving, and text files show each line on its own row.": {
+      "hash": "de6ecbd24654909b",
+      "source": "Editing paragraphs, lists, quotes, or tables now saves the text and line breaks you entered. Ditto keeps nested list markers and indented lines when saving, and text files show each line on its own row."
+    },
+    "Holding Enter after an agent context check fails no longer triggers repeated retries.": {
+      "hash": "be56b95d4d1bb818",
+      "source": "Holding Enter after an agent context check fails no longer triggers repeated retries."
+    },
+    "Keep your documents and agent setup true to your edits": {
+      "hash": "6e3794c5d900cb22",
+      "source": "Keep your documents and agent setup true to your edits"
+    },
+    "Preserve text and line breaks in documents": {
+      "hash": "3dd4fb814376c200",
+      "source": "Preserve text and line breaks in documents"
+    },
+    "Question cards now show which choice you picked. Choosing “Other” moves the cursor to its text box, ready for you to type.": {
+      "hash": "156d16264cccfc61",
+      "source": "Question cards now show which choice you picked. Choosing “Other” moves the cursor to its text box, ready for you to type."
+    },
+    "See all top subjects when editing an agent": {
+      "hash": "91e8349e4674d3e6",
+      "source": "See all top subjects when editing an agent"
+    },
+    "The Edit agent view now shows every top subject, making it easier to review the full set while updating your agent.": {
+      "hash": "2bb2ee3ccdb514d7",
+      "source": "The Edit agent view now shows every top subject, making it easier to review the full set while updating your agent."
     }
   }
 }
