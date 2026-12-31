@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Run workflows with the information they need",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Enter required inputs when you start a workflow",
+          "description": "Run now opens the input form when a workflow needs information before it can run. In the editor, Try it points out missing values and takes you to the field that needs attention."
+        }
+      ]
+    }
+  ]
+}

@@ -96385,6 +96385,18 @@
     "See what you need before publishing an agent": {
       "hash": "8a654d02975270bc",
       "source": "See what you need before publishing an agent"
+    },
+    "Enter required inputs when you start a workflow": {
+      "hash": "b55857db478b5918",
+      "source": "Enter required inputs when you start a workflow"
+    },
+    "Run now opens the input form when a workflow needs information before it can run. In the editor, Try it points out missing values and takes you to the field that needs attention.": {
+      "hash": "2de1027885a2194d",
+      "source": "Run now opens the input form when a workflow needs information before it can run. In the editor, Try it points out missing values and takes you to the field that needs attention."
+    },
+    "Run workflows with the information they need": {
+      "hash": "404d2f56e16a7690",
+      "source": "Run workflows with the information they need"
     }
   }
 }
