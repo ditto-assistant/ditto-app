@@ -115,6 +115,15 @@ describe("Library file actions", () => {
       title,
     })
   })
+  it("keeps a title with a slash when copying to another Space", () => {
+    const file = stored("Docs/Notes 12-31.md", "Notes 12/31")
+    const value = copyFieldValue(file, false)
+    expect(value).toBe("Docs/Notes 12-31.md")
+    expect(copiedFile(file, value)).toEqual({
+      path: "Docs/Notes 12-31.md",
+      title: "Notes 12/31",
+    })
+  })
   it("allows nested folders without changing the file type", () => {
     expect(validFilePath("Team notes/2026/Plan.md", "Plan.md")).toBe(true)
     for (const invalid of [

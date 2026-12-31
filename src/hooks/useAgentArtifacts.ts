@@ -1,4 +1,5 @@
 import { changeRetainedFile } from "@/api/spaceRetention"
+import { countLines } from "@/lib/countLines"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import {
   type InfiniteData,
@@ -216,11 +217,6 @@ export const agentArtifactDetailQueryKey = (
 ) =>
   [...agentArtifactKeys.detail(agentId, artifactId), userId, scopeKey] as const
 
-const countMarkdownLines = (content: string) => {
-  if (content.trim() === "") return 0
-  return content.replace(/\r\n/g, "\n").split("\n").length
-}
-
 const countContentBytes = (content: string) =>
   new TextEncoder().encode(content).length
 
@@ -229,7 +225,7 @@ const artifactWithContentStats = (
   content: string
 ): AgentArtifact => ({
   ...artifact,
-  totalLines: countMarkdownLines(content),
+  totalLines: countLines(content),
   sizeBytes: countContentBytes(content),
 })
 

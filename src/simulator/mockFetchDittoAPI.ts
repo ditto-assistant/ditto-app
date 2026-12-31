@@ -22,6 +22,7 @@ import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
+import { countLines } from "@/lib/countLines"
 import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import type { User } from "firebase/auth"
 /**
@@ -335,8 +336,6 @@ This note belongs in the launch tracker once a partner asks for workspace memory
 > Decision log ${section}: keep broad access opt-in, explainable, and tied to a specific customer job.`
 }).join("\n\n")}`
 
-const lineCount = (content: string) => content.split(/\r?\n/).length
-
 /**
  * The agent ids of two REAL connector threads from the chat fixtures. Files
  * used to be seeded against an invented `sim-agent-telegram` that owns no
@@ -385,7 +384,7 @@ const makeArtifact = (
   revision: 1,
   editable: true,
   sizeBytes: new TextEncoder().encode(content).length,
-  totalLines: lineCount(content),
+  totalLines: countLines(content),
   createdAt: simulatorTimestamp,
   updatedAt: simulatorTimestamp,
   ...overrides,
@@ -9213,7 +9212,7 @@ const handleSimulatorRequest = (
             ? "application/vnd.ditto.bookmark+json"
             : "text/markdown; charset=utf-8",
           editable: !isBookmark,
-          totalLines: isBookmark ? 0 : lineCount(content),
+          totalLines: isBookmark ? 0 : countLines(content),
           sizeBytes: isBookmark ? 0 : new TextEncoder().encode(content).length,
           metadata: {
             ...(body.metadata ?? { source: "simulator" }),
@@ -9623,7 +9622,7 @@ const handleSimulatorRequest = (
         content: nextContent,
         revision: artifact.revision + 1,
         sizeBytes: new TextEncoder().encode(nextContent).length,
-        totalLines: lineCount(nextContent),
+        totalLines: countLines(nextContent),
         updatedAt: new Date().toISOString(),
       }
       simulatorArtifacts = simulatorArtifacts.map((item) =>
