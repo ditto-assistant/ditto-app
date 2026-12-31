@@ -8,6 +8,7 @@ import {
   Notification,
   screen,
   shell,
+  systemPreferences,
 } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
@@ -71,11 +72,22 @@ import {
   TERMINALS,
   watchShellHistory,
 } from "./shell"
+import {
+  type Anchor,
+  type Bounds,
+  boundsAt,
+  boundsBetween,
+  defaultAnchor,
+  GROW_MS,
+  LAUNCHER_SIZE,
+  parseSize,
+  sameBounds,
+  type Size,
+} from "./size"
 import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
 import { isLauncherShortcut, LauncherStore } from "./store"
 import { markLauncherWindow } from "./windows"
 
-const SIZE = { width: 720, height: 460 } as const
 /** Reopening sooner than this continues where the person left off. */
 const KEEP_DRAFT_MS = 90_000
 /** A prompt waiting for Ditto to open is dropped after this, never sent late. */
@@ -440,17 +452,60 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
   }
 
+  /** What the panel asked for, where it hangs from, and where it was last put. */
+  let wanted: Size = LAUNCHER_SIZE
+  let anchor: Anchor = { x: 0, y: 0 }
+  let placed: Bounds | null = null
+  let growTimer: ReturnType<typeof setTimeout> | undefined
+  let room: Size | null = null
+
+  const tellRoom = ({ width, height }: Size) => {
+    if (room?.width === width && room.height === height) return
+    room = { width, height }
+    send({ type: "room", room })
+  }
+
+  const put = (window: BrowserWindow, bounds: Bounds) => {
+    placed = bounds
+    window.setBounds(bounds)
+  }
+
   const place = (window: BrowserWindow) => {
     const { workArea } = screen.getDisplayNearestPoint(
       screen.getCursorScreenPoint()
     )
-    window.setBounds({
-      ...SIZE,
-      x: Math.round(workArea.x + (workArea.width - SIZE.width) / 2),
-      y: Math.round(
-        workArea.y + Math.max(0, (workArea.height - SIZE.height) * 0.3)
-      ),
-    })
+    clearTimeout(growTimer)
+    anchor = defaultAnchor(workArea)
+    put(window, boundsAt(anchor, wanted, workArea))
+    tellRoom(workArea)
+  }
+
+  /** Follows the prompt to its new size. */
+  const grow = (window: BrowserWindow) => {
+    clearTimeout(growTimer)
+    // The next open places it.
+    if (!window.isVisible()) return
+    const from = window.getBounds()
+    // The person dragged it, so it grows from there. A pixel is only rounding.
+    const moved = placed && { x: from.x - placed.x, y: from.y - placed.y }
+    if (moved && Math.max(Math.abs(moved.x), Math.abs(moved.y)) > 1)
+      anchor = { x: anchor.x + moved.x, y: anchor.y + moved.y }
+    const { workArea, displayFrequency } = screen.getDisplayMatching(from)
+    tellRoom(workArea)
+    const to = boundsAt(anchor, wanted, workArea)
+    if (sameBounds(from, to)) return
+    const still = systemPreferences.getAnimationSettings().prefersReducedMotion
+    const started = performance.now()
+    const step = () => {
+      if (window.isDestroyed() || !window.isVisible()) return
+      const ms = still ? GROW_MS : performance.now() - started
+      put(window, boundsBetween(from, to, ms))
+      if (ms < GROW_MS)
+        growTimer = setTimeout(step, 1000 / (displayFrequency || 60))
+      // macOS keeps the shadow of the shape it had.
+      else if (process.platform === "darwin") window.invalidateShadow()
+    }
+    step()
   }
 
   const show = () => {
@@ -516,8 +571,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   function ensurePanel(): BrowserWindow {
     if (panel && !panel.isDestroyed()) return panel
     panelReady = false
+    wanted = LAUNCHER_SIZE
+    room = null
     const window = new BrowserWindow({
-      ...SIZE,
+      ...LAUNCHER_SIZE,
       show: false,
       frame: false,
       transparent: true,
@@ -673,6 +730,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           `launcher painted ${(performance.now() - shownAt).toFixed(1)}ms after it was asked for`
         )
         return true
+      case "size": {
+        const size = parseSize(args[0], args[1])
+        if (!size || !panel || panel.isDestroyed()) return false
+        wanted = size
+        grow(panel)
+        return true
+      }
       case "hide":
         hide()
         return true
