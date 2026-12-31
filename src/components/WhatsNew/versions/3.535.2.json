@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Swipe catch-up items more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Follow your finger through the full swipe",
+          "description": "Catch-up item swipes now track your finger all the way to the end of the gesture, making it easier to dismiss an item or choose when it should return."
+        }
+      ]
+    }
+  ]
+}
