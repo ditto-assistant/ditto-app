@@ -9,26 +9,19 @@ import {
   readLocalDraft,
   saveDraft,
 } from "@/lib/composerDrafts"
+import { createdSessionIdFor, creationRequestId } from "@/lib/optimisticAgentId"
 
-export const OPTIMISTIC_AGENT_ID_PREFIX = "optimistic-agent:"
+export {
+  createOptimisticAgentId,
+  isOptimisticAgentId,
+  OPTIMISTIC_AGENT_ID_PREFIX,
+} from "@/lib/optimisticAgentId"
 
 const CHAT_AGENTS_KEY = "chatAgents"
 const MAX_RESOLVED_HISTORY = 50
 
 const pendingCreations = new Map<string, Promise<Session>>()
 const resolvedCreations = new Map<string, Session>()
-
-export function isOptimisticAgentId(id: string | null | undefined): boolean {
-  return typeof id === "string" && id.startsWith(OPTIMISTIC_AGENT_ID_PREFIX)
-}
-
-export function createOptimisticAgentId(): string {
-  const suffix =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-  return `${OPTIMISTIC_AGENT_ID_PREFIX}${suffix}`
-}
 
 export function registerOptimisticAgentCreation(
   optimisticId: string,
@@ -440,4 +433,25 @@ export function discardOptimisticComposerDraft(
 ): void {
   if (!uid || !optimisticId) return
   discardDraft(optimisticDraftScope(accountVersion, uid, kgID, optimisticId))
+}
+
+/**
+ * Creating the agent failed as far as this app can tell. What was typed for it
+ * is returned, and kept on this device under the id the agent would have: if it
+ * turns up later after all, its message box still has the text.
+ */
+export function keepComposerDraftOfFailedCreation(
+  accountVersion: number,
+  uid: string,
+  kgID: string,
+  optimisticId: string
+): string {
+  if (!uid || !optimisticId) return ""
+  const scope = optimisticDraftScope(accountVersion, uid, kgID, optimisticId)
+  const local = readLocalDraft(scope)
+  const requestID = creationRequestId(optimisticId)
+  if (requestID && local && (local.prompt.length > 0 || local.meta))
+    saveDraft({ ...scope, agentID: createdSessionIdFor(requestID) }, local)
+  discardDraft(scope)
+  return local?.prompt ?? ""
 }

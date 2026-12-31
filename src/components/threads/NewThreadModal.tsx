@@ -95,12 +95,16 @@ import {
   createOptimisticAgentId,
   discardOptimisticComposerDraft,
   insertOptimisticAgentInCache,
+  keepComposerDraftOfFailedCreation,
   migrateOptimisticComposerDraft,
   registerOptimisticAgentCreation,
   removeOptimisticAgentFromCache,
   replaceOptimisticAgentInCache,
 } from "@/lib/optimisticAgentCreation"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { creationRequestId } from "@/lib/optimisticAgentId"
 import { isRequestTimeout } from "@/lib/requestDeadline"
+import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { isComposingKey } from "@/lib/isComposingKey"
 
 const LazyAgentProjectsDialog = lazy(() =>
@@ -811,12 +815,14 @@ export function NewThreadModal() {
                 ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
               }
             : undefined
+        const optimisticId = createOptimisticAgentId()
         const createPayload = {
           title: trimmedTitle || undefined,
           thoughtTrainItems: items.length > 0 ? items : undefined,
           allowedTools: selectedToolList,
           ...(optimisticMetadata ? { metadata: optimisticMetadata } : {}),
           welcome: true as const,
+          clientRequestID: creationRequestId(optimisticId),
         }
         const creationContext = items.length > 0 ? "seeded" : "empty"
         const successMessage = t(
@@ -828,7 +834,6 @@ export function NewThreadModal() {
             : msg("Failed to create Ditto")
         )
 
-        const optimisticId = createOptimisticAgentId()
         const optimisticName =
           trimmedTitle || t(agentCopy ? msg("New agent") : msg("New Ditto"))
         const optimisticAgent = buildOptimisticChatAgent({
@@ -945,7 +950,7 @@ export function NewThreadModal() {
               { kgID, uid },
               optimisticId
             )
-            discardOptimisticComposerDraft(
+            const typed = keepComposerDraftOfFailedCreation(
               accountVersion,
               uid,
               kgID,
@@ -955,7 +960,19 @@ export function NewThreadModal() {
               setActiveThreadId(previousActiveThreadId)
             }
             unregisterThreadMetadata?.(optimisticId, optimisticId)
-            if (isRequestTimeout(error)) {
+            // The message box moved to another chat: offer the text back
+            // rather than putting it where it could be sent by mistake.
+            const copyTyped =
+              stillInScope() && typed.trim()
+                ? {
+                    label: t(msg("Copy message")),
+                    onClick: () => void copyTextToClipboard(typed),
+                  }
+                : undefined
+            if (
+              isRequestTimeout(error) ||
+              error instanceof CreationUnconfirmedError
+            ) {
               // It may exist already; creating it again could make two.
               toast.error(
                 t(
@@ -964,11 +981,16 @@ export function NewThreadModal() {
                   ),
                   { name: optimisticName }
                 ),
-                { duration: 12_000 }
+                { duration: 12_000, action: copyTyped }
               )
               return
             }
-            toast.error(errorMessage)
+            if (copyTyped)
+              toast.error(errorMessage, {
+                duration: 12_000,
+                action: copyTyped,
+              })
+            else toast.error(errorMessage)
           }
         )
         return

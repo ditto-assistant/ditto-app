@@ -4,6 +4,8 @@ import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
+import { saveDraft } from "@/lib/composerDrafts"
+import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { toast } from "@/lib/toast"
 
 const mockCreateThread = vi.fn()
@@ -1726,6 +1728,7 @@ describe("NewThreadModal", () => {
     await vi.waitFor(() =>
       expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith({
         title: "Research",
+        clientRequestID: expect.stringMatching(/^[0-9a-f-]{36}$/),
         thoughtTrainItems: [
           {
             type: "note",
@@ -2318,6 +2321,64 @@ describe("NewThreadModal", () => {
       "Creating Slowpoke is taking too long"
     )
     expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
+  })
+
+  it("doesn't call a creation failed when nobody could check it (DITTO-5034)", async () => {
+    mockOpeningContext = "agent"
+    mockCreateThread.mockRejectedValue(new CreationUnconfirmedError("offline"))
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Maybe" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
+    expect(vi.mocked(toast.error).mock.calls[0]![0]).toContain(
+      "It may still appear in your agents"
+    )
+  })
+
+  it("offers what was typed for an agent that could not be created (DITTO-5034)", async () => {
+    mockOpeningContext = "agent"
+    mockActiveThreadId = "existing-thread"
+    let rejectCreate!: (error: Error) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectCreate = reject
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Doomed" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+    const optimisticId = mockSetActiveThreadId.mock.calls[0]![0] as string
+    saveDraft(
+      {
+        accountVersion: 0,
+        uid: "user-123",
+        agentID: optimisticId,
+        kgID: "",
+        localOnly: true,
+      },
+      { prompt: "Half a thought", updatedAt: Date.now() }
+    )
+    rejectCreate(new Error("boom"))
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
+    expect(toast.error).toHaveBeenCalledWith(
+      "Failed to create agent",
+      expect.objectContaining({
+        action: expect.objectContaining({ label: "Copy message" }),
+      })
+    )
   })
 
   it("does not override activeThreadId when the user switches chats before creation settles", async () => {

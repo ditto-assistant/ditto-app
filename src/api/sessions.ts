@@ -317,7 +317,10 @@ export type CreateSessionParams = {
    * use the existing PATCH as a compatibility fallback.
    */
   metadata?: Record<string, unknown>
-  /** Client-generated idempotency key for double-click/retry-safe creation. */
+  /**
+   * A UUID for this one create. The new chat's id follows from it
+   * (createdSessionIdFor), and repeating the request makes no second chat.
+   */
   clientRequestID?: string
   allowedTools?: string[]
   /** Ask the new agent to speak first. */
