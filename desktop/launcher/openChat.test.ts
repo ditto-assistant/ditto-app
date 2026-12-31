@@ -737,6 +737,13 @@ describe("sending to a chat from the app's own list", () => {
       const read = readOpenChats(claude, it.service)
       await vi.advanceTimersByTimeAsync(10_000)
       expect(await read).toMatchObject({ chats: [], hidden: true })
+      expect(it.described).toEqual([true])
+      // In view now, so it is asked afresh.
+      it.app.slowPage = 3
+      const again = readOpenChats(claude, it.service)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect((await again)?.chats).toHaveLength(2)
+      expect(it.described).toEqual([true, false, true])
     } finally {
       vi.useRealTimers()
     }

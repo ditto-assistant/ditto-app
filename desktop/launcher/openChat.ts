@@ -121,7 +121,7 @@ export const PAGE_HOLD_MS = 60_000
 /** Which apps describe their page for Ditto now, and when each is let go. */
 const described = new WeakMap<
   ChatComputer,
-  Map<number, ReturnType<typeof setTimeout>>
+  Map<number, { asked: number; timer: ReturnType<typeof setTimeout> }>
 >()
 
 /**
@@ -134,14 +134,14 @@ const described = new WeakMap<
 function pageOnDemand(computer: ChatComputer, pid: number) {
   const held = described.get(computer) ?? new Map()
   described.set(computer, held)
-  const hold = () => {
-    clearTimeout(held.get(pid))
+  const hold = (asked: number) => {
+    clearTimeout(held.get(pid)?.timer)
     const timer = setTimeout(() => {
       held.delete(pid)
       void computer.describePage(pid, false)
     }, PAGE_HOLD_MS)
     timer.unref?.()
-    held.set(pid, timer)
+    held.set(pid, { asked, timer })
   }
   let waited = false
   return {
@@ -155,15 +155,21 @@ function pageOnDemand(computer: ChatComputer, pid: number) {
       )
         return false
       waited = true
-      if (!held.has(pid)) {
-        hold()
+      const asked = held.get(pid)?.asked
+      // Asked long enough ago to be there by now, if the window was in view
+      // then. It may be now, so ask afresh.
+      const late = asked !== undefined && Date.now() - asked >= PAGE_MS
+      if (late) await computer.describePage(pid, false)
+      if (late || asked === undefined) {
+        hold(Date.now())
         await computer.describePage(pid, true)
       }
       return true
     },
     waited: () => waited,
     done() {
-      if (held.has(pid)) hold()
+      const last = held.get(pid)
+      if (last) hold(last.asked)
     },
   }
 }
