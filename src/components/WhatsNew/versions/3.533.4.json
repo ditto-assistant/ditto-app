@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find people while searching the launcher",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep matching chats visible as you type",
+          "description": "The launcher now keeps recently found chats visible while a new search is underway and starts searching with your first letter. This helps people appear sooner instead of the results switching prematurely to the agent list."
+        }
+      ]
+    }
+  ]
+}
