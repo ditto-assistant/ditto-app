@@ -113,6 +113,8 @@ import {
   runAgainFixes,
   runDecision,
   runFailure,
+  type RunInputLine,
+  runInputLines,
   runInputs,
   runProgress,
   selectResultStep,
@@ -248,6 +250,15 @@ export const RecipeRunDetail: Component<{
     const at = now()
     return at == null ? null : elapsedMs(r.createdAt, null, at)
   }
+
+  const inputLines = createMemo(() => {
+    const r = run()
+    // The workflow says what each input is called: wait for it, or for it to
+    // be gone, rather than show a name that then changes.
+    return r && !recipe.isPending
+      ? runInputLines(r, recipeData()?.inputSchema ?? [], t)
+      : []
+  })
 
   const trigger = () => props.trigger ?? run()?.trigger
   const progress = createMemo(() => runProgress(steps(), recipeData()))
@@ -472,6 +483,24 @@ export const RecipeRunDetail: Component<{
                 </span>
               </div>
             </header>
+
+            {/* What this run was given, so that runs of the same workflow can
+                be told apart. */}
+            <Show when={inputLines().length > 0}>
+              <section aria-labelledby="run-inputs-heading">
+                <h3 id="run-inputs-heading" class={cn(sectionHeading, "mb-3")}>
+                  <T>Inputs</T>
+                </h3>
+                <dl
+                  class={cn("flex flex-col gap-3 text-sm", cardBox)}
+                  data-testid="run-inputs"
+                >
+                  <For each={inputLines()} keyed={(line) => line.name}>
+                    {(line) => <RunInputRow line={line()} />}
+                  </For>
+                </dl>
+              </section>
+            </Show>
 
             {/* A question the run is stopped on. First, like an approval:
                 nothing else moves until it is answered. */}
@@ -1900,6 +1929,39 @@ const Disclosure: Component<{
           {props.children}
         </div>
       </Show>
+    </div>
+  )
+}
+
+// Long enough for a paragraph; past it a pasted document would push the result
+// off the page.
+const INPUT_PREVIEW_MAX = 280
+
+const RunInputRow: Component<{ line: RunInputLine }> = (props) => {
+  const [open, setOpen] = createSignal(false)
+  const long = () => props.line.value.length > INPUT_PREVIEW_MAX
+  return (
+    <div class="min-w-0">
+      <dt class={helperText}>{props.line.label}</dt>
+      <dd class="whitespace-pre-wrap wrap-anywhere">
+        {long() && !open()
+          ? `${props.line.value.slice(0, INPUT_PREVIEW_MAX).trimEnd()}…`
+          : props.line.value}
+        <Show when={long()}>
+          <div class="mt-1">
+            <TextAction
+              disclosure
+              open={open()}
+              aria-expanded={open() ? "true" : "false"}
+              onClick={() => setOpen((v) => !v)}
+            >
+              <Show when={open()} fallback={<T>Show all</T>}>
+                <T>Show less</T>
+              </Show>
+            </TextAction>
+          </div>
+        </Show>
+      </dd>
     </div>
   )
 }

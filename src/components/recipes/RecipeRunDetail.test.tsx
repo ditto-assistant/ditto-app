@@ -157,6 +157,25 @@ it("measures a run from when it was created, not its last sign of life", () => {
 })
 
 describe("RecipeRunDetail", () => {
+  // DITTO-5128: a run never said what it was given.
+  it("lists the run's inputs, and shows a long one in full on request", () => {
+    const long = "word ".repeat(100).trim()
+    mocks.run = run({ context: { inputs: { city: "Boston", notes: long } } })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    const inputs = screen.getByTestId("run-inputs")
+    expect(inputs).toHaveTextContent("Boston")
+    expect(inputs).not.toHaveTextContent(long)
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }))
+    flush()
+    expect(inputs).toHaveTextContent(long)
+  })
+
+  it("has no Inputs section for a run without any", () => {
+    mocks.run = run({ context: { inputs: {} } })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    expect(screen.queryByTestId("run-inputs")).toBeNull()
+  })
+
   it.each(["scheduled", "repeat"])(
     "distinguishes %s results from verified current observations",
     (trigger) => {

@@ -179,7 +179,17 @@ const GenUIComboBox: Component<
             setActiveIndex(0)
             setOpen(true)
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            // Enter takes the highlighted option, so an answer already given
+            // (or a usual value) is the one it starts on.
+            setActiveIndex(
+              Math.max(
+                0,
+                props.input.options.findIndex((o) => o.value === selected())
+              )
+            )
+            setOpen(true)
+          }}
           onBlur={(event) => {
             // A click on an option blurs the input before the option's own
             // click fires; the option list is inside this container, so a

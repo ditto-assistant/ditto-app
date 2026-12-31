@@ -246,6 +246,19 @@ describe("WorkflowStatusCard", () => {
     expect(screen.getByText(/· step 1 \(Step 1\) failed: boom/)).toBeTruthy()
   })
 
+  // DITTO-5128: failures of one workflow looked the same.
+  it("says what each recent failure was given", async () => {
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard
+          recipeId="rec-1"
+          inputsFor={(id) => (id === "run-98" ? "City: Boston" : "")}
+        />
+      </QueryClientProvider>
+    ))
+    expect(await screen.findByText(/City: Boston/)).toBeTruthy()
+  })
+
   it("reads again when the page's runs or schedules change, keeping the last answer if that fails", async () => {
     const scheduled = {
       ...sampleStatus,
