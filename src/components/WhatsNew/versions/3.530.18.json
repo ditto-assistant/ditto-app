@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep connector categories clear at larger text sizes",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See category names and selection marks",
+          "description": "Connector category labels and checkmarks now stay visible when you use larger text sizes."
+        }
+      ]
+    }
+  ]
+}
