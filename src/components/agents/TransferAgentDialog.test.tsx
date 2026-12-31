@@ -36,7 +36,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useChatAgents", () => ({
   useAgentTransfer: () => ({
     data: mocks.pending()
-      ? { targetUsername: "example", expiresAt: "2027-01-01" }
+      ? { targetUsername: "W".repeat(20), expiresAt: "2027-01-01" }
       : null,
     get isSuccess() {
       return mocks.status() === "success" || mocks.status() === "refetching"
@@ -149,6 +149,37 @@ function typeRecipient(value: string) {
   flush()
   return field
 }
+
+it("wraps a full-length handle beside the recipient name", async () => {
+  const username = "W".repeat(20)
+  mocks.search.mockResolvedValueOnce([
+    { username, firstName: "Jordan", lastName: "Lee" },
+  ])
+  renderDialog()
+  const field = typeRecipient("WWW")
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  const handle = screen.getByText("@" + username)
+  expect(handle.parentElement).toHaveClass("flex-wrap")
+  expect(handle).toHaveClass("min-w-0", "[overflow-wrap:anywhere]")
+  expect(screen.getByText("Jordan Lee")).toHaveClass(
+    "min-w-0",
+    "[overflow-wrap:anywhere]"
+  )
+  fireEvent.click(handle)
+  flush()
+  expect(field).toHaveValue("@" + username)
+  expect(mocks.send).not.toHaveBeenCalled()
+})
+
+it("wraps the full-length handle in a pending transfer", () => {
+  mocks.pending.mockReturnValue(true)
+  renderDialog()
+  expect(screen.getByText(/Waiting for/)).toHaveClass(
+    "[overflow-wrap:anywhere]"
+  )
+  expect(screen.getByRole("status")).toHaveTextContent("@" + "W".repeat(20))
+})
 
 it("drops the previous recipient while the next search is pending", async () => {
   renderDialog()
