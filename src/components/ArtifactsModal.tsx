@@ -533,7 +533,7 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "projects", label: msg("Projects") },
   { id: "image_generation", label: msg("Images") },
   { id: "audio", label: msg("Audio") },
-  { id: "bookmark", label: msg("Pinned") },
+  { id: "bookmark", label: msg("Bookmarks") },
 ]
 
 const sourceFilterOptions: Array<{

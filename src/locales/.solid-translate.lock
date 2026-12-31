@@ -94801,6 +94801,14 @@
     "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once.": {
       "hash": "a2bc5e3bb3b52a33",
       "source": "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once."
+    },
+    "Bookmark saved": {
+      "hash": "8295d8d1d05c41cb",
+      "source": "Bookmark saved"
+    },
+    "View bookmarks": {
+      "hash": "1a67e22b3a0ad8fc",
+      "source": "View bookmarks"
     }
   }
 }
