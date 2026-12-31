@@ -95517,6 +95517,38 @@
     "Prevent held Enter from closing nearby sections": {
       "hash": "978edb494f80a693",
       "source": "Prevent held Enter from closing nearby sections"
+    },
+    "Catch schedule end times that have passed": {
+      "source": "Catch schedule end times that have passed",
+      "hash": "4dd9e7555fad47d2"
+    },
+    "Open saved pages at the top": {
+      "source": "Open saved pages at the top",
+      "hash": "202b172ffcee6778"
+    },
+    "Smoother workflow scheduling": {
+      "source": "Smoother workflow scheduling",
+      "hash": "6a4c3497ef52613b"
+    },
+    "The schedule editor now flags an end time that has already passed, so you can correct it before saving.": {
+      "source": "The schedule editor now flags an end time that has already passed, so you can correct it before saving.",
+      "hash": "277aea5a5d22c787"
+    },
+    "When you open a page saved from a workflow or recipe, it now starts at the top of the page.": {
+      "source": "When you open a page saved from a workflow or recipe, it now starts at the top of the page.",
+      "hash": "6557605bca1d29d1"
+    },
+    "Retry Space invitation lookups": {
+      "hash": "a4a4cd63388a81ed",
+      "source": "Retry Space invitation lookups"
+    },
+    "See when an invitation lookup fails": {
+      "hash": "32bfdb1e845fdbb0",
+      "source": "See when an invitation lookup fails"
+    },
+    "Settings now shows when a Space invitation lookup fails and lets you retry it.": {
+      "hash": "52fa9be5c1143ecf",
+      "source": "Settings now shows when a Space invitation lookup fails and lets you retry it."
     }
   }
 }
