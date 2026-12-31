@@ -5829,6 +5829,7 @@
   "Couldn't stop mobile relay. Try again.": "Mobile Relay konnte nicht angehalten werden. Versuche es erneut.",
   "Couldn't stop offering the template": "Das Anbieten der Vorlage konnte nicht beendet werden",
   "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": "Diese Antwort konnte nicht angehalten werden, weil gerade eine neuere Nachricht verarbeitet wird. „Stopp“ gilt jetzt für die neuere Nachricht.",
+  "Couldn't stop the response": "Die Antwort konnte nicht angehalten werden",
   "Couldn't stop the response yet. Press Stop once it starts.": "Die Antwort konnte noch nicht angehalten werden. Drücke auf „Stopp“, sobald sie beginnt.",
   "Couldn't stop the subagent": "Der Subagent konnte nicht gestoppt werden",
   "Couldn't stop the task": "Die Aufgabe konnte nicht beendet werden",

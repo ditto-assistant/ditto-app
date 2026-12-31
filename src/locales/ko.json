@@ -5829,6 +5829,7 @@
   "Couldn't stop mobile relay. Try again.": "모바일 릴레이를 중지하지 못했습니다. 다시 시도해 주세요.",
   "Couldn't stop offering the template": "템플릿 제공을 중지할 수 없습니다",
   "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": "새 메시지가 처리 중이어서 해당 응답을 중지할 수 없습니다. 이제 중지는 새 메시지에 적용됩니다.",
+  "Couldn't stop the response": "응답을 중지하지 못했습니다",
   "Couldn't stop the response yet. Press Stop once it starts.": "아직 응답을 중지할 수 없습니다. 응답이 시작되면 중지를 누르세요.",
   "Couldn't stop the subagent": "하위 에이전트를 중지할 수 없습니다",
   "Couldn't stop the task": "작업을 중지할 수 없습니다",

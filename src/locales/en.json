@@ -5829,6 +5829,7 @@
   "Couldn't stop mobile relay. Try again.": "Couldn't stop mobile relay. Try again.",
   "Couldn't stop offering the template": "Couldn't stop offering the template",
   "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.",
+  "Couldn't stop the response": "Couldn't stop the response",
   "Couldn't stop the response yet. Press Stop once it starts.": "Couldn't stop the response yet. Press Stop once it starts.",
   "Couldn't stop the subagent": "Couldn't stop the subagent",
   "Couldn't stop the task": "Couldn't stop the task",

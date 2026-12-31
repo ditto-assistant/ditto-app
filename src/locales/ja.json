@@ -5829,6 +5829,7 @@
   "Couldn't stop mobile relay. Try again.": "モバイルリレーを停止できませんでした。もう一度お試しください。",
   "Couldn't stop offering the template": "テンプレートの提供を停止できませんでした",
   "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": "新しいメッセージの処理中のため、その応答を停止できませんでした。これ以降の「停止」は新しいメッセージに適用されます。",
+  "Couldn't stop the response": "応答を停止できませんでした",
   "Couldn't stop the response yet. Press Stop once it starts.": "まだ応答を停止できません。開始したら「停止」を押してください。",
   "Couldn't stop the subagent": "サブエージェントを停止できませんでした",
   "Couldn't stop the task": "タスクを停止できませんでした",

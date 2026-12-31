@@ -5829,6 +5829,7 @@
   "Couldn't stop mobile relay. Try again.": "无法停止移动中继。请重试。",
   "Couldn't stop offering the template": "无法停止提供模板",
   "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": "无法停止该回复，因为较新的消息正在处理中。“停止”现在会应用于较新的消息。",
+  "Couldn't stop the response": "无法停止回复",
   "Couldn't stop the response yet. Press Stop once it starts.": "暂时无法停止回复。回复开始后，请按“停止”。",
   "Couldn't stop the subagent": "无法停止子代理",
   "Couldn't stop the task": "无法停止任务",

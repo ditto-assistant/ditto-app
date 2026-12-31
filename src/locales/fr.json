@@ -5829,6 +5829,7 @@
   "Couldn't stop mobile relay. Try again.": "Impossible d'arrêter le relais mobile. Réessayez.",
   "Couldn't stop offering the template": "Impossible d’arrêter de proposer le modèle",
   "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": "Impossible d’arrêter cette réponse, car un message plus récent est en cours. Le bouton « Arrêter » s’applique désormais au message plus récent.",
+  "Couldn't stop the response": "Impossible d’arrêter la réponse",
   "Couldn't stop the response yet. Press Stop once it starts.": "Impossible d’arrêter la réponse pour le moment. Appuyez sur « Arrêter » une fois qu’elle a commencé.",
   "Couldn't stop the subagent": "Impossible d’arrêter le sous-agent",
   "Couldn't stop the task": "Impossible d’arrêter la tâche",
