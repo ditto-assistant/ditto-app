@@ -240,4 +240,23 @@ describe("CodeRemotePanel", () => {
     expect(await screen.findByText("MacBook Pro")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
   })
+
+  it("offers a retry when remote sessions cannot be loaded", async () => {
+    let failing = true
+    mocks.fetch.mockImplementation((url: string) => {
+      if (url === "/api/v5/hosts") return Promise.resolve({ hosts: [] })
+      return failing
+        ? Promise.reject(new Error("down"))
+        : Promise.resolve({ sessions: [sessionRow()] })
+    })
+    strip()
+    expect(
+      await screen.findByText("Couldn't load remote sessions.")
+    ).toBeVisible()
+    expect(screen.queryByText(/No computers connected yet/)).toBeNull()
+    failing = false
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(await screen.findByText("Refactor auth middleware")).toBeVisible()
+    expect(screen.queryByText("Couldn't load remote sessions.")).toBeNull()
+  })
 })

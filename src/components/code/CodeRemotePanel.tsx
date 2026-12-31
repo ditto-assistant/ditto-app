@@ -122,6 +122,19 @@ export function CodeConnectedHostsStrip(): JSX.Element {
         </p>
       </Show>
 
+      <Show when={sessions().length === 0 && directory.query.isError}>
+        <p class="code-remote-empty" role="status">
+          <T>Couldn't load remote sessions.</T>{" "}
+          <button
+            type="button"
+            class="code-link"
+            onClick={() => void directory.query.refetch()}
+          >
+            <T>Retry</T>
+          </button>
+        </p>
+      </Show>
+
       <Show when={hosts().length > 0}>
         <div class="code-remote-hosts" role="list">
           <For each={hosts()}>
