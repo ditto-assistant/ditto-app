@@ -2396,8 +2396,13 @@ export const updateSimulatorSession = (
     ...sessionParams,
     updatedAt: new Date().toISOString(),
   }
-  if (allowedTools !== undefined)
-    updated.metadata = { ...updated.metadata, allowed_tools: allowedTools }
+  // Like the server: replacing the metadata never clears the tool list.
+  const tools =
+    allowedTools ??
+    updated.metadata?.allowed_tools ??
+    simulatorSessions[idx]!.metadata?.allowed_tools
+  if (tools !== undefined)
+    updated.metadata = { ...updated.metadata, allowed_tools: tools }
   simulatorSessions[idx] = updated
   if (typeof params.title === "string")
     persistSimulatorSessionTitle(sessionId, params.title)

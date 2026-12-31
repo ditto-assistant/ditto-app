@@ -327,6 +327,11 @@ export type CreateSessionParams = {
   welcome?: boolean
 }
 
+/** A thread's stored metadata with every key kept, to write it back whole. */
+export const ThreadMetadataSchema = z.object({
+  metadata: z.record(z.string(), z.unknown()).nullish(),
+})
+
 export type UpdateSessionParams = {
   title?: string
   status?: string

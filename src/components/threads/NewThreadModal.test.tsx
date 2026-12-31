@@ -10,6 +10,7 @@ import { toast } from "@/lib/toast"
 
 const mockCreateThread = vi.fn()
 const mockUpdateThread = vi.fn()
+const mockReadMetadata = vi.fn()
 const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockRegisterThreadMetadata = vi.fn()
@@ -151,6 +152,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     createThread: mockCreateThread,
     updateThread: mockUpdateThread,
+    readThreadMetadata: mockReadMetadata,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
     activeThreadId: () => mockActiveThreadId,
@@ -480,6 +482,9 @@ describe("NewThreadModal", () => {
     vi.useFakeTimers()
     mockCreateThread.mockReset()
     mockUpdateThread.mockReset()
+    mockReadMetadata
+      .mockReset()
+      .mockImplementation(async () => mockEditingSession?.metadata ?? {})
     mockSetEditingSession.mockReset()
     mockSetActiveThreadId.mockReset()
     mockCreateCloseHandler.mockClear()
@@ -646,7 +651,6 @@ describe("NewThreadModal", () => {
     await Promise.resolve()
     expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
       title: "Ditto Renamed",
-      allowedTools: [],
     })
   })
 
@@ -740,7 +744,6 @@ describe("NewThreadModal", () => {
       await Promise.resolve()
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
         title: "Coding agent v2",
-        allowedTools: ["search_web"],
       })
     }
   )
@@ -1347,15 +1350,9 @@ describe("NewThreadModal", () => {
     fireEvent.click(save)
     flush()
     await vi.waitFor(() =>
-      expect(mockUpdateThread).toHaveBeenCalledWith(
-        "research-main",
-        expect.objectContaining({
-          title: "Research",
-          metadata: expect.objectContaining({
-            description: "Finds and summarizes papers",
-          }),
-        })
-      )
+      expect(mockUpdateThread).toHaveBeenCalledWith("research-main", {
+        metadata: { description: "Finds and summarizes papers" },
+      })
     )
   })
 
@@ -1420,6 +1417,96 @@ describe("NewThreadModal", () => {
     fireEvent.click(original)
     flush()
     expect(save).toBeDisabled()
+  })
+
+  const typeInto = (name: string, value: string) => {
+    fireEvent.input(screen.getByRole("textbox", { name }), {
+      target: { value },
+    })
+    flush()
+  }
+  const saveChanges = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    flush()
+  }
+
+  it("keeps a name, tools and context changed elsewhere since it opened (DITTO-5182)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({
+      description: "Finds papers",
+      allowed_tools: ["search_web", "read_links"],
+    })
+    // Another tab limited the tools and added context in the meantime.
+    mockReadMetadata.mockResolvedValue({
+      description: "Finds papers",
+      allowed_tools: ["search_web"],
+      thought_train_id: 42,
+      manual_title: true,
+    })
+    render(() => <NewThreadModal />)
+    typeInto("Description", "Finds and reads papers")
+    saveChanges()
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+    expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith("research-main", {
+      metadata: {
+        description: "Finds and reads papers",
+        thought_train_id: 42,
+        manual_title: true,
+      },
+    })
+  })
+
+  it("sends only the tools when only the tools changed (DITTO-5182)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({ allowed_tools: ["search_web"] })
+    render(() => <NewThreadModal />)
+    fireEvent.click(screen.getByRole("radio", { name: /All tools/i }))
+    flush()
+    saveChanges()
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+    expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith("research-main", {
+      allowedTools: [],
+    })
+    expect(mockReadMetadata).not.toHaveBeenCalled()
+  })
+
+  it("adds a note to the context another tab created instead of replacing it (DITTO-5182)", async () => {
+    mockEditingSession = editableAgent()
+    mockReadMetadata.mockResolvedValue({ thought_train_id: 42 })
+    mockFetch.mockResolvedValue(
+      new Response(JSON.stringify({ id: 9, reference_id: "server-note" }))
+    )
+    render(() => <NewThreadModal />)
+    fireEvent.input(
+      screen.getByPlaceholderText("e.g. Focus on my work experience in SF..."),
+      { target: { value: "Use primary sources" } }
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+    flush()
+    saveChanges()
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+    expect(mockFetch).toHaveBeenCalledOnce()
+    expect(String(mockFetch.mock.calls[0]![0])).toMatch(
+      /\/thought-trains\/42\/items$/
+    )
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+  })
+
+  it("saves nothing when the current agent can't be read (DITTO-5182)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent()
+    mockReadMetadata.mockRejectedValueOnce(new Error("Failed to read thread"))
+    render(() => <NewThreadModal />)
+    typeInto("Description", "Edited")
+    saveChanges()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update agent"
+      )
+    )
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+    expect(mockCreateCloseHandler).not.toHaveBeenCalled()
   })
 
   it("saves a picked model with Save changes, and says in the window when that fails (DITTO-5167)", async () => {
@@ -1605,12 +1692,9 @@ describe("NewThreadModal", () => {
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
         "research-main",
         {
-          title: "Research",
-          allowedTools: ["search_web"],
           metadata: {
             thought_train_id: 42,
             description: "Review primary sources",
-            allowed_tools: ["search_web"],
             provider: "claude-code",
           },
         }
@@ -1698,7 +1782,9 @@ describe("NewThreadModal", () => {
 
     fireEvent.click(save)
     flush()
-    await vi.waitFor(() => expect(mockUpdateThread).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+    // The agent itself didn't change, so nothing about it is written.
+    expect(mockUpdateThread).not.toHaveBeenCalled()
     const writes = mockFetch.mock.calls.slice(1)
     expect(writes).toHaveLength(2)
     for (const [url, options] of writes) {
@@ -1776,7 +1862,8 @@ describe("NewThreadModal", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
-    await vi.waitFor(() => expect(mockUpdateThread).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+    expect(mockUpdateThread).not.toHaveBeenCalled()
     expect(mockFetch.mock.calls[1]![1].method).toBe("DELETE")
   })
 
@@ -1904,8 +1991,6 @@ describe("NewThreadModal", () => {
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
         "research-main",
         {
-          title: "Research",
-          allowedTools: [],
           metadata: {
             thought_train_id: 42,
             thought_train_owner_uid: "original-owner",
@@ -1942,6 +2027,7 @@ describe("NewThreadModal", () => {
       screen.getByPlaceholderText("e.g. Focus on my work experience in SF...")
     ).toBeDisabled()
     expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
+    await vi.waitFor(() => expect(mockUpdateThread).toHaveBeenCalled())
     finishSave()
     await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
   })
@@ -1981,12 +2067,8 @@ describe("NewThreadModal", () => {
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
         "research-main",
         {
-          title: "Research",
-          allowedTools: ["search_web"],
           metadata: {
             provider: "claude-code",
-            allowed_tools: ["search_web"],
-            description: "",
             thought_train_id: 77,
           },
         }
@@ -2243,7 +2325,6 @@ describe("NewThreadModal", () => {
       .soft(mockUpdateThread)
       .toHaveBeenCalledExactlyOnceWith("research-main", {
         title: "Research team",
-        allowedTools: ["search_web"],
       })
     editor.unmount()
 
