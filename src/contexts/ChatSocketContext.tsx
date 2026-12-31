@@ -741,6 +741,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       operation: t(msg("Something went wrong with the chat connection.")),
       where: "Chat connection",
       transient: true,
+      background: true,
     })
   }
 

@@ -1514,6 +1514,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             operation: t(msg("Couldn't load older messages")),
             where: "Chat history",
             onRetry: () => void retryOlderMessages(scope, staleCursor),
+            // Scrolling loads these pages; only a pressed retry asks for one.
+            background: !retryingOlderLoad(),
           })
           setOlderLoadError({ scope, error: ue, staleCursor })
         }
