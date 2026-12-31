@@ -1262,6 +1262,24 @@ describe("NewThreadModal", () => {
     )
   })
 
+  it("refuses a name over 100 characters before creating (DITTO-5122)", async () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    const create = screen.getByRole("button", { name: "Create agent" })
+
+    fireEvent.input(name, { target: { value: "a".repeat(101) } })
+    flush()
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(name).toHaveAccessibleDescription(/characters or fewer/)
+    expect(create).toBeDisabled()
+
+    fireEvent.input(name, { target: { value: "a".repeat(100) } })
+    flush()
+    expect(name).not.toHaveAttribute("aria-invalid")
+    expect(create).toBeEnabled()
+  })
+
   it("asks for a name instead of creating an unnamed agent (DITTO-3766)", async () => {
     mockOpeningContext = "agent"
     render(() => <NewThreadModal />)

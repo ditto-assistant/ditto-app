@@ -7,6 +7,7 @@ import {
 } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
 import { DittoHTTPError } from "@/types/errors"
+import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
@@ -326,7 +327,11 @@ export function useCreateChatAgent() {
       if (!agent.kgId) confirmOwnThread(agent.mainThreadId || agent.id)
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
-      toast.success(t(msg("Agent {{name}} created"), { name: agent.name }))
+      toast.success(
+        t(msg("Agent {{name}} created"), {
+          name: agentNameInSentence(agent.name),
+        })
+      )
     },
     onError: (error: Error) => {
       notifyError(error, t, { operation: t(msg("Failed to create agent")) })
@@ -931,7 +936,9 @@ export function useAcceptAgentTransfer() {
       await invalidateAfterAgentMove(queryClient)
       toast.success(
         t(msg("{{name}} is now your agent"), {
-          name: result.agent.name.trim() || t(msg("The agent")),
+          name:
+            agentNameInSentence(result.agent.name.trim()) ||
+            t(msg("The agent")),
         })
       )
     },
