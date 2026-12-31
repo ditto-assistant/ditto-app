@@ -5,7 +5,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import {
   type AgentTransfer,
@@ -182,9 +184,11 @@ export const TransferAgentDialog: Component<{
     () => queryData(pendingQuery) ?? null
   )
 
+  // A cached empty result is not authoritative during a refetch.
+  const ready = () => pendingQuery.isSuccess && !pendingQuery.isFetching
   const send = () => {
     const value = effectiveTarget()
-    if (!value || create.isPending) return
+    if (!ready() || pending() || !value || create.isPending) return
     const failed = failure.begin()
     create
       .mutate({ agentId: props.agent.id, input: { target: value }, kg: kg() })
@@ -202,7 +206,7 @@ export const TransferAgentDialog: Component<{
       })
   }
   const cancelPending = () => {
-    if (cancel.isPending) return
+    if (!ready() || !pending() || cancel.isPending) return
     const failed = failure.begin()
     cancel
       .mutate({ agentId: props.agent.id, kg: kg() })
@@ -231,8 +235,7 @@ export const TransferAgentDialog: Component<{
           </DialogDescription>
         </DialogHeader>
 
-        <Show
-          when={pending()}
+        <Switch
           fallback={
             <div class="space-y-3">
               <div class="space-y-2">
@@ -357,49 +360,66 @@ export const TransferAgentDialog: Component<{
             </div>
           }
         >
-          {(transfer) => (
-            <div role="status" class="feedback-callout space-y-1">
-              <p class="font-medium">
-                <T>
-                  Waiting for @
-                  <Var>
-                    {transfer().targetUsername || t(msg("the recipient"))}
-                  </Var>{" "}
-                  to accept
-                </T>
-              </p>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Expires{" "}
-                  <Var>
-                    {new Date(transfer().expiresAt).toLocaleDateString()}
-                  </Var>
-                </T>
-              </p>
-            </div>
-          )}
-        </Show>
+          <Match when={pendingQuery.isError && !pendingQuery.isFetching}>
+            <p role="alert" class="text-sm">
+              <T>Couldn't load this request.</T>
+            </p>
+            <Button
+              variant="outline"
+              onKeyDown={preventRepeatSubmit}
+              onClick={() => void pendingQuery.refetch()}
+            >
+              <T>Retry</T>
+            </Button>
+          </Match>
+          <Match when={!ready()}>
+            <p role="status" class="text-sm text-muted-foreground">
+              <T>Loading…</T>
+            </p>
+          </Match>
+          <Match when={pending()}>
+            {(transfer) => (
+              <div role="status" class="feedback-callout space-y-1">
+                <p class="font-medium">
+                  <T>
+                    Waiting for @
+                    <Var>
+                      {transfer().targetUsername || t(msg("the recipient"))}
+                    </Var>{" "}
+                    to accept
+                  </T>
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Expires{" "}
+                    <Var>
+                      {new Date(transfer().expiresAt).toLocaleDateString()}
+                    </Var>
+                  </T>
+                </p>
+              </div>
+            )}
+          </Match>
+        </Switch>
 
         <DialogFailure failure={failure.current()} />
         <DialogFooter class="gap-2">
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
             <T>Close</T>
           </Button>
-          <Show
-            when={pending()}
-            fallback={
-              <Button
-                disabled={!effectiveTarget() || create.isPending}
-                onKeyDown={preventRepeatSubmit}
-                onClick={send}
-              >
-                <Send class="h-4 w-4" />
-                <Show when={create.isPending} fallback={<T>Send transfer</T>}>
-                  <T>Sending…</T>
-                </Show>
-              </Button>
-            }
-          >
+          <Show when={ready() && !pending()}>
+            <Button
+              disabled={!effectiveTarget() || create.isPending}
+              onKeyDown={preventRepeatSubmit}
+              onClick={send}
+            >
+              <Send class="h-4 w-4" />
+              <Show when={create.isPending} fallback={<T>Send transfer</T>}>
+                <T>Sending…</T>
+              </Show>
+            </Button>
+          </Show>
+          <Show when={ready() && pending()}>
             <Button
               variant="outline"
               disabled={cancel.isPending}

@@ -7,6 +7,8 @@ import { TransferAgentDialog } from "./TransferAgentDialog"
 
 const mocks = vi.hoisted(() => ({
   search: vi.fn(),
+  status: vi.fn(() => "success"),
+  refetch: vi.fn(),
   pending: vi.fn(() => false),
   sending: vi.fn(() => false),
   send: vi.fn(),
@@ -36,7 +38,16 @@ vi.mock("@/hooks/useChatAgents", () => ({
     data: mocks.pending()
       ? { targetUsername: "example", expiresAt: "2027-01-01" }
       : null,
-    isSuccess: true,
+    get isSuccess() {
+      return mocks.status() === "success" || mocks.status() === "refetching"
+    },
+    get isFetching() {
+      return mocks.status() === "refetching"
+    },
+    get isError() {
+      return mocks.status() === "error"
+    },
+    refetch: mocks.refetch,
   }),
   useCreateAgentTransfer: () => ({
     mutate: mocks.send,
@@ -63,6 +74,8 @@ const customAgent: ChatAgent = {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  mocks.status.mockReset()
+  mocks.refetch.mockReset()
   mocks.pending.mockReset()
   mocks.search.mockReset()
   mocks.sending.mockReset()
@@ -87,6 +100,40 @@ function renderDialog(displayName?: string) {
 }
 afterEach(() => {
   vi.useRealTimers()
+})
+
+it("waits for a successful transfer lookup before offering to send", () => {
+  const [status, setStatus] = createSignal("pending")
+  mocks.status.mockImplementation(status)
+  renderDialog()
+  const send = () => screen.queryByRole("button", { name: "Send transfer" })
+  expect(screen.queryByRole("textbox")).toBeNull()
+  expect(send()).toBeNull()
+  expect(screen.getByRole("status")).toHaveTextContent("Loading…")
+
+  setStatus("error")
+  flush()
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Couldn't load this request."
+  )
+  expect(screen.queryByRole("textbox")).toBeNull()
+  expect(send()).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+  expect(mocks.refetch).toHaveBeenCalledOnce()
+  expect(mocks.send).not.toHaveBeenCalled()
+
+  setStatus("success")
+  flush()
+  const field = typeRecipient("@a")
+  expect(send()).toBeEnabled()
+  expect(screen.queryByRole("alert")).toBeNull()
+
+  setStatus("refetching")
+  flush()
+  fireEvent.keyDown(field, { key: "Enter" })
+  flush()
+  expect(send()).toBeNull()
+  expect(mocks.send).not.toHaveBeenCalled()
 })
 
 it("identifies the selected namesake in the transfer title", () => {

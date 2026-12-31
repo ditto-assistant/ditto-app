@@ -17,6 +17,7 @@ import {
 import { createSignal, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
+import { DittoHTTPError } from "@/types/errors"
 
 type MockUser = {
   uid: string
@@ -640,6 +641,41 @@ describe("useDittoQuery polling and retry guards", () => {
 
     await vi.advanceTimersByTimeAsync(10_000)
     expect(mocks.mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("resumes polling when a manual refetch surfaces a transient error after a terminal fallback", async () => {
+    vi.useFakeTimers()
+    mocks.mockFetch
+      .mockResolvedValueOnce(
+        Response.json({ message: "missing" }, { status: 404 })
+      )
+      .mockResolvedValueOnce(
+        Response.json({ message: "failed" }, { status: 500 })
+      )
+      .mockResolvedValueOnce(Response.json({ status: "ready" }))
+
+    const query = renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: ["poll-fallback-recovery"],
+        url: "/api/v5/items/recovery",
+        requiresAuth: false,
+        schema: StatusSchema,
+        fallback: { status: "idle" },
+        fallbackOnError: (error) =>
+          error instanceof DittoHTTPError && error.status === 404,
+        refetchInterval: 2_000,
+      })
+    )
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(queryData(query)?.status).toBe("idle")
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+    await query.refetch()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(query.isError).toBe(true)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(3)
+    expect(queryData(query)?.status).toBe("ready")
   })
 
   it("stops polling fallback queries after terminal 404 errors and rejects retry: true on 404", async () => {
