@@ -95073,6 +95073,38 @@
     "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them.": {
       "hash": "778722e5b4f01439",
       "source": "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them."
+    },
+    "Choose an existing folder when moving a file": {
+      "hash": "84bdb8e1bc9e7a39",
+      "source": "Choose an existing folder when moving a file"
+    },
+    "Clearing a search while switching Library tabs now refreshes the results for the selected tab.": {
+      "hash": "9a5e1936c4b7389b",
+      "source": "Clearing a search while switching Library tabs now refreshes the results for the selected tab."
+    },
+    "Holding Enter no longer reverses a pause or resume": {
+      "hash": "27f720fdc017b3c3",
+      "source": "Holding Enter no longer reverses a pause or resume"
+    },
+    "Manage and find Library files": {
+      "hash": "d534c3cd1bfc59a8",
+      "source": "Manage and find Library files"
+    },
+    "Pause and resume workflows reliably": {
+      "hash": "4faa95fbadd00cf7",
+      "source": "Pause and resume workflows reliably"
+    },
+    "See the right files after changing tabs": {
+      "hash": "e8931cb35ef09d66",
+      "source": "See the right files after changing tabs"
+    },
+    "The move-to-folder menu now lists folders already in your Library. You can still type a name to create a new folder.": {
+      "hash": "570db18f434493df",
+      "source": "The move-to-folder menu now lists folders already in your Library. You can still type a name to create a new folder."
+    },
+    "When you pause or resume a workflow, holding Enter no longer triggers the action again and undo your choice.": {
+      "hash": "5b98d5863796f66b",
+      "source": "When you pause or resume a workflow, holding Enter no longer triggers the action again and undo your choice."
     }
   }
 }
