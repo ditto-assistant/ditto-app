@@ -464,6 +464,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     shownAt = performance.now()
     if (!window.isVisible()) place(window)
     send({ type: "shown" })
+    tellShown()
     // A macOS panel takes the keyboard when shown without activating Ditto, so
     // the app underneath stays in front and gets focus back on hide.
     window.show()
@@ -610,6 +611,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     place(window)
     // Without the keyboard: the person may be typing somewhere else by now.
     window.showInactive()
+  }
+
+  const tellShown = () => {
+    if (appContents && !appContents.isDestroyed())
+      appContents.send(LAUNCHER_APP_EVENT, {
+        type: "shown",
+      } satisfies LauncherAppEvent)
   }
 
   const deliver = (event: LauncherAppEvent, reveal: boolean): void => {
@@ -1089,6 +1097,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           pending = null
           clearTimeout(pendingTimer)
           if (waiting) event.sender.send(LAUNCHER_APP_EVENT, waiting.event)
+          if (panel?.isVisible()) tellShown()
           return true
         }
         case "preferences":

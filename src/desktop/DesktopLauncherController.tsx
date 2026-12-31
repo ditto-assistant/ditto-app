@@ -30,6 +30,7 @@ import {
   synthesizeAgentMainThread,
 } from "@/components/threads/agentFolders"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -57,11 +58,30 @@ import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { buildViewPath } from "@/lib/viewRoutes"
 import { useLauncherChats } from "./launcherChats"
 import { useLauncherFaces } from "./launcherFaces"
+import { useLauncherSpaces } from "./launcherSpaces"
 
 const RESULTS_EACH = 5
 /** Sign-in and the directory may still be loading when Ditto was closed. */
 const READY_MS = 20_000
 const OPEN_MS = 5_000
+/** Drawing a face takes a moment, and all of them are sent at once. */
+const FACES_ELSEWHERE = 60
+
+/**
+ * What the bar calls an agent. An agent's own id can be in more than one
+ * Space, and "main" is in all of them, so the Space is part of it. One in the
+ * personal Space keeps its bare id.
+ */
+const launcherId = (agentId: string, kgID: string) =>
+  kgID ? JSON.stringify([agentId, kgID]) : agentId
+
+function parseLauncherId(id: string): { agentId: string; kgID: string } {
+  if (id.startsWith("[")) {
+    const [agentId, kgID] = JSON.parse(id) as [string, string]
+    return { agentId, kgID }
+  }
+  return { agentId: id, kgID: "" }
+}
 
 /** Resolves true once `check` holds, or false after `limitMs`. */
 async function until(check: () => boolean, limitMs: number): Promise<boolean> {
@@ -95,6 +115,7 @@ export default function DesktopLauncherController() {
   const { viewArtifact } = useArtifactViewer()
   const consent = useAIDataConsent()
   const chatApps = useLauncherChats()
+  const spaces = useLauncherSpaces()
 
   const [query, setQuery] = createSignal("")
   const chats = useThreadSearch(query)
@@ -122,7 +143,19 @@ export default function DesktopLauncherController() {
     }
     return [...byId.values()]
   })
-  const faceOf = useLauncherFaces(agents)
+  const elsewhere = createMemo(() =>
+    [...spaces.elsewhere()].sort(
+      (a, b) =>
+        (b.agent.lastActivityAt?.getTime() ?? 0) -
+        (a.agent.lastActivityAt?.getTime() ?? 0)
+    )
+  )
+  const faceOf = useLauncherFaces(() => [
+    ...agents(),
+    ...elsewhere()
+      .slice(0, FACES_ELSEWHERE)
+      .map(({ agent }) => agent),
+  ])
   const nameOf = (agent: ChatAgent) =>
     agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
@@ -138,21 +171,60 @@ export default function DesktopLauncherController() {
     return typeof description === "string" ? description : ""
   }
 
+  /** The main agent goes by "main" even before it has a row of its own. */
+  const idOf = (agent: ChatAgent, kgID: string) =>
+    launcherId(agent.kind === "main" ? "main" : agent.id, kgID)
+
   const published = createMemo((): string => {
     if (!auth.user()?.uid) return "null"
+    const row = (
+      agent: ChatAgent,
+      kgID: string,
+      name: string,
+      space: string,
+      here: boolean
+    ): LauncherAgent => ({
+      id: idOf(agent, kgID),
+      name,
+      detail: detailOf(agent).replace(/\s+/g, " ").slice(0, 160),
+      // Only the open Space's: the bar asks the main agent unless told.
+      main: here && agent.kind === "main",
+      needsYou: agent.pendingApprovals ?? 0,
+      unread: agent.unreadMessages ?? 0,
+      lastActivityAt: agent.lastActivityAt?.getTime() ?? 0,
+      face: faceOf(agent),
+      space,
+      elsewhere: !here,
+    })
+    const { kgID, label } = activeGraph()
+    const others = elsewhere()
     const labels = agentDisplayLabels(agents(), nameOf)
-    const rows = agents().map(
-      (agent): LauncherAgent => ({
-        id: agent.id,
-        name: labels.get(agent.id) ?? nameOf(agent),
-        detail: detailOf(agent).replace(/\s+/g, " ").slice(0, 160),
-        main: agent.kind === "main",
-        needsYou: agent.pendingApprovals ?? 0,
-        unread: agent.unreadMessages ?? 0,
-        lastActivityAt: agent.lastActivityAt?.getTime() ?? 0,
-        face: faceOf(agent),
-      })
+    // With one Space there is nothing to tell apart.
+    const here = others.length ? (spaces.spaceOf(kgID)?.label ?? label) : ""
+    const bySpace = Map.groupBy(others, ({ space }) => space.kgID)
+    const labelsElsewhere = new Map(
+      [...bySpace].map(([id, found]) => [
+        id,
+        agentDisplayLabels(
+          found.map(({ agent }) => agent),
+          nameOf
+        ),
+      ])
     )
+    const rows = [
+      ...agents().map((agent) =>
+        row(agent, kgID, labels.get(agent.id) ?? nameOf(agent), here, true)
+      ),
+      ...others.map(({ agent, space }) =>
+        row(
+          agent,
+          space.kgID,
+          labelsElsewhere.get(space.kgID)?.get(agent.id) ?? nameOf(agent),
+          space.label,
+          false
+        )
+      ),
+    ]
     return JSON.stringify({ agents: rows })
   })
   createEffect(published, (snapshot) => {
@@ -238,7 +310,32 @@ export default function DesktopLauncherController() {
   }
 
   const findAgent = (id: string | null) =>
-    agents().find((agent) => (id ? agent.id === id : agent.kind === "main"))
+    agents().find((agent) =>
+      id && id !== "main" ? agent.id === id : agent.kind === "main"
+    )
+
+  /** True once this Space is the open one. */
+  const enterSpace = async (kgID: string): Promise<boolean> => {
+    const entered = () => activeGraph().ready && activeGraph().kgID === kgID
+    if (untrack(entered)) return true
+    if (!(await until(() => !!spaces.spaceOf(kgID), READY_MS))) return false
+    setActiveGraphAlias(untrack(() => spaces.spaceOf(kgID)!.alias))
+    // An unsaved edit can hold this back, as it can the switch of a chat.
+    if (!(await until(entered, OPEN_MS))) return false
+    // Leaving a Space closes its chat, which reads as its main agent's being
+    // open. Let that settle, so only the chat opened next counts as open.
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    return true
+  }
+
+  /** The agent, with its Space open, or null when it can't be reached. */
+  const reach = async (id: string | null): Promise<ChatAgent | null> => {
+    const target = id === null ? null : parseLauncherId(id)
+    if (target && !(await enterSpace(target.kgID))) return null
+    const agentId = target?.agentId ?? null
+    if (!(await until(() => !!findAgent(agentId), READY_MS))) return null
+    return untrack(() => findAgent(agentId)!)
+  }
 
   /** Null when it was sent, otherwise what to tell the person. */
   const sendPrompt = async (prompt: LauncherPrompt): Promise<string | null> => {
@@ -254,13 +351,19 @@ export default function DesktopLauncherController() {
           { address: chat.title, text: prompt.text }
         )
       : prompt.text
-    if (!(await until(() => !!findAgent(prompt.agentId), READY_MS)))
-      return t(msg("That agent isn’t available in this Space."))
-    const agent = untrack(() => findAgent(prompt.agentId)!)
+    const agent = await reach(prompt.agentId)
+    if (!agent)
+      return t(msg("Ditto couldn’t open that agent, so this wasn’t sent."))
+    const kgID = untrack(activeGraph).kgID
     openAgent(agent)
     // An unsaved edit can hold the switch back. Sending then would put the
     // message in whichever chat is still open.
-    if (!(await until(() => isOpen(agent), OPEN_MS)))
+    if (
+      !(await until(
+        () => activeGraph().kgID === kgID && isOpen(agent),
+        OPEN_MS
+      ))
+    )
       return t(msg("Ditto couldn’t open that chat, so this wasn’t sent."))
     const receipt = await submitWhenComposerReady(
       {
@@ -354,8 +457,9 @@ export default function DesktopLauncherController() {
         return
       }
       case "open-agent": {
-        if (!(await until(() => !!findAgent(event.agentId), READY_MS))) return
-        openAgent(untrack(() => findAgent(event.agentId)!))
+        if (!(await until(() => !!auth.user()?.uid, READY_MS))) return
+        const agent = await reach(event.agentId)
+        if (agent) openAgent(agent)
         return
       }
       case "open-result": {
@@ -392,6 +496,9 @@ export default function DesktopLauncherController() {
         })
         return
       }
+      case "shown":
+        await spaces.refresh()
+        return
       case "search":
         setQuery(event.query.trim())
         return
