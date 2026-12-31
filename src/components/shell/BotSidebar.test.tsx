@@ -2890,6 +2890,18 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("keeps history open when Enter repeats on Back to agents", () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const back = screen.getByRole("button", { name: "Back to agents" })
+    back.focus()
+    checkReturnedEnter(back)
+    fireEvent.click(back, { detail: 0 })
+    flush()
+    expect(back).not.toBeInTheDocument()
+  })
+
   it.each([
     "desktop",
     "phone pin",
