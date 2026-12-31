@@ -96,6 +96,22 @@ describe("mergeSpace", () => {
     )
   })
 
+  it("stops asking when the status stays unavailable, not when a merge is long", async () => {
+    answers(running, ...Array(40).fill(running))
+    mocks.fetch.mockResolvedValue({ err: new DittoHTTPError(503, "down") })
+    expect(getErrorCode((await merge().done).err)).toBe(
+      "space_merge_status_unavailable"
+    )
+    expect(mocks.fetch).toHaveBeenCalledTimes(1 + 40 + 30)
+  })
+
+  it("reports an empty answer instead of throwing", async () => {
+    mocks.fetch.mockResolvedValueOnce({ ok: undefined })
+    expect(getErrorCode((await merge().done).err)).toBe(
+      "space_merge_status_unavailable"
+    )
+  })
+
   it("stops when the account is switched", async () => {
     const switched = new Error("Account scope changed")
     switched.name = "AbortError"

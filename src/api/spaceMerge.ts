@@ -119,6 +119,8 @@ interface MergeSpaceOptions {
 
 const POLL_FIRST_MS = 2_000
 const POLL_MAX_MS = 10_000
+/** Failed reads in a row, about five minutes, before the app stops asking. */
+const POLL_MAX_FAILURES = 30
 
 const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -138,7 +140,9 @@ export async function mergeSpace(
     }
   )
   if (answer.err) return { err: answer.err }
-  const ok = answer.ok as SpaceMergeStatus | SpaceMergeResult
+  const ok = answer.ok as SpaceMergeStatus | SpaceMergeResult | undefined
+  // An empty answer says nothing about the merge.
+  if (!ok) return { err: mergeError(500, "space_merge_status_unavailable") }
   if (!("status" in ok)) return { ok }
   options.onQueued?.()
   return followSpaceMerge(ok, options)
@@ -150,6 +154,7 @@ async function followSpaceMerge(
 ): Promise<Result<SpaceMergeResult>> {
   let merge = first
   let delay = POLL_FIRST_MS
+  let failures = 0
   while (merge.status === "running") {
     await (options.wait ?? wait)(delay)
     delay = Math.min(delay * 1.5, POLL_MAX_MS)
@@ -158,15 +163,18 @@ async function followSpaceMerge(
       SpaceMergeStatusSchema,
       { expectedUserID: options.userID }
     )
-    if (!next.err) {
+    if (!next.err && next.ok) {
       merge = next.ok as SpaceMergeStatus
+      failures = 0
       continue
     }
-    if (next.err.name === "AbortError") return { err: next.err }
+    failures++
+    if (next.err?.name === "AbortError") return { err: next.err }
     // The merge goes on without the app, so a lost connection or a server
     // restart only delays the answer. A refusal, or an answer this version
     // can't read, will not change.
     if (
+      failures >= POLL_MAX_FAILURES ||
       isTerminalPollError(next.err) ||
       next.err instanceof ResponseValidationError
     )

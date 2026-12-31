@@ -286,11 +286,15 @@ describe("merge error copy", () => {
     expect(ue.reportable).toBe(false)
   })
 
-  it("pins account_merge_finishing to wait even when backend flags disagree", () => {
+  it.each([
+    "account_merge_finishing",
+    "space_merge_running",
+    "space_merge_busy",
+  ])("pins %s to wait even when backend flags disagree", (code) => {
     const ue = toUserFacingError(
       new DittoBackendError({
         status: 409,
-        code: "account_merge_finishing",
+        code,
         action: "fix_input",
         retryable: false,
         message: "internal",
