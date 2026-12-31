@@ -1,3 +1,4 @@
+import { BrandIcon } from "@/components/shell/Brand"
 import { PageHeading } from "@/components/shell/PageHeading"
 import "./Code.css"
 import {
@@ -65,13 +66,15 @@ import {
   clearCodeTask,
   codeComposerFocusRequest,
   codeRuntime,
+  codeStartPanel,
+  type CodeStartPanel,
   codeWorkspace,
   openCodeTask,
   selectedCodeTask,
+  showCodeStartPanel,
 } from "./codeModeState"
 import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
-import { CodeAttentionStrip } from "./CodeAttentionStrip"
 import { resolveUsableCodeModel } from "./CodeComposerHarness"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
@@ -103,19 +106,20 @@ const focusComposer = () =>
 /**
  * Ditto Code mode — the `/code` page.
  *
- * Start view: the GitHub gate (when something is missing), then the
- * start-a-task composer with its repository picker. Task view: the selected
+ * Start view: the heading and the GitHub gate (when something is missing), over
+ * the start-a-task composer with its repository picker. The full pull request
+ * inbox and "Your computers" take its place when asked for. Task view: the selected
  * task's run as a chat conversation (AgentJobDetail); a Router task opens as
  * its chat thread instead.
  *
  * The task list is `CodeSidebarPanel`, which the icon rail's context pane
- * hosts on desktop. On narrow screens the page lists tasks under the composer.
+ * hosts on desktop. On narrow screens the page shows it above the composer.
  */
 export function CodeSurface(props: {
   /**
    * Render the task panel as a desktop pane inside the page. Off by default:
-   * the icon rail's context pane hosts it. Narrow screens always list tasks
-   * under the composer, since the rail is a drawer there.
+   * the icon rail's context pane hosts it. Narrow screens always show the
+   * list on the page, since the rail is a drawer there.
    */
   showInlinePanel?: boolean
 }): JSX.Element {
@@ -143,6 +147,10 @@ export function CodeSurface(props: {
   const job = useCodeTask(selectedId, list.jobs)
   const { approveJob, deleteJob, cancelJob } = useAgentJobActions()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const panel = (): CodeStartPanel =>
+    codeStartPanel() === "pull-requests" && !personalPRInboxEnabled()
+      ? "new"
+      : codeStartPanel()
   const inlinePanel = () => props.showInlinePanel ?? false
 
   // A Router task selected here (a notification, an approval card's "Open
@@ -418,46 +426,86 @@ export function CodeSurface(props: {
         <Show
           when={selectedId() && job()}
           fallback={
-            <div class="code-start">
-              <header class="code-start-header">
-                <PageHeading>
-                  <T>What should Ditto Code do?</T>
-                </PageHeading>
-                <p>
-                  <T>
-                    Pick where to work — one repository, several, or none — and
-                    describe the change. Mention apps and files with @. Ditto
-                    Code works in its own sandbox and opens a pull request when
-                    it's done.
-                  </T>
-                </p>
-              </header>
+            <div class="code-start" data-panel={panel()}>
+              <Show
+                when={panel() === "new"}
+                fallback={
+                  <button
+                    type="button"
+                    class="code-start-back"
+                    onClick={() =>
+                      showCodeStartPanel(
+                        { uid: uid(), kgID: graph().kgID },
+                        "new"
+                      )
+                    }
+                  >
+                    <BrandIcon name="back" size={16} />
+                    <T>Code</T>
+                  </button>
+                }
+              >
+                <Show when={isDesktop()}>
+                  <header class="code-start-header">
+                    <PageHeading>
+                      <T>What should Ditto Code do?</T>
+                    </PageHeading>
+                    <p>
+                      <T>
+                        It works in its own sandbox and opens a pull request
+                        when it's done.
+                      </T>{" "}
+                      <button
+                        type="button"
+                        class="code-link"
+                        onClick={() =>
+                          showCodeStartPanel(
+                            { uid: uid(), kgID: graph().kgID },
+                            "computers"
+                          )
+                        }
+                      >
+                        <T>Run it on your computers instead</T>
+                      </button>
+                    </p>
+                  </header>
+                </Show>
+              </Show>
               <CodeStartStatus />
-              {/* A slow task or remote-session query must not hide the PR inbox. */}
-              <Loading fallback={null}>
-                <CodeGateCard gate={gate} />
-                <CodeAttentionStrip />
-              </Loading>
-              <Show when={personalPRInboxEnabled()}>
+              <Show when={panel() === "new"}>
+                <Loading fallback={null}>
+                  <CodeGateCard gate={gate} />
+                </Loading>
+                <Show when={!isDesktop()}>
+                  <Loading fallback={null}>
+                    <CodeSidebarPanel
+                      heading={
+                        <PageHeading>
+                          <T>Code</T>
+                        </PageHeading>
+                      }
+                    />
+                  </Loading>
+                </Show>
+              </Show>
+              <Show when={panel() === "pull-requests"}>
                 <PersonalPullRequests />
               </Show>
-              <Show when={remoteCodingTasksEnabled()}>
-                <Loading fallback={null}>
-                  <CodeTaskLauncher />
-                </Loading>
-              </Show>
-              <Loading fallback={null}>
-                <DesktopSubscriptionLauncher />
-              </Loading>
-              <Loading fallback={null}>
-                <CodeConnectedHostsStrip />
-              </Loading>
-              <Show when={!isDesktop()}>
-                <div class="code-start-list">
+              <Show when={panel() === "computers"}>
+                <PageHeading>
+                  <T>Your computers</T>
+                </PageHeading>
+                <Show when={remoteCodingTasksEnabled()}>
                   <Loading fallback={null}>
-                    <CodeSidebarPanel title={t(msg("Your tasks"))} />
+                    <CodeTaskLauncher />
                   </Loading>
-                </div>
+                </Show>
+                <Loading fallback={null}>
+                  <DesktopSubscriptionLauncher />
+                </Loading>
+                <Loading fallback={null}>
+                  <CodeConnectedHostsStrip />
+                </Loading>
               </Show>
             </div>
           }

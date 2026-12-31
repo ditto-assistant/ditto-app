@@ -4,8 +4,8 @@
  *   bun run build:simulator && node --experimental-strip-types scripts/tests/start-simulator-preview.ts
  *   SIMULATOR_URL=<url> bun scripts/tests/simulator-code-mode.ts
  *
- * Covers the onboarding gate's states, project grouping in the task panel,
- * the organize menu's one-list mode, starting a task from the chat composer in
+ * Covers the onboarding gate's states, the one list (needs you, working,
+ * finished), sorting it by project, starting a task from the chat composer in
  * a multi-repository workspace ("Where am I working?"), picking a project, and
  * renaming a project.
  */
@@ -31,25 +31,12 @@ async function openCode(query: string): Promise<Page> {
   return page
 }
 
-/** Organize → Group tasks → <choice>. Kobalte submenus re-mount while they
- * animate in, so open by click and retry a transient miss. */
-async function chooseGrouping(page: Page, choice: string): Promise<void> {
+async function chooseSort(page: Page, choice: string): Promise<void> {
   const panel = page.locator('nav[aria-label="Code tasks"]')
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await panel.getByRole("button", { name: "Organize code tasks" }).click()
-      await page.getByText("Group tasks").click()
-      const item = page.getByRole("menuitemradio", { name: choice })
-      await item.waitFor({ timeout: 5_000 })
-      await page.waitForTimeout(300)
-      await item.click({ timeout: 5_000 })
-      return
-    } catch (error) {
-      if (attempt >= 3) throw error
-      await page.keyboard.press("Escape")
-      await page.keyboard.press("Escape")
-    }
-  }
+  await panel.getByRole("button", { name: "Sort and filter" }).click()
+  await page.locator(`.code-filter-menu [data-choice="${choice}"]`).click()
+  await page.keyboard.press("Escape")
+  await page.locator(".code-filter-menu").waitFor({ state: "detached" })
 }
 
 type FollowUpFrame = {
@@ -378,10 +365,12 @@ try {
   const page = await openCode("simGitHub=ready&simCodeTasks=1")
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.waitFor()
-  assert.equal(
-    await composer.getAttribute("placeholder"),
-    "What should Ditto Code do?"
-  )
+  // The rich text composer draws its placeholder beside the editor.
+  await page
+    .locator(".composer-shell-root")
+    .getByText("What should Ditto Code do?")
+    .first()
+    .waitFor()
   assert.equal(
     await page.getByTestId("model-button-slot").count(),
     0,
@@ -389,11 +378,19 @@ try {
   )
   assert.equal(await page.getByTestId("code-gate-install").count(), 0)
 
-  // Panel: tasks grouped by project (a project per repository set), the
-  // no-repo bucket last; a project with no tasks yet still shows.
+  // Panel: one list by what needs you, with every kind of work in it.
   const panel = page.locator('nav[aria-label="Code tasks"]')
+  await panel.locator('section[aria-label="Needs you"]').waitFor()
+  await panel.locator('section[aria-label="Working"]').waitFor()
+  assert.equal(await panel.locator("[data-repo-key]").count(), 0)
+
+  // Sorted by project: a project per repository set, the no-repo bucket last.
+  // A project with nothing in it stays behind "Show empty projects".
+  await chooseSort(page, "project")
+  await panel.locator("[data-repo-key]").first().waitFor()
+  await panel.getByRole("button", { name: "Show empty projects" }).click()
   const repoKeys = await panel
-    .locator("[data-repo-key]")
+    .locator('[data-repo-key^="project:"], [data-repo-key="__no-repo__"]')
     .evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-repo-key"))
     )
@@ -412,13 +409,6 @@ try {
     3,
     "both spellings of ditto-app group together"
   )
-
-  // Organize → One list flattens the groups; restore By repository.
-  await chooseGrouping(page, "One list")
-  await panel.locator('section[aria-label="All code tasks"]').waitFor()
-  assert.equal(await panel.locator("[data-repo-key]").count(), 0)
-  await chooseGrouping(page, "By project")
-  await panel.locator('[data-repo-key="project:sim-project-backend"]').waitFor()
 
   // Open a task, then go back.
   await appRows.first().click()
@@ -512,7 +502,7 @@ try {
     )
     .waitFor({ timeout: 10_000 })
   console.log(
-    "PASS code mode: gate, project grouping, organize, open, multi-repo start, pick and rename a project"
+    "PASS code mode: gate, one list, sort by project, open, multi-repo start, pick and rename a project"
   )
   await page.context().close()
 

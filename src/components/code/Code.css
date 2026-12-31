@@ -48,9 +48,6 @@
   font-size: 14px;
   line-height: 1.5;
 }
-.code-start-list {
-  margin-top: 8px;
-}
 
 /* Start progress / failure: empty (and taking no room) when idle. */
 .code-start-status:empty {
@@ -429,9 +426,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.code-panel-head {
-  margin-bottom: 6px;
+  min-height: 100%;
 }
 .code-panel-title {
   margin: 0;
@@ -439,64 +434,437 @@
   font-size: 13px;
   font-weight: 600;
 }
-/* In the rail: "New task" in the slot the Chats panel gives "New chat", the
-   organize menu beside it. */
-.code-panel-toolbar {
+.code-panel-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.code-panel-page-head h1 {
+  margin: 0;
+  font-size: var(--app-font-title);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.code-new-task {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--app-ink);
+  color: var(--app-surface);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.code-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin-top: 8px;
+  padding-left: 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  color: var(--app-muted);
+}
+.code-search-row:focus-within {
+  border-color: var(--app-muted);
+}
+.code-search-row input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 13px;
+  outline: none;
+}
+.code-search-row input::-webkit-search-cancel-button {
+  display: none;
+}
+.code-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.code-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.code-filter-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One row per thing, whatever kind it is */
+.code-work-group {
+  margin-top: 14px;
+}
+.code-work-heading {
+  margin: 0;
+  padding: 0 8px 4px;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.code-work-heading > span,
+.code-work-heading > button > span {
+  font-weight: 400;
+}
+.code-work-heading > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.code-work-row {
+  position: relative;
+  display: block;
+}
+.code-work-row.is-drop-target {
+  box-shadow: inset 0 2px 0 var(--app-ink);
+}
+.code-work-row > .studio-recent {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: auto;
+  min-height: 52px;
+  padding: 7px 8px;
+  text-align: left;
+}
+.code-work-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 20px;
+  color: var(--app-muted);
+}
+.code-work-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+.code-work-icon:is([data-status="running"], [data-status="live"]) {
+  color: var(--app-positive);
+}
+.code-work-icon[data-status="failed"],
+.code-work-icon[data-status="resumable"] {
+  color: var(--app-danger, var(--status-danger));
+}
+.studio-recent > .code-work-copy {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.code-work-title,
+.code-work-detail {
+  display: block;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-work-title {
+  color: var(--app-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+.code-work-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.code-work-detail {
+  flex: 1;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.code-work-meta > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.code-work-age {
+  flex: none;
+  min-width: 22px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.code-work-actions {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: flex;
+  border-radius: 8px;
+  background: var(--app-raised);
+  opacity: 0;
+}
+.code-work-actions .studio-icon-button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+.code-work-actions .code-work-pin[aria-pressed="true"] {
+  color: var(--app-ink);
+}
+.code-work-row:is(:hover, :focus-within) > .code-work-actions,
+.code-work-actions:has([data-expanded]) {
+  opacity: 1;
+}
+.code-work-pinned {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  color: var(--app-muted);
+  pointer-events: none;
+}
+.code-work-row:has(> .code-work-pinned) .code-work-title {
+  padding-right: 20px;
+}
+.code-work-row:is(:hover, :focus-within) > .code-work-pinned {
+  opacity: 0;
+}
+.code-work-row:is(:hover, :focus-within) > .studio-recent .code-work-title {
+  padding-right: 56px;
+}
+.code-work-runs {
+  padding: 0 4px 6px 34px;
+}
+.code-work-run {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.code-work-run:is(:hover, [aria-current="page"]) {
+  background: var(--app-hover);
+}
+.code-panel-footer {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-bottom: 10px;
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 1px solid var(--app-line);
+  background: var(--app-studio-sidebar, var(--app-raised));
 }
-.code-panel-toolbar > .studio-create {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
-/* The panel's own actions stay visible: they are the mode's entry points. */
-.code-panel-actions {
-  opacity: 1;
-}
-.code-task-row .studio-recent {
-  color: var(--app-ink);
-}
-.code-task-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.code-task-origin {
-  display: block;
-  color: var(--app-muted);
-  font-size: var(--app-font-meta);
-  font-weight: 400;
-}
-.code-workflow-toggle {
+.code-computers {
   display: flex;
-  width: 100%;
-  min-height: 44px;
+  flex: 1;
   align-items: center;
   gap: 8px;
-  padding: 8px;
-  color: var(--app-ink);
-  text-align: left;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
   border-radius: 8px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 12px;
+  cursor: pointer;
 }
-.code-workflow-toggle:hover {
+.code-computers:hover {
   background: var(--app-hover);
 }
-.code-workflow-toggle:focus-visible,
-.code-workflow-link:focus-visible {
-  outline: 2px solid var(--app-ink);
+.code-start-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.code-start:is([data-panel="computers"]) > h1 {
+  margin: 0;
+  font-size: var(--app-font-title);
+  font-weight: 600;
+}
+.code-remote-empty {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+:is(
+  .code-new-task,
+  .code-filter-chip,
+  .code-work-heading > button,
+  .code-work-run,
+  .code-computers,
+  .code-start-back,
+  .code-choice-row,
+  .code-choice-pill,
+  .code-filter-done
+):focus-visible {
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-.code-workflow-name {
-  flex: 1;
-  min-width: 0;
+
+/* Sort and filter: a menu on desktop, a sheet on phones */
+.code-filter-menu {
+  width: 296px;
+  max-height: min(560px, 80dvh);
+  overflow-y: auto;
+  padding: 12px;
+}
+.code-filter-sheet.code-repo-sheet {
+  height: auto;
+  max-height: calc(100dvh - 56px);
+  padding-top: 12px;
+}
+.code-filter-sheet-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px 20px;
+}
+.code-filter-done {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.code-choices + .code-choices {
+  margin-top: 14px;
+}
+.code-choices > h3 {
+  margin: 0 0 6px;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.code-choice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.code-choice-row:hover {
+  background: var(--app-hover);
+}
+.code-choice-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.code-choice-pill {
+  max-width: 100%;
+  min-height: 30px;
   overflow: hidden;
+  padding: 0 11px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+}
+.code-choice-pill[aria-pressed="true"] {
+  border-color: var(--app-ink);
+  background: var(--app-ink);
+  color: var(--app-surface);
+}
+@media (max-width: 1023px) {
+  .code-search-row {
+    min-height: 46px;
+  }
+  .code-search-row input {
+    height: 44px;
+    font-size: 16px;
+  }
+  .code-search-row .studio-icon-button,
+  .code-more {
+    width: 44px;
+    height: 44px;
+  }
+  .code-filter-chip,
+  .code-choice-row,
+  .code-choice-pill,
+  .code-work-heading > button {
+    min-height: 44px;
+  }
+  .code-choice-row,
+  .code-choice-pill,
+  .code-work-title {
+    font-size: 15px;
+  }
+  .code-work-row > .studio-recent {
+    min-height: 60px;
+    padding-block: 9px;
+  }
+  .code-work-meta,
+  .code-work-detail {
+    font-size: 13px;
+  }
+  /* Press and hold opens the same menu; the buttons stay for screen readers. */
+  .code-work-row > .code-work-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .code-work-row:is(:hover, :focus-within) > .code-work-pinned {
+    opacity: 1;
+  }
+  .code-work-row:is(:hover, :focus-within) > .studio-recent .code-work-title {
+    padding-right: 20px;
+  }
 }
 .code-workflow-link {
   display: inline-flex;
@@ -961,18 +1329,11 @@
 }
 
 /* Remote Control sessions & connected hosts in the Code tab */
-.code-remote-section {
-  margin-bottom: 6px;
-}
 .code-remote-dot[data-online="true"] {
   background: var(--app-positive);
 }
 .code-remote-dot[data-online="false"] {
   background: color-mix(in oklch, var(--app-muted) 55%, transparent);
-}
-.code-remote-online-count {
-  background: color-mix(in oklch, var(--app-positive) 16%, var(--app-raised));
-  color: var(--app-positive);
 }
 .code-remote-strip {
   display: flex;
@@ -1254,191 +1615,6 @@
   .code-harness-connect {
     min-height: 44px;
   }
-}
-
-/* Sidebar task search & status filter pills */
-.code-filter-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-.code-filter-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--app-line);
-  border-radius: 10px;
-  background: var(--app-raised);
-  color: var(--app-muted);
-}
-.code-filter-search:focus-within {
-  border-color: color-mix(in oklch, var(--app-ink) 28%, var(--app-line));
-}
-.code-filter-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--app-ink);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-.code-filter-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--app-muted);
-  cursor: pointer;
-}
-.code-filter-clear:hover {
-  background: var(--app-hover);
-  color: var(--app-ink);
-}
-.code-filter-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.code-filter-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--app-line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--app-muted);
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.code-filter-pill:hover {
-  background: var(--app-hover);
-  color: var(--app-ink);
-}
-.code-filter-pill.is-active {
-  background: var(--app-ink);
-  border-color: var(--app-ink);
-  color: var(--app-surface, var(--app-bg));
-}
-.code-filter-pill:focus-visible,
-.code-filter-clear:focus-visible,
-.code-attention-main:focus-visible,
-.code-attention-approve:focus-visible {
-  outline: 2px solid var(--app-ink);
-  outline-offset: 2px;
-}
-.code-filter-pill-count {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.8;
-}
-
-/* Needs attention triage strip on Code start view */
-.code-attention-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid
-    color-mix(in oklch, var(--app-warning, #d97706) 32%, var(--app-line));
-  border-radius: 14px;
-  background: color-mix(
-    in oklch,
-    var(--app-warning, #d97706) 6%,
-    var(--app-surface)
-  );
-}
-.code-attention-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--app-ink);
-}
-.code-attention-head h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.code-attention-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.code-attention-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--app-line);
-  border-radius: 10px;
-  background: var(--app-surface);
-}
-.code-attention-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  padding: 4px;
-  border: 0;
-  background: transparent;
-  color: var(--app-ink);
-  text-align: left;
-  cursor: pointer;
-}
-.code-attention-copy {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
-.code-attention-title {
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.code-attention-meta {
-  overflow: hidden;
-  color: var(--app-muted);
-  font-size: var(--app-font-meta);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.code-attention-approve {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--app-ink);
-  color: var(--app-surface, var(--app-bg));
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.code-attention-approve:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.code-task-bar-runtime {
-  color: var(--app-muted);
-  font-weight: 400;
 }
 
 /* Ditto Router endpoints and per-Router threads in the Code tab */
@@ -2183,37 +2359,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.personal-prs .pr-expand {
-  min-height: 44px;
-}
-/* A bare :not() here makes Chromium restyle the entire document on DOM
-   insertion, even when switching agents outside Code. Name the siblings. */
-.code-start:has(.personal-prs[data-focused])
-  > :is(
-    .code-start-header,
-    .code-launcher,
-    .code-start-status,
-    .code-gate,
-    .code-gate-hint,
-    .code-attention-strip,
-    .code-remote-strip,
-    .code-start-list
-  ) {
-  display: none;
-}
-.code-start:has(.personal-prs[data-focused]) {
-  padding-block: 4px;
-}
-.personal-prs[data-focused] {
+.code-start[data-panel="pull-requests"] .personal-prs {
   padding-top: 0;
   border-top: none;
 }
-.personal-prs[data-focused] .personal-prs-list {
+.code-start[data-panel="pull-requests"] .personal-prs-list {
   max-height: none;
   overflow: visible;
-}
-.personal-prs[data-focused] .personal-prs-heading-copy p {
-  display: none;
 }
 @media (max-width: 780px) {
   .personal-pr-bar {
@@ -2260,7 +2412,7 @@
 body
   :where(.chat-feed-container):where(
     :not(:has(> .chat-feed-surface-stack > .chat-card-stage))
-  ):has(.code-start .personal-prs[data-focused])
+  ):has(.code-start:is([data-panel="pull-requests"], [data-panel="computers"]))
   .mobile-command-region:has(.composer-shell-root) {
   display: none;
 }

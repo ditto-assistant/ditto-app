@@ -5,7 +5,6 @@ import { codeGateAllowsStart, codeGateState } from "./codeGate"
 import {
   codeTaskNeedsAttention,
   codeTaskTitle,
-  filterCodeTasks,
   groupCodeTasksByRepo,
   groupWorkflowTasks,
   latestRunPerTask,
@@ -303,27 +302,46 @@ describe("code task prefs", () => {
 
   it("parses garbage to defaults", () => {
     expect(parseCodeTaskPrefs(null)).toEqual({
-      view: "repo",
+      listSort: "needs",
       sort: "recent",
       collapsed: [],
       pinned: [],
       order: [],
+      pinnedItems: [],
+      itemOrder: [],
     })
     expect(
-      parseCodeTaskPrefs({ view: "x", sort: 3, pinned: ["a", 2] })
-    ).toMatchObject({ view: "repo", sort: "recent", pinned: ["a"] })
+      parseCodeTaskPrefs({
+        view: "list",
+        listSort: "x",
+        sort: 3,
+        pinned: ["a", 2],
+        pinnedItems: ["task:1", null],
+      })
+    ).toMatchObject({
+      listSort: "needs",
+      sort: "recent",
+      pinned: ["a"],
+      pinnedItems: ["task:1"],
+    })
   })
 
   it("round-trips per account", () => {
     persistCodeTaskPrefs("u1", {
-      view: "list",
+      listSort: "manual",
       sort: "manual",
       collapsed: ["x"],
       pinned: ["a"],
       order: ["a", "b"],
+      pinnedItems: ["pr:a/b#1"],
+      itemOrder: ["task:2", "task:1"],
     })
-    expect(loadCodeTaskPrefs("u1").view).toBe("list")
-    expect(loadCodeTaskPrefs("u2").view).toBe("repo")
+    expect(loadCodeTaskPrefs("u1")).toMatchObject({
+      listSort: "manual",
+      pinnedItems: ["pr:a/b#1"],
+      itemOrder: ["task:2", "task:1"],
+    })
+    expect(loadCodeTaskPrefs("u2").listSort).toBe("needs")
   })
 })
 
@@ -531,45 +549,5 @@ describe("filterCodeTasks & codeTaskNeedsAttention", () => {
       codeTaskNeedsAttention(job({ status: "failed", canResume: false }))
     ).toBe(false)
     expect(codeTaskNeedsAttention(tasks[3])).toBe(false)
-  })
-
-  it("filters by status bucket and search query across title, repo, and harness", () => {
-    expect(filterCodeTasks(tasks, "", "all").map((t) => t.id)).toEqual([
-      "run-1",
-      "appr-1",
-      "fail-1",
-      "done-1",
-    ])
-    expect(filterCodeTasks(tasks, "", "active").map((t) => t.id)).toEqual([
-      "run-1",
-      "appr-1",
-    ])
-    expect(filterCodeTasks(tasks, "", "attention").map((t) => t.id)).toEqual([
-      "appr-1",
-      "fail-1",
-    ])
-    expect(filterCodeTasks(tasks, "", "failed").map((t) => t.id)).toEqual([
-      "fail-1",
-    ])
-    expect(
-      filterCodeTasks(tasks, "claude-code", "all").map((t) => t.id)
-    ).toEqual(["run-1"])
-    expect(
-      filterCodeTasks(tasks, "ditto-app", "attention").map((t) => t.id)
-    ).toEqual(["fail-1"])
-    expect(filterCodeTasks(tasks, "nonexistent", "all")).toEqual([])
-    const multiRepo = job({
-      id: "multi-1",
-      status: "running",
-      title: "Cross-repo refactor",
-      repoUrl: "https://github.com/ditto-assistant/backend",
-      repoUrls: [
-        "https://github.com/ditto-assistant/backend",
-        "https://github.com/ditto-assistant/landing-astro",
-      ],
-    })
-    expect(
-      filterCodeTasks([multiRepo], "landing-astro", "all").map((t) => t.id)
-    ).toEqual(["multi-1"])
   })
 })
