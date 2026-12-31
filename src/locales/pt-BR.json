@@ -24253,5 +24253,13 @@
   "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": "As respostas com modelos locais exigem um aplicativo Ditto Desktop compatível. Abra ou atualize o Ditto Desktop neste dispositivo e envie novamente. O Ditto nunca recorre a modelos na nuvem no modo local.",
   "Model verified and installed, but couldn't save it as your selected local model.": "Modelo verificado e instalado, mas não foi possível salvá-lo como seu modelo local selecionado.",
   "Switched active local model, but couldn't save your selection.": "Modelo local ativo alterado, mas não foi possível salvar sua seleção.",
-  "Local model removed, but couldn't clear your saved selection.": "O modelo local foi removido, mas não foi possível limpar sua seleção salva."
+  "Local model removed, but couldn't clear your saved selection.": "O modelo local foi removido, mas não foi possível limpar sua seleção salva.",
+  "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": "Chats de quando você não estava conectado. Eles ficam salvos neste computador, não na sua conta Ditto. Saia da conta para continuar um deles.",
+  "Couldn't read the chats on this computer.": "Não foi possível ler os chats deste computador.",
+  "Finish in your browser": "Conclua no navegador",
+  "Open the browser again": "Abrir o navegador novamente",
+  "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": "Abrimos auth.heyditto.ai. Faça login lá, confira se este código aparece e aprove.",
+  "You're signed in. Your local chats are in the account menu.": "Você entrou. Seus chats locais estão no menu da conta.",
+  "Your local chats stay on this computer.": "Seus chats locais ficam neste computador.",
+  "Your local chats stay on this computer. After you sign in, open them from the account menu.": "Seus chats locais ficam neste computador. Depois de entrar, abra-os pelo menu da conta."
 }

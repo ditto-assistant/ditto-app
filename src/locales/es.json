@@ -24253,5 +24253,13 @@
   "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": "Las respuestas con modelos locales requieren una aplicación Ditto Desktop compatible. Abre o actualiza Ditto Desktop en este dispositivo y vuelve a enviar el mensaje. Ditto nunca recurre a modelos en la nube en modo local.",
   "Model verified and installed, but couldn't save it as your selected local model.": "Modelo verificado e instalado, pero no se pudo guardar como tu modelo local seleccionado.",
   "Switched active local model, but couldn't save your selection.": "Se cambió el modelo local activo, pero no se pudo guardar tu selección.",
-  "Local model removed, but couldn't clear your saved selection.": "El modelo local se eliminó, pero no se pudo borrar tu selección guardada."
+  "Local model removed, but couldn't clear your saved selection.": "El modelo local se eliminó, pero no se pudo borrar tu selección guardada.",
+  "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": "Chats de cuando no habías iniciado sesión. Están guardados en este ordenador, no en tu cuenta de Ditto. Cierra sesión para continuar uno.",
+  "Couldn't read the chats on this computer.": "No se pudieron leer los chats de este ordenador.",
+  "Finish in your browser": "Termina en tu navegador",
+  "Open the browser again": "Abrir el navegador de nuevo",
+  "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": "Hemos abierto auth.heyditto.ai. Inicia sesión allí, comprueba que muestra este código y aprueba.",
+  "You're signed in. Your local chats are in the account menu.": "Has iniciado sesión. Tus chats locales están en el menú de la cuenta.",
+  "Your local chats stay on this computer.": "Tus chats locales se quedan en este ordenador.",
+  "Your local chats stay on this computer. After you sign in, open them from the account menu.": "Tus chats locales se quedan en este ordenador. Después de iniciar sesión, ábrelos desde el menú de la cuenta."
 }

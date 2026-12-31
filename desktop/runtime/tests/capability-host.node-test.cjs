@@ -569,6 +569,31 @@ test("OmniSynth tools are bounded, token-isolated and gated per account", async 
   assert.ok(argv.some((arg) => arg.endsWith("pi-omnisynth-extension.mjs")))
 })
 
+test("a signed-in account reads the signed-out chats without losing its place", async (t) => {
+  const { host } = runtime(t)
+  const { insertLocalChatMessage } = require("../src/local-chat.cjs")
+  const empty = { sessions: [], activeSession: null, messages: [] }
+  assert.deepEqual(await host.call("localChat.past", "account-a"), empty)
+
+  const store = host.contextFor("local").store
+  for (let turn = 0; turn < 201; turn++)
+    insertLocalChatMessage(store, {
+      id: `m${turn}`, sessionId: "chat", role: "user", content: `Turn ${turn}`,
+    })
+  await host.call("localChat.history", "account-a")
+  const active = host.active
+  let relayStops = 0
+  active.obsidianRelay = { stop: () => relayStops++ }
+
+  const past = await host.call("localChat.past", "account-a", "chat")
+  assert.equal(past.sessions[0].title, "Turn 0")
+  assert.equal(past.messages.length, 200)
+  assert.equal(past.messages.at(-1).content, "Turn 200", "the newest messages are the ones kept")
+  assert.equal(host.active, active)
+  assert.equal(relayStops, 0)
+  assert.deepEqual(await host.call("localChat.history", "account-a"), empty)
+})
+
 test("switching accounts cancels active sovereignExecutor runs on the deactivated account without touching the new account", async (t) => {
   const { host } = runtime(t)
   await host.call("memory.status", "account-a")

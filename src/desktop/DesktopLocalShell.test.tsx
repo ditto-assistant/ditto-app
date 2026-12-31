@@ -124,6 +124,42 @@ describe("DesktopLocalShell", () => {
     })
   })
 
+  it("puts the browser code on the stage, reopens the browser, and returns to the chat", async () => {
+    const dittoSignIn = vi.fn(() => new Promise(() => {}))
+    const cancelDittoSignIn = vi.fn()
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn, cancelDittoSignIn },
+      capabilities: { onEvent: () => () => {} },
+    }
+    render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+    await fireEvent.click(screen.getByTestId("desktop-sign-in-with-ditto"))
+    const code = () =>
+      screen.getByTestId("desktop-local-pairing-code").textContent
+    const first = code()
+    expect(first).toMatch(/^\d{6}$/)
+    expect(dittoSignIn).toHaveBeenLastCalledWith({ pairingCode: first })
+
+    await fireEvent.click(screen.getByText("Open the browser again"))
+    expect(dittoSignIn).toHaveBeenCalledTimes(2)
+    expect(dittoSignIn).toHaveBeenLastCalledWith({ pairingCode: code() })
+
+    // Back to the chat keeps the sign-in waiting, with its code in the sidebar.
+    const latest = code()
+    await fireEvent.click(screen.getByLabelText("Back to local chat"))
+    expect(screen.queryByTestId("desktop-sign-in-step")).toBeNull()
+    expect(screen.getByText(latest!)).toBeTruthy()
+    expect(cancelDittoSignIn).not.toHaveBeenCalled()
+
+    await fireEvent.click(screen.getByText("Cancel"))
+    expect(cancelDittoSignIn).toHaveBeenCalledOnce()
+    expect(screen.getByTestId("desktop-sign-in-with-ditto")).toBeTruthy()
+  })
+
   it("concatenates delta-only chunks and cancels the original running session when switching sessions", async () => {
     const handlerRef: {
       current: ((event: Record<string, unknown>) => void) | null

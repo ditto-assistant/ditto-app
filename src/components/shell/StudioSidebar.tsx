@@ -39,6 +39,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  setSignedOutChatsOpen,
+  signedOutChatCount,
+} from "@/desktop/signedOutChats"
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
@@ -900,6 +904,22 @@ function StudioAccount(props: {
           // Inside the pane the account's own row is right below.
           hideOnlyAccount={!!props.inline}
         >
+          {/* Ditto Desktop: chats made signed out belong to no account. */}
+          <Show when={signedOutChatCount() > 0}>
+            <DropdownMenuItem
+              onSelect={() => go(() => setSignedOutChatsOpen(true))}
+            >
+              <BrandIcon name="chats" size={16} aria-hidden="true" />
+              <span class="studio-account-copy">
+                <span>
+                  <T>Local chats</T>
+                </span>
+                <small>
+                  <T>Only on this device</T>
+                </small>
+              </span>
+            </DropdownMenuItem>
+          </Show>
           <Show when={chrome.shows("settings")}>
             <DropdownMenuItem
               onSelect={() => go(() => surfaces.openSettings("usage"))}

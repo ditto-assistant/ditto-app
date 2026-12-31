@@ -24253,5 +24253,13 @@
   "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": "로컬 모델 답변에는 호환되는 Ditto Desktop 앱이 필요합니다. 이 기기에서 Ditto Desktop을 열거나 업데이트한 다음 다시 보내세요. 로컬 모드에서 Ditto는 절대 클라우드 모델로 전환하지 않습니다.",
   "Model verified and installed, but couldn't save it as your selected local model.": "모델이 검증되어 설치되었지만 선택한 로컬 모델로 저장하지 못했습니다.",
   "Switched active local model, but couldn't save your selection.": "활성 로컬 모델을 전환했지만 선택 내용을 저장하지 못했습니다.",
-  "Local model removed, but couldn't clear your saved selection.": "로컬 모델은 제거되었지만 저장된 선택 항목을 지울 수 없습니다."
+  "Local model removed, but couldn't clear your saved selection.": "로컬 모델은 제거되었지만 저장된 선택 항목을 지울 수 없습니다.",
+  "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": "로그아웃 상태에서 나눈 채팅입니다. Ditto 계정이 아니라 이 컴퓨터에 저장되어 있습니다. 이어서 하려면 로그아웃하세요.",
+  "Couldn't read the chats on this computer.": "이 컴퓨터의 채팅을 읽을 수 없습니다.",
+  "Finish in your browser": "브라우저에서 완료하세요",
+  "Open the browser again": "브라우저 다시 열기",
+  "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": "auth.heyditto.ai를 열었습니다. 그곳에서 로그인하고 이 코드가 표시되는지 확인한 다음 승인하세요.",
+  "You're signed in. Your local chats are in the account menu.": "로그인되었습니다. 로컬 채팅은 계정 메뉴에 있습니다.",
+  "Your local chats stay on this computer.": "로컬 채팅은 이 컴퓨터에 남아 있습니다.",
+  "Your local chats stay on this computer. After you sign in, open them from the account menu.": "로컬 채팅은 이 컴퓨터에 남아 있습니다. 로그인한 후 계정 메뉴에서 여세요."
 }
