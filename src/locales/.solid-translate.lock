@@ -94773,6 +94773,26 @@
     "Keep new agent drafts safe": {
       "hash": "f3d1ae65140c0889",
       "source": "Keep new agent drafts safe"
+    },
+    "A large Space can take several minutes. It finishes on its own, even if you close Ditto.": {
+      "hash": "89065e308c85e321",
+      "source": "A large Space can take several minutes. It finishes on its own, even if you close Ditto."
+    },
+    "Ditto is merging this Space. A large Space can take several minutes. You can close this window; the merge goes on.": {
+      "hash": "c59295e89bb21fef",
+      "source": "Ditto is merging this Space. A large Space can take several minutes. You can close this window; the merge goes on."
+    },
+    "Ditto is still merging your Spaces": {
+      "hash": "4f68289b046af70b",
+      "source": "Ditto is still merging your Spaces"
+    },
+    "Refresh the page to see whether your Spaces were merged.": {
+      "hash": "e6ac04b7867c060f",
+      "source": "Refresh the page to see whether your Spaces were merged."
+    },
+    "The merge's status couldn't be loaded": {
+      "hash": "3acbac68ff33979e",
+      "source": "The merge's status couldn't be loaded"
     }
   }
 }
