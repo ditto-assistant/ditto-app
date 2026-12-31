@@ -95117,6 +95117,50 @@
     "Use larger text with clear agent controls": {
       "hash": "8417d5da7782ed29",
       "source": "Use larger text with clear agent controls"
+    },
+    "A subtle fade now marks the edge of tables that extend beyond the message, making it clear that more columns are available by scrolling sideways.": {
+      "source": "A subtle fade now marks the edge of tables that extend beyond the message, making it clear that more columns are available by scrolling sideways.",
+      "hash": "0b0583614dc87af1"
+    },
+    "Click anywhere in the message box to start typing": {
+      "source": "Click anywhere in the message box to start typing",
+      "hash": "058e0553b527f36f"
+    },
+    "Clicking a blank area of the message box now focuses your draft, so you can start typing without first targeting the text line.": {
+      "source": "Clicking a blank area of the message box now focuses your draft, so you can start typing without first targeting the text line.",
+      "hash": "2ccdba6996ac5064"
+    },
+    "Connector category labels and checkmarks now stay visible when you use larger text sizes.": {
+      "source": "Connector category labels and checkmarks now stay visible when you use larger text sizes.",
+      "hash": "1b646009da64b57d"
+    },
+    "Keep connector categories clear at larger text sizes": {
+      "source": "Keep connector categories clear at larger text sizes",
+      "hash": "2830c0de9f519743"
+    },
+    "Read tables and write messages more easily": {
+      "source": "Read tables and write messages more easily",
+      "hash": "154e89b41056dc4e"
+    },
+    "See category names and selection marks": {
+      "source": "See category names and selection marks",
+      "hash": "0a0ec89db764879b"
+    },
+    "See when a table continues off screen": {
+      "source": "See when a table continues off screen",
+      "hash": "85638f32ee30209a"
+    },
+    "Choose an answer without duplicate options": {
+      "hash": "38598f77e251e217",
+      "source": "Choose an answer without duplicate options"
+    },
+    "See one “Other” option on question cards": {
+      "hash": "0363f63df3a8c8fa",
+      "source": "See one “Other” option on question cards"
+    },
+    "When a question card includes a text box for another answer, the “Other” choice now appears only once, so you can select it and enter your response.": {
+      "hash": "f0d9654be5e21578",
+      "source": "When a question card includes a text box for another answer, the “Other” choice now appears only once, so you can select it and enter your response."
     }
   }
 }
