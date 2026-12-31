@@ -3288,6 +3288,46 @@ describe("ThreadProvider", () => {
     })
   })
 
+  it("keeps a new agent when its placeholder is unregistered (DITTO-5034)", () => {
+    const requestID = "0b0f2f0e-6d0f-4c0e-9d53-5a1f6f2fba8a"
+    const placeholderId = `optimistic-agent:${requestID}`
+    const agent = (id: string) => ({
+      id,
+      kind: "chat" as const,
+      name: "Slowpoke",
+      mainThreadId: id,
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: new Date("2026-12-31T12:00:00Z"),
+      metadata: {},
+      connections: [],
+      unreadChats: 0,
+      unreadMessages: 0,
+    })
+    const realId = `created-${requestID}`
+    const threads = renderThreadProvider()
+
+    threads().registerThreadMetadata(makeSession(placeholderId), [
+      agent(placeholderId),
+    ])
+    threads().registerThreadMetadata(makeSession(realId), [agent(realId)])
+    threads().unregisterThreadMetadata(placeholderId, placeholderId)
+    flush()
+
+    expect(
+      threads()
+        .sessions()
+        .map(({ id }) => id)
+    ).toContain(realId)
+    expect(
+      threads()
+        .sidebarAgents()
+        .map(({ id }) => id)
+    ).toContain(realId)
+  })
+
   it("doesn't look for an agent the server refused to make (DITTO-5034)", async () => {
     threadMocks.fetchWithDittoHeaders.mockResolvedValue({
       ok: false,

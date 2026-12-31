@@ -5,6 +5,7 @@ import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import { saveDraft } from "@/lib/composerDrafts"
+import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { toast } from "@/lib/toast"
 
 const mockCreateThread = vi.fn()
@@ -2320,6 +2321,24 @@ describe("NewThreadModal", () => {
       "Creating Slowpoke is taking too long"
     )
     expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
+  })
+
+  it("doesn't call a creation failed when nobody could check it (DITTO-5034)", async () => {
+    mockOpeningContext = "agent"
+    mockCreateThread.mockRejectedValue(new CreationUnconfirmedError("offline"))
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Maybe" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
+    expect(vi.mocked(toast.error).mock.calls[0]![0]).toContain(
+      "It may still appear in your agents"
+    )
   })
 
   it("offers what was typed for an agent that could not be created (DITTO-5034)", async () => {

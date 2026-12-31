@@ -3,6 +3,14 @@ export class CreationRefusedError extends Error {
   override name = "CreationRefusedError"
 }
 
+/**
+ * The request failed and the last look for its result failed too, so nobody
+ * knows whether the thing exists. `cause` is what the request failed with.
+ */
+export class CreationUnconfirmedError extends Error {
+  override name = "CreationUnconfirmedError"
+}
+
 const LOOK_EVERY_MS = 4_000
 const LOOKS_AFTER_FAILURE = 2
 
@@ -12,7 +20,8 @@ const LOOKS_AFTER_FAILURE = 2
  * While the request is open, and a little after it fails, `lookUp` asks the
  * server for the created thing itself. Whichever finds it first wins, so a
  * lost answer does not read as a failure. `lookUp` resolves undefined while
- * there is nothing yet. A refusal (CreationRefusedError) fails at once.
+ * there is nothing yet, and rejects when it can't tell. A refusal
+ * (CreationRefusedError) fails at once.
  */
 export function settleCreation<T>(
   request: Promise<T>,
@@ -34,13 +43,26 @@ export function settleCreation<T>(
       looking = true
       // A look that began before the failure may have been too early to count.
       const counts = failure !== undefined
-      const found = await lookUp().catch(() => undefined)
+      let unknown = false
+      const found = await lookUp().catch(() => {
+        unknown = true
+        return undefined
+      })
       looking = false
       if (done) return
       if (found !== undefined) return finish(() => resolve(found))
       if (counts) looksLeft -= 1
       const failed = failure
-      if (failed && looksLeft <= 0) return finish(() => reject(failed.error))
+      if (failed && looksLeft <= 0)
+        return finish(() =>
+          reject(
+            unknown
+              ? new CreationUnconfirmedError("Creation unconfirmed", {
+                  cause: failed.error,
+                })
+              : failed.error
+          )
+        )
       timer = setTimeout(look, LOOK_EVERY_MS)
     }
     timer = setTimeout(look, LOOK_EVERY_MS)

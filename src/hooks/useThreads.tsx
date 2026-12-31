@@ -887,7 +887,10 @@ export function ThreadProvider(props: {
     return session
   }
 
-  /** The chat this create request made, or undefined if it isn't there (yet). */
+  /**
+   * The chat this create request made, or undefined if it isn't there (yet).
+   * Throws when the server couldn't say.
+   */
   const findCreatedThread = async (
     uid: string,
     kgID: string,
@@ -899,7 +902,9 @@ export function ThreadProvider(props: {
       sessionEndpoint(uid, kgID, createdSessionIdFor(clientRequestID)),
       { signal: requestDeadline(FIND_CREATED_THREAD_TIMEOUT_MS) }
     )
-    return res.ok ? SessionSchema.parse(await res.json()) : undefined
+    if (res.status === 404) return undefined
+    if (!res.ok) throw new Error("Failed to look for the created thread")
+    return SessionSchema.parse(await res.json())
   }
 
   /**
@@ -2487,9 +2492,18 @@ export function ThreadProvider(props: {
     session: Session,
     agents: readonly ChatAgent[] = []
   ) => {
-    setRegisteredSessions((previous) => dedupeSessions([session, ...previous]))
+    // Keep a new agent beside its placeholder here: dedupeSessions/dedupeAgents
+    // would drop it, and the placeholder is unregistered next. Readers dedupe.
+    setRegisteredSessions((previous) => [
+      session,
+      ...previous.filter(({ id }) => id !== session.id),
+    ])
     if (agents.length > 0) {
-      setRegisteredAgents((previous) => dedupeAgents([...agents, ...previous]))
+      const added = new Set(agents.map(({ id }) => id))
+      setRegisteredAgents((previous) => [
+        ...agents,
+        ...previous.filter(({ id }) => !added.has(id)),
+      ])
     }
   }
 

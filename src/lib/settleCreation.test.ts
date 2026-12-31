@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { CreationRefusedError, settleCreation } from "./settleCreation"
+import {
+  CreationRefusedError,
+  CreationUnconfirmedError,
+  settleCreation,
+} from "./settleCreation"
 
 describe("settleCreation (DITTO-5034)", () => {
   beforeEach(() => void vi.useFakeTimers())
@@ -31,14 +35,23 @@ describe("settleCreation (DITTO-5034)", () => {
     const found = settleCreation(Promise.reject(lost), async () => "agent")
     await expect(found).resolves.toBe("agent")
 
-    const lookUp = vi.fn(async () => {
-      throw new Error("still offline")
-    })
+    const lookUp = vi.fn(async () => undefined)
     const failed = settleCreation(Promise.reject(lost), lookUp)
     const outcome = expect(failed).rejects.toBe(lost)
     await vi.advanceTimersByTimeAsync(4_000)
     await outcome
     expect(lookUp).toHaveBeenCalledTimes(2)
+  })
+
+  it("doesn't call it failed when the looks failed too", async () => {
+    const lost = new Error("offline")
+    const settled = settleCreation(Promise.reject(lost), async () => {
+      throw new Error("still offline")
+    }).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(4_000)
+    const error = await settled
+    expect(error).toBeInstanceOf(CreationUnconfirmedError)
+    expect((error as Error).cause).toBe(lost)
   })
 
   it("fails at once when the server refused", async () => {

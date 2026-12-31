@@ -104,6 +104,7 @@ import {
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { creationRequestId } from "@/lib/optimisticAgentId"
 import { isRequestTimeout } from "@/lib/requestDeadline"
+import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { isComposingKey } from "@/lib/isComposingKey"
 
 const LazyAgentProjectsDialog = lazy(() =>
@@ -968,7 +969,10 @@ export function NewThreadModal() {
                     onClick: () => void copyTextToClipboard(typed),
                   }
                 : undefined
-            if (isRequestTimeout(error)) {
+            if (
+              isRequestTimeout(error) ||
+              error instanceof CreationUnconfirmedError
+            ) {
               // It may exist already; creating it again could make two.
               toast.error(
                 t(
