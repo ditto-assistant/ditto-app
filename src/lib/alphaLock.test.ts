@@ -35,6 +35,10 @@ describe("what a lock gives", () => {
     expect(lockOffer(tight, alpha(15_000))?.planKey).toBe("solo")
   })
 
+  it("rounds usage to the nearest cent", () => {
+    expect(formatUsage(1_059_000_000n)).toBe("$1.06")
+  })
+
   it("reads amounts the way people write them", () => {
     expect(formatAlpha(alpha(15_000))).toBe("15,000")
     expect(formatAlpha(3_000_559_000_000n)).toBe("3,000.55")
@@ -47,17 +51,18 @@ describe("locking", () => {
     lock = vi.fn(async () => ({ blockHash: "0x1" }))
   ) => ({
     stakedUnits: vi.fn(async () => staked),
+    // Locked elsewhere since the card loaded: the fixture says 0.
+    lockedUnits: vi.fn(async () => alpha(3_000)),
     lock,
     disconnect: vi.fn(async () => undefined),
   })
   const input = {
     coldkey: status.wallets[0].address,
     signer: {} as never,
-    lockedUnits: alpha(3_000),
     targetUnits: alpha(15_000),
   }
 
-  it("locks only what is missing, to Ditto's hotkey", async () => {
+  it("locks only what the chain says is missing, to Ditto's hotkey", async () => {
     const fake = chain(alpha(20_000))
     await lockAlpha(status, input, { connect: async () => fake })
     expect(fake.lock.mock.calls[0]).toEqual([
@@ -86,6 +91,7 @@ describe("locking", () => {
       "alpha_lock_other_hotkey",
     ],
     ["chain_gamma_tx_failed", "", "alpha_lock_tx_failed"],
+    ["chain_gamma_insufficient_balance", "", "alpha_lock_no_fee"],
     ["chain_gamma_tx_pending", "", "alpha_lock_tx_pending"],
     ["chain_gamma_wallet_timeout", "", "alpha_lock_wallet_timeout"],
     ["chain_gamma_unavailable", "", "alpha_lock_chain_unavailable"],

@@ -31602,6 +31602,22 @@
       "hash": "e3e6142247b8ea0e",
       "source": "Lock SN118 alpha with Ditto and get a plan with no monthly charge. The alpha stays in your wallet and keeps earning."
     },
+    "Not enough TAO for the network fee": {
+      "hash": "7eda3f740caa3254",
+      "source": "Not enough TAO for the network fee"
+    },
+    "Nothing was locked. Add a little TAO to this wallet, then try again.": {
+      "hash": "6fa05d4da7e1c3b3",
+      "source": "Nothing was locked. Add a little TAO to this wallet, then try again."
+    },
+    "Your lock didn't start a plan. Wait a moment, then check your lock again.": {
+      "hash": "008e2df4619b1be7",
+      "source": "Your lock didn't start a plan. Wait a moment, then check your lock again."
+    },
+    "Your lock went through, but Ditto doesn't see it yet. Don't lock again: wait a few minutes, then use Check my lock.": {
+      "hash": "6c4f6f86fad78de1",
+      "source": "Your lock went through, but Ditto doesn't see it yet. Don't lock again: wait a few minutes, then use Check my lock."
+    },
     "Lock alpha to subscribe": {
       "hash": "a6da3cb4ed13d0a6",
       "source": "Lock alpha to subscribe"

@@ -193,6 +193,7 @@ describe("Lock to subscribe error copy", () => {
     "alpha_lock_failed",
     "alpha_lock_other_hotkey",
     "alpha_lock_not_enough_stake",
+    "alpha_lock_no_fee",
     "alpha_lock_wallet_not_here",
     "alpha_lock_wallet_timeout",
     "alpha_lock_tx_failed",

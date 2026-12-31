@@ -429,6 +429,15 @@ export function bittensorRefusal(
         ),
         "fix_input"
       )
+    case "alpha_lock_no_fee":
+      return verdict(
+        t(msg("Not enough TAO for the network fee")),
+        t(
+          msg(
+            "Nothing was locked. Add a little TAO to this wallet, then try again."
+          )
+        )
+      )
     case "alpha_lock_wallet_not_here":
       return verdict(
         t(msg("That wallet isn't in this browser")),

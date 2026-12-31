@@ -16,6 +16,8 @@ const UNITS = 1_000_000_000n
 export interface AlphaLockChain {
   /** All the alpha the coldkey stakes on the subnet, locked or not. */
   stakedUnits(coldkey: string): Promise<bigint>
+  /** What the coldkey has locked to this hotkey now. */
+  lockedUnits(coldkey: string, hotkey: string): Promise<bigint>
   /**
    * Locks `addUnits` more to `hotkey` and makes the lock permanent, in one
    * signature. Resolves when finalized.
@@ -38,6 +40,7 @@ export class AlphaLockError extends Error {
       | "alpha_lock_chain_unavailable"
       | "alpha_lock_other_hotkey"
       | "alpha_lock_not_enough_stake"
+      | "alpha_lock_no_fee"
       | "alpha_lock_wallet_not_here"
       | "alpha_lock_wallet_timeout"
       | "alpha_lock_tx_failed"
@@ -63,6 +66,8 @@ export function asLockError(error: unknown): unknown {
   )
     return new AlphaLockError("alpha_lock_not_enough_stake")
   switch (code) {
+    case "chain_gamma_insufficient_balance":
+      return new AlphaLockError("alpha_lock_no_fee")
     case "chain_gamma_tx_pending":
       return new AlphaLockError("alpha_lock_tx_pending")
     case "chain_gamma_wallet_timeout":
@@ -117,7 +122,7 @@ export function formatAlpha(units: bigint): string {
 
 /** "$18": credit units as whole dollars, or with cents when there are any. */
 export function formatUsage(units: bigint): string {
-  const dollars = Number(units / 10_000_000n) / 100
+  const dollars = Number((units + 5_000_000n) / 10_000_000n) / 100
   return dollars.toLocaleString("en-US", {
     style: "currency",
     currency: "USD",
@@ -136,15 +141,15 @@ export const defaultLockDeps: LockDeps = {
 
 /**
  * Brings a wallet's lock with Ditto up to `targetUnits` and makes it
- * permanent. Checks the stake first, so a lock that cannot work never reaches
- * the wallet.
+ * permanent. Reads the stake and the lock from the chain first: a lock that
+ * cannot work never reaches the wallet, and one made elsewhere since the card
+ * loaded is counted instead of locked again.
  */
 export async function lockAlpha(
   status: AlphaLockStatus,
   input: {
     coldkey: string
     signer: WalletTransactionSigner
-    lockedUnits: bigint
     targetUnits: bigint
   },
   deps: LockDeps = defaultLockDeps,
@@ -157,10 +162,13 @@ export async function lockAlpha(
       genesisHash: status.genesisHash,
       netuid: status.netuid,
     })
-    const staked = await chain.stakedUnits(input.coldkey)
+    const [staked, locked] = await Promise.all([
+      chain.stakedUnits(input.coldkey),
+      chain.lockedUnits(input.coldkey, status.lockHotkey),
+    ])
     if (staked < input.targetUnits)
       throw new AlphaLockError("alpha_lock_not_enough_stake")
-    const add = input.targetUnits - input.lockedUnits
+    const add = input.targetUnits - locked
     await chain.lock(
       {
         coldkey: input.coldkey,

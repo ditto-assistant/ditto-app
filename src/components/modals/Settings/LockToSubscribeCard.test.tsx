@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AlphaLockStatus } from "@/api/alphaLock"
+import { AlphaLockError } from "@/lib/alphaLock"
 import { alphaLockFixture } from "@/simulator/routes/alphaLock"
 
 const api = vi.hoisted(() => ({
@@ -64,7 +65,7 @@ function mount(
   ))
 }
 
-function wallet(staked = alpha(60_000)) {
+function wallet(locked = 0n, staked = alpha(60_000)) {
   const lock = vi.fn(async (_input: unknown, sent?: () => void) => {
     sent?.()
     return { blockHash: "0x1" }
@@ -75,6 +76,7 @@ function wallet(staked = alpha(60_000)) {
       deps: {
         connect: async () => ({
           stakedUnits: async () => staked,
+          lockedUnits: async () => locked,
           lock,
           disconnect: async () => undefined,
         }),
@@ -152,8 +154,80 @@ describe("LockToSubscribeCard", () => {
     ).toContain("Your lock pays for Plus")
   })
 
-  it("tops up an existing lock instead of locking it all again", async () => {
+  it("holds back a second lock until Ditto has seen the first", async () => {
     const { lock, props } = wallet()
+    api.refreshAlphaLock.mockResolvedValue({
+      ...alphaLockFixture(),
+      result: "not_locked",
+    })
+    mount(alphaLockFixture(), props)
+    const button = await screen.findByRole("button", {
+      name: "Lock 3,000 alpha",
+    })
+    fireEvent.click(button)
+    expect(
+      await screen.findByText(/Your lock went through, but Ditto doesn't see/)
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Lock 3,000 alpha" }))
+    flush()
+    expect(lock).toHaveBeenCalledTimes(1)
+    expect(notices.info).not.toHaveBeenCalledWith(
+      "No lock with Ditto found on your linked wallets yet."
+    )
+
+    api.refreshAlphaLock.mockResolvedValue(active(3_000))
+    fireEvent.click(screen.getByRole("button", { name: "Check my lock" }))
+    await waitFor(() =>
+      expect(notices.success).toHaveBeenCalledWith("Plus is on.")
+    )
+    expect(screen.queryByText(/Your lock went through, but/)).toBeNull()
+  })
+
+  it("holds back a second lock after one the network never confirmed", async () => {
+    const { lock, props } = wallet()
+    lock.mockRejectedValue(new AlphaLockError("alpha_lock_tx_pending"))
+    mount(alphaLockFixture(), props)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Lock 3,000 alpha" })
+    )
+    expect(await screen.findByText(/isn't confirmed yet/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Lock 3,000 alpha" }))
+    flush()
+    expect(lock).toHaveBeenCalledTimes(1)
+  })
+
+  it("says nothing about a check that fails after the card is gone", async () => {
+    const answer = Promise.withResolvers<never>()
+    api.refreshAlphaLock.mockReturnValue(answer.promise)
+    const { unmount } = mount(alphaLockFixture())
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check my lock" })
+    )
+    unmount()
+    answer.reject(new Error("offline"))
+    await answer.promise.catch(() => undefined)
+    await Promise.resolve()
+    expect(notices.notifyError).not.toHaveBeenCalled()
+  })
+
+  it("claims nothing about a result it doesn't know", async () => {
+    api.refreshAlphaLock.mockResolvedValue({
+      ...alphaLockFixture(),
+      result: "something_new",
+    })
+    mount(alphaLockFixture())
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check my lock" })
+    )
+    await waitFor(() =>
+      expect(notices.info).toHaveBeenCalledWith(
+        "Your lock didn't start a plan. Wait a moment, then check your lock again."
+      )
+    )
+  })
+
+  it("tops up an existing lock instead of locking it all again", async () => {
+    const { lock, props } = wallet(alpha(3_000))
     api.refreshAlphaLock.mockResolvedValue(active(15_000))
     mount(active(3_000), props)
     await screen.findByTestId("alpha-lock-active")

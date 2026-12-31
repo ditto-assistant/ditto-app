@@ -59,6 +59,8 @@ const WHERE = "Settings › Usage › Lock alpha to subscribe"
 /** The backend can finalize a few blocks after this browser's node does. */
 const CHECK_ATTEMPTS = 5
 const CHECK_DELAY_MS = 6_000
+/** A wallet transaction that has not landed by now has expired. */
+const UNCONFIRMED_MS = 10 * 60_000
 
 /**
  * Lock to subscribe (DITTO-5006): Plus or Pro for someone who locks SN118
@@ -86,6 +88,14 @@ type CardProps = {
 
 type Choice = "solo" | "pro" | "custom"
 
+/** A lock that was sent and that the backend has not reported yet. */
+type PendingLock = {
+  address: string
+  units: bigint
+  /** Set when the network never confirmed it, so it may not have landed. */
+  unconfirmedSince?: number
+}
+
 export const LockToSubscribeCard: Component<CardProps> = (props) => {
   const t = useT()
   const client = useQueryClient()
@@ -108,6 +118,8 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
   const [custom, setCustom] = createSignal("")
   const [wallet, setWallet] = createSignal("")
   const [step, setStep] = createSignal<"signing" | "confirming" | "checking">()
+  // Another lock waits until the backend has seen this one.
+  const [pending, setPending] = createSignal<PendingLock>()
   const [linking, setLinking] = createSignal(false)
   const [btcliOpen, setBtcliOpen] = createSignal(desktop)
 
@@ -120,6 +132,8 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
     setCustom("")
     setWallet("")
     setLinking(false)
+    setStep(undefined)
+    setPending(undefined)
   })
 
   // The wallet that pays for the plan now is the only one that can change it.
@@ -196,14 +210,42 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
             "That wallet pays for another account, or did in the last month. Use a different wallet."
           )
         )
-      default:
+      case "has_plan":
+      case "other_wallet":
         return t(msg("You already have a plan, so your lock didn't start one."))
+      // A newer backend may answer something this version doesn't know.
+      default:
+        return t(
+          msg(
+            "Your lock didn't start a plan. Wait a moment, then check your lock again."
+          )
+        )
     }
   }
 
+  const seen = (lock: PendingLock, next: AlphaLockStatus | null) =>
+    !!next?.wallets.some(
+      (item) =>
+        sameWalletKey(item.address, lock.address) &&
+        item.perpetual &&
+        BigInt(item.lockedRao) >= lock.units
+    )
+  const waitingText = (lock: PendingLock) =>
+    lock.unconfirmedSince
+      ? t(
+          msg(
+            "It was sent but isn't confirmed yet. Don't lock again: wait a few minutes, then use Check my lock."
+          )
+        )
+      : t(
+          msg(
+            "Your lock went through, but Ditto doesn't see it yet. Don't lock again: wait a few minutes, then use Check my lock."
+          )
+        )
+
   // Asks the backend to read the lock. After a transaction it asks a few
   // times, because its node can be a few blocks behind.
-  const check = async (attempts: number) => {
+  const check = async (attempts: number, sent = pending()) => {
     const owner = uid()
     if (!owner) return
     setStep("checking")
@@ -211,10 +253,7 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
       for (let left = attempts; ; left--) {
         const next = await refreshAlphaLock()
         if (disposed || uid() !== owner) return
-        const settled =
-          next?.result === "active" &&
-          (attempts === 1 ||
-            BigInt(next.active?.lockedRao ?? "0") >= (target(next) ?? 0n))
+        const settled = !sent || seen(sent, next)
         if (!settled && left > 1) {
           await new Promise((done) =>
             setTimeout(done, props.checkDelayMs ?? CHECK_DELAY_MS)
@@ -223,6 +262,17 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
           continue
         }
         adopt(next, owner)
+        if (sent && !settled) {
+          if (
+            sent.unconfirmedSince &&
+            Date.now() - sent.unconfirmedSince > UNCONFIRMED_MS
+          )
+            setPending(undefined)
+          else {
+            toast.info(waitingText(sent))
+            return
+          }
+        } else setPending(undefined)
         if (next?.result === "active" && next.active) {
           const active = next.active
           const plan = next.tiers.find((x) => x.planKey === active.planKey)
@@ -233,20 +283,23 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
         return
       }
     } catch (error) {
+      if (disposed || uid() !== owner) return
       notifyError(error, t, {
         operation: t(msg("Couldn't check your lock")),
         where: WHERE,
       })
     } finally {
-      if (!disposed) setStep(undefined)
+      if (!disposed && uid() === owner) setStep(undefined)
     }
   }
 
   const lock = async (current: AlphaLockStatus) => {
     const from = source(current)
     const units = target(current)
-    if (step() || !from || units === null || !offer(current)) return
+    if (step() || pending() || !from || units === null || !offer(current))
+      return
     const owner = uid()
+    const sent: PendingLock = { address: from.address, units }
     setStep("signing")
     try {
       const accounts = await (props.connectWallets ?? connectBrowserWallets)()
@@ -260,24 +313,30 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
         {
           coldkey: account.address,
           signer,
-          lockedUnits: BigInt(from.lockedRao),
           targetUnits: units,
         },
         props.deps ?? defaultLockDeps,
         () => {
-          if (!disposed) setStep("confirming")
+          if (!disposed && uid() === owner) setStep("confirming")
         }
       )
     } catch (error) {
       if (disposed || uid() !== owner) return
       setStep(undefined)
+      if (
+        error instanceof AlphaLockError &&
+        error.code === "alpha_lock_tx_pending"
+      )
+        setPending({ ...sent, unconfirmedSince: Date.now() })
       notifyError(error, t, {
         operation: t(msg("Couldn't lock your alpha")),
         where: WHERE,
       })
       return
     }
-    if (!disposed && uid() === owner) await check(CHECK_ATTEMPTS)
+    if (disposed || uid() !== owner) return
+    setPending(sent)
+    await check(CHECK_ATTEMPTS, sent)
   }
 
   return (
@@ -549,6 +608,13 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
                     </label>
                   </Show>
 
+                  <Show when={!step() && pending()}>
+                    {(sent) => (
+                      <p role="status" class="text-sm">
+                        {waitingText(sent())}
+                      </p>
+                    )}
+                  </Show>
                   <div class="flex flex-wrap gap-2">
                     <Show when={!desktop}>
                       <Button
@@ -556,6 +622,7 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
                         class="min-h-11"
                         disabled={
                           !!step() ||
+                          !!pending() ||
                           !offer(current()) ||
                           (target(current()) ?? 0n) <= locked(current())
                         }
