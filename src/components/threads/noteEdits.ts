@@ -80,10 +80,13 @@ export function createNoteEdits() {
       items: readonly ThoughtTrainSeedItem[]
     ): { notes: Map<string, ThoughtTrainSeedItem> } | { blankId: string } => {
       const open = items.filter((item) => edits().has(item.referenceId))
-      const blank = open
-        .map((item) => item.referenceId)
-        .filter((id) => isBlank(id))
-      setRefused(blank)
+      const checked = new Set(open.map((item) => item.referenceId))
+      const blank = [...checked].filter(isBlank)
+      // Done validates one note. Keep warnings on other unfinished edits.
+      setRefused((previous) => [
+        ...previous.filter((id) => !checked.has(id)),
+        ...blank,
+      ])
       if (blank.length > 0) {
         flush()
         return { blankId: blank[0]! }

@@ -1652,6 +1652,37 @@ describe("NewThreadModal", () => {
     }
   })
 
+  it("keeps the other blank note invalid after finishing one edit", () => {
+    mockEditingSession = editableAgent({})
+    render(() => <NewThreadModal />)
+    const add = screen.getByLabelText("Add a note or instruction")
+    for (const text of ["Alpha", "Bravo"]) {
+      fireEvent.input(add, { target: { value: text } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Edit note " + text }))
+      flush()
+    }
+    const fields = screen.getAllByRole("textbox", { name: /^Edit note / })
+    for (const field of fields)
+      fireEvent.input(field, { target: { value: "" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    flush()
+    for (const field of fields)
+      expect(field).toHaveAttribute("aria-invalid", "true")
+    fireEvent.input(fields[0]!, { target: { value: "Alpha fixed" } })
+    flush()
+    fireEvent.click(screen.getAllByRole("button", { name: "Done" })[0]!)
+    flush()
+    expect(fields[0]).not.toBeInTheDocument()
+    expect(fields[1]).toHaveAttribute("aria-invalid", "true")
+    expect(fields[1]).toHaveAccessibleDescription(
+      "Write something, or cancel to keep the note as it was."
+    )
+  })
+
   it("refuses an emptied note until it is written or canceled (DITTO-5123)", async () => {
     mockEditingSession = editableAgent({ thought_train_id: 42 })
     mockFetch
