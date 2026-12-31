@@ -8,6 +8,11 @@ import { cn } from "@/lib/cn"
 import { PRIORITY_LABELS } from "./todoEvent"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { useSearchParams } from "@solidjs/router"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { TodoAction, TodoGlyph } from "./TodoGlyph"
 import {
   createEffect,
@@ -20,7 +25,7 @@ import {
   untrack,
 } from "solid-js"
 import {
-  linkLabel,
+  linkLabels,
   originalIssue,
   safeLinkHref,
   type Todo,
@@ -1077,28 +1082,35 @@ function Board(props: {
 
 function LinkChip(props: {
   link: TodoLink
+  label: string
   writable: boolean
   onRemove: () => void
 }) {
   const t = useT()
   return (
-    <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
+    <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs has-[button]:pr-0">
       <TodoGlyph name="link" class="size-4 shrink-0" />
-      <a
-        href={safeLinkHref(props.link.url)}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="truncate rounded-md px-1 py-2 hover:bg-muted focus-visible:ring-2"
-        data-testid="todo-link"
-        data-provider={props.link.provider}
-      >
-        {linkLabel(props.link)}
-      </a>
+      <Tooltip>
+        <TooltipTrigger
+          as="a"
+          href={safeLinkHref(props.link.url)}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="min-w-0 wrap-anywhere rounded-md px-1 py-2 hover:bg-muted focus-visible:ring-2"
+          data-testid="todo-link"
+          data-provider={props.link.provider}
+        >
+          {props.label}
+        </TooltipTrigger>
+        <TooltipContent class="max-w-80 wrap-anywhere">
+          {props.link.url}
+        </TooltipContent>
+      </Tooltip>
       <Show when={props.writable}>
         <TodoAction
           icon="remove"
           label={t(msg("Remove link {{label}}"), {
-            label: linkLabel(props.link),
+            label: props.label,
           })}
           onClick={props.onRemove}
         />
@@ -1173,6 +1185,7 @@ function TodoCard(props: {
   const activeGraph = useActiveGraphState()
   const addLink = useAddTodoLink()
   const removeLink = useRemoveTodoLink()
+  const labels = createMemo(() => linkLabels(props.item.links ?? []))
   const { user } = useAuth()
   const uid = untrack(() => user()?.uid)
   const cardKey = untrack(() => props.item.id)
@@ -1404,16 +1417,21 @@ function TodoCard(props: {
               )}
             </Show>
             <Show when={(props.item.links ?? []).length > 0}>
-              <div class="mt-1 flex flex-wrap gap-1">
-                <For each={props.item.links ?? []} keyed={(link) => link.id}>
-                  {(link) => (
-                    <LinkChip
-                      link={link()}
-                      writable={props.writable}
-                      onRemove={() => void unlink(link().id)}
-                    />
-                  )}
-                </For>
+              {/* On a narrow card, links also use the space under the status
+                circle, so a site name fits on one line. */}
+              <div class="@container">
+                <div class="mt-1 flex flex-wrap gap-1 @max-[10rem]:-ml-8">
+                  <For each={props.item.links ?? []} keyed={(link) => link.id}>
+                    {(link) => (
+                      <LinkChip
+                        link={link()}
+                        label={labels().get(link().id) ?? link().url}
+                        writable={props.writable}
+                        onRemove={() => void unlink(link().id)}
+                      />
+                    )}
+                  </For>
+                </div>
               </div>
             </Show>
             <Show
