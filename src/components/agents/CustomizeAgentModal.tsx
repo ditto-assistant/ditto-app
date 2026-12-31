@@ -69,6 +69,7 @@ export function CustomizeAgentModal() {
 
   const [name, setName] = createSignal("")
   const nameErrorId = createUniqueId()
+  const outfitStatusId = createUniqueId()
   const [nameInvalid, setNameInvalid] = createSignal(false)
   const [initialName, setInitialName] = createSignal("")
   const [pickedColor, setColor] = createSignal<PixelColor | undefined>(
@@ -144,6 +145,19 @@ export function CustomizeAgentModal() {
     (color() !== defaultLook()?.color || shape() !== defaultLook()?.shape)
   const pickedOutfit = () => triedOutfits().at(-1)
   const wornOutfit = () => pickedOutfit() ?? defaultLook()?.prop ?? "none"
+  const outfitLabels: Record<PixelProp, () => string> = {
+    none: () => t(msg("No accessories")),
+    headset: () => t(msg("Headset with microphone")),
+    readers: () => t(msg("Reading glasses")),
+    beret: () => t(msg("Beret")),
+    cansmax: () => t(msg("Over-ear headphones")),
+    bowtie: () => t(msg("Bow tie")),
+    scholar: () => t(msg("Graduation cap")),
+    tie: () => t(msg("Necktie")),
+    hoodie: () => t(msg("Hoodie")),
+    toque: () => t(msg("Chef’s hat")),
+    hardhat: () => t(msg("Hard hat")),
+  }
   const outfitChanged = () =>
     isPixelAgent() && wornOutfit() !== defaultLook()?.prop
   const avatarChanged = () => bodyChanged() || outfitChanged()
@@ -284,12 +298,16 @@ export function CustomizeAgentModal() {
                     size="sm"
                     disabled={saving()}
                     data-testid="customize-agent-new-clothes"
+                    aria-describedby={outfitStatusId}
                     onKeyDown={preventRepeatedEnter}
                     onClick={changeClothes}
                   >
                     <Shirt class="size-4" aria-hidden="true" />
                     <T>New clothes</T>
                   </Button>
+                  <span id={outfitStatusId} role="status" class="sr-only">
+                    {outfitLabels[wornOutfit()]()}
+                  </span>
                 </Show>
               </div>
             )}
