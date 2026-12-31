@@ -196,6 +196,12 @@ function WorkingLabel(props: { name: string; needsYou?: boolean }) {
   )
 }
 
+// Back to agents can restore focus to Ditto before Enter is released.
+function preventMainRepeat(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 // Both the history drill and the agent card can lose their focused row.
 // Capture neighbors before the write, but find the restored row at Undo time.
 function createChatRemovalFocus() {
@@ -1580,6 +1586,7 @@ export default function BotSidebar(props: {
                       }}
                       onKeyDown={(event) => {
                         if (!reorder.active()) {
+                          if (agent().kind === "main") preventMainRepeat(event)
                           press.onKeyDown(event)
                           return
                         }
@@ -1677,7 +1684,10 @@ export default function BotSidebar(props: {
                       onPointerUp={mainPress.onPointerUp}
                       onPointerCancel={mainPress.onPointerCancel}
                       onContextMenu={mainPress.onContextMenu}
-                      onKeyDown={mainPress.onKeyDown}
+                      onKeyDown={(event) => {
+                        preventMainRepeat(event)
+                        mainPress.onKeyDown(event)
+                      }}
                       onClick={(event) => {
                         if (longPress.consumeSuppressedClick(event)) return
                         openBot(main())
