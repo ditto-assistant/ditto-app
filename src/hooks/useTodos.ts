@@ -7,11 +7,11 @@ import {
   deleteTodoComment,
   editTodoComment,
   removeTodoLink,
+  TodoDetailSchema,
   TodoHistorySchema,
   TodoListSchema,
   todoPageSize,
   type TodoPatch,
-  TodoSchema,
   updateTodo,
 } from "@/api/todos"
 import { msg, useT } from "@/i18n"
@@ -141,7 +141,7 @@ export function useDeleteTodoComment() {
 export function useTodoIssue(graph: string, issue: string) {
   return useDittoQuery({
     queryKey: [...TODOS_KEY, "issue", graph, issue],
-    schema: TodoSchema,
+    schema: TodoDetailSchema,
     enabled: !!issue,
     url: `/api/v5/todos/${encodeURIComponent(issue)}?graph=${encodeURIComponent(graph)}`,
     staleTime: 0,

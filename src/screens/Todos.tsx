@@ -27,9 +27,10 @@ import {
   todoColumn,
   type TodoLink,
   todoPageSize,
+  type TodoRef,
   type TodoStatus,
 } from "@/api/todos"
-import { Badge } from "@/components/ui/badge"
+import { Badge, badgeVariants } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -54,6 +55,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { todoLinkRefusal } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
+import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -152,6 +154,16 @@ export default function Todos() {
     { defer: true }
   )
   const issue = () => String(params.issue || "").toUpperCase()
+  // A to-do's own page starts at its top, wherever the board or the to-do it
+  // was opened from had been scrolled to.
+  let page: HTMLDivElement | undefined
+  createEffect(
+    issue,
+    (opened) => {
+      if (opened) scrollPageToTop(page)
+    },
+    { defer: true }
+  )
   // A new account gets a new board, without what the last one was typing.
   const { user } = useAuth()
   const uid = createMemo(() => user()?.uid)
@@ -171,7 +183,12 @@ export default function Todos() {
   )
   const selected = () => spaces().find((g) => g.kgID === graph())
   return (
-    <div class="mx-auto max-w-6xl px-3 py-5">
+    <div
+      ref={(el) => {
+        page = el
+      }}
+      class="mx-auto max-w-6xl px-3 py-5"
+    >
       <label class="mb-2 flex items-center gap-3 px-1 text-sm font-medium">
         <T>Space</T>
         <select
@@ -287,6 +304,25 @@ function Board(props: {
       if (i.parentId) counts.set(i.parentId, (counts.get(i.parentId) ?? 0) + 1)
     return counts
   })
+  // A to-do's own page loads only that one, so the server names its epic and
+  // the to-dos under it.
+  const under = () => (props.issue ? queryData(single)?.children : undefined)
+  const childrenCount = (item: Todo) =>
+    props.issue ? (under()?.length ?? 0) : (children().get(item.id) ?? 0)
+  const parentKey = (item: Todo) => {
+    if (!item.parentId) return undefined
+    return props.issue
+      ? queryData(single)?.parent?.key
+      : items().find((p) => p.id === item.parentId)?.key
+  }
+  // How many to-dos deleting this one takes with it; undefined when some of
+  // them may be on another page of the board.
+  const deletedWith = (item: Todo) => {
+    if (props.issue) return under()?.length
+    return offset() === 0 && items().length < todoPageSize
+      ? childrenCount(item)
+      : undefined
+  }
   const parents = createMemo(() =>
     items().filter(
       (i) =>
@@ -499,18 +535,41 @@ function Board(props: {
     holdFocusOnCard(status === "dropped" && !props.issue ? near : [id, ...near])
   }
 
-  // Deleting is permanent and takes the to-dos under an epic with it. The
-  // board only holds one page, so the copy can't count them.
-  const confirmDelete = (item: Todo) => {
-    const { id, title } = item
-    showConfirmationDialog({
-      title: t(msg("Delete this to-do?")),
-      content: t(
+  // Deleting is permanent and takes the to-dos under an epic with it.
+  const deleteWarning = (title: string, count: number | undefined) => {
+    if (count === undefined)
+      return t(
         msg(
           "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
         ),
         { title }
+      )
+    if (count === 0)
+      return t(
+        msg(
+          "“{{title}}” will be permanently deleted with its comments and links. This can't be undone."
+        ),
+        { title }
+      )
+    if (count === 1)
+      return t(
+        msg(
+          "“{{title}}” and the to-do under it will be permanently deleted with their comments and links. This can't be undone."
+        ),
+        { title }
+      )
+    return t(
+      msg(
+        "“{{title}}” and the {{count}} to-dos under it will be permanently deleted with their comments and links. This can't be undone."
       ),
+      { title, count }
+    )
+  }
+  const confirmDelete = (item: Todo) => {
+    const { id, title } = item
+    showConfirmationDialog({
+      title: t(msg("Delete this to-do?")),
+      content: deleteWarning(title, deletedWith(item)),
       confirmLabel: t(msg("Delete")),
       variant: "destructive",
       onConfirm: async () => {
@@ -538,12 +597,9 @@ function Board(props: {
       onDraftChange={markDraft}
       item={item()}
       writable={editable()}
-      childrenCount={children().get(item().id) ?? 0}
-      parentKey={
-        item().parentId
-          ? items().find((p) => p.id === item().parentId)?.key
-          : undefined
-      }
+      childrenCount={childrenCount(item())}
+      under={under()}
+      parentKey={parentKey(item())}
       openingSource={
         !!item().sourcePairId &&
         memoryViewer.isSourcePairLoading(item().sourcePairId ?? "")
@@ -1028,6 +1084,46 @@ function LinkChip(props: {
   )
 }
 
+const COLUMN_GLYPHS = {
+  open: "open",
+  doing: "doing",
+  done: "done",
+  dropped: "remove",
+} as const
+
+function ChildLink(props: { item: TodoRef; href: string }) {
+  const t = useT()
+  const column = () => todoColumn(props.item.status)
+  const closed = () => column() === "done" || column() === "dropped"
+  const label = () =>
+    [...SECTIONS, WONT_DO].find(({ status }) => status === column())!.label
+  return (
+    <li>
+      <a
+        class="flex min-h-11 items-center gap-2 rounded-lg px-1 py-1.5 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
+        href={props.href}
+        data-testid="todo-child"
+      >
+        <TodoGlyph
+          name={COLUMN_GLYPHS[column()]}
+          class="size-4 shrink-0 text-muted-foreground"
+        />
+        <span
+          class={[
+            "min-w-0 flex-1 wrap-anywhere",
+            { "text-muted-foreground line-through": closed() },
+          ]}
+        >
+          {props.item.title}
+        </span>{" "}
+        <span class="shrink-0 text-xs text-muted-foreground">
+          <span class="font-mono">{props.item.key}</span> · {t(label())}
+        </span>
+      </a>
+    </li>
+  )
+}
+
 function preventRepeatedEnter(event: KeyboardEvent) {
   if (event.key === "Enter" && event.repeat && !isComposingKey(event))
     event.preventDefault()
@@ -1042,6 +1138,8 @@ function TodoCard(props: {
   detail: boolean
   writable: boolean
   childrenCount: number
+  /** The to-dos to list under this one, on its own page. */
+  under?: readonly TodoRef[]
   parentKey?: string
   openingSource: boolean
   onStatus: (status: TodoStatus) => void
@@ -1214,9 +1312,18 @@ function TodoCard(props: {
               </Badge>
             </Show>
             <Show when={props.parentKey}>
-              <Badge variant="outline">
-                {t(msg("Part of {{key}}"), { key: props.parentKey ?? "" })}
-              </Badge>
+              {(key) => (
+                <a
+                  class={cn(
+                    badgeVariants({ variant: "outline" }),
+                    "py-1 focus-visible:ring-2"
+                  )}
+                  href={todoRoute(props.graph, key(), activeGraph().alias)}
+                  data-testid="todo-parent"
+                >
+                  {t(msg("Part of {{key}}"), { key: key() })}
+                </a>
+              )}
             </Show>
             <Show when={props.item.key}>
               <a
@@ -1332,6 +1439,33 @@ function TodoCard(props: {
           </Show>
         </div>
       </div>
+      <Show when={props.under?.length}>
+        <section
+          class="mt-3 border-t pt-2"
+          aria-labelledby={`todo-under-${props.item.id}`}
+        >
+          <h3
+            id={`todo-under-${props.item.id}`}
+            class="px-1 text-xs font-medium text-muted-foreground"
+          >
+            <T>To-dos under this one</T>
+          </h3>
+          <ul class="mt-1">
+            <For each={props.under ?? []} keyed={(child) => child.id}>
+              {(child) => (
+                <ChildLink
+                  item={child()}
+                  href={todoRoute(
+                    props.graph,
+                    child().key,
+                    activeGraph().alias
+                  )}
+                />
+              )}
+            </For>
+          </ul>
+        </section>
+      </Show>
       {/* Keep the draft, conflict baseline and in-flight save together across
           collapse. Activity and its history query remain expansion-only. */}
       <Show when={expanded() || editing()}>
