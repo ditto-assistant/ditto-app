@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Stop replies smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See a reply that stopped before it began",
+          "description": "If you stop a reply before it shows any text, the conversation now displays the stopped message instead of leaving the previous message in the agent list."
+        },
+        {
+          "type": "fixed",
+          "title": "Stop a finished reply without an error",
+          "description": "If a reply finishes just as you stop it, Ditto no longer shows an error for the completed response."
+        }
+      ]
+    }
+  ]
+}
