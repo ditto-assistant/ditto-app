@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Skills sections open",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from closing nearby sections",
+          "description": "In the agent Skills dialog, holding Enter while opening or closing an import or folder section no longer changes the section next to it."
+        }
+      ]
+    }
+  ]
+}

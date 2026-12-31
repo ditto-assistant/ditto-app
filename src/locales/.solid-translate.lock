@@ -95489,6 +95489,18 @@
     "Keep buttons visible when an error appears": {
       "hash": "2fdcaf15428bb26c",
       "source": "Keep buttons visible when an error appears"
+    },
+    "In the agent Skills dialog, holding Enter while opening or closing an import or folder section no longer changes the section next to it.": {
+      "hash": "a2490e6d41484adb",
+      "source": "In the agent Skills dialog, holding Enter while opening or closing an import or folder section no longer changes the section next to it."
+    },
+    "Keep Skills sections open": {
+      "hash": "1842be9f297e6ba9",
+      "source": "Keep Skills sections open"
+    },
+    "Prevent held Enter from closing nearby sections": {
+      "hash": "978edb494f80a693",
+      "source": "Prevent held Enter from closing nearby sections"
     }
   }
 }
