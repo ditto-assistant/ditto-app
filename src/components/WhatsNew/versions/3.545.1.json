@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Build and run workflows more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose how many runs to start",
+          "description": "The workflow editor now asks beside the run field for one or more runs, making the expected number clear as you set up a workflow."
+        },
+        {
+          "type": "improved",
+          "title": "Use the workflow editor on a phone",
+          "description": "The graph editor and its cards now fit phone screens without widening the page, and its controls are easier to use on touch devices."
+        },
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from repeating workflow actions",
+          "description": "Holding Enter while renaming a workflow or expanding a Won't do item no longer repeats the action."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Create private Sovereign Spaces",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage Spaces and choose their agents",
+          "description": "Sovereign Memory now supports Spaces for organizing private work and selecting the agents you want to use with each one."
+        }
+      ]
+    }
+  ]
+}
