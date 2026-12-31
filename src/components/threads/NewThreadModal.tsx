@@ -1881,7 +1881,10 @@ export function NewThreadModal() {
 
             {/* Loading state for edit mode */}
             <Show when={!isEditingChat() && isLoadingItems()}>
-              <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
+              <div
+                role="status"
+                class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1"
+              >
                 <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
                 {t(
                   isAgentEditor()
