@@ -95293,6 +95293,30 @@
     "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results.": {
       "hash": "c70f65dfd70eb8e4",
       "source": "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results."
+    },
+    "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page.": {
+      "hash": "608b85bfe992044e",
+      "source": "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page."
+    },
+    "Keep search and the sidebar steady": {
+      "hash": "346bc5354399a52c",
+      "source": "Keep search and the sidebar steady"
+    },
+    "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item.": {
+      "hash": "8a79cfd301b5a8c7",
+      "source": "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item."
+    },
+    "Prevent held Enter from changing your sidebar": {
+      "hash": "f01b40caf2341f30",
+      "source": "Prevent held Enter from changing your sidebar"
+    },
+    "See scheduled workflow runs sooner": {
+      "hash": "ebd80a7117ff3052",
+      "source": "See scheduled workflow runs sooner"
+    },
+    "Show new scheduled runs without reloading": {
+      "hash": "31af95d5a40318b5",
+      "source": "Show new scheduled runs without reloading"
     }
   }
 }
