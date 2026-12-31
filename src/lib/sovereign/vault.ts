@@ -587,7 +587,8 @@ export async function enrollSovereignVault(
 export type UnlockFactor =
   | { kind: "recovery"; code: string }
   | { kind: "passphrase"; passphrase: string }
-  | { kind: "passkey_prf"; prfOutput: Bytes }
+  /** `wrapped` is that passkey's own wrap; left out, the one of the enrolment. */
+  | { kind: "passkey_prf"; prfOutput: Bytes; wrapped?: string }
 
 /**
  * Unwrap the root key in RAM and check it matches the keybag's root identity,
@@ -605,7 +606,7 @@ export async function unlockRoot(
     wrapped = keybag.wrappedRecovery
     kek = await deriveRecoveryKek(factor.code)
   } else if (factor.kind === "passkey_prf") {
-    wrapped = keybag.wrappedPasskeyPrf
+    wrapped = factor.wrapped ?? keybag.wrappedPasskeyPrf
     if (!wrapped) throw new VaultError("no_matching_factor")
     kek = await derivePrfKek(factor.prfOutput, uid)
   } else {
@@ -1645,4 +1646,3 @@ export async function loadVerifiedRoster(
 export { receiverKey }
 
 export const randomPrfSalt = (): Bytes => randomBytes(32)
-export const prfSaltFromWire = (salt: string): Bytes => copyBytes(fromB64(salt))

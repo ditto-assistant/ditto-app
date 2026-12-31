@@ -106,6 +106,7 @@ export async function unlockWebsiteRequest(
     throw new VaultError("keybag_mismatch")
   const { key, ns, scope } = await withVaultFactor(
     bag,
+    uid,
     { kind: "passphrase", passphrase },
     async (factor) => {
       const { root, lfrk } = await unlockRoot(bag, uid, factor)

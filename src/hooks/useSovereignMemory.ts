@@ -20,7 +20,17 @@ import {
   type SovereignDeviceStore,
   type StorageTier,
 } from "@/lib/sovereign/opfsStore"
-import { joinWithPasskey } from "@/lib/sovereign/unlock"
+import { zeroize } from "@/lib/sovereign/bytes"
+import {
+  addVaultPasskey,
+  removeVaultPasskey,
+  vaultPasskeys,
+} from "@/lib/sovereign/passkeys"
+import {
+  joinWithPasskey,
+  type UnlockRequest,
+  withVaultFactor,
+} from "@/lib/sovereign/unlock"
 import { withDeviceLock } from "@/lib/sovereign/deviceLock"
 import { pinnedLaunchMeasure } from "@/lib/sovereign/shamir"
 import {
@@ -122,6 +132,67 @@ export function useSovereignRoster(enabled: Accessor<boolean>) {
         devices: [...roster.devices.values()].map((device) => ({ ...device })),
       }
     },
+  }))
+}
+
+/** A passkey that opens the vault. An empty name means the one from setup. */
+export interface VaultPasskeyView {
+  credentialId: string
+  name: string
+  /** Unix seconds, or 0 when it isn't known. */
+  addedAt: number
+}
+
+/** The vault's passkeys, checked against the root identity this device pinned. */
+export function useVaultPasskeys() {
+  const { user } = useAuth()
+  return useQuery(() => ({
+    // Below the roster's key, so what refreshes the one refreshes the other.
+    queryKey: [SOVEREIGN_ROSTER_KEY, user()?.uid ?? "", "passkeys"],
+    enabled: !!user()?.uid,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async (): Promise<VaultPasskeyView[]> => {
+      const uid = user()?.uid ?? ""
+      const device = await sovereignDeviceStore().loadDevice(uid)
+      if (!device) throw new VaultError("not_enrolled_here")
+      const { passkeys } = await vaultPasskeys(
+        await transport.keybag(),
+        uid,
+        device.identityPub
+      )
+      return passkeys.map(({ credentialId, name, addedAt }) => ({
+        credentialId,
+        name,
+        addedAt,
+      }))
+    },
+  }))
+}
+
+export type ChangePasskeysVars = { unlock: UnlockRequest } & (
+  | { add: PasskeyFactorInput & { name: string } }
+  | { remove: string }
+)
+
+/** Add or remove a passkey. Both take a factor that already opens the vault. */
+export function useChangeVaultPasskeys() {
+  const { user } = useAuth()
+  const invalidate = useInvalidateSovereign()
+  return useSecretMutation(() => ({
+    mutationFn: async (vars: ChangePasskeysVars): Promise<void> => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("not signed in")
+      const ctx = { uid, transport, store: sovereignDeviceStore() }
+      const keybag = await transport.keybag()
+      await withVaultFactor(keybag, uid, vars.unlock, (factor) =>
+        "add" in vars
+          ? addVaultPasskey(ctx, keybag, factor, vars.add)
+          : removeVaultPasskey(ctx, keybag, factor, vars.remove)
+      )
+      if ("add" in vars) zeroize(vars.add.prfOutput)
+    },
+    onSettled: () => invalidate(),
   }))
 }
 

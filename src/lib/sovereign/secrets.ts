@@ -57,6 +57,7 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
     throw new VaultError("keybag_mismatch")
   const { ns, key, proof } = await withVaultFactor(
     bag,
+    uid,
     request,
     async (factor) => {
       const { root, lfrk } = await unlockRoot(bag, uid, factor)

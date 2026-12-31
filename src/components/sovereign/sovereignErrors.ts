@@ -48,6 +48,12 @@ export function sovereignErrorMessage(
     }
   }
   if (error instanceof PasskeyPrfError) {
+    if (error.code === "already_added")
+      return t(
+        msg(
+          "That password manager or security key already has a passkey for this vault. Choose another one."
+        )
+      )
     return error.code === "cancelled"
       ? t(
           msg("The passkey request was cancelled. Try again when you're ready.")

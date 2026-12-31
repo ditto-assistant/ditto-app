@@ -21,6 +21,7 @@ import type {
   Keybag,
   MpcEnrollRequest,
   MpcEnrollResult,
+  PasskeysWire,
   PullResponse,
   PushResponse,
   RosterEntryWire,
@@ -59,6 +60,7 @@ import {
   type VaultState,
 } from "@/lib/sovereign/opfsStore"
 import { keybagCommitment, rotationMessage } from "@/lib/sovereign/vault"
+import { passkeysMessage } from "@/lib/sovereign/passkeys"
 import { sha256, verify } from "@/lib/sovereign/crypto"
 import { mpcEnrollMessage } from "@/lib/sovereign/deviceProof"
 import { DittoBackendError } from "@/types/errors"
@@ -91,6 +93,8 @@ export interface StoredEnvelope {
 export interface RelayState {
   uid: string
   root: Omit<EnrollRequest, "genesis" | "namespaceId" | "epochKeybags"> | null
+  /** Null until the list first changes. */
+  passkeys: PasskeysWire | null
   roster: RosterEntryWire[]
   keybags: StoredKeybagRow[]
   agents: AgentGrantWire[]
@@ -206,6 +210,7 @@ export function createMemoryRelay(uid: string) {
   const state: RelayState = {
     uid,
     root: null,
+    passkeys: null,
     roster: [],
     keybags: [],
     agents: [],
@@ -479,8 +484,50 @@ export function createMemoryRelay(uid: string) {
         agents: state.agents.map(
           ({ hpkeEnc: _enc, hpkeCt: _ct, ...grant }) => grant
         ),
+        ...(state.passkeys ? { passkeys: state.passkeys } : {}),
         rootVersion: root.rootVersion,
       })
+    },
+
+    async replacePasskeys(raw): Promise<PasskeysWire> {
+      before("replacePasskeys")
+      record(raw)
+      const root = requireRoot()
+      const list = strictBody(
+        raw,
+        new Set(["passkeys", "version", "signature"])
+      )
+      const ids = new Set(list.passkeys.map((p) => p.credentialId))
+      if (
+        list.passkeys.length > 10 ||
+        ids.size !== list.passkeys.length ||
+        list.passkeys.some((p) => bytes(p.salt).length !== 32)
+      )
+        throw invalid()
+      if (
+        !(await verify(
+          bytes(root.rootIdentityPub),
+          bytes(list.signature),
+          passkeysMessage(uid, list)
+        ))
+      )
+        throw fail(400, "sovereign_bad_signature")
+      if (list.version !== (state.passkeys?.version ?? 0) + 1)
+        throw fail(409, "sovereign_passkeys_changed")
+      if (!list.passkeys.some((p) => p.wrapped === root.wrappedPasskeyPrf)) {
+        const { passkey: _passkey, ...kdfParams } = root.kdfParams as Record<
+          string,
+          unknown
+        >
+        Object.assign(root, {
+          wrappedPasskeyPrf: undefined,
+          passkeyPrfSalt: undefined,
+          kdfParams,
+        })
+      }
+      state.passkeys = list
+      after("replacePasskeys")
+      return list
     },
 
     async appendRoster(raw): Promise<AppendResult> {
@@ -875,6 +922,8 @@ export async function routeSovereignRequest(
     result = await transport.enroll(body)
   else if (method === "GET" && path === "/keybag")
     result = await transport.keybag()
+  else if (method === "PUT" && path === "/passkeys")
+    result = await transport.replacePasskeys(body)
   else if (method === "POST" && path === "/roster")
     result = await transport.appendRoster(body)
   else if (method === "POST" && path === "/sync/push") {

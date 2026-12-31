@@ -161,6 +161,25 @@ export const EnrollReceiptSchema = z.object({
 })
 export type EnrollReceipt = z.infer<typeof EnrollReceiptSchema>
 
+/** `sovereignsync.PasskeysJSON`: all the passkeys, signed by the root key. */
+export const PasskeysWireSchema = z.object({
+  passkeys: z.array(
+    z.object({
+      credentialId: z.string().min(1),
+      rpId: z.string().min(1),
+      name: z.string(),
+      salt: b64,
+      wrapped: b64,
+      /** Unix seconds. */
+      addedAt: count,
+    })
+  ),
+  version: z.number().int().positive(),
+  signature: b64,
+})
+export type PasskeysWire = z.infer<typeof PasskeysWireSchema>
+export type PasskeyWire = PasskeysWire["passkeys"][number]
+
 /** `GET /keybag` (`sovereignsync.KeybagResponse`). */
 export const KeybagSchema = z.object({
   kdfParams: z.unknown(),
@@ -177,6 +196,8 @@ export const KeybagSchema = z.object({
   epochKeybags: z.array(EpochKeybagRowSchema),
   /** Agents of every space. Missing from a relay that has none yet. */
   agents: z.array(AgentGrantWireSchema).optional(),
+  /** Missing until the list first changes: then the enrolment's is the only one. */
+  passkeys: PasskeysWireSchema.optional(),
   rootVersion: z.number().int().positive(),
 })
 export type Keybag = z.infer<typeof KeybagSchema>
@@ -347,6 +368,7 @@ export interface SovereignTransport {
   mpcEnroll(body: MpcEnrollRequest): Promise<MpcEnrollResult>
   addNamespace(body: AddNamespaceRequest): Promise<NamespaceStatus>
   addAgent(grant: AgentGrantWire): Promise<void>
+  replacePasskeys(list: PasskeysWire): Promise<PasskeysWire>
 }
 
 const assertHexNamespace = (namespaceId: string) => {
@@ -368,6 +390,12 @@ export const enrollSovereign = (body: EnrollRequest, expectedUserID?: string) =>
 
 export const getSovereignKeybag = () =>
   fetchDittoAPIOrThrow(SOVEREIGN_KEYBAG_URL, KeybagSchema)
+
+export const replaceSovereignPasskeys = (body: PasskeysWire) =>
+  fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/passkeys`, PasskeysWireSchema, {
+    method: "PUT",
+    body,
+  })
 
 export const appendSovereignRoster = (entry: RosterEntryWire) =>
   fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/roster`, AppendResultSchema, {
@@ -451,6 +479,7 @@ export const sovereignHttpTransport: SovereignTransport = {
   mpcEnroll: enrollSovereignMpc,
   addNamespace: addSovereignNamespace,
   addAgent: addSovereignAgent,
+  replacePasskeys: replaceSovereignPasskeys,
 }
 
 export function requestLegacyImport(

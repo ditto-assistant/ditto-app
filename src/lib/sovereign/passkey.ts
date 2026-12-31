@@ -38,6 +38,8 @@ export const passkeyVaultAvailable = (): boolean =>
 export async function setupVaultPasskey(input: {
   uid: string
   userName: string
+  /** Credential ids of the passkeys the vault already has. */
+  exclude?: readonly string[]
 }): Promise<PasskeyFactorInput> {
   const salt = randomBytes(32)
   const rpId = vaultRpId(location.hostname)
@@ -51,14 +53,16 @@ export async function setupVaultPasskey(input: {
     userName: input.userName,
     displayName: "Ditto Vault",
     salt,
+    exclude: input.exclude,
   })
   if (!created.prfEnabled) throw new PasskeyPrfError("prf_unavailable")
   const prfOutput =
     created.prfFirst ??
-    (await evaluatePasskeyPrf({
-      credentialId: created.credentialId,
-      salt,
-      rpId,
-    }))
+    (
+      await evaluatePasskeyPrf({
+        passkeys: [{ credentialId: created.credentialId, salt }],
+        rpId,
+      })
+    ).prfOutput
   return { credentialId: created.credentialId, salt, rpId, prfOutput }
 }

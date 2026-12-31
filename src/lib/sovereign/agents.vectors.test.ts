@@ -5,6 +5,7 @@ import vectors from "./__fixtures__/go-agent-vectors.json"
 import { addNamespaceMessage, agentGrantMessage, agentKeyHash } from "./agents"
 import { fromB64, toB64 } from "./bytes"
 import { verify } from "./crypto"
+import { passkeysMessage } from "./passkeys"
 
 const signer = fromB64(vectors.signerPub)
 
@@ -20,5 +21,11 @@ it("signs an agent's approval as the relay reads it", async () => {
     toB64(await agentKeyHash(fromB64(grant.hpkeEnc), fromB64(grant.hpkeCt)))
   ).toBe(grant.keyHash)
   const message = agentGrantMessage(vectors.uid, grant)
+  expect(await verify(signer, fromB64(signature), message)).toBe(true)
+})
+
+it("signs the vault's passkeys as the relay reads them", async () => {
+  const { signature, ...list } = vectors.passkeys
+  const message = passkeysMessage(vectors.uid, list)
   expect(await verify(signer, fromB64(signature), message)).toBe(true)
 })
