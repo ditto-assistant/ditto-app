@@ -21,6 +21,7 @@ const {
 const {
   LocalModelManager,
   computeFileSha256,
+  sanitizeModelDirKey,
 } = require("../src/local-model-manager.cjs")
 
 const REV_1 = "1".repeat(40)
@@ -94,24 +95,60 @@ test("manifest validator enforces 6-bit/8-bit floor, 40-hex revision, 64-hex sha
       }),
     /40-char/i
   )
+  // Rejects non-loopback runtime.base_url.
   assert.throws(
     () =>
       validateLocalModelManifest({
         schema_version: SCHEMA_VERSION,
-        model_id: "ditto/bad-sha",
+        model_id: "ditto/bad-url",
         hf_repo: "ditto/bad",
         revision: REV_1,
         role: "executor",
         format: "mlx",
-        sha256: "not-a-sha",
+        sha256: "a".repeat(64),
         quantization: "mlx-8bit",
         context_window: 32768,
         memory_mb_estimate: 2000,
         license: "MIT",
-        runtime: { engines: ["mlx_lm.server"] },
+        runtime: { base_url: "https://remote.example.com/v1" },
       }),
-    /64-char/i
+    /loopback/i
   )
+
+  // Over-ceiling catalog recommends null rather than an oversized model.
+  const tinyHw = detectHardwareProfile({
+    totalMemBytes: 8 * 1024 ** 3,
+    platform: "darwin",
+    arch: "arm64",
+  })
+  const giantOnly = {
+    schema_version: CATALOG_SCHEMA_VERSION,
+    catalog_version: "2026.12.30",
+    models: [
+      validateLocalModelManifest({
+        schema_version: SCHEMA_VERSION,
+        model_id: "ditto/giant-70b",
+        hf_repo: "ditto/giant-70b",
+        revision: REV_1,
+        role: "executor",
+        format: "mlx",
+        sha256: "a".repeat(64),
+        quantization: "mlx-8bit",
+        context_window: 32768,
+        memory_mb_estimate: 48000,
+        license: "Apache-2.0",
+      }),
+    ],
+  }
+  assert.equal(recommendModelsForHardware(giantOnly, tinyHw).primaryExecutorId, null)
+
+  // sanitizeModelDirKey is collision-free for distinct IDs like family/9b vs family_9b.
+  assert.notEqual(
+    sanitizeModelDirKey("family/9b"),
+    sanitizeModelDirKey("family_9b")
+  )
+  assert.equal(sanitizeModelDirKey("family_9b"), "family_9b")
+  assert.match(sanitizeModelDirKey("family/9b"), /^~[0-9a-f]{64}$/)
 })
 
 test("recommendModelsForHardware maps RAM & CPU architecture to 9B MLX 8-bit, 2B MLX 6-bit, or GGUF Q8_0/Q6_K", () => {
@@ -284,7 +321,7 @@ test("LocalModelManager handles ETag conditional OTA updates, resumable Range do
 
   // 2. Pre-seed a partial `.part` file to verify resumable HTTP Range download.
   const modelId = "ditto/qwen35-9b-codemode-executor:v6.5-fp8"
-  const safeKey = modelId.replace(/[^a-zA-Z0-9._-]+/g, "_")
+  const safeKey = sanitizeModelDirKey(modelId)
   const stagingDir = path.join(dir, "local-models", safeKey, `.staging-${REV_1}`)
   await fsp.mkdir(stagingDir, { recursive: true })
   const partPath = path.join(stagingDir, "model.gguf.part")

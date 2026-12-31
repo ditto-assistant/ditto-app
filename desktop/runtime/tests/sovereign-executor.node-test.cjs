@@ -401,3 +401,158 @@ test("SovereignLocalExecutor runs unified run_code loop against the compiled Go 
   })
   assert.deepEqual(paused.approval, { query: "Austin weather" })
 })
+
+test("SovereignLocalExecutor buffers intermediate text from tool-call rounds and LocalHarness enforces context headroom + response bounds", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-sov-bounds-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  let round = 0
+  let mode = "intermediate"
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    if (req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(
+        JSON.stringify({
+          data: [{ id: "ditto-2b-smallctx", max_model_len: 1024 }],
+        })
+      )
+      return
+    }
+    if (req.url === "/v1/chat/completions") {
+      round += 1
+      if (mode === "oversized") {
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { role: "assistant", content: "A".repeat(2_200_000) } }],
+          })
+        )
+        return
+      }
+      if (round === 1) {
+        // Emit intermediate chatter AND a tool call in the same SSE stream
+        res.writeHead(200, { "content-type": "text/event-stream" })
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [{ delta: { content: "INTERMEDIATE_LEAK " }, finish_reason: null }],
+          })}\n\n`
+        )
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "c1",
+                      type: "function",
+                      function: {
+                        name: "calculator",
+                        arguments: JSON.stringify({ expression: "2 + 2" }),
+                      },
+                    },
+                  ],
+                },
+                finish_reason: "tool_calls",
+              },
+            ],
+          })}\n\n`
+        )
+        res.write("data: [DONE]\n\n")
+        res.end()
+        return
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" })
+      res.write(
+        `data: ${JSON.stringify({
+          choices: [{ delta: { content: "FINAL_ANSWER" }, finish_reason: "stop" }],
+        })}\n\n`
+      )
+      res.write("data: [DONE]\n\n")
+      res.end()
+      return
+    }
+    res.writeHead(404).end()
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => server.close())
+
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`
+  const harness = new LocalHarness({
+    dbPath: path.join(dir, "h.sqlite"),
+    bindingPath: path.join(dir, "missing.node"),
+    openaiCompatBaseUrl: baseUrl,
+    fetchImpl: (url, init) =>
+      String(url).startsWith("http://127.0.0.1:11434")
+        ? Promise.reject(new Error("ollama offline"))
+        : fetch(url, init),
+  })
+
+  // 1. Intermediate chatter from a tool-call round must never leak to delta listeners.
+  const emitted = []
+  const executor = new SovereignLocalExecutor({
+    localHarness: harness,
+    sidecarBinaryPath: path.join(dir, "no-sidecar"),
+    emit: (ev) => {
+      if (ev.scope === "sovereign-local" && ev.type === "delta") {
+        emitted.push(ev.delta)
+      }
+    },
+  })
+  t.after(() => executor.close())
+
+  const res = await executor.execute({
+    baseUrl,
+    model: "ditto-2b-smallctx",
+    question: "2 + 2?",
+    stream: true,
+  })
+  assert.equal(res.answer, "FINAL_ANSWER")
+  assert.deepEqual(emitted, ["FINAL_ANSWER"])
+
+  // 2. Prompt leaving < 256 context tokens fails with sovereign_local_context_exceeded.
+  await assert.rejects(
+    () =>
+      harness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b-smallctx",
+        messages: [{ role: "user", content: "x".repeat(3200) }], // 800 tokens leaves 224 < 256
+      }),
+    (err) => err?.code === "sovereign_local_context_exceeded"
+  )
+
+  // 3. Single image counts realistically (~1600 tokens) and rejects against 1024-token context.
+  await assert.rejects(
+    () =>
+      harness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b-smallctx",
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: "data:image/png;base64,AA==" } },
+            ],
+          },
+        ],
+      }),
+    (err) => err?.code === "sovereign_local_context_exceeded"
+  )
+
+  // 4. Oversized non-stream JSON response body is rejected before JSON.parse.
+  mode = "oversized"
+  await assert.rejects(
+    () =>
+      harness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b-smallctx",
+        stream: false,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    (err) => err?.code === "sovereign_local_model_failed"
+  )
+})

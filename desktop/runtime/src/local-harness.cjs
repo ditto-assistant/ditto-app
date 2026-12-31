@@ -39,6 +39,9 @@ const SOVEREIGN_MAX_IMAGES = 8
 const SOVEREIGN_MAX_IMAGE_DATA_URL_CHARS = 12 * 1024 * 1024
 const SOVEREIGN_DEFAULT_TIMEOUT_MS = 120_000
 const SOVEREIGN_MAX_TIMEOUT_MS = 300_000
+const SOVEREIGN_IMAGE_TOKEN_ESTIMATE = 1600
+const SOVEREIGN_MIN_OUTPUT_HEADROOM = 256
+const SOVEREIGN_MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
 const ALLOWED_LOCAL_MODEL_PROVIDERS = new Set(["ollama", "openai-compatible"])
@@ -398,11 +401,16 @@ async function consumeOpenAiSseStream(response, onDelta) {
     const delta = choice.delta
     if (!delta || typeof delta !== "object") return
     if (typeof delta.content === "string" && delta.content.length > 0) {
-      if (content.length < SOVEREIGN_MAX_RESPONSE_CHARS) {
-        content += delta.content
-      }
-      if (typeof onDelta === "function") {
-        onDelta({ type: "content", delta: delta.content })
+      const remaining = SOVEREIGN_MAX_RESPONSE_CHARS - content.length
+      if (remaining > 0) {
+        const piece =
+          delta.content.length > remaining
+            ? delta.content.slice(0, remaining)
+            : delta.content
+        content += piece
+        if (typeof onDelta === "function") {
+          onDelta({ type: "content", delta: piece })
+        }
       }
     }
     if (Array.isArray(delta.tool_calls)) {
@@ -1392,7 +1400,48 @@ class LocalHarness {
       if (!res.ok) {
         throw new Error(`Local model endpoint returned HTTP ${res.status}.`)
       }
-      const data = await res.json().catch(() => null)
+      let rawJsonText = ""
+    if (res.body && typeof res.body.getReader === "function") {
+      const reader = res.body.getReader()
+      const chunks = []
+      let totalBytes = 0
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          const chunk =
+            value instanceof Uint8Array ? value : Buffer.from(value)
+          totalBytes += chunk.byteLength
+          if (totalBytes > SOVEREIGN_MAX_HTTP_RESPONSE_BYTES) {
+            const err = new Error(
+              `Local Sovereign model response exceeded ${SOVEREIGN_MAX_HTTP_RESPONSE_BYTES} bytes.`
+            )
+            err.code = "sovereign_local_model_failed"
+            throw err
+          }
+          chunks.push(chunk)
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      rawJsonText = Buffer.concat(chunks).toString("utf8")
+    } else {
+      rawJsonText = await res.text()
+      if (Buffer.byteLength(rawJsonText, "utf8") > SOVEREIGN_MAX_HTTP_RESPONSE_BYTES) {
+        const err = new Error(
+          `Local Sovereign model response exceeded ${SOVEREIGN_MAX_HTTP_RESPONSE_BYTES} bytes.`
+        )
+        err.code = "sovereign_local_model_failed"
+        throw err
+      }
+    }
+
+    let data = null
+    try {
+      data = rawJsonText ? JSON.parse(rawJsonText) : null
+    } catch {
+      data = null
+    }
       const rawText =
         typeof data?.choices?.[0]?.message?.content === "string"
           ? data.choices[0].message.content
@@ -1487,31 +1536,37 @@ class LocalHarness {
     )
 
     // Estimate prompt token footprint against the runtime's reported max_model_len.
-    const promptCharEstimate = messages.reduce((sum, m) => {
-      if (typeof m.content === "string") return sum + m.content.length
-      if (Array.isArray(m.content)) {
-        return (
-          sum +
-          m.content.reduce(
-            (s, p) => s + (p.type === "text" ? p.text.length : 1024),
-            0
-          )
-        )
+    // Count multimodal images realistically (~1,600 vision tokens per image, not URL length).
+    let promptTextChars = 0
+    let promptImageCount = 0
+    for (const m of messages) {
+      if (typeof m.content === "string") {
+        promptTextChars += m.content.length
+      } else if (Array.isArray(m.content)) {
+        for (const p of m.content) {
+          if (p.type === "text") {
+            promptTextChars += p.text.length
+          } else if (p.type === "image_url") {
+            promptImageCount += 1
+          }
+        }
       }
-      return sum
-    }, 0)
-    const estimatedInputTokens = Math.ceil(promptCharEstimate / 4)
-    if (estimatedInputTokens >= maxModelLen) {
+    }
+    const estimatedInputTokens =
+      Math.ceil(promptTextChars / 4) +
+      promptImageCount * SOVEREIGN_IMAGE_TOKEN_ESTIMATE
+    const remainingContextTokens = maxModelLen - estimatedInputTokens
+    if (remainingContextTokens < SOVEREIGN_MIN_OUTPUT_HEADROOM) {
       const err = new Error(
-        `Prompt (~${estimatedInputTokens} tokens) exceeds the local model context window (${maxModelLen} tokens).`
+        `Prompt (~${estimatedInputTokens} tokens) leaves fewer than ${SOVEREIGN_MIN_OUTPUT_HEADROOM} output tokens in the local model context window (${maxModelLen} tokens).`
       )
       err.code = "sovereign_local_context_exceeded"
       throw err
     }
 
-    const availableOutputTokens = Math.max(
-      256,
-      Math.min(SOVEREIGN_MAX_OUTPUT_TOKENS, maxModelLen - estimatedInputTokens)
+    const availableOutputTokens = Math.min(
+      SOVEREIGN_MAX_OUTPUT_TOKENS,
+      remainingContextTokens
     )
     const maxTokens = clampInt(
       params.maxTokens,
@@ -1597,7 +1652,48 @@ class LocalHarness {
       }
     }
 
-    const data = await res.json().catch(() => null)
+    let rawJsonText = ""
+    if (res.body && typeof res.body.getReader === "function") {
+      const reader = res.body.getReader()
+      const chunks = []
+      let totalBytes = 0
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          const chunk =
+            value instanceof Uint8Array ? value : Buffer.from(value)
+          totalBytes += chunk.byteLength
+          if (totalBytes > SOVEREIGN_MAX_HTTP_RESPONSE_BYTES) {
+            const err = new Error(
+              `Local Sovereign model response exceeded ${SOVEREIGN_MAX_HTTP_RESPONSE_BYTES} bytes.`
+            )
+            err.code = "sovereign_local_model_failed"
+            throw err
+          }
+          chunks.push(chunk)
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      rawJsonText = Buffer.concat(chunks).toString("utf8")
+    } else {
+      rawJsonText = await res.text()
+      if (Buffer.byteLength(rawJsonText, "utf8") > SOVEREIGN_MAX_HTTP_RESPONSE_BYTES) {
+        const err = new Error(
+          `Local Sovereign model response exceeded ${SOVEREIGN_MAX_HTTP_RESPONSE_BYTES} bytes.`
+        )
+        err.code = "sovereign_local_model_failed"
+        throw err
+      }
+    }
+
+    let data = null
+    try {
+      data = rawJsonText ? JSON.parse(rawJsonText) : null
+    } catch {
+      data = null
+    }
     const choice = data?.choices?.[0]
     const message = choice?.message || {}
     const rawContent = typeof message.content === "string" ? message.content : ""

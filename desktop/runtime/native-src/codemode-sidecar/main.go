@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -190,7 +191,12 @@ func (s *Server) handleRequest(ctx context.Context, req RPCMessage) bool {
 		_ = s.sendResult(req.ID, map[string]any{"ok": true})
 	case "vfs_list":
 		var p vfsListParams
-		_ = json.Unmarshal(req.Params, &p)
+		if len(strings.TrimSpace(string(req.Params))) > 0 {
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				_ = s.sendError(req.ID, -32602, err.Error())
+				return false
+			}
+		}
 		files, err := s.workspace.ListFiles(p.Dir)
 		if err != nil {
 			_ = s.sendError(req.ID, -32000, err.Error())
@@ -286,12 +292,14 @@ func (s *Server) Serve(ctx context.Context, r io.Reader) error {
 
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
+	var scanErr error
+readLoop:
 	for scanner.Scan() {
 		select {
 		case <-done:
-			close(reqCh)
-			wg.Wait()
-			return nil
+			break readLoop
+		case <-ctx.Done():
+			break readLoop
 		default:
 		}
 		line := scanner.Bytes()
@@ -311,15 +319,30 @@ func (s *Server) Serve(ctx context.Context, r io.Reader) error {
 				ch := s.pending[idStr]
 				s.pendingMu.Unlock()
 				if ch != nil {
-					ch <- msg
+					select {
+					case ch <- msg:
+					case <-ctx.Done():
+						break readLoop
+					case <-done:
+						break readLoop
+					}
 				}
 			}
 			continue
 		}
-		reqCh <- msg
+		select {
+		case reqCh <- msg:
+		case <-done:
+			break readLoop
+		case <-ctx.Done():
+			break readLoop
+		}
+	}
+	if ctx.Err() == nil {
+		scanErr = scanner.Err()
 	}
 
-	// Close any pending callbacks cleanly on EOF.
+	// Close any pending callbacks cleanly on exit.
 	s.pendingMu.Lock()
 	for id, ch := range s.pending {
 		close(ch)
@@ -329,7 +352,7 @@ func (s *Server) Serve(ctx context.Context, r io.Reader) error {
 
 	close(reqCh)
 	wg.Wait()
-	return scanner.Err()
+	return scanErr
 }
 
 func main() {

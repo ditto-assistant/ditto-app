@@ -191,6 +191,21 @@ function validateLocalModelManifest(raw) {
     }
     runtime = {}
     if (typeof raw.runtime.base_url === "string" && raw.runtime.base_url.trim()) {
+      const parsedBase = new URL(raw.runtime.base_url.trim())
+      const host = parsedBase.hostname.toLowerCase()
+      const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]"
+      if (
+        parsedBase.protocol !== "http:" ||
+        !isLoopback ||
+        parsedBase.username ||
+        parsedBase.password ||
+        parsedBase.search ||
+        parsedBase.hash
+      ) {
+        throw new Error(
+          `runtime.base_url must be a loopback http:// URL (got "${raw.runtime.base_url.trim()}").`
+        )
+      }
       runtime.base_url = raw.runtime.base_url.trim()
     }
     if (typeof raw.runtime.served_model === "string" && raw.runtime.served_model.trim()) {
@@ -211,6 +226,14 @@ function validateLocalModelManifest(raw) {
     }
     if (typeof raw.runtime.engine === "string" && raw.runtime.engine.trim()) {
       runtime.engine = raw.runtime.engine.trim()
+    }
+    if (Array.isArray(raw.runtime.engines)) {
+      const engines = raw.runtime.engines
+        .filter((e) => typeof e === "string" && e.trim())
+        .map((e) => e.trim())
+      if (engines.length > 0) {
+        runtime.engines = [...new Set(engines)]
+      }
     }
     if (typeof raw.runtime.tool_call_parser === "string" && raw.runtime.tool_call_parser.trim()) {
       runtime.tool_call_parser = raw.runtime.tool_call_parser.trim()
@@ -324,7 +347,7 @@ function validateModelCatalog(raw) {
     catalog_version:
       typeof raw.catalog_version === "string" && raw.catalog_version.trim()
         ? raw.catalog_version.trim()
-        : "2026.12.1",
+        : "2026.12.30",
     published_at:
       typeof raw.published_at === "string" && raw.published_at.trim()
         ? raw.published_at.trim()
@@ -433,7 +456,7 @@ function recommendModelsForHardware(catalog, hardware = detectHardwareProfile())
     .filter((m) => m.memory_mb_estimate <= memoryCeilingMb)
     .sort((a, b) => b.memory_mb_estimate - a.memory_mb_estimate)
 
-  const primaryExecutor = exact || fits[0] || compatibleFormat[0] || executors[0] || null
+  const primaryExecutor = exact || fits[0] || null
   const companions =
     hardware.companionMode === "local_mlx_8bit"
       ? models.filter(

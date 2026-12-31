@@ -163,3 +163,36 @@ test("buildCatalogFromSpec hashes single-file GGUF artifact and rejects 4-bit qu
     /license/i
   )
 })
+
+test("buildManifestEntry follows symlinked artifact files and directories", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-pub-symlink-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const realDir = path.join(dir, "real-artifacts")
+  const subDir = path.join(realDir, "shards")
+  const artifactDir = path.join(dir, "linked-model")
+  await fsp.mkdir(subDir, { recursive: true })
+  await fsp.mkdir(artifactDir, { recursive: true })
+
+  const realTok = path.join(realDir, "tokenizer_config.json")
+  const realShard = path.join(subDir, "model-00001.safetensors")
+  await fsp.writeFile(
+    realTok,
+    JSON.stringify({ tool_parser_type: "qwen3_coder" }),
+    "utf8"
+  )
+  await fsp.writeFile(realShard, Buffer.from("symlinked-weights"))
+
+  await fsp.symlink(realTok, path.join(artifactDir, "tokenizer_config.json"))
+  await fsp.symlink(subDir, path.join(artifactDir, "shards"))
+
+  const entry = await buildManifestEntry(
+    makeBaseEntry({ artifact_dir: "linked-model" }),
+    { cwd: dir }
+  )
+  const paths = entry.files.map((f) => f.path).sort()
+  assert.deepEqual(paths, [
+    "shards/model-00001.safetensors",
+    "tokenizer_config.json",
+  ])
+})

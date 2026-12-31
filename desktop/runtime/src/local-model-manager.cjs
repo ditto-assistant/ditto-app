@@ -21,9 +21,11 @@ const CATALOG_FETCH_TIMEOUT_MS = 15_000
 const DOWNLOAD_PROGRESS_THROTTLE_MS = 150
 
 function sanitizeModelDirKey(modelId) {
-  return String(modelId)
-    .replace(/[^A-Za-z0-9._-]/g, "_")
-    .slice(0, 180)
+  const raw = String(modelId)
+  if (/^[A-Za-z0-9._-]{1,180}$/.test(raw) && raw !== "." && raw !== "..") {
+    return raw
+  }
+  return `~${crypto.createHash("sha256").update(raw).digest("hex")}`
 }
 
 function assertSafeCatalogUrl(raw) {

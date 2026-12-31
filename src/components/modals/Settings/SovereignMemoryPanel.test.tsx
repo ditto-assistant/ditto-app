@@ -642,6 +642,30 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
       await fireEvent.click(screen.getByTestId("model-download-button"))
       await waitFor(() => expect(downloadMock).toHaveBeenCalledOnce())
 
+      // Downloading with activate: true must sync localModelId in vault state.
+      const deviceStore = createBrowserDeviceStore()
+      await waitFor(async () => {
+        const savedState = await deviceStore.loadState(uid)
+        expect(savedState.localModelId).toBe(
+          "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit"
+        )
+      })
+
+      // Remount with saved local mode: DataFlowContract must never flash Cloud ZDR text.
+      cleanup()
+      mount(() => <SovereignMemoryPanel />)
+      const flowBeforeLoad = await screen.findByTestId(
+        "sovereign-flow-inference"
+      )
+      expect(flowBeforeLoad.textContent).not.toContain(
+        "zero data retention model"
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("sovereign-flow-inference")
+        ).toHaveTextContent("Local model mode is on")
+      )
+
       // Must still pass strict customer copy hygiene check.
       expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
     } finally {

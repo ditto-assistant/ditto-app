@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -82,7 +83,7 @@ func TestRunCodeVFSIsolationAndVirtualBash(t *testing.T) {
 		Tools:            []string{"search_vault_memories"},
 		CallTool: func(_ context.Context, tool string, args map[string]any) (any, error) {
 			if tool != "search_vault_memories" {
-				t.Fatalf("unexpected tool %s", tool)
+				return nil, fmt.Errorf("unexpected tool %s", tool)
 			}
 			return largePayload, nil
 		},
@@ -241,5 +242,68 @@ func TestProtocolRoundTripWithHostToolCallback(t *testing.T) {
 	_ = inW.Close()
 	if err := <-serveErr; err != nil {
 		t.Fatalf("serve returned error: %v", err)
+	}
+}
+
+func TestCleanVirtualPathAllowsDoubleDotFilenamesAndRejectsRoot(t *testing.T) {
+	ws := NewVFSWorkspace(1<<20, 16)
+	info, err := ws.WriteFile("/results/v1..2.txt", []byte("release notes"))
+	if err != nil {
+		t.Fatalf("expected filename containing '..' to succeed, got %v", err)
+	}
+	if info.Path != "/results/v1..2.txt" {
+		t.Fatalf("unexpected path %q", info.Path)
+	}
+	content, _, _, err := ws.ReadFile("/results/v1..2.txt", 0, 100)
+	if err != nil || content != "release notes" {
+		t.Fatalf("unexpected read result: content=%q err=%v", content, err)
+	}
+	if _, err := ws.WriteFile("/", []byte("nope")); err == nil {
+		t.Fatalf("expected root path '/' to be rejected")
+	}
+}
+
+func TestServeRejectsMalformedVfsListAndExitsOnCanceledFullQueue(t *testing.T) {
+	// 1. Malformed vfs_list params returns -32602 JSON-RPC error.
+	var out bytes.Buffer
+	srv := NewServer(&out)
+	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"vfs_list","params":"bad"}` + "\n")
+	if err := srv.Serve(context.Background(), in); err != nil {
+		t.Fatalf("serve failed: %v", err)
+	}
+	var resp RPCMessage
+	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &resp); err != nil {
+		t.Fatalf("decode error: %v", err)
+	}
+	if resp.Error == nil || resp.Error.Code != -32602 {
+		t.Fatalf("expected -32602 error for malformed vfs_list params, got %+v", resp.Error)
+	}
+
+	// 2. Canceled Serve with full request queue exits promptly without deadlocking.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv2 := NewServer(io.Discard)
+	var frames strings.Builder
+	// Block the single worker goroutine with a run_code waiting on a host_tool_call,
+	// then enqueue >16 more frames so reqCh fills up completely.
+	frames.WriteString(`{"jsonrpc":"2.0","id":1,"method":"run_code","params":{"run_id":"r1","code":"return await mcp.slow({});","tools":["slow"]}}` + "\n")
+	for i := 2; i <= 40; i++ {
+		frames.WriteString(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"ping"}`+"\n", i))
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- srv2.Serve(ctx, strings.NewReader(frames.String()))
+	}()
+
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("unexpected error on canceled Serve: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("Serve deadlocked when canceled with a full request queue")
 	}
 }

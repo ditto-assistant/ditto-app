@@ -43,7 +43,7 @@ export function SovereignLocalModelsCard(props: {
   const t = useT()
   const { user } = useAuth()
   const store = createBrowserDeviceStore()
-  const [mode, setMode] = createSignal<SovereignInferenceMode>("cloud_zdr")
+  const [mode, setMode] = createSignal<SovereignInferenceMode | null>(null)
   const [catalogStatus, setCatalogStatus] =
     createSignal<DesktopLocalModelsStatus | null>(null)
   const [runtimeStatus, setRuntimeStatus] =
@@ -71,12 +71,10 @@ export function SovereignLocalModelsCard(props: {
       bridge.localModelsStatus(uid),
       bridge.localModelsRuntimeStatus?.(uid, { probe: true }),
     ])
-    if (vaultState) {
-      const nextMode: SovereignInferenceMode =
-        vaultState.inferenceMode === "local" ? "local" : "cloud_zdr"
-      setMode(nextMode)
-      props.onModeChange?.(nextMode)
-    }
+    const nextMode: SovereignInferenceMode =
+      vaultState?.inferenceMode === "local" ? "local" : "cloud_zdr"
+    setMode(nextMode)
+    props.onModeChange?.(nextMode)
     if (modelsRes.ok) {
       setCatalogStatus(modelsRes.value)
     }
@@ -187,6 +185,17 @@ export function SovereignLocalModelsCard(props: {
           t(msg("Model download failed. Check connection and retry."))
         )
       } else {
+        const entry = catalogStatus()?.models.find(
+          (m) => m.manifest.model_id === modelId
+        )
+        const role = entry?.manifest.role ?? "executor"
+        if (role === "executor" || role === "chat") {
+          await withDeviceLock(uid, async () => {
+            const state = await store.loadState(uid)
+            state.localModelId = modelId
+            await store.saveState(uid, state)
+          })
+        }
         toast.success(t(msg("Model verified and installed.")))
       }
       await refreshAll()

@@ -1126,6 +1126,99 @@ it("runs strictly via Desktop local model IPC in local mode, fails closed, and r
     expect(ipcRequests.some((r) => r.question === "Where do I live?")).toBe(
       true
     )
+
+    // 6. Offline local-mode answer still saves locally to OPFS vault & queues snapshot.
+    const prevKeybag = relay.transport.keybag
+    const prevPush = relay.transport.push
+    relay.transport.keybag = async () => {
+      throw new Error("Failed to fetch (offline)")
+    }
+    relay.transport.push = async () => {
+      throw new Error("Failed to fetch (offline)")
+    }
+    try {
+      nextIpcResult = {
+        ok: true,
+        value: {
+          runId: "r-offline",
+          answer: "Saved locally while offline.",
+          rounds: 1,
+        },
+      }
+      const offlineTurns = await recall.ask("Are we offline?", "offline-thread")
+      expect(offlineTurns.at(-1)?.answer).toBe("Saved locally while offline.")
+      const offlineState = await desktopCtx.store.loadState(uid)
+      expect(offlineState.pendingSnapshots.length).toBeGreaterThan(0)
+    } finally {
+      relay.transport.keybag = prevKeybag
+      relay.transport.push = prevPush
+    }
+
+    // 7. Local sync-state errors (Sync unavailable) must NOT be misclassified as offline.
+    const stateBeforeRotation = await desktopCtx.store.loadState(uid)
+    stateBeforeRotation.pendingRotation = {
+      targetDeviceId: "revoked-dev",
+      namespaces: Object.values(stateBeforeRotation.namespaces),
+    }
+    await desktopCtx.store.saveState(uid, stateBeforeRotation)
+    try {
+      await expect(recall.ask("During rotation?")).rejects.toThrow(
+        "Sync unavailable"
+      )
+    } finally {
+      const cleanState = await desktopCtx.store.loadState(uid)
+      cleanState.pendingRotation = null
+      await desktopCtx.store.saveState(uid, cleanState)
+    }
+
+    // 8. sovereign-local delta listener ignores deltas once inactive/superseded.
+    let isActive = true
+    const receivedDeltas: string[] = []
+    ;(globalThis as { window?: unknown }).window = {
+      dittoDesktop: {
+        capabilities: {
+          onEvent: (cb: (event: Record<string, unknown>) => void) => {
+            eventCb = cb
+            return () => {
+              eventCb = null
+            }
+          },
+          sovereignLocalAnswer: async (
+            _accountId: string,
+            req: Record<string, unknown>
+          ) => {
+            eventCb?.({
+              scope: "sovereign-local",
+              type: "delta",
+              runId: req.runId,
+              delta: "before-pause ",
+            })
+            isActive = false
+            // Late delta after inactive must be ignored cleanly without throwing.
+            eventCb?.({
+              scope: "sovereign-local",
+              type: "delta",
+              runId: req.runId,
+              delta: "after-pause",
+            })
+            return {
+              ok: true,
+              value: { runId: String(req.runId), answer: "done", rounds: 1 },
+            }
+          },
+        },
+      },
+    }
+    await expect(
+      recall.ask(
+        "Superseded delta test",
+        "delta-thread",
+        undefined,
+        () => isActive,
+        (partial) => receivedDeltas.push(partial)
+      )
+    ).rejects.toThrow("Paused")
+    expect(receivedDeltas).toEqual(["before-pause "])
   } finally {
     ;(globalThis as { window?: unknown }).window = prevWindow
   }

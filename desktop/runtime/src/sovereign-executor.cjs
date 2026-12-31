@@ -693,12 +693,15 @@ class SovereignLocalExecutor {
       while (rounds < MAX_ROUNDS) {
         rounds += 1
         const isLastRound = rounds === MAX_ROUNDS
+        const roundTools = isLastRound ? [] : toolsForModel
+        const bufferRoundDeltas = !isLastRound
+        const bufferedDeltas = []
         const completion = await this.localHarness.runSovereignLocalCompletion(
           {
             baseUrl,
             model: lastModel || model,
             messages,
-            tools: isLastRound ? [] : toolsForModel,
+            tools: roundTools,
             stream,
             temperature: req.temperature,
             maxTokens: req.maxTokens,
@@ -708,12 +711,16 @@ class SovereignLocalExecutor {
             signal: controller.signal,
             onDelta: (delta) => {
               if (delta.type === "content" && delta.delta) {
-                this.emit({
-                  scope: "sovereign-local",
-                  type: "delta",
-                  runId,
-                  delta: delta.delta,
-                })
+                if (bufferRoundDeltas) {
+                  bufferedDeltas.push(delta.delta)
+                } else {
+                  this.emit({
+                    scope: "sovereign-local",
+                    type: "delta",
+                    runId,
+                    delta: delta.delta,
+                  })
+                }
               }
             },
           }
@@ -724,6 +731,16 @@ class SovereignLocalExecutor {
           ? completion.toolCalls
           : []
         if (toolCalls.length === 0 || isLastRound) {
+          if (bufferRoundDeltas && bufferedDeltas.length > 0) {
+            for (const chunk of bufferedDeltas) {
+              this.emit({
+                scope: "sovereign-local",
+                type: "delta",
+                runId,
+                delta: chunk,
+              })
+            }
+          }
           finalAnswer = (completion.content || "").trim()
           break
         }

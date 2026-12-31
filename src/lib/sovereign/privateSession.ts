@@ -6,7 +6,7 @@ import {
   type SovereignTransport,
 } from "@/api/sovereignMemory"
 import { utf8 } from "./bytes"
-import type { LogicalOp } from "./dse1"
+import { type LogicalOp, SyncError } from "./dse1"
 import { withDeviceLock } from "./deviceLock"
 import { signPrivateMode } from "./deviceProof"
 import {
@@ -15,7 +15,7 @@ import {
   type LocalMemory,
   type SovereignDeviceStore,
 } from "./opfsStore"
-import { pullAndMerge, pushMemories } from "./vault"
+import { pullAndMerge, pushMemories, VaultError } from "./vault"
 import { createRecallIndex, LIMIT, type RecallSource } from "./recallIndex"
 import { rankPassagesWithCompanionModel } from "./localRetrieval"
 import { MemoryFactSchema } from "@/api/memoryFacts"
@@ -242,6 +242,40 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     return (await ctx.store.readMemories(ctx.uid)).filter(
       (r) => r.namespaceId === ns
     )
+  }
+  /**
+   * Local-mode sync: pull encrypted relay updates when reachable, fall back
+   * to the local OPFS vault copy when the relay is offline, and never
+   * misclassify local vault state/security errors (Locked, VaultError,
+   * SyncError, Sync unavailable) as offline.
+   */
+  async function syncOrReadLocal(): Promise<{
+    rows: LocalMemory[]
+    offline: boolean
+  }> {
+    check()
+    let offline = false
+    try {
+      await pullAndMerge(ctx)
+    } catch (error) {
+      if (error instanceof VaultError || error instanceof SyncError) {
+        throw error
+      }
+      offline = true
+    }
+    const state = await ctx.store.loadState(ctx.uid)
+    check()
+    if (
+      state.pendingRotation ||
+      state.namespaces[kgId] !== ns ||
+      !state.epochs[ns]
+    ) {
+      throw new Error("Sync unavailable")
+    }
+    const rows = (await ctx.store.readMemories(ctx.uid)).filter(
+      (r) => r.namespaceId === ns
+    )
+    return { rows, offline }
   }
   // Rows are listed by id, so a row that exists throughout is never skipped.
   // Answers when the listing started, and whether the server sent dates.
@@ -664,12 +698,10 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       let rows: LocalMemory[]
       if (currentMode === "local") {
         // Local mode makes zero cloud LLM/policy calls; sync encrypted relay
-        // if reachable and fail back to the local OPFS vault copy when offline.
-        rows = await sync().catch(async () =>
-          (await ctx.store.readMemories(ctx.uid)).filter(
-            (r) => r.namespaceId === ns
-          )
-        )
+        // if reachable and fall back to the local OPFS vault copy when offline,
+        // without swallowing local sync-state or vault security errors.
+        const synced = await syncOrReadLocal()
+        rows = synced.rows
         guard()
       } else {
         const [on, syncedRows] = await together(read(), sync())
@@ -751,6 +783,11 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           event.type === "delta" &&
           event.delta
         ) {
+          try {
+            guard()
+          } catch {
+            return
+          }
           streamedText += event.delta
           onAnswer?.(streamedText)
         }
@@ -805,7 +842,15 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
 
     onAnswer?.(answerText)
     return withDeviceLock(ctx.uid, async () => {
-      const rows = await sync()
+      let rows: LocalMemory[]
+      let offline = false
+      if (prepared.mode === "local") {
+        const synced = await syncOrReadLocal()
+        rows = synced.rows
+        offline = synced.offline
+      } else {
+        rows = await sync()
+      }
       guard()
       const now = rows.reduce(
         (max, r) => Math.max(max, r.updatedAt + 1),
@@ -823,7 +868,56 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         guard()
       }
       const value = { thread, question, answer: answerText }
-      await pushMemories({ ...ctx, kgId, ops: [{ id, value }], now: () => now })
+      let pushed = false
+      if (!offline) {
+        try {
+          await pushMemories({
+            ...ctx,
+            kgId,
+            ops: [{ id, value }],
+            now: () => now,
+          })
+          pushed = true
+        } catch (error) {
+          if (
+            prepared.mode !== "local" ||
+            error instanceof VaultError ||
+            error instanceof SyncError
+          ) {
+            throw error
+          }
+          offline = true
+        }
+      }
+      if (!pushed && prepared.mode === "local") {
+        // Persist the local-mode answer in the encrypted OPFS vault even while
+        // the relay is offline, and queue a namespace snapshot so the next
+        // online push syncs all offline turns to other enrolled devices.
+        const device = await ctx.store.loadDevice(ctx.uid)
+        if (!device) throw new VaultError("not_enrolled_here")
+        const existing = await ctx.store.readMemories(ctx.uid)
+        guard()
+        const localRow: LocalMemory = {
+          id,
+          namespaceId: ns,
+          value,
+          deleted: false,
+          updatedAt: now,
+          deviceId: device.deviceId,
+        }
+        await ctx.store.writeMemories(ctx.uid, [
+          ...existing.filter((r) => !(r.namespaceId === ns && r.id === id)),
+          localRow,
+        ])
+        guard()
+        const latestState = await ctx.store.loadState(ctx.uid)
+        guard()
+        if (!latestState.pendingSnapshots.includes(ns)) {
+          latestState.pendingSnapshots = [...latestState.pendingSnapshots, ns]
+          await ctx.store.saveState(ctx.uid, latestState)
+          guard()
+        }
+      }
       guard()
       const saved = transcript(
         await ctx.store.readMemories(ctx.uid),

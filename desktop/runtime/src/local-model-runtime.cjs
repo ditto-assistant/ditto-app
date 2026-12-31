@@ -28,21 +28,18 @@ const ENGINE_CANDIDATES = Object.freeze([
  */
 function ensureTokenizerToolParserConfig(modelPath, toolCallParser = "qwen3_coder") {
   if (!modelPath || !toolCallParser) return { patched: false }
-  try {
-    const stat = fs.statSync(modelPath)
-    if (!stat.isDirectory()) return { patched: false }
-    const configPath = path.join(modelPath, "tokenizer_config.json")
-    if (!fs.existsSync(configPath)) return { patched: false }
-    const parsed = JSON.parse(fs.readFileSync(configPath, "utf8"))
-    if (parsed.tool_parser_type === toolCallParser) {
-      return { patched: false, alreadySet: true }
-    }
-    parsed.tool_parser_type = toolCallParser
-    fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8")
-    return { patched: true, configPath }
-  } catch {
-    return { patched: false }
+  if (!fs.existsSync(modelPath)) return { patched: false }
+  const stat = fs.statSync(modelPath)
+  if (!stat.isDirectory()) return { patched: false }
+  const configPath = path.join(modelPath, "tokenizer_config.json")
+  if (!fs.existsSync(configPath)) return { patched: false }
+  const parsed = JSON.parse(fs.readFileSync(configPath, "utf8"))
+  if (parsed.tool_parser_type === toolCallParser) {
+    return { patched: false, alreadySet: true }
   }
+  parsed.tool_parser_type = toolCallParser
+  fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8")
+  return { patched: true, configPath }
 }
 
 function whichCommand(cmd, env = process.env) {
@@ -155,9 +152,9 @@ function buildEngineLaunchSpec({
       return {
         command: binaryPath || "ollama",
         args: ["serve"],
-        baseUrl: `http://${safeHost}:${safePort === String(DEFAULT_PORT) ? "11434" : safePort}/v1`,
+        baseUrl: `http://${safeHost}:${safePort}/v1`,
         env: {
-          OLLAMA_HOST: `${safeHost}:${safePort === String(DEFAULT_PORT) ? "11434" : safePort}`,
+          OLLAMA_HOST: `${safeHost}:${safePort}`,
         },
       }
     default:
@@ -308,9 +305,30 @@ class LocalModelRuntimeSupervisor {
   pickEngineForManifest(manifest, preferredEngine = null) {
     const detected = this.detectEngines()
     const available = detected.filter((e) => e.available)
+    const manifestEngines = Array.isArray(manifest?.runtime?.engines)
+      ? manifest.runtime.engines.filter((e) => typeof e === "string" && e.trim())
+      : []
+    const allowSet =
+      manifestEngines.length > 0
+        ? new Set([
+            ...manifestEngines,
+            ...(manifest?.runtime?.engine ? [manifest.runtime.engine] : []),
+          ])
+        : null
+
+    const allowedAvailable = allowSet
+      ? available.filter((e) => allowSet.has(e.id))
+      : available
+
     const wantedOrder = []
-    if (preferredEngine) wantedOrder.push(preferredEngine)
+    if (preferredEngine) {
+      if (!allowSet || allowSet.has(preferredEngine)) {
+        wantedOrder.push(preferredEngine)
+      }
+    }
     if (manifest?.runtime?.engine) wantedOrder.push(manifest.runtime.engine)
+    if (manifestEngines.length > 0) wantedOrder.push(...manifestEngines)
+
     if (manifest?.format === "mlx") {
       if (manifest?.runtime?.supports_vision) {
         wantedOrder.push("vllm-mlx", "mlx_vlm.server", "mlx_lm.server")
@@ -318,17 +336,24 @@ class LocalModelRuntimeSupervisor {
         wantedOrder.push("vllm-mlx", "mlx_lm.server", "mlx_vlm.server")
       }
     } else if (manifest?.format === "gguf") {
-      wantedOrder.push("llama-server", "ollama")
+      // Do not silently fall back to Ollama for raw downloaded GGUF files unless
+      // the manifest explicitly allows it or the caller explicitly requests it.
+      wantedOrder.push("llama-server")
     } else if (manifest?.format === "ollama") {
-      wantedOrder.push("ollama", "llama-server")
+      wantedOrder.push("ollama")
     } else {
       wantedOrder.push("vllm-mlx", "mlx_lm.server", "llama-server", "ollama")
     }
+
     for (const id of wantedOrder) {
-      const found = available.find((e) => e.id === id)
+      const found = allowedAvailable.find((e) => e.id === id)
       if (found) return found
     }
-    return available[0] || null
+    // Never fall back outside the manifest's declared format or engine allow-list.
+    if (allowSet || manifest?.format === "mlx" || manifest?.format === "gguf" || manifest?.format === "ollama") {
+      return null
+    }
+    return allowedAvailable[0] || null
   }
 
   async status({ probe = true, externalBaseUrl = "" } = {}) {
@@ -459,6 +484,7 @@ class LocalModelRuntimeSupervisor {
     this._state.pid = child.pid ?? null
 
     const recordStderr = (chunk) => {
+      if (this._child !== child) return
       const lines = String(chunk || "")
         .split(/\r?\n/)
         .map((s) => s.trim())
@@ -470,7 +496,8 @@ class LocalModelRuntimeSupervisor {
     child.stdout?.on?.("data", () => {})
 
     child.on("error", (err) => {
-      if (this._child === child) this._child = null
+      if (this._child !== child) return
+      this._child = null
       this._state.status = "error"
       this._state.managed = false
       this._state.pid = null
@@ -483,7 +510,8 @@ class LocalModelRuntimeSupervisor {
     })
 
     child.on("exit", (code, signal) => {
-      if (this._child === child) this._child = null
+      if (this._child !== child) return
+      this._child = null
       const expected = this._state.status === "stopped"
       this._state.managed = false
       this._state.pid = null
@@ -514,6 +542,50 @@ class LocalModelRuntimeSupervisor {
       }
       const probe = await probeLoopbackRuntime(spec.baseUrl, this.fetchImpl, 1000)
       if (probe.healthy) {
+        // When Ollama is explicitly selected with a local GGUF artifact on disk,
+        // import/register it under servedModel before reporting healthy (fail closed).
+        if (
+          picked.id === "ollama" &&
+          resolvedModelPath &&
+          fs.existsSync(resolvedModelPath) &&
+          fs.statSync(resolvedModelPath).isFile()
+        ) {
+          const rootUrl = spec.baseUrl.replace(/\/v1$/, "")
+          const safeModelPath = resolvedModelPath.replace(/"/g, '\\"')
+          const numCtx = Math.min(
+            DEFAULT_MAX_CONTEXT_CAP,
+            Number(manifest?.context_window) || DEFAULT_MAX_CONTEXT_CAP
+          )
+          const modelfile = `FROM "${safeModelPath}"\nPARAMETER num_ctx ${numCtx}\n`
+          let createRes
+          try {
+            createRes = await this.fetchImpl(`${rootUrl}/api/create`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              redirect: "manual",
+              body: JSON.stringify({
+                name: servedModel,
+                model: servedModel,
+                modelfile,
+                stream: false,
+              }),
+              signal: AbortSignal.timeout(Math.max(5_000, this.startupTimeoutMs)),
+            })
+          } catch (err) {
+            await this.stop()
+            const msg = `Failed to register downloaded GGUF in Ollama: ${err?.message || "request failed"}`
+            this._state.status = "error"
+            this._state.lastError = msg
+            throw new Error(msg)
+          }
+          if (!createRes.ok) {
+            await this.stop()
+            const msg = `Failed to register downloaded GGUF in Ollama (HTTP ${createRes.status}).`
+            this._state.status = "error"
+            this._state.lastError = msg
+            throw new Error(msg)
+          }
+        }
         this._state.status = "running"
         if (probe.maxModelLen) {
           this._state.maxModelLen = probe.maxModelLen

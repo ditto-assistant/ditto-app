@@ -100,8 +100,18 @@ export default function SovereignMemoryPanel() {
   const { showConfirmationDialog } = useConfirmationDialog()
   const headingId = createUniqueId()
   const [revoking, setRevoking] = createSignal<string | null>(null)
-  const [inferenceMode, setInferenceMode] =
-    createSignal<SovereignInferenceMode>("cloud_zdr")
+  const [inferenceModeOverride, setInferenceModeOverride] =
+    createSignal<SovereignInferenceMode | null>(null)
+  const desktopLocalAvailable = () =>
+    typeof window !== "undefined" &&
+    Boolean(window.dittoDesktop?.capabilities?.localModelsStatus)
+  const inferenceMode = createMemo<SovereignInferenceMode | undefined>(() => {
+    const override = inferenceModeOverride()
+    if (override) return override
+    const saved = localData()?.inferenceMode
+    if (saved) return saved
+    return desktopLocalAvailable() ? undefined : "cloud_zdr"
+  })
 
   const localDeviceId = () => localData()?.deviceId ?? null
   const devices = createMemo(() => {
@@ -242,7 +252,7 @@ export default function SovereignMemoryPanel() {
 
         <DataFlowContract
           sovereign={sovereign()}
-          localInference={inferenceMode() === "local"}
+          inferenceMode={inferenceMode()}
         />
 
         <Show
@@ -437,7 +447,7 @@ export default function SovereignMemoryPanel() {
             <EnclaveStatusCard status={statusData()!} />
           </Show>
 
-          <SovereignLocalModelsCard onModeChange={setInferenceMode} />
+          <SovereignLocalModelsCard onModeChange={setInferenceModeOverride} />
         </Show>
       </section>
     </Show>
@@ -481,7 +491,7 @@ function ContractLine(props: {
 /** The three-line Data Flow Contract: what holds keys, data and the model. */
 function DataFlowContract(props: {
   sovereign: boolean
-  localInference?: boolean
+  inferenceMode?: SovereignInferenceMode
 }) {
   const t = useT()
   return (
@@ -527,17 +537,19 @@ function DataFlowContract(props: {
         label={t(msg("Inference"))}
         text={
           props.sovereign
-            ? props.localInference
+            ? props.inferenceMode === "local"
               ? t(
                   msg(
                     "Local model mode is on. Private chats run strictly on this computer over loopback with zero cloud model calls."
                   )
                 )
-              : t(
-                  msg(
-                    "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from."
+              : props.inferenceMode === "cloud_zdr"
+                ? t(
+                    msg(
+                      "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from."
+                    )
                   )
-                )
+                : t(msg("Checking inference mode…"))
             : t(msg("Ditto's servers read your memories to answer you."))
         }
       />

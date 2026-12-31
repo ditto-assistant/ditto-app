@@ -40,15 +40,24 @@ export async function hashFileStreaming(filePath) {
   })
 }
 
-async function collectFilesRecursive(rootDir, currentDir = rootDir) {
+async function collectFilesRecursive(
+  rootDir,
+  currentDir = rootDir,
+  visitedDirs = new Set()
+) {
+  const realCurrent = await fsp.realpath(currentDir)
+  if (visitedDirs.has(realCurrent)) return []
+  visitedDirs.add(realCurrent)
+
   const entries = await fsp.readdir(currentDir, { withFileTypes: true })
   const results = []
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith(".")) continue
     const abs = path.join(currentDir, entry.name)
-    if (entry.isDirectory()) {
-      results.push(...(await collectFilesRecursive(rootDir, abs)))
-    } else if (entry.isFile()) {
+    const st = await fsp.stat(abs)
+    if (st.isDirectory()) {
+      results.push(...(await collectFilesRecursive(rootDir, abs, visitedDirs)))
+    } else if (st.isFile()) {
       const rel = path.relative(rootDir, abs).split(path.sep).join("/")
       results.push({ abs, rel })
     }

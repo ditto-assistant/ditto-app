@@ -79,8 +79,12 @@ func (w *VFSWorkspace) Reset() {
 }
 
 func cleanVirtualPath(raw string) (string, error) {
-	cleaned := path.Clean("/" + strings.TrimSpace(raw))
-	if cleaned == "/" || strings.Contains(cleaned, "..") {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.ContainsRune(trimmed, '\x00') {
+		return "", fmt.Errorf("invalid virtual path %q", raw)
+	}
+	cleaned := path.Clean("/" + trimmed)
+	if cleaned == "/" {
 		return "", fmt.Errorf("invalid virtual path %q", raw)
 	}
 	return cleaned, nil
