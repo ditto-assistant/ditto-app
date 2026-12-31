@@ -465,6 +465,39 @@ describe("Workbook editor persistence and permissions", () => {
     expect(screen.getByRole("button", { name: "B1: zw" })).toBeVisible()
   })
 
+  it("selects the next cell's value on Enter, so typing replaces it", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = formulaBar().getByRole<HTMLInputElement>("textbox", {
+      name: "Selected cell value or formula",
+    })
+    const enter = (value: string) => {
+      fireEvent.input(formula, { target: { value } })
+      flush()
+      fireEvent.keyDown(formula, { key: "Enter" })
+      flush()
+    }
+    await fireEvent.click(screen.getByRole("button", { name: /^A2:/ }))
+    formula.focus()
+    enter("$1,200")
+    await fireEvent.click(screen.getByRole("button", { name: /^A1:/ }))
+    formula.focus()
+    enter("7")
+
+    expect(document.activeElement).toBe(formula)
+    expect(formula.value).not.toBe("")
+    // What a key press would replace is the whole value.
+    expect([formula.selectionStart, formula.selectionEnd]).toEqual([
+      0,
+      formula.value.length,
+    ])
+    formula.setRangeText("900")
+    enter(formula.value)
+    expect(screen.getByRole("button", { name: "A1: 7" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "A2: $900" })).toBeVisible()
+  })
+
   it("clears a half-typed cell address on Escape before the file can close", async () => {
     await seedDraft(3, true)
     const save = mount()

@@ -2074,10 +2074,18 @@ export default function WorkbookEditor(props: {
           }}
           onBlur={commit}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
+            // Focus stays here, so a phone's keyboard stays open. The next
+            // cell's value is selected, so that typing replaces it.
+            if (event.key === "Enter" && !event.isComposing) {
+              const field = event.currentTarget
               event.preventDefault()
-              commit()
-              select(Math.min(5000, selected().row + 1), selected().column)
+              const row = Math.min(5000, selected().row + 1)
+              select(row, selected().column)
+              if (row >= rowStart() + 100)
+                setRowStart(Math.floor((row - 1) / 100) * 100 + 1)
+              // The field has to hold the next value before it is selected.
+              flush()
+              field.select()
             }
             // Tab saves and moves across, as Enter moves down. Shift+Tab with
             // nothing typed still leaves the field, so the keyboard has a way
