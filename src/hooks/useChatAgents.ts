@@ -514,7 +514,11 @@ export function applyUpdatedChatAgentToCache(
   }
 }
 
-export function useUpdateChatAgent() {
+/**
+ * Pass `notify: false` from a dialog that shows the failure itself:
+ * notifications wait until every dialog has closed.
+ */
+export function useUpdateChatAgent(options: { notify?: boolean } = {}) {
   const t = useT()
   const queryClient = useQueryClient()
   const capturedScopes = new WeakMap<
@@ -552,6 +556,7 @@ export function useUpdateChatAgent() {
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
+      if (options.notify === false) return
       notifyError(error, t, { operation: t(msg("Failed to update agent")) })
     },
   }))

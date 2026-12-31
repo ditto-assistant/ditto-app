@@ -197,8 +197,10 @@ describe("space skill folders", () => {
       }
       for (const button of [add, remove, cancel]) expect(button).toBeDisabled()
 
-      pending.reject(new Error("Save failed"))
-      await screen.findByText("Save failed")
+      pending.reject(new TypeError("Failed to fetch"))
+      await screen.findByText(
+        "Couldn't update the skill folder. Check your connection and try again."
+      )
       expect(markdown).toHaveValue("Alpha")
       for (const field of [markdown, reference, path]) {
         expect(field).not.toHaveAttribute("readonly")

@@ -7,7 +7,6 @@ import {
   snapshot,
   untrack,
 } from "solid-js"
-import { toast } from "@/lib/toast"
 import {
   type Project,
   type ProjectResource,
@@ -16,6 +15,10 @@ import {
   updateProject,
 } from "@/api/projects"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import {
   Dialog,
   DialogContent,
@@ -30,7 +33,6 @@ import { useAgentMentionArtifacts } from "@/hooks/useAgentArtifacts"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import type { ProjectsController } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
-import { notifyError } from "@/lib/errors"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
 import type { JSX } from "@solidjs/web"
@@ -123,15 +125,17 @@ export function CodeProjectEditor(props: {
     setRepoInput("")
   }
 
+  const failure = createDialogFailure()
   let savePending = false
   const save = async () => {
     const current = project()
     if (!current || savePending) return
     const trimmed = name().trim()
     if (!trimmed) {
-      toast.info(t(msg("Give the project a name.")))
+      failure.show(t(msg("Give the project a name.")))
       return
     }
+    const failed = failure.begin()
     savePending = true
     setSaving(true)
     try {
@@ -164,7 +168,7 @@ export function CodeProjectEditor(props: {
       props.projects.applyProject(next)
       props.onClose()
     } catch (err) {
-      notifyError(err, t, { operation: t(msg("Couldn't save the project")) })
+      failed(err, { operation: t(msg("Couldn't save the project")) })
     } finally {
       savePending = false
       setSaving(false)
@@ -369,6 +373,7 @@ export function CodeProjectEditor(props: {
             </section>
           </div>
         </Show>
+        <DialogFailure failure={failure.current()} />
         <DialogFooter class="gap-2">
           <Button variant="outline" onClick={() => props.onClose()}>
             <T>Cancel</T>

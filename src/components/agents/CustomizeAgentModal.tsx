@@ -9,6 +9,10 @@ import {
 import { Shirt } from "lucide-solid"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { toast } from "@/lib/toast"
 import { msg, T, useT } from "@/i18n"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
@@ -50,10 +54,11 @@ function preventRepeatedEnter(event: KeyboardEvent) {
 
 export function CustomizeAgentModal() {
   const t = useT()
-  const updateAgent = useUpdateChatAgent()
+  const updateAgent = useUpdateChatAgent({ notify: false })
 
   const target = () => customizeAgentTarget()
   const isOpen = () => target() !== null
+  const failure = createDialogFailure(target)
   const isMain = () => target()?.agent.kind === "main"
   const isPixelAgent = () => {
     const agent = target()?.agent
@@ -194,6 +199,7 @@ export function CustomizeAgentModal() {
     // means the personal graph, never "inherit whichever Space is active".
     const kg = agent.kgId || undefined
 
+    const failed = failure.begin()
     setSaving(true)
     try {
       // @tanstack/solid-query v6: mutate() returns Promise<ChatAgent> directly.
@@ -209,8 +215,8 @@ export function CustomizeAgentModal() {
         isMain() ? t(msg("Ditto updated")) : t(msg("Agent updated"))
       )
       closeCustomizeAgentModal()
-    } catch {
-      // useUpdateChatAgent's onError already toasts the failure.
+    } catch (error) {
+      failed(error, { operation: t(msg("Failed to update agent")) })
     } finally {
       setSaving(false)
     }
@@ -344,6 +350,8 @@ export function CustomizeAgentModal() {
               disabled={saving()}
             />
           </Show>
+
+          <DialogFailure failure={failure.current()} class="w-full" />
 
           <div class="customize-agent-modal__footer">
             <Button
