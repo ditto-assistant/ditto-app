@@ -10,13 +10,15 @@
 export type CsvDelimiter = "," | ";" | "\t"
 
 const DETECTION_ROWS = 100
+const DETECTION_CHARS = 64 * 1024
 
 /**
  * Find the separator a file uses. Comma is the default: another one is chosen
  * only when it splits the first row and more of the rows evenly than a comma
  * does, or as many when every comma could be a decimal mark (`Anna;1,5`).
  */
-export function detectCsvDelimiter(text: string): CsvDelimiter {
+export function detectCsvDelimiter(content: string): CsvDelimiter {
+  const text = detectionSample(content)
   let best: CsvDelimiter = ","
   let bestShare = evenRowShare(text, ",")
   for (const delimiter of [";", "\t"] as const) {
@@ -36,6 +38,14 @@ export function detectCsvDelimiter(text: string): CsvDelimiter {
   return best
 }
 
+/** The start of a large file, without the row the cut runs through. */
+function detectionSample(content: string): string {
+  if (content.length <= DETECTION_CHARS) return content
+  const start = content.slice(0, DETECTION_CHARS)
+  const lastBreak = Math.max(start.lastIndexOf("\n"), start.lastIndexOf("\r"))
+  return lastBreak > 0 ? start.slice(0, lastBreak) : start
+}
+
 /**
  * Share of the first rows that have the most common column count, or 0 when
  * the separator doesn't split most rows. Separators other than a comma must
@@ -52,9 +62,11 @@ function evenRowShare(text: string, delimiter: CsvDelimiter): number {
   return width > 1 ? count / widths.length : 0
 }
 
+/** Ignores the header when there are more rows: `Amount, EUR;Name`. */
 function onlyDecimalCommas(text: string): boolean {
   return !text
     .replace(/"[^"]*"/g, "")
+    .replace(/^[^\r\n]*[\r\n]+(?=\S)/, "")
     .replace(/\d,(?=\d)/g, "")
     .includes(",")
 }

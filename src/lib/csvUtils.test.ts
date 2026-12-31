@@ -70,6 +70,9 @@ describe("detectCsvDelimiter", () => {
   it.each<[string, string, string]>([
     ["semicolons without a header row", "Anna;1,5\nBen;2,5", ";"],
     ["semicolons with commas in text", "id;note, long\n1;a\n2;b, c, d", ";"],
+    ["a comma in the header", "Summe, Euro;Name;Datum\n1,5;Anna;2026", ";"],
+    ["a large file", "name;amount\n" + "Anna;1,5\n".repeat(20_000), ";"],
+    ["one very long row", "a;".repeat(100_000), ";"],
     ["quoted semicolon cells", '"a, b";"c"\n"d";"e;f"', ";"],
     ["tabs", "name\tamount\nAnna\t1,5", "\t"],
     ["a semicolon file with a shorter last row", "a;b;c\n1;2,5;3\n4;5", ";"],
