@@ -27,16 +27,20 @@ app.whenReady().then(async () => {
   const now = () => ({ visible: bar.isVisible(), focused: bar.isFocused(), events: events.splice(0), front: front() })
   const open = async () => { sh("open", "-a", "TextEdit"); await wait(1500); if (bar.isVisible()) bar.hide(); await wait(500); events.length = 0; launcher.open(); await wait(1000) }
   sh("osascript", "-e", 'tell application "TextEdit" to make new document')
-  await open(); say("opened", now()); esc(); await wait(700); say("esc with keyboard", now())
-  await open()
-  const b = bar.getBounds(), d = screen.getPrimaryDisplay().bounds
-  say("click", sh(process.env.CLICK, String(d.width - 40), String(d.height - 120)) || [b, d]); await wait(1000); say("after click away", now())
-  await open(); sh("open", "-a", "Finder"); await wait(1200); say("after switching app", now())
-  esc(); await wait(700); say("esc after switching app", now())
-  await open()
-  await bar.webContents.executeJavaScript(`document.querySelector('[title="Speak a prompt"]').click()`); await wait(300)
-  sh("open", "-a", "Finder"); await wait(1200); say("switched app while dictating", now())
-  esc(); await wait(700); say("then esc", now())
+  const page = (js) => bar.webContents.executeJavaScript(js)
+  for (const gap of [0, 20, 60, 150, 400]) {
+    await open(); events.length = 0
+    bar.hide(); if (gap) await wait(gap)
+    launcher.open(); await wait(900); say(`reopened after ${gap}ms`, now())
+    sh("open", "-a", "Finder"); await wait(800); say("  then switched app", now())
+    esc(); await wait(500); say("  then esc", now())
+  }
+  await open(); events.length = 0
+  const cover = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, show: false, frame: false, focusable: false, type: "panel", backgroundColor: "#000" })
+  cover.setAlwaysOnTop(true, "screen-saver"); cover.showInactive(); await wait(1000); say("covered by another window", now())
+  cover.destroy(); await wait(700); say("  uncovered", now())
+  sh("open", "-a", "Finder"); await wait(800); say("  then switched app", now())
+  esc(); await wait(500); say("  then esc", now())
   app.exit(0)
 }).catch((e) => { console.log("PROBE FAIL", e); app.exit(1) })
 setTimeout(() => { console.log("PROBE TIMEOUT"); app.exit(1) }, 120000)
