@@ -21378,8 +21378,9 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 #v2-top-drawer-root .top-drawer-dialog {
   --app-feedback-heading-height: 44px;
   --app-feedback-close-space: 0px;
+  --app-dialog-bottom: 16px;
   gap: 10px;
-  padding: 6px var(--app-feedback-inset) 16px;
+  padding: 6px var(--app-feedback-inset) var(--app-dialog-bottom);
   font-size: var(--app-feedback-body-size);
   line-height: 1.5;
   animation: feedback-enter 150ms ease-out;
@@ -21449,6 +21450,36 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   justify-content: center;
   gap: 4px 8px;
   min-width: 0;
+}
+/* Stays at the drawer's bottom edge while a tall body scrolls behind it. */
+#v2-top-drawer-root .top-drawer-dialog > [data-slot="dialog-pinned-actions"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: -10px calc(-1 * var(--app-feedback-inset)) 0;
+  padding: 10px var(--app-feedback-inset) var(--app-dialog-bottom);
+  background: var(--app-surface);
+}
+/* The actions carry the bottom padding; sticky can't reach into the dialog's. */
+#v2-top-drawer-root
+  .top-drawer-dialog:has(> [data-slot="dialog-pinned-actions"]) {
+  padding-bottom: 0;
+}
+/* Too little height to share: everything scrolls. */
+@media (max-height: 300px) {
+  #v2-top-drawer-root .top-drawer-dialog > [data-slot="dialog-pinned-actions"] {
+    position: static;
+  }
+}
+/* Keyboard focus must not land behind the pinned actions. */
+#v2-top-drawer-root
+  .top-drawer-dialog:has(> [data-slot="dialog-pinned-actions"])
+  > :not([data-slot="dialog-pinned-actions"])
+  :is(button, input) {
+  scroll-margin-bottom: 120px;
 }
 .feedback-dialog-error {
   display: grid;
@@ -21666,7 +21697,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     padding-block: 12px;
   }
   #v2-top-drawer-root .top-drawer-dialog {
-    padding-bottom: 14px;
+    --app-dialog-bottom: 14px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

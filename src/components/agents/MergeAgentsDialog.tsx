@@ -26,6 +26,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPinnedActions,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
@@ -314,26 +315,28 @@ export const MergeAgentsDialog: Component<{
           </Show>
         </div>
 
-        <DialogFailure failure={failure.current()} />
-        <DialogFooter class="gap-2">
-          <Button variant="outline" onClick={() => props.onOpenChange(false)}>
-            <T>Cancel</T>
-          </Button>
-          <Button
-            disabled={!target() || merge.isPending}
-            onKeyDown={(event) => {
-              // A failed merge can re-enable the button before keyup.
-              if (event.key !== "Enter" || !event.repeat) return
-              if (!isComposingKey(event)) event.preventDefault()
-            }}
-            onClick={confirm}
-          >
-            <GitMerge class="h-4 w-4" />
-            <Show when={merge.isPending} fallback={<T>Merge agents</T>}>
-              <T>Merging…</T>
-            </Show>
-          </Button>
-        </DialogFooter>
+        <DialogPinnedActions>
+          <DialogFailure failure={failure.current()} />
+          <DialogFooter class="gap-2">
+            <Button variant="outline" onClick={() => props.onOpenChange(false)}>
+              <T>Cancel</T>
+            </Button>
+            <Button
+              disabled={!target() || merge.isPending}
+              onKeyDown={(event) => {
+                // A failed merge can re-enable the button before keyup.
+                if (event.key !== "Enter" || !event.repeat) return
+                if (!isComposingKey(event)) event.preventDefault()
+              }}
+              onClick={confirm}
+            >
+              <GitMerge class="h-4 w-4" />
+              <Show when={merge.isPending} fallback={<T>Merge agents</T>}>
+                <T>Merging…</T>
+              </Show>
+            </Button>
+          </DialogFooter>
+        </DialogPinnedActions>
       </DialogContent>
     </Dialog>
   )

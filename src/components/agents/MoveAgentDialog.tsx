@@ -31,6 +31,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPinnedActions,
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
@@ -292,31 +293,33 @@ export const MoveAgentDialog: Component<{
           </Switch>
         </div>
 
-        <DialogFailure failure={failure.current()} />
-        <DialogFooter class="gap-2">
-          <Button
-            data-cancel-move
-            variant="outline"
-            onClick={() => props.onOpenChange(false)}
-          >
-            <T>Cancel</T>
-          </Button>
-          <Button
-            data-testid="move-agent-confirm"
-            disabled={!target() || !movable() || move.isPending}
-            onKeyDown={(event) => {
-              // A failed move can re-enable the button before keyup.
-              if (event.key !== "Enter" || !event.repeat) return
-              if (!isComposingKey(event)) event.preventDefault()
-            }}
-            onClick={confirm}
-          >
-            <ArrowRightLeft class="h-4 w-4" />
-            <Show when={move.isPending} fallback={<T>Move agent</T>}>
-              <T>Moving…</T>
-            </Show>
-          </Button>
-        </DialogFooter>
+        <DialogPinnedActions>
+          <DialogFailure failure={failure.current()} />
+          <DialogFooter class="gap-2">
+            <Button
+              data-cancel-move
+              variant="outline"
+              onClick={() => props.onOpenChange(false)}
+            >
+              <T>Cancel</T>
+            </Button>
+            <Button
+              data-testid="move-agent-confirm"
+              disabled={!target() || !movable() || move.isPending}
+              onKeyDown={(event) => {
+                // A failed move can re-enable the button before keyup.
+                if (event.key !== "Enter" || !event.repeat) return
+                if (!isComposingKey(event)) event.preventDefault()
+              }}
+              onClick={confirm}
+            >
+              <ArrowRightLeft class="h-4 w-4" />
+              <Show when={move.isPending} fallback={<T>Move agent</T>}>
+                <T>Moving…</T>
+              </Show>
+            </Button>
+          </DialogFooter>
+        </DialogPinnedActions>
       </DialogContent>
     </Dialog>
   )
