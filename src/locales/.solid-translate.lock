@@ -96497,6 +96497,18 @@
     "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there.": {
       "hash": "9b443f54ff5f986d",
       "source": "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there."
+    },
+    "Find Computer Use controls more easily": {
+      "hash": "fca88cba8d891e09",
+      "source": "Find Computer Use controls more easily"
+    },
+    "Keep Desktop call controls in view": {
+      "hash": "c7006ae7620c3788",
+      "source": "Keep Desktop call controls in view"
+    },
+    "The floating call controls in Ditto Desktop now stay visible when you are not hovering over them, so you can find the Computer Use button and other call controls more easily.": {
+      "hash": "0a2618b6908faf1a",
+      "source": "The floating call controls in Ditto Desktop now stay visible when you are not hovering over them, so you can find the Computer Use button and other call controls more easily."
     }
   }
 }
