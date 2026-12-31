@@ -1,5 +1,6 @@
 import { createSignal, flush } from "solid-js"
 import type { ThoughtTrainSeedItem } from "@/api/sessions"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const LABEL_LENGTH = 50
 
@@ -32,6 +33,21 @@ export function withNoteText(
     label: ownLabel ? item.label : text.slice(0, LABEL_LENGTH),
     content: text,
   }
+}
+
+/**
+ * Escape in an open note leaves only that note. The window closes on an Escape
+ * nobody has handled, so this one is marked as handled.
+ */
+export function onNoteEscape(event: KeyboardEvent, cancel: () => void) {
+  if (event.key !== "Escape" || isComposingKey(event)) return
+  event.preventDefault()
+  if (!event.repeat) cancel()
+}
+
+/** Holding the Escape that closed a note doesn't go on to close the window. */
+export function ignoreHeldEscape(event: KeyboardEvent) {
+  if (event.repeat && event.key === "Escape") event.preventDefault()
 }
 
 /** The added notes that are open for editing, with the text typed so far. */
@@ -84,6 +100,15 @@ export function createNoteEdits() {
         return next
       })
       return { notes }
+    },
+    /** Drops the typed text, so the note stays as it was. */
+    cancel: (id: string) => {
+      setEdits((previous) => {
+        const next = new Map(previous)
+        next.delete(id)
+        return next
+      })
+      setRefused((previous) => previous.filter((other) => other !== id))
     },
     reset: () => {
       setEdits(new Map())

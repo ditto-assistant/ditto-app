@@ -261,6 +261,31 @@ describe("NewAgentSheet", () => {
     })
   })
 
+  it.each(["Escape", "Cancel"])(
+    "leaves an open note as it was on %s, with the sheet open (DITTO-5132)",
+    (way) => {
+      render(() => <NewAgentSheet onClose={mocks.onClose} />)
+      typeInto(screen.getByLabelText("Add a note"), "Ship in Sept")
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+      flush()
+      const name = "Edit note Ship in Sept"
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+      const field = screen.getByRole("textbox", { name })
+      typeInto(field, "Something else")
+      expect(screen.queryByRole("button", { name: /^Remove note/ })).toBeNull()
+      if (way === "Escape") fireEvent.keyDown(field, { key: "Escape" })
+      else fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+      flush()
+      expect(field).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name })).toHaveFocus()
+      expect(
+        screen.getByRole("button", { name: "Remove note Ship in Sept" })
+      ).toBeInTheDocument()
+      expect(mocks.onClose).not.toHaveBeenCalled()
+    }
+  )
+
   it("edits an added note, and creates the agent with the new text (DITTO-5123)", async () => {
     render(() => <NewAgentSheet onClose={mocks.onClose} />)
     typeInto(screen.getByLabelText("Add a note"), "Ship date is Sept 21")
@@ -270,7 +295,9 @@ describe("NewAgentSheet", () => {
       screen.getByRole("button", { name: "Edit note Ship date is Sept 21" })
     )
     flush()
-    let field = screen.getByLabelText("Edit note")
+    let field = screen.getByRole("textbox", {
+      name: "Edit note Ship date is Sept 21",
+    })
     expect(field).toHaveFocus()
     typeInto(field, "Ship date is Sept 12")
     fireEvent.keyDown(field, { key: "Enter" })
@@ -282,12 +309,16 @@ describe("NewAgentSheet", () => {
 
     fireEvent.click(edit)
     flush()
-    field = screen.getByLabelText("Edit note")
+    field = screen.getByRole("textbox", {
+      name: "Edit note Ship date is Sept 12",
+    })
     typeInto(field, " ")
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
     flush()
     expect(field).toHaveFocus()
-    expect(field).toHaveAccessibleDescription("Write this note or remove it.")
+    expect(field).toHaveAccessibleDescription(
+      "Write something, or cancel to keep the note as it was."
+    )
     expect(mocks.createThread).not.toHaveBeenCalled()
 
     typeInto(field, "Ship date is Sept 14")
