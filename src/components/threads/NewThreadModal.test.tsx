@@ -1646,6 +1646,19 @@ describe("NewThreadModal", () => {
       expect(note).toHaveAccessibleDescription(
         "Add this note or clear it before saving."
       )
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(note, held)).toBe(false)
+      fireEvent.keyUp(note, { key: "Enter" })
+      expect(fireEvent.keyDown(note, { key: "Enter" })).toBe(true)
+      fireEvent.keyUp(note, { key: "Enter" })
+      const name = screen.getByRole("textbox", { name: "Agent name" })
+      name.focus()
+      fireEvent.keyDown(name, { key: "Enter" })
+      flush()
+      expect(note).toHaveFocus()
+      expect(fireEvent.keyDown(note, held)).toBe(false)
+      fireEvent.keyUp(note, { key: "Enter" })
+      expect(note).toHaveValue(draft)
       if (mode === "create") {
         fireEvent.click(screen.getByRole("button", { name: "Add note" }))
       } else {

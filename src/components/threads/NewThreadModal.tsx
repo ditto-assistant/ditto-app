@@ -624,6 +624,7 @@ export function NewThreadModal() {
     // Only explicitly added notes are sent. Never silently drop a draft.
     if (!isEditingChat() && !hasSharedContext() && noteText().trim()) {
       setNoteNeedsAction(true)
+      returningToNote = true
       noteRef?.focus()
       return
     }
@@ -1013,7 +1014,7 @@ export function NewThreadModal() {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let noteRef: HTMLTextAreaElement | undefined
 
-  // Add and Remove can return focus before the activation key is released.
+  // Add, Remove and save validation can return focus before keyup.
   let returningToNote = false
   const focusAfterNoteAction = (event: MouseEvent) => {
     returningToNote = event.detail === 0
