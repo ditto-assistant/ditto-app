@@ -871,7 +871,7 @@ function AccountLanding(props: {
               </Show>
             </div>
             <Show when={handle()}>
-              <p class="profile-handle">@{handle()}</p>
+              <p class="profile-handle [overflow-wrap:anywhere]">@{handle()}</p>
             </Show>
             <Show when={description()}>
               <p class="profile-description">{description()}</p>

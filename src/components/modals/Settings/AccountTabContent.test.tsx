@@ -723,6 +723,16 @@ describe("AccountTabContent", () => {
     })
   })
 
+  it("wraps the full saved handle on narrow screens", async () => {
+    const handle = "W".repeat(20)
+    mocks.userQuery.data = makeUser({ handle, username: handle })
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    expect(screen.getByText(`@${handle}`)).toHaveClass(
+      "[overflow-wrap:anywhere]"
+    )
+  })
+
   it("ignores a delayed handle refusal after the field changes", async () => {
     const save = Promise.withResolvers<{ handle: string }>()
     mocks.setDittoHandle.mockReturnValueOnce(save.promise)
