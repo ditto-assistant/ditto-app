@@ -379,6 +379,7 @@ const WorkflowsSurface: Component = () => {
   // otherwise put the old offset back once the taller list mounts again;
   // scrollPageToTop tells it this one is intended.
   const [scrollRoot, setScrollRoot] = createSignal<HTMLDivElement>()
+  const startAtTop = () => scrollPageToTop(scrollRoot())
 
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
@@ -529,7 +530,7 @@ const WorkflowsSurface: Component = () => {
     ],
     (_, previous) => {
       if (previous === undefined) return
-      scrollPageToTop(scrollRoot())
+      startAtTop()
       holdFocus(viewFocusTarget)
     }
   )
@@ -1123,7 +1124,7 @@ const WorkflowsSurface: Component = () => {
       // itself only renders once the list lands, after the router's transition
       // — by then the editor's scroll offset had come back. Start the new page
       // at its title once it has actually painted.
-      requestAnimationFrame(() => scrollPageToTop(scrollRoot()))
+      requestAnimationFrame(startAtTop)
       holdFocus(viewFocusTarget)
     })
   }
@@ -1363,6 +1364,7 @@ const WorkflowsSurface: Component = () => {
                               <AutomationDetail
                                 automation={selectedAutomation() as Automation}
                                 onBack={() => openAutomation(null)}
+                                onPageChange={startAtTop}
                                 onSelectRun={openRun}
                                 onDelete={() =>
                                   askToDelete(
@@ -1412,6 +1414,7 @@ const WorkflowsSurface: Component = () => {
                                 )
                               }}
                               onBack={() => openRecipe(null)}
+                              onPageChange={startAtTop}
                               onSelectRun={openRun}
                               onSelectScheduleRun={openAutomationRun}
                               onRemoveSchedule={(schedule) =>

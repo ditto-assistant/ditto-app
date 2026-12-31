@@ -294,8 +294,12 @@ export function useCreateAutomation(
 }
 
 export function useUpdateAutomation(
-  // The caller shows the failure itself, with its reference and a retry.
-  opts: { quietError?: boolean } = {}
+  opts: {
+    // The caller says it saved.
+    quietSuccess?: boolean
+    // The caller shows the failure itself, with its reference and a retry.
+    quietError?: boolean
+  } = {}
 ) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -312,7 +316,7 @@ export function useUpdateAutomation(
       queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "update" })
-      toast.success(t(msg("Schedule updated")))
+      if (!opts.quietSuccess) toast.success(t(msg("Schedule updated")))
     },
     onError: (e) => {
       if (opts.quietError) return
