@@ -17,9 +17,9 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT } from "@/i18n"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
-import { isCompletedByLimit } from "./runBudget"
+import { isCompletedByLimit, isOneTimeDone } from "./runBudget"
 import {
   ActionRow,
   cardBox,
@@ -56,7 +56,7 @@ const ScheduleCard: Component<Actions & { automation: Automation }> = (
   // that failed before that is in no other list.
   const notStarted = () =>
     sortRuns(
-      (runs.isPending ? [] : (queryData(runs)?.runs ?? [])).filter(
+      (latestQueryData(runs)?.runs ?? []).filter(
         (r) => !r.recipeRunId && r.status === "failed"
       ),
       "newest",
@@ -90,7 +90,9 @@ const ScheduleCard: Component<Actions & { automation: Automation }> = (
             }
           >
             <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-              <T>paused</T>
+              <Show when={isOneTimeDone(a())} fallback={<T>paused</T>}>
+                <T>Finished</T>
+              </Show>
             </span>
           </Show>
         </div>

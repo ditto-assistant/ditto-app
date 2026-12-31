@@ -197,6 +197,29 @@ describe("a workflow page's schedule", () => {
     })
   })
 
+  it("says a one-time schedule that ran is finished, not paused", () => {
+    const once = {
+      triggerType: "once",
+      enabled: false,
+      runAt: "2026-12-31T13:44:00Z",
+    }
+    show([schedule({ ...once, lastRunAt: "2026-12-31T13:44:02Z" })])
+    expect(section().getByText("Finished")).toBeTruthy()
+    expect(section().getByText("Next run").nextSibling).toHaveTextContent(
+      "none"
+    )
+    expect(section().queryByText("paused")).toBeNull()
+    // The short form other times on the page have: no seconds.
+    expect(section().getByText(/^Once at /).textContent).not.toMatch(
+      /:44:00|12\/31/
+    )
+    cleanup()
+
+    show([schedule(once)])
+    expect(section().queryByText("Finished")).toBeNull()
+    expect(section().getAllByText("paused")).toHaveLength(2)
+  })
+
   it("edits and removes the one picked of several", async () => {
     const second = schedule({ id: "a2", cronExpr: "0 18 * * *" })
     const { onRemoveSchedule } = show([schedule(), second])

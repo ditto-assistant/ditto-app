@@ -166,7 +166,10 @@ export function useAutomation(automationId: () => string | undefined) {
   })
 }
 
-/** Run history for one automation, polling while a run is in flight. */
+/**
+ * Run history for one automation, for the pages that list it. Polls while a run
+ * is in flight, and slowly otherwise: its schedule starts runs by itself.
+ */
 export function useAutomationRuns(automationId: () => string | undefined) {
   return useDittoQuery({
     queryKey: () => ["automation-runs", automationId() ?? ""],
@@ -177,7 +180,7 @@ export function useAutomationRuns(automationId: () => string | undefined) {
     refetchInterval: (q) => {
       const runs = q.state.data?.runs ?? []
       const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
-      if (active.length === 0) return false
+      if (active.length === 0) return 30_000
       // A parked run (awaiting_approval) won't change on its own, so poll it
       // slowly; only truly active runs warrant the fast 4s cadence.
       return active.every((r) => r.status === "awaiting_approval")

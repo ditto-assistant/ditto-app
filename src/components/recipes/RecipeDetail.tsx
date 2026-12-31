@@ -99,6 +99,7 @@ import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
+import { isOneTimeDone } from "@/components/workflows/runBudget"
 import { waitsForCreator } from "@/components/workflows/workflowAttention"
 import { WorkflowSchedules } from "@/components/workflows/WorkflowSchedules"
 import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
@@ -203,7 +204,7 @@ export const RecipeDetail: Component<{
           .find((s) => s.kind === "agentic")
           ?.goal?.trim() ?? "")
       : ""
-  const runs = useRecipeRuns(() => props.recipe.id)
+  const runs = useRecipeRuns(() => props.recipe.id, { watch: true })
   const activeGraph = useActiveGraphState()
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
@@ -246,9 +247,22 @@ export const RecipeDetail: Component<{
       : []
   }
 
-  // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
-  // the whole surface while the first fetch is pending.
-  const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
+  // Guarded: an unguarded runs.data read in render scope would suspend the whole
+  // surface while the first fetch is pending. A later poll that is under way or
+  // failed leaves the last answer up.
+  const runsList = () => latestQueryData(runs)?.runs ?? []
+  // What the Status card sums up: when it changes, the card reads again.
+  const statusBasis = createMemo(() =>
+    // Not `isSuccess`: a poll that failed once must not lose the comparison.
+    latestQueryData(runs) && props.schedules
+      ? JSON.stringify([
+          runsList().map((r) => [r.id, r.status]),
+          props.schedules.map((s) => [s.id, s.updatedAt]),
+        ])
+      : undefined
+  )
+  const scheduleDone = () =>
+    !!props.schedules?.length && props.schedules.every(isOneTimeDone)
   // Known, not assumed: the list is also empty while it loads or has failed.
   const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
   // One list, newest first unless the person picks another order.
@@ -661,6 +675,8 @@ export const RecipeDetail: Component<{
           <WorkflowStatusCard
             recipeId={props.recipe.id}
             onSelectRun={props.onSelectRun}
+            basis={statusBasis()}
+            scheduleDone={scheduleDone()}
           />
         </Show>
 
