@@ -24313,5 +24313,13 @@
   "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": "本地模型回答需要兼容的 Ditto Desktop 应用。请在此设备上打开或更新 Ditto Desktop，然后重新发送。在本地模式下，Ditto 绝不会回退到云端模型。",
   "Model verified and installed, but couldn't save it as your selected local model.": "模型已验证并安装，但无法将其保存为当前选定的本地模型。",
   "Switched active local model, but couldn't save your selection.": "已切换当前本地模型，但无法保存您的选择。",
-  "Local model removed, but couldn't clear your saved selection.": "本地模型已移除，但无法清除已保存的选择。"
+  "Local model removed, but couldn't clear your saved selection.": "本地模型已移除，但无法清除已保存的选择。",
+  "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": "这些是您未登录时的聊天。它们保存在这台电脑上，而不在您的 Ditto 账户中。退出登录即可继续聊天。",
+  "Couldn't read the chats on this computer.": "无法读取这台电脑上的聊天。",
+  "Finish in your browser": "请在浏览器中完成",
+  "Open the browser again": "再次打开浏览器",
+  "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": "我们已打开 auth.heyditto.ai。请在那里登录，确认显示的是此代码，然后批准。",
+  "You're signed in. Your local chats are in the account menu.": "您已登录。本地聊天在账户菜单中。",
+  "Your local chats stay on this computer.": "您的本地聊天会保留在这台电脑上。",
+  "Your local chats stay on this computer. After you sign in, open them from the account menu.": "您的本地聊天会保留在这台电脑上。登录后，可从账户菜单中打开。"
 }

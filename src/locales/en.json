@@ -24313,5 +24313,13 @@
   "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.",
   "Model verified and installed, but couldn't save it as your selected local model.": "Model verified and installed, but couldn't save it as your selected local model.",
   "Switched active local model, but couldn't save your selection.": "Switched active local model, but couldn't save your selection.",
-  "Local model removed, but couldn't clear your saved selection.": "Local model removed, but couldn't clear your saved selection."
+  "Local model removed, but couldn't clear your saved selection.": "Local model removed, but couldn't clear your saved selection.",
+  "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.",
+  "Couldn't read the chats on this computer.": "Couldn't read the chats on this computer.",
+  "Finish in your browser": "Finish in your browser",
+  "Open the browser again": "Open the browser again",
+  "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.",
+  "You're signed in. Your local chats are in the account menu.": "You're signed in. Your local chats are in the account menu.",
+  "Your local chats stay on this computer.": "Your local chats stay on this computer.",
+  "Your local chats stay on this computer. After you sign in, open them from the account menu.": "Your local chats stay on this computer. After you sign in, open them from the account menu."
 }

@@ -430,6 +430,48 @@ describe("DesktopLauncherController", () => {
     }
   })
 
+  it("says at once that a switch it had to ask about failed", async () => {
+    twoAccounts()
+    mocks.switchAccount.mockRejectedValue(new Error("ended"))
+    let dirty = true
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => dirty,
+      beforeLeave: async () => {
+        dirty = false
+        return true
+      },
+    })
+    try {
+      const { api, prompt } = mount()
+      prompt(inStudio)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(mocks.switchAccount).toHaveBeenCalled()
+      expect(api.promptDone).toHaveBeenCalledWith(
+        "p",
+        false,
+        expect.any(String)
+      )
+    } finally {
+      unregister()
+    }
+  })
+
+  it("puts an agent in no scope while its account is unknown", async () => {
+    twoAccounts()
+    setOpenSpace("kg-acme")
+    setUser({ uid: "u2" })
+    const { api } = mount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.publish).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        agents: [
+          expect.objectContaining({ scopes: [] }),
+          expect.objectContaining({ scopes: [] }),
+        ],
+      })
+    )
+  })
+
   it("names the account of each agent once there are two", async () => {
     twoAccounts()
     const { api } = mount()

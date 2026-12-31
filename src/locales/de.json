@@ -24313,5 +24313,13 @@
   "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": "Antworten mit lokalem Modell erfordern eine kompatible Ditto Desktop-App. Öffne oder aktualisiere Ditto Desktop auf diesem Gerät und sende die Nachricht erneut. Ditto wechselt im lokalen Modus niemals zu Cloud-Modellen.",
   "Model verified and installed, but couldn't save it as your selected local model.": "Modell verifiziert und installiert, konnte aber nicht als ausgewähltes lokales Modell gespeichert werden.",
   "Switched active local model, but couldn't save your selection.": "Aktives lokales Modell gewechselt, aber deine Auswahl konnte nicht gespeichert werden.",
-  "Local model removed, but couldn't clear your saved selection.": "Das lokale Modell wurde entfernt, aber deine gespeicherte Auswahl konnte nicht gelöscht werden."
+  "Local model removed, but couldn't clear your saved selection.": "Das lokale Modell wurde entfernt, aber deine gespeicherte Auswahl konnte nicht gelöscht werden.",
+  "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": "Chats aus der Zeit, als du abgemeldet warst. Sie sind auf diesem Computer gespeichert, nicht in deinem Ditto-Konto. Melde dich ab, um einen fortzusetzen.",
+  "Couldn't read the chats on this computer.": "Die Chats auf diesem Computer konnten nicht gelesen werden.",
+  "Finish in your browser": "Im Browser abschließen",
+  "Open the browser again": "Browser erneut öffnen",
+  "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": "Wir haben auth.heyditto.ai geöffnet. Melde dich dort an, prüfe, ob dieser Code angezeigt wird, und bestätige.",
+  "You're signed in. Your local chats are in the account menu.": "Du bist angemeldet. Deine lokalen Chats findest du im Kontomenü.",
+  "Your local chats stay on this computer.": "Deine lokalen Chats bleiben auf diesem Computer.",
+  "Your local chats stay on this computer. After you sign in, open them from the account menu.": "Deine lokalen Chats bleiben auf diesem Computer. Nach der Anmeldung öffnest du sie über das Kontomenü."
 }
