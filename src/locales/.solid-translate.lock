@@ -94709,6 +94709,34 @@
     "Preserve notes after save validation": {
       "hash": "97e482322880f6f3",
       "source": "Preserve notes after save validation"
+    },
+    "Find every agent in the filter menu": {
+      "hash": "2344c6a3c489762a",
+      "source": "Find every agent in the filter menu"
+    },
+    "Holding Enter in the account switcher no longer activates a selection repeatedly.": {
+      "hash": "e528851ecf40f651",
+      "source": "Holding Enter in the account switcher no longer activates a selection repeatedly."
+    },
+    "Keep account selection steady when pressing Enter": {
+      "hash": "7aa501cfc6ed71ad",
+      "source": "Keep account selection steady when pressing Enter"
+    },
+    "See profile link errors next to the field": {
+      "hash": "afd4babe4f5d1ea0",
+      "source": "See profile link errors next to the field"
+    },
+    "Smoother account and agent settings": {
+      "hash": "d5d5ccff8726f327",
+      "source": "Smoother account and agent settings"
+    },
+    "The agent filter now shows the full list as you scroll, and the Sort by option stays within reach for long lists.": {
+      "hash": "9cc7e5c932c2c840",
+      "source": "The agent filter now shows the full list as you scroll, and the Sort by option stays within reach for long lists."
+    },
+    "When a profile link is invalid, its error now appears beside the field that needs attention.": {
+      "hash": "9b63baf40e3108de",
+      "source": "When a profile link is invalid, its error now appears beside the field that needs attention."
     }
   }
 }
