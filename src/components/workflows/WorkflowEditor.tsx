@@ -1861,6 +1861,12 @@ export const WorkflowEditor: Component<{
   }
   const canTry = () =>
     !!recipeSpec() && !validationError() && !saving() && !!tryRun()?.ok
+  // The needed inputs a try still waits for: no value yet, or one that
+  // doesn't fit. Their fields are near the top of the editor.
+  const tryMissing = createMemo(() => {
+    const run = tryRun()
+    return run && !run.ok ? run.missing : []
+  })
   const tryNow = () => {
     const spec = recipeSpec()
     const run = tryRun()
@@ -2030,6 +2036,23 @@ export const WorkflowEditor: Component<{
   let tryStatusEl: HTMLDivElement | undefined
   const reducedMotion = useReducedMotion()
   const tryFromActions = () => {
+    // It can't start without a value: go to the field that takes it.
+    const missing = tryMissing()[0]
+    if (missing) {
+      const field = [
+        ...(tryStatusEl?.querySelectorAll<HTMLElement>(
+          "[data-rehearsal-need]"
+        ) ?? []),
+      ]
+        .find((el) => el.dataset.rehearsalNeed === missing.name)
+        ?.querySelector<HTMLElement>("input, select")
+      field?.focus({ preventScroll: true })
+      field?.scrollIntoView?.({
+        behavior: reducedMotion() ? "auto" : "smooth",
+        block: "center",
+      })
+      return
+    }
     tryNow()
     // Nothing started (the button is still there): focus stays on it.
     if (tryOffered()) return
@@ -4696,6 +4719,14 @@ export const WorkflowEditor: Component<{
               Trying it runs it once now, without posting or sending anything.
               Free.
             </T>
+            <Show when={tryMissing().length}>
+              {" "}
+              <span class="text-foreground">
+                {t(msg("It needs a value for {{inputs}} first."), {
+                  inputs: andList(tryMissing().map(inputLabel), t),
+                })}
+              </span>
+            </Show>
           </p>
         </Show>
 
@@ -4790,7 +4821,7 @@ export const WorkflowEditor: Component<{
           <Show when={tryFirst()}>
             <PrimaryAction
               type="button"
-              disabled={!canTry()}
+              disabled={!canTry() && !(tryMissing().length && !saving())}
               aria-describedby="wf-try-first-note"
               onClick={tryFromActions}
             >
@@ -4837,7 +4868,7 @@ export const WorkflowEditor: Component<{
           {/* A saved workflow can be tried from here too: saving leads. */}
           <Show when={tryBeside()}>
             <SecondaryAction
-              disabled={!canTry()}
+              disabled={!canTry() && !(tryMissing().length && !saving())}
               aria-describedby="wf-try-first-note"
               onClick={tryFromActions}
             >

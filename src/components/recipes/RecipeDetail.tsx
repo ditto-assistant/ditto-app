@@ -179,6 +179,9 @@ export const RecipeDetail: Component<{
   // The editor opened over this page, or closed back to it.
   onPageChange?: () => void
   onArchived?: () => void
+  // Opened by Run now elsewhere: the page starts with its inputs form open.
+  askInputs?: boolean
+  onInputsClosed?: () => void
   writable?: boolean
 }> = (props) => {
   const t = useT()
@@ -188,7 +191,12 @@ export const RecipeDetail: Component<{
   createEffect(editing, (_, previous) => {
     if (previous !== undefined) props.onPageChange?.()
   })
-  const [showInputs, setShowInputs] = createSignal(false)
+  const [showInputs, setShowInputs] = createSignal(
+    untrack(() => props.askInputs ?? false)
+  )
+  createEffect(showInputs, (open) => {
+    if (!open) props.onInputsClosed?.()
+  })
   // The full recipe the form edits — snapshotted at Edit-click time so the form
   // is NEVER seeded from the partial list row (which omits steps/edges/inputs);
   // seeding from that and saving would wipe the whole graph.

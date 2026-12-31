@@ -429,7 +429,7 @@ export const WorkflowOwnershipFields: Component<
           <option value="never">{t(msg("Never"))}</option>
         </select>
         <Show when={notifyWhen() === "matters"}>
-          <label for={notifyAboutId} class="sr-only">
+          <label for={notifyAboutId} class={fieldLabel}>
             <T>What matters to you</T>
           </label>
           <Input
@@ -438,9 +438,7 @@ export const WorkflowOwnershipFields: Component<
             value={routing().notify?.about ?? ""}
             maxlength={WORKFLOW_NOTIFY_ABOUT_MAX}
             onInput={(e) => updateNotify({ about: e.currentTarget.value })}
-            placeholder={t(
-              msg("What matters? For example: a flight under $400 (optional)")
-            )}
+            placeholder={t(msg("e.g. a flight under $400 (optional)"))}
           />
         </Show>
         <p class={helperText}>

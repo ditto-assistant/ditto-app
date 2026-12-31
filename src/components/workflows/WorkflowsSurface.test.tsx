@@ -10,7 +10,15 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Loading } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
@@ -352,6 +360,8 @@ vi.mock("@/components/recipes/RecipeDetail", () => ({
   RecipeDetail: (props: {
     recipe: { name: string }
     onBack?: () => void
+    askInputs?: boolean
+    onInputsClosed?: () => void
     initialRunOrder?: string
     onRunOrderChange?: (order: string) => void
     onSelectRun?: (id: string) => void
@@ -362,6 +372,7 @@ vi.mock("@/components/recipes/RecipeDetail", () => ({
         Back to workflows
       </button>
       <p data-testid="recipe-page">{props.recipe.name}</p>
+      <p>Asks for inputs: {props.askInputs ? "yes" : "no"}</p>
       <p>Order: {props.initialRunOrder ?? "default"}</p>
       <button type="button" onClick={() => props.onRunOrderChange?.("oldest")}>
         Sort oldest first
@@ -2109,6 +2120,31 @@ describe("focus after the pressed button goes away", () => {
     expect(screen.getByTestId("recipe-page")).toHaveTextContent(
       "Research workflow"
     )
+  })
+
+  // DITTO-5149: the page opened without its form, so nothing seemed to happen.
+  it("Run now on a workflow with inputs opens its page asking for them", async () => {
+    state.showRecipes = true
+    Object.assign(recipe, {
+      inputSchema: [{ name: "city", type: "string", required: true }],
+    })
+    onTestFinished(() => {
+      Reflect.deleteProperty(recipe, "inputSchema")
+    })
+    renderSurface(new QueryClient())
+    flush()
+
+    await press("Run now: Research workflow")
+    expect(await screen.findByText("Asks for inputs: yes")).toBeVisible()
+
+    // Opened from its row instead, it only shows the workflow.
+    await press("Back to workflows")
+    const open = await screen.findByRole("button", {
+      name: /^Research workflow/,
+    })
+    fireEvent.click(open)
+    flush()
+    expect(await screen.findByText("Asks for inputs: no")).toBeVisible()
   })
 
   // Rows share the same buttons, so each button names its workflow.
