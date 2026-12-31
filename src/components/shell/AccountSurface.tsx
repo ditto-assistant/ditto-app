@@ -57,6 +57,7 @@ import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
 import { localeEndonym, msg, useAppLocale, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import type { DittoAccountSession } from "@/lib/firebase"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { isPayAsYouGoPlan, planTierDisplayName } from "@/lib/planTierNames"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
@@ -70,6 +71,12 @@ import type { JSX } from "@solidjs/web"
 // A store trial is a paid plan in its free period: show plan management, not the upsell.
 const isPaidSubscriptionStatus = (status: string | null | undefined) =>
   status === "active" || status === "trialing"
+
+// Opening or closing the chooser moves focus before Enter is released.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 interface AccountSurfaceProps {
   settingsSurface: JSX.Element
@@ -737,6 +744,7 @@ function AccountLanding(props: {
   }
 
   const handleAccountSwitcherKeyDown = (event: KeyboardEvent): void => {
+    preventRepeatedEnter(event)
     if (event.key === "Escape") {
       event.preventDefault()
       closeAccountSwitcher()
@@ -842,6 +850,7 @@ function AccountLanding(props: {
                     aria-haspopup="menu"
                     aria-expanded={accountSwitcherOpen() ? "true" : "false"}
                     aria-controls="account-switcher"
+                    onKeyDown={preventRepeatedEnter}
                     onClick={toggleAccountSwitcher}
                   >
                     {/* An address is only worth showing when it tells saved
