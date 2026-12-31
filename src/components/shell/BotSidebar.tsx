@@ -196,8 +196,8 @@ function WorkingLabel(props: { name: string; needsYou?: boolean }) {
   )
 }
 
-// Back to agents can restore focus to Ditto before Enter is released.
-function preventMainRepeat(event: KeyboardEvent) {
+// Back and a failed retry can restore focus before Enter is released.
+function preventRepeatedEnter(event: KeyboardEvent) {
   if (event.key === "Enter" && event.repeat && !isComposingKey(event))
     event.preventDefault()
 }
@@ -1586,7 +1586,8 @@ export default function BotSidebar(props: {
                       }}
                       onKeyDown={(event) => {
                         if (!reorder.active()) {
-                          if (agent().kind === "main") preventMainRepeat(event)
+                          if (agent().kind === "main")
+                            preventRepeatedEnter(event)
                           press.onKeyDown(event)
                           return
                         }
@@ -1685,7 +1686,7 @@ export default function BotSidebar(props: {
                       onPointerCancel={mainPress.onPointerCancel}
                       onContextMenu={mainPress.onContextMenu}
                       onKeyDown={(event) => {
-                        preventMainRepeat(event)
+                        preventRepeatedEnter(event)
                         mainPress.onKeyDown(event)
                       }}
                       onClick={(event) => {
@@ -1797,6 +1798,7 @@ export default function BotSidebar(props: {
                 <button
                   type="button"
                   data-agent-directory-retry=""
+                  onKeyDown={preventRepeatedEnter}
                   onClick={(event) =>
                     void retryAgentDirectory(event, directory.retry, () =>
                       JSON.stringify([kgID(), navigationState()])
