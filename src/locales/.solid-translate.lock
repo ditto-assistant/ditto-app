@@ -94585,6 +94585,58 @@
     "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking.": {
       "hash": "ff204b3783656bd4",
       "source": "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking."
+    },
+    "Find MCP server actions in a cleaner layout": {
+      "source": "Find MCP server actions in a cleaner layout",
+      "hash": "5302742fccc68239"
+    },
+    "Get clearer workflow troubleshooting tips": {
+      "source": "Get clearer workflow troubleshooting tips",
+      "hash": "6e3bf0325e6e4c03"
+    },
+    "Know what to check after a Code step fails": {
+      "source": "Know what to check after a Code step fails",
+      "hash": "2b0a275bf7d3fbf1"
+    },
+    "MCP server card actions now stack neatly on smaller screens, making them easier to find and use on mobile.": {
+      "source": "MCP server card actions now stack neatly on smaller screens, making them easier to find and use on mobile.",
+      "hash": "401c3dabfe68e043"
+    },
+    "Use MCP settings more easily on mobile": {
+      "source": "Use MCP settings more easily on mobile",
+      "hash": "29e35ae80e7b2e8f"
+    },
+    "When a workflow's Code step fails, its troubleshooting guidance now points you to check the step's code, so you know where to start.": {
+      "source": "When a workflow's Code step fails, its troubleshooting guidance now points you to check the step's code, so you know where to start.",
+      "hash": "94a64112a9a3ce27"
+    },
+    "Choose the right profile and conversation": {
+      "hash": "8969c5b54854f53c",
+      "source": "Choose the right profile and conversation"
+    },
+    "Get help enabling Accessibility": {
+      "hash": "7c7615057e42978f",
+      "source": "Get help enabling Accessibility"
+    },
+    "If sending needs Accessibility permission, a setup card stays with System Settings while you enable it, then brings the launcher back so you can continue.": {
+      "hash": "f669237c164a6ff4",
+      "source": "If sending needs Accessibility permission, a setup card stays with System Settings while you enable it, then brings the launcher back so you can continue."
+    },
+    "Message from the Ditto Desktop launcher": {
+      "hash": "ecc80139482283ea",
+      "source": "Message from the Ditto Desktop launcher"
+    },
+    "Pick a Chrome profile and choose from the chats or projects listed by a supported AI app. Ditto keeps your chosen conversation selected even if the app reorders its list.": {
+      "hash": "0a7357028cc5dead",
+      "source": "Pick a Chrome profile and choose from the chats or projects listed by a supported AI app. Ditto keeps your chosen conversation selected even if the app reorders its list."
+    },
+    "Send messages and pictures to your open chats": {
+      "hash": "5e287d179ada4d38",
+      "source": "Send messages and pictures to your open chats"
+    },
+    "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message.": {
+      "hash": "f1b69815de563790",
+      "source": "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message."
     }
   }
 }
