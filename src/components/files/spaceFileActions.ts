@@ -25,11 +25,13 @@ export function canCopyFile(file: AgentArtifact) {
   )
 }
 
+/** "notes.txt" is stored as "notes.txt.md", and a spreadsheet as ".xlsx.md". */
+const innerExtension = (path: string): string =>
+  importedTextExtension(path) || /(\.xlsx)\.md$/i.exec(path)?.[1] || ""
+
 export function copyPath(path: string) {
-  // "notes.txt" is stored as "notes.txt.md", and a spreadsheet as ".xlsx.md":
   // "copy" goes before both extensions.
-  const inner =
-    importedTextExtension(path) || /(\.xlsx)\.md$/i.exec(path)?.[1] || ""
+  const inner = innerExtension(path)
   const dot = path.lastIndexOf(".") - inner.length
   return dot > path.lastIndexOf("/") + 1
     ? path.slice(0, dot) + " copy" + path.slice(dot)
@@ -94,19 +96,43 @@ export function fileFolderPath(path: string) {
   return splitPath(path)[0]
 }
 
+const suffix = (path: string): string | undefined =>
+  splitPath(path)[1]
+    .match(/\.[^.]+$/)?.[0]
+    ?.toLowerCase()
+
+export type FilePathProblem =
+  | "empty"
+  | "ends-with-slash"
+  | "starts-with-slash"
+  | "empty-folder"
+  | "dots"
+  | "backslash"
+  | "outer-space"
+  | "extension"
+
+/** The first thing wrong with a typed folder and file name, or null. */
+export function filePathProblem(
+  path: string,
+  original: string
+): FilePathProblem | null {
+  if (!path.trim()) return "empty"
+  if (/[\\\r\n]/.test(path)) return "backslash"
+  const parts = path.split("/").map((part) => part.trim())
+  if (!parts.at(-1)) return "ends-with-slash"
+  if (!parts[0]) return "starts-with-slash"
+  if (parts.includes("")) return "empty-folder"
+  if (path !== path.trim()) return "outer-space"
+  if (path.split("/").some((part) => part === "." || part === ".."))
+    return "dots"
+  return suffix(path) === suffix(original) ? null : "extension"
+}
+
 export function validFilePath(path: string, original: string) {
-  const suffix = (value: string) =>
-    value
-      .split("/")
-      .pop()
-      ?.match(/\.[^.]+$/)?.[0]
-      ?.toLowerCase()
-  return (
-    path === path.trim() &&
-    !/[\\\r\n]/.test(path) &&
-    path
-      .split("/")
-      .every((part) => part.trim() && part !== "." && part !== "..") &&
-    suffix(path) === suffix(original)
-  )
+  return filePathProblem(path, original) === null
+}
+
+/** The extension a name for this stored file can end with, or "". */
+export function nameExtension(path: string): string {
+  return innerExtension(path) || suffix(path) || ""
 }

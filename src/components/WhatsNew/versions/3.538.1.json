@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Desktop call controls in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Find Computer Use controls more easily",
+          "description": "The floating call controls in Ditto Desktop now stay visible when you are not hovering over them, so you can find the Computer Use button and other call controls more easily."
+        }
+      ]
+    }
+  ]
+}

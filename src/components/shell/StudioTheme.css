@@ -76,7 +76,7 @@ html
   :is(
     button,
     a,
-    input:not(.directory-search-input),
+    input:not(.directory-search-input, .library-search-input),
     select,
     textarea
   ):focus-visible {
@@ -97,15 +97,23 @@ html
   border-radius: 8px;
   box-shadow: none;
 }
+/* The shared focus ring would draw a second, square box inside the field. */
+html .product-shell.studio-shell .library-search-input:focus-visible {
+  box-shadow: none;
+}
 /* The search field, not its bare input, carries the keyboard outline so the
    icon sits inside it (DITTO-2861). Touch screens keep only the border change
    from .directory-search:focus-within. */
 @media not all and (hover: none) and (pointer: coarse) {
   html
     .product-shell.studio-shell
-    .directory-search:has(.directory-search-input:focus-visible) {
+    :is(
+      .directory-search:has(.directory-search-input:focus-visible),
+      .library-search:has(.library-search-input:focus-visible)
+    ) {
     outline: 2px solid var(--app-action);
     outline-offset: 3px;
+    box-shadow: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

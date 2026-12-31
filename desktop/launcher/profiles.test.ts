@@ -73,6 +73,7 @@ const view = (input: Partial<ViewInput>) =>
     },
     commands: [],
     runs: {},
+    music: null,
     shortcutActive: true,
     spotlight: "none",
     now: NOW,

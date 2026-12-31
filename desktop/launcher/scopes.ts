@@ -113,7 +113,7 @@ export function adoptScopes(
         kind,
         name,
         main,
-        color: old?.color ?? freeColor(live, next),
+        color: old?.color ?? freeColor(next),
         shortcut: old?.shortcut ?? null,
       },
     }
@@ -121,15 +121,12 @@ export function adoptScopes(
   return next
 }
 
-function freeColor(
-  live: readonly LauncherScope[],
-  saved: Record<string, SavedScope>
-): ScopeColor {
+function freeColor(saved: Record<string, SavedScope>): ScopeColor {
   // An organization or account shares a color with another only once all are
-  // taken, however many Spaces there are.
+  // taken, however many Spaces there are. One that is signed out keeps its own.
   const uses = (color: ScopeColor) =>
-    live
-      .filter(({ id }) => saved[id]?.color === color)
+    Object.values(saved)
+      .filter((scope) => scope.color === color)
       .reduce((sum, { kind }) => sum + (kind === "space" ? 1 : 1000), 0)
   return SCOPE_COLORS.reduce((best, color) =>
     uses(color) < uses(best) ? color : best
@@ -212,7 +209,8 @@ const isKey = (key: string) =>
 
 /**
  * A shortcut that can be taken from every app. ⌘ and one key is what apps use
- * for their own, such as Copy, so that needs another modifier.
+ * for their own, such as Copy, so that needs another modifier. ⌃
+ * and a letter is what terminals use, such as ⌃C to stop a command.
  */
 export function isAccelerator(value: unknown): value is string {
   if (typeof value !== "string") return false
@@ -223,7 +221,8 @@ export function isAccelerator(value: unknown): value is string {
   if (!isKey(key) || at.some((index, i) => index <= (at[i - 1] ?? -1)))
     return false
   if (F_KEY.test(key)) return true
-  if (parts.includes("Control") || parts.includes("Alt")) return true
+  if (parts.includes("Alt")) return true
+  if (parts.includes("Control")) return parts.length > 1 || !/^[A-Z]$/.test(key)
   return parts.includes("Command") && (key === "Space" || parts.length > 1)
 }
 

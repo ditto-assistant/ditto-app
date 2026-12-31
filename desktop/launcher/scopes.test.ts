@@ -49,8 +49,23 @@ describe("scope shortcuts", () => {
   })
 
   it("leaves every app its own keys", () => {
-    const works = ["Alt+1", "Control+Alt+Left", "Shift+Command+A", "F5"]
-    const doesNot = ["Command+C", "A", "Shift+A", "Alt+Escape", "Alt+", ""]
+    const works = [
+      "Alt+1",
+      "Alt+C",
+      "Control+1",
+      "Control+Alt+Left",
+      "Shift+Command+A",
+      "F5",
+    ]
+    const doesNot = [
+      "Command+C",
+      "Control+C",
+      "A",
+      "Shift+A",
+      "Alt+Escape",
+      "Alt+",
+      "",
+    ]
     expect(works.filter(isAccelerator)).toEqual(works)
     expect(doesNot.filter(isAccelerator)).toEqual([])
     // The same keys are always written the same way.
@@ -72,6 +87,12 @@ describe("saved scopes", () => {
       color: "pink",
       shortcut: "Alt+1",
     })
+  })
+
+  it("keeps the color of an account that is signed out for it", () => {
+    const first = adoptScopes({}, [live("studio")])
+    const both = adoptScopes(first, [live("acme")])
+    expect(both.acme.color).not.toBe(both.studio.color)
   })
 
   it("still offers one with a shortcut before Ditto has opened", () => {
@@ -149,6 +170,7 @@ describe("the bar in a scope", () => {
       spotlight: "none",
       commands: [],
       runs: {},
+      music: null,
       now: 0,
       ...more,
     })

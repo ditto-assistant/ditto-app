@@ -321,6 +321,41 @@ button:focus-visible {
   color: var(--muted);
   font-size: 12px;
 }
+.row__icon .row__cover {
+  object-fit: cover;
+  border-radius: 6px;
+}
+.music {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.music__button {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.music__button:hover {
+  color: var(--ink);
+  background: var(--raised);
+}
+.music__button.is-on {
+  color: var(--ink);
+}
+.music__button.is-on::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  border-radius: 50%;
+}
 .foot {
   flex: none;
   display: flex;

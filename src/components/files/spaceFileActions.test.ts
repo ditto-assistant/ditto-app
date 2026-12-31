@@ -4,8 +4,10 @@ import {
   copiedFile,
   copyFieldValue,
   copyPath,
+  filePathProblem,
   movedFile,
   moveFieldValue,
+  nameExtension,
   spaceFileLink,
   validFilePath,
 } from "./spaceFileActions"
@@ -123,6 +125,29 @@ describe("Library file actions", () => {
       path: "Docs/Notes 12-31.md",
       title: "Notes 12/31",
     })
+  })
+  it.each([
+    ["", "empty"],
+    ["  ", "empty"],
+    ["Trips/", "ends-with-slash"],
+    ["Trips/Plan.md/", "ends-with-slash"],
+    ["/Plan.md", "starts-with-slash"],
+    ["a//Plan.md", "empty-folder"],
+    ["a/../Plan.md", "dots"],
+    ["a\\b.md", "backslash"],
+    ["Plan.md ", "outer-space"],
+    ["Plan.html", "extension"],
+    ["Trips/Plan.md", null],
+  ])("names what is wrong with %j (DITTO-5159)", (typed, problem) => {
+    expect(filePathProblem(typed, "Plan.md")).toBe(problem)
+  })
+  it.each([
+    ["Docs/plan.md", ".md"],
+    ["notes.txt.md", ".txt"],
+    ["Budget.xlsx.md", ".xlsx"],
+    ["v1.2/notes", ""],
+  ])("offers the ending people see for %s", (path, extension) => {
+    expect(nameExtension(path)).toBe(extension)
   })
   it("allows nested folders without changing the file type", () => {
     expect(validFilePath("Team notes/2026/Plan.md", "Plan.md")).toBe(true)

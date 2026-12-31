@@ -228,10 +228,11 @@
   font-weight: 400;
 }
 
+/* Starts in line with the Files, Links and Media tabs above. */
 .library-groups {
   display: flex;
   gap: 4px;
-  margin-bottom: 4px;
+  margin: 0 8px 4px;
 }
 .library-groups button {
   min-height: 32px;

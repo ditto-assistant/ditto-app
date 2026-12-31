@@ -106,6 +106,7 @@ const view = (input: Partial<ViewInput>) =>
     },
     commands: [],
     runs: {},
+    music: null,
     shortcutActive: true,
     spotlight: "none",
     now: NOW,
@@ -260,6 +261,27 @@ describe("launcher view", () => {
     const row = "Open Ditto to See Your Agents"
     expect(titles({ agents: [], connected: false })).toContain(row)
     expect(titles({ agents: [] })).not.toContain(row)
+  })
+
+  it("puts what plays on top, and its buttons under the app it plays in", () => {
+    const music = {
+      appId: apps[1].id,
+      appName: "Slack",
+      title: "Tide",
+      artist: "",
+      playing: true,
+      next: true,
+      previous: true,
+      repeat: null,
+      shuffle: null,
+      art: "",
+    }
+    expect(titles({ music })[0]).toBe("Tide")
+    expect(titles({ music, text: "slack" }).slice(0, 2)).toEqual([
+      "Slack",
+      "Tide",
+    ])
+    expect(titles({ music, text: "pause" })[0]).toBe("Pause")
   })
 
   it("keeps a name search on the app, with asking Ditto one step away", () => {

@@ -331,7 +331,13 @@ export default function DesktopLauncherController() {
       const refuse = () => resolve(false)
       if (!afterPendingSurfaceLeave(() => {}, refuse, refuse)) refuse()
     })
-    if (!held) await enter()
+    if (!held) {
+      try {
+        await enter()
+      } catch {
+        return false
+      }
+    }
     const opened = await Promise.race([until(entered, OPEN_MS), refused])
     waiting = false
     if (!opened) return false
