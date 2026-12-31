@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "See what each workflow run received",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review run inputs and return to your place",
+          "description": "The run page, Run history, and recent failures now show workflow run inputs. The Run now form supports keyboard focus and Return to start a run, and returning from a run restores your previous place and sort order."
+        }
+      ]
+    },
+    {
+      "title": "Manage catch-up items faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Swipe to snooze or dismiss",
+          "description": "Swipe a catch-up item left to dismiss it or right to choose when it should return. You can use the same actions from buttons, and saving one item no longer rebuilds the others."
+        }
+      ]
+    },
+    {
+      "title": "Start with a smaller automatic top-up",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Offer a $5 refill to qualifying accounts",
+          "description": "When supported for an account, onboarding now starts automatic top-up offers at $5 instead of $25. Before authorizing a refill, you can review the full charge, including the processing fee."
+        }
+      ]
+    }
+  ]
+}

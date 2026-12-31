@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Take action on pull requests from chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Approve and merge when you ask",
+          "description": "PR chats can now approve and merge pull requests when requested. Completed actions now appear as complete, while actions waiting for approval remain clearly marked as drafts."
+        }
+      ]
+    }
+  ]
+}

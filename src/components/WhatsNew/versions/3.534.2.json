@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Create to-dos more comfortably on phones",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the to-do form readable as you type",
+          "description": "The title field grows with your text, and search and link suggestions stay visible. When an epic suggestion appears, the field you're editing stays in place."
+        }
+      ]
+    }
+  ]
+}
