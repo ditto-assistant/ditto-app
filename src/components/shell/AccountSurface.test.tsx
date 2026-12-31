@@ -232,6 +232,11 @@ vi.mock("@/hooks/usePersistentAvatarSrc", () => ({
   usePersistentAvatarSrc: (source: () => string | null) => source,
 }))
 
+vi.mock("@/hooks/useSovereignMemory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useSovereignMemory")>()),
+  useSovereignStatus: () => ({ isSuccess: true, data: { enrolled: false } }),
+}))
+
 vi.mock("@/hooks/useHippiusStorage", () => ({
   useHippiusStorage: () => ({
     get data() {
