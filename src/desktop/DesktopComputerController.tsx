@@ -177,6 +177,7 @@ export default function DesktopComputerController() {
       tint: look.tint,
       rimColor: look.rimColor,
       coreColor: look.coreColor,
+      headColor: look.headColor,
       startedAt: live.callStartedAt(),
       cameraOn: live.cameraOn(),
       cameraVisible: false,

@@ -34,6 +34,10 @@
       "hash": "b06493f6c2a0920f",
       "source": "Couldn't refresh remote sessions. Showing their last known status."
     },
+    "Ditto can't see your screen": {
+      "hash": "e39502d5029a265c",
+      "source": "Ditto can't see your screen"
+    },
     "Failed, can resume": {
       "hash": "9d481d71c933e268",
       "source": "Failed, can resume"
@@ -137,6 +141,10 @@
     "Top level": {
       "hash": "f61dd2542ac99ed5",
       "source": "Top level"
+    },
+    "Turn on Ditto Computer Use in System Settings, under Screen & System Audio Recording.": {
+      "hash": "ce429deac3b9c3e9",
+      "source": "Turn on Ditto Computer Use in System Settings, under Screen & System Audio Recording."
     },
     "Unread messages": {
       "hash": "5b1aa0642d6f1299",

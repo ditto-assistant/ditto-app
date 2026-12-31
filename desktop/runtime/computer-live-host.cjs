@@ -107,6 +107,8 @@ function sanitizeMirrorSnapshot(raw) {
       typeof raw.coreColor === "string"
         ? raw.coreColor.slice(0, 24)
         : "#0B2236",
+    headColor:
+      typeof raw.headColor === "string" ? raw.headColor.slice(0, 24) : "",
     startedAt:
       typeof raw.startedAt === "number" && Number.isFinite(raw.startedAt)
         ? raw.startedAt

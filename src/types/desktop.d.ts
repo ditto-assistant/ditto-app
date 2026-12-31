@@ -792,6 +792,7 @@ export interface DesktopLiveMirrorSnapshot {
   tint: string
   rimColor: string
   coreColor: string
+  headColor: string
   startedAt: number | null
   cameraOn: boolean
   cameraVisible: boolean
