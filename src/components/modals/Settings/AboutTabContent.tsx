@@ -27,6 +27,7 @@ import {
 import Spinner from "@/components/ui/Spinner"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { isNativePlatform } from "@/lib/platform"
 import { APP_VERSION as appVersion } from "@/lib/appVersion"
 
@@ -34,6 +35,12 @@ import { DesktopUpdatesSection } from "./DesktopUpdatesSection"
 
 const DOCS_URL = "https://heyditto.ai/docs"
 const RELEASE_PAGE_SIZE = 20
+
+// A held Enter would skip pages or immediately collapse a newly opened note.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 const VersionRow: Component<{
   entry: VersionEntry
@@ -59,6 +66,7 @@ const VersionRow: Component<{
       }}
     >
       <CollapsibleTrigger
+        onKeyDown={preventRepeatedEnter}
         class="settings-release-trigger flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50"
         aria-label={t(msg("Release notes for v{{version}}"), {
           version: props.entry.version,
@@ -193,6 +201,7 @@ const AboutTabContent: Component = () => {
           <div class="flex flex-wrap items-center gap-3 py-2">
             <Button
               variant="outline"
+              onKeyDown={preventRepeatedEnter}
               disabled={start() === 0}
               onClick={() =>
                 setStart((value) => Math.max(0, value - RELEASE_PAGE_SIZE))
@@ -208,6 +217,7 @@ const AboutTabContent: Component = () => {
             </span>
             <Button
               variant="outline"
+              onKeyDown={preventRepeatedEnter}
               disabled={end() >= total}
               onClick={() => setStart(end())}
             >

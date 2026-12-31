@@ -91,6 +91,22 @@ describe("AboutTabContent", () => {
     expect(mocks.getInfo).toHaveBeenCalledTimes(1)
   })
 
+  it.each(["Older versions", "Newer versions", "Release notes for v679.0.0"])(
+    "ignores repeated Enter on %s without blocking composition or a fresh press",
+    async (name) => {
+      render(() => <AboutTabContent />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Older versions" })
+      )
+      const button = screen.getByRole("button", { name })
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(button, held)).toBe(false)
+      expect(fireEvent.keyDown(button, { ...held, keyCode: 229 })).toBe(true)
+      fireEvent.keyUp(button, { key: "Enter" })
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+    }
+  )
+
   it("keeps the release list bounded while navigating older notes", async () => {
     render(() => <AboutTabContent />)
     const rows = () =>
