@@ -185,6 +185,16 @@ describe("DesktopComputerController", () => {
     flush()
   })
 
+  it("tells main which account is signed in, so Computer Use can come back on", async () => {
+    const { bridge } = installDesktopBridge()
+    render(() => <DesktopComputerController />)
+    flush()
+    expect(bridge.setSignedIn).toHaveBeenLastCalledWith(true, "u1")
+    setSignedIn(false)
+    flush()
+    expect(bridge.setSignedIn).toHaveBeenLastCalledWith(false, undefined)
+  })
+
   it("keeps retrying overlayOpen at the final interval while Live remains active and stops when inactive", async () => {
     vi.useFakeTimers()
     let calls = 0

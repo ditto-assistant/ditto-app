@@ -11,8 +11,9 @@
 //      a. availability: the signed-in renderer reports `desktop_live_mode`.
 //      b. consent: Computer Use is off until the person presses Enable in the
 //         native setup window or approves by voice for one Live call, after macOS Accessibility and Screen Recording
-//         are granted. Consent is never persisted across launches, revokes,
-//         sign-out, suspend, or lock-screen.
+//         are granted. Enable is remembered on this Mac for that Ditto account
+//         and restored at the next launch, until the person turns it off,
+//         presses STOP or signs the account out. Voice consent is never kept.
 //      c. active session: screen capture, frontmost-app context, and the 8
 //         desktop tools run only while a unified (or legacy) Live session has
 //         started a computer session with (a) and (b) satisfied.
@@ -106,6 +107,8 @@ function sanitizeMirrorSnapshot(raw) {
       typeof raw.coreColor === "string"
         ? raw.coreColor.slice(0, 24)
         : "#0B2236",
+    headColor:
+      typeof raw.headColor === "string" ? raw.headColor.slice(0, 24) : "",
     startedAt:
       typeof raw.startedAt === "number" && Number.isFinite(raw.startedAt)
         ? raw.startedAt
@@ -168,7 +171,7 @@ function createComputerLiveHost({
   const { ipcMain, globalShortcut } = electron
 
   const settingsFile = path.join(userDataDir, SETTINGS_FILE)
-  // Only window placement is kept on disk. Consent is deliberately absent.
+  // Only window placement is kept here. Consent is in the Mac-local policy.
   const getSetting = (key, fallback) =>
     readSettings(settingsFile)[key] ?? fallback
   const setSetting = (key, value) => {
@@ -184,6 +187,9 @@ function createComputerLiveHost({
 
   let available = false
   let signedIn = false
+  let account = null
+  let restoring = null
+  let revoking = Promise.resolve()
   let closed = false
   let shortcut = false
   let overlayOpen = false
@@ -246,7 +252,64 @@ function createComputerLiveHost({
     }
     reportPermissions(status)
     emit({ type: "computer-enabled", enabled: status.enabled === true })
+    // The helper came up again (a restart, or a permission check): a choice
+    // that could not be restored earlier can be now.
+    if (status.running && !status.enabled) void restoreConsent()
   }
+
+  const policy = computer.localPolicy
+  const wantsComputerUse = () =>
+    !closed &&
+    available &&
+    account !== null &&
+    computer.enabled !== true &&
+    policy?.isComputerUseOn(account) === true
+
+  // Turns Computer Use back on for an account that turned it on before. Every
+  // check of a first Enable applies again: macOS permissions and local STOP.
+  function restoreConsent() {
+    if (restoring || !wantsComputerUse()) return restoring
+    const restore = async () => {
+      try {
+        // A revoke still in progress would stop the helper that this starts.
+        await revoking
+        if (wantsComputerUse()) await computer.enable()
+      } catch (error) {
+        logError("Computer Use could not be turned back on", error)
+      } finally {
+        restoring = null
+      }
+    }
+    return (restoring = restore())
+  }
+
+  // The person turned Computer Use off. Forgets first, so nothing turns it back
+  // on while `stop` runs; a choice that could not be saved is still an error.
+  async function turnOff(stop) {
+    let failure = null
+    try {
+      if (account !== null) policy?.setComputerUseOn(account, false)
+    } catch (error) {
+      failure = error
+    }
+    const result = await stop()
+    if (failure) throw failure
+    return result
+  }
+
+  async function enableAndRemember() {
+    const uid = account
+    const result = await computer.enable()
+    if (uid !== null && uid === account && computer.enabled) {
+      try {
+        policy?.setComputerUseOn(uid, true)
+      } catch (error) {
+        logError("Computer Use will be off at the next launch", error)
+      }
+    }
+    return result
+  }
+
   // Only setup can enable Computer Use beyond one call. It sees the service
   // through this view, so turning the flag off also refuses a window that was
   // already open.
@@ -257,10 +320,19 @@ function createComputerLiveHost({
       return computer.paths
     },
     status: () => computer.status(),
-    prepare: () => (available ? computer.prepare() : unavailable()),
-    enable: () => (available ? computer.enable() : unavailable()),
-    restart: () => (available ? computer.restart() : unavailable()),
-    stop: () => computer.stop(),
+    prepare: async () => {
+      if (!available) return unavailable()
+      await computer.prepare()
+      await restoring
+    },
+    enable: () => (available ? enableAndRemember() : unavailable()),
+    restart: async () => {
+      if (!available) return unavailable()
+      await computer.restart()
+      await restoring
+      return computer.status()
+    },
+    stop: () => turnOff(() => computer.stop()),
   }
   const computerSetup = createComputerSetup(consentView, () => ({
     connected: false,
@@ -511,11 +583,17 @@ function createComputerLiveHost({
     }
   }
 
-  // Ends Live and revokes Computer Use consent. Safe to repeat.
-  async function revoke(reason) {
-    stopComputerSession(reason)
-    await live.stop(reason)
-    await computer.stop()
+  // Ends Live and turns Computer Use off. Safe to repeat. The remembered choice
+  // stays: only the "revoke" operation and the setup window's Stop forget it.
+  function revoke(reason) {
+    const run = async () => {
+      stopComputerSession(reason)
+      await live.stop(reason)
+      await computer.stop()
+    }
+    const done = run()
+    revoking = Promise.allSettled([revoking, done])
+    return done
   }
 
   async function status() {
@@ -550,16 +628,21 @@ function createComputerLiveHost({
         available = args[0]
         syncShortcut()
         if (!available) await revoke("unavailable")
+        else void restoreConsent()
         return { ok: true, value: await status() }
       }
       case "set-signed-in": {
         if (typeof args[0] !== "boolean") return INVALID
+        const previous = account
         signedIn = args[0]
+        account =
+          signedIn && typeof args[1] === "string" && args[1] ? args[1] : null
         syncShortcut()
-        if (!signedIn) {
-          closeOverlay()
+        if (!signedIn) closeOverlay()
+        // One account's choice never carries over to the next account.
+        if (!signedIn || (previous !== null && previous !== account))
           await revoke("signed-out")
-        }
+        void restoreConsent()
         return { ok: true, value: signedIn }
       }
       case "overlay-open":
@@ -585,7 +668,7 @@ function createComputerLiveHost({
         await revoke("signed-out")
         return { ok: true, value: true }
       case "revoke":
-        await revoke("revoked")
+        await turnOff(() => revoke("revoked"))
         return { ok: true, value: await status() }
       case "live-status":
         return {
@@ -655,6 +738,7 @@ function createComputerLiveHost({
     },
     async close() {
       if (closed) return
+      account = null
       closeOverlay()
       await revoke("quit").catch((error) =>
         logError("Failed to stop Computer Use", error)

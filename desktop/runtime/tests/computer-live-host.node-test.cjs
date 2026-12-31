@@ -3,6 +3,7 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
+const { ComputerLocalPolicy } = require("../src/computer-local-policy.cjs")
 const { createComputerLiveHost, OPERATIONS } = require("../computer-live-host.cjs")
 const controller = require("../src/live/aura-controller.cjs")
 const diagnostics = require("../src/live/diagnostics.cjs")
@@ -679,3 +680,102 @@ for (const operation of ["revoke", "overlay-close", "computer-session-stop"]) {
     assert.equal(computer.enabled, false)
   })
 }
+
+// A new launch: a fresh host and helper over the same Mac-local policy folder.
+async function launch(dir, { uid = "ana", grants, account = true } = {}) {
+  const computer = fakeComputer(grants)
+  computer.localPolicy = new ComputerLocalPolicy({ userDataDir: dir })
+  const context = setup({ computer })
+  if (account) {
+    await context.host.handle("set-signed-in", true, uid)
+    await context.host.handle("set-available", true)
+    await new Promise(setImmediate)
+  }
+  return context
+}
+const policyDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "ditto-consent-"))
+
+async function enabledOnce() {
+  const dir = policyDir()
+  const first = await launch(dir)
+  assert.equal(first.computer.enabled, false, "never on before the first Enable")
+  await first.setupWindow.view.enable()
+  return { dir, first }
+}
+
+test("Computer Use enabled once comes back on at the next launch", async () => {
+  const { dir, first } = await enabledOnce()
+  await first.host.close()
+  assert.equal(first.computer.enabled, false)
+  const next = await launch(dir)
+  assert.equal(next.computer.enabled, true)
+  assert.equal(next.setupWindow.shown, 0)
+  assert.ok(next.events.some((e) => e.type === "computer-enabled" && e.enabled))
+})
+
+test("turning Computer Use off, STOP and signing the account out are remembered too", async () => {
+  for (const [label, act] of [
+    ["revoke", ({ host }) => host.handle("revoke")],
+    ["setup window Stop", ({ setupWindow }) => setupWindow.view.stop()],
+    [
+      "emergency STOP",
+      async ({ computer }) => {
+        computer.localPolicy.stop("hotkey")
+        await computer.stop()
+        computer.localPolicy.resume()
+      },
+    ],
+    ["sign-out", ({ computer }) => computer.localPolicy.setComputerUseOn("ana", false)],
+  ]) {
+    const { dir, first } = await enabledOnce()
+    await act(first)
+    await first.host.close()
+    assert.equal((await launch(dir)).computer.enabled, false, label)
+  }
+})
+
+test("one account's Computer Use choice never applies to another account", async () => {
+  const { dir, first } = await enabledOnce()
+  await first.host.handle("set-signed-in", true, "ben")
+  await new Promise(setImmediate)
+  assert.equal(first.computer.enabled, false, "off after switching accounts")
+  await first.host.handle("set-signed-in", true, "ana")
+  await new Promise(setImmediate)
+  assert.equal(first.computer.enabled, true, "back on for the account that enabled it")
+  assert.equal((await launch(dir, { uid: "ben" })).computer.enabled, false)
+})
+
+test("a page reload turns Computer Use back on although the sign-out is still stopping it", async () => {
+  const { first } = await enabledOnce()
+  const { host, computer } = first
+  const stop = computer.stop
+  computer.stop = async () => {
+    await new Promise(setImmediate)
+    return stop()
+  }
+  const signedOut = host.handle("set-signed-in", false)
+  await host.handle("set-signed-in", true, "ana")
+  await signedOut
+  await new Promise(setImmediate)
+  assert.equal(computer.enabled, true)
+})
+
+test("restoring still needs the flag and the macOS permissions, and retries when the helper restarts", async () => {
+  const { dir } = await enabledOnce()
+  const grants = { screenRecording: false }
+  const denied = await launch(dir, { grants })
+  assert.equal(denied.computer.enabled, false)
+
+  const unflagged = await launch(dir, { account: false })
+  await unflagged.host.handle("set-signed-in", true, "ana")
+  await new Promise(setImmediate)
+  assert.deepEqual(unflagged.computer.calls, [])
+
+  const next = await launch(dir)
+  await next.computer.stop()
+  assert.equal(next.computer.enabled, false)
+  await next.computer.prepare()
+  next.computer.onChange(await next.computer.status())
+  await new Promise(setImmediate)
+  assert.equal(next.computer.enabled, true)
+})

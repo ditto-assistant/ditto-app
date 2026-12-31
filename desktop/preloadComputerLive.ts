@@ -89,8 +89,12 @@ export const computerLivePreload = Object.freeze({
   status: () => invoke("status"),
   setAvailable: (available: boolean) =>
     invoke("set-available", available === true),
-  setSignedIn: (signedIn: boolean) =>
-    invoke("set-signed-in", signedIn === true),
+  setSignedIn: (signedIn: boolean, uid?: string) =>
+    invoke(
+      "set-signed-in",
+      signedIn === true,
+      ...(typeof uid === "string" ? [uid] : [])
+    ),
   openSetup: () => invoke("open-setup"),
   revoke: () => invoke("revoke"),
   liveToggle: () => invoke("live-toggle"),

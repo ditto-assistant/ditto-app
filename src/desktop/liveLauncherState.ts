@@ -67,8 +67,8 @@ export function followComputerEnabled(
 // Unified Live Mode desktop state:
 // - `computerLiveAvailable`: Electron bridge is present AND this account has
 //   the `desktop_live_mode` flag (enables Computer Use screen/control affordances).
-// - `desktopComputerEnabled`: User granted Computer Use consent in the native
-//   setup window for this launch.
+// - `desktopComputerEnabled`: Computer Use is on. The person enables it once in
+//   the native setup window; main restores it at each launch.
 // - `desktopOverlayOpen`: The floating native Ditto Pixel window is currently open.
 // - `desktopLiveActive`: Legacy standalone session active flag (kept for compat).
 // DesktopComputerController owns all four signals.

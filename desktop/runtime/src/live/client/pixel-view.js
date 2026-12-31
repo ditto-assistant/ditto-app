@@ -1,7 +1,7 @@
 // Floating Ditto Pixel avatar view for Ditto Desktop Live Mode.
-// Renders the exact same holographic SVG Pixel companion, 35 emotions, 7 head
-// shapes, and physical micro-animations as web/mobile PixelCompanion, wrapped
-// in a transparent click-through floating shell with unified live controls.
+// Shows the same 3D Pixel as the composer (pixel-3d.js, bundled from the app by
+// scripts/desktop/build-live-pixel.mjs), with its flat drawing where 3D isn't
+// available, in a transparent click-through shell with unified live controls.
 
 import {
   COMPANION_HEAD_SHAPES,
@@ -16,8 +16,10 @@ const LEVEL_STEP = 0.05;
 const GAZE_MIN_INTERVAL_MS = 66;
 const GAZE_STEP_DEG = 2;
 const DEFAULT_TINT = "#5CE1E6";
-const DEFAULT_RIM = "#B9F6F8";
-const DEFAULT_CORE = "#0B2236";
+const INK = "#191827";
+// How long an empty space is acceptable before the flat Pixel steps in.
+const PATIENCE_MS = 2500;
+const LOST_MS = 600;
 
 const LABELS = {
   connecting: "Connecting...",
@@ -102,20 +104,18 @@ function bookImageHref() {
   }
 }
 
-export function buildPixelSvgMarkup(vals, { shape = "round", rimColor = DEFAULT_RIM, coreColor = DEFAULT_CORE } = {}) {
+// `flat` draws Pixel itself. Without it there are only the effects around the
+// 3D one. Mirrors PixelCompanion.tsx.
+export function buildPixelSvgMarkup(vals, { shape = "round", headColor = vals.tint, flat = true } = {}) {
   const head = COMPANION_HEAD_SHAPES[shape] ?? COMPANION_HEAD_SHAPES.round;
   const uid = esc(vals.uid);
   const tint = esc(vals.tint);
-  const rim = esc(rimColor);
-  const core = esc(coreColor);
-  const mouth = esc(vals.mouth);
-  const fillId = esc(vals.fillId);
-  const rimId = esc(vals.rimId);
+  const skin = esc(headColor);
 
   const fxFaceMarkup = vals.fxFace
     .map(
       (p) =>
-        `<g class="${esc(p.cls)}" style="animation-delay:${esc(p.delay)}"><path d="${esc(p.d)}" transform="${esc(p.tf)}" fill="${esc(p.fill)}" stroke="${esc(p.edge)}" stroke-width="${esc(p.sw)}" stroke-linecap="round" stroke-linejoin="round" filter="url(#${uid}-glow)"/></g>`,
+        `<g class="${esc(p.cls)}" style="animation-delay:${esc(p.delay)}"><path d="${esc(p.d)}" transform="${esc(p.tf)}" fill="${esc(p.fill)}" stroke="${esc(p.edge)}" stroke-width="${esc(p.sw)}" stroke-linecap="round" stroke-linejoin="round"/></g>`,
     )
     .join("");
 
@@ -126,49 +126,53 @@ export function buildPixelSvgMarkup(vals, { shape = "round", rimColor = DEFAULT_
     )
     .join("");
 
-  const bookMarkup = vals.bookOn
-    ? `<image href="${esc(vals.f.bookImg)}" x="13.2" y="33.1" width="92" height="92"/><g class="pxhand"><path d="${esc(vals.bookHands)}" fill="url(#${fillId})" stroke="${tint}" stroke-width="2" filter="url(#${uid}-glow)"/><path d="${esc(vals.bookShine)}" fill="#FFFFFF" opacity="0.45"/></g>`
+  const bookMarkup = vals.bookOn && flat
+    ? `<image href="${esc(vals.f.bookImg)}" x="13.2" y="33.1" width="92" height="92"/><g class="pxhand"><path d="${esc(vals.bookHands)}" fill="${skin}" stroke="${tint}" stroke-width="2"/><path d="${esc(vals.bookShine)}" fill="#FFFFFF" opacity="0.45"/></g>`
     : "";
 
   const mathBitsMarkup = vals.mathBits
     .map(
       (m) =>
-        `<g class="pxmath" style="--dx:${esc(m.dx)}px;--dy:${esc(m.dy)}px;--o:${esc(m.o)};animation-duration:${esc(m.dur)}s;animation-delay:${esc(m.delay)}s"><image href="${esc(m.src)}" x="${esc(m.ix)}" y="${esc(m.iy)}" width="${esc(m.iw)}" height="${esc(m.ih)}" transform="rotate(${esc(m.rot)} ${esc(m.x)} ${esc(m.y)})" filter="url(#${uid}-glow)"/></g>`,
+        `<g class="pxmath" style="--dx:${esc(m.dx)}px;--dy:${esc(m.dy)}px;--o:${esc(m.o)};animation-duration:${esc(m.dur)}s;animation-delay:${esc(m.delay)}s"><image href="${esc(m.src)}" x="${esc(m.ix)}" y="${esc(m.iy)}" width="${esc(m.iw)}" height="${esc(m.ih)}" transform="rotate(${esc(m.rot)} ${esc(m.x)} ${esc(m.y)})"/></g>`,
     )
     .join("");
 
   const mathLinesMarkup = vals.mathLines
     .map(
       (m) =>
-        `<g class="pxmath" style="--dx:${esc(m.dx)}px;--dy:${esc(m.dy)}px;--o:${esc(m.o)};animation-duration:${esc(m.dur)}s;animation-delay:${esc(m.delay)}s"><path d="${esc(m.d)}" stroke="${esc(m.fill)}" stroke-width="0.9" fill="none" stroke-linecap="round" stroke-dasharray="${esc(m.dash)}" filter="url(#${uid}-glow)"/></g>`,
+        `<g class="pxmath" style="--dx:${esc(m.dx)}px;--dy:${esc(m.dy)}px;--o:${esc(m.o)};animation-duration:${esc(m.dur)}s;animation-delay:${esc(m.delay)}s"><path d="${esc(m.d)}" stroke="${esc(m.fill)}" stroke-width="0.9" fill="none" stroke-linecap="round" stroke-dasharray="${esc(m.dash)}"/></g>`,
     )
     .join("");
 
   const fxFloatMarkup = vals.fxFloat
     .map(
       (p) =>
-        `<g class="${esc(p.cls)}" style="animation-delay:${esc(p.delay)}"><path d="${esc(p.d)}" transform="${esc(p.tf)}" fill="${esc(p.fill)}" stroke="${esc(p.edge)}" stroke-width="${esc(p.sw)}" stroke-linecap="round" stroke-linejoin="round" filter="url(#${uid}-glow)"/></g>`,
+        `<g class="${esc(p.cls)}" style="animation-delay:${esc(p.delay)}"><path d="${esc(p.d)}" transform="${esc(p.tf)}" fill="${esc(p.fill)}" stroke="${esc(p.edge)}" stroke-width="${esc(p.sw)}" stroke-linecap="round" stroke-linejoin="round"/></g>`,
     )
     .join("");
 
+  const flatMarkup = `
+        ${head.extras ? `<path d="${head.extras}" fill="${skin}"/>` : ""}
+        <path d="${head.outer}" fill="${skin}"/>
+        <g class="pixel-companion-expression">
+          <path d="${esc(vals.f.cheeks)}" fill="#ef776b" opacity="0.35"/>
+          <g fill="none" stroke="${INK}" stroke-linecap="round" stroke-linejoin="round">
+            <g class="${esc(vals.f.browAnim)}"><path d="${esc(vals.f.brows)}" stroke-width="${esc(vals.browWidth)}" stroke-opacity="${esc(vals.browOpacity)}"/></g>
+            <g class="${esc(vals.f.eyeAnim)}">
+              <g class="${esc(vals.eyeCls)}" style="animation-delay:${esc(vals.animDelay)}">
+                <path d="${esc(vals.f.eyesFill)}" fill="${INK}" stroke-width="2.4"/>
+              </g>
+              <path class="${esc(vals.shutCls)}" style="animation-delay:${esc(vals.animDelay)}" d="${esc(vals.f.eyesShut)}" stroke-width="2.4"/>
+              <path d="${esc(vals.f.eyesStroke)}" stroke-width="2.6"/>
+            </g>
+            <path d="${esc(vals.f.bags)}" stroke-width="1.6" stroke-opacity="0.5"/>
+            <path d="${esc(vals.f.mouthStroke)}" stroke-width="2.6" transform="translate(0 5)"/>
+            <path d="${esc(vals.f.mouthFill)}" fill="${INK}" stroke-width="2.4" transform="translate(0 5)"/>
+          </g>
+        </g>`;
+
   return `<svg id="${uid}" class="pixel-companion-svg" viewBox="0 0 124 132" width="${esc(vals.w)}" height="${esc(vals.h)}" role="img" aria-label="${esc(vals.label)}" style="display:block;overflow:visible">
     <defs>
-      <filter id="${uid}-glow" x="-50%" y="-50%" width="200%" height="200%">
-        <feGaussianBlur stdDeviation="2" result="b"/>
-        <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-      </filter>
-      <radialGradient id="${fillId}" cx="50%" cy="50%" r="72%">
-        <stop offset="0" stop-color="${tint}" stop-opacity="0.6"/>
-        <stop offset="0.45" stop-color="${tint}" stop-opacity="0.5"/>
-        <stop offset="0.78" stop-color="${core}" stop-opacity="0.73"/>
-        <stop offset="1" stop-color="${core}" stop-opacity="0.82"/>
-      </radialGradient>
-      <radialGradient id="${rimId}" cx="50%" cy="50%" r="50%">
-        <stop offset="0" stop-color="${tint}" stop-opacity="0"/>
-        <stop offset="0.7" stop-color="${tint}" stop-opacity="0"/>
-        <stop offset="0.9" stop-color="${tint}" stop-opacity="0.3"/>
-        <stop offset="1" stop-color="#E8FEFF" stop-opacity="0.6"/>
-      </radialGradient>
       <linearGradient id="${uid}-cloud-fade" x1="0" y1="1" x2="0" y2="0">
         <stop offset="0" stop-color="#EEF2FF" stop-opacity="0.95"/>
         <stop offset="0.45" stop-color="#EEF2FF" stop-opacity="0.45"/>
@@ -178,40 +182,17 @@ export function buildPixelSvgMarkup(vals, { shape = "round", rimColor = DEFAULT_
         <stop offset="0" stop-color="#EEF2FF" stop-opacity="0.28"/>
         <stop offset="0.6" stop-color="#EEF2FF" stop-opacity="0"/>
       </linearGradient>
-      <clipPath id="${uid}-clip"><path d="${head.outer}"/></clipPath>
     </defs>
     <g class="pxbob" style="animation-delay:${esc(vals.animDelay)}">
-      <g class="pxflick">
-        ${head.extras ? `<path d="${head.extras}" fill="url(#${fillId})"/>` : ""}
-        <path d="${head.outer}" fill="url(#${fillId})"/>
-        <path clip-path="url(#${uid}-clip)" d="${esc(vals.gridBack)}" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="0.7" fill="none"/>
-        <path clip-path="url(#${uid}-clip)" d="${esc(vals.gridFront)}" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="0.8" fill="none"/>
-        <path d="${head.outer}" fill="url(#${rimId})"/>
-        <path d="${head.outer}" stroke="${tint}" stroke-width="2.4" stroke-linejoin="round" fill="none" filter="url(#${uid}-glow)"/>
-        <path d="${head.inner}" stroke="#E8FEFF" stroke-width="0.8" stroke-opacity="0.7" stroke-linejoin="round" fill="none"/>
-        <path d="${esc(vals.f.cheeks)}" fill="${mouth}" opacity="0.35"/>
-        <g filter="url(#${uid}-glow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <g class="${esc(vals.f.browAnim)}"><path d="${esc(vals.f.brows)}" stroke="${rim}" stroke-width="${esc(vals.browWidth)}" stroke-opacity="${esc(vals.browOpacity)}"/></g>
-          <g class="${esc(vals.f.eyeAnim)}">
-            <g class="${esc(vals.eyeCls)}" style="animation-delay:${esc(vals.animDelay)}">
-              <path d="${esc(vals.f.eyesFill)}" stroke="#FFFFFF" stroke-width="2.4"/>
-            </g>
-            <path class="${esc(vals.shutCls)}" style="animation-delay:${esc(vals.animDelay)}" d="${esc(vals.f.eyesShut)}" stroke="#FFFFFF" stroke-width="2.4"/>
-            <path d="${esc(vals.f.eyesStroke)}" stroke="#FFFFFF" stroke-width="2.6"/>
-          </g>
-          <path d="${esc(vals.f.bags)}" stroke="#B9F6F8" stroke-width="1.6" stroke-opacity="0.5"/>
-          <path d="${esc(vals.f.mouthStroke)}" stroke="${mouth}" stroke-width="2.6" transform="translate(0 5)"/>
-          <path d="${esc(vals.f.mouthFill)}" stroke="${mouth}" stroke-width="2.4" transform="translate(0 5)"/>
-        </g>
+        ${flat ? flatMarkup : ""}
         ${bookMarkup}
         <g class="pxpop" style="animation-delay:0.7s" display="${esc(vals.cloudDisp)}">
           <g class="pxcloud">
-            <path transform="translate(4 -6)" d="M104 8q-5 0-5-5t5-5q0-7 7-7q2-6 9-5q7 1 8 7q5 1 5 6t-5 5q-2 4-7 3q-3 3-8 1q-4 3-9 0z" fill="url(#${uid}-cloud-fill)" stroke="url(#${uid}-cloud-fade)" stroke-width="1.8" filter="url(#${uid}-glow)"/>
+            <path transform="translate(4 -6)" d="M104 8q-5 0-5-5t5-5q0-7 7-7q2-6 9-5q7 1 8 7q5 1 5 6t-5 5q-2 4-7 3q-3 3-8 1q-4 3-9 0z" fill="url(#${uid}-cloud-fill)" stroke="url(#${uid}-cloud-fade)" stroke-width="1.8"/>
           </g>
         </g>
         ${fxFaceMarkup}
         ${bitsMarkup}
-      </g>
     </g>
     ${mathBitsMarkup}
     ${mathLinesMarkup}
@@ -232,6 +213,8 @@ export function createPixelView({
   onFocusApp = () => {},
   onApproval = () => {},
   onInteractive = () => {},
+  // Missing only in a checkout that hasn't built the desktop app yet.
+  loadPixel3d = () => import("./pixel-3d.js"),
 }) {
   const uid = `dpx-${++nextUid}`;
   const el = document.createElement("div");
@@ -263,7 +246,10 @@ export function createPixelView({
       <div class="ditto-pixel-halo" aria-hidden="true"></div>
       <div class="ditto-pixel-ring" aria-hidden="true"></div>
       <div class="ditto-pixel-fx">
-        <div class="ditto-pixel-host"></div>
+        <div class="ditto-pixel-host">
+          <canvas class="ditto-pixel-3d" aria-hidden="true"></canvas>
+          <div class="ditto-pixel-art"></div>
+        </div>
       </div>
     </div>
     <div class="ditto-pixel-controls aura-hit" role="group" aria-label="Live mode">
@@ -291,6 +277,8 @@ export function createPixelView({
   const haloEl = el.querySelector(".ditto-pixel-halo");
   const fxEl = el.querySelector(".ditto-pixel-fx");
   const hostEl = el.querySelector(".ditto-pixel-host");
+  const canvasEl = el.querySelector(".ditto-pixel-3d");
+  const artEl = el.querySelector(".ditto-pixel-art");
   const computerBtn = el.querySelector(".ditto-pixel-computer");
   const cameraBtn = el.querySelector(".ditto-pixel-camera");
   const restartBtn = el.querySelector(".ditto-pixel-restart");
@@ -314,8 +302,7 @@ export function createPixelView({
     agent: null,
     shape: "round",
     tint: DEFAULT_TINT,
-    rimColor: DEFAULT_RIM,
-    coreColor: DEFAULT_CORE,
+    headColor: "",
     startedAt: null,
     cameraOn: false,
     cameraVisible: false,
@@ -339,22 +326,63 @@ export function createPixelView({
   let elapsedTimer = null;
   let shown = 0;
   let drawn = 0;
+  /** The 3D Pixel, which acts out its own movements once it is up. */
+  let seat;
+  /** Off until the 3D one turns out slow or unavailable, so they never swap in view. */
+  let flat = false;
+  let patience = null;
+  let lost = null;
+  let destroyed = false;
+
+  const headLook = () => {
+    const tint = safeColor(current.tint, DEFAULT_TINT);
+    return {
+      shape: COMPANION_HEAD_SHAPES[current.shape] ? current.shape : "round",
+      tint,
+      headColor: safeColor(current.headColor, tint),
+      mood: current.mood || liveMoodForState(current.state),
+    };
+  };
+  const figureLook = () => {
+    const { shape, headColor, mood } = headLook();
+    return { path: COMPANION_HEAD_SHAPES[shape].outer, color: headColor, mood, width: size, yaw, pitch };
+  };
+  function setFlat(next) {
+    if (destroyed || next === flat) return;
+    flat = next;
+    canvasEl.hidden = flat;
+    renderPixel(true);
+  }
+  async function open3d() {
+    patience = setTimeout(() => setFlat(true), PATIENCE_MS);
+    try {
+      const { openLivePixel } = await loadPixel3d();
+      if (destroyed) return;
+      const opened = await openLivePixel(canvasEl, figureLook(), (usable) => {
+        clearTimeout(lost);
+        if (usable) setFlat(!seat);
+        else lost = setTimeout(() => setFlat(true), LOST_MS);
+      });
+      if (destroyed) opened?.leave();
+      else seat = opened;
+    } catch {
+      // The flat one is shown instead.
+    }
+    clearTimeout(patience);
+    seat?.set(figureLook());
+    setFlat(!seat);
+  }
 
   function renderPixel(force = false) {
-    const mood = current.mood || liveMoodForState(current.state);
-    const shape = COMPANION_HEAD_SHAPES[current.shape] ? current.shape : "round";
-    const tint = safeColor(current.tint, DEFAULT_TINT);
-    const rimColor = safeColor(current.rimColor, DEFAULT_RIM);
-    const coreColor = safeColor(current.coreColor, DEFAULT_CORE);
-    const key = `${mood}|${shape}|${tint}|${rimColor}|${coreColor}|${yaw}|${pitch}|${size}`;
+    const { mood, shape, tint, headColor } = headLook();
+    const key = `${mood}|${shape}|${tint}|${headColor}|${yaw}|${pitch}|${size}`;
     if (!force && key === lastRenderKey) return;
     lastRenderKey = key;
 
     el.dataset.mood = mood;
     el.dataset.shape = shape;
     el.style.setProperty("--pixel-tint", tint);
-    el.style.setProperty("--pixel-rim", rimColor);
-    el.style.setProperty("--pixel-core", coreColor);
+    seat?.set(figureLook());
 
     const vals = computePixelRenderVals({
       mood,
@@ -367,7 +395,7 @@ export function createPixelView({
       animPhaseSeconds:
         typeof performance !== "undefined" ? performance.now() / 1000 : 0,
     });
-    hostEl.innerHTML = buildPixelSvgMarkup(vals, { shape, rimColor, coreColor });
+    artEl.innerHTML = buildPixelSvgMarkup(vals, { shape, headColor, flat });
     animateMoodTransition(mood, current.emoteSeq, current.motion);
   }
 
@@ -377,8 +405,10 @@ export function createPixelView({
     lastAnimatedKey = animKey;
     if (reducedMotion || typeof hostEl.animate !== "function") return;
 
+    const seated = seat && !flat ? seat : undefined;
     if (mood !== "flat" && mood !== "sleepy") {
-      hostEl.animate(
+      if (seated) seated.play("squash");
+      else hostEl.animate(
         [
           { transform: "scale(0.9, 1.09)" },
           { transform: "scale(1.06, 0.95)", offset: 0.55 },
@@ -389,7 +419,8 @@ export function createPixelView({
     }
 
     const motion = explicitMotion || defaultMotionForMood(mood);
-    if (motion === "lie") {
+    // The 3D Pixel dozes on its feet instead of falling over.
+    if (motion === "lie" && !seated) {
       if (!lieAnim && typeof fxEl.animate === "function") {
         lieAnim = fxEl.animate(
           [
@@ -419,6 +450,10 @@ export function createPixelView({
           { duration: 380, easing: "ease-out" },
         );
       }
+    }
+    if (seated) {
+      seated.play(motion);
+      return;
     }
     if (typeof fxEl.animate !== "function") return;
     if (motion === "hop") {
@@ -623,6 +658,7 @@ export function createPixelView({
   // Initial render
   renderPixel(true);
   syncChrome();
+  void open3d();
 
   return {
     setState(next) {
@@ -711,6 +747,11 @@ export function createPixelView({
       gazeTimer = null;
       gazeRaf = null;
       pendingGaze = null;
+      destroyed = true;
+      clearTimeout(patience);
+      clearTimeout(lost);
+      seat?.leave();
+      seat = undefined;
       lieAnim?.cancel();
       lieAnim = null;
       el.remove();
