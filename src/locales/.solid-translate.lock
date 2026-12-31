@@ -95293,6 +95293,42 @@
     "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results.": {
       "hash": "c70f65dfd70eb8e4",
       "source": "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results."
+    },
+    "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page.": {
+      "source": "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page.",
+      "hash": "608b85bfe992044e"
+    },
+    "Keep search and the sidebar steady": {
+      "source": "Keep search and the sidebar steady",
+      "hash": "346bc5354399a52c"
+    },
+    "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item.": {
+      "source": "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item.",
+      "hash": "8a79cfd301b5a8c7"
+    },
+    "Prevent held Enter from changing your sidebar": {
+      "source": "Prevent held Enter from changing your sidebar",
+      "hash": "f01b40caf2341f30"
+    },
+    "See scheduled workflow runs sooner": {
+      "source": "See scheduled workflow runs sooner",
+      "hash": "ebd80a7117ff3052"
+    },
+    "Show new scheduled runs without reloading": {
+      "source": "Show new scheduled runs without reloading",
+      "hash": "31af95d5a40318b5"
+    },
+    "Make workflow cards clearer": {
+      "hash": "641fe33413e48739",
+      "source": "Make workflow cards clearer"
+    },
+    "See the workflow’s name and full result": {
+      "hash": "084b9b0290c523fe",
+      "source": "See the workflow’s name and full result"
+    },
+    "Workflow messages now show the workflow’s real name. Long results fade at the edge as you scroll, and Ditto marks a completed one-time scheduled run “Finished.”": {
+      "hash": "c59d19fa544a2bcf",
+      "source": "Workflow messages now show the workflow’s real name. Long results fade at the edge as you scroll, and Ditto marks a completed one-time scheduled run “Finished.”"
     }
   }
 }
