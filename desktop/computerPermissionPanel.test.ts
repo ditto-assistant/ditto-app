@@ -3,6 +3,26 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { runInNewContext } from "node:vm"
 import { expect, it, vi } from "vitest"
+import { besideSettings } from "./computerPermissionPanel"
+
+vi.mock("electron", () => ({}))
+
+it("hangs under the list in System Settings, and never off the screen", () => {
+  const area = { x: 0, y: 25, width: 1440, height: 875 }
+  const settings = { x: 300, y: 80, width: 715, height: 500 }
+  const card = besideSettings(settings, area)
+  // Over the lower edge, clear of the sidebar and most of the switches.
+  expect(card.y).toBeLessThan(580)
+  expect(card.y).toBeGreaterThan(540)
+  expect(card.x).toBeGreaterThan(settings.x + 230)
+  expect(card.x + card.width).toBeLessThan(settings.x + settings.width)
+  const low = besideSettings({ ...settings, y: 380, x: 1100 }, area)
+  expect(low.y + low.height).toBe(900)
+  expect(low.x + low.width).toBe(1440)
+  // A display to the left of the main one has negative positions.
+  const left = { x: -1920, y: 0, width: 1920, height: 1080 }
+  expect(besideSettings({ ...settings, x: -1500 }, left).x).toBeLessThan(0)
+})
 
 it("keeps Finder on the helper tile without opening it after a drag", () => {
   const asset = (file: string) =>

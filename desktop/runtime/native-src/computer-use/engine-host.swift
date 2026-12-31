@@ -167,6 +167,17 @@ let engine = Engine()
     // these grants from this app, its responsible process.
     try requireHost()
     return ["accessibility": AXIsProcessTrusted(), "screen_recording": CGPreflightScreenCaptureAccess()]
+  case "describe_page":
+    // Chromium describes a page only to assistive apps. The engine asks the
+    // apps it knows; ChatGPT renamed its framework, so it needs the older way.
+    // Ditto turns it off again, because it can change how windows move.
+    try requireHost()
+    guard let pid = request["pid"] as? Int32, pid > 1, let on = request["on"] as? Bool
+    else { throw Failure(message: "Invalid request.") }
+    let result = AXUIElementSetAttributeValue(
+      AXUIElementCreateApplication(pid), "AXEnhancedUserInterface" as CFString,
+      (on ? kCFBooleanTrue : kCFBooleanFalse)!)
+    return ["described": result == .success]
   case "list":
     return try engine.send("list")
   case "session_begin":

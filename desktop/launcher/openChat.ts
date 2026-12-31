@@ -1,0 +1,561 @@
+/**
+ * Sending what was typed in the bar into the conversation that is open in
+ * another app, through Ditto's computer use driver.
+ *
+ * Return is pressed only after the message was read back from the box it went
+ * in, and nothing is tried twice once it may have been sent.
+ */
+import { spawn } from "node:child_process"
+import type { PickableBox } from "./boxPicker"
+import { findChat, isOpen, type ListedChat, readChats } from "./chatList"
+import {
+  describeField,
+  type Field,
+  type FieldDescription,
+  findAgain,
+  findKnown,
+  type Frame,
+  holds,
+  type KnownField,
+  knownField,
+  nearby,
+  parseFrame,
+  readFields,
+  takesMessages,
+} from "./messageField"
+import type { LauncherApp } from "./model"
+import { chatAppId } from "./openChatView"
+
+/** After this the driver takes no more calls for this message. */
+const LIMIT_MS = 30_000
+/** An app gets this long to take in one picture. */
+const PICTURE_MS = 10_000
+/** How long someone gets to turn a permission on. */
+const PERMISSION_S = 180
+
+const LOOK = {
+  include_screenshot: false,
+  tree_format: "elements",
+  // A web page nests far deeper than the driver looks unless told to.
+  max_elements: 5000,
+  max_depth: 100,
+  timeout_ms: 4000,
+}
+
+interface ToolResult {
+  isError?: boolean
+  structuredContent?: Record<string, unknown> | null
+}
+
+interface ComputerSession {
+  call(name: string, args: Record<string, unknown>): Promise<ToolResult>
+  close(): void
+}
+
+/** The part of ComputerService this needs. */
+export interface ChatComputer {
+  localPolicy?: { status(): { localStopped: boolean } }
+  prepare(): Promise<void>
+  status(): Promise<{
+    running: boolean
+    accessibility: boolean
+    screenRecording: boolean
+  }>
+  restart(): Promise<unknown>
+  /** Asks an app that shows no page to describe it, or lets it stop. */
+  describePage(pid: number, on: boolean): Promise<boolean>
+  prepareLiveCall(
+    current: () => boolean,
+    options?: { screen?: boolean }
+  ): Promise<{ createSession(): Promise<ComputerSession> }>
+}
+
+export interface OpenChatOptions {
+  /** A conversation from the app's own list, to open first. */
+  chat?: ListedChat
+  /** Pasted after the message, one at a time. */
+  pictures?: readonly Uint8Array[]
+  computer: () => ChatComputer
+  /**
+   * Which box takes messages: its index, null when none clearly does, or
+   * undefined when nobody could be asked.
+   */
+  pickField: (
+    app: string,
+    fields: FieldDescription[]
+  ) => Promise<number | null | undefined>
+  /** Has the person choose, by pointing at a box in the app itself. */
+  pickBox: (over: Frame, boxes: PickableBox[]) => Promise<number | null>
+  known: Record<string, KnownField>
+  remember: (app: string, field: KnownField | null) => void
+  /** Puts this on the clipboard until the returned function is called. */
+  holdClipboard: (content: string | Uint8Array) => Promise<() => void>
+  wait?: (ms: number) => Promise<void>
+  now?: () => number
+}
+
+export type OpenChatOutcome =
+  | { sent: true }
+  /** In the box that was chosen, for the person to send. */
+  | {
+      sent: false
+      placed: true
+      problem?: undefined
+      needsPermission?: undefined
+    }
+  | { sent: false; placed?: undefined; problem: string; needsPermission?: true }
+
+/** Asks for the page once, for an app that shows only its window's frame. */
+function pageOnDemand(computer: ChatComputer, pid: number) {
+  let asked = false
+  return {
+    async need(elements: unknown) {
+      const shown =
+        Array.isArray(elements) &&
+        (elements.length > 40 ||
+          elements.some((row) => row?.role === "AXWebArea"))
+      if (asked || shown) return
+      asked = true
+      await computer.describePage(pid, true)
+    },
+    async done() {
+      if (asked) await computer.describePage(pid, false)
+    },
+  }
+}
+
+/** One look at a window. */
+interface Look {
+  elements: unknown
+  fields: Field[]
+  /** False when the driver ran out of time or room before the end. */
+  complete: boolean
+}
+
+/** A reason to stop that is written for the person. */
+class Problem extends Error {
+  constructor(
+    text: string,
+    readonly needsPermission = false
+  ) {
+    super(text)
+  }
+}
+
+/** Documented to open a new chat with the message filled in, never sent. */
+export const newClaudeChat = (text: string) =>
+  `claude://claude.ai/new${text ? `?q=${encodeURIComponent(text)}` : ""}`
+
+/**
+ * A small Mac helper holds the clipboard and gives back what was on it when
+ * its input closes, so it is returned even if Ditto quits.
+ */
+export function holdClipboard(
+  helper: string,
+  content: string | Uint8Array
+): Promise<() => void> {
+  return new Promise((resolve, reject) => {
+    const kind = typeof content === "string" ? "text" : "picture"
+    const child = spawn(helper, ["hold-clipboard", kind], {
+      stdio: ["pipe", "pipe", "ignore"],
+    })
+    const failed = () => {
+      clearTimeout(timer)
+      child.stdin.destroy()
+      reject(new Error("Could not use the clipboard."))
+    }
+    const timer = setTimeout(failed, 5_000)
+    child.stdin.on("error", () => {})
+    child.once("error", failed)
+    child.once("close", failed)
+    child.stdout.once("data", () => {
+      clearTimeout(timer)
+      resolve(() => child.stdin.end())
+    })
+    child.stdin.write(
+      `${Buffer.from(content as Uint8Array).toString("base64")}\n`
+    )
+  })
+}
+
+async function requirePermission(options: OpenChatOptions) {
+  const computer = options.computer()
+  if (computer.localPolicy?.status().localStopped)
+    throw new Problem("Computer use is stopped on this Mac. Resume it first.")
+  const { running } = await computer.status()
+  await computer.prepare()
+  if ((await computer.status()).accessibility) return computer
+  // A running helper may hear about a new permission only once it restarts.
+  if (running) {
+    await computer.restart()
+    if ((await computer.status()).accessibility) return computer
+  }
+  throw new Problem("Turn on Ditto Computer Use in Accessibility", true)
+}
+
+/** Resolves true once Ditto Computer Use may control apps, or false in the end. */
+export async function accessibilityTurnedOn(
+  computer: ChatComputer,
+  {
+    current,
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  }: { current: () => boolean; wait?: (ms: number) => Promise<void> }
+): Promise<boolean> {
+  for (let second = 1; second <= PERMISSION_S; second++) {
+    await wait(1_000)
+    if (!current()) return false
+    try {
+      if (second % 5 === 0) await computer.restart()
+      if ((await computer.status()).accessibility) return current()
+    } catch {
+      // The helper may be between two starts.
+    }
+  }
+  return false
+}
+
+/** With no text, it only goes to the chat. */
+export async function sendToOpenChat(
+  app: LauncherApp,
+  text: string,
+  options: OpenChatOptions
+): Promise<OpenChatOutcome> {
+  const appId = chatAppId(app)
+  if (!appId) return { sent: false, problem: `${app.name} can’t be used here.` }
+  const now = options.now ?? Date.now
+  const wait =
+    options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+  const pictures = options.pictures ?? []
+  const limit = LIMIT_MS + pictures.length * PICTURE_MS
+  let deadline = now() + limit
+  const unsure = `It’s in ${app.name}, but may not have sent. Check there first.`
+  const unsent = `Check ${app.name}: your message may be in it, but wasn’t sent.`
+  const lost = `That didn’t reach ${app.name}. Try again.`
+
+  let session: ComputerSession | undefined
+  /** How far it got, for what to say when a call fails part way. */
+  let stage: "before" | "written" | "sent" = "before"
+  let page: ReturnType<typeof pageOnDemand> | undefined
+  try {
+    const computer = await requirePermission(options)
+    // It reads the window's text and never a picture of it, so this needs no
+    // Screen Recording.
+    const live = await computer.prepareLiveCall(() => now() < deadline, {
+      screen: false,
+    })
+    const active = await live.createSession()
+    session = active
+
+    const call = async (tool: string, args: Record<string, unknown>) => {
+      const result = await active.call(`computer_${tool}`, args)
+      if (result.structuredContent?.decision === "refused_locally")
+        throw new Problem(`Ditto isn’t allowed to use ${app.name} on this Mac.`)
+      return result
+    }
+
+    const pid = await findProcess(call, app)
+    if (!pid) throw new Problem(`${app.name} isn’t open. Open it first.`)
+    page = pageOnDemand(computer, pid)
+    const window = await findWindow(call, pid)
+    if (!window) throw new Problem(`No window is open in ${app.name}.`)
+    const target = { pid, window_id: window.id }
+
+    const look = async (): Promise<Look | null> => {
+      const result = await call("get_window_state", {
+        ...target,
+        ...LOOK,
+      })
+      const state = result.structuredContent
+      return result.isError || !state
+        ? null
+        : {
+            elements: state.elements,
+            fields: readFields(state.elements, window.frame),
+            complete:
+              state.truncated !== true &&
+              // `elements_complete` is no help: it is false for every web page,
+              // even when each element was returned.
+              state.returned_element_count === state.total_element_count,
+          }
+    }
+    /** Looks until `check` finds what it wants. */
+    const lookFor = async <T>(
+      ms: number,
+      check: (fields: Field[], complete: boolean, look: Look) => T | null
+    ): Promise<T | null> => {
+      const end = now() + ms
+      for (;;) {
+        const seen = await look()
+        if (seen && !seen.fields.length) await page?.need(seen.elements)
+        const found = seen && check(seen.fields, seen.complete, seen)
+        if (found) return found
+        if (now() >= end) return null
+        await wait(150)
+      }
+    }
+
+    // It has to be in front for its web page to take keys.
+    await call("bring_to_front", target)
+    const { chat } = options
+    if (chat) {
+      const list = (seen: Look) => readChats(seen.elements, window.frame)
+      const at = await lookFor(4_000, (_fields, _complete, seen) => {
+        const listed = list(seen)
+        const row = findChat(listed, chat)
+        return row ? { row, open: isOpen(listed, chat) } : null
+      })
+      if (!at) throw new Problem(`“${chat.name}” isn’t in ${app.name}’s list.`)
+      if (!at.open) {
+        await call("click", { ...target, element_token: at.row.token })
+        // Nothing is written until the app itself says that it is open.
+        const opened = await lookFor(6_000, (_fields, _complete, seen) =>
+          list(seen).open === chat.name ? true : null
+        )
+        if (!opened)
+          throw new Problem(
+            `Couldn’t open “${chat.name}”.${text ? " Nothing was sent." : ""}`
+          )
+      }
+    }
+    if (!text) return { sent: true }
+    // An app describes its page only once it is asked, so the first looks can
+    // come back empty.
+    let partial: Field[] = []
+    let before = ""
+    const places = (found: Field[]) =>
+      JSON.stringify(found.map(({ role, label, at }) => [role, label, at]))
+    const fields = await lookFor(4_000, (found, complete) => {
+      if (!complete) partial = found
+      // A page that is still loading can be missing a box, so it has to look
+      // the same twice.
+      const same = complete && found.length > 0 && places(found) === before
+      before = complete ? places(found) : ""
+      return same ? found : null
+    })
+    if (!fields && !partial.length)
+      throw new Problem(`No conversation is open in ${app.name} right now.`)
+    const seen = fields ?? partial
+    // With part of the window missing, a better box could be too. Only one
+    // that is known from before will do without asking.
+    let field = fields
+      ? await chooseField(appId, fields, options)
+      : findKnown(partial, options.known[appId])
+    let chosen = false
+    if (!field) {
+      deadline = Infinity
+      const index = await options.pickBox(
+        window.frame,
+        seen.map(({ at, name }) => ({
+          name: name || app.name,
+          frame: {
+            x: window.frame.x + at.x * window.frame.w,
+            y: window.frame.y + at.y * window.frame.h,
+            w: at.w * window.frame.w,
+            h: at.h * window.frame.h,
+          },
+        }))
+      )
+      deadline = now() + limit
+      field = index === null ? null : (seen[index] ?? null)
+      if (!field) throw new Problem("Not sent. Press Enter to try again.")
+      chosen = true
+      await call("bring_to_front", target)
+    }
+    // Someone's half-written message is never sent along, or replaced.
+    if (field.value)
+      throw new Problem("That conversation already has an unsent draft")
+
+    // Asking can take a moment, and the driver wants a fresh look anyway.
+    const box = await lookFor(1_000, (found) => findAgain(found, field))
+    if (!box) throw new Problem(lost)
+    if (box.value)
+      throw new Problem("That conversation already has an unsent draft")
+    const press = (to: Field, key: string, modifiers: string[]) =>
+      call("press_key", {
+        ...target,
+        element_token: to.token,
+        key,
+        modifiers,
+        delivery_mode: "foreground",
+      })
+
+    const release = await options.holdClipboard(text)
+    let filled: Field | null
+    try {
+      stage = "written"
+      const result = await press(box, "v", ["cmd"])
+      filled = await lookFor(2_500, (found) => {
+        const again = findAgain(found, box)
+        return again && holds(again, text) ? again : null
+      })
+      if (!filled) {
+        // This box may be the wrong one, so the next try looks afresh.
+        options.remember(appId, null)
+        const empty = (await look())?.fields.every((row) => !holds(row, text))
+        throw new Problem(result.isError && empty ? lost : unsent)
+      }
+    } finally {
+      release()
+    }
+    for (const picture of pictures) {
+      const around = (view: Look, at: Field) =>
+        nearby(view.elements, window.frame, at)
+      /** The box, once what is around it stops changing. */
+      const settled = (ms: number, more: number) => {
+        let last = -1
+        return lookFor(ms, (found, complete, view) => {
+          const again = complete ? findAgain(found, box) : null
+          if (!again || !holds(again, text)) return null
+          const { count, loading } = around(view, again)
+          const same = count === last
+          last = count
+          return same && !loading && count > more ? { again, count } : null
+        })
+      }
+      const before = await settled(2_500, -1)
+      if (!before) throw new Problem(unsent)
+      const giveBack = await options.holdClipboard(picture)
+      try {
+        await press(before.again, "v", ["cmd"])
+        const after = await settled(PICTURE_MS, before.count)
+        if (!after)
+          throw new Problem(
+            `Your message is in ${app.name}, but the picture may not be. Nothing was sent.`
+          )
+        filled = after.again
+      } finally {
+        giveBack()
+      }
+    }
+    // Someone who had to choose sees it land, and sends it themselves.
+    if (chosen) return { sent: false, placed: true }
+    options.remember(appId, knownField(field))
+
+    stage = "sent"
+    await press(filled, "return", [])
+    const gone = await lookFor(4_000, (found, complete) =>
+      found.length &&
+      (complete || findAgain(found, box)) &&
+      !found.some((row) => holds(row, text))
+        ? true
+        : null
+    )
+    return gone ? { sent: true } : { sent: false, problem: unsure }
+  } catch (error) {
+    if (error instanceof Problem)
+      return {
+        sent: false,
+        problem: error.message,
+        ...(error.needsPermission ? { needsPermission: true } : {}),
+      }
+    return {
+      sent: false,
+      problem: { before: lost, written: unsent, sent: unsure }[stage],
+    }
+  } finally {
+    await page?.done()
+    session?.close()
+  }
+}
+
+/**
+ * What the app's window lists right now, without bringing it forward or asking
+ * for anything. Null when it can't be read.
+ */
+export async function readOpenChats(
+  app: LauncherApp,
+  computer: ChatComputer
+): Promise<{ open: string; chats: ListedChat[] } | null> {
+  if (computer.localPolicy?.status().localStopped) return null
+  let session: ComputerSession | undefined
+  let page: ReturnType<typeof pageOnDemand> | undefined
+  try {
+    await computer.prepare()
+    if (!(await computer.status()).accessibility) return null
+    const live = await computer.prepareLiveCall(() => true, { screen: false })
+    const active = await live.createSession()
+    session = active
+    const call: Call = (tool, args) => active.call(`computer_${tool}`, args)
+    const pid = await findProcess(call, app)
+    const window = pid ? await findWindow(call, pid) : null
+    if (!pid || !window) return null
+    page = pageOnDemand(computer, pid)
+    // The first look can come back empty while the app starts describing itself.
+    for (let look = 0; look < 3; look++) {
+      const { structuredContent: state } = await call("get_window_state", {
+        ...LOOK,
+        pid,
+        window_id: window.id,
+      })
+      const { open, rows } = readChats(state?.elements, window.frame)
+      if (open || rows.length)
+        return { open, chats: rows.map(({ token: _token, ...row }) => row) }
+      await page.need(state?.elements)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+    return null
+  } catch {
+    return null
+  } finally {
+    await page?.done()
+    session?.close()
+  }
+}
+
+type Call = (tool: string, args: Record<string, unknown>) => Promise<ToolResult>
+
+const rows = (value: unknown) =>
+  (Array.isArray(value) ? value : []) as Record<string, unknown>[]
+
+async function findProcess(call: Call, app: LauncherApp) {
+  const listed = rows((await call("list_apps", {})).structuredContent?.apps)
+  const running = listed.filter((row) => Number(row.pid) > 0)
+  const found =
+    running.find((row) => row.launch_path === app.id) ??
+    running.find((row) => row.name === app.name)
+  return found ? Number(found.pid) : null
+}
+
+/** The app's front window: the one the person last had open. */
+async function findWindow(call: Call, pid: number) {
+  for (const onScreen of [true, false]) {
+    const result = await call("list_windows", { pid, on_screen_only: onScreen })
+    const windows = rows(result.structuredContent?.windows).flatMap((row) => {
+      const frame = parseFrame(row.bounds)
+      const id = Number(row.window_id)
+      return Number(row.pid) === pid &&
+        Number.isInteger(id) &&
+        frame &&
+        frame.w >= 240 &&
+        frame.h >= 200 &&
+        Number(row.layer ?? 0) === 0 &&
+        // Set only on a popup or a screen sharing marker.
+        !row.kind
+        ? [{ id, frame, z: Number(row.z_index ?? 0) || 0 }]
+        : []
+    })
+    // The sort is stable, so without an order the driver's own is kept.
+    const [front] = windows.sort((a, b) => b.z - a.z)
+    if (front) return front
+  }
+  return null
+}
+
+async function chooseField(
+  appId: string,
+  fields: Field[],
+  options: OpenChatOptions
+): Promise<Field | null> {
+  if (fields.length === 1) return fields[0]
+  // A conversation and a thread beside it: only the person knows which.
+  const writable = fields.filter(takesMessages)
+  if (writable.length > 1) return null
+  const known = findKnown(fields, options.known[appId])
+  if (known) return known
+  const picked = await options.pickField(appId, fields.map(describeField))
+  if (picked === null) return null
+  if (picked !== undefined) return fields[picked] ?? null
+  // Nobody to ask: only an obvious one will do.
+  const areas = fields.filter((field) => field.role === "AXTextArea")
+  return areas.length === 1 ? areas[0] : null
+}

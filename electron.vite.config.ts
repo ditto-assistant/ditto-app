@@ -35,6 +35,11 @@ export default defineConfig({
             { recursive: true }
           )
           cpSync(
+            resolve(configDir, "desktop/panel/boxes"),
+            resolve(dir, "boxes"),
+            { recursive: true }
+          )
+          cpSync(
             resolve(configDir, "desktop/panel/launcher"),
             resolve(dir, "launcher"),
             { recursive: true }

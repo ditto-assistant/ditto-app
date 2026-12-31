@@ -62,7 +62,9 @@ let frontmost = NSWorkspace.shared.frontmostApplication
 let trusted = AXIsProcessTrusted()
 let locked = frontmost?.bundleIdentifier == "com.apple.loginwindow"
 
-if action == "status" {
+if action == "settings-window" {
+  followSettingsWindow()
+} else if action == "status" {
   output(["trusted": trusted, "locked": locked, "app": frontmost?.localizedName ?? "", "bundleId": frontmost?.bundleIdentifier ?? "", "pid": frontmost?.processIdentifier ?? 0])
 } else if locked {
   output(["error": "Unlock this Mac before using computer control."])
@@ -73,6 +75,8 @@ if action == "status" {
     exit(1)
   }
   output(["activated": app.activate(options: [])])
+} else if action == "hold-clipboard" {
+  exit(holdClipboard(picture: arguments.contains("picture")) ? 0 : 1)
 } else if !trusted {
   output(["error": "Give Ditto Desktop Accessibility permission in macOS Settings before using computer control."])
   exit(1)

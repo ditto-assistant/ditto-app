@@ -83,7 +83,12 @@ const PROTECTED_SURFACES = Object.freeze({
     "warp",
     "hyper",
   ],
-  self: ["ai.heyditto.computer-use", "ditto computer use"],
+  self: [
+    "ai.heyditto.computer-use",
+    "ai.heyditto.computer-use.dev",
+    "ditto computer use",
+    "ditto computer use dev",
+  ],
 });
 const PROTECTED_REASONS = {
   system: "macOS sign-in and permission prompts are left to you. Ask the user to do this step.",

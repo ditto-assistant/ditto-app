@@ -16,6 +16,7 @@ import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
 import { learnCommands, mergeRuns } from "./commands"
 import { readAppHistory } from "./history"
+import type { FieldDescription } from "./messageField"
 import {
   EMAIL_APP,
   LAUNCHER_APP_CHANNEL,
@@ -29,8 +30,10 @@ import {
   type LauncherPrompt,
   type LauncherSettings,
   type LauncherSnapshot,
+  MAX_PROMPT_LENGTH,
   parseChats,
   parseDictation,
+  parseFiles,
   parsePrompt,
   parseResults,
   parseSnapshot,
@@ -38,6 +41,23 @@ import {
   type ShellRun,
   type SpotlightConflict,
 } from "./model"
+import { pickBox } from "./boxPicker"
+import {
+  accessibilityTurnedOn,
+  type ChatComputer,
+  holdClipboard,
+  newClaudeChat,
+  readOpenChats,
+  sendToOpenChat,
+} from "./openChat"
+import {
+  chatAppId,
+  findTarget,
+  hasNewChat,
+  openChatProblem,
+  type OpenChats,
+  parseChatTarget,
+} from "./openChatView"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage, runKey } from "./rank"
 import {
@@ -58,6 +78,8 @@ const KEEP_DRAFT_MS = 90_000
 /** A prompt waiting for Ditto to open is dropped after this, never sent late. */
 const PENDING_MS = 120_000
 const ICON_SIZE = 64
+/** How long a signed-in window may take to say which box takes messages. */
+const PICK_FIELD_MS = 6_000
 /** How old the record of opened apps may get before it is read again. */
 const HISTORY_MS = 10 * 60_000
 
@@ -65,6 +87,17 @@ export interface LauncherOptions {
   /** The bundled panel page. */
   page: string
   preload: string
+  /** The Mac helper that lends the clipboard to a paste. */
+  computerHelper: string
+  /** The page that lights up the boxes a message could go in. */
+  boxPicker: string
+  /** Ditto's computer use driver, which types into other apps. */
+  computer: () => ChatComputer
+  /**
+   * Opens the Accessibility setting with the card for it, and returns what
+   * takes the card away. `onClose` runs when the person closes it.
+   */
+  askAccessibility: (onClose: () => void) => (() => void) | undefined
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   /** Shows Ditto's main window, creating it when there is none. */
   openAppWindow: () => void
@@ -134,6 +167,12 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let finished = ""
   let unwatchHistory: (() => void) | undefined
   let resetTimer: ReturnType<typeof setTimeout> | undefined
+  /** A message waits in the bar while the person is in System Settings. */
+  let keepDraft = false
+  /** The conversations the bar was last told an app has. */
+  let listed: OpenChats | null = null
+  /** Stops waiting for a permission. Set while one is asked for. */
+  let permissionAsked: (() => void) | undefined
 
   /** The Ditto window whose controller is listening. */
   let appContents: WebContents | null = null
@@ -141,6 +180,27 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let pendingTimer: ReturnType<typeof setTimeout> | undefined
   /** Handed over but not confirmed sent. Kept so a failure loses nothing. */
   const unconfirmed = new Map<string, LauncherPrompt>()
+
+  /** Questions about text boxes that the Ditto window has yet to answer. */
+  const picking = new Map<string, (index?: number | null) => void>()
+  const pickField = (app: string, fields: FieldDescription[]) =>
+    new Promise<number | null | undefined>((resolve) => {
+      if (!appContents || appContents.isDestroyed()) return resolve(undefined)
+      const id = randomUUID()
+      const answer = (index?: number | null) => {
+        clearTimeout(timer)
+        picking.delete(id)
+        resolve(index)
+      }
+      const timer = setTimeout(answer, PICK_FIELD_MS)
+      picking.set(id, answer)
+      appContents.send(LAUNCHER_APP_EVENT, {
+        type: "pick-field",
+        id,
+        app,
+        fields,
+      } satisfies LauncherAppEvent)
+    })
 
   const send = (event: LauncherPanelEvent) => {
     if (panel && !panel.isDestroyed() && panelReady)
@@ -311,7 +371,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (!scanning) void refreshProfiles()
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
-    resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
+    if (!keepDraft)
+      resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
   }
 
   const place = (window: BrowserWindow) => {
@@ -334,6 +395,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       return
     }
     clearTimeout(resetTimer)
+    keepDraft = false
     shownAt = performance.now()
     if (!window.isVisible()) place(window)
     send({ type: "shown" })
@@ -345,6 +407,37 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     // macOS may not be allowed to show the notification that said so.
     if (finished) send({ type: "notice", text: `Finished: ${finished}` })
     finished = ""
+  }
+
+  /**
+   * The bar stays out of the way while a permission is turned on, and comes
+   * back with the message once it is. Sending still takes an Enter: another
+   * conversation may be open by then.
+   */
+  const askAccessibility = () => {
+    permissionAsked?.()
+    keepDraft = true
+    clearTimeout(resetTimer)
+    let waiting = true
+    let closeCard: (() => void) | undefined
+    const stop = () => {
+      waiting = false
+      closeCard?.()
+      if (permissionAsked === stop) permissionAsked = undefined
+    }
+    const finish = (text: string) => {
+      if (!waiting) return
+      stop()
+      show()
+      send({ type: "notice", text })
+    }
+    permissionAsked = stop
+    closeCard = options.askAccessibility(() =>
+      finish("Ditto needs Accessibility to write in other apps")
+    )
+    void accessibilityTurnedOn(options.computer(), {
+      current: () => waiting && !options.isQuitting(),
+    }).then((on) => (on ? finish("Ready. Press Enter to send") : stop()))
   }
 
   const refreshSpotlight = async () => {
@@ -539,6 +632,96 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         }
         remember(appKey(found.id), args[1])
         return true
+      }
+      case "open-chats": {
+        const chatApp = apps.find((row) => row.id === args[0])
+        if (!chatApp || !chatAppId(chatApp)) return false
+        const read = await readOpenChats(chatApp, options.computer())
+        // The bar may have moved on to another app meanwhile. It checks.
+        if (!read) return false
+        listed = { appId: chatApp.id, ...read }
+        send({ type: "open-chats", listed })
+        return true
+      }
+      case "open-chat": {
+        const [appId, wanted, raw, attached] = args
+        const target = parseChatTarget(wanted)
+        const chatApp = apps.find((row) => row.id === appId)
+        if (!chatApp || !chatAppId(chatApp)) return false
+        if (!target || (target === "new" && !hasNewChat(chatApp))) return false
+        const chat =
+          target !== "current" && target !== "new"
+            ? listed?.appId === chatApp.id
+              ? findTarget(listed, target)
+              : undefined
+            : null
+        if (chat === undefined) return false
+        if (typeof raw !== "string" || raw.length > MAX_PROMPT_LENGTH)
+          return false
+        const text = raw.trim()
+        const pictures = parseFiles(attached)
+        if (openChatProblem(chatApp, target, text, pictures)) return false
+        // One left behind must not go unnoticed.
+        if (Array.isArray(attached) && attached.length !== pictures.length)
+          return false
+        hide()
+        // These need no permission: macOS opens them.
+        const opening =
+          target === "new"
+            ? shell.openExternal(newClaudeChat(text))
+            : target === "current" && !text
+              ? shell.openPath(chatApp.id).then((problem) => {
+                  if (problem) throw new Error(problem)
+                })
+              : null
+        const outcome =
+          opening !== null
+            ? await opening.then(
+                () => ({ sent: true as const }),
+                () => ({
+                  sent: false as const,
+                  problem: `${chatApp.name} could not be opened.`,
+                  needsPermission: undefined,
+                  placed: undefined,
+                })
+              )
+            : await sendToOpenChat(chatApp, text, {
+                chat: chat ?? undefined,
+                pictures: pictures.map(({ bytes }) => bytes),
+                computer: options.computer,
+                pickField,
+                pickBox: (over, boxes) =>
+                  pickBox(options.boxPicker, over, boxes, text, pictures),
+                known: store.fields,
+                remember: (id, field) => {
+                  const { [id]: _old, ...rest } = store.fields
+                  void store.update({
+                    fields: field ? { ...rest, [id]: field } : rest,
+                  })
+                },
+                holdClipboard: (value) =>
+                  holdClipboard(options.computerHelper, value),
+              })
+        // A reason can name a chat, and a chat can name a person.
+        const how = outcome.sent
+          ? text
+            ? "sent"
+            : "opened"
+          : outcome.placed
+            ? "placed"
+            : outcome.problem?.replace(/“.*”/su, "a chat")
+        options.log?.(`launcher message to ${chatApp.name}: ${how}`)
+        if (outcome.sent || outcome.placed) {
+          remember(appKey(chatApp.id), "")
+          return true
+        }
+        if (outcome.needsPermission) {
+          askAccessibility()
+          return false
+        }
+        show()
+        send({ type: "notice", text: outcome.problem })
+        return false
       }
       case "run": {
         // Only something it was given: the panel never names a command to run.
@@ -811,6 +994,17 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           if (dictation.phase === "done" || dictation.phase === "error")
             dictating = false
           send({ type: "dictation", dictation })
+          return true
+        }
+        case "field-picked": {
+          const row = value as { id?: unknown; index?: unknown } | null
+          if (typeof row?.id !== "string") return false
+          const { index } = row
+          picking.get(row.id)?.(
+            index === null || Number.isInteger(index)
+              ? (index as number | null)
+              : undefined
+          )
           return true
         }
         case "prompt-done": {

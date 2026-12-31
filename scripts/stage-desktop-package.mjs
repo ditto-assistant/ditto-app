@@ -40,6 +40,16 @@ if (
   )
 if (
   process.platform === "darwin" &&
+  readFileSync(
+    "desktop/runtime/native/bin/Ditto Computer Use.app/Contents/Info.plist",
+    "utf8"
+  ).includes("ai.heyditto.computer-use.dev")
+)
+  throw new Error(
+    "This is the Computer Use build for local testing. Run bun run desktop:build:computer before packaging."
+  )
+if (
+  process.platform === "darwin" &&
   !existsSync(
     "desktop/runtime/native/bin/Ditto Browser.app/Contents/MacOS/DittoBrowser"
   )

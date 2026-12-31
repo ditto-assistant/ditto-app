@@ -11,6 +11,8 @@
 //                                                              checksum-verified
 //                                                              cua-driver engine
 //                                                              inside its own app
+//   ... --with-engine --dev                                    the same, with its
+//                                                              own macOS permission
 //
 // Local build output is ad-hoc signed so macOS can track its TCC identity during
 // development. Release builds (`scripts/stage-desktop-package.mjs --release`)
@@ -35,11 +37,21 @@ const sha256 =
 const cache = path.join(root, ".tmp/computer-use")
 const archive = path.join(cache, archiveName)
 const app = path.join(bin, "Ditto Computer Use.app")
+// macOS keeps one permission per app id and ties it to the signature. A local
+// build under the released id is refused, and breaks the installed app's grant.
+const dev = process.argv.includes("--dev")
+const name = dev ? "Ditto Computer Use Dev" : "Ditto Computer Use"
+const id = dev ? "ai.heyditto.computer-use.dev" : "ai.heyditto.computer-use"
 
-function swift(file, output) {
+function swift(files, output) {
   execFileSync(
     "/usr/bin/swiftc",
-    ["-O", path.join(source, file), "-o", path.join(bin, output)],
+    [
+      "-O",
+      ...files.map((file) => path.join(source, file)),
+      "-o",
+      path.join(bin, output),
+    ],
     { stdio: "inherit" }
   )
 }
@@ -141,10 +153,10 @@ async function buildEngine() {
     `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>ai.heyditto.computer-use</string>
+<key>CFBundleIdentifier</key><string>${id}</string>
 <key>CFBundleExecutable</key><string>DittoComputerUse</string>
-<key>CFBundleName</key><string>Ditto Computer Use</string>
-<key>CFBundleDisplayName</key><string>Ditto Computer Use</string>
+<key>CFBundleName</key><string>${name}</string>
+<key>CFBundleDisplayName</key><string>${name}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
 <key>CFBundleVersion</key><string>${version}</string>
@@ -163,7 +175,7 @@ async function buildEngine() {
     "--options",
     "runtime",
     "--identifier",
-    "ai.heyditto.computer-use.engine",
+    `${id}.engine`,
     path.join(contents, "Helpers", "cua-driver"),
   ])
   execFileSync("/usr/bin/codesign", [
@@ -171,19 +183,22 @@ async function buildEngine() {
     "--sign",
     "-",
     "--identifier",
-    "ai.heyditto.computer-use",
+    id,
     app,
   ])
   console.log(
-    `Built Ditto Computer Use ${version} (verified SHA-256, ad-hoc signed) at ${app}`
+    `Built ${name} ${version} (verified SHA-256, ad-hoc signed) at ${app}`
   )
 }
 
 async function build() {
   if (os.platform() !== "darwin") return
   fs.mkdirSync(bin, { recursive: true })
-  swift("main.swift", "ditto-computer-use")
-  swift("launch.swift", "ditto-computer-launcher")
+  swift(
+    ["main.swift", "clipboard.swift", "settings.swift"],
+    "ditto-computer-use"
+  )
+  swift(["launch.swift"], "ditto-computer-launcher")
   console.log(`Built unsigned Ditto Computer Use helpers in ${bin}`)
   if (process.argv.includes("--with-engine")) await buildEngine()
 }
