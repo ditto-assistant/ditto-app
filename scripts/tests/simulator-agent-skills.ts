@@ -83,9 +83,9 @@ try {
     exact: true,
   })
   await appsInput.fill("")
-  await appsInput.pressSequentially("jira,")
+  await appsInput.pressSequentially("Notion,")
   check(
-    (await appsInput.inputValue()) === "jira,",
+    (await appsInput.inputValue()) === "Notion,",
     "Required-app separators remain editable"
   )
   await appsInput.pressSequentially(" gmail")
@@ -107,7 +107,7 @@ try {
   )
   await button("Save skills").click()
   await page
-    .getByText("Saved. Available to this Ditto in all its chats.", {
+    .getByText("Saved. Available to this agent in all its chats.", {
       exact: true,
     })
     .waitFor()
@@ -116,7 +116,8 @@ try {
     "release-review.SKILL.md"
   )
   check(
-    native.endsWith(body) && native.includes('requiredApps: ["jira","gmail"]'),
+    native.endsWith(body) &&
+      native.includes('requiredApps: ["notion","gmail"]'),
     "Native export preserves Markdown and app hints"
   )
   await page.waitForTimeout(1200) // Keep recorded QA checkpoints readable.
@@ -127,11 +128,11 @@ try {
     .getByLabel("Markdown instructions", { exact: true })
     .fill("Disabled context")
   await page
-    .getByRole("checkbox", { name: "Available to this Ditto", exact: true })
+    .getByRole("checkbox", { name: "Available to this agent", exact: true })
     .uncheck()
   await button("Save skills").click()
   await page
-    .getByText("Saved. Available to this Ditto in all its chats.", {
+    .getByText("Saved. Available to this agent in all its chats.", {
       exact: true,
     })
     .waitFor()
@@ -219,7 +220,7 @@ try {
   await button("Import as draft").click()
   await page
     .getByText(
-      "Imported as a draft. Review it and save to add it to this Ditto.",
+      "Imported as a draft. Review it and save to add it to this agent.",
       { exact: true }
     )
     .waitFor()
@@ -238,7 +239,7 @@ try {
   )
   await button("Save skills").click()
   await page
-    .getByText("Saved. Available to this Ditto in all its chats.", {
+    .getByText("Saved. Available to this agent in all its chats.", {
       exact: true,
     })
     .waitFor()
