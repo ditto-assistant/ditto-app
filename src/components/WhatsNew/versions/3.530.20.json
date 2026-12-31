@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Keep your documents and agent setup true to your edits",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve text and line breaks in documents",
+          "description": "Editing paragraphs, lists, quotes, or tables now saves the text and line breaks you entered. Ditto keeps nested list markers and indented lines when saving, and text files show each line on its own row."
+        },
+        {
+          "type": "improved",
+          "title": "See all top subjects when editing an agent",
+          "description": "The Edit agent view now shows every top subject, making it easier to review the full set while updating your agent."
+        },
+        {
+          "type": "fixed",
+          "title": "Choose and enter another answer more smoothly",
+          "description": "Question cards now show which choice you picked. Choosing “Other” moves the cursor to its text box, ready for you to type."
+        },
+        {
+          "type": "fixed",
+          "title": "Avoid repeated agent context retries",
+          "description": "Holding Enter after an agent context check fails no longer triggers repeated retries."
+        }
+      ]
+    }
+  ]
+}
