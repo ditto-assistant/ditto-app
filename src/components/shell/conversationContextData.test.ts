@@ -134,8 +134,31 @@ describe("real conversation context", () => {
         agentId: "agent-1",
         title: "Launch artwork",
         origin: "created",
+        image: true,
       },
     ])
+  })
+  it("knows an attached picture without an extension, also where a reply links to it", () => {
+    const files = conversationContext([
+      memory({
+        input: [
+          {
+            type: "image",
+            content: "https://cdn.example/1",
+            artifactId: "img-1",
+            alt: "QA Test on Green",
+          },
+        ],
+        output: [
+          {
+            type: "text",
+            content: "[The picture](ditto://artifact/thread-1/img-1)",
+          },
+        ],
+      }),
+    ]).files
+    expect(files).toHaveLength(2)
+    expect(files.every((file) => file.image)).toBe(true)
   })
   it("excludes failed image results and browser-session ids", () => {
     const output: ContentV2[] = [

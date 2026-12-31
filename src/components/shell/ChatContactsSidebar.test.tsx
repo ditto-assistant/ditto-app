@@ -388,7 +388,9 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
               id: "telegram-file",
               agentId: "telegram-agent",
               title: "Shared brief",
-              path: "brief.md",
+              path: "messages/85da3ffe-a45/input-2/brief.md",
+              messageRole: "input",
+              createdAt: "2026-08-20T12:00:00.000Z",
               artifactType: "markdown",
               fileType: "markdown",
               contentType: "text/markdown",
@@ -1790,6 +1792,8 @@ describe("ChatContactsSidebar", () => {
     const file = await screen.findByRole("button", {
       name: "Open Shared brief",
     })
+    expect(file).toHaveTextContent(/Attached · Aug 20/)
+    expect(file).not.toHaveTextContent("messages/")
     expect(context).toBeVisible()
     expect(
       screen.queryByRole("button", { name: /^Mom/ })

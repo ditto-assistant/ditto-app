@@ -238,6 +238,45 @@ describe("compact conversation details", () => {
     )
     expect(screen.queryByRole("button", { name: /^Plan/ })).toBeNull()
   })
+  it("leaves this chat's pictures to Media and shows another chat's as images", () => {
+    mocks.messages = [
+      message({
+        input: [
+          {
+            type: "image",
+            content: "https://cdn.example/1",
+            artifactId: "img-1",
+            alt: "QA Test on Green",
+          },
+          {
+            type: "text/markdown",
+            content: "https://cdn.example/2",
+            artifactId: "doc-1",
+            originalFilename: "notes.txt",
+          },
+        ],
+        output: [
+          {
+            type: "tool_result_image",
+            content: "https://cdn.example/3",
+            toolCallResponse: {
+              id: "call-1",
+              output: JSON.stringify({
+                title: "Poster",
+                artifactId: "img-2",
+                agentId: "agent-2",
+              }),
+            },
+          },
+        ],
+      }),
+    ]
+    render(() => <ConversationContext threadId="thread-1" view="files" />)
+    expect(screen.queryByText("QA Test on Green")).toBeNull()
+    expect(screen.getByRole("button", { name: /^notes.txt/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: /^Poster/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Images 1" })).toBeVisible()
+  })
   it("offers a retry when the stored files fail to load", async () => {
     mocks.storedError = true
     render(() => <ConversationContext threadId="main" view="files" />)

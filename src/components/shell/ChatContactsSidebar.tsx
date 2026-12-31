@@ -96,7 +96,8 @@ import {
   loadConnectorFolderPrefs,
   persistConnectorFolderPrefs,
 } from "@/lib/connectorFolders"
-import { isImageArtifact } from "@/lib/artifactTypes"
+import { isGeneratedImageArtifact, isImageArtifact } from "@/lib/artifactTypes"
+import { formatChatTimestamp } from "@/lib/time"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
 import {
@@ -2758,6 +2759,27 @@ function ContactArtifacts(props: {
     () => 50
   )
   const viewer = useArtifactViewer()
+  // Paths name where a file is stored ("messages/85da…/input-2/notes.txt"),
+  // which says nothing to the person reading. Say how it got here and when.
+  const artifactName = (artifact: AgentArtifact) =>
+    artifact.title ||
+    artifact.originalFilename ||
+    artifact.path.split("/").pop() ||
+    t(msg("Untitled file"))
+  const artifactOrigin = (artifact: AgentArtifact) => {
+    const created = new Date(artifact.createdAt)
+    return [
+      artifact.messageRole === "input"
+        ? t(msg("Attached"))
+        : isGeneratedImageArtifact(artifact) ||
+            ["output", "assistant"].includes(artifact.messageRole)
+          ? t(msg("Created here"))
+          : "",
+      Number.isNaN(created.getTime()) ? "" : formatChatTimestamp(created),
+    ]
+      .filter(Boolean)
+      .join(" · ")
+  }
   const artifacts = createMemo(() => {
     if (query.isPending) return []
     const items = queryData(query)?.pages.flatMap((page) => page.items) ?? []
@@ -2840,7 +2862,7 @@ function ContactArtifacts(props: {
           {(artifact) => (
             <button
               type="button"
-              aria-label={`Open ${artifact.title || artifact.path}`}
+              aria-label={`Open ${artifactName(artifact)}`}
               onClick={(event) => {
                 event.currentTarget.focus({ preventScroll: true })
                 viewer.viewArtifact(artifact.id, props.agentId)
@@ -2864,8 +2886,10 @@ function ContactArtifacts(props: {
                 </Show>
               </Show>
               <span>
-                <strong>{artifact.title || artifact.path}</strong>
-                <small>{artifact.path}</small>
+                <strong>{artifactName(artifact)}</strong>
+                <Show when={artifactOrigin(artifact)}>
+                  {(origin) => <small>{origin()}</small>}
+                </Show>
               </span>
             </button>
           )}
