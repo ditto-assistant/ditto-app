@@ -1268,7 +1268,7 @@ describe("GenUICard options sections", () => {
 
     it.each([
       ["skipped", "I'm skipping this question.", GEN_UI_SKIP_ACTION_ID],
-      ["answered in words", "None of these", "free_text_reply"],
+      ["answered in words", "Shell color: Pink", "free_text_reply"],
     ])("checks nothing when it was %s", (_how, response, actionId) => {
       registerGenUIAnswer(shellCard.uiId, { label: "", response, actionId })
       const { container } = render(() => <GenUICard value={shellCard} />)

@@ -28,6 +28,7 @@ import { track } from "@/lib/analytics"
 import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import {
+  GEN_UI_FREE_TEXT_ACTION_ID,
   GEN_UI_SKIP_ACTION_ID,
   genUIAnswerFor,
   isGenUISkip,
@@ -503,7 +504,8 @@ export const GenUICard: Component<{
   const sentPicks = createMemo<string[] | undefined>(() => {
     const answer = priorAnswer()
     if (!answer || !isResolved()) return undefined
-    return isGenUISkip(answer)
+    // Typed words can read like a pick, but nothing was picked.
+    return isGenUISkip(answer) || answer.actionId === GEN_UI_FREE_TEXT_ACTION_ID
       ? []
       : picksInAnswer(props.value.sections, answer.response)
   })
@@ -796,7 +798,7 @@ export const GenUICard: Component<{
     setSendingReply(true)
     setError("")
     const syntheticAction = {
-      id: "free_text_reply",
+      id: GEN_UI_FREE_TEXT_ACTION_ID,
       label: "Reply",
       kind: "respond" as const,
       response: text,
