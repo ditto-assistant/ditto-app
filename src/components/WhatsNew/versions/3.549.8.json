@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Clearer sharing and navigation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get helpful feedback when sharing agents",
+          "description": "Sharing and access-revocation results now appear beside the controls. If a username is unknown or unusable, or you reach the hourly email limit, you’ll see what to do next."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep skip links clear of header controls",
+          "description": "Wrapped skip links no longer overlap header controls when they are not focused."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep notification details open",
+          "description": "The Technical details panel stays open when you hold Enter."
+        }
+      ]
+    }
+  ]
+}

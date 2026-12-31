@@ -97633,6 +97633,46 @@
     "See the right options for bookmarked messages": {
       "hash": "90de5f020bc3de6b",
       "source": "See the right options for bookmarked messages"
+    },
+    "Clearer sharing and navigation": {
+      "hash": "b40fee9143335b6d",
+      "source": "Clearer sharing and navigation"
+    },
+    "Get helpful feedback when sharing agents": {
+      "hash": "f7c254de14d42323",
+      "source": "Get helpful feedback when sharing agents"
+    },
+    "Keep notification details open": {
+      "hash": "1fe59df5cf744420",
+      "source": "Keep notification details open"
+    },
+    "Keep skip links clear of header controls": {
+      "hash": "fc8f145de6e30e14",
+      "source": "Keep skip links clear of header controls"
+    },
+    "Keep spreadsheet edits and status clear": {
+      "hash": "511b29e8c19e508b",
+      "source": "Keep spreadsheet edits and status clear"
+    },
+    "More reliable spreadsheets": {
+      "hash": "81a12c4ad82b9b65",
+      "source": "More reliable spreadsheets"
+    },
+    "Sharing and access-revocation results now appear beside the controls. If a username is unknown or unusable, or you reach the hourly email limit, you’ll see what to do next.": {
+      "hash": "ab4a6458e96329ba",
+      "source": "Sharing and access-revocation results now appear beside the controls. If a username is unknown or unusable, or you reach the hourly email limit, you’ll see what to do next."
+    },
+    "The editor keeps unsaved edits if you move a spreadsheet to Trash, while deleting a spreadsheet removes its contents from the browser. Saved amounts now match the formatting of other cells, and reopened spreadsheets clearly show that they remain in your Library.": {
+      "hash": "3868491c6fa428e4",
+      "source": "The editor keeps unsaved edits if you move a spreadsheet to Trash, while deleting a spreadsheet removes its contents from the browser. Saved amounts now match the formatting of other cells, and reopened spreadsheets clearly show that they remain in your Library."
+    },
+    "The Technical details panel stays open when you hold Enter.": {
+      "hash": "ecb3606800abb34e",
+      "source": "The Technical details panel stays open when you hold Enter."
+    },
+    "Wrapped skip links no longer overlap header controls when they are not focused.": {
+      "hash": "5280eea2fb1adb6a",
+      "source": "Wrapped skip links no longer overlap header controls when they are not focused."
     }
   }
 }
