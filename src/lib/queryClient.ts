@@ -283,6 +283,8 @@ const sovereignRoots = new Set<unknown>([
   "sovereignStatus",
   "sovereignRoster",
   "sovereignLocalDevice",
+  "sovereignSpaces",
+  "sovereignSpace",
 ])
 
 // An approval says "pending" until it is decided, so an old one would offer a

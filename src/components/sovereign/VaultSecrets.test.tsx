@@ -170,14 +170,11 @@ it("discards an outstanding reveal across lock and unlock", async () => {
   expect(screen.queryByText("stale plaintext")).toBeNull()
 })
 
-it("routes a new eligible account to one device-only vault", () => {
+it("leaves saved secrets as they are for an account without a sovereign main memory", () => {
   state.allowed = true
   state.configured = false
   mount()
-  expect(screen.getByRole("heading", { name: "Vault secrets" })).toBeTruthy()
-  expect(screen.getByText(/set up Sovereign Memory first/)).toBeTruthy()
-  expect(screen.getByText("Set up your vault in Memory privacy")).toBeTruthy()
-  expect(state.legacy).not.toHaveBeenCalled()
+  expect(screen.getByText("Legacy setup")).toBeTruthy()
 })
 it("retains setup for accounts outside Sovereign", () => {
   state.allowed = true

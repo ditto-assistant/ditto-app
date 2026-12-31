@@ -153,7 +153,7 @@ describe("SovereignMemorySection", () => {
       expect(screen.queryByTestId("sovereign-memory-panel")).toBeNull()
       expect(status).not.toHaveBeenCalled()
       setTestFeaturesAnswer("current")
-      await screen.findByTestId("sovereign-setup-start")
+      await screen.findByTestId("sovereign-spaces-start")
       expect(status).toHaveBeenCalledOnce()
     }
   )
@@ -161,10 +161,10 @@ describe("SovereignMemorySection", () => {
   it("hides the heading and retry alert when status rejects the new account", async () => {
     const status = vi.spyOn(relayRef.current!.transport, "status")
     mount(() => <SovereignMemorySection />)
-    await screen.findByTestId("sovereign-setup-start")
+    await screen.findByTestId("sovereign-spaces-start")
     setTestFeaturesAnswer("waiting")
     flush()
-    expect(screen.getByTestId("sovereign-setup-start")).toBeVisible()
+    expect(screen.getByTestId("sovereign-spaces-start")).toBeVisible()
     status.mockRejectedValue(new Error("Access denied"))
     setActiveUid("outside-rollout")
     flush()
@@ -186,41 +186,21 @@ describe("SovereignMemorySection", () => {
   })
 })
 
-describe("SovereignMemoryPanel on Standard Protection", () => {
-  it("shows the tier, the data flow contract and the opt-in", async () => {
+describe("SovereignMemoryPanel without a vault", () => {
+  it("offers sovereign spaces and no second, account-wide setup", async () => {
     mount(() => <SovereignMemoryPanel />)
-    expect(await screen.findByTestId("sovereign-tier")).toHaveTextContent(
-      "Standard Protection"
-    )
-    expect(screen.getByTestId("sovereign-flow-credentials")).toHaveTextContent(
-      "Ditto keeps a recovery copy"
-    )
-    expect(screen.getByTestId("sovereign-flow-storage")).toBeInTheDocument()
-    expect(screen.getByTestId("sovereign-flow-inference")).toBeInTheDocument()
-    expect(screen.getByTestId("sovereign-setup-start")).toBeInTheDocument()
+    await screen.findByTestId("sovereign-spaces-start")
+    expect(
+      screen.getAllByRole("heading").map((node) => node.textContent)
+    ).toEqual(["Sovereign spaces"])
+    expect(screen.queryByTestId("sovereign-setup-start")).toBeNull()
+    expect(screen.queryByTestId("sovereign-main-memory")).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Sovereign Memory/)
     expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
   })
 })
 
 describe("SovereignMemoryPanel confirmations", () => {
-  it("confirms setup even though the enrolled view replaces the setup card", async () => {
-    mount(() => <SovereignMemoryPanel />)
-    await fireEvent.click(await screen.findByTestId("sovereign-setup-start"))
-    await fireEvent.click(screen.getByTestId("sovereign-passkey"))
-    await screen.findByTestId("sovereign-passkey-ready")
-    await fireEvent.click(screen.getByTestId("sovereign-continue"))
-    await fireEvent.click(await screen.findByTestId("sovereign-kit-saved"))
-    await fireEvent.click(screen.getByTestId("sovereign-finish"))
-    await waitFor(() =>
-      expect(toastMock.success).toHaveBeenCalledWith(
-        "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you."
-      )
-    )
-    // The enrolled panel took over: the card and its own message are gone.
-    await screen.findByTestId("sovereign-roster")
-    expect(screen.queryByTestId("sovereign-setup")).toBeNull()
-  })
-
   it.each([
     ["lost its keys", false],
     ["holds an earlier setup that never finished", true],
@@ -269,7 +249,7 @@ describe("SovereignMemoryPanel confirmations", () => {
   })
 })
 
-describe("SovereignMemoryPanel on Sovereign Memory", () => {
+describe("SovereignMemoryPanel with a sovereign main memory", () => {
   it("lists the verified roster and revokes a device with an epoch rotation", async () => {
     const { code, deviceId } = await enrollThisBrowser()
     const phone = await restoreFromRecovery({
@@ -281,7 +261,9 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     })
 
     mount(() => <SovereignMemoryPanel />)
-    expect(await screen.findByTestId("sovereign-tier")).toHaveTextContent("On")
+    expect(await screen.findByTestId("sovereign-tier")).toHaveTextContent(
+      "Sovereign"
+    )
     expect(screen.getByTestId("sovereign-flow-credentials")).toHaveTextContent(
       "Your devices hold the keys"
     )
@@ -296,6 +278,7 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     await waitFor(() => expect(thisRow).toHaveTextContent("This device"))
     expect(thisRow.querySelector("[data-testid=sovereign-revoke]")).toBeNull()
     expect(screen.getByTestId("sovereign-web-ephemeral")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/Sovereign Memory/)
     expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
 
     await fireEvent.click(

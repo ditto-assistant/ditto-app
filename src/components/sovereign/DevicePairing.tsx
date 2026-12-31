@@ -98,7 +98,7 @@ function AccountPairing(props: {
   }
   return (
     <details
-      class="my-3 space-y-3 rounded-xl border border-border p-3"
+      class="space-y-3 border-t border-border pt-4"
       onToggle={(e) => {
         if (!e.currentTarget.open) {
           setPassword("")

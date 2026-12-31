@@ -47,7 +47,8 @@ export const DEFAULT_QUORUM_THRESHOLD = 2
 
 const transport: SovereignTransport = sovereignHttpTransport
 let deviceStore: SovereignDeviceStore | null = null
-const store = () => (deviceStore ??= createBrowserDeviceStore())
+export const sovereignDeviceStore = () =>
+  (deviceStore ??= createBrowserDeviceStore())
 
 export const sovereignPlatform = (): DevicePlatform => {
   const platform = getPlatformString()
@@ -105,10 +106,10 @@ export function useSovereignRoster(enabled: Accessor<boolean>) {
     queryFn: async (): Promise<VerifiedRosterView> => {
       const uid = user()?.uid ?? ""
       const keybag = await transport.keybag()
-      const device = await store().loadDevice(uid)
+      const device = await sovereignDeviceStore().loadDevice(uid)
       let pinned = device?.identityPub
       if (device && pinned !== keybag.rootIdentityPub) {
-        const standing = await deviceStanding(store(), device)
+        const standing = await deviceStanding(sovereignDeviceStore(), device)
         // A setup of this app that never became a vault pins nothing.
         if (standing === "pending") pinned = undefined
         // An older app's setup may be such a leftover too. Only opening the
@@ -145,15 +146,17 @@ export function useLocalSovereignDevice(enabled: Accessor<boolean>) {
     retry: false,
     queryFn: async (): Promise<LocalDeviceView> => {
       const uid = user()?.uid ?? ""
-      const device = uid ? await store().loadDevice(uid) : null
-      const state = uid ? await store().loadState(uid) : null
+      const device = uid ? await sovereignDeviceStore().loadDevice(uid) : null
+      const state = uid ? await sovereignDeviceStore().loadState(uid) : null
       return {
         deviceId: device?.deviceId ?? null,
         platform: sovereignPlatform(),
-        tier: await store().storageTier(),
+        tier: await sovereignDeviceStore().storageTier(),
         pendingJoin: !!device && state?.pendingJoin === device.deviceId,
         leftover:
-          !!device && (await deviceStanding(store(), device)) !== "confirmed",
+          !!device &&
+          (await deviceStanding(sovereignDeviceStore(), device)) !==
+            "confirmed",
         pendingRevocation: state?.pendingRotation?.targetDeviceId ?? null,
         inferenceMode: state?.inferenceMode === "local" ? "local" : "cloud_zdr",
       }
@@ -178,6 +181,8 @@ export interface EnrollVars {
   passkey?: PasskeyFactorInput
   /** Opt into the attested enclave quorum. */
   quorum?: boolean
+  /** Keys for sovereign spaces alone: the rest of the account stays as it is. */
+  spacesOnly?: boolean
 }
 
 export function useEnrollSovereign() {
@@ -189,10 +194,11 @@ export function useEnrollSovereign() {
       if (!uid) throw new Error("not signed in")
       // Re-read the relay: a quorum the card offered from a cached status
       // that is no longer available stops enrollment instead of silently
-      // enrolling without it.
-      const quorum = vars.quorum
-        ? quorumFromStatus(await transport.status(uid))
-        : null
+      // enrolling without it. Keys for spaces alone never have one.
+      const quorum =
+        vars.quorum && !vars.spacesOnly
+          ? quorumFromStatus(await transport.status(uid))
+          : null
       if (vars.quorum && !quorum)
         throw new VaultError("quorum_reseal_unavailable")
       // Without it, another tab could replace the keys while the vault is made.
@@ -202,9 +208,9 @@ export function useEnrollSovereign() {
         enrollSovereignVault({
           uid,
           transport,
-          store: store(),
+          store: sovereignDeviceStore(),
           platform: sovereignPlatform(),
-          kgId: `user_memories_${uid}`,
+          kgId: vars.spacesOnly ? undefined : `user_memories_${uid}`,
           recoveryCode: vars.recoveryCode,
           passphrase: vars.passphrase,
           passkey: vars.passkey,
@@ -229,7 +235,7 @@ export function useRestoreSovereign() {
       if ("passkey" in vars)
         return joinWithPasskey({
           uid,
-          store: store(),
+          store: sovereignDeviceStore(),
           transport,
           platform: sovereignPlatform(),
           current: () => user()?.uid === uid,
@@ -239,7 +245,7 @@ export function useRestoreSovereign() {
           uid,
           code: vars.code,
           transport,
-          store: store(),
+          store: sovereignDeviceStore(),
           platform: sovereignPlatform(),
           kgIds: [`user_memories_${uid}`],
         })
@@ -269,7 +275,7 @@ export function useRevokeSovereignDevice() {
         revokeDeviceAndRotate({
           uid,
           transport,
-          store: store(),
+          store: sovereignDeviceStore(),
           targetDeviceId: vars.deviceId,
           quorum,
         })

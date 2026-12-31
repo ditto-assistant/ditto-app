@@ -403,10 +403,7 @@ export function SovereignLocalModelsCard(props: {
 
   return (
     <Show when={available()}>
-      <div
-        class="space-y-4 rounded-xl border border-border bg-muted/20 p-4"
-        data-testid="sovereign-local-models-card"
-      >
+      <div class="space-y-4" data-testid="sovereign-local-models-card">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <Cpu class="size-4 shrink-0" aria-hidden="true" />

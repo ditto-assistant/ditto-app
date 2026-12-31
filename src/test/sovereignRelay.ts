@@ -12,6 +12,7 @@
  * before a call changes anything or after it has committed.
  */
 import type {
+  AgentGrantWire,
   AppendResult,
   Broker,
   EnrollReceipt,
@@ -29,6 +30,11 @@ import type {
   SovereignStatus,
   SovereignTransport,
 } from "@/api/sovereignMemory"
+import {
+  addNamespaceMessage,
+  agentGrantMessage,
+  agentKeyHash,
+} from "@/lib/sovereign/agents"
 import {
   type Bytes,
   fromB64,
@@ -87,6 +93,7 @@ export interface RelayState {
   root: Omit<EnrollRequest, "genesis" | "namespaceId" | "epochKeybags"> | null
   roster: RosterEntryWire[]
   keybags: StoredKeybagRow[]
+  agents: AgentGrantWire[]
   envelopes: StoredEnvelope[]
   quorums: { namespaceId: string; epoch: number; request: MpcEnrollRequest }[]
   /** Configured MPC brokers; empty means MPC answers 503 as in production. */
@@ -121,6 +128,7 @@ const ENROLL_FIELDS = new Set([
   "epochKeybags",
   "rootVersion",
   "acknowledgeServerRecoveryDestroyed",
+  "spacesOnly",
 ])
 const ROSTER_FIELDS = new Set([
   "deviceId",
@@ -145,8 +153,27 @@ const ROTATE_FIELDS = new Set([
   "snapshot",
   "namespaceId",
   "keybags",
+  "agents",
   "newEpoch",
   "purgeOldEnvelopes",
+])
+const NAMESPACE_FIELDS = new Set([
+  "deviceId",
+  "signature",
+  "namespaceId",
+  "keybags",
+])
+const GRANT_FIELDS = new Set([
+  "agentId",
+  "grantorDeviceId",
+  "namespaceId",
+  "signPub",
+  "kemPub",
+  "hpkeEnc",
+  "hpkeCt",
+  "keyHash",
+  "signature",
+  "epoch",
 ])
 const MPC_FIELDS = new Set([
   "deviceId",
@@ -181,6 +208,7 @@ export function createMemoryRelay(uid: string) {
     root: null,
     roster: [],
     keybags: [],
+    agents: [],
     envelopes: [],
     quorums: [],
     brokers: [],
@@ -290,6 +318,23 @@ export function createMemoryRelay(uid: string) {
       throw fail(400, "sovereign_bad_signature")
   }
 
+  /** `checkGrant`: well formed, and signed by a device that is active now. */
+  const checkGrant = async (grant: AgentGrantWire, roster: VerifiedRoster) => {
+    strictBody(grant, GRANT_FIELDS)
+    checkNamespace(grant.namespaceId)
+    const keyHash = toB64(
+      await agentKeyHash(bytes(grant.hpkeEnc), bytes(grant.hpkeCt))
+    )
+    if (grant.keyHash !== undefined && grant.keyHash !== keyHash)
+      throw invalid()
+    await checkSigner(
+      { deviceId: grant.grantorDeviceId, signature: grant.signature },
+      agentGrantMessage(uid, { ...grant, keyHash }),
+      roster
+    )
+    return { ...grant, keyHash }
+  }
+
   const status = async (): Promise<SovereignStatus> => {
     const base: SovereignStatus = {
       namespaces: [],
@@ -306,9 +351,13 @@ export function createMemoryRelay(uid: string) {
     const namespaces = [...new Set(state.keybags.map((row) => row.namespaceId))]
     return {
       ...base,
-      enrolled: true,
+      ...(state.root.spacesOnly
+        ? { spacesOnly: true }
+        : {
+            enrolled: true,
+            serverRecoveryDestroyedAt: "2026-12-15T00:00:00Z",
+          }),
       rootVersion: state.root.rootVersion,
-      serverRecoveryDestroyedAt: "2026-12-15T00:00:00Z",
       rosterHead: roster.headHash,
       activeDevices: [...roster.devices.values()].filter(
         (device) => device.status === "active"
@@ -348,7 +397,9 @@ export function createMemoryRelay(uid: string) {
         JSON.stringify(req.kdfParams ?? {}).length > 1024
       )
         throw invalid()
-      const ns = checkNamespace(req.namespaceId)
+      if (req.spacesOnly && (req.namespaceId || req.epochKeybags))
+        throw invalid()
+      const ns = req.spacesOnly ? "" : checkNamespace(req.namespaceId ?? "")
       if (state.root) throw fail(409, "sovereign_already_enrolled")
       let roster: VerifiedRoster
       try {
@@ -356,12 +407,14 @@ export function createMemoryRelay(uid: string) {
       } catch {
         throw fail(409, "sovereign_roster_rejected")
       }
-      checkKeybags(req.epochKeybags, roster)
+      if (!req.spacesOnly) checkKeybags(req.epochKeybags ?? [], roster)
       const { genesis, namespaceId: _ns, epochKeybags, ...root } = req
       state.root = { ...root, kdfParams: req.kdfParams ?? {} }
       state.roster = [genesis]
-      insertKeybags(ns, 1, genesis.entrySeq, epochKeybags)
-      state.legacyServerWrapPresent = false
+      if (!req.spacesOnly) {
+        insertKeybags(ns, 1, genesis.entrySeq, epochKeybags ?? [])
+        state.legacyServerWrapPresent = false
+      }
       const receipt: EnrollReceipt = {
         version: "dsr1",
         userId: uid,
@@ -386,10 +439,12 @@ export function createMemoryRelay(uid: string) {
         }),
         rosterHead: roster.headHash,
         namespaceId: ns,
-        epoch: 1,
-        serverRecoveryDestroyedAt: "2026-12-15T00:00:00Z",
-        legacyServerWrapRemoved: true,
-        serverWrapPresent: false,
+        epoch: req.spacesOnly ? 0 : 1,
+        ...(req.spacesOnly
+          ? { spacesOnly: true }
+          : { serverRecoveryDestroyedAt: "2026-12-15T00:00:00Z" }),
+        legacyServerWrapRemoved: !req.spacesOnly,
+        serverWrapPresent: state.legacyServerWrapPresent,
         issuedAt: "2026-12-15T00:00:00Z",
       }
       after("enroll")
@@ -421,6 +476,9 @@ export function createMemoryRelay(uid: string) {
           ...row,
           namespaceId: toB64(fromHex(row.namespaceId)),
         })),
+        agents: state.agents.map(
+          ({ hpkeEnc: _enc, hpkeCt: _ct, ...grant }) => grant
+        ),
         rootVersion: root.rootVersion,
       })
     },
@@ -546,6 +604,25 @@ export function createMemoryRelay(uid: string) {
         await checkSigner(req, rotationMessage(uid, req), roster)
       }
       checkKeybags(req.keybags, roster)
+      const renewed: AgentGrantWire[] = []
+      for (const grant of req.agents ?? []) {
+        const had = state.agents.some(
+          (row) =>
+            row.namespaceId === grant.namespaceId &&
+            row.agentId === grant.agentId &&
+            row.epoch === current &&
+            row.signPub === grant.signPub &&
+            row.kemPub === grant.kemPub
+        )
+        if (
+          !had ||
+          grant.namespaceId !== req.namespaceId ||
+          grant.epoch !== req.newEpoch
+        )
+          throw invalid()
+        renewed.push(await checkGrant(grant, roster))
+      }
+      state.agents.push(...renewed)
       const keybagsBefore = state.keybags.length
       const quorumsBefore = state.quorums.length
       state.roster = entries
@@ -601,6 +678,35 @@ export function createMemoryRelay(uid: string) {
       }
     },
 
+    async addNamespace(raw) {
+      before("addNamespace")
+      record(raw)
+      const req = strictBody(raw, NAMESPACE_FIELDS)
+      const ns = checkNamespace(req.namespaceId)
+      const roster = await verified()
+      await checkSigner(req, addNamespaceMessage(uid, req), roster)
+      checkKeybags(req.keybags, roster)
+      if (req.keybags.some((keybag) => !keybag.recoveryWrappedEk))
+        throw invalid()
+      if (currentEpoch(ns)) throw fail(409, "sovereign_namespace_exists")
+      insertKeybags(ns, 1, roster.nextSeq - 1, req.keybags)
+      after("addNamespace")
+      return { namespaceId: ns, epoch: 1 }
+    },
+
+    async addAgent(raw) {
+      before("addAgent")
+      record(raw)
+      const grant = await checkGrant(raw, await verified())
+      const current = currentEpoch(checkNamespace(grant.namespaceId))
+      if (current === 0) throw fail(404, "sovereign_unknown_namespace")
+      if (grant.epoch !== current) throw fail(409, "sovereign_stale_epoch")
+      if (state.agents.some((row) => row.agentId === grant.agentId))
+        throw fail(409, "sovereign_agent_exists")
+      state.agents.push(grant)
+      after("addAgent")
+    },
+
     async mpcEnroll(raw): Promise<MpcEnrollResult> {
       before("mpcEnroll")
       record(raw)
@@ -654,7 +760,44 @@ export function createMemoryRelay(uid: string) {
       }
     },
   }
-  return { state, transport }
+  /** `AgentPush`: an approved agent adds changes to its own space. */
+  const agentPush = async (raw: string) => {
+    const envelope = decodeEnvelope(fromB64(raw))
+    const current = currentEpoch(envelope.namespaceId)
+    const grant = state.agents.find(
+      (row) =>
+        row.agentId === envelope.deviceId &&
+        row.epoch === current &&
+        toHex(bytes(row.namespaceId)) === envelope.namespaceId
+    )
+    if (!grant) throw fail(403, "sovereign_agent_removed")
+    if (!(await verifyEnvelopeSignature(envelope, bytes(grant.signPub))))
+      throw fail(400, "sovereign_bad_signature")
+    if (envelope.epoch !== current) throw fail(409, "sovereign_stale_epoch")
+    const hash = toHex(await sha256(fromB64(raw)))
+    const sent = state.envelopes.filter(
+      (row) =>
+        row.namespaceId === envelope.namespaceId &&
+        row.epoch === current &&
+        row.deviceId === envelope.deviceId
+    )
+    if (sent.some((row) => row.seq === envelope.seq && row.sha256 === hash))
+      return // a retry
+    if (envelope.seq !== sent.length) throw fail(409, "sovereign_seq_conflict")
+    cursor += 1
+    state.envelopes.push({
+      relayCursor: cursor,
+      namespaceId: envelope.namespaceId,
+      epoch: envelope.epoch,
+      deviceId: envelope.deviceId,
+      seq: envelope.seq,
+      table: envelope.table,
+      opKind: envelope.opKind,
+      envelope: raw,
+      sha256: hash,
+    })
+  }
+  return { state, transport, agentPush }
 }
 
 /** Roster hash for a wire entry, as the relay reports a head. */
@@ -750,8 +893,12 @@ export async function routeSovereignRequest(
     result = await transport.rotate(body)
   else if (method === "DELETE" && shred)
     result = await transport.shred(shred[1] ?? "")
+  else if (method === "POST" && path === "/namespaces")
+    result = await transport.addNamespace(body)
+  else if (method === "POST" && path === "/agents")
+    result = await transport.addAgent(body)
   else if (method === "POST" && path === "/mpc/enroll")
     result = await transport.mpcEnroll(body)
   else throw fail(404, "route_not_found")
-  return schema.parse(JSON.parse(JSON.stringify(result)))
+  return schema.parse(JSON.parse(JSON.stringify(result ?? null)))
 }

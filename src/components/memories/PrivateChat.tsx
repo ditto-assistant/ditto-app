@@ -138,7 +138,7 @@ export function SovereignConversation(props: {
   return (
     <div class="flex min-h-0 flex-1 flex-col">
       <div class="mx-auto flex w-full max-w-3xl items-center justify-end gap-2 px-4 text-xs text-muted-foreground">
-        <T>Sovereign Memory</T>
+        <T>Personal Space</T>
         <Button size="sm" variant="ghost" onClick={props.lock}>
           <Show when={props.remote} fallback={<T>Lock</T>}>
             <T>Disconnect</T>
@@ -235,8 +235,8 @@ export function SovereignConversation(props: {
           <p role="alert">
             <T>
               Your desktop received this message but could not answer. On the
-              desktop, check that Sovereign Memory chat is open, unlocked and
-              online, then send again.
+              desktop, check that this chat is open, unlocked and online, then
+              send again.
             </T>
           </p>
         </Show>
@@ -533,8 +533,8 @@ function LockedChat(props: {
                       <Show when={!checking()}>
                         <p role="status">
                           <T>
-                            On your desktop, open Sovereign Memory chat, unlock
-                            it and allow this device under Paired device access.
+                            On your desktop, open this chat, unlock it and allow
+                            this device under Paired device access.
                           </T>
                         </p>
                       </Show>
@@ -593,7 +593,7 @@ export default function PrivateChat(props: { uid: string; thread: string }) {
           {(uid) => (
             <LockedChat uid={uid} thread={props.thread}>
               <p role="status">
-                <T>You can also unlock Sovereign Memory on this device.</T>
+                <T>You can also unlock your vault on this device.</T>
               </p>
               <Show when={facts.locked()}>
                 <SovereignFactsUnlock unlock={facts.unlock} />
