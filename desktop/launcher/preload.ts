@@ -404,8 +404,11 @@ function run(ui: Elements) {
     if (to?.step === "open-chat") return `Message ${to.app.name}`
     if (to?.app?.id === EMAIL_APP) return "Email address"
     if (to) return to.app ? `Find a ${to.app.name} chat` : "Send to…"
+    const row = selectedRow()
     return state.asking
-      ? `Message ${selectedRow()?.title ?? "Ditto"}`
+      ? [`Message ${row?.title ?? "Ditto"}`, row?.kind]
+          .filter(Boolean)
+          .join(" in ")
       : "Search apps, agents and people, or ask Ditto"
   }
 

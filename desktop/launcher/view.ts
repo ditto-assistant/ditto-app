@@ -25,6 +25,7 @@ import {
 import {
   frequentApps,
   habit,
+  isAtHand,
   matchScore,
   NAMED_SCORE,
   normalizeQuery,
@@ -197,7 +198,7 @@ function agentRow(agent: LauncherAgent, action: RowAction): Row {
     icon: agent.face
       ? { type: "face", src: agent.face }
       : { type: "glyph", name: "ask" },
-    kind: action.type === "ask" ? "" : "Agent",
+    kind: agent.space || (action.type === "ask" ? "" : "Agent"),
     badge,
     action,
   }
@@ -457,7 +458,11 @@ export function buildView(input: ViewInput): View {
       },
       {
         label: "Agents",
-        rows: orderAgents(agents, usage, now)
+        rows: orderAgents(
+          agents.filter((agent) => isAtHand(agent, usage, now)),
+          usage,
+          now
+        )
           .slice(0, 6)
           .map((agent) =>
             agentRow(agent, { type: "open-agent", id: agent.id })
