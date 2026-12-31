@@ -62,6 +62,7 @@ import {
   type OpenChats,
   parseChatTarget,
 } from "./openChatView"
+import { watchKeyboard } from "./keyboard"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage, runKey } from "./rank"
 import {
@@ -90,6 +91,8 @@ import { markLauncherWindow } from "./windows"
 
 /** Reopening sooner than this continues where the person left off. */
 const KEEP_DRAFT_MS = 90_000
+/** Longer after a click away, which may be to fetch something for the prompt. */
+const KEEP_LEFT_MS = 10 * 60_000
 /** A prompt waiting for Ditto to open is dropped after this, never sent late. */
 const PENDING_MS = 120_000
 const ICON_SIZE = 64
@@ -192,7 +195,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let shortcutActive = false
   let registered: string | null = null
   let spotlight: SpotlightConflict = "none"
-  /** macOS takes focus to ask for the microphone; that must not hide us. */
   let dictating = false
   let shownAt = 0
   const home = options.home ?? app.getPath("home")
@@ -203,7 +205,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let finished = ""
   let unwatchHistory: (() => void) | undefined
   let resetTimer: ReturnType<typeof setTimeout> | undefined
-  /** A message waits in the bar while the person is in System Settings. */
+  let unwatchKeyboard: (() => void) | undefined
+  /** A message waits in the bar until the person opens it again. */
   let keepDraft = false
   /** The conversations the bar was last told an app has. */
   let listed: OpenChats | null = null
@@ -433,8 +436,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     return scanning
   }
 
-  const hide = () => {
+  const hide = (keepMs = KEEP_DRAFT_MS) => {
     if (!panel || panel.isDestroyed() || !panel.isVisible()) return
+    unwatchKeyboard?.()
     panel.hide()
     send({ type: "hidden" })
     // They have been told now.
@@ -449,7 +453,22 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
     if (!keepDraft)
-      resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
+      resetTimer = setTimeout(() => send({ type: "reset" }), keepMs)
+  }
+
+  const watchBar = (window: BrowserWindow) => {
+    unwatchKeyboard?.()
+    unwatchKeyboard = watchKeyboard({
+      visible: () => !window.isDestroyed() && window.isVisible(),
+      focused: () => window.isFocused(),
+      // macOS takes focus to ask for the microphone.
+      held: () => dictating,
+      takeEscape: (pressed) => {
+        if (!globalShortcut.register("Escape", pressed)) return () => {}
+        return () => globalShortcut.unregister("Escape")
+      },
+      close: () => hide(KEEP_LEFT_MS),
+    })
   }
 
   /** What the panel asked for, where it hangs from, and where it was last put. */
@@ -523,6 +542,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     // the app underneath stays in front and gets focus back on hide.
     window.show()
     if (process.platform !== "darwin") window.focus()
+    watchBar(window)
     if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
     void warmUp()
     // macOS may not be allowed to show the notification that said so.
@@ -624,18 +644,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       options.logError(`Launcher window stopped (${details.reason})`)
       window.destroy()
     })
-    // Hiding reports its blur late, and by then the bar may be open again.
-    let hadFocus = false
-    window.on("focus", () => (hadFocus = true))
-    window.on("hide", () => (hadFocus = false))
-    window.on("blur", () => {
-      if (!hadFocus || dictating) return
-      setTimeout(() => {
-        if (!window.isDestroyed() && !window.isFocused()) hide()
-      }, 30)
-    })
     window.once("closed", () => {
       if (panel !== window) return
+      unwatchKeyboard?.()
       clearTimeout(resetTimer)
       panel = null
       panelReady = false
@@ -667,6 +678,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     place(window)
     // Without the keyboard: the person may be typing somewhere else by now.
     window.showInactive()
+    // Esc may be meant for the app in front, so closing must not lose it.
+    keepDraft = true
+    watchBar(window)
   }
 
   const deliver = (event: LauncherAppEvent, reveal: boolean): void => {
