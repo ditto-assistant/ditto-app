@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate Settings on phones",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show one way back",
+          "description": "Settings now shows a single back arrow on phones, avoiding duplicate navigation controls and making it clear how to return."
+        }
+      ]
+    }
+  ]
+}
