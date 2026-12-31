@@ -1617,6 +1617,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               "json",
               "md",
               "ts",
+              "tsv",
               "txt",
             ].includes(extension?.toLowerCase() ?? ""))
         const textArtifactType =

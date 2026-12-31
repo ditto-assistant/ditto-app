@@ -822,6 +822,28 @@ describe("FilesDirectory", () => {
     )
   })
 
+  it("uploads a .tsv file as text when the browser gives it no type", async () => {
+    mocks.createArtifact.mockResolvedValueOnce(artifact)
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    const file = new File(["name\tvalue\na\t1"], "qa.tsv")
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [file] },
+    })
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          artifactType: "markdown",
+          path: "qa.tsv.md",
+          content: "name\tvalue\na\t1",
+        })
+      )
+    )
+  })
+
   it("stops all-source filter paging on Drive failure and resumes after retry", async () => {
     mocks.libraryError = true
     mocks.feed.loaded = [{ items: [] }]
