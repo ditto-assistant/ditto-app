@@ -56,6 +56,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => mocks.conversation,
 }))
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
+  refreshAgentDirectoryAfterDeletes: () => () => {},
   refreshAgentDirectoryHeads: vi.fn(async () => {}),
 }))
 
