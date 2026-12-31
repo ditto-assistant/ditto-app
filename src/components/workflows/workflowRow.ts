@@ -31,10 +31,14 @@ export function recipeNeedsInputs(
 }
 
 export function dispatchRecipeRun(
-  recipe: Pick<Recipe, "id" | "inputSchema">,
+  recipe: Pick<Recipe, "id" | "inputSchema" | "runsInChat">,
   actions: { run: (id: string) => void; collectInputs: (id: string) => void }
 ): void {
-  const action = recipeNeedsInputs(recipe) ? actions.collectInputs : actions.run
+  // A guide starts a chat: there is no form to fill in first.
+  const action =
+    !recipe.runsInChat && recipeNeedsInputs(recipe)
+      ? actions.collectInputs
+      : actions.run
   action(recipe.id)
 }
 
