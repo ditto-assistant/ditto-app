@@ -2562,6 +2562,10 @@ function ShellHeader(props: {
             // menu closes as the dialog opens), so this is where its focus
             // returns (DITTO-3830).
             data-modal-return-focus-default="true"
+            onKeyDown={(event) => {
+              // Selecting an agent returns focus here before Enter is released.
+              if (event.key === "Enter" && event.repeat) event.preventDefault()
+            }}
             onClick={(event) =>
               props.isDesktop
                 ? props.onToggleDesktopSidebar()

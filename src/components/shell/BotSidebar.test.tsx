@@ -5181,6 +5181,23 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("opens a shared agent only once per Enter press", () => {
+    const { button } = renderSharedOps()
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(button, { key: "Enter", repeat }))
+        fireEvent.click(button, { detail: 0 })
+      flush()
+    }
+    enter(false)
+    enter(true)
+    enter(true)
+    expect(mocks.register).toHaveBeenCalledTimes(1)
+    expect(mocks.openThread).toHaveBeenCalledTimes(1)
+    fireEvent.keyUp(button, { key: "Enter" })
+    enter(false)
+    expect(mocks.openThread).toHaveBeenCalledTimes(2)
+  })
+
   it("unregisters locally registered shared thread metadata when a share is revoked", () => {
     const { button, setSharedList } = renderSharedOps()
     fireEvent.click(button)
