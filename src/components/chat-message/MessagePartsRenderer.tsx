@@ -1022,6 +1022,8 @@ interface MessagePartsRendererProps {
   genUIEnabled?: boolean
   /** Show text in angle brackets that isn't HTML ("<plan>") as written. */
   keepsLiteralTags?: boolean
+  /** A person typed these parts in the message box (MarkdownRenderer). */
+  typed?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
   /**
@@ -2584,7 +2586,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             aria-label={t(msg("User message"))}
             data-testid="joined-user-message"
           >
-            <MarkdownRenderer linkPreviews>{part.content}</MarkdownRenderer>
+            <MarkdownRenderer linkPreviews typed>
+              {part.content}
+            </MarkdownRenderer>
           </div>
         )
       // A system notification's card (DITTO-2784). Only the chat apps card
@@ -2624,6 +2628,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             math
             streaming={props.isMessageStreaming}
             linkPreviews
+            typed={props.typed}
           >
             {withLiteralTags(textPartSource(part))}
           </MarkdownRenderer>
@@ -5542,6 +5547,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           math
                           streaming={props.isMessageStreaming}
                           linkPreviews
+                          typed={props.typed}
                           class={
                             item().key === answerBubbleKey()
                               ? "chat-answer-bubble"

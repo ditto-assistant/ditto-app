@@ -140,10 +140,12 @@ vi.mock("./MessagePartsRenderer", () => ({
     agentId?: string
     liveProgress?: { summary: string; step?: number; total?: number }
     keepsLiteralTags?: boolean
+    typed?: boolean
   }) => (
     <div
       data-testid="message-parts"
       data-keeps-literal-tags={String(!!props.keepsLiteralTags)}
+      data-typed={String(!!props.typed)}
       data-agent-id={props.agentId ?? ""}
       data-streaming={String(!!props.isMessageStreaming)}
       data-hide-tool-details={String(!!props.hideToolDetails)}
@@ -1407,6 +1409,29 @@ describe("compact conversation metadata", () => {
       )
     }
   )
+})
+
+describe("text from the message box", () => {
+  it.each([
+    ["a person's message", {}, "true"],
+    ["an agent's message", { messageOrigin: "mcp" }, "false"],
+    ["a saved memory", { isAgentSaved: true }, "false"],
+    ["Ditto's notice", { source: "notification" }, "false"],
+  ])("%s", (_, extra, typed) => {
+    render(() => (
+      <ChatMessage
+        isUser
+        inputParts={[{ type: "text", content: "2*3*4" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "typed-message" }}
+        {...extra}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-typed",
+      typed
+    )
+  })
 })
 
 describe("MCP message delivery provenance", () => {

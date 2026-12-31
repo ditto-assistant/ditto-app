@@ -61,7 +61,10 @@ const MessageReplyQuote: Component<MessageReplyQuoteProps> = (props) => {
         </span>
         <Show when={props.reply.preview}>
           <span class="message-reply-quote-preview">
-            <ReplyPreview text={props.reply.preview ?? ""} />
+            <ReplyPreview
+              text={props.reply.preview ?? ""}
+              typed={props.reply.role === "user"}
+            />
           </span>
         </Show>
       </button>
