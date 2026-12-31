@@ -223,6 +223,11 @@ Before re-recording one, pick its voice and score (see [Voice](#voice) and
 - `chatgpt-export`: "What color is this wall?", a 32-second launch film on the
   `chatgpt-import` scenario. It reads a made-up export ZIP through the real
   import card and uses the website palette and Ditto Display 3.1.
+- `mac-launcher`: the Ditto Launcher as one continuous 30-second take. A
+  keyboard lights up as it is typed, under the real launcher panel
+  (`desktop/launcher/preload.ts`, run by `record.ts` with made-up apps and
+  agents). `stage.js` draws on `film:seek`. Its Suno track is not in the repo:
+  put one at `music/track.wav` before you build.
 - `workflows-as-code`: a workflow in a repo as TOML and TypeScript, checked
   with tsc and applied with the CLI, then run and updated in the app. App-window
   frames; the recorder applies it with `__dittoSimulator.applyWorkflow`

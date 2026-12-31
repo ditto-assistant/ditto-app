@@ -1,0 +1,46 @@
+/* Ditto Display 3.1 and the website palette, from brand-kit d7e90b7. */
+@font-face { font-family: "Ditto Display 3.1"; src: url("/kit/fonts/DittoDisplay31-Regular.woff2") format("woff2"); font-weight: 400; }
+@font-face { font-family: "Ditto Display 3.1"; src: url("/kit/fonts/DittoDisplay31-Medium.woff2") format("woff2"); font-weight: 600; }
+@font-face { font-family: "Ditto Display 3.1"; src: url("/kit/fonts/DittoDisplay31-Bold.woff2") format("woff2"); font-weight: 800; }
+#film { font-family: "Ditto Display 3.1", sans-serif; background: #001128; }
+[data-scene] { --ditto-canvas: transparent; --ditto-ink: #e5eff0; --ditto-muted: #b9cbd7; z-index: 2; }
+[data-scene] h1 { left: 0; right: 0; top: 66px; text-align: center; font-size: 132px; }
+
+#stage { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(1500px 900px at 50% 108%, #0b4a63 0%, #04263f 42%, #001128 78%); }
+#stage * { box-sizing: border-box; }
+.world, .panel, .bar-top, .menu, .pointer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+/* What the person is doing, behind the bar. */
+.win { position: absolute; top: 236px; width: 1440px; height: 760px; border-radius: 30px; background: #0a2440; border: 2px solid #1d4362; color: #e5eff0; padding: 92px 72px 0; }
+.win::before { content: ""; position: absolute; left: 34px; top: 32px; width: 24px; height: 24px; border-radius: 50%; background: #2b5877; box-shadow: 40px 0 #2b5877, 80px 0 #2b5877; }
+.win h2 { margin: 0 0 26px; font-size: 72px; font-weight: 800; letter-spacing: -0.02em; }
+.win div { font-size: 46px; line-height: 1.5; color: #b9cbd7; white-space: pre; }
+.days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
+.days > div { height: 330px; border-radius: 18px; background: #0f3150; padding: 16px 24px; font-size: 40px; }
+.days b { display: block; margin-top: 18px; border-radius: 14px; padding: 14px 16px; font-size: 34px; line-height: 1.25; font-weight: 600; background: #44d7df; color: #001128; white-space: normal; }
+.cells { display: grid; grid-template-columns: 2fr 1fr; border-top: 2px solid #1d4362; }
+.cells > div { border-bottom: 2px solid #1d4362; padding: 16px 12px; }
+.cells > div:nth-child(even) { text-align: right; color: #e5eff0; font-weight: 600; }
+
+.panel { width: 720px; height: 460px; }
+.panel::before { content: ""; position: absolute; inset: 0; border-radius: 16px; box-shadow: 0 0 0 1px #2c5d78, 0 24px 60px rgb(0 0 0 / 0.6), 0 0 90px rgb(68 215 223 / 0.22); }
+.panel img { position: absolute; inset: 0; width: 720px; height: 460px; visibility: hidden; }
+
+.deck { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; perspective: 1700px; perspective-origin: 50% 20%; }
+.board { position: absolute; left: 0; top: 0; width: 2360px; height: 1500px; transform-origin: 0 0; border-radius: 44px; background: #021a33; box-shadow: 0 -10px 60px rgb(0 8 20 / 0.75); }
+.key { position: absolute; }
+.key i { position: absolute; inset: 5px; border-radius: 22px; background: #0d2f4c; border: 2px solid #1c4a69; border-bottom-width: 9px; border-bottom-color: #061c33; }
+.key i + i { background: #44d7df; border-color: #a4f5f8; border-bottom-color: #1b98a5; opacity: 0; box-shadow: 0 0 70px 6px rgb(68 215 223 / 0.6); }
+.key span { position: absolute; inset: 0; display: grid; place-items: center; font: 600 52px "Ditto Display 3.1", -apple-system, sans-serif; color: #8fb3c6; }
+.key.sym span { font-family: -apple-system, "SF Pro Text", sans-serif; }
+
+/* The Mac's menu bar, close up. */
+.bar-top { width: 1920px; height: 104px; background: #0a2440; border-bottom: 2px solid #1d4362; font: 500 46px/100px -apple-system, "SF Pro Text", sans-serif; color: #e5eff0; }
+.bar-top span { position: absolute; top: 12px; height: 78px; line-height: 76px; padding: 0 28px; border-radius: 14px; }
+.bar-top b { font-weight: 700; }
+.menu { width: 760px; border-radius: 24px; background: #0f3150; border: 2px solid #2b5877; padding: 14px; box-shadow: 0 40px 80px rgb(0 0 0 / 0.5); font: 500 46px/84px -apple-system, "SF Pro Text", sans-serif; color: #e5eff0; }
+.menu div { display: flex; justify-content: space-between; padding: 0 28px; border-radius: 14px; }
+.menu div em { font-style: normal; color: #8fb3c6; }
+.menu hr { border: 0; border-top: 2px solid #2b5877; margin: 10px 28px; }
+.menu .on, .bar-top .on { background: #44d7df; color: #001128; }
+.pointer svg { width: 74px; height: 74px; display: block; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.5)); }

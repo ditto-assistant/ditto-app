@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>One shortcut</title>
+    <link rel="stylesheet" href="/brand/themes.css" />
+    <link rel="stylesheet" href="/engine/film.css" />
+    <link rel="stylesheet" href="/kit/stage.css" />
+  </head>
+  <body>
+    <main id="film">
+      <!-- One take: stage.js draws the desk, the launcher bar and the keyboard
+           behind every scene. A scene only holds its headline and its beats. -->
+      <div id="stage" aria-hidden="true"></div>
+      <section data-scene="hook" data-beats="7" data-in="cut" data-drift="1">
+        <h1 style="top: 44px; font-size: 172px" data-at="-0.8">One shortcut.</h1>
+      </section>
+      <section data-scene="app" data-beats="7" data-in="cut" data-drift="1">
+        <h1>Find an app.</h1>
+      </section>
+      <section data-scene="sum" data-beats="6" data-in="cut" data-drift="1">
+        <h1>Do a quick sum.</h1>
+      </section>
+      <section data-scene="job" data-beats="12" data-in="cut" data-drift="1">
+        <h1>Hand off the job.</h1>
+      </section>
+      <section data-scene="menu" data-beats="10" data-in="cut" data-drift="1">
+        <h1 style="top: 560px" data-at="0.3">File, Open Launcher.</h1>
+      </section>
+      <section data-scene="keys" data-beats="8" data-in="cut" data-drift="1">
+        <h1>Pick your shortcut.</h1>
+      </section>
+      <section data-scene="end" data-beats="10" data-in="cut" data-drift="1">
+        <img data-rise data-at="0.25" src="/kit/HEYDITTO-light.svg" alt="HEYDITTO" style="position: absolute; left: 460px; top: 150px; width: 1000px" />
+        <p data-rise data-at="0.7" style="left: 0; right: 0; text-align: center; top: 350px; font-size: 64px; font-weight: 600; color: #e5eff0">Download for Mac at heyditto.ai</p>
+        <p data-rise data-at="1" style="left: 0; right: 0; text-align: center; top: 456px; font-size: 32px">Apple silicon, macOS 13 or later. Agents and plans shown are made up.</p>
+      </section>
+    </main>
+    <script type="module" src="/kit/stage.js"></script>
+  </body>
+</html>
