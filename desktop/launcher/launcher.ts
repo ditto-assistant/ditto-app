@@ -723,7 +723,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
             ...seen,
             // One that scrolls half out of view doesn't replace a whole one.
             ...Object.fromEntries(
-              known.filter(([name, { whole }]) => whole || !seen[name])
+              known.filter(
+                ([name, { whole }]) =>
+                  !seen[name] || (whole && !seen[name].whole)
+              )
             ),
           })
           if (listed !== shown) return
