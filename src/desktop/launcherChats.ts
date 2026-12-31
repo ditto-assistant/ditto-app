@@ -68,7 +68,7 @@ import {
 
 /** The bar takes 300; a server's channels can run past that. */
 const MAX_PUBLISHED = 300
-/** How long a chat found once is offered without the server naming it again. */
+/** After this, a chat found before is offered only until the server answers. */
 const REMEMBER_MS = 10 * 60 * 1000
 
 const CLOUD_LIMITS: LauncherChatLimits = {
@@ -282,16 +282,34 @@ export function useLauncherChats() {
 
   const activeKgID = useActiveGraphKgID()
   /**
-   * Every chat found lately. Each letter typed is a new search that starts out
-   * empty, and someone already listed must not vanish while it runs.
+   * Every chat found lately, by Space. Each letter typed is a new search that
+   * starts out empty, and someone already listed must not vanish while it runs.
    */
-  let seen = { scope: "", since: 0, sessions: new Map<string, Session>() }
-  const remember = (found: readonly Session[]) => {
-    const scope = JSON.stringify([uid(), activeKgID() ?? ""])
-    if (seen.scope !== scope)
-      seen = { scope, since: Date.now(), sessions: new Map() }
-    for (const session of found) seen.sessions.set(session.id, session)
-    return [...seen.sessions.values()]
+  interface Seen {
+    since: number
+    sessions: Map<string, Session>
+    /** Found long ago, and not named by the server since. */
+    old: Set<string>
+  }
+  let seen = { uid: "", spaces: new Map<string, Seen>() }
+  const remember = (found: readonly Session[], searching: boolean) => {
+    if (seen.uid !== uid()) seen = { uid: uid(), spaces: new Map() }
+    const space = activeKgID() ?? ""
+    const here = seen.spaces.get(space) ?? {
+      since: Date.now(),
+      sessions: new Map<string, Session>(),
+      old: new Set<string>(),
+    }
+    seen.spaces.set(space, here)
+    for (const session of found) {
+      here.sessions.set(session.id, session)
+      here.old.delete(session.id)
+    }
+    if (!searching) {
+      for (const id of here.old) here.sessions.delete(id)
+      here.old.clear()
+    }
+    return [...here.sessions.values()]
   }
 
   const linked = createMemo((): readonly Connection[] => {
@@ -305,7 +323,8 @@ export function useLauncherChats() {
     const external = remember(
       [...inApp.sessions(), ...everywhere.sessions()].filter(
         (session) => session.type === "external"
-      )
+      ),
+      everywhere.isFetching() || inApp.isFetching()
     )
     const qualifiers = connectorThreadQualifiers(external)
     const chats: LauncherChat[] = []
@@ -416,8 +435,12 @@ export function useLauncherChats() {
     const owner = untrack(uid)
     if (!owner) return
     // Between two uses of the bar, so nothing on screen changes.
-    if (!untrack(asked) && Date.now() - seen.since > REMEMBER_MS)
-      seen.scope = ""
+    if (!untrack(asked))
+      for (const space of seen.spaces.values()) {
+        if (Date.now() - space.since <= REMEMBER_MS) continue
+        space.since = Date.now()
+        space.old = new Set(space.sessions.keys())
+      }
     setAsked({ uid: owner, query, appId })
     if (!bridge()) return
     // Choosing where to send is the person asking for these apps. One they

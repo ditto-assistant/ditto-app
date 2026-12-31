@@ -24,6 +24,27 @@ export interface OpenChats {
   hidden?: true
 }
 
+/** A saved list. What is open now is anyone's guess, so it doesn't say. */
+export function parseOpenChats(saved: unknown): OpenChats | null {
+  const row = (saved ?? {}) as Partial<Record<keyof OpenChats, unknown>>
+  if (typeof row.appId !== "string" || !Array.isArray(row.chats)) return null
+  const chats = row.chats.flatMap((raw: unknown): ListedChat[] => {
+    const chat = (raw ?? {}) as Partial<Record<keyof ListedChat, unknown>>
+    const { name, section, nth, project } = chat
+    return typeof name === "string" && name && Number.isInteger(nth)
+      ? [
+          {
+            name,
+            section: typeof section === "string" ? section : "",
+            nth: nth as number,
+            project: project === true,
+          },
+        ]
+      : []
+  })
+  return { appId: row.appId, open: "", chats }
+}
+
 /**
  * A newer list that still has the chat that is chosen in the bar, so Enter
  * can't go to another one because that one just left the list.

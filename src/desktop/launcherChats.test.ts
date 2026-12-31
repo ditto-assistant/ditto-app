@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
   }
 })
 const [sessions, setSessions] = createSignal<Session[]>([])
+const [searching, setSearching] = createSignal(false)
 const [user, setUser] = createSignal<{ uid: string } | null>(null)
 
 vi.mock("@tanstack/solid-query", async (original) => ({
@@ -36,7 +37,7 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreadSearch: () => ({
     sessions,
-    isFetching: () => false,
+    isFetching: searching,
   }),
 }))
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
@@ -294,6 +295,42 @@ describe("useLauncherChats", () => {
     const later = Date.now() + 11 * 60_000
     await again(() => now.mockReturnValue(later))
     now.mockRestore()
+  })
+
+  it("shows who was found long ago until the server has answered", async () => {
+    const now = vi.spyOn(Date, "now")
+    const { result } = renderHook(() => useLauncherChats())
+    result.find("", null)
+    await settle()
+    result.done()
+    await settle()
+    now.mockReturnValue(Date.now() + 11 * 60_000)
+    setSessions([])
+    setSearching(true)
+    result.find("", null)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+    setSearching(false)
+    await settle()
+    expect(titles()).toEqual([])
+    now.mockRestore()
+  })
+
+  it("keeps the chats of a Space for when it is open again", async () => {
+    const { result } = renderHook(() => useLauncherChats())
+    const open = async (kgID: string) => {
+      result.done()
+      await settle()
+      mocks.kgID = kgID
+      result.find("", null)
+      await settle()
+    }
+    await open("main")
+    setSessions([])
+    await open("other")
+    expect(titles()).toEqual([])
+    await open("main")
+    expect(titles()).toEqual(["s1"])
   })
 
   it("keeps a synced chat that belongs to another account", async () => {
