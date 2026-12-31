@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make text fields easier to see",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See a clear border around text fields",
+          "description": "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them."
+        }
+      ]
+    }
+  ]
+}

@@ -85,6 +85,7 @@ const view = (input: Partial<ViewInput>) =>
     files: [],
     to: null,
     chats: { apps: [], chats: [], loading: false },
+    openChats: null,
     apps,
     profiles: [],
     profileStep: null,
@@ -203,7 +204,7 @@ describe("launcher view", () => {
   it.each([
     { text: "xqzw" },
     { text: "summarize what changed in the repo since Monday" },
-    { files: [{ name: "a.png", size: 1 }] },
+    { files: [{ name: "a.png", size: 1, type: "" }] },
   ])("asks the main agent first for %o", (input) => {
     const result = view(input)
     expect(result.mode).toBe("prompt")
@@ -270,8 +271,13 @@ describe("launcher input from other windows", () => {
       usage: none,
       ran: [],
       nicknames: {},
+      fields: {},
     }
     expect(parseStore("nope")).toEqual(empty)
+    const field = { role: "AXTextArea", label: "message", id: "", bottom: 0.9 }
+    expect(
+      parseStore({ fields: { slack: field, claude: { role: "AXButton" } } })
+    ).toEqual({ ...empty, fields: { slack: field } })
     expect(
       parseStore({
         settings: { shortcut: "Command+Q" },
@@ -365,7 +371,7 @@ describe("sending to a chat", () => {
     expect(named("m")).toEqual([])
     expect(named("ask maya about the launch")).toEqual([])
     expect(search("ask maya about the launch").mode).toBe("prompt")
-    const files = [{ name: "a.png", size: 1 }]
+    const files = [{ name: "a.png", size: 1, type: "" }]
     expect(named("maya", { files })).toEqual([])
   })
 

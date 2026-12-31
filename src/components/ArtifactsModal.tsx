@@ -293,6 +293,7 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { countLines } from "@/lib/countLines"
 import {
   copyDeployedAppLink,
   openDeployedAppInNewTab,
@@ -533,7 +534,7 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "projects", label: msg("Projects") },
   { id: "image_generation", label: msg("Images") },
   { id: "audio", label: msg("Audio") },
-  { id: "bookmark", label: msg("Pinned") },
+  { id: "bookmark", label: msg("Bookmarks") },
 ]
 
 const sourceFilterOptions: Array<{
@@ -2564,8 +2565,7 @@ const hippiusObjectToArtifact = (
     options.read?.totalLines ??
     options.totalLines ??
     baseArtifact?.totalLines ??
-    (item.totalLines ||
-      (content ? content.replace(/\r\n/g, "\n").split("\n").length : 0))
+    (item.totalLines || countLines(content))
   const sizeBytes =
     options.read?.totalBytes ??
     options.totalBytes ??
@@ -3971,9 +3971,7 @@ const HippiusBucketWorkspace: Component<{
   const handleObjectSaved = (artifact: AgentArtifact, content: string) => {
     const key = selectedObjectKey()
     if (!key) return
-    const totalLines = content
-      ? content.replace(/\r\n/g, "\n").split("\n").length
-      : 0
+    const totalLines = countLines(content)
     mergeObjectArtifactOptions(key, {
       artifact,
       content,
@@ -4485,6 +4483,10 @@ export const ArtifactsWorkspace: Component<{
   // confirm (which lives in an open dropdown and caused menu reflow/flicker).
   const [deleteDialogArtifact, setDeleteDialogArtifact] =
     createSignal<AgentArtifact | null>(null)
+  const isDeleteDialogBookmark = () => {
+    const artifact = deleteDialogArtifact()
+    return !!artifact && isBookmarkArtifact(artifact)
+  }
   // Folder/file row actions now route through a ⋯ menu + shared dialogs
   // instead of an inline double-tap trash: a folder-delete confirm target, a
   // rename target (file or folder), and a read-only details descriptor.
@@ -7058,6 +7060,7 @@ ${instruction}`
     await deleteArtifact.mutate({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
+      bookmark: isBookmarkArtifact(artifact),
     })
     if (!artifactWriteTargetStillActive(target)) return
     track("artifacts", { action: "delete", type: artifact.artifactType })
@@ -10636,7 +10639,9 @@ ${instruction}`
             <DialogContent class="max-w-sm">
               <DialogHeader>
                 <DialogTitle>
-                  <T>Delete file</T>
+                  {isDeleteDialogBookmark()
+                    ? t(msg("Remove bookmark"))
+                    : t(msg("Delete file"))}
                 </DialogTitle>
                 <DialogDescription>
                   <T>

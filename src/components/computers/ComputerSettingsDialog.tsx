@@ -18,6 +18,10 @@ import {
 } from "@/components/computers/computerStatus"
 import { Button } from "@/components/ui/button"
 import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -37,7 +41,6 @@ import {
   useUpdateLocalComputer,
 } from "@/hooks/useComputers"
 import { msg, T, useT } from "@/i18n"
-import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 
 export interface ComputerSettingsDialogProps {
@@ -130,6 +133,11 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
 
   const computerId = () => props.computer?.id ?? null
 
+  const failure = createDialogFailure(() => props.open && computerId())
+  createEffect(activeTab, () => {
+    failure.clear()
+  })
+
   const { query: grantsQuery, grants } = useComputerGrants(
     computerId,
     () => props.open && activeTab() === "grants"
@@ -185,11 +193,12 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
     const hostId = props.computer?.hostId
     const nextName = nameDraft().trim()
     if (!hostId || !nextName || nextName === currentName() || busy()) return
+    const failed = failure.begin()
     try {
       await updateMutation.mutate({ hostId, displayName: nextName })
       toast.success(t(msg("Computer renamed.")))
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't rename this computer")),
         where: "Computers › Settings",
       })
@@ -199,6 +208,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
   const handleTogglePrimary = async (nextPrimary: boolean) => {
     const comp = props.computer
     if (!comp || busy() || actionInFlight) return
+    const failed = failure.begin()
     actionInFlight = true
     try {
       await setPrimaryMutation.mutate(nextPrimary ? comp.id : "cloud")
@@ -210,7 +220,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
           : t(msg("Cloud computer set as default."))
       )
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't update default computer")),
         where: "Computers › Settings",
       })
@@ -222,6 +232,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
   const handleToggleEnabled = async (nextEnabled: boolean) => {
     const hostId = props.computer?.hostId
     if (!hostId || busy()) return
+    const failed = failure.begin()
     try {
       await updateMutation.mutate({
         hostId,
@@ -231,7 +242,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
         nextEnabled ? t(msg("Computer enabled.")) : t(msg("Computer paused."))
       )
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't update computer settings")),
         where: "Computers › Settings",
       })
@@ -241,6 +252,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
   const handleToggleStrictMode = async (nextStrict: boolean) => {
     const hostId = props.computer?.hostId
     if (!hostId || busy() || actionInFlight) return
+    const failed = failure.begin()
     actionInFlight = true
     try {
       await updateMutation.mutate({
@@ -253,7 +265,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
           : t(msg("Strict approval mode disabled."))
       )
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't update approval mode")),
         where: "Computers › Settings",
       })
@@ -265,6 +277,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
   const handleToggleAuditScreenshots = async (nextEnabled: boolean) => {
     const hostId = props.computer?.hostId
     if (!hostId || busy() || actionInFlight) return
+    const failed = failure.begin()
     actionInFlight = true
     try {
       await updateMutation.mutate({
@@ -277,7 +290,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
           : t(msg("Audit screenshots disabled."))
       )
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't update audit screenshot setting")),
         where: "Computers › Settings",
       })
@@ -289,6 +302,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
   const handleCreateGrant = async (event: Event) => {
     event.preventDefault()
     if (!computerId() || busy() || actionInFlight) return
+    const failed = failure.begin()
     actionInFlight = true
     try {
       const appName = grantAppDraft().trim()
@@ -300,7 +314,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
       setGrantAppDraft("")
       toast.success(t(msg("Temporary grant created.")))
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't create grant")),
         where: "Computers › Grants",
       })
@@ -311,12 +325,13 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
 
   const handleRevokeGrant = async (grantId: string) => {
     if (busy() || actionInFlight) return
+    const failed = failure.begin()
     actionInFlight = true
     try {
       await revokeGrantMutation.mutate(grantId)
       toast.success(t(msg("Grant revoked.")))
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't revoke grant")),
         where: "Computers › Grants",
       })
@@ -341,6 +356,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
       variant: "destructive",
     })
     if (!ok) return
+    const failed = failure.begin()
     try {
       await revokeMutation.mutate({
         hostId,
@@ -349,7 +365,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
       toast.success(t(msg("Computer revoked.")))
       props.onOpenChange(false)
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't revoke this computer")),
         where: "Computers › Settings",
       })
@@ -487,6 +503,8 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                     <T>Activity</T>
                   </button>
                 </div>
+
+                <DialogFailure failure={failure.current()} />
 
                 <Switch>
                   <Match when={activeTab() === "settings"}>

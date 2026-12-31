@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent previews up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh the latest message after deleting one",
+          "description": "After you delete a message, the agent list now updates its preview to show the newest message still in the conversation."
+        }
+      ]
+    }
+  ]
+}

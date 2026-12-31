@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Read tables and write messages more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when a table continues off screen",
+          "description": "A subtle fade now marks the edge of tables that extend beyond the message, making it clear that more columns are available by scrolling sideways."
+        },
+        {
+          "type": "fixed",
+          "title": "Click anywhere in the message box to start typing",
+          "description": "Clicking a blank area of the message box now focuses your draft, so you can start typing without first targeting the text line."
+        }
+      ]
+    }
+  ]
+}

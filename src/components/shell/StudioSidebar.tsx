@@ -4,6 +4,7 @@ import { getUsageForecast } from "@/api/usageForecast"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { queryData } from "@/lib/queryData"
 import { planForecast } from "./planForecast"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import {
   createEffect,
@@ -260,7 +261,12 @@ export default function StudioSidebar(props: {
             aria-expanded={searchOpen() ? "true" : "false"}
             onKeyDown={(event) => {
               // Cancel can return focus here before Enter is released.
-              if (event.key === "Enter" && event.repeat) event.preventDefault()
+              if (
+                event.key === "Enter" &&
+                event.repeat &&
+                !isComposingKey(event)
+              )
+                event.preventDefault()
             }}
             onClick={() => setSearchOpen(true)}
           >
@@ -299,7 +305,8 @@ function MobileHomeBell() {
       }
       onKeyDown={(event) => {
         // Closing with Enter returns focus here before the key is released.
-        if (event.key === "Enter" && event.repeat) event.preventDefault()
+        if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+          event.preventDefault()
       }}
       onClick={() => toggleNotificationsPopover()}
     >
@@ -399,6 +406,15 @@ function StudioDesktopSidebar(props: {
             class="studio-icon-button studio-panel-search"
             aria-label={t(msg("Search"))}
             title={`${t(msg("Search Ditto"))} ${shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}`}
+            onKeyDown={(event) => {
+              // Closing Search can return focus before Enter is released.
+              if (
+                event.key === "Enter" &&
+                event.repeat &&
+                !isComposingKey(event)
+              )
+                event.preventDefault()
+            }}
             onClick={() => navigation.openQuickSearch()}
           >
             <BrandIcon name="search" />

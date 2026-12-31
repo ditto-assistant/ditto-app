@@ -99,6 +99,9 @@ import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
+import { isOneTimeDone } from "@/components/workflows/runBudget"
+import { waitsForCreator } from "@/components/workflows/workflowAttention"
+import { WorkflowSchedules } from "@/components/workflows/WorkflowSchedules"
 import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
 import { deleteWorkflowText } from "@/components/workflows/deleteWorkflowText"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
@@ -160,6 +163,10 @@ export const RecipeDetail: Component<{
   onRefreshSchedules?: () => Promise<Automation[] | undefined>
   onBack: () => void
   onSelectRun: (runId: string) => void
+  // A schedule's own run, for one that never started a run of the workflow.
+  onSelectScheduleRun?: (automationId: string, runId: string) => void
+  // Asks first, then removes one of several schedules.
+  onRemoveSchedule?: (schedule: Automation) => void
   onDeleted: () => void
   onArchived?: () => void
   writable?: boolean
@@ -197,13 +204,16 @@ export const RecipeDetail: Component<{
           .find((s) => s.kind === "agentic")
           ?.goal?.trim() ?? "")
       : ""
-  const runs = useRecipeRuns(() => props.recipe.id)
+  const runs = useRecipeRuns(() => props.recipe.id, { watch: true })
   const activeGraph = useActiveGraphState()
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
   const setArchived = useSetRecipeArchived()
   const preauthorize = usePreauthorizeRecipeStep()
-  const isWritable = () => props.writable ?? true
+  // It runs in the name of someone who isn't active: the server lets nobody
+  // else change or start it.
+  const waiting = () => (props.schedules ?? []).some(waitsForCreator)
+  const isWritable = () => (props.writable ?? true) && !waiting()
   const isArchived = () => Boolean(recipe().archivedAt)
 
   // An app can be disconnected after the workflow was saved. Runs then leave
@@ -237,9 +247,22 @@ export const RecipeDetail: Component<{
       : []
   }
 
-  // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
-  // the whole surface while the first fetch is pending.
-  const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
+  // Guarded: an unguarded runs.data read in render scope would suspend the whole
+  // surface while the first fetch is pending. A later poll that is under way or
+  // failed leaves the last answer up.
+  const runsList = () => latestQueryData(runs)?.runs ?? []
+  // What the Status card sums up: when it changes, the card reads again.
+  const statusBasis = createMemo(() =>
+    // Not `isSuccess`: a poll that failed once must not lose the comparison.
+    latestQueryData(runs) && props.schedules
+      ? JSON.stringify([
+          runsList().map((r) => [r.id, r.status]),
+          props.schedules.map((s) => [s.id, s.updatedAt]),
+        ])
+      : undefined
+  )
+  const scheduleDone = () =>
+    !!props.schedules?.length && props.schedules.every(isOneTimeDone)
   // Known, not assumed: the list is also empty while it loads or has failed.
   const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
   // One list, newest first unless the person picks another order.
@@ -283,7 +306,8 @@ export const RecipeDetail: Component<{
   // One Edit read at a time. A second click while the first is in flight must
   // not reopen the editor after the person has closed it.
   let editStarting = false
-  const startEdit = async () => {
+  // `scheduleId`: the one of several schedules to edit the workflow with.
+  const startEdit = async (scheduleId?: string) => {
     if (editStarting) return
     editStarting = true
     try {
@@ -301,11 +325,18 @@ export const RecipeDetail: Component<{
         ? await props.onRefreshSchedules()
         : props.schedules
       if (!schedules || props.recipe.id !== recipeId) return
+      const picked = schedules.find((s) => s.id === scheduleId)
+      // The one picked is gone: the refreshed list shows what is left.
+      if (scheduleId && !picked) {
+        toast.info(t(msg("This schedule was already removed.")))
+        return
+      }
       // A read that still finds several schedules says so beside Edit.
-      setAmbiguousFor(schedules.length > 1 ? recipeId : undefined)
-      if (schedules.length > 1) return
+      const ambiguous = !picked && schedules.length > 1
+      setAmbiguousFor(ambiguous ? recipeId : undefined)
+      if (ambiguous) return
       setEditSnapshot(loaded)
-      setEditSchedule(schedules[0])
+      setEditSchedule(picked ?? schedules[0])
       setEditing(true)
     } finally {
       editStarting = false
@@ -447,7 +478,7 @@ export const RecipeDetail: Component<{
               }
             >
               <Show
-                when={showInputs()}
+                when={showInputs() || waiting()}
                 fallback={
                   <Show
                     when={recipe()?.runsInChat}
@@ -474,13 +505,15 @@ export const RecipeDetail: Component<{
                   </Show>
                 }
               >
-                <SecondaryAction
-                  aria-expanded="true"
-                  onClick={() => setShowInputs(false)}
-                  disabled={runNow.isPending}
-                >
-                  <T>Run now</T>
-                </SecondaryAction>
+                <Show when={!waiting()}>
+                  <SecondaryAction
+                    aria-expanded="true"
+                    onClick={() => setShowInputs(false)}
+                    disabled={runNow.isPending}
+                  >
+                    <T>Run now</T>
+                  </SecondaryAction>
+                </Show>
               </Show>
               <Show when={isWritable()}>
                 <SecondaryAction
@@ -642,8 +675,24 @@ export const RecipeDetail: Component<{
           <WorkflowStatusCard
             recipeId={props.recipe.id}
             onSelectRun={props.onSelectRun}
+            basis={statusBasis()}
+            scheduleDone={scheduleDone()}
           />
         </Show>
+
+        <WorkflowSchedules
+          schedules={props.schedules ?? []}
+          // Not `isWritable`: one schedule that waits for its creator leaves
+          // the others free to pause or remove. Edit opens the whole workflow,
+          // which does wait.
+          writable={(props.writable ?? true) && !isArchived()}
+          onSelectRun={props.onSelectRun}
+          onSelectScheduleRun={props.onSelectScheduleRun}
+          onEdit={
+            waiting() ? undefined : (schedule) => void startEdit(schedule.id)
+          }
+          onRemove={props.onRemoveSchedule}
+        />
 
         {/* Run-now inputs form (only when the recipe declares a signature) */}
         <Show when={showInputs() && !isArchived()}>

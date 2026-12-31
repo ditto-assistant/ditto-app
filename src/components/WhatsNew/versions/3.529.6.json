@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep draft notes when saving a chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve notes after save validation",
+          "description": "If you hold Enter while a new chat fails save validation, your draft notes are no longer cleared."
+        }
+      ]
+    }
+  ]
+}

@@ -70,6 +70,18 @@ describe("useDeleteAgentArtifact messages", () => {
     )
   })
 
+  it("calls a removed bookmark a bookmark", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const bookmark = { agentId: "main", artifactId: "b-1", bookmark: true }
+    mocks.remove.mockResolvedValueOnce(undefined)
+    await renderMutation().mutate(bookmark)
+    expect(mocks.success).toHaveBeenCalledWith("Bookmark removed")
+
+    mocks.remove.mockRejectedValueOnce(new Error("offline"))
+    await expect(renderMutation().mutate(bookmark)).rejects.toThrow("offline")
+    expect(mocks.error).toHaveBeenCalledWith("Couldn't remove the bookmark")
+  })
+
   it("drops only a file that was really deleted from the opened files", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const opened = () =>

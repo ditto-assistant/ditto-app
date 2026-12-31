@@ -627,6 +627,7 @@ export default function RemoteControlComposer(
         operation: t(msg("Remote message failed")),
         where: `Remote session ${scope.threadId}, turn ${turn.turnId}`,
         id: `remote-host-failure:${key}`,
+        background: true,
       })
     }
   )

@@ -10,6 +10,7 @@ import {
 import { createSignal } from "solid-js"
 import { createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoBackendError } from "@/types/errors"
 import * as skillMarkdown from "@/lib/skillMarkdown"
 import { createTopDrawerDialogSlot } from "@/lib/topDrawer"
 import type { AgentSkillsView } from "@/api/agentSkills"
@@ -630,7 +631,10 @@ describe("AgentSkillsDialog", () => {
   })
   it("keeps the edited draft when another writer has changed the revision", async () => {
     mocks.save.mockRejectedValue(
-      new Error("Skills changed; reload before saving")
+      new DittoBackendError({
+        status: 409,
+        message: "skills changed; reload before saving",
+      })
     )
     show()
     await fireEvent.input(
@@ -640,9 +644,24 @@ describe("AgentSkillsDialog", () => {
       }
     )
     await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
-    await screen.findByText("Skills changed; reload before saving")
+    await screen.findByText(
+      "Couldn't save skills. Skills changed; reload before saving"
+    )
     expect(screen.getByLabelText("Markdown instructions")).toHaveValue(
       "My unsaved instructions"
+    )
+  })
+  it("says in plain words that an import failed", async () => {
+    mocks.imported.mockRejectedValue(new TypeError("Failed to fetch"))
+    show()
+    await fireEvent.input(await screen.findByLabelText("Or paste a skill"), {
+      target: { value: "# Weekly review" },
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import as draft" })
+    )
+    await screen.findByText(
+      "Couldn't import this skill. Check your connection and try again."
     )
   })
   it("imports an editable draft without saving it", async () => {
@@ -682,8 +701,11 @@ describe("AgentSkillsDialog", () => {
     expect.soft(screen.queryByText("Discard skill changes?")).toBeNull()
     expect(mocks.closed).not.toHaveBeenCalled()
 
-    pending.reject(new Error("Save failed"))
-    await screen.findByText("Save failed")
+    pending.reject(new TypeError("Failed to fetch"))
+    await screen.findByText(
+      "Couldn't save skills. Check your connection and try again."
+    )
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull()
     expect(textarea).toHaveValue("Draft")
     await waitFor(() => expect(close).toBeEnabled())
     await escape()

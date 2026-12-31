@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Pause and resume workflows reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Holding Enter no longer reverses a pause or resume",
+          "description": "When you pause or resume a workflow, holding Enter no longer triggers the action again and undo your choice."
+        }
+      ]
+    }
+  ]
+}

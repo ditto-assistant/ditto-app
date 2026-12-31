@@ -5466,6 +5466,11 @@ button.search-result {
   color: var(--app-chat-card-surface);
 }
 
+.gen-ui-item-mark[data-status="unselected"] {
+  border-color: var(--app-control-border);
+  background: transparent;
+}
+
 .gen-ui-item-mark .brand-icon {
   width: 16px;
   height: 16px;
@@ -6386,12 +6391,6 @@ button.search-result {
   gap: 2px;
 }
 
-.file-filter-agent-list {
-  max-height: 220px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 .file-filter-agent-group-label {
   padding: 10px 12px 4px;
   color: var(--app-text-tertiary);
@@ -6413,7 +6412,7 @@ button.search-result {
 }
 
 .file-filter-agent-option {
-  /* Keep hidden radios inside the nested list, not the outer menu's scroll area. */
+  /* Keep each hidden radio inside its row, so focusing it scrolls to the row. */
   position: relative;
 }
 
@@ -9033,15 +9032,16 @@ button.search-result {
   padding-left: 34px;
 }
 
+/* Subjects are a short list, so the sheet scrolls and none are hidden. */
 .agent-options {
   display: flex;
-  max-height: 148px;
   flex-wrap: wrap;
   gap: 6px;
-  overflow-y: auto;
 }
 
 .agent-options.is-stacked {
+  max-height: 148px;
+  overflow-y: auto;
   flex-direction: column;
   flex-wrap: nowrap;
 }

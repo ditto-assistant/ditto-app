@@ -22,6 +22,15 @@ const safeStyledHtmlTagPattern = new RegExp(
   "gi"
 )
 
+const notSafeStyledHtmlTagPattern = new RegExp(
+  `<(?!\\/?(?:${SAFE_STYLED_HTML_TAGS})\\b[^>]*>)`,
+  "gi"
+)
+
+/** Keep `<name>` and `a<b` as text beside real tags, not as dropped markup. */
+export const escapeOtherHtmlTags = (html: string): string =>
+  html.replace(notSafeStyledHtmlTagPattern, "&lt;")
+
 export interface SafeStyledHtmlTag {
   /** The tag source, including the even run of backslashes before it. */
   source: string

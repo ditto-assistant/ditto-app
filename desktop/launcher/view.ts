@@ -37,6 +37,12 @@ import {
 import { calculate } from "./calculate"
 import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
 import {
+  openChatGroup,
+  type OpenChats,
+  openChatTab,
+  type OpenChatTarget,
+} from "./openChatView"
+import {
   linkGroup,
   parseLink,
   profileGroups,
@@ -60,6 +66,8 @@ export type RowAction =
   /** Found by name in the main search: the message comes next. */
   | { type: "write-chat"; chat: LauncherChat }
   | { type: "send-chat"; chat: LauncherChat }
+  | { type: "write-open-chat"; app: LauncherApp }
+  | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand }
   | { type: "settings" }
@@ -109,10 +117,12 @@ export interface ViewInput {
   asking: boolean
   /** The settings page is showing. */
   settingsOpen: boolean
-  files: readonly { name: string; size: number }[]
+  files: readonly { name: string; size: number; type: string }[]
   /** Set once Tab turned this into a message to a chat. */
   to: Destination | null
   chats: LauncherChats
+  /** What the app being written in lists, once it was read. */
+  openChats: OpenChats | null
   apps: readonly LauncherApp[]
   profiles: readonly LauncherProfile[]
   /** Set while choosing or naming a browser profile. */
@@ -198,7 +208,7 @@ function appRow(app: LauncherApp, profiles: readonly LauncherProfile[]): Row {
     icon: { type: "app", id: app.id },
     kind: "App",
     action: { type: "open-app", id: app.id },
-    tab: own ? profilesTab(app.id) : undefined,
+    tab: own ? profilesTab(app.id) : openChatTab(app),
   }
 }
 
@@ -375,6 +385,11 @@ export function buildView(input: ViewInput): View {
     return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
   if (to?.step === "pick")
     return { mode: "pick", groups: pickerGroups(to.app, input) }
+  if (to?.step === "open-chat")
+    return {
+      mode: "chat",
+      groups: openChatGroup(to.app, input.text, input.files, input.openChats),
+    }
   if (to) {
     const problem = chatProblem(to.chat, input.text, input.files)
     return {

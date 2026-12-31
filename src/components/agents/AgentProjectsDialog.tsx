@@ -21,6 +21,10 @@ import {
 } from "@/api/projects"
 import { Button } from "@/components/ui/button"
 import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -32,7 +36,6 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
-import { notifyError } from "@/lib/errors"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -66,6 +69,8 @@ export function AgentProjectsDialog(props: {
   }))
   const [selected, setSelected] = createSignal<ReadonlySet<string> | null>(null)
 
+  const failure = createDialogFailure()
+  let failed: ReturnType<typeof failure.begin> | undefined
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -133,14 +138,15 @@ export function AgentProjectsDialog(props: {
       if (!disposed) props.onClose()
     },
     onError: (err) => {
-      notifyError(err, t, {
-        operation: t(msg("Couldn't update this Ditto's projects")),
+      failed?.(err, {
+        operation: t(msg("Couldn't update this agent's projects")),
       })
     },
   }))
   const save = () => {
     const ids = selected()
     if (!ids || !ready() || saving()) return
+    failed = failure.begin()
     update.mutate({ queryKey: attachmentKey(), ids: [...ids] })
   }
 
@@ -167,7 +173,7 @@ export function AgentProjectsDialog(props: {
         <Switch>
           <Match when={attached.isError || projects.isError()}>
             <p class="code-repo-note" role="status">
-              <T>Couldn't load this Ditto's projects.</T>
+              <T>Couldn't load this agent's projects.</T>
             </p>
             <Button type="button" variant="outline" onClick={retry}>
               <T>Try again</T>
@@ -221,6 +227,7 @@ export function AgentProjectsDialog(props: {
             </div>
           </Match>
         </Switch>
+        <DialogFailure failure={failure.current()} />
         <DialogFooter class="gap-2">
           <Button variant="outline" onClick={() => props.onClose()}>
             <T>Cancel</T>

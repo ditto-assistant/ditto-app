@@ -1,10 +1,7 @@
 import {
   ArrowLeft,
-  CheckCircle2,
   ChevronRight,
-  Pause,
   Pencil,
-  Play,
   Play as Run,
   Trash2,
 } from "lucide-solid"
@@ -25,9 +22,8 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
-import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
 import { EventTriggersPanel } from "./EventTriggersPanel"
 import {
@@ -42,16 +38,15 @@ import {
   sortRuns,
 } from "@/components/recipes/runPresentation"
 import { RunHistorySort } from "@/components/workflows/RunHistorySort"
-import { formatCron } from "./cronFormat"
+import { AutomationSettings, CompletedBanner } from "./AutomationSettings"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
 import {
   attentionFor,
   waitsForCreator,
 } from "@/components/workflows/workflowAttention"
 import {
-  completionSummaryText,
   isCompletedByLimit,
-  runsLeftLabel,
+  isOneTimeDone,
 } from "@/components/workflows/runBudget"
 
 /**
@@ -81,11 +76,7 @@ export const AutomationDetail: Component<{
   // Check isPending before reading data: a cold or re-keyed query read here
   // would suspend the whole page, not just the run history below.
   const sortedRuns = createMemo(() =>
-    sortRuns(
-      runs.isPending ? [] : (queryData(runs)?.runs ?? []),
-      runOrder(),
-      (r) => r.createdAt
-    )
+    sortRuns(latestQueryData(runs)?.runs ?? [], runOrder(), (r) => r.createdAt)
   )
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
@@ -111,128 +102,17 @@ export const AutomationDetail: Component<{
     if (!canWrite) setEditing(false)
   })
 
-  // The model a run uses: the picked one, else Auto, which is what a run with
-  // no model chosen gets.
-  const modelLabel = () =>
-    autoModelLabel(a().model, t) || a().model || t(msg("Auto (default)"))
-
   // A one-time automation fires a single occurrence, so pause/resume is
   // meaningless (there is no recurring schedule to suspend) — hide it and let
   // Delete be the way to cancel a not-yet-fired one-shot.
   const isOnce = () => a().triggerType === "once"
   const isEvent = () => a().triggerType === "event"
   const completedByLimit = () => isCompletedByLimit(a())
-  const budgetLabel = () => runsLeftLabel(a(), t)
   const finalRunId = () =>
     a().finalRunId ||
-    sortRuns(
-      runs.isPending ? [] : (queryData(runs)?.runs ?? []),
-      "newest",
-      (r) => r.createdAt
-    )[0]?.id ||
+    sortRuns(latestQueryData(runs)?.runs ?? [], "newest", (r) => r.createdAt)[0]
+      ?.id ||
     ""
-
-  const schedule = () =>
-    isEvent()
-      ? t(msg("When an event arrives"))
-      : isOnce()
-        ? a().runAt
-          ? t(msg("Once at {{time}}"), { time: fmtDateTime(a().runAt) })
-          : t(msg("Once"))
-        : formatCron(a().cronExpr, a().timezone)
-
-  // Config rows shown in the definition grid. Conditional rows are filtered out.
-  const rows = (): Array<[string, string]> => {
-    const x = a()
-    const left = runsLeftLabel(x, t)
-    const out: Array<[string, string | undefined]> = [
-      [t(msg("Schedule")), schedule()],
-      [t(msg("Run limit")), left ?? undefined],
-      [t(msg("Model")), modelLabel()],
-      [
-        t(msg("Next run")),
-        isEvent()
-          ? undefined
-          : completedByLimit()
-            ? t(msg("Completed"))
-            : x.enabled
-              ? fmtShortDateTime(x.nextRunAt)
-              : t(msg("paused")),
-      ],
-      [
-        t(msg("Last run")),
-        x.lastRunAt
-          ? // A workflow's schedule row carries no status of its own: the
-            // run history below says how each run went.
-            x.lastRunStatus
-            ? `${fmtShortDateTime(x.lastRunAt)} (${x.lastRunStatus})`
-            : fmtShortDateTime(x.lastRunAt)
-          : t(msg("never")),
-      ],
-      [
-        t(msg("Concurrency")),
-        x.concurrencyPolicy === "allow"
-          ? t(msg("allow overlap"))
-          : t(msg("skip while active")),
-      ],
-      [t(msg("Per-run timeout")), `${x.timeoutSeconds}s`],
-      [t(msg("Max tool calls")), String(x.maxToolCalls)],
-      [t(msg("Max turns")), String(x.maxTurns)],
-      [
-        t(msg("Per-run cost cap")),
-        x.maxCostMillicents ? fmtCost(x.maxCostMillicents, t) : t(msg("none")),
-      ],
-      [
-        t(msg("Lifetime budget")),
-        x.budgetMillicents
-          ? `${fmtCost(x.spentMillicents, t)} / ${fmtCost(x.budgetMillicents, t)}`
-          : t(msg("{{spent}} spent (no cap)"), {
-              spent: fmtCost(x.spentMillicents, t),
-            }),
-      ],
-      [
-        t(msg("Runs")),
-        x.maxRuns
-          ? `${x.runCount} / ${x.maxRuns}`
-          : t(msg("{{count}} (no cap)"), { count: x.runCount }),
-      ],
-      [
-        t(msg("Avg cost / run")),
-        x.runCount > 0 && x.spentMillicents > 0
-          ? fmtCost(x.spentMillicents / x.runCount, t)
-          : undefined,
-      ],
-      [
-        t(msg("Failure auto-pause")),
-        x.disableOnFailureCount
-          ? t(msg("after {{count}} (current streak {{streak}})"), {
-              count: x.disableOnFailureCount,
-              streak: x.consecutiveFailures,
-            })
-          : // No explicit limit still has a safety net (backend
-            // fn_automation_failure_pauses): "off" was never true of it.
-            t(
-              msg(
-                "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})"
-              ),
-              { streak: x.consecutiveFailures }
-            ),
-      ],
-      [t(msg("Starts")), x.startAt ? fmtDateTime(x.startAt) : undefined],
-      [t(msg("Expires")), x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
-      [
-        t(msg("Allowed tools")),
-        x.allowedTools.length
-          ? x.allowedTools.join(", ")
-          : t(msg("all available")),
-      ],
-      [
-        t(msg("Auto-approved tools")),
-        x.autoApproveTools.length ? x.autoApproveTools.join(", ") : undefined,
-      ],
-    ]
-    return out.filter((r): r is [string, string] => r[1] !== undefined)
-  }
 
   return (
     <Show
@@ -265,7 +145,9 @@ export const AutomationDetail: Component<{
                 when={!completedByLimit() && !a().enabled && !attentionFor(a())}
               >
                 <span class="mt-1 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                  <T>paused</T>
+                  <Show when={isOneTimeDone(a())} fallback={<T>paused</T>}>
+                    <T>Finished</T>
+                  </Show>
                 </span>
               </Show>
             </div>
@@ -305,21 +187,28 @@ export const AutomationDetail: Component<{
                 <Pencil size={15} />
               </Button>
               <Show when={!isOnce() && !completedByLimit()}>
+                {/* In words: as an icon, Resume was the play icon again,
+                    right beside Run now. */}
                 <Button
                   size="sm"
-                  variant="ghost"
-                  title={a().enabled ? t(msg("Pause")) : t(msg("Resume"))}
+                  variant="outline"
                   aria-label={
                     a().enabled
                       ? t(msg("Pause workflow"))
                       : t(msg("Resume workflow"))
                   }
+                  onKeyDown={(event) => {
+                    // A held Enter would undo the change once the label flips.
+                    if (event.key === "Enter" && event.repeat) {
+                      event.preventDefault()
+                    }
+                  }}
                   onClick={() =>
                     setEnabled.mutate({ id: a().id, enabled: !a().enabled })
                   }
                 >
-                  <Show when={a().enabled} fallback={<Play size={15} />}>
-                    <Pause size={15} />
+                  <Show when={a().enabled} fallback={<T>Resume</T>}>
+                    <T>Pause</T>
                   </Show>
                 </Button>
               </Show>
@@ -337,46 +226,11 @@ export const AutomationDetail: Component<{
         </div>
 
         {/* Completed-by-limit state with direct link to the final run. */}
-        <Show when={completedByLimit()}>
-          <div
-            role="status"
-            data-testid="workflow-completed-banner"
-            class="flex items-start gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3"
-          >
-            <CheckCircle2
-              size={16}
-              class="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-            />
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium text-emerald-800 dark:text-emerald-200">
-                <T>Workflow completed</T>
-              </p>
-              <p class="mt-0.5 text-sm text-foreground">
-                {completionSummaryText(a(), t)}
-              </p>
-              <Show when={a().completedAt}>
-                {(at) => (
-                  <p class="mt-0.5 text-xs text-muted-foreground">
-                    <T>
-                      Finished <Var>{fmtDateTime(at())}</Var>
-                    </T>
-                  </p>
-                )}
-              </Show>
-            </div>
-            <Show when={finalRunId()}>
-              {(rid) => (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => props.onSelectRun(rid())}
-                >
-                  <T>View final run</T>
-                </Button>
-              )}
-            </Show>
-          </div>
-        </Show>
+        <CompletedBanner
+          automation={a()}
+          finalRunId={finalRunId()}
+          onSelectRun={props.onSelectRun}
+        />
 
         {/* Why it needs you — a system pause, a failing streak, an empty
             balance — with the error and the one action that fixes it. */}
@@ -396,43 +250,7 @@ export const AutomationDetail: Component<{
           </pre>
         </Show>
 
-        {/* Schedule, run limit, model and last/next run up front; limits and
-            budgets are for the few who tune them. */}
-        <section>
-          <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-            <For each={rows().slice(0, budgetLabel() ? 5 : 4)}>
-              {([k, v]) => (
-                <>
-                  <dt class="text-muted-foreground">{k}</dt>
-                  <dd class="min-w-0 break-words">{v}</dd>
-                </>
-              )}
-            </For>
-          </dl>
-          <Show when={budgetLabel()}>
-            <p class="mt-2 text-xs text-muted-foreground">
-              <T>
-                Failed scheduled runs count toward the run limit. Manual Run now
-                runs do not.
-              </T>
-            </p>
-          </Show>
-          <details class="mt-2 text-sm">
-            <summary class="cursor-pointer text-muted-foreground">
-              <T>More settings</T>
-            </summary>
-            <dl class="mt-1 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-              <For each={rows().slice(budgetLabel() ? 5 : 4)}>
-                {([k, v]) => (
-                  <>
-                    <dt class="text-muted-foreground">{k}</dt>
-                    <dd class="min-w-0 break-words">{v}</dd>
-                  </>
-                )}
-              </For>
-            </dl>
-          </details>
-        </section>
+        <AutomationSettings automation={a()} />
 
         {/* Event / webhook triggers (for event-triggered workflows) */}
         <Show when={isEvent()}>
@@ -455,7 +273,9 @@ export const AutomationDetail: Component<{
           </div>
           {/* Guard cold/re-keyed query reads so loading stays local to run history. */}
           <Show
-            when={!runs.isPending && (queryData(runs)?.runs ?? []).length > 0}
+            when={
+              !runs.isPending && (latestQueryData(runs)?.runs ?? []).length > 0
+            }
             fallback={
               <Show
                 when={runs.isError}

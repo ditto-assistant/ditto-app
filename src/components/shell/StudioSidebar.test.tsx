@@ -439,6 +439,37 @@ const openMenu = async (trigger: HTMLElement) => {
 }
 
 describe("Studio sidebar: the agents pane", () => {
+  it("keeps Search closed when focus returns before Enter is released", async () => {
+    render(() => <StudioSidebar />)
+    const search = screen.getByRole("button", { name: "Search" })
+    search.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(search, held)).toBe(false)
+    expect(fireEvent.keyDown(search, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(search, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(search, { key: "Enter" })
+    if (fireEvent.keyDown(search, { key: "Enter" }))
+      await fireEvent.click(search, { detail: 0 })
+    expect(mocks.search).toHaveBeenCalledOnce()
+  })
+
+  it.each(["Search agents and chats", "Notifications"])(
+    "preserves composing Enter repeats on the phone %s button",
+    (name) => {
+      mocks.surface = "chat"
+      render(() => <StudioSidebar mobile />)
+      const trigger = screen.getByRole("button", { name })
+      trigger.focus()
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(trigger, held)).toBe(false)
+      expect(fireEvent.keyDown(trigger, { ...held, isComposing: true })).toBe(
+        true
+      )
+      expect(fireEvent.keyDown(trigger, { ...held, keyCode: 229 })).toBe(true)
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+    }
+  )
+
   it("ignores Enter carried back to the phone apps launcher", async () => {
     render(() => <StudioSidebar mobile />)
     const launcher = screen.getByRole("button", { name: "Apps and tools" })

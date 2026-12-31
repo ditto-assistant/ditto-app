@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep All chats open while navigating",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated keyboard navigation",
+          "description": "Holding Enter while opening All chats no longer closes the chat list unexpectedly."
+        }
+      ]
+    }
+  ]
+}

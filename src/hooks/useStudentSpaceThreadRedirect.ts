@@ -132,6 +132,7 @@ export function useStudentSpaceThreadRedirect(): void {
           notifyError(res.err, t, {
             operation: t(msg("Couldn't open this chat")),
             where: "Chat",
+            background: true,
           })
           return
         }

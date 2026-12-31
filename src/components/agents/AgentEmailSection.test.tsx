@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/toast"
 
 type EmailState = {
@@ -153,7 +154,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings: vi.fn() }))
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: vi.fn(),
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
@@ -233,7 +237,21 @@ describe("AgentEmailSection", () => {
         "research@peyton.agents.heyditto.ai"
       )
     )
-    expect(toast.success).toHaveBeenCalled()
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Created research@peyton.agents.heyditto.ai"
+    )
+
+    // Notifications wait until Edit agent has closed (DITTO-5049).
+    const copy = screen.getByTestId("agent-email-copy-btn")
+    fireEvent.click(copy)
+    await waitFor(() => expect(copy).toHaveTextContent("Copied"))
+    vi.mocked(copyTextToClipboard).mockResolvedValueOnce(false)
+    fireEvent.click(copy)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't copy email address"
+    )
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it("disables creation when the plan limit is reached and avoids upgrade-to-Pro copy on Pro", async () => {

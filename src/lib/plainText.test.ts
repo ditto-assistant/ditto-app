@@ -22,6 +22,21 @@ describe("plainText", () => {
     expect(plainText("total - **0.99**")).toBe("total - 0.99")
   })
 
+  it("keeps a lone star or tilde between spaces, which marks nothing", () => {
+    expect(
+      plainText(
+        "step 1 (Step 1) failed: SyntaxError: Unexpected token * (line 2, column 14)"
+      )
+    ).toBe(
+      "step 1 (Step 1) failed: SyntaxError: Unexpected token * (line 2, column 14)"
+    )
+    expect(plainText("Unexpected token *")).toBe("Unexpected token *")
+    expect(plainText("takes ~ 5 min for 2 * *three*")).toBe(
+      "takes ~ 5 min for 2 * three"
+    )
+    expect(plainText("* one\n* **two**")).toBe("one two")
+  })
+
   it("drops code fences, closed or cut off, and keeps the words around them", () => {
     expect(plainText("Done.\n```js\nlet a = 1\n```\nNext")).toBe("Done. Next")
     expect(plainText('Here it is:\n```json\n{"a":')).toBe("Here it is:")

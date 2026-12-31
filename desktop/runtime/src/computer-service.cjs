@@ -382,6 +382,16 @@ class ComputerService {
     );
   }
 
+  // Asks an app that shows no page to describe it, or lets it stop.
+  async describePage(pid, on) {
+    try {
+      const result = await this.request({ method: "describe_page", pid, on }, { host: true });
+      return result?.described === true;
+    } catch {
+      return false;
+    }
+  }
+
   async status() {
     const base = {
       enabled: this.enabled,
@@ -438,7 +448,7 @@ class ComputerService {
     }
   }
 
-  async prepareControl(current = () => true) {
+  async prepareControl(current = () => true, { screen = true } = {}) {
     const generation = this.generation;
     if (!current()) throw new Error("Computer Use was stopped.");
     if (this.localPolicy?.status().localStopped) {
@@ -449,9 +459,9 @@ class ComputerService {
     await this.prepare();
     const status = await this.status();
     if (!current() || generation !== this.generation) throw new Error("Computer Use was stopped.");
-    if (!status.accessibility || !status.screenRecording)
+    if (!status.accessibility || (screen && !status.screenRecording))
       throw new Error(
-        "Allow Accessibility and Screen Recording for Ditto Computer Use, then restart the helper.",
+        `Allow Accessibility${screen ? " and Screen Recording" : ""} for Ditto Computer Use, then restart the helper.`,
       );
     if (!current() || generation !== this.generation || this.localPolicy?.status().localStopped)
       throw new Error("Computer Use was stopped.");
@@ -459,9 +469,10 @@ class ComputerService {
 
   // Only the unified Live bridge receives this revocable view. Ordinary chat,
   // remote sessions and future calls still see enabled=false.
-  async prepareLiveCall(current) {
+  // A caller that never takes a picture of the screen passes `screen: false`.
+  async prepareLiveCall(current, { screen = true } = {}) {
     const generation = this.generation;
-    await this.prepareControl(current);
+    await this.prepareControl(current, { screen });
     const active = () => generation === this.generation && !!this.runtime && current();
     return {
       get enabled() { return active(); },

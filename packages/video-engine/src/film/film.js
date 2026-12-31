@@ -23,6 +23,9 @@
  *                         click (default: just before the cut), data-name the tag
  *   data-bleed            this lift runs off the frame on purpose
  *   data-event="success"  a sound event at data-at (see the skill's sfx list)
+ * A film that runs as one take can draw behind its scenes: set
+ * `window.filmReady` to a promise for its own assets, and redraw on the root's
+ * `film:seek` event, whose detail is the film time in seconds.
  */
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 export const easeOut = (x) => 1 - (1 - clamp(x)) ** 4
@@ -182,6 +185,7 @@ function buildCursor(name) {
 
 export async function mount(root, { bpm, lifts = "/work/lifts" }) {
   await document.fonts.ready
+  await window.filmReady
   const sections = [...root.querySelectorAll("[data-scene]")]
   const rows = schedule(
     sections.map((s) => ({ name: s.dataset.scene, beats: num(s, "beats", 6) })),
@@ -271,6 +275,7 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
       if (next?.kind === "push" && t > s.dur)
         s.el.style.translate = `0 ${-easeInOut((t - s.dur) / IN) * 360}px`
     })
+    root.dispatchEvent(new CustomEvent("film:seek", { detail: time }))
   }
 
   // Cursors last: a target's position is measured at its own click time.

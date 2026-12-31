@@ -59,7 +59,15 @@ export function plainText(markdown: string, max = 140): string {
     // sentence, so a "#" in the middle of one stays.
     .replace(/(^|[.!?:]\s)#{1,6}\s+/g, "$1")
     .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, "")
-    .replace(/[*`~]+/g, "")
+    // A lone `*` or `~` between spaces is not a mark in Markdown either: it is
+    // part of the words ("Unexpected token * (line 2)", "5 * 3").
+    .replace(/[*`~]+/g, (marks, at: number, line: string) =>
+      (marks === "*" || marks === "~") &&
+      /\s/.test(line[at - 1] ?? "") &&
+      /^(?:\s|$)/.test(line.slice(at + 1, at + 2))
+        ? marks
+        : ""
+    )
     // Underscores only where they mark emphasis, at the edge of a word: the
     // ones inside a name (my_var_name) are part of it.
     .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")

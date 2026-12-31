@@ -37,6 +37,10 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationTools: () => ({ isSuccess: false, isRefetchError: false }),
 }))
+// Its own tests are in RecipeDetail.schedules.test.tsx.
+vi.mock("@/components/workflows/WorkflowSchedules", () => ({
+  WorkflowSchedules: () => null,
+}))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
     alias: "main",

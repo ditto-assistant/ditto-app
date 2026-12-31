@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose an answer without duplicate options",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See one “Other” option on question cards",
+          "description": "When a question card includes a text box for another answer, the “Other” choice now appears only once, so you can select it and enter your response."
+        }
+      ]
+    }
+  ]
+}

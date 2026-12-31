@@ -320,6 +320,14 @@ export function isCommandInProgress(error: unknown): boolean {
 }
 
 /**
+ * The answer to `turn.cancel` for a turn that is no longer queued or running:
+ * it finished, failed or was stopped already, so there is nothing to stop.
+ */
+export function isTurnAlreadyOver(error: unknown): boolean {
+  return error instanceof ChatCommandError && error.code === "turn_not_editable"
+}
+
+/**
  * A rejection the server made deliberately and will make again: the turn was
  * NOT accepted. Everything else after dispatch (timeouts, a dropped socket, a
  * network error, an answer we could not read, a retryable nack) may leave it

@@ -1343,6 +1343,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 kgID={props.kgID}
                                 agentId={artifactOwnerAgentId()}
                                 feed={feedFor("input")}
+                                // A workflow's report holds its result.
+                                keepsLiteralTags={isDittoNotice({
+                                  source: props.source,
+                                })}
                               />
                             }
                           >

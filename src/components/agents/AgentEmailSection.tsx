@@ -20,14 +20,16 @@ import {
 } from "@/api/agentEmails"
 import { ViewPlansButton } from "@/components/billing/ViewPlansButton"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
-import { notifyError } from "@/lib/errors"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { queryData } from "@/lib/queryData"
 import { openHandleField } from "@/lib/settingsDeepLinks"
-import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const AGENT_EMAIL_QUERY_KEY = "agentEmail"
@@ -150,6 +152,16 @@ export const AgentEmailSection: Component<{
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: [AGENT_EMAIL_QUERY_KEY] })
 
+  const result = createDialogFailure(() => props.agentId)
+  const addressCopy = createCopyFeedback()
+  // How each running action reports back. Solid Query passes no context here.
+  type Action = "create" | "update" | "remove" | "send"
+  const reports: Partial<Record<Action, ReturnType<typeof result.begin>>> = {}
+  const start = (action: Action, mutate: () => unknown) => {
+    reports[action] = result.begin()
+    mutate()
+  }
+
   const createMutation = useMutation(() => ({
     mutationFn: async () => {
       const user = auth.user()
@@ -175,7 +187,7 @@ export const AgentEmailSection: Component<{
       )
     },
     onSuccess: (res) => {
-      toast.success(
+      reports.create?.done(
         t(msg("Created {{address}}"), { address: res.email.address })
       )
       void invalidate()
@@ -183,7 +195,7 @@ export const AgentEmailSection: Component<{
     onError: (err) => {
       const code = agentEmailRefusalCode(err)
       if (code === "agent_email_limit_reached") {
-        toast.error(
+        result.show(
           t(
             msg(
               "You've reached your plan's agent email limit. Upgrade to Plus (1) or Pro (10)."
@@ -195,7 +207,7 @@ export const AgentEmailSection: Component<{
         void invalidate()
         return
       }
-      notifyError(err, t, {
+      reports.create?.(err, {
         operation: t(msg("Couldn't create this agent's email address")),
         where: "Edit agent › Email",
       })
@@ -224,7 +236,7 @@ export const AgentEmailSection: Component<{
       if (statusOverride === "paused") {
         setShowSendTest(false)
       }
-      toast.success(
+      reports.update?.done(
         statusOverride === "paused"
           ? t(msg("Agent email paused"))
           : statusOverride === "active"
@@ -234,7 +246,7 @@ export const AgentEmailSection: Component<{
       void invalidate()
     },
     onError: (err) => {
-      notifyError(err, t, {
+      reports.update?.(err, {
         operation: t(msg("Couldn't save this agent's email settings")),
         where: "Edit agent › Email",
       })
@@ -249,11 +261,11 @@ export const AgentEmailSection: Component<{
     },
     onSuccess: () => {
       setConfirmDelete(false)
-      toast.success(t(msg("Agent email address removed")))
+      reports.remove?.done(t(msg("Agent email address removed")))
       void invalidate()
     },
     onError: (err) => {
-      notifyError(err, t, {
+      reports.remove?.(err, {
         operation: t(msg("Couldn't remove this agent's email address")),
         where: "Edit agent › Email",
       })
@@ -276,12 +288,12 @@ export const AgentEmailSection: Component<{
       )
     },
     onSuccess: () => {
-      toast.success(t(msg("Email sent")))
+      reports.send?.done(t(msg("Email sent")))
       setShowSendTest(false)
       void invalidate()
     },
     onError: (err) => {
-      notifyError(err, t, {
+      reports.send?.(err, {
         operation: t(msg("Couldn't send this email")),
         where: "Edit agent › Email",
       })
@@ -289,12 +301,9 @@ export const AgentEmailSection: Component<{
   }))
 
   const handleCopy = async (addr: string) => {
-    const ok = await copyTextToClipboard(addr)
-    if (ok) {
-      toast.success(t(msg("Copied {{address}}"), { address: addr }))
-    } else {
-      toast.error(t(msg("Couldn't copy email address")))
-    }
+    result.clear()
+    if (!(await addressCopy.copy(addr)))
+      result.show(t(msg("Couldn't copy email address")))
   }
 
   return (
@@ -489,7 +498,7 @@ export const AgentEmailSection: Component<{
                   disabled={
                     atLimit() || !localPart().trim() || createMutation.isPending
                   }
-                  onClick={() => createMutation.mutate()}
+                  onClick={() => start("create", () => createMutation.mutate())}
                   data-testid="agent-email-create-btn"
                 >
                   <Show
@@ -542,7 +551,11 @@ export const AgentEmailSection: Component<{
                     onClick={() => void handleCopy(rec().address)}
                     data-testid="agent-email-copy-btn"
                   >
-                    <T>Copy</T>
+                    <span aria-live="polite">
+                      {addressCopy.copied(rec().address)
+                        ? t(msg("Copied"))
+                        : t(msg("Copy"))}
+                    </span>
                   </Button>
                   <Button
                     type="button"
@@ -550,8 +563,10 @@ export const AgentEmailSection: Component<{
                     variant="outline"
                     disabled={updateMutation.isPending}
                     onClick={() =>
-                      updateMutation.mutate(
-                        rec().status === "paused" ? "active" : "paused"
+                      start("update", () =>
+                        updateMutation.mutate(
+                          rec().status === "paused" ? "active" : "paused"
+                        )
                       )
                     }
                   >
@@ -630,7 +645,9 @@ export const AgentEmailSection: Component<{
                     type="button"
                     size="sm"
                     disabled={updateMutation.isPending}
-                    onClick={() => updateMutation.mutate(undefined)}
+                    onClick={() =>
+                      start("update", () => updateMutation.mutate(undefined))
+                    }
                     data-testid="agent-email-save-btn"
                   >
                     <T>Save email settings</T>
@@ -679,7 +696,9 @@ export const AgentEmailSection: Component<{
                       size="sm"
                       variant="destructive"
                       disabled={deleteMutation.isPending}
-                      onClick={() => deleteMutation.mutate()}
+                      onClick={() =>
+                        start("remove", () => deleteMutation.mutate())
+                      }
                       data-testid="agent-email-confirm-remove-btn"
                     >
                       <T>Confirm remove</T>
@@ -768,7 +787,7 @@ export const AgentEmailSection: Component<{
                         !testSubject().trim() ||
                         !testBody().trim()
                       }
-                      onClick={() => sendMutation.mutate()}
+                      onClick={() => start("send", () => sendMutation.mutate())}
                     >
                       <Show
                         when={!sendMutation.isPending}
@@ -807,6 +826,7 @@ export const AgentEmailSection: Component<{
             </div>
           )}
         </Show>
+        <DialogFailure failure={result.current()} />
       </section>
     </Show>
   )

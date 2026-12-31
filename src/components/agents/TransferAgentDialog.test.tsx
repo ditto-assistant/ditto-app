@@ -7,6 +7,7 @@ import { TransferAgentDialog } from "./TransferAgentDialog"
 
 const mocks = vi.hoisted(() => ({
   search: vi.fn(),
+  pending: vi.fn(() => false),
   sending: vi.fn(() => false),
   send: vi.fn().mockResolvedValue(undefined),
 }))
@@ -19,7 +20,12 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
-  useAgentTransfer: () => ({ data: null, isSuccess: true }),
+  useAgentTransfer: () => ({
+    data: mocks.pending()
+      ? { targetUsername: "example", expiresAt: "2027-01-01" }
+      : null,
+    isSuccess: true,
+  }),
   useCreateAgentTransfer: () => ({
     mutate: mocks.send,
     get isPending() {
@@ -45,6 +51,7 @@ const customAgent: ChatAgent = {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  mocks.pending.mockReset()
   mocks.search.mockReset()
   mocks.sending.mockReset()
   mocks.send.mockClear()
@@ -182,6 +189,18 @@ it("blocks held Enter on Send transfer after a failed request", async () => {
   expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
   fireEvent.click(button)
   expect(mocks.send).toHaveBeenCalledTimes(2)
+})
+
+it("blocks held Enter on Cancel transfer but allows a fresh press", () => {
+  mocks.pending.mockReturnValue(true)
+  renderDialog()
+  const button = screen.getByRole("button", { name: "Cancel transfer" })
+  const held = { key: "Enter", repeat: true }
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  expect(fireEvent.keyDown(button, held)).toBe(false)
+  expect(fireEvent.keyDown(button, { ...held, isComposing: true })).toBe(true)
+  fireEvent.keyUp(button, { key: "Enter" })
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
 })
 
 it("waits for lookup and composition to finish before sending a typed handle", async () => {

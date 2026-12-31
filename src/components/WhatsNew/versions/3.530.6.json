@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the Main agent easy to identify",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the Main identifier with long names",
+          "description": "The Main agent identifier stays visible when an agent has a long name, making it easier to distinguish Main from other agents in the sidebar."
+        }
+      ]
+    }
+  ]
+}

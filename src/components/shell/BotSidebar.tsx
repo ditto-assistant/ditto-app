@@ -196,6 +196,12 @@ function WorkingLabel(props: { name: string; needsYou?: boolean }) {
   )
 }
 
+// Back and a failed retry can restore focus before Enter is released.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 // Both the history drill and the agent card can lose their focused row.
 // Capture neighbors before the write, but find the restored row at Undo time.
 function createChatRemovalFocus() {
@@ -1536,6 +1542,8 @@ export default function BotSidebar(props: {
                         )
                   const moving = () =>
                     reorder.active() && agent().kind !== "main"
+                  const suffix = () =>
+                    agentName(agent()).slice(baseName(agent()).length)
                   return (
                     <button
                       type="button"
@@ -1580,6 +1588,8 @@ export default function BotSidebar(props: {
                       }}
                       onKeyDown={(event) => {
                         if (!reorder.active()) {
+                          if (agent().kind === "main")
+                            preventRepeatedEnter(event)
                           press.onKeyDown(event)
                           return
                         }
@@ -1604,7 +1614,16 @@ export default function BotSidebar(props: {
                         />
                       </span>
                       <span class="home-pin__caption">
-                        <span class="home-pin__name">{agentName(agent())}</span>
+                        <span class="home-pin__name">
+                          <Show when={suffix()} fallback={baseName(agent())}>
+                            <span class="home-pin__name-base">
+                              {baseName(agent())}
+                            </span>{" "}
+                            <span class="home-pin__name-suffix">
+                              {suffix().trimStart()}
+                            </span>
+                          </Show>
+                        </span>
                         <Show when={isWorking(agent())}>
                           <span class="sr-only">
                             {" · " + t(msg("Working"))}
@@ -1644,6 +1663,8 @@ export default function BotSidebar(props: {
             }
           >
             {(main) => {
+              const suffix = () =>
+                agentName(main()).slice(baseName(main()).length)
               const mainPress = longPress.rowHandlers(
                 (trigger) =>
                   contextMenus.openAgentContextMenu(trigger, main(), {
@@ -1677,7 +1698,10 @@ export default function BotSidebar(props: {
                       onPointerUp={mainPress.onPointerUp}
                       onPointerCancel={mainPress.onPointerCancel}
                       onContextMenu={mainPress.onContextMenu}
-                      onKeyDown={mainPress.onKeyDown}
+                      onKeyDown={(event) => {
+                        preventRepeatedEnter(event)
+                        mainPress.onKeyDown(event)
+                      }}
                       onClick={(event) => {
                         if (longPress.consumeSuppressedClick(event)) return
                         openBot(main())
@@ -1693,7 +1717,14 @@ export default function BotSidebar(props: {
                       />
                       <span class="bot-primary__copy">
                         <span class="bot-primary__name">
-                          {agentName(main())}
+                          <Show when={suffix()} fallback={baseName(main())}>
+                            <span class="bot-row__name-base">
+                              {baseName(main())}
+                            </span>{" "}
+                            <span class="bot-row__name-suffix">
+                              {suffix().trimStart()}
+                            </span>
+                          </Show>
                         </span>{" "}
                         <Show
                           when={
@@ -1787,6 +1818,7 @@ export default function BotSidebar(props: {
                 <button
                   type="button"
                   data-agent-directory-retry=""
+                  onKeyDown={preventRepeatedEnter}
                   onClick={(event) =>
                     void retryAgentDirectory(event, directory.retry, () =>
                       JSON.stringify([kgID(), navigationState()])

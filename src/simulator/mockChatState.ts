@@ -14,6 +14,7 @@ import {
 import { peerMessageFixture } from "./peerMessageFixture"
 import { simulatorJSONResponse } from "./simulatorLatency"
 import type { ChatAgent } from "@/api/chatAgents"
+import { createdSessionIdFor } from "@/lib/optimisticAgentId"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
@@ -2343,6 +2344,9 @@ export const listSimulatorSessions = (params = new URLSearchParams()) => {
   return { items: pageItems, nextCursor }
 }
 
+export const findSimulatorSession = (sessionId: string) =>
+  simulatorSessions.find((session) => session.id === sessionId)
+
 export const createSimulatorSession = (params: {
   title?: string
   thoughtTrainItems?: unknown[]
@@ -2352,7 +2356,13 @@ export const createSimulatorSession = (params: {
   threadKind?: Session["threadKind"]
 }) => {
   const now = new Date().toISOString()
-  const id = `sim-thread-${crypto.randomUUID()}`
+  // Like the server: the request's id names the chat, and repeating it makes no
+  // second one.
+  const id = params.clientRequestID
+    ? createdSessionIdFor(params.clientRequestID)
+    : `sim-thread-${crypto.randomUUID()}`
+  const existing = simulatorSessions.find((session) => session.id === id)
+  if (existing) return existing
   // Like the server: a new thread's description only shapes its greeting, and a
   // later PATCH is what stores it.
   const { description: _greetingOnly, ...storedMetadata } =

@@ -1,4 +1,5 @@
 import { changeRetainedFile } from "@/api/spaceRetention"
+import { countLines } from "@/lib/countLines"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import {
   type InfiniteData,
@@ -216,11 +217,6 @@ export const agentArtifactDetailQueryKey = (
 ) =>
   [...agentArtifactKeys.detail(agentId, artifactId), userId, scopeKey] as const
 
-const countMarkdownLines = (content: string) => {
-  if (content.trim() === "") return 0
-  return content.replace(/\r\n/g, "\n").split("\n").length
-}
-
 const countContentBytes = (content: string) =>
   new TextEncoder().encode(content).length
 
@@ -229,7 +225,7 @@ const artifactWithContentStats = (
   content: string
 ): AgentArtifact => ({
   ...artifact,
-  totalLines: countMarkdownLines(content),
+  totalLines: countLines(content),
   sizeBytes: countContentBytes(content),
 })
 
@@ -1443,6 +1439,8 @@ export function useDeleteAgentArtifact(
     artifactId: string
     kg?: string
     retention?: { uid: string; revision: number }
+    /** The artifact is a saved bookmark, so the messages don't call it a file. */
+    bookmark?: boolean
     /** Whose list of opened files drops the file; set when the delete starts. */
     openedBy?: string
   }
@@ -1483,16 +1481,20 @@ export function useDeleteAgentArtifact(
       toast.success(
         input.retention
           ? t(msg("Moved to Space Trash"))
-          : t(msg("File deleted"))
+          : input.bookmark
+            ? t(msg("Bookmark removed"))
+            : t(msg("File deleted"))
       )
     },
     onError: (error, input) => {
       console.error("Failed to delete artifact:", error)
-      const message = hasErrorStatus(error, 409)
-        ? input.retention
-          ? t(msg("The file changed. Reopen it before moving it to Trash."))
-          : t(msg("The file changed. Reopen it before deleting it."))
-        : t(msg("Failed to delete file"))
+      const message = input.bookmark
+        ? t(msg("Couldn't remove the bookmark"))
+        : hasErrorStatus(error, 409)
+          ? input.retention
+            ? t(msg("The file changed. Reopen it before moving it to Trash."))
+            : t(msg("The file changed. Reopen it before deleting it."))
+          : t(msg("Failed to delete file"))
       if (options.onFailure) options.onFailure(message)
       else toast.error(message)
     },
@@ -1682,7 +1684,13 @@ export function useShareAccessList(
   })
 }
 
-export function useGrantShareAccess() {
+type ReportShareAccessFailure = (
+  error: unknown,
+  options: { operation: string; where: string }
+) => void
+
+/** Pass `onFailure` in a dialog: notifications wait until it has closed. */
+export function useGrantShareAccess(onFailure?: ReportShareAccessFailure) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1709,15 +1717,17 @@ export function useGrantShareAccess() {
       queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      notifyError(error, t, {
+      const options = {
         operation: t(msg("Couldn't share with them")),
         where: "share-access-grant",
-      })
+      }
+      if (onFailure) onFailure(error, options)
+      else notifyError(error, t, options)
     },
   }))
 }
 
-export function useRevokeShareAccess() {
+export function useRevokeShareAccess(onFailure?: ReportShareAccessFailure) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1733,10 +1743,12 @@ export function useRevokeShareAccess() {
       queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      notifyError(error, t, {
+      const options = {
         operation: t(msg("Couldn't remove their access")),
         where: "share-access-revoke",
-      })
+      }
+      if (onFailure) onFailure(error, options)
+      else notifyError(error, t, options)
     },
   }))
 }
