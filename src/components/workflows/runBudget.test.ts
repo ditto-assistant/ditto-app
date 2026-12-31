@@ -4,8 +4,10 @@ import {
   completionSummaryText,
   isCompletedByLimit,
   isOneTimeDone,
+  isOneTimeRunning,
   runsLeftLabel,
   runsRemainingOf,
+  scheduleRecheckDelay,
 } from "./runBudget"
 
 const interpolate: TranslateFn = (key, params) => {
@@ -130,5 +132,44 @@ describe("isOneTimeDone", () => {
     ["a paused repeating one", { triggerType: "cron" as const, runAt: null }],
   ])("is false for one that is %s", (_name, over) => {
     expect(isOneTimeDone({ ...ran, ...over })).toBe(false)
+  })
+})
+
+describe("a run the server has started but not recorded", () => {
+  const underway = {
+    triggerType: "once" as const,
+    enabled: false,
+    nextRunAt: null as string | null,
+    updatedAt: "2026-12-31T13:44:02Z",
+    runCount: 0,
+    runsReserved: 1,
+  }
+  const at = (time: string) => Date.parse(`2026-12-31T${time}Z`)
+
+  it("tells a one-time run that is going from a paused schedule", () => {
+    expect(isOneTimeRunning(underway)).toBe(true)
+    expect(isOneTimeRunning({ ...underway, runsReserved: 0 })).toBe(false)
+    expect(isOneTimeRunning({ ...underway, runCount: 1 })).toBe(false)
+    expect(isOneTimeRunning({ ...underway, triggerType: "cron" })).toBe(false)
+  })
+
+  it("is looked at every 30 seconds, then less often", () => {
+    expect(scheduleRecheckDelay(underway, at("13:44:10"))).toBe(30_000)
+    expect(scheduleRecheckDelay(underway, at("13:54:02"))).toBe(150_000)
+  })
+
+  it("waits for the next run of a schedule that is on, a day at most", () => {
+    const on = { ...underway, enabled: true, runsReserved: 0 }
+    const next = (nextRunAt: string) => ({ ...on, nextRunAt })
+    const now = at("13:40:00")
+    expect(scheduleRecheckDelay(next("2026-12-31T13:44:00Z"), now)).toBe(
+      245_000
+    )
+    expect(scheduleRecheckDelay(next("2026-12-31T13:39:50Z"), now)).toBe(30_000)
+    expect(scheduleRecheckDelay(next("2027-06-01T00:00:00Z"), now)).toBe(
+      86_400_000
+    )
+    // An event schedule has no next run to wait for.
+    expect(scheduleRecheckDelay(on, now)).toBe(false)
   })
 })
