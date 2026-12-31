@@ -737,4 +737,155 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
       failStateSpy.mockRestore()
     }
   })
+
+  it("handles saveState rejections cleanly in downloadModel and activateModel while still refreshing", async () => {
+    await enrollThisBrowser()
+    const statusMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        catalogUrl: "https://releases.heyditto.ai/local-models/catalog-v1.json",
+        catalogVersion: "2026-12-30",
+        lastCheckedAt: Date.now(),
+        activeModelId: null,
+        hardware: {
+          platform: "darwin",
+          arch: "arm64",
+          totalMemBytes: 32 * 1024 ** 3,
+          totalRamGb: 32,
+          isAppleSilicon: true,
+          tier: "apple_silicon_high",
+          preferredFormat: "mlx",
+          recommendedExecutorId:
+            "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+          recommendedQuantization: "mlx-8bit",
+          companionMode: "local_mlx_8bit",
+          rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+        },
+        recommendation: {
+          primaryExecutorId:
+            "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+          companionModelIds: [],
+        },
+        updates: [],
+        models: [
+          {
+            manifest: {
+              schema_version: "ditto-local-model-manifest-v1" as const,
+              model_id: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              display_name: "Ditto 9B Executor (MLX 8-bit)",
+              hf_repo: "heyditto/qwen35-9b-mlx-8bit",
+              revision: "b".repeat(40),
+              role: "executor" as const,
+              format: "mlx" as const,
+              sha256: "c".repeat(64),
+              quantization: "mlx-8bit",
+              context_window: 131072,
+              memory_mb_estimate: 10800,
+              license: "Apache-2.0",
+              runtime: { supports_vision: true },
+            },
+            recommended: true,
+            recommendedPrimary: true,
+            installed: true,
+            active: false,
+            activeRevision: "a".repeat(40),
+            installedDir: "/tmp/models/9b",
+            installedBytes: 10_800_000_000,
+            canRollback: false,
+            priorRevisions: [],
+            updateAvailable: true,
+            updateInfo: null,
+            downloading: null,
+          },
+        ],
+      },
+    }))
+    const downloadMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+        revision: "b".repeat(40),
+        dir: "/tmp/models/9b",
+        bytes: 1000,
+      },
+    }))
+    const activateMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+        revision: "a".repeat(40),
+        dir: "/tmp/models/9b",
+      },
+    }))
+
+    const prevDesktop = (window as { dittoDesktop?: unknown }).dittoDesktop
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      capabilities: {
+        onEvent: () => () => {},
+        localModelsStatus: statusMock,
+        localModelsRuntimeStatus: async () => ({
+          ok: true as const,
+          value: {
+            status: "stopped" as const,
+            managed: false,
+            engine: null,
+            baseUrl: "http://127.0.0.1:8781/v1",
+            modelId: null,
+            servedModel: null,
+            pid: null,
+            healthy: false,
+            reachable: false,
+            models: [],
+            maxModelLen: null,
+            lastError: null,
+            availableEngines: [],
+          },
+        }),
+        localModelsDownload: downloadMock,
+        localModelsActivate: activateMock,
+      },
+    }
+
+    const origPut = IDBObjectStore.prototype.put
+    const failPutSpy = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore, ...args) {
+        if (this.name === "state") {
+          throw new Error("storage quota exceeded")
+        }
+        return origPut.apply(this, args)
+      })
+
+    try {
+      mount(() => <SovereignMemoryPanel />)
+      await screen.findByTestId("model-download-button")
+      const initialCalls = statusMock.mock.calls.length
+
+      await fireEvent.click(screen.getByTestId("model-download-button"))
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith(
+          "Model verified and installed, but couldn't save it as your selected local model."
+        )
+      )
+      await waitFor(() =>
+        expect(statusMock.mock.calls.length).toBeGreaterThan(initialCalls)
+      )
+
+      const callsBeforeActivate = statusMock.mock.calls.length
+      await fireEvent.click(screen.getByTestId("model-activate-button"))
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith(
+          "Switched active local model, but couldn't save your selection."
+        )
+      )
+      await waitFor(() =>
+        expect(statusMock.mock.calls.length).toBeGreaterThan(
+          callsBeforeActivate
+        )
+      )
+    } finally {
+      failPutSpy.mockRestore()
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
+  })
 })

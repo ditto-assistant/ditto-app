@@ -134,7 +134,7 @@ class LocalRetrievalProvider {
       const texts = passages.map((p) => (typeof p === "string" ? p : String(p?.text || "")))
       const embeddings = await this._embedLoopback(endpoint, [query, ...texts])
       const queryVec = embeddings[0]
-      if (!Array.isArray(queryVec)) {
+      if (!Array.isArray(queryVec) || queryVec.length === 0) {
         throw new Error("Missing query embedding.")
       }
       const scored = passages.map((item, idx) => ({
@@ -176,6 +176,9 @@ class LocalRetrievalProvider {
       const descriptions = tools.map((t) => `${t.name}: ${t.description || ""}`)
       const embeddings = await this._embedLoopback(endpoint, [query, ...descriptions])
       const queryVec = embeddings[0]
+      if (!Array.isArray(queryVec) || queryVec.length === 0) {
+        throw new Error("Missing query embedding.")
+      }
       const scored = tools.map((tool, idx) => ({
         tool,
         score: cosineSimilarity(queryVec, embeddings[idx + 1]),

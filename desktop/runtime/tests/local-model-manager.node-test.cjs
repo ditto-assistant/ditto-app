@@ -371,3 +371,362 @@ test("LocalModelManager handles ETag conditional OTA updates, resumable Range do
   assert.equal(fs.existsSync(installedV1.dir), false)
   assert.equal(fs.existsSync(installedV2.dir), false)
 })
+
+test("buildDefaultCatalog uses pending_catalog_sync (no fabricated digests) and downloadModel fails closed", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-default-cat-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const catalog = buildDefaultCatalog()
+  for (const model of catalog.models) {
+    assert.equal(model.sha256, "")
+    assert.equal(model.publish_status, "pending_catalog_sync")
+  }
+
+  // Direct validateLocalModelManifest still strictly requires 64-hex sha256 by default.
+  assert.throws(
+    () =>
+      validateLocalModelManifest({
+        ...catalog.models[0],
+        sha256: "",
+      }),
+    /Invalid sha256/i
+  )
+
+  let fetchCalled = false
+  const manager = new LocalModelManager({
+    modelsRoot: path.join(dir, "models"),
+    fetchImpl: async () => {
+      fetchCalled = true
+      throw new Error("should not fetch")
+    },
+  })
+  t.after(() => manager.close())
+
+  await assert.rejects(
+    () => manager.downloadModel(catalog.models[0].model_id),
+    /verified SHA-256 digest/i
+  )
+  assert.equal(fetchCalled, false)
+})
+
+test("recommendModelsForHardware rejects oversized exact match and falls back to fitting model", () => {
+  const mac16 = detectHardwareProfile({
+    totalMemBytes: 16 * 1024 ** 3,
+    platform: "darwin",
+    arch: "arm64",
+  })
+  const catalog = {
+    schema_version: CATALOG_SCHEMA_VERSION,
+    catalog_version: "2026.12.31",
+    models: [
+      validateLocalModelManifest({
+        schema_version: SCHEMA_VERSION,
+        model_id: mac16.recommendedExecutorId,
+        hf_repo: "ditto/oversized-exact",
+        revision: REV_1,
+        role: "executor",
+        format: "mlx",
+        sha256: "a".repeat(64),
+        quantization: "mlx-6bit",
+        context_window: 32768,
+        memory_mb_estimate: 24000, // exceeds 16 GB ceiling (~4915 MiB)
+        license: "Apache-2.0",
+      }),
+      validateLocalModelManifest({
+        schema_version: SCHEMA_VERSION,
+        model_id: "ditto/smaller-mlx-fit",
+        hf_repo: "ditto/smaller-mlx-fit",
+        revision: REV_1,
+        role: "executor",
+        format: "mlx",
+        sha256: "b".repeat(64),
+        quantization: "mlx-6bit",
+        context_window: 32768,
+        memory_mb_estimate: 1800,
+        license: "Apache-2.0",
+      }),
+    ],
+  }
+  const rec = recommendModelsForHardware(catalog, mac16)
+  assert.equal(rec.primaryExecutorId, "ditto/smaller-mlx-fit")
+})
+
+test("downloadModel rejects non-loopback HTTP download_url before calling fetchImpl and accepts loopback HTTP", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-url-guard-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  let fetchCalls = 0
+  const manager = new LocalModelManager({
+    modelsRoot: path.join(dir, "models"),
+    fetchImpl: async () => {
+      fetchCalls += 1
+      throw new Error("fetch should not be called for insecure URL")
+    },
+  })
+  t.after(() => manager.close())
+
+  const insecureManifest = {
+    schema_version: SCHEMA_VERSION,
+    model_id: "ditto/insecure-http",
+    hf_repo: "ditto/insecure-http",
+    revision: REV_1,
+    role: "executor",
+    format: "gguf",
+    sha256: "a".repeat(64),
+    quantization: "Q8_0",
+    context_window: 32768,
+    memory_mb_estimate: 2000,
+    license: "Apache-2.0",
+    download_url: "http://downloads.example.com/model.gguf",
+  }
+
+  await assert.rejects(
+    () => manager.downloadModel(insecureManifest),
+    /https:\/\/|loopback/i
+  )
+  assert.equal(fetchCalls, 0)
+})
+
+test("downloadModel rejects concurrent duplicate calls even before staging dir creation finishes", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-conc-dl-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const payload = Buffer.from("CONCURRENT-PAYLOAD")
+  const sha = sha256Hex(payload)
+  let releaseFetch
+  const fetchGate = new Promise((resolve) => {
+    releaseFetch = resolve
+  })
+  let fetchCount = 0
+
+  const manager = new LocalModelManager({
+    modelsRoot: path.join(dir, "models"),
+    fetchImpl: async () => {
+      fetchCount += 1
+      await fetchGate
+      return new Response(payload, {
+        status: 200,
+        headers: { "content-length": String(payload.length) },
+      })
+    },
+  })
+  t.after(() => manager.close())
+
+  const manifest = {
+    schema_version: SCHEMA_VERSION,
+    model_id: "ditto/concurrent-test",
+    hf_repo: "ditto/concurrent-test",
+    revision: REV_1,
+    role: "executor",
+    format: "gguf",
+    sha256: sha,
+    size_bytes: payload.length,
+    quantization: "Q8_0",
+    context_window: 32768,
+    memory_mb_estimate: 2000,
+    license: "Apache-2.0",
+    download_url: "http://127.0.0.1:9999/model.gguf",
+  }
+
+  // Ensure _ensureLoaded() has run so both downloadModel calls race synchronously at reservation.
+  await manager.getStatus()
+  const first = manager.downloadModel(manifest)
+  await assert.rejects(
+    () => manager.downloadModel(manifest),
+    /already in progress/i
+  )
+  releaseFetch()
+  const installed = await first
+  assert.equal(installed.revision, REV_1)
+  assert.equal(fetchCount, 1)
+})
+
+test("deleteModel cancels and awaits an in-flight first-time download so it cannot promote or persist", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-del-race-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const payload = Buffer.from("RACE-PAYLOAD-".repeat(256))
+  const sha = sha256Hex(payload)
+  let notifyStreamStarted = () => {}
+  const streamStarted = new Promise((resolve) => {
+    notifyStreamStarted = resolve
+  })
+
+  const manager = new LocalModelManager({
+    modelsRoot: path.join(dir, "models"),
+    fetchImpl: async (_url, init) => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(payload.subarray(0, 64))
+          notifyStreamStarted()
+          init.signal.addEventListener(
+            "abort",
+            () => {
+              try {
+                controller.error(new Error("aborted"))
+              } catch {
+                // ignore
+              }
+            },
+            { once: true }
+          )
+        },
+      })
+      return new Response(body, {
+        status: 200,
+        headers: { "content-length": String(payload.length) },
+      })
+    },
+  })
+  t.after(() => manager.close())
+
+  const manifest = {
+    schema_version: SCHEMA_VERSION,
+    model_id: "ditto/delete-race-model",
+    hf_repo: "ditto/delete-race-model",
+    revision: REV_1,
+    role: "executor",
+    format: "gguf",
+    sha256: sha,
+    size_bytes: payload.length,
+    quantization: "Q8_0",
+    context_window: 32768,
+    memory_mb_estimate: 2000,
+    license: "Apache-2.0",
+    download_url: "http://127.0.0.1:9999/race.gguf",
+  }
+
+  const dlErrorPromise = manager
+    .downloadModel(manifest, { activate: true })
+    .then(() => null, (err) => err)
+  await streamStarted
+
+  const deleteRes = await manager.deleteModel(manifest.model_id)
+  assert.equal(deleteRes.deleted, true)
+  const dlErr = await dlErrorPromise
+  assert.ok(dlErr instanceof Error)
+  assert.match(dlErr.message, /cancelled|aborted/i)
+
+  assert.equal(await manager.getActiveModel("executor"), null)
+  const safeDir = path.join(dir, "models", sanitizeModelDirKey(manifest.model_id))
+  assert.equal(fs.existsSync(safeDir), false)
+})
+
+test("deleteModel(modelId, revision) skips missing prior revision directories when picking replacement activeRevision", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-del-rev-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const payload1 = Buffer.from("REV1-DATA")
+  const payload2 = Buffer.from("REV2-DATA")
+  const sha1 = sha256Hex(payload1)
+  const sha2 = sha256Hex(payload2)
+
+  const manager = new LocalModelManager({
+    modelsRoot: path.join(dir, "models"),
+    fetchImpl: async (url) => {
+      const buf = String(url).includes(REV_2) ? payload2 : payload1
+      return new Response(buf, {
+        status: 200,
+        headers: { "content-length": String(buf.length) },
+      })
+    },
+  })
+  t.after(() => manager.close())
+
+  const baseManifest = {
+    schema_version: SCHEMA_VERSION,
+    model_id: "ditto/rev-fallback",
+    hf_repo: "ditto/rev-fallback",
+    role: "executor",
+    format: "gguf",
+    quantization: "Q8_0",
+    context_window: 32768,
+    memory_mb_estimate: 2000,
+    license: "Apache-2.0",
+  }
+
+  const r1 = await manager.downloadModel({
+    ...baseManifest,
+    revision: REV_1,
+    sha256: sha1,
+    size_bytes: payload1.length,
+    download_url: `http://127.0.0.1:9999/${REV_1}.gguf`,
+  })
+  await manager.downloadModel({
+    ...baseManifest,
+    revision: REV_2,
+    sha256: sha2,
+    size_bytes: payload2.length,
+    download_url: `http://127.0.0.1:9999/${REV_2}.gguf`,
+  })
+
+  // Remove REV_1's directory from disk out-of-band so it is no longer usable.
+  await fsp.rm(r1.dir, { recursive: true, force: true })
+
+  // Deleting active REV_2 should not point activeRevision at missing REV_1; model record is removed.
+  await manager.deleteModel(baseManifest.model_id, REV_2)
+  assert.equal(await manager.getActiveModel("executor"), null)
+  const status = await manager.getStatus()
+  assert.equal(status.activeModelId, null)
+  assert.equal(
+    status.models.some((m) => m.manifest.model_id === baseManifest.model_id),
+    false
+  )
+})
+
+test("downloadModel aborts streaming immediately and deletes .part when response exceeds size limit", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-size-cap-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const chunk = Buffer.alloc(1024, 0x41)
+  let chunksPulled = 0
+
+  const manager = new LocalModelManager({
+    modelsRoot: path.join(dir, "models"),
+    maxArtifactBytes: 2048,
+    fetchImpl: async () => {
+      // Stream without Content-Length header to test runtime byte enforcement.
+      const body = new ReadableStream({
+        pull(controller) {
+          chunksPulled += 1
+          if (chunksPulled > 10) {
+            controller.close()
+            return
+          }
+          controller.enqueue(chunk)
+        },
+      })
+      return new Response(body, { status: 200 })
+    },
+  })
+  t.after(() => manager.close())
+
+  const manifest = {
+    schema_version: SCHEMA_VERSION,
+    model_id: "ditto/oversize-stream",
+    hf_repo: "ditto/oversize-stream",
+    revision: REV_1,
+    role: "executor",
+    format: "gguf",
+    sha256: "c".repeat(64),
+    quantization: "Q8_0",
+    context_window: 32768,
+    memory_mb_estimate: 2000,
+    license: "Apache-2.0",
+    download_url: "http://127.0.0.1:9999/oversize.gguf",
+  }
+
+  await assert.rejects(
+    () => manager.downloadModel(manifest),
+    /exceeded maximum allowed size/i
+  )
+  const partPath = path.join(
+    dir,
+    "models",
+    sanitizeModelDirKey(manifest.model_id),
+    `.staging-${REV_1}`,
+    "model.gguf.part"
+  )
+  assert.equal(fs.existsSync(partPath), false)
+  assert.ok(chunksPulled <= 5, `expected early abort, pulled ${chunksPulled} chunks`)
+})

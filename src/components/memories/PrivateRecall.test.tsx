@@ -217,6 +217,10 @@ it("distinguishes LocalModelUnavailableError codes with tailored guidance", asyn
       /local model runtime is not running/i,
     ],
     [
+      "sovereign_local_desktop_required",
+      /require a compatible Ditto Desktop app/i,
+    ],
+    [
       "sovereign_local_context_exceeded",
       /exceeded your local model’s context limit/i,
     ],

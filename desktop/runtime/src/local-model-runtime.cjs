@@ -149,16 +149,19 @@ function buildEngineLaunchSpec({
         baseUrl: `http://${safeHost}:${safePort}/v1`,
       }
     case "ollama": {
-      if (
-        typeof modelPath === "string" &&
-        modelPath.trim() &&
-        (/\.gguf$/i.test(modelPath.trim()) ||
-          path.isAbsolute(modelPath.trim()) ||
-          fs.existsSync(modelPath.trim()))
-      ) {
-        throw new Error(
-          "Ollama cannot directly serve raw downloaded model files; install llama-server for GGUF artifacts."
-        )
+      const trimmed = typeof modelPath === "string" ? modelPath.trim() : ""
+      if (trimmed) {
+        let isExistingFile = false
+        try {
+          isExistingFile = fs.existsSync(trimmed) && fs.statSync(trimmed).isFile()
+        } catch {
+          isExistingFile = false
+        }
+        if (/\.gguf$/i.test(trimmed) || isExistingFile) {
+          throw new Error(
+            "Ollama cannot directly serve raw downloaded model files; install llama-server for GGUF artifacts."
+          )
+        }
       }
       return {
         command: binaryPath || "ollama",
@@ -285,6 +288,7 @@ class LocalModelRuntimeSupervisor {
     this.startupTimeoutMs = startupTimeoutMs
 
     this._child = null
+    this._stopPromise = null
     this._state = {
       status: "stopped", // stopped | starting | running | error
       managed: false,
@@ -435,6 +439,9 @@ class LocalModelRuntimeSupervisor {
     port = this.defaultPort,
     waitReady = true,
   } = {}) {
+    if (this._stopPromise) {
+      await this._stopPromise
+    }
     if (this._child) {
       await this.stop()
     }
@@ -603,6 +610,9 @@ class LocalModelRuntimeSupervisor {
   }
 
   async stop() {
+    if (this._stopPromise) {
+      return this._stopPromise
+    }
     const child = this._child
     this._child = null
     this._state.status = "stopped"
@@ -616,7 +626,7 @@ class LocalModelRuntimeSupervisor {
       })
       return { stopped: true }
     }
-    await new Promise((resolve) => {
+    const stopPromise = new Promise((resolve) => {
       let settled = false
       const done = () => {
         if (settled) return
@@ -640,12 +650,21 @@ class LocalModelRuntimeSupervisor {
         done()
       }
     })
-    this.emit({
-      scope: "local-models",
-      type: "runtime-status",
-      ...this._state,
-    })
-    return { stopped: true }
+      .then(() => {
+        this.emit({
+          scope: "local-models",
+          type: "runtime-status",
+          ...this._state,
+        })
+        return { stopped: true }
+      })
+      .finally(() => {
+        if (this._stopPromise === stopPromise) {
+          this._stopPromise = null
+        }
+      })
+    this._stopPromise = stopPromise
+    return stopPromise
   }
 
   async close() {

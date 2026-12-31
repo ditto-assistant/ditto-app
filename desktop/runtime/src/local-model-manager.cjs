@@ -4,7 +4,6 @@ const crypto = require("node:crypto")
 const fs = require("node:fs")
 const fsp = require("node:fs/promises")
 const path = require("node:path")
-const { Readable } = require("node:stream")
 const {
   DEFAULT_CATALOG_URL,
   buildDefaultCatalog,
@@ -19,6 +18,8 @@ const CATALOG_CACHE_FILE = "catalog-cache.json"
 const DEFAULT_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000 // 6 hours
 const CATALOG_FETCH_TIMEOUT_MS = 15_000
 const DOWNLOAD_PROGRESS_THROTTLE_MS = 150
+const DEFAULT_MAX_ARTIFACT_BYTES = 32 * 1024 ** 3 // 32 GiB safety ceiling when size_bytes is omitted
+const HEX_64_RE = /^[0-9a-f]{64}$/
 
 function sanitizeModelDirKey(modelId) {
   const raw = String(modelId)
@@ -36,7 +37,8 @@ function assertSafeCatalogUrl(raw) {
   const isLoopback =
     parsed.hostname === "127.0.0.1" ||
     parsed.hostname === "localhost" ||
-    parsed.hostname === "::1"
+    parsed.hostname === "::1" ||
+    parsed.hostname === "[::1]"
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
     throw new Error("Catalog URL must use https:// (or loopback http:// for local tests).")
   }
@@ -44,8 +46,67 @@ function assertSafeCatalogUrl(raw) {
 }
 
 function defaultDownloadUrlForManifest(manifest) {
-  if (manifest.download_url) return manifest.download_url
+  if (manifest.download_url) return assertSafeCatalogUrl(manifest.download_url)
   return `https://huggingface.co/${manifest.hf_repo}/resolve/${manifest.revision}/model.gguf`
+}
+
+function writeChunkToStream(stream, chunk) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => {
+      cleanup()
+      reject(err)
+    }
+    const onDrain = () => {
+      cleanup()
+      resolve()
+    }
+    const cleanup = () => {
+      stream.removeListener("error", onError)
+      stream.removeListener("drain", onDrain)
+    }
+    stream.once("error", onError)
+    if (stream.write(chunk)) {
+      cleanup()
+      resolve()
+    } else {
+      stream.once("drain", onDrain)
+    }
+  })
+}
+
+function closeWriteStream(stream, { destroy = false } = {}) {
+  return new Promise((resolve, reject) => {
+    if (stream.destroyed || stream.writableFinished) {
+      resolve()
+      return
+    }
+    const onFinish = () => {
+      cleanup()
+      resolve()
+    }
+    const onClose = () => {
+      cleanup()
+      resolve()
+    }
+    const onError = (err) => {
+      cleanup()
+      if (destroy) resolve()
+      else reject(err)
+    }
+    const cleanup = () => {
+      stream.removeListener("finish", onFinish)
+      stream.removeListener("close", onClose)
+      stream.removeListener("error", onError)
+    }
+    stream.once("finish", onFinish)
+    stream.once("close", onClose)
+    stream.once("error", onError)
+    if (destroy) {
+      stream.destroy()
+    } else {
+      stream.end()
+    }
+  })
 }
 
 async function computeFileSha256(filePath) {
@@ -92,6 +153,7 @@ class LocalModelManager {
     emit = () => {},
     hardwareProfile = null,
     backgroundCheckIntervalMs = DEFAULT_UPDATE_INTERVAL_MS,
+    maxArtifactBytes = DEFAULT_MAX_ARTIFACT_BYTES,
     now = () => Date.now(),
   }) {
     if (typeof modelsRoot !== "string" || !modelsRoot.trim()) {
@@ -103,11 +165,17 @@ class LocalModelManager {
     this.emit = typeof emit === "function" ? emit : () => {}
     this.hardwareProfile = hardwareProfile || detectHardwareProfile()
     this.backgroundCheckIntervalMs = backgroundCheckIntervalMs
+    this.maxArtifactBytes =
+      Number.isInteger(maxArtifactBytes) && maxArtifactBytes > 0
+        ? maxArtifactBytes
+        : DEFAULT_MAX_ARTIFACT_BYTES
     this.now = now
 
     this._state = null
+    this._loadPromise = null
     this._catalog = buildDefaultCatalog()
-    this._downloads = new Map() // modelId -> { controller, modelId, revision, ... }
+    this._downloads = new Map() // modelId -> { controller, done, modelId, revision, ... }
+    this._deleteSeq = new Map() // modelId -> monotonic deletion counter
     this._timer = null
     this._closed = false
   }
@@ -122,33 +190,40 @@ class LocalModelManager {
 
   async _ensureLoaded() {
     if (this._state) return this._state
-    await fsp.mkdir(this.modelsRoot, { recursive: true, mode: 0o700 })
-    const saved = await readJsonSafe(this.statePath, null)
-    this._state = {
-      catalogUrl: saved?.catalogUrl
-        ? assertSafeCatalogUrl(saved.catalogUrl)
-        : this.catalogUrl,
-      etag: typeof saved?.etag === "string" ? saved.etag : null,
-      lastCheckedAt:
-        typeof saved?.lastCheckedAt === "number" ? saved.lastCheckedAt : null,
-      // activeModelId is the active Sovereign executor model_id
-      activeModelId:
-        typeof saved?.activeModelId === "string" ? saved.activeModelId : null,
-      // installed: { [model_id]: { activeRevision, history: [rev...], revisions: { [rev]: { manifest, dir, installedAt, bytes } } } }
-      installed:
-        saved?.installed && typeof saved.installed === "object"
-          ? saved.installed
-          : {},
+    if (!this._loadPromise) {
+      this._loadPromise = (async () => {
+        await fsp.mkdir(this.modelsRoot, { recursive: true, mode: 0o700 })
+        const saved = await readJsonSafe(this.statePath, null)
+        this._state = {
+          catalogUrl: saved?.catalogUrl
+            ? assertSafeCatalogUrl(saved.catalogUrl)
+            : this.catalogUrl,
+          etag: typeof saved?.etag === "string" ? saved.etag : null,
+          lastCheckedAt:
+            typeof saved?.lastCheckedAt === "number" ? saved.lastCheckedAt : null,
+          // activeModelId is the active Sovereign executor model_id
+          activeModelId:
+            typeof saved?.activeModelId === "string" ? saved.activeModelId : null,
+          // installed: { [model_id]: { activeRevision, history: [rev...], revisions: { [rev]: { manifest, dir, installedAt, bytes } } } }
+          installed:
+            saved?.installed && typeof saved.installed === "object"
+              ? saved.installed
+              : {},
+        }
+        const cachedCatalog = await readJsonSafe(this.catalogCachePath, null)
+        if (cachedCatalog) {
+          try {
+            this._catalog = validateModelCatalog(cachedCatalog)
+          } catch {
+            this._catalog = buildDefaultCatalog()
+          }
+        }
+        return this._state
+      })().finally(() => {
+        this._loadPromise = null
+      })
     }
-    const cachedCatalog = await readJsonSafe(this.catalogCachePath, null)
-    if (cachedCatalog) {
-      try {
-        this._catalog = validateModelCatalog(cachedCatalog)
-      } catch {
-        this._catalog = buildDefaultCatalog()
-      }
-    }
-    return this._state
+    return this._loadPromise
   }
 
   async _saveState() {
@@ -430,19 +505,13 @@ class LocalModelManager {
       throw new Error(`Download for "${modelId}" is already in progress.`)
     }
 
-    const safeKey = sanitizeModelDirKey(modelId)
-    const modelBaseDir = path.join(this.modelsRoot, safeKey)
-    const finalDir = path.join(modelBaseDir, manifest.revision)
-    const stagingDir = path.join(modelBaseDir, `.staging-${manifest.revision}`)
-    await fsp.mkdir(stagingDir, { recursive: true, mode: 0o700 })
-
     const filesToFetch =
       Array.isArray(manifest.files) && manifest.files.length > 0
         ? manifest.files.map((f) => ({
             relPath: f.path,
-            url:
-              f.url ||
-              `https://huggingface.co/${manifest.hf_repo}/resolve/${manifest.revision}/${f.path}`,
+            url: f.url
+              ? assertSafeCatalogUrl(f.url)
+              : `https://huggingface.co/${manifest.hf_repo}/resolve/${manifest.revision}/${f.path}`,
             sha256: f.sha256,
             sizeBytes: f.size_bytes,
           }))
@@ -460,13 +529,32 @@ class LocalModelManager {
             },
           ]
 
+    // Fail closed if any artifact lacks a verified 64-hex SHA-256 digest (e.g., pending catalog sync).
+    for (const fileSpec of filesToFetch) {
+      if (!HEX_64_RE.test(String(fileSpec.sha256 || ""))) {
+        throw new Error(
+          `Model "${modelId}" does not have a verified SHA-256 digest yet; check for model updates to sync a published catalog before downloading.`
+        )
+      }
+    }
+
     const totalExpected = filesToFetch.reduce(
       (sum, f) => sum + (f.sizeBytes || 0),
       0
     )
     const controller = new AbortController()
+    let resolveDone = () => {}
+    const done = new Promise((resolve) => {
+      resolveDone = resolve
+    })
+    const startDeleteSeq = this._deleteSeq.get(modelId) || 0
+    const isCancelledOrDeleted = () =>
+      controller.signal.aborted ||
+      (this._deleteSeq.get(modelId) || 0) !== startDeleteSeq
+
     const tracker = {
       controller,
+      done,
       modelId,
       revision: manifest.revision,
       receivedBytes: 0,
@@ -474,7 +562,13 @@ class LocalModelManager {
       phase: "downloading",
       lastEmitAt: 0,
     }
+    // Reserve the slot synchronously before any further await to prevent concurrent duplicates.
     this._downloads.set(modelId, tracker)
+
+    const safeKey = sanitizeModelDirKey(modelId)
+    const modelBaseDir = path.join(this.modelsRoot, safeKey)
+    const finalDir = path.join(modelBaseDir, manifest.revision)
+    const stagingDir = path.join(modelBaseDir, `.staging-${manifest.revision}`)
 
     const emitProgress = (force = false) => {
       const now = this.now()
@@ -500,10 +594,22 @@ class LocalModelManager {
     emitProgress(true)
 
     try {
+      await fsp.mkdir(stagingDir, { recursive: true, mode: 0o700 })
+      if (isCancelledOrDeleted()) {
+        throw new Error("Download cancelled")
+      }
+
       let completedPriorFilesBytes = 0
       let primaryArtifactRelPath = filesToFetch[0].relPath
 
       for (const fileSpec of filesToFetch) {
+        if (isCancelledOrDeleted()) {
+          throw new Error("Download cancelled")
+        }
+        const maxFileBytes =
+          Number.isInteger(fileSpec.sizeBytes) && fileSpec.sizeBytes > 0
+            ? fileSpec.sizeBytes
+            : this.maxArtifactBytes
         const destFile = path.join(stagingDir, fileSpec.relPath)
         const partFile = `${destFile}.part`
         await fsp.mkdir(path.dirname(destFile), { recursive: true, mode: 0o700 })
@@ -526,6 +632,10 @@ class LocalModelManager {
           const st = await fsp.stat(partFile)
           existingBytes = st.size
         } catch {
+          existingBytes = 0
+        }
+        if (existingBytes > maxFileBytes) {
+          await fsp.rm(partFile, { force: true })
           existingBytes = 0
         }
 
@@ -556,6 +666,13 @@ class LocalModelManager {
         }
 
         const contentLength = Number(res.headers?.get?.("content-length") || 0)
+        if (contentLength > 0 && resumeOffset + contentLength > maxFileBytes) {
+          await res.body?.cancel?.().catch(() => {})
+          await fsp.rm(partFile, { force: true })
+          throw new Error(
+            `Download for ${fileSpec.relPath} exceeds maximum allowed size (${maxFileBytes} bytes).`
+          )
+        }
         if (!totalExpected && contentLength > 0) {
           tracker.totalBytes =
             completedPriorFilesBytes + resumeOffset + contentLength
@@ -570,43 +687,79 @@ class LocalModelManager {
             mode: 0o600,
           })
           let fileBytes = resumeOffset
-          const nodeStream =
-            typeof res.body.getReader === "function"
-              ? Readable.fromWeb(res.body)
-              : res.body
-
-          await new Promise((resolve, reject) => {
-            const onAbort = () => {
+          let sizeExceeded = false
+          const isWebReader = typeof res.body.getReader === "function"
+          const reader = isWebReader ? res.body.getReader() : null
+          const nodeStream = isWebReader ? null : res.body
+          const onAbort = () => {
+            if (reader) {
+              void reader.cancel(new Error("Download cancelled")).catch(() => {})
+            } else if (nodeStream) {
               nodeStream.destroy(new Error("Download cancelled"))
-              writeStream.destroy()
-              reject(new Error("Download cancelled"))
             }
-            if (controller.signal.aborted) {
-              onAbort()
-              return
-            }
-            controller.signal.addEventListener("abort", onAbort, { once: true })
+          }
+          controller.signal.addEventListener("abort", onAbort, { once: true })
 
-            nodeStream.on("data", (chunk) => {
-              fileBytes += chunk.length
-              tracker.receivedBytes = completedPriorFilesBytes + fileBytes
-              emitProgress(false)
-            })
-            nodeStream.on("error", (err) => {
-              controller.signal.removeEventListener("abort", onAbort)
-              writeStream.destroy()
-              reject(err)
-            })
-            writeStream.on("error", (err) => {
-              controller.signal.removeEventListener("abort", onAbort)
-              reject(err)
-            })
-            writeStream.on("finish", () => {
-              controller.signal.removeEventListener("abort", onAbort)
-              resolve()
-            })
-            nodeStream.pipe(writeStream)
-          })
+          const consumeChunk = async (rawChunk) => {
+            if (isCancelledOrDeleted()) {
+              throw new Error("Download cancelled")
+            }
+            const chunk = Buffer.isBuffer(rawChunk)
+              ? rawChunk
+              : Buffer.from(rawChunk)
+            if (fileBytes + chunk.length > maxFileBytes) {
+              sizeExceeded = true
+              const limitErr = new Error(
+                `Download for ${fileSpec.relPath} exceeded maximum allowed size (${maxFileBytes} bytes).`
+              )
+              if (reader) {
+                await reader.cancel(limitErr).catch(() => {})
+              } else if (nodeStream) {
+                nodeStream.destroy(limitErr)
+              }
+              throw limitErr
+            }
+            fileBytes += chunk.length
+            await writeChunkToStream(writeStream, chunk)
+            tracker.receivedBytes = completedPriorFilesBytes + fileBytes
+            emitProgress(false)
+          }
+
+          try {
+            if (isCancelledOrDeleted()) {
+              throw new Error("Download cancelled")
+            }
+            if (reader) {
+              while (true) {
+                const { done: streamDone, value } = await reader.read()
+                if (streamDone) break
+                if (value) {
+                  await consumeChunk(value)
+                }
+              }
+            } else {
+              for await (const rawChunk of nodeStream) {
+                await consumeChunk(rawChunk)
+              }
+            }
+            await closeWriteStream(writeStream, { destroy: false })
+          } catch (streamErr) {
+            await closeWriteStream(writeStream, { destroy: true })
+            if (sizeExceeded) {
+              await fsp.rm(partFile, { force: true }).catch(() => {})
+            }
+            throw streamErr
+          } finally {
+            controller.signal.removeEventListener("abort", onAbort)
+            if (reader) {
+              await reader.cancel().catch(() => {})
+              reader.releaseLock?.()
+            }
+          }
+        }
+
+        if (isCancelledOrDeleted()) {
+          throw new Error("Download cancelled")
         }
 
         // Fail-closed streaming SHA-256 verification before promoting `.part`.
@@ -619,6 +772,9 @@ class LocalModelManager {
             `SHA-256 verification failed for ${fileSpec.relPath}: expected ${fileSpec.sha256}, got ${digest}.`
           )
         }
+        if (isCancelledOrDeleted()) {
+          throw new Error("Download cancelled")
+        }
         await fsp.rename(partFile, destFile)
         const finalStat = await fsp.stat(destFile)
         completedPriorFilesBytes += finalStat.size
@@ -627,12 +783,25 @@ class LocalModelManager {
         emitProgress(true)
       }
 
+      if (isCancelledOrDeleted()) {
+        throw new Error("Download cancelled")
+      }
+
       // Write verified manifest metadata inside the staged directory.
       await writeJsonAtomic(path.join(stagingDir, "manifest.json"), manifest)
+
+      if (isCancelledOrDeleted()) {
+        throw new Error("Download cancelled")
+      }
 
       // Atomic swap into `<modelsRoot>/<model_id>/<revision>/`.
       await fsp.rm(finalDir, { recursive: true, force: true })
       await fsp.rename(stagingDir, finalDir)
+
+      if (isCancelledOrDeleted()) {
+        await fsp.rm(finalDir, { recursive: true, force: true }).catch(() => {})
+        throw new Error("Download cancelled")
+      }
 
       const existingRec = state.installed[modelId] || {
         activeRevision: null,
@@ -683,17 +852,21 @@ class LocalModelManager {
         manifest,
       }
     } catch (error) {
+      if ((this._deleteSeq.get(modelId) || 0) !== startDeleteSeq) {
+        await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {})
+      }
       this.emit({
         scope: "local-models",
         type: "download-error",
         modelId,
         revision: manifest.revision,
-        cancelled: controller.signal.aborted,
+        cancelled: isCancelledOrDeleted(),
         message: String(error?.message || "Model download failed.").slice(0, 240),
       })
       throw error
     } finally {
       this._downloads.delete(modelId)
+      resolveDone()
     }
   }
 
@@ -775,11 +948,28 @@ class LocalModelManager {
    */
   async deleteModel(modelId, revision = null) {
     const state = await this._ensureLoaded()
-    if (this._downloads.has(modelId)) {
+    const inflight = this._downloads.get(modelId)
+    const cancelsInflight = Boolean(
+      inflight && (!revision || inflight.revision === revision)
+    )
+    if (cancelsInflight) {
+      this._deleteSeq.set(modelId, (this._deleteSeq.get(modelId) || 0) + 1)
       this.cancelDownload(modelId)
+      await inflight.done
     }
+
     const rec = state.installed[modelId]
-    if (!rec) return { deleted: false }
+    if (!rec) {
+      if (cancelsInflight) {
+        const safeKey = sanitizeModelDirKey(modelId)
+        const targetDir = revision
+          ? path.join(this.modelsRoot, safeKey, `.staging-${revision}`)
+          : path.join(this.modelsRoot, safeKey)
+        await fsp.rm(targetDir, { recursive: true, force: true })
+        return { deleted: true, modelId, revision: revision || null }
+      }
+      return { deleted: false }
+    }
 
     if (revision) {
       const entry = rec.revisions?.[revision]
@@ -789,11 +979,24 @@ class LocalModelManager {
       delete rec.revisions[revision]
       rec.history = (rec.history || []).filter((r) => r !== revision)
       if (rec.activeRevision === revision) {
-        rec.activeRevision = rec.history[0] || null
+        rec.activeRevision =
+          rec.history.find(
+            (r) => rec.revisions?.[r]?.dir && fs.existsSync(rec.revisions[r].dir)
+          ) || null
       }
       if (!rec.activeRevision) {
         delete state.installed[modelId]
-        if (state.activeModelId === modelId) state.activeModelId = null
+        if (state.activeModelId === modelId) {
+          const fallback = Object.entries(state.installed).find(([, r]) => {
+            const e = r.revisions?.[r.activeRevision]
+            return (
+              e?.manifest &&
+              (e.manifest.role === "executor" || e.manifest.role === "chat") &&
+              fs.existsSync(e.dir)
+            )
+          })
+          state.activeModelId = fallback ? fallback[0] : null
+        }
       }
     } else {
       const safeKey = sanitizeModelDirKey(modelId)
@@ -805,8 +1008,12 @@ class LocalModelManager {
       if (state.activeModelId === modelId) {
         // Pick another installed executor if available, else null.
         const fallback = Object.entries(state.installed).find(([, r]) => {
-          const m = r.revisions?.[r.activeRevision]?.manifest
-          return m && (m.role === "executor" || m.role === "chat")
+          const e = r.revisions?.[r.activeRevision]
+          return (
+            e?.manifest &&
+            (e.manifest.role === "executor" || e.manifest.role === "chat") &&
+            fs.existsSync(e.dir)
+          )
         })
         state.activeModelId = fallback ? fallback[0] : null
       }

@@ -125,7 +125,8 @@ function validateArtifactFile(file, index) {
  * Strictly validates a `ditto-local-model-manifest-v1` entry while ignoring
  * unknown properties for forward compatibility (matching sn118-local-model-product-bridge.md §2.1).
  */
-function validateLocalModelManifest(raw) {
+function validateLocalModelManifest(raw, options = {}) {
+  const allowPendingSha256 = Boolean(options?.allowPendingSha256)
   if (!isPlainObject(raw)) {
     throw new Error("Local model manifest must be a JSON object.")
   }
@@ -162,8 +163,21 @@ function validateLocalModelManifest(raw) {
   if (!ALLOWED_FORMATS.has(format)) {
     throw new Error(`Unsupported format "${String(raw.format)}".`)
   }
+  const publishStatus =
+    typeof raw.publish_status === "string" && raw.publish_status.trim()
+      ? raw.publish_status.trim()
+      : undefined
+  if (
+    publishStatus !== undefined &&
+    publishStatus !== "published" &&
+    publishStatus !== "pending_catalog_sync"
+  ) {
+    throw new Error(`Unsupported publish_status "${publishStatus}".`)
+  }
   const sha256 = typeof raw.sha256 === "string" ? raw.sha256.trim() : ""
-  if (!HEX_64_RE.test(sha256)) {
+  const isPendingSync =
+    allowPendingSha256 && publishStatus === "pending_catalog_sync" && sha256 === ""
+  if (!isPendingSync && !HEX_64_RE.test(sha256)) {
     throw new Error(
       `Invalid sha256 "${String(raw.sha256)}"; expected 64-char lowercase hex.`
     )
@@ -289,6 +303,7 @@ function validateLocalModelManifest(raw) {
     role,
     format,
     sha256,
+    ...(publishStatus ? { publish_status: publishStatus } : {}),
     quantization,
     context_window: contextWindow,
     memory_mb_estimate: memoryMbEstimate,
@@ -321,7 +336,7 @@ function validateLocalModelManifest(raw) {
   }
 }
 
-function validateModelCatalog(raw) {
+function validateModelCatalog(raw, options = {}) {
   if (!isPlainObject(raw)) {
     throw new Error("Model catalog must be a JSON object.")
   }
@@ -333,7 +348,7 @@ function validateModelCatalog(raw) {
   if (!Array.isArray(raw.models) || raw.models.length === 0) {
     throw new Error("Model catalog must contain a non-empty models array.")
   }
-  const models = raw.models.map((entry) => validateLocalModelManifest(entry))
+  const models = raw.models.map((entry) => validateLocalModelManifest(entry, options))
   const seen = new Set()
   for (const m of models) {
     const key = `${m.model_id}@${m.revision}`
@@ -456,7 +471,9 @@ function recommendModelsForHardware(catalog, hardware = detectHardwareProfile())
     .filter((m) => m.memory_mb_estimate <= memoryCeilingMb)
     .sort((a, b) => b.memory_mb_estimate - a.memory_mb_estimate)
 
-  const primaryExecutor = exact || fits[0] || null
+  const eligibleExact =
+    exact && exact.memory_mb_estimate <= memoryCeilingMb ? exact : null
+  const primaryExecutor = eligibleExact || fits[0] || null
   const companions =
     hardware.companionMode === "local_mlx_8bit"
       ? models.filter(
@@ -481,279 +498,282 @@ function recommendModelsForHardware(catalog, hardware = detectHardwareProfile())
  * shipping a new Electron binary.
  */
 function buildDefaultCatalog() {
-  return validateModelCatalog({
-    schema_version: CATALOG_SCHEMA_VERSION,
-    catalog_version: "2026.12.30",
-    published_at: "2026-12-30T00:00:00Z",
-    models: [
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
-        family: "ditto/qwen35-9b-codemode-executor",
-        version: "v6.5-fp8",
-        display_name: "Ditto 9B Executor (MLX 8-bit VLM)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen35-9b-codemode-executor-v6.5-mlx-8bit",
-        revision: "9b65f801a4c2e7d0b3f9a1c5e8d2b4f6a0c3e7d1",
-        role: "executor",
-        format: "mlx",
-        sha256:
-          "9b6500018a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e",
-        quantization: "mlx-8bit",
-        context_window: 131072,
-        memory_mb_estimate: 10752,
-        size_bytes: 11274289152,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3.5-9B",
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen35-9b-codemode-executor-v6.5-mlx-8bit.tar.gz",
-        runtime: {
-          base_url: "http://127.0.0.1:8781/v1",
-          served_model: "ditto/qwen35-9b-codemode-executor:v6.5-fp8",
-          engine: "vllm-mlx",
-          tool_call_parser: "qwen3_coder",
-          supports_vision: true,
-          timeout_ms: 120000,
+  return validateModelCatalog(
+    {
+      schema_version: CATALOG_SCHEMA_VERSION,
+      catalog_version: "2026.12.30",
+      published_at: "2026-12-30T00:00:00Z",
+      models: [
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+          family: "ditto/qwen35-9b-codemode-executor",
+          version: "v6.5-fp8",
+          display_name: "Ditto 9B Executor (MLX 8-bit VLM)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen35-9b-codemode-executor-v6.5-mlx-8bit",
+          revision: "9b65f801a4c2e7d0b3f9a1c5e8d2b4f6a0c3e7d1",
+          role: "executor",
+          format: "mlx",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "mlx-8bit",
+          context_window: 131072,
+          memory_mb_estimate: 10752,
+          size_bytes: 11274289152,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3.5-9B",
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen35-9b-codemode-executor-v6.5-mlx-8bit.tar.gz",
+          runtime: {
+            base_url: "http://127.0.0.1:8781/v1",
+            served_model: "ditto/qwen35-9b-codemode-executor:v6.5-fp8",
+            engine: "vllm-mlx",
+            tool_call_parser: "qwen3_coder",
+            supports_vision: true,
+            timeout_ms: 120000,
+          },
         },
-      },
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-gguf-q8_0",
-        family: "ditto/qwen35-9b-codemode-executor",
-        version: "v6.5-fp8",
-        display_name: "Ditto 9B Executor (GGUF Q8_0)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen35-9b-codemode-executor-v6.5-gguf",
-        revision: "9b65f802b5d3f8e1c4a0b2d6f9e3c5a7b1d4f8e2",
-        role: "executor",
-        format: "gguf",
-        sha256:
-          "9b6500028a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8f",
-        quantization: "Q8_0",
-        context_window: 131072,
-        memory_mb_estimate: 10880,
-        size_bytes: 11408506880,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3.5-9B",
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen35-9b-codemode-executor-v6.5-q8_0.gguf",
-        runtime: {
-          base_url: "http://127.0.0.1:8781/v1",
-          served_model: "ditto/qwen35-9b-codemode-executor:v6.5-fp8",
-          engine: "llama-server",
-          tool_call_parser: "qwen3_coder",
-          supports_vision: false,
-          timeout_ms: 120000,
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-gguf-q8_0",
+          family: "ditto/qwen35-9b-codemode-executor",
+          version: "v6.5-fp8",
+          display_name: "Ditto 9B Executor (GGUF Q8_0)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen35-9b-codemode-executor-v6.5-gguf",
+          revision: "9b65f802b5d3f8e1c4a0b2d6f9e3c5a7b1d4f8e2",
+          role: "executor",
+          format: "gguf",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "Q8_0",
+          context_window: 131072,
+          memory_mb_estimate: 10880,
+          size_bytes: 11408506880,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3.5-9B",
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen35-9b-codemode-executor-v6.5-q8_0.gguf",
+          runtime: {
+            base_url: "http://127.0.0.1:8781/v1",
+            served_model: "ditto/qwen35-9b-codemode-executor:v6.5-fp8",
+            engine: "llama-server",
+            tool_call_parser: "qwen3_coder",
+            supports_vision: false,
+            timeout_ms: 120000,
+          },
         },
-      },
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen35-2b-codemode-executor:v5.1-mlx-8bit",
-        family: "ditto/qwen35-2b-codemode-executor",
-        version: "v5.1",
-        display_name: "Ditto 2B Executor (MLX 8-bit)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen35-2b-codemode-executor-v5.1-mlx-8bit",
-        revision: "2b51a001c6e4f9a2d5b1c3e7a0f4d6b8c2e5a9f3",
-        role: "executor",
-        format: "mlx",
-        sha256:
-          "2b5100018a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d81",
-        quantization: "mlx-8bit",
-        context_window: 131072,
-        memory_mb_estimate: 2250,
-        size_bytes: 2362232012,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3.5-2B",
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen35-2b-codemode-executor-v5.1-mlx-8bit.tar.gz",
-        runtime: {
-          base_url: "http://127.0.0.1:8781/v1",
-          served_model: "ditto/qwen35-2b-codemode-executor:v5.1",
-          engine: "mlx_lm.server",
-          tool_call_parser: "qwen3_coder",
-          supports_vision: false,
-          timeout_ms: 90000,
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen35-2b-codemode-executor:v5.1-mlx-8bit",
+          family: "ditto/qwen35-2b-codemode-executor",
+          version: "v5.1",
+          display_name: "Ditto 2B Executor (MLX 8-bit)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen35-2b-codemode-executor-v5.1-mlx-8bit",
+          revision: "2b51a001c6e4f9a2d5b1c3e7a0f4d6b8c2e5a9f3",
+          role: "executor",
+          format: "mlx",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "mlx-8bit",
+          context_window: 131072,
+          memory_mb_estimate: 2250,
+          size_bytes: 2362232012,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3.5-2B",
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen35-2b-codemode-executor-v5.1-mlx-8bit.tar.gz",
+          runtime: {
+            base_url: "http://127.0.0.1:8781/v1",
+            served_model: "ditto/qwen35-2b-codemode-executor:v5.1",
+            engine: "mlx_lm.server",
+            tool_call_parser: "qwen3_coder",
+            supports_vision: false,
+            timeout_ms: 90000,
+          },
         },
-      },
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen35-2b-codemode-executor:v5.1-mlx-6bit",
-        family: "ditto/qwen35-2b-codemode-executor",
-        version: "v5.1",
-        display_name: "Ditto 2B Executor (MLX 6-bit)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen35-2b-codemode-executor-v5.1-mlx-6bit",
-        revision: "2b51a002d7f5a0b3e6c2d4f8b1a5e7c9d3f6b0a4",
-        role: "executor",
-        format: "mlx",
-        sha256:
-          "2b5100028a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d82",
-        quantization: "mlx-6bit",
-        context_window: 131072,
-        memory_mb_estimate: 1740,
-        size_bytes: 1825361100,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3.5-2B",
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen35-2b-codemode-executor-v5.1-mlx-6bit.tar.gz",
-        runtime: {
-          base_url: "http://127.0.0.1:8781/v1",
-          served_model: "ditto/qwen35-2b-codemode-executor:v5.1",
-          engine: "mlx_lm.server",
-          tool_call_parser: "qwen3_coder",
-          supports_vision: false,
-          timeout_ms: 90000,
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen35-2b-codemode-executor:v5.1-mlx-6bit",
+          family: "ditto/qwen35-2b-codemode-executor",
+          version: "v5.1",
+          display_name: "Ditto 2B Executor (MLX 6-bit)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen35-2b-codemode-executor-v5.1-mlx-6bit",
+          revision: "2b51a002d7f5a0b3e6c2d4f8b1a5e7c9d3f6b0a4",
+          role: "executor",
+          format: "mlx",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "mlx-6bit",
+          context_window: 131072,
+          memory_mb_estimate: 1740,
+          size_bytes: 1825361100,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3.5-2B",
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen35-2b-codemode-executor-v5.1-mlx-6bit.tar.gz",
+          runtime: {
+            base_url: "http://127.0.0.1:8781/v1",
+            served_model: "ditto/qwen35-2b-codemode-executor:v5.1",
+            engine: "mlx_lm.server",
+            tool_call_parser: "qwen3_coder",
+            supports_vision: false,
+            timeout_ms: 90000,
+          },
         },
-      },
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen35-2b-codemode-executor:v5.1-gguf-q8_0",
-        family: "ditto/qwen35-2b-codemode-executor",
-        version: "v5.1",
-        display_name: "Ditto 2B Executor (GGUF Q8_0)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen35-2b-codemode-executor-v5.1-gguf",
-        revision: "2b51a003e8a6b1c4f7d3e5a9c2b6f8d0e4a7c1b5",
-        role: "executor",
-        format: "gguf",
-        sha256:
-          "2b5100038a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d83",
-        quantization: "Q8_0",
-        context_window: 131072,
-        memory_mb_estimate: 2300,
-        size_bytes: 2415919104,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3.5-2B",
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen35-2b-codemode-executor-v5.1-q8_0.gguf",
-        runtime: {
-          base_url: "http://127.0.0.1:8781/v1",
-          served_model: "ditto/qwen35-2b-codemode-executor:v5.1",
-          engine: "llama-server",
-          tool_call_parser: "qwen3_coder",
-          supports_vision: false,
-          timeout_ms: 90000,
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen35-2b-codemode-executor:v5.1-gguf-q8_0",
+          family: "ditto/qwen35-2b-codemode-executor",
+          version: "v5.1",
+          display_name: "Ditto 2B Executor (GGUF Q8_0)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen35-2b-codemode-executor-v5.1-gguf",
+          revision: "2b51a003e8a6b1c4f7d3e5a9c2b6f8d0e4a7c1b5",
+          role: "executor",
+          format: "gguf",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "Q8_0",
+          context_window: 131072,
+          memory_mb_estimate: 2300,
+          size_bytes: 2415919104,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3.5-2B",
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen35-2b-codemode-executor-v5.1-q8_0.gguf",
+          runtime: {
+            base_url: "http://127.0.0.1:8781/v1",
+            served_model: "ditto/qwen35-2b-codemode-executor:v5.1",
+            engine: "llama-server",
+            tool_call_parser: "qwen3_coder",
+            supports_vision: false,
+            timeout_ms: 90000,
+          },
         },
-      },
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen35-2b-codemode-executor:v5.1-gguf-q6_k",
-        family: "ditto/qwen35-2b-codemode-executor",
-        version: "v5.1",
-        display_name: "Ditto 2B Executor (GGUF Q6_K)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen35-2b-codemode-executor-v5.1-gguf",
-        revision: "2b51a004f9b7c2d5a8e4f6b0d3c7a9e1f5b8d2c6",
-        role: "executor",
-        format: "gguf",
-        sha256:
-          "2b5100048a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d84",
-        quantization: "Q6_K",
-        context_window: 131072,
-        memory_mb_estimate: 1790,
-        size_bytes: 1879048192,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3.5-2B",
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen35-2b-codemode-executor-v5.1-q6_k.gguf",
-        runtime: {
-          base_url: "http://127.0.0.1:8781/v1",
-          served_model: "ditto/qwen35-2b-codemode-executor:v5.1",
-          engine: "llama-server",
-          tool_call_parser: "qwen3_coder",
-          supports_vision: false,
-          timeout_ms: 90000,
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen35-2b-codemode-executor:v5.1-gguf-q6_k",
+          family: "ditto/qwen35-2b-codemode-executor",
+          version: "v5.1",
+          display_name: "Ditto 2B Executor (GGUF Q6_K)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen35-2b-codemode-executor-v5.1-gguf",
+          revision: "2b51a004f9b7c2d5a8e4f6b0d3c7a9e1f5b8d2c6",
+          role: "executor",
+          format: "gguf",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "Q6_K",
+          context_window: 131072,
+          memory_mb_estimate: 1790,
+          size_bytes: 1879048192,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3.5-2B",
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen35-2b-codemode-executor-v5.1-q6_k.gguf",
+          runtime: {
+            base_url: "http://127.0.0.1:8781/v1",
+            served_model: "ditto/qwen35-2b-codemode-executor:v5.1",
+            engine: "llama-server",
+            tool_call_parser: "qwen3_coder",
+            supports_vision: false,
+            timeout_ms: 90000,
+          },
         },
-      },
-      // Phase 3 Companion Retrieval Stack (MLX 8-bit; hard 8-bit floor)
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen3-emb-docpointer:v3-0.6b-distill",
-        family: "ditto/qwen3-emb-docpointer",
-        version: "v3-0.6b-distill",
-        display_name: "DocPointer v3 (MLX 8-bit)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen3-emb-docpointer-v3-0.6b-distill-mlx-8bit",
-        revision: "d0c30001a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
-        role: "doc_pointer",
-        format: "mlx",
-        sha256:
-          "d0c300018a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d01",
-        quantization: "mlx-8bit",
-        context_window: 8192,
-        memory_mb_estimate: 920,
-        size_bytes: 681574400,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3-Embedding-0.6B",
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen3-emb-docpointer-v3-mlx-8bit.tar.gz",
-        runtime: {
-          base_url: "http://127.0.0.1:8782/v1",
-          served_model: "ditto/qwen3-emb-docpointer:v3-0.6b-distill",
-          engine: "mlx_lm.server",
-          timeout_ms: 15000,
+        // Phase 3 Companion Retrieval Stack (MLX 8-bit; hard 8-bit floor)
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen3-emb-docpointer:v3-0.6b-distill",
+          family: "ditto/qwen3-emb-docpointer",
+          version: "v3-0.6b-distill",
+          display_name: "DocPointer v3 (MLX 8-bit)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen3-emb-docpointer-v3-0.6b-distill-mlx-8bit",
+          revision: "d0c30001a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+          role: "doc_pointer",
+          format: "mlx",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "mlx-8bit",
+          context_window: 8192,
+          memory_mb_estimate: 920,
+          size_bytes: 681574400,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3-Embedding-0.6B",
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen3-emb-docpointer-v3-mlx-8bit.tar.gz",
+          runtime: {
+            base_url: "http://127.0.0.1:8782/v1",
+            served_model: "ditto/qwen3-emb-docpointer:v3-0.6b-distill",
+            engine: "mlx_lm.server",
+            timeout_ms: 15000,
+          },
         },
-      },
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen3-emb-toolshead:v2-0.6b-merged",
-        family: "ditto/qwen3-emb-toolshead",
-        version: "v2-0.6b-merged",
-        display_name: "Tools Head v2 (MLX 8-bit)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen3-emb-toolshead-v2-0.6b-merged-mlx-8bit",
-        revision: "70012001b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
-        role: "tools_head",
-        format: "mlx",
-        sha256:
-          "700120018a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d02",
-        quantization: "mlx-8bit",
-        context_window: 8192,
-        memory_mb_estimate: 950,
-        size_bytes: 713031680,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3-Embedding-0.6B",
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen3-emb-toolshead-v2-mlx-8bit.tar.gz",
-        runtime: {
-          base_url: "http://127.0.0.1:8783/v1",
-          served_model: "ditto/qwen3-emb-toolshead:v2-0.6b-merged",
-          engine: "mlx_lm.server",
-          timeout_ms: 15000,
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen3-emb-toolshead:v2-0.6b-merged",
+          family: "ditto/qwen3-emb-toolshead",
+          version: "v2-0.6b-merged",
+          display_name: "Tools Head v2 (MLX 8-bit)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen3-emb-toolshead-v2-0.6b-merged-mlx-8bit",
+          revision: "70012001b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
+          role: "tools_head",
+          format: "mlx",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "mlx-8bit",
+          context_window: 8192,
+          memory_mb_estimate: 950,
+          size_bytes: 713031680,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3-Embedding-0.6B",
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen3-emb-toolshead-v2-mlx-8bit.tar.gz",
+          runtime: {
+            base_url: "http://127.0.0.1:8783/v1",
+            served_model: "ditto/qwen3-emb-toolshead:v2-0.6b-merged",
+            engine: "mlx_lm.server",
+            timeout_ms: 15000,
+          },
         },
-      },
-      {
-        schema_version: SCHEMA_VERSION,
-        model_id: "ditto/qwen35-cpm-span:v3-r32-warm",
-        family: "ditto/qwen35-cpm-span",
-        version: "v3-r32-warm",
-        display_name: "CPM v3 Context Packer (MLX 8-bit)",
-        sn118_epoch: 0,
-        hf_repo: "heyditto/qwen35-cpm-span-v3-r32-warm-mlx-8bit",
-        revision: "c9303201c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8",
-        role: "context_packet",
-        format: "mlx",
-        sha256:
-          "c93032018a7c4e2d1f0b9c8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d03",
-        quantization: "mlx-8bit",
-        context_window: 16384,
-        memory_mb_estimate: 1400,
-        size_bytes: 838860800,
-        license: "Apache-2.0",
-        base_model: "Qwen/Qwen3.5-0.8B",
-        budget_tokens: 2048,
-        download_url:
-          "https://releases.heyditto.ai/local-models/ditto-qwen35-cpm-span-v3-mlx-8bit.tar.gz",
-        runtime: {
-          base_url: "http://127.0.0.1:8784/v1",
-          served_model: "ditto/qwen35-cpm-span:v3-r32-warm",
-          engine: "mlx_lm.server",
-          timeout_ms: 15000,
+        {
+          schema_version: SCHEMA_VERSION,
+          model_id: "ditto/qwen35-cpm-span:v3-r32-warm",
+          family: "ditto/qwen35-cpm-span",
+          version: "v3-r32-warm",
+          display_name: "CPM v3 Context Packer (MLX 8-bit)",
+          sn118_epoch: 0,
+          hf_repo: "heyditto/qwen35-cpm-span-v3-r32-warm-mlx-8bit",
+          revision: "c9303201c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8",
+          role: "context_packet",
+          format: "mlx",
+          sha256: "",
+          publish_status: "pending_catalog_sync",
+          quantization: "mlx-8bit",
+          context_window: 16384,
+          memory_mb_estimate: 1400,
+          size_bytes: 838860800,
+          license: "Apache-2.0",
+          base_model: "Qwen/Qwen3.5-0.8B",
+          budget_tokens: 2048,
+          download_url:
+            "https://releases.heyditto.ai/local-models/ditto-qwen35-cpm-span-v3-mlx-8bit.tar.gz",
+          runtime: {
+            base_url: "http://127.0.0.1:8784/v1",
+            served_model: "ditto/qwen35-cpm-span:v3-r32-warm",
+            engine: "mlx_lm.server",
+            timeout_ms: 15000,
+          },
         },
-      },
-    ],
-  })
+      ],
+    },
+    { allowPendingSha256: true }
+  )
 }
 
 module.exports = {

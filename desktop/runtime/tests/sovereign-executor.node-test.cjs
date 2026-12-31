@@ -10,6 +10,7 @@ const { once } = require("node:events")
 
 const { LocalHarness } = require("../src/local-harness.cjs")
 const {
+  CodemodeSidecarClient,
   SovereignLocalExecutor,
   buildSovereignMessages,
 } = require("../src/sovereign-executor.cjs")
@@ -649,4 +650,52 @@ test("SovereignLocalExecutor buffers intermediate text from tool-call rounds and
   )
   assert.equal(readerCancelled, true)
   assert.equal(readerReleased, true)
+})
+
+test("CodemodeSidecarClient.runCode serializes overlapping runs so each keeps its own toolHandler", async () => {
+  const client = new CodemodeSidecarClient({ binaryPath: "" })
+  const seenHandlers = []
+  let activeInFlight = 0
+  let maxConcurrent = 0
+  let releaseFirst
+  const firstGate = new Promise((resolve) => {
+    releaseFirst = resolve
+  })
+  let notifyFirstEntered
+  const firstEntered = new Promise((resolve) => {
+    notifyFirstEntered = resolve
+  })
+
+  client.request = async (_method, params) => {
+    activeInFlight += 1
+    maxConcurrent = Math.max(maxConcurrent, activeInFlight)
+    try {
+      if (params.tag === "run-1") {
+        notifyFirstEntered()
+        await firstGate
+      }
+      const out = await client._toolHandler("echo", { tag: params.tag })
+      seenHandlers.push({ tag: params.tag, out })
+      return { result: out }
+    } finally {
+      activeInFlight -= 1
+    }
+  }
+
+  const p1 = client.runCode({ tag: "run-1" }, async (_tool, args) => `h1:${args.tag}`)
+  const p2 = client.runCode({ tag: "run-2" }, async (_tool, args) => `h2:${args.tag}`)
+  await firstEntered
+  await new Promise((r) => setImmediate(r))
+  assert.equal(activeInFlight, 1)
+  releaseFirst()
+  const [r1, r2] = await Promise.all([p1, p2])
+
+  assert.equal(maxConcurrent, 1)
+  assert.equal(r1.result, "h1:run-1")
+  assert.equal(r2.result, "h2:run-2")
+  assert.deepEqual(seenHandlers, [
+    { tag: "run-1", out: "h1:run-1" },
+    { tag: "run-2", out: "h2:run-2" },
+  ])
+  assert.equal(client._toolHandler, null)
 })

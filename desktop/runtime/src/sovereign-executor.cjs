@@ -316,6 +316,7 @@ class CodemodeSidecarClient {
     this._seq = 0
     this._pending = new Map()
     this._toolHandler = null
+    this._runCodeQueue = Promise.resolve()
   }
 
   isAvailable() {
@@ -440,11 +441,18 @@ class CodemodeSidecarClient {
   }
 
   async runCode(params, toolHandler) {
+    const prev = this._runCodeQueue
+    let release = () => {}
+    this._runCodeQueue = new Promise((resolve) => {
+      release = resolve
+    })
+    await prev
     this._toolHandler = toolHandler
     try {
       return await this.request("run_code", params)
     } finally {
       this._toolHandler = null
+      release()
     }
   }
 

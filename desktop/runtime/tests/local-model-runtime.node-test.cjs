@@ -108,11 +108,37 @@ test("LocalModelRuntimeSupervisor excludes Ollama for raw GGUF files, enforces e
     ),
     null
   )
+  const rawBinPath = path.join(dir, "artifact.bin")
+  await fsp.writeFile(rawBinPath, Buffer.from("RAW-MODEL"))
+  const existingModelDir = path.join(dir, "installed-ollama-rev")
+  await fsp.mkdir(existingModelDir, { recursive: true })
+
+  // Existing model directory passed by localModels.runtime-start is accepted for Ollama;
+  // raw .gguf paths and existing file paths continue to be rejected.
+  const ollamaDirSpec = buildEngineLaunchSpec({
+    engine: "ollama",
+    modelPath: existingModelDir,
+    servedModel: "ditto-2b",
+    port: 8781,
+  })
+  assert.equal(ollamaDirSpec.command, "ollama")
+  assert.equal(ollamaDirSpec.env.OLLAMA_HOST, "127.0.0.1:8781")
+
   assert.throws(
     () =>
       buildEngineLaunchSpec({
         engine: "ollama",
         modelPath: ggufPath,
+        servedModel: "ditto-2b",
+        port: 8781,
+      }),
+    /cannot directly serve raw downloaded model files/i
+  )
+  assert.throws(
+    () =>
+      buildEngineLaunchSpec({
+        engine: "ollama",
+        modelPath: rawBinPath,
         servedModel: "ditto-2b",
         port: 8781,
       }),
@@ -422,4 +448,139 @@ test("LocalRetrievalProvider bridges DocPointer v3, Tools Head v2, and CPM v3 ov
   })
   assert.equal(packed.used, true)
   assert.deepEqual(packed.passages, ["[packed] Austin residence"])
+})
+
+test("LocalModelRuntimeSupervisor awaits in-progress stop() before spawning a replacement child", async (t) => {
+  const server = createServer((req, res) => {
+    if (req.url === "/health" || req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ status: "ok", data: [{ id: "ditto-2b" }] }))
+      return
+    }
+    res.writeHead(404).end()
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => server.close())
+
+  const port = server.address().port
+  const events = []
+  let releaseFirstExit = () => {}
+  let spawnCount = 0
+
+  const fakeSpawn = () => {
+    spawnCount += 1
+    const id = spawnCount
+    events.push(`spawn-${id}`)
+    const child = new EventEmitter()
+    child.pid = 2000 + id
+    child.stdout = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.kill = () => {
+      events.push(`kill-${id}`)
+      if (id === 1) {
+        releaseFirstExit = () => {
+          events.push("exit-1")
+          child.emit("exit", 0, "SIGTERM")
+        }
+      } else {
+        setImmediate(() => {
+          events.push(`exit-${id}`)
+          child.emit("exit", 0, "SIGTERM")
+        })
+      }
+      return true
+    }
+    return child
+  }
+
+  const supervisor = new LocalModelRuntimeSupervisor({
+    platform: "linux",
+    defaultPort: port,
+    spawnImpl: fakeSpawn,
+    whichImpl: (cmd) => (cmd === "ollama" ? "/usr/bin/ollama" : null),
+  })
+
+  await supervisor.start({
+    port,
+    modelId: "ditto-2b",
+    manifest: {
+      format: "ollama",
+      runtime: { engines: ["ollama"], served_model: "ditto-2b" },
+    },
+  })
+
+  // Start stopping (child-1 has NOT exited yet), concurrently call stop() again AND start() a replacement.
+  const stop1 = supervisor.stop()
+  const stop2 = supervisor.stop()
+  const restart = supervisor.start({
+    port,
+    modelId: "ditto-2b",
+    manifest: {
+      format: "ollama",
+      runtime: { engines: ["ollama"], served_model: "ditto-2b" },
+    },
+  })
+
+  await new Promise((r) => setImmediate(r))
+  // Child-2 MUST NOT have spawned while child-1 is still exiting.
+  assert.equal(spawnCount, 1)
+
+  releaseFirstExit()
+  await Promise.all([stop1, stop2])
+  const restarted = await restart
+  assert.equal(restarted.status, "running")
+  assert.equal(spawnCount, 2)
+  assert.ok(events.indexOf("exit-1") < events.indexOf("spawn-2"))
+  await supervisor.stop()
+})
+
+test("LocalRetrievalProvider.shortlistTools falls back to lexical-fallback when embeddings endpoint returns HTTP 200 with empty data", async () => {
+  const provider = new LocalRetrievalProvider({
+    modelManager: {
+      async getActiveModel(role) {
+        return {
+          modelId: `ditto/${role}:v2`,
+          revision: "d".repeat(40),
+          manifest: {
+            runtime: {
+              base_url: "http://127.0.0.1:8783/v1",
+              served_model: `ditto/${role}:v2`,
+            },
+          },
+        }
+      },
+    },
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/health") || String(url).endsWith("/models")) {
+        return new Response(
+          JSON.stringify({ status: "ok", data: [{ id: "ditto/tools_head:v2" }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      if (String(url).endsWith("/embeddings")) {
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      }
+      return new Response("not found", { status: 404 })
+    },
+  })
+
+  const res = await provider.shortlistTools({
+    query: "weather",
+    tools: [
+      { name: "tool_a", description: "A" },
+      { name: "tool_b", description: "B" },
+      { name: "tool_c", description: "C" },
+    ],
+    limit: 2,
+  })
+  assert.equal(res.used, false)
+  assert.equal(res.provider, "lexical-fallback")
+  assert.deepEqual(
+    res.tools.map((t) => t.name),
+    ["tool_a", "tool_b"]
+  )
 })

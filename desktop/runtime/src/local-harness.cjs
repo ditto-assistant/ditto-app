@@ -45,6 +45,11 @@ const SOVEREIGN_IMAGE_FRAMING_TOKENS = 4
 const SOVEREIGN_MAX_IMAGE_DIMENSION = 16_384
 const SOVEREIGN_MIN_OUTPUT_HEADROOM = 256
 const SOVEREIGN_MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
+const SOVEREIGN_MAX_SSE_BYTES = 8 * 1024 * 1024
+const SOVEREIGN_MAX_SSE_LINE_CHARS = 512 * 1024
+const SOVEREIGN_MAX_TOOL_NAME_CHARS = 128
+const SOVEREIGN_MAX_TOOL_ARGS_CHARS = 262_144
+const SOVEREIGN_MAX_TOOLS_JSON_CHARS = 131_072
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
 const ALLOWED_LOCAL_MODEL_PROVIDERS = new Set(["ollama", "openai-compatible"])
@@ -521,7 +526,44 @@ function sanitizeSovereignMessages(rawMessages) {
       clean.name = msg.name.trim().slice(0, 128)
     }
     if (role === "assistant" && Array.isArray(msg.tool_calls)) {
-      clean.tool_calls = msg.tool_calls
+      const cleanToolCalls = []
+      for (const tc of msg.tool_calls) {
+        if (!tc || typeof tc !== "object") {
+          throw new Error("Invalid assistant tool_call entry.")
+        }
+        const fnName =
+          typeof tc.function?.name === "string" ? tc.function.name.trim() : ""
+        if (!fnName || fnName.length > SOVEREIGN_MAX_TOOL_NAME_CHARS) {
+          throw new Error("Invalid assistant tool_call function name.")
+        }
+        const fnArgs =
+          typeof tc.function?.arguments === "string"
+            ? tc.function.arguments
+            : tc.function?.arguments === undefined || tc.function?.arguments === null
+              ? ""
+              : JSON.stringify(tc.function.arguments)
+        if (fnArgs.length > SOVEREIGN_MAX_TOOL_ARGS_CHARS) {
+          const err = new Error(
+            `Assistant tool_call arguments exceed Sovereign local ceiling (${SOVEREIGN_MAX_TOOL_ARGS_CHARS} chars).`
+          )
+          err.code = "sovereign_local_context_exceeded"
+          throw err
+        }
+        const tcId = typeof tc.id === "string" ? tc.id.slice(0, 128) : ""
+        const tcType = typeof tc.type === "string" && tc.type.trim() ? tc.type.trim().slice(0, 32) : "function"
+        totalChars += tcId.length + fnName.length + fnArgs.length
+        cleanToolCalls.push({
+          id: tcId,
+          type: tcType,
+          function: {
+            name: fnName,
+            arguments: fnArgs,
+          },
+        })
+      }
+      if (cleanToolCalls.length > 0) {
+        clean.tool_calls = cleanToolCalls
+      }
     }
 
     if (typeof msg.content === "string") {
@@ -567,9 +609,11 @@ function sanitizeSovereignMessages(rawMessages) {
     }
 
     if (totalChars > SOVEREIGN_MAX_PROMPT_CHARS) {
-      throw new Error(
+      const err = new Error(
         `Combined Sovereign prompt exceeds local ceiling (${SOVEREIGN_MAX_PROMPT_CHARS} chars).`
       )
+      err.code = "sovereign_local_context_exceeded"
+      throw err
     }
     messages.push(clean)
   }
@@ -577,15 +621,35 @@ function sanitizeSovereignMessages(rawMessages) {
   return messages
 }
 
-async function consumeOpenAiSseStream(response, onDelta) {
+async function consumeOpenAiSseStream(
+  response,
+  onDelta,
+  {
+    maxBytes = SOVEREIGN_MAX_SSE_BYTES,
+    maxLineChars = SOVEREIGN_MAX_SSE_LINE_CHARS,
+    maxToolNameChars = SOVEREIGN_MAX_TOOL_NAME_CHARS,
+    maxToolArgsChars = SOVEREIGN_MAX_TOOL_ARGS_CHARS,
+  } = {}
+) {
   const decoder = new TextDecoder()
   let buffer = ""
   let content = ""
   let finishReason = null
   let usage = null
+  let totalStreamBytes = 0
+  let totalToolArgsChars = 0
   const toolCallsByIndex = new Map()
 
+  const failSse = (message) => {
+    const err = new Error(message)
+    err.code = "sovereign_local_model_failed"
+    return err
+  }
+
   const processLine = (rawLine) => {
+    if (rawLine.length > maxLineChars) {
+      throw failSse(`Local model SSE line exceeded ${maxLineChars} chars.`)
+    }
     const line = rawLine.trim()
     if (!line || !line.startsWith("data:")) return
     const dataStr = line.slice(5).trim()
@@ -627,16 +691,52 @@ async function consumeOpenAiSseStream(response, onDelta) {
           type: "function",
           function: { name: "", arguments: "" },
         }
-        if (typeof tc.id === "string" && tc.id) existing.id = tc.id
-        if (typeof tc.type === "string" && tc.type) existing.type = tc.type
+        if (typeof tc.id === "string" && tc.id) existing.id = tc.id.slice(0, 128)
+        if (typeof tc.type === "string" && tc.type) existing.type = tc.type.slice(0, 32)
         if (typeof tc.function?.name === "string" && tc.function.name) {
+          if (existing.function.name.length + tc.function.name.length > maxToolNameChars) {
+            throw failSse(
+              `Local model tool call name exceeded ${maxToolNameChars} chars.`
+            )
+          }
           existing.function.name += tc.function.name
         }
         if (typeof tc.function?.arguments === "string" && tc.function.arguments) {
+          if (totalToolArgsChars + tc.function.arguments.length > maxToolArgsChars) {
+            throw failSse(
+              `Local model tool call arguments exceeded ${maxToolArgsChars} chars.`
+            )
+          }
+          totalToolArgsChars += tc.function.arguments.length
           existing.function.arguments += tc.function.arguments
         }
         toolCallsByIndex.set(idx, existing)
       }
+    }
+  }
+
+  const consumeChunk = (chunk) => {
+    const chunkBytes =
+      typeof chunk === "string"
+        ? Buffer.byteLength(chunk, "utf8")
+        : chunk instanceof Uint8Array
+          ? chunk.byteLength
+          : Buffer.byteLength(String(chunk), "utf8")
+    totalStreamBytes += chunkBytes
+    if (totalStreamBytes > maxBytes) {
+      throw failSse(`Local model SSE stream exceeded ${maxBytes} bytes.`)
+    }
+    buffer +=
+      typeof chunk === "string"
+        ? chunk
+        : decoder.decode(chunk, { stream: true })
+    let nl
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      processLine(buffer.slice(0, nl))
+      buffer = buffer.slice(nl + 1)
+    }
+    if (buffer.length > maxLineChars) {
+      throw failSse(`Local model SSE line buffer exceeded ${maxLineChars} chars.`)
     }
   }
 
@@ -650,25 +750,27 @@ async function consumeOpenAiSseStream(response, onDelta) {
       while (true) {
         const { value, done } = await reader.read()
         if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        let nl
-        while ((nl = buffer.indexOf("\n")) >= 0) {
-          processLine(buffer.slice(0, nl))
-          buffer = buffer.slice(nl + 1)
-        }
+        if (value) consumeChunk(value)
       }
     } finally {
       await reader.cancel?.().catch(() => {})
       reader.releaseLock?.()
     }
   } else {
-    for await (const chunk of body) {
-      buffer += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true })
-      let nl
-      while ((nl = buffer.indexOf("\n")) >= 0) {
-        processLine(buffer.slice(0, nl))
-        buffer = buffer.slice(nl + 1)
+    try {
+      for await (const chunk of body) {
+        if (chunk) consumeChunk(chunk)
       }
+    } finally {
+      body.destroy?.()
+      await body.cancel?.().catch(() => {})
+    }
+  }
+  const tail = decoder.decode()
+  if (tail) {
+    buffer += tail
+    if (buffer.length > maxLineChars) {
+      throw failSse(`Local model SSE line buffer exceeded ${maxLineChars} chars.`)
     }
   }
   if (buffer.trim()) processLine(buffer)
@@ -1712,7 +1814,8 @@ class LocalHarness {
     )
 
     // Estimate prompt token footprint against the runtime's reported max_model_len.
-    // Count multimodal images from their actual decoded pixel dimensions (28x28 visual patches).
+    // Count multimodal images from their actual decoded pixel dimensions (28x28 visual patches),
+    // plus assistant tool_calls and declared tools schemas.
     let promptTextChars = 0
     let promptImageTokens = 0
     for (const m of messages) {
@@ -1727,6 +1830,20 @@ class LocalHarness {
           }
         }
       }
+      if (Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
+        promptTextChars += JSON.stringify(m.tool_calls).length
+      }
+    }
+    if (Array.isArray(params.tools) && params.tools.length > 0) {
+      const toolsJson = JSON.stringify(params.tools)
+      if (toolsJson.length > SOVEREIGN_MAX_TOOLS_JSON_CHARS) {
+        const err = new Error(
+          `Tool definitions exceed Sovereign local ceiling (${SOVEREIGN_MAX_TOOLS_JSON_CHARS} chars).`
+        )
+        err.code = "sovereign_local_context_exceeded"
+        throw err
+      }
+      promptTextChars += toolsJson.length
     }
     const estimatedInputTokens =
       Math.ceil(promptTextChars / 4) + promptImageTokens

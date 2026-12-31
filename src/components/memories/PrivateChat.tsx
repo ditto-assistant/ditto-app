@@ -30,6 +30,7 @@ type Failure =
   | "provider"
   | "desktop"
   | "local_model"
+  | "local_desktop_required"
   | "local_context"
   | "local_failed"
   | "local_empty"
@@ -38,6 +39,8 @@ const NO_PROVIDER = ["private_answer_unavailable", "sovereign_model_not_zdr"]
 function failureOf(error: unknown): Failure {
   if (error instanceof LocalModelUnavailableError) {
     switch (error.code) {
+      case "sovereign_local_desktop_required":
+        return "local_desktop_required"
       case "sovereign_local_context_exceeded":
         return "local_context"
       case "sovereign_local_model_failed":
@@ -188,6 +191,15 @@ export function SovereignConversation(props: {
             <T>
               Your local model runtime is not running. Start a downloaded local
               model in Settings under Sovereign Memory, then send again. Ditto
+              never falls back to cloud models in local mode.
+            </T>
+          </p>
+        </Show>
+        <Show when={failure() === "local_desktop_required"}>
+          <p role="alert">
+            <T>
+              Local model answers require a compatible Ditto Desktop app. Open
+              or update Ditto Desktop on this device, then send again. Ditto
               never falls back to cloud models in local mode.
             </T>
           </p>

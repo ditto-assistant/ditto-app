@@ -191,14 +191,29 @@ export function SovereignLocalModelsCard(props: {
           (m) => m.manifest.model_id === modelId
         )
         const role = entry?.manifest.role ?? "executor"
+        let saveFailed = false
         if (role === "executor" || role === "chat") {
-          await withDeviceLock(uid, async () => {
-            const state = await store.loadState(uid)
-            state.localModelId = modelId
-            await store.saveState(uid, state)
-          })
+          try {
+            await withDeviceLock(uid, async () => {
+              const state = await store.loadState(uid)
+              state.localModelId = modelId
+              await store.saveState(uid, state)
+            })
+          } catch {
+            saveFailed = true
+          }
         }
-        toast.success(t(msg("Model verified and installed.")))
+        if (saveFailed) {
+          toast.error(
+            t(
+              msg(
+                "Model verified and installed, but couldn't save it as your selected local model."
+              )
+            )
+          )
+        } else {
+          toast.success(t(msg("Model verified and installed.")))
+        }
       }
       await refreshAll()
     } finally {
@@ -224,12 +239,27 @@ export function SovereignLocalModelsCard(props: {
       if (!res.ok) {
         toast.error(t(msg("Couldn't switch active local model.")))
       } else {
-        await withDeviceLock(uid, async () => {
-          const state = await store.loadState(uid)
-          state.localModelId = modelId
-          await store.saveState(uid, state)
-        })
-        toast.success(t(msg("Switched active local model.")))
+        let saveFailed = false
+        try {
+          await withDeviceLock(uid, async () => {
+            const state = await store.loadState(uid)
+            state.localModelId = modelId
+            await store.saveState(uid, state)
+          })
+        } catch {
+          saveFailed = true
+        }
+        if (saveFailed) {
+          toast.error(
+            t(
+              msg(
+                "Switched active local model, but couldn't save your selection."
+              )
+            )
+          )
+        } else {
+          toast.success(t(msg("Switched active local model.")))
+        }
       }
       await refreshAll()
     } finally {

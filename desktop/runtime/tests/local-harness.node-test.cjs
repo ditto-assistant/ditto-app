@@ -1048,3 +1048,200 @@ test("coding chats an older version copied into the engine are not returned", as
     assert.deepEqual(results.map(({ id }) => id), ["3"])
   }
 })
+
+test("LocalHarness.runSovereignLocalCompletion bounds SSE streams and counts assistant tool_calls + tools schemas in context estimation", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-sov-sse-bounds-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const baseUrl = "http://127.0.0.1:8781/v1"
+
+  // 1. Assistant tool_calls arguments exceeding context window reject with sovereign_local_context_exceeded before POST /chat/completions.
+  let chatCalls = 0
+  const ctxHarness = new LocalHarness({
+    dbPath: path.join(dir, "ctx.sqlite"),
+    bindingPath: path.join(dir, "missing.node"),
+    openaiCompatBaseUrl: baseUrl,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/models")) {
+        return new Response(
+          JSON.stringify({ data: [{ id: "ditto-2b", max_model_len: 1024 }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      chatCalls += 1
+      return new Response("{}", { status: 200 })
+    },
+  })
+
+  await assert.rejects(
+    () =>
+      ctxHarness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b",
+        messages: [
+          { role: "user", content: "hi" },
+          {
+            role: "assistant",
+            content: "",
+            tool_calls: [
+              {
+                id: "call_1",
+                type: "function",
+                function: {
+                  name: "run_code",
+                  arguments: JSON.stringify({ code: "x".repeat(4000) }),
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    (err) => err?.code === "sovereign_local_context_exceeded"
+  )
+  assert.equal(chatCalls, 0)
+
+  // 2. Large params.tools schema exceeding context window rejects with sovereign_local_context_exceeded before POST /chat/completions.
+  await assert.rejects(
+    () =>
+      ctxHarness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b",
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "big_tool",
+              description: "D".repeat(4000),
+              parameters: { type: "object" },
+            },
+          },
+        ],
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    (err) => err?.code === "sovereign_local_context_exceeded"
+  )
+  assert.equal(chatCalls, 0)
+
+  // 3. SSE stream with oversized cumulative tool_call arguments rejects with sovereign_local_model_failed and cancels reader.
+  let sseReaderCancelled = false
+  const makeSseHarness = (chunks) =>
+    new LocalHarness({
+      dbPath: path.join(dir, "sse.sqlite"),
+      bindingPath: path.join(dir, "missing.node"),
+      openaiCompatBaseUrl: baseUrl,
+      fetchImpl: async (url) => {
+        if (String(url).endsWith("/models")) {
+          return new Response(
+            JSON.stringify({ data: [{ id: "ditto-2b", max_model_len: 8192 }] }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          )
+        }
+        let idx = 0
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            getReader() {
+              return {
+                async read() {
+                  if (idx >= chunks.length) return { done: true, value: undefined }
+                  const val = chunks[idx++]
+                  return { done: false, value: Buffer.from(val, "utf8") }
+                },
+                async cancel() {
+                  sseReaderCancelled = true
+                },
+                releaseLock() {},
+              }
+            },
+          },
+        }
+      },
+    })
+
+  // 3a. Cumulative tool_calls arguments > 262,144 chars.
+  const hugeArgChunk = `data: ${JSON.stringify({
+    choices: [
+      {
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: "c1",
+              type: "function",
+              function: { name: "run_code", arguments: "a".repeat(150_000) },
+            },
+          ],
+        },
+      },
+    ],
+  })}\n\n`
+  const argsHarness = makeSseHarness([hugeArgChunk, hugeArgChunk])
+  await assert.rejects(
+    () =>
+      argsHarness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b",
+        stream: true,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    (err) => err?.code === "sovereign_local_model_failed"
+  )
+  assert.equal(sseReaderCancelled, true)
+
+  // 3b. Unbounded incomplete line without newlines > 512 KiB rejects with sovereign_local_model_failed.
+  sseReaderCancelled = false
+  const lineHarness = makeSseHarness(["data: " + "z".repeat(600 * 1024)])
+  await assert.rejects(
+    () =>
+      lineHarness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b",
+        stream: true,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    (err) => err?.code === "sovereign_local_model_failed"
+  )
+  assert.equal(sseReaderCancelled, true)
+
+  // 3c. Total streamed bytes > 8 MiB rejects with sovereign_local_model_failed even on async-iterable body.
+  let destroyed = false
+  const bytesHarness = new LocalHarness({
+    dbPath: path.join(dir, "sse-bytes.sqlite"),
+    bindingPath: path.join(dir, "missing.node"),
+    openaiCompatBaseUrl: baseUrl,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/models")) {
+        return new Response(
+          JSON.stringify({ data: [{ id: "ditto-2b", max_model_len: 8192 }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      const oneMbLine = `: ${"p".repeat(1024 * 1024)}\n`
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          destroy() {
+            destroyed = true
+          },
+          async *[Symbol.asyncIterator]() {
+            for (let i = 0; i < 12; i += 1) {
+              yield Buffer.from(oneMbLine, "utf8")
+            }
+          },
+        },
+      }
+    },
+  })
+  await assert.rejects(
+    () =>
+      bytesHarness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b",
+        stream: true,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    (err) => err?.code === "sovereign_local_model_failed"
+  )
+  assert.equal(destroyed, true)
+})

@@ -96557,6 +96557,18 @@
     "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode.": {
       "hash": "ca5842d6ff5e2616",
       "source": "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "06cc79f461c5e8ba",
+      "source": "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "Model verified and installed, but couldn't save it as your selected local model.": {
+      "hash": "f72daf3d5e9fa410",
+      "source": "Model verified and installed, but couldn't save it as your selected local model."
+    },
+    "Switched active local model, but couldn't save your selection.": {
+      "hash": "33d984779bec8b80",
+      "source": "Switched active local model, but couldn't save your selection."
     }
   }
 }

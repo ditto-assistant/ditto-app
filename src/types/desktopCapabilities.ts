@@ -275,6 +275,7 @@ export interface DesktopLocalModelManifest {
     | "doc_pointer"
   format: "openai_compatible" | "mlx" | "gguf" | "ollama" | "onnx"
   sha256: string
+  publish_status?: "published" | "pending_catalog_sync"
   quantization: string
   context_window: number
   memory_mb_estimate: number
