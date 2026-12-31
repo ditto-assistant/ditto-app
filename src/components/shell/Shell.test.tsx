@@ -1408,6 +1408,22 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toBe(main)
   })
 
+  it("does not reopen the phone app menu on held Enter after navigation", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    const header = document.querySelector<HTMLElement>(".shell-header")!
+    const button = within(header).getByRole("button", { name: "Open app menu" })
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+    await fireEvent.click(button)
+    expect(
+      await screen.findByRole("dialog", { name: "App menu" })
+    ).toBeVisible()
+  })
+
   it("steps the phone home aside on any explicit navigation, even to where you already are", async () => {
     // A notification, live action or quick search can open a chat while
     // home covers the stage; it must come forward (DITTO-3169). Re-opening

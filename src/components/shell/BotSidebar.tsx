@@ -2313,6 +2313,7 @@ export default function BotSidebar(props: {
                               aria-current={
                                 isSharedActive() ? "page" : undefined
                               }
+                              onKeyDown={preventRepeatedEnter}
                               onClick={openShared}
                             >
                               <AgentAvatar
