@@ -97293,6 +97293,62 @@
     "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security.": {
       "hash": "0aa4111ba99d1ecd",
       "source": "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security."
+    },
+    "Any one of these opens your vault. Add a second one as a backup, such as a hardware security key. Ditto can read the names, but can't use the passkeys.": {
+      "hash": "1e3bfe1d96ea7beb",
+      "source": "Any one of these opens your vault. Add a second one as a backup, such as a hardware security key. Ditto can read the names, but can't use the passkeys."
+    },
+    "Couldn't check your vault's passkeys.": {
+      "hash": "be4adb7252aa9637",
+      "source": "Couldn't check your vault's passkeys."
+    },
+    "This is your only passkey. Without it, new devices need your recovery PDF, or your passphrase if you set one.": {
+      "hash": "608767587c08071e",
+      "source": "This is your only passkey. Without it, new devices need your recovery PDF, or your passphrase if you set one."
+    },
+    "It stops opening your vault. Your other passkeys and your recovery PDF still work.": {
+      "hash": "5f08017cfcde26d4",
+      "source": "It stops opening your vault. Your other passkeys and your recovery PDF still work."
+    },
+    "Add a passkey": {
+      "hash": "09fb67d57bc78f93",
+      "source": "Add a passkey"
+    },
+    "Create the passkey": {
+      "hash": "8f4de5bebbe4591c",
+      "source": "Create the passkey"
+    },
+    "The new passkey is ready. To finish, open your vault with one that already works.": {
+      "hash": "ac1d13354822055f",
+      "source": "The new passkey is ready. To finish, open your vault with one that already works."
+    },
+    "Passkey from setup": {
+      "hash": "a21cc8597a1668c4",
+      "source": "Passkey from setup"
+    },
+    "Remove passkey": {
+      "hash": "9541dec2bd74972c",
+      "source": "Remove passkey"
+    },
+    "Couldn't remove the passkey": {
+      "hash": "228917648af98752",
+      "source": "Couldn't remove the passkey"
+    },
+    "Passkey removed. You can delete it from your password manager too.": {
+      "hash": "e969ec3a0f69e71d",
+      "source": "Passkey removed. You can delete it from your password manager too."
+    },
+    "Blue security key": {
+      "hash": "d2c739ccd6ab8157",
+      "source": "Blue security key"
+    },
+    "Passkey added": {
+      "hash": "dcd91a1072001642",
+      "source": "Passkey added"
+    },
+    "That password manager or security key already has a passkey for this vault. Choose another one.": {
+      "hash": "aae7efa13ed7262b",
+      "source": "That password manager or security key already has a passkey for this vault. Choose another one."
     }
   }
 }

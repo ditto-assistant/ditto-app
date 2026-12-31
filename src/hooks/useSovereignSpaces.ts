@@ -153,7 +153,7 @@ export function useStartSovereignSpace() {
     ): Promise<string> => {
       const uid = signedInUid()
       const keybag = await sovereignHttpTransport.keybag()
-      return withVaultFactor(keybag, vars.unlock, async (factor) => {
+      return withVaultFactor(keybag, uid, vars.unlock, async (factor) => {
         const { lfrk, root } = await unlockRoot(keybag, uid, factor)
         zeroize(lfrk, root.metaKey)
         const created: Pick<AppResponse, "appID"> =

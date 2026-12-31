@@ -167,7 +167,10 @@ export async function authenticateBrowserPasskey(
 
 /** The PRF extension shapes, kept local so older DOM typings still compile. */
 interface PrfClientInputs {
-  prf: { eval?: { first: BufferSource } }
+  prf: {
+    eval?: { first: BufferSource }
+    evalByCredential?: Record<string, { first: BufferSource }>
+  }
 }
 interface PrfClientOutputs {
   prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } }
@@ -175,7 +178,11 @@ interface PrfClientOutputs {
 
 export class PasskeyPrfError extends Error {
   constructor(
-    readonly code: "unsupported" | "cancelled" | "prf_unavailable",
+    readonly code:
+      | "unsupported"
+      | "cancelled"
+      | "prf_unavailable"
+      | "already_added",
     message: string = code
   ) {
     super(message)
@@ -183,6 +190,10 @@ export class PasskeyPrfError extends Error {
   }
 }
 
+/**
+ * With `evalByCredential` too, the result is in `results`: WebAuthn returns the
+ * one for the passkey that was used, and has no output keyed by credential.
+ */
 function prfOutput(cred: PublicKeyCredential): Uint8Array<ArrayBuffer> | null {
   const results = cred.getClientExtensionResults() as PrfClientOutputs
   const first = results.prf?.results?.first
@@ -207,6 +218,11 @@ export async function createPrfPasskey(options: {
   userName: string
   displayName: string
   salt: Uint8Array<ArrayBuffer>
+  /**
+   * The vault's other passkeys. A password manager that holds one of them would
+   * replace it, because they share a user handle, so it has to refuse instead.
+   */
+  exclude?: readonly string[]
 }): Promise<{
   credentialId: string
   prfEnabled: boolean
@@ -235,6 +251,10 @@ export async function createPrfPasskey(options: {
           residentKey: "preferred",
           userVerification: "required",
         },
+        excludeCredentials: (options.exclude ?? []).map((id) => ({
+          type: "public-key",
+          id: decodeBase64URL(id),
+        })),
         timeout: 120_000,
         extensions: extensions as AuthenticationExtensionsClientInputs,
       },
@@ -242,6 +262,8 @@ export async function createPrfPasskey(options: {
   } catch (error) {
     if (error instanceof DOMException && error.name === "NotAllowedError")
       throw new PasskeyPrfError("cancelled")
+    if (error instanceof DOMException && error.name === "InvalidStateError")
+      throw new PasskeyPrfError("already_added")
     throw error
   }
   if (!cred) throw new PasskeyPrfError("cancelled")
@@ -254,25 +276,42 @@ export async function createPrfPasskey(options: {
   }
 }
 
-/** Evaluate the PRF of an existing passkey. The output never leaves the device. */
+/**
+ * Evaluate the PRF of whichever of these passkeys the person uses. The output
+ * never leaves the device.
+ */
 export async function evaluatePasskeyPrf(options: {
-  credentialId: string
-  salt: Uint8Array<ArrayBuffer>
+  passkeys: readonly { credentialId: string; salt: Uint8Array<ArrayBuffer> }[]
   rpId?: string
-}): Promise<Uint8Array<ArrayBuffer>> {
+}): Promise<{ credentialId: string; prfOutput: Uint8Array<ArrayBuffer> }> {
   if (!isWebAuthnSupported()) throw new PasskeyPrfError("unsupported")
   const challenge = new Uint8Array(new ArrayBuffer(32))
   crypto.getRandomValues(challenge)
-  const extensions: PrfClientInputs = { prf: { eval: { first: options.salt } } }
+  const [only, ...others] = options.passkeys
+  if (!only) throw new PasskeyPrfError("unsupported")
+  const extensions: PrfClientInputs = {
+    prf:
+      others.length === 0
+        ? { eval: { first: only.salt } }
+        : {
+            evalByCredential: Object.fromEntries(
+              options.passkeys.map(({ credentialId, salt }) => [
+                credentialId,
+                { first: salt },
+              ])
+            ),
+          },
+  }
   let cred: PublicKeyCredential | null
   try {
     cred = (await navigator.credentials.get({
       publicKey: {
         challenge,
         rpId: options.rpId,
-        allowCredentials: [
-          { type: "public-key", id: decodeBase64URL(options.credentialId) },
-        ],
+        allowCredentials: options.passkeys.map(({ credentialId }) => ({
+          type: "public-key",
+          id: decodeBase64URL(credentialId),
+        })),
         userVerification: "required",
         timeout: 120_000,
         extensions: extensions as AuthenticationExtensionsClientInputs,
@@ -286,5 +325,5 @@ export async function evaluatePasskeyPrf(options: {
   if (!cred) throw new PasskeyPrfError("cancelled")
   const first = prfOutput(cred)
   if (!first) throw new PasskeyPrfError("prf_unavailable")
-  return first
+  return { credentialId: encodeBase64URL(cred.rawId), prfOutput: first }
 }

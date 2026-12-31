@@ -24,6 +24,28 @@
     "signature": "62r6cO3DctACOImspiq1LBdzMNJ5cd6AXGzRt+Zeihkk+IrjtWUeYE1hZeDqC7grlKCKsdaUtyxi+vCRRwE6AA==",
     "epoch": 3
   },
+  "passkeys": {
+    "passkeys": [
+      {
+        "credentialId": "Zmlyc3Q",
+        "rpId": "heyditto.ai",
+        "name": "",
+        "salt": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "wrapped": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC",
+        "addedAt": 0
+      },
+      {
+        "credentialId": "c2Vjb25k",
+        "rpId": "heyditto.ai",
+        "name": "Blaue Schlüssel",
+        "salt": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+        "wrapped": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+        "addedAt": 1798650000
+      }
+    ],
+    "signature": "qp5nc/efXH3DybbpivYyejiP/u3BbdvIEtqUSzWldMVxQ7fm/1vUDefCW3B48Mh2h25uUaJHiil+zJ96sf5TBA==",
+    "version": 2
+  },
   "request": {
     "agentId": "dev_22222222222222222222222222222222",
     "body": "{\"envelopes\":[\"AA==\"]}",

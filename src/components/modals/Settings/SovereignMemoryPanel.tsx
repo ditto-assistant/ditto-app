@@ -17,6 +17,7 @@ import SovereignSpaces, {
   SovereignSpacesIntro,
 } from "@/components/sovereign/SovereignSpaces"
 import { SovereignLocalModelsCard } from "@/components/sovereign/SovereignLocalModelsCard"
+import { VaultPasskeys } from "@/components/sovereign/VaultPasskeys"
 import { sovereignErrorMessage } from "@/components/sovereign/sovereignErrors"
 import type { SovereignInferenceMode } from "@/lib/sovereign/privateSession"
 import { Badge } from "@/components/ui/badge"
@@ -272,6 +273,10 @@ export default function SovereignMemoryPanel() {
                 </p>
               </Show>
             </div>
+          </Show>
+
+          <Show when={localEnrolled()}>
+            <VaultPasskeys />
           </Show>
 
           <div class="space-y-2 border-t border-border pt-4">

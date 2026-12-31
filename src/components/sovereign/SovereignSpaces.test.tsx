@@ -78,17 +78,44 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
-// A PRF-capable authenticator (jsdom has no WebAuthn).
-vi.mock("@/lib/sovereign/passkey", async () => {
-  const bytes = await import("@/lib/sovereign/bytes")
+// PRF-capable authenticators (jsdom has no WebAuthn). Each new passkey is held
+// by another one; `use` says which the person reaches for.
+const passkeys = vi.hoisted(() => ({
+  made: [] as { credentialId: string; prfOutput: Uint8Array }[],
+  excluded: [] as (readonly string[])[],
+  offered: [] as string[][],
+  use: "" as string,
+}))
+vi.mock("@/lib/webauthn", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/webauthn")>()
   return {
-    passkeyVaultAvailable: () => true,
-    setupVaultPasskey: async () => ({
-      credentialId: bytes.toB64(bytes.randomBytes(16)),
-      salt: bytes.randomBytes(32),
-      rpId: "localhost",
-      prfOutput: bytes.randomBytes(32),
-    }),
+    ...original,
+    isWebAuthnSupported: () => true,
+    createPrfPasskey: async (options: { exclude?: readonly string[] }) => {
+      passkeys.excluded.push(options.exclude ?? [])
+      const made = {
+        credentialId: original.encodeBase64URL(randomBytes(16)),
+        prfOutput: randomBytes(32),
+      }
+      passkeys.made.push(made)
+      return {
+        credentialId: made.credentialId,
+        prfEnabled: true,
+        prfFirst: made.prfOutput.slice(),
+      }
+    },
+    evaluatePasskeyPrf: async (options: {
+      passkeys: { credentialId: string }[]
+    }) => {
+      const offered = options.passkeys.map((p) => p.credentialId)
+      passkeys.offered.push(offered)
+      const used = passkeys.made[passkeys.use ? 1 : 0]!
+      expect(offered).toContain(used.credentialId)
+      return {
+        credentialId: used.credentialId,
+        prfOutput: used.prfOutput.slice(),
+      }
+    },
   }
 })
 vi.mock("@/components/modals/Settings/secrets/RecoveryKit", () => ({
@@ -103,6 +130,7 @@ beforeEach(() => {
   server.relay = createMemoryRelay(uid)
   server.spaces = [{ appID: "ordinary", name: "An ordinary space" }]
   server.sent = []
+  Object.assign(passkeys, { made: [], excluded: [], offered: [], use: "" })
 })
 afterEach(async () => {
   cleanup()
@@ -244,4 +272,61 @@ it("approves an agent by its connect code and removes it", async () => {
   expect(Object.keys((await store.loadState(uid)).namespaces)).toContain(
     `app_space-1_${uid}`
   )
+})
+
+it("adds a second passkey, and removes the first", async () => {
+  await setUpKeys()
+  const section = within(await screen.findByTestId("vault-passkeys"))
+  await section.findByText("Passkey from setup")
+
+  await press("Add a passkey")
+  await type("Passkey name", "Blue key")
+  await press("Create the passkey")
+  // Nothing changes until a passkey that already works confirms it.
+  await section.findByText(/The new passkey is ready/)
+  expect(server.relay!.state.passkeys).toBeNull()
+  // A wrong code must not spoil the new passkey for the next try.
+  await type("Vault passphrase or recovery code", `ditto_rec_${"0".repeat(64)}`)
+  await press("Add passkey")
+  await section.findByText(/doesn't open your vault/)
+  await press("Continue with a passkey")
+  await section.findByText("Blue key")
+  expect(passkeys.excluded.at(-1)).toHaveLength(1)
+  expect(passkeys.offered.at(-1)).toHaveLength(1)
+
+  // From now on either one opens the vault. Remove the first with the second.
+  await press("Remove Passkey from setup")
+  passkeys.use = "Blue key"
+  await press("Continue with a passkey")
+  await waitFor(() =>
+    expect(section.queryByText("Passkey from setup")).toBeNull()
+  )
+  expect(passkeys.offered.at(-1)).toHaveLength(2)
+  expect((await server.relay!.transport.keybag()).wrappedPasskeyPrf).toBe(
+    undefined
+  )
+
+  await press("New sovereign space")
+  await type("Space name", "Cases")
+  await press("Continue with a passkey")
+  await screen.findByTestId("sovereign-space")
+
+  await press("Remove Blue key")
+  await section.findByText(/This is your only passkey/)
+})
+
+it("trusts no passkey list that the root key didn't sign", async () => {
+  const code = await setUpKeys()
+  await press("Add a passkey")
+  await type("Passkey name", "Blue key")
+  await press("Create the passkey")
+  await type("Vault passphrase or recovery code", code)
+  await press("Add passkey")
+  await screen.findByText("Blue key")
+  cleanup()
+
+  server.relay!.state.passkeys!.passkeys.pop()
+  mount()
+  await screen.findByText("Couldn't check your vault's passkeys.")
+  expect(screen.queryByText("Passkey from setup")).toBeNull()
 })

@@ -26,10 +26,14 @@ func main() {
 	g.Signature = ed25519.Sign(sk, ss.AgentGrantMessage(uid, g))
 	body := []byte(`{"envelopes":["AA=="]}`)
 	r := ss.AgentRequest{AgentID: agent, Method: "POST", Target: "/api/v6/sovereign/agent/sync/push?x=1", Timestamp: 1798650000000, BodyHash: sha256.Sum256(body)}
+	pk := ss.PasskeysJSON{Version: 2, Passkeys: []ss.PasskeyJSON{
+		{CredentialID: "Zmlyc3Q", RPID: "heyditto.ai", Salt: fill(1, 32), Wrapped: fill(2, 60)},
+		{CredentialID: "c2Vjb25k", RPID: "heyditto.ai", Name: "Blaue Schlüssel", Salt: fill(3, 32), Wrapped: fill(4, 60), AddedAt: 1798650000}}}
+	pk.Signature = ed25519.Sign(sk, ss.PasskeysMessage(uid, pk))
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	enc.Encode(map[string]any{
-		"uid": uid, "signerPub": []byte(sk.Public().(ed25519.PublicKey)), "addNamespace": add, "grant": g,
+		"uid": uid, "signerPub": []byte(sk.Public().(ed25519.PublicKey)), "addNamespace": add, "passkeys": pk, "grant": g,
 		"request": map[string]any{"agentId": agent, "method": r.Method, "target": r.Target, "timestamp": r.Timestamp, "body": string(body), "signature": ed25519.Sign(sk, ss.AgentRequestMessage(r))},
 	})
 }

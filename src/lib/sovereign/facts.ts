@@ -65,7 +65,7 @@ export async function openFactSession(ctx: Context, request: UnlockRequest) {
     }
     if (device.identityPub !== bag.rootIdentityPub)
       throw new VaultError("keybag_mismatch")
-    return withVaultFactor(bag, request, async (factor) => {
+    return withVaultFactor(bag, uid, request, async (factor) => {
       check()
       const { root, lfrk } = await unlockRoot(bag, uid, factor)
       try {

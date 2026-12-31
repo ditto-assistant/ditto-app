@@ -1,12 +1,5 @@
 import { Bot, ChevronLeft, Loader2, Lock, Plus } from "lucide-solid"
-import {
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -23,10 +16,8 @@ import {
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { queryData } from "@/lib/queryData"
-import { SovereignCryptoError } from "@/lib/sovereign/crypto"
-import { passkeyVaultAvailable } from "@/lib/sovereign/passkey"
-import type { UnlockRequest } from "@/lib/sovereign/unlock"
 import { toast } from "@/lib/toast"
+import { VaultUnlockForm } from "./VaultUnlockForm"
 import SovereignVaultSetupCard from "./SovereignVaultSetupCard"
 import { sovereignErrorMessage } from "./sovereignErrors"
 
@@ -90,89 +81,6 @@ export function SovereignSpacesIntro(props: {
         />
       </Show>
     </section>
-  )
-}
-
-/** Passkey, passphrase or recovery code: a new space's id comes from the root key. */
-function UnlockForm(props: {
-  submitLabel: string
-  disabled?: boolean
-  pending: boolean
-  onSubmit: (unlock: UnlockRequest) => Promise<void>
-}) {
-  const t = useT()
-  const secretId = createUniqueId()
-  const [secret, setSecret] = createSignal("")
-  const [error, setError] = createSignal("")
-  onCleanup(() => setSecret(""))
-  const submit = async (unlock: UnlockRequest) => {
-    if (props.pending || props.disabled) return
-    setError("")
-    try {
-      await props.onSubmit(unlock)
-      setSecret("")
-    } catch (err) {
-      setError(
-        err instanceof SovereignCryptoError && err.code === "unwrap_failed"
-          ? t(
-              msg(
-                "That passphrase or code doesn't open your vault. Nothing was changed."
-              )
-            )
-          : sovereignErrorMessage(err, t, t(msg("Couldn't set up the space")))
-      )
-    }
-  }
-  return (
-    <form
-      class="space-y-2"
-      onSubmit={(event) => {
-        event.preventDefault()
-        const value = secret()
-        if (!value) return
-        void submit(
-          /^ditto_rec_[0-9a-f]{64}$/i.test(value.trim())
-            ? { kind: "recovery", code: value.trim().toLowerCase() }
-            : { kind: "passphrase", passphrase: value }
-        )
-      }}
-    >
-      <Show when={passkeyVaultAvailable()}>
-        <Button
-          type="button"
-          class="min-h-11"
-          disabled={props.disabled || props.pending}
-          onClick={() => void submit({ kind: "passkey" })}
-        >
-          <T>Continue with a passkey</T>
-        </Button>
-      </Show>
-      <label class="block text-sm font-medium" for={secretId}>
-        <T>Vault passphrase or recovery code</T>
-      </label>
-      <div class="flex flex-wrap gap-2">
-        <Input
-          id={secretId}
-          class="min-h-11 min-w-0 flex-1"
-          type="password"
-          autocomplete="off"
-          value={secret()}
-          disabled={props.pending}
-          onInput={(event) => setSecret(event.currentTarget.value)}
-        />
-        <Button
-          type="submit"
-          variant="outline"
-          class="min-h-11"
-          disabled={props.disabled || props.pending || !secret()}
-          aria-busy={props.pending ? "true" : "false"}
-        >
-          <Busy when={props.pending} />
-          {props.submitLabel}
-        </Button>
-      </div>
-      <ErrorLine message={error()} />
-    </form>
   )
 }
 
@@ -273,8 +181,9 @@ export default function SovereignSpaces() {
                     <T>Ditto can read the name, so keep it general.</T>
                   </p>
                 </div>
-                <UnlockForm
+                <VaultUnlockForm
                   submitLabel={t(msg("Create space"))}
+                  operation={t(msg("Couldn't set up the space"))}
                   disabled={!name().trim()}
                   pending={start.isPending}
                   onSubmit={async (unlock) => {
@@ -387,8 +296,9 @@ function SovereignSpace(props: {
               finish setting it up.
             </T>
           </p>
-          <UnlockForm
+          <VaultUnlockForm
             submitLabel={t(msg("Finish setup"))}
+            operation={t(msg("Couldn't set up the space"))}
             pending={start.isPending}
             onSubmit={async (unlock) => {
               await start.mutate({ appID: props.appID, unlock })
