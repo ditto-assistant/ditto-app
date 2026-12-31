@@ -357,6 +357,7 @@ class CapabilityRuntime {
     context.omnisynthRelay?.stop()
     context.obsidianRelay?.stop()
     context.localHarnessRelay?.stop()
+    context.sovereignExecutor?.cancel()
     if (this.active === context) {
       this.active = null
       if (!this.closing) this.syncChannelRelayLocalHarness()

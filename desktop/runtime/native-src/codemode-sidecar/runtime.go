@@ -205,22 +205,29 @@ func RunCode(ctx context.Context, opts RunOptions) RunResult {
 	runCtx, cancelRun := context.WithTimeout(ctx, opts.WallClockTime)
 	defer cancelRun()
 
+	type runOutcome struct {
+		res         RunResult
+		interrupted bool
+	}
+
 	var (
 		runningVM   atomic.Pointer[goja.Runtime]
 		inHostCall  atomic.Bool
 		toolCalls   atomic.Int32
 		pausedQuery atomic.Pointer[string]
 		consoleOut  = &cappedConsole{limit: defaultMaxConsoleBytes}
-		resCh       = make(chan RunResult, 1)
+		resCh       = make(chan runOutcome, 1)
 	)
 
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				resCh <- RunResult{
-					Err:        fmt.Sprintf("code execution panic: %v", r),
-					ToolCalls:  int(toolCalls.Load()),
-					DurationMs: time.Since(started).Milliseconds(),
+				resCh <- runOutcome{
+					res: RunResult{
+						Err:        fmt.Sprintf("code execution panic: %v", r),
+						ToolCalls:  int(toolCalls.Load()),
+						DurationMs: time.Since(started).Milliseconds(),
+					},
 				}
 			}
 		}()
@@ -413,10 +420,13 @@ func RunCode(ctx context.Context, opts RunOptions) RunResult {
 
 		runningVM.Store(vm)
 		if runCtx.Err() != nil {
-			resCh <- RunResult{
-				Err:        errCancelled.Error(),
-				ToolCalls:  int(toolCalls.Load()),
-				DurationMs: time.Since(started).Milliseconds(),
+			resCh <- runOutcome{
+				res: RunResult{
+					Err:        errCancelled.Error(),
+					ToolCalls:  int(toolCalls.Load()),
+					DurationMs: time.Since(started).Milliseconds(),
+				},
+				interrupted: true,
 			}
 			return
 		}
@@ -440,13 +450,17 @@ func RunCode(ctx context.Context, opts RunOptions) RunResult {
 			res.Paused = true
 			res.ApprovalQuery = *pq
 			res.Err = ""
-			resCh <- res
+			resCh <- runOutcome{res: res}
 			return
 		}
 
 		if err != nil {
+			var intErr *goja.InterruptedError
+			wasInterrupted := errors.As(err, &intErr) ||
+				errors.Is(err, context.Canceled) ||
+				errors.Is(err, context.DeadlineExceeded)
 			res.Err = err.Error()
-			resCh <- res
+			resCh <- runOutcome{res: res, interrupted: wasInterrupted}
 			return
 		}
 
@@ -475,7 +489,7 @@ func RunCode(ctx context.Context, opts RunOptions) RunResult {
 				res.Return = exported
 			}
 		}
-		resCh <- res
+		resCh <- runOutcome{res: res}
 	}()
 
 	// Execution-time & heap growth watchdog (counts script JS time outside host tool calls).
@@ -491,8 +505,8 @@ func RunCode(ctx context.Context, opts RunOptions) RunResult {
 wait:
 	for {
 		select {
-		case res := <-resCh:
-			return res
+		case outcome := <-resCh:
+			return outcome.res
 		case <-runCtx.Done():
 			if ctx.Err() != nil {
 				interrupted = errCancelled
@@ -518,6 +532,20 @@ wait:
 		}
 	}
 
+	// If the script already produced a completed result right as the watchdog fired,
+	// return it unchanged instead of interrupting or overwriting it.
+	select {
+	case outcome := <-resCh:
+		if !outcome.interrupted || outcome.res.Paused {
+			return outcome.res
+		}
+		outcome.res.Err = interrupted.Error()
+		outcome.res.Return = nil
+		outcome.res.DurationMs = time.Since(started).Milliseconds()
+		return outcome.res
+	default:
+	}
+
 	cancelRun()
 	if vm := runningVM.Load(); vm != nil {
 		vm.Interrupt(interrupted)
@@ -526,13 +554,14 @@ wait:
 	grace := time.NewTimer(interruptGrace)
 	defer grace.Stop()
 	select {
-	case res := <-resCh:
-		if !res.Paused {
-			res.Err = interrupted.Error()
-			res.Return = nil
+	case outcome := <-resCh:
+		if !outcome.interrupted || outcome.res.Paused {
+			return outcome.res
 		}
-		res.DurationMs = time.Since(started).Milliseconds()
-		return res
+		outcome.res.Err = interrupted.Error()
+		outcome.res.Return = nil
+		outcome.res.DurationMs = time.Since(started).Milliseconds()
+		return outcome.res
 	case <-grace.C:
 		return RunResult{
 			Err:        interrupted.Error(),

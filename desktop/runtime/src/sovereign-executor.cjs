@@ -70,25 +70,16 @@ function evaluateArithmetic(expression) {
     return left
   }
   function parseTerm() {
-    let left = parsePower()
+    let left = parseUnary()
     while (peek() === "*" || peek() === "/" || peek() === "%") {
       const op = consume()
-      const right = parsePower()
+      const right = parseUnary()
       if ((op === "/" || op === "%") && right === 0) {
         throw new Error("Division by zero.")
       }
       left = op === "*" ? left * right : op === "/" ? left / right : left % right
     }
     return left
-  }
-  function parsePower() {
-    let base = parseUnary()
-    if (peek() === "^") {
-      consume()
-      const exp = parsePower()
-      base = Math.pow(base, exp)
-    }
-    return base
   }
   function parseUnary() {
     if (peek() === "-") {
@@ -99,7 +90,16 @@ function evaluateArithmetic(expression) {
       consume()
       return parseUnary()
     }
-    return parsePrimary()
+    return parsePower()
+  }
+  function parsePower() {
+    let base = parsePrimary()
+    if (peek() === "^") {
+      consume()
+      const exp = parseUnary()
+      base = Math.pow(base, exp)
+    }
+    return base
   }
   function parsePrimary() {
     if (peek() === "(") {
@@ -304,6 +304,34 @@ const RUN_CODE_TOOL_DEF = Object.freeze({
   },
 })
 
+function createAbortError(message = "Sovereign local run cancelled.") {
+  const err = new Error(message)
+  err.name = "AbortError"
+  err.code = "ABORT_ERR"
+  return err
+}
+
+function raceWithAbort(promise, signal) {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(createAbortError())
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      reject(createAbortError())
+    }
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (val) => {
+        signal.removeEventListener("abort", onAbort)
+        resolve(val)
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(err)
+      }
+    )
+  })
+}
+
 /**
  * Newline-delimited JSON-RPC stdio client for `ditto-codemode-sidecar`.
  */
@@ -400,7 +428,11 @@ class CodemodeSidecarClient {
     } catch (error) {
       payload = { error: String(error?.message || "Host tool execution failed.") }
     }
-    this._writeFrame({ jsonrpc: "2.0", id: msg.id, result: payload })
+    try {
+      this._writeFrame({ jsonrpc: "2.0", id: msg.id, result: payload })
+    } catch {
+      // Sidecar may have closed while the host tool callback was awaiting; ignore failed response writes.
+    }
   }
 
   _writeFrame(obj) {
@@ -410,49 +442,119 @@ class CodemodeSidecarClient {
     this._child.stdin.write(`${JSON.stringify(obj)}\n`)
   }
 
-  request(method, params = {}, timeoutMs = PROGRAM_WALL_CLOCK_MS + 5000) {
+  _terminateChildForAbort() {
+    const child = this._child
+    if (!child) return
+    this._child = null
+    this._rl?.close?.()
+    this._rl = null
+    try {
+      if (child.stdin && !child.stdin.destroyed) {
+        child.stdin.end()
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      child.kill?.("SIGTERM")
+    } catch {
+      // ignore
+    }
+  }
+
+  request(
+    method,
+    params = {},
+    timeoutMs = PROGRAM_WALL_CLOCK_MS + 5000,
+    { signal = null } = {}
+  ) {
+    if (signal?.aborted) {
+      return Promise.reject(createAbortError())
+    }
     this._ensureStarted()
     const id = ++this._seq
     return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer)
+        signal?.removeEventListener?.("abort", onAbort)
+      }
+      const onAbort = () => {
+        if (!this._pending.has(id)) return
+        this._pending.delete(id)
+        cleanup()
+        if (method === "run_code") {
+          this._terminateChildForAbort()
+        }
+        reject(createAbortError())
+      }
       const timer = setTimeout(() => {
         this._pending.delete(id)
+        cleanup()
         reject(new Error(`Code Mode sidecar request "${method}" timed out.`))
       }, timeoutMs)
       if (typeof timer.unref === "function") timer.unref()
 
+      if (signal) {
+        signal.addEventListener("abort", onAbort, { once: true })
+      }
+
       this._pending.set(id, {
         resolve: (val) => {
-          clearTimeout(timer)
+          cleanup()
           resolve(val)
         },
         reject: (err) => {
-          clearTimeout(timer)
+          cleanup()
           reject(err)
         },
       })
       try {
         this._writeFrame({ jsonrpc: "2.0", id, method, params })
       } catch (err) {
-        clearTimeout(timer)
+        cleanup()
         this._pending.delete(id)
         reject(err)
       }
     })
   }
 
-  async runCode(params, toolHandler) {
+  async runCode(params, toolHandler, { signal = null } = {}) {
+    if (signal?.aborted) {
+      throw createAbortError()
+    }
     const prev = this._runCodeQueue
     let release = () => {}
     this._runCodeQueue = new Promise((resolve) => {
       release = resolve
     })
-    await prev
-    this._toolHandler = toolHandler
+    let entered = false
     try {
-      return await this.request("run_code", params)
+      if (signal) {
+        await raceWithAbort(prev, signal)
+      } else {
+        await prev
+      }
+      entered = true
+      if (signal?.aborted) {
+        throw createAbortError()
+      }
+      this._toolHandler = toolHandler
+      try {
+        return await this.request(
+          "run_code",
+          params,
+          PROGRAM_WALL_CLOCK_MS + 5000,
+          { signal }
+        )
+      } finally {
+        this._toolHandler = null
+      }
     } finally {
-      this._toolHandler = null
-      release()
+      if (entered) {
+        release()
+      } else {
+        void prev.finally(() => release())
+      }
     }
   }
 
@@ -593,6 +695,9 @@ class SovereignLocalExecutor {
       const hostToolNames = hostToolSpecs.map((t) => t.name)
 
       const dispatchHostTool = async (toolName, args) => {
+        if (controller.signal.aborted) {
+          throw createAbortError()
+        }
         switch (toolName) {
           case "search_vault_memories": {
             const q = String(args?.query || "").trim().toLowerCase()
@@ -676,7 +781,9 @@ class SovereignLocalExecutor {
               }
             }
             if (this.onWebSearchApproved) {
-              return await this.onWebSearchApproved(query)
+              return await this.onWebSearchApproved(query, {
+                signal: controller.signal,
+              })
             }
             return {
               query,
@@ -686,7 +793,9 @@ class SovereignLocalExecutor {
           }
           default: {
             if (typeof extraToolHandlers[toolName] === "function") {
-              return await extraToolHandlers[toolName](args)
+              return await extraToolHandlers[toolName](args, {
+                signal: controller.signal,
+              })
             }
             throw new Error(`Unknown or disallowed local tool "${toolName}".`)
           }
@@ -699,6 +808,9 @@ class SovereignLocalExecutor {
       let finalAnswer = ""
 
       while (rounds < MAX_ROUNDS) {
+        if (controller.signal.aborted) {
+          throw createAbortError()
+        }
         rounds += 1
         const isLastRound = rounds === MAX_ROUNDS
         const roundTools = isLastRound ? [] : toolsForModel
@@ -761,6 +873,9 @@ class SovereignLocalExecutor {
         })
 
         for (const tc of toolCalls) {
+          if (controller.signal.aborted) {
+            throw createAbortError()
+          }
           const fnName = tc?.function?.name || ""
           const tcId = tc?.id || `call_${rounds}_${totalToolCalls}`
           let parsedArgs = {}
@@ -786,7 +901,8 @@ class SovereignLocalExecutor {
                 large_result_bytes: RESULT_CHARS,
                 reset_vfs: rounds === 1,
               },
-              dispatchHostTool
+              dispatchHostTool,
+              { signal: controller.signal }
             )
             totalToolCalls += Number(sidecarResult?.tool_calls) || 0
 

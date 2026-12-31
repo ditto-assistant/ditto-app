@@ -307,3 +307,52 @@ func TestServeRejectsMalformedVfsListAndExitsOnCanceledFullQueue(t *testing.T) {
 		t.Fatalf("Serve deadlocked when canceled with a full request queue")
 	}
 }
+
+func TestRunCodePreservesCompletedResultAtWatchdogBoundary(t *testing.T) {
+	// A script that completes right as the execution-time watchdog fires (because a host tool
+	// call paused execution past ExecutionTime and then returned a clean value) must preserve
+	// its completed RunResult instead of overwriting it with a timeout error.
+	res := RunCode(context.Background(), RunOptions{
+		Code:          `const x = await mcp.quick({}); return "done:" + x.val;`,
+		Tools:         []string{"quick"},
+		ExecutionTime: 15 * time.Millisecond,
+		WallClockTime: 2 * time.Second,
+		CallTool: func(_ context.Context, _ string, _ map[string]any) (any, error) {
+			time.Sleep(25 * time.Millisecond)
+			return map[string]any{"val": 42}, nil
+		},
+	})
+	if res.Err != "" {
+		t.Fatalf("expected clean completion after host call, got error: %+v", res)
+	}
+	if res.Return != "done:42" {
+		t.Fatalf("expected Return=%q, got %#v", "done:42", res.Return)
+	}
+
+	// Also stress tiny ExecutionTime where synchronous completion races with watchdog expiry:
+	// every outcome must be either a clean "ok" or a genuine interruption error, never a
+	// completed Return clobbered with an error.
+	for i := 0; i < 20; i++ {
+		r := RunCode(context.Background(), RunOptions{
+			Code:          `return "ok";`,
+			ExecutionTime: 1 * time.Millisecond,
+			WallClockTime: 1 * time.Second,
+		})
+		if r.Err == "" && r.Return != "ok" {
+			t.Fatalf("iteration %d: unexpected result %+v", i, r)
+		}
+		if r.Err != "" && r.Return != nil {
+			t.Fatalf("iteration %d: completed Return was overwritten with Err: %+v", i, r)
+		}
+	}
+
+	// Genuinely stuck code still fails with execution time limit error.
+	stuck := RunCode(context.Background(), RunOptions{
+		Code:          `while (true) {}`,
+		ExecutionTime: 25 * time.Millisecond,
+		WallClockTime: 1 * time.Second,
+	})
+	if stuck.Err == "" || !strings.Contains(stuck.Err, "time limit") {
+		t.Fatalf("expected execution time limit error for stuck loop, got %+v", stuck)
+	}
+}

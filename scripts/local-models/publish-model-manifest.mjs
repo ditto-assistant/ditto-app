@@ -65,9 +65,14 @@ async function collectFilesRecursive(
   return results
 }
 
-function joinDownloadUrl(baseUrl, relativePath) {
+export function joinDownloadUrl(baseUrl, relativePath) {
   if (!baseUrl) return undefined
-  return `${baseUrl.replace(/\/+$/, "")}/${relativePath.replace(/^\/+/, "")}`
+  const encoded = relativePath
+    .replace(/^\/+/, "")
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/")
+  return `${baseUrl.replace(/\/+$/, "")}/${encoded}`
 }
 
 /**

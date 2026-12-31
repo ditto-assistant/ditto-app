@@ -473,7 +473,16 @@ function recommendModelsForHardware(catalog, hardware = detectHardwareProfile())
 
   const eligibleExact =
     exact && exact.memory_mb_estimate <= memoryCeilingMb ? exact : null
-  const primaryExecutor = eligibleExact || fits[0] || null
+  const preferredQuant = String(
+    hardware.recommendedQuantization || ""
+  ).toLowerCase()
+  const quantMatches = preferredQuant
+    ? fits.filter(
+        (m) => String(m.quantization || "").toLowerCase() === preferredQuant
+      )
+    : []
+  const primaryExecutor =
+    eligibleExact || quantMatches[0] || fits[0] || null
   const companions =
     hardware.companionMode === "local_mlx_8bit"
       ? models.filter(

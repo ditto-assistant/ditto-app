@@ -350,6 +350,35 @@ export function SovereignLocalModelsCard(props: {
         m.manifest.role === "context_packet"
     )
 
+  let localRadioRef: HTMLButtonElement | undefined
+  let cloudRadioRef: HTMLButtonElement | undefined
+
+  function onInferenceModeKeyDown(
+    current: SovereignInferenceMode,
+    e: KeyboardEvent
+  ) {
+    let next: SovereignInferenceMode | null = null
+    if (
+      e.key === "ArrowRight" ||
+      e.key === "ArrowDown" ||
+      e.key === "ArrowLeft" ||
+      e.key === "ArrowUp"
+    ) {
+      next = current === "local" ? "cloud_zdr" : "local"
+    } else if (e.key === "Home") {
+      next = "local"
+    } else if (e.key === "End") {
+      next = "cloud_zdr"
+    }
+    if (!next) return
+    e.preventDefault()
+    if (next === "local") localRadioRef?.focus()
+    else cloudRadioRef?.focus()
+    if (next !== mode()) {
+      void selectInferenceMode(next)
+    }
+  }
+
   return (
     <Show when={available()}>
       <div
@@ -395,9 +424,11 @@ export function SovereignLocalModelsCard(props: {
           data-testid="sovereign-inference-mode-group"
         >
           <button
+            ref={localRadioRef}
             type="button"
             role="radio"
             aria-checked={mode() === "local" ? "true" : "false"}
+            tabIndex={mode() === "cloud_zdr" ? -1 : 0}
             data-testid="sovereign-mode-local"
             class={`min-h-11 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               mode() === "local"
@@ -405,6 +436,7 @@ export function SovereignLocalModelsCard(props: {
                 : "border-border bg-card hover:bg-muted/40"
             }`}
             onClick={() => void selectInferenceMode("local")}
+            onKeyDown={(e) => onInferenceModeKeyDown("local", e)}
           >
             <div class="flex items-center justify-between gap-2">
               <span class="text-sm font-medium">
@@ -425,9 +457,11 @@ export function SovereignLocalModelsCard(props: {
           </button>
 
           <button
+            ref={cloudRadioRef}
             type="button"
             role="radio"
             aria-checked={mode() === "cloud_zdr" ? "true" : "false"}
+            tabIndex={mode() === "cloud_zdr" ? 0 : -1}
             data-testid="sovereign-mode-cloud"
             class={`min-h-11 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               mode() === "cloud_zdr"
@@ -435,6 +469,7 @@ export function SovereignLocalModelsCard(props: {
                 : "border-border bg-card hover:bg-muted/40"
             }`}
             onClick={() => void selectInferenceMode("cloud_zdr")}
+            onKeyDown={(e) => onInferenceModeKeyDown("cloud_zdr", e)}
           >
             <div class="flex items-center justify-between gap-2">
               <span class="text-sm font-medium">

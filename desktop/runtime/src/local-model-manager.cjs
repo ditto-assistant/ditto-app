@@ -50,15 +50,22 @@ function defaultDownloadUrlForManifest(manifest) {
   return `https://huggingface.co/${manifest.hf_repo}/resolve/${manifest.revision}/model.gguf`
 }
 
-function writeChunkToStream(stream, chunk) {
+function writeChunkToStream(stream, chunk, getWriteError = null) {
   return new Promise((resolve, reject) => {
+    const existingErr = typeof getWriteError === "function" ? getWriteError() : null
+    if (existingErr) {
+      reject(existingErr)
+      return
+    }
     const onError = (err) => {
       cleanup()
       reject(err)
     }
     const onDrain = () => {
       cleanup()
-      resolve()
+      const err = typeof getWriteError === "function" ? getWriteError() : null
+      if (err) reject(err)
+      else resolve()
     }
     const cleanup = () => {
       stream.removeListener("error", onError)
@@ -67,26 +74,33 @@ function writeChunkToStream(stream, chunk) {
     stream.once("error", onError)
     if (stream.write(chunk)) {
       cleanup()
-      resolve()
+      const err = typeof getWriteError === "function" ? getWriteError() : null
+      if (err) reject(err)
+      else resolve()
     } else {
       stream.once("drain", onDrain)
     }
   })
 }
 
-function closeWriteStream(stream, { destroy = false } = {}) {
+function closeWriteStream(stream, { destroy = false, getWriteError = null } = {}) {
   return new Promise((resolve, reject) => {
+    const checkOrResolve = () => {
+      const err = !destroy && typeof getWriteError === "function" ? getWriteError() : null
+      if (err) reject(err)
+      else resolve()
+    }
     if (stream.destroyed || stream.writableFinished) {
-      resolve()
+      checkOrResolve()
       return
     }
     const onFinish = () => {
       cleanup()
-      resolve()
+      checkOrResolve()
     }
     const onClose = () => {
       cleanup()
-      resolve()
+      checkOrResolve()
     }
     const onError = (err) => {
       cleanup()
@@ -150,6 +164,7 @@ class LocalModelManager {
     modelsRoot,
     catalogUrl = DEFAULT_CATALOG_URL,
     fetchImpl = globalThis.fetch,
+    createWriteStreamImpl = fs.createWriteStream,
     emit = () => {},
     hardwareProfile = null,
     backgroundCheckIntervalMs = DEFAULT_UPDATE_INTERVAL_MS,
@@ -162,6 +177,10 @@ class LocalModelManager {
     this.modelsRoot = path.resolve(modelsRoot)
     this.catalogUrl = assertSafeCatalogUrl(catalogUrl || DEFAULT_CATALOG_URL)
     this.fetchImpl = fetchImpl
+    this.createWriteStreamImpl =
+      typeof createWriteStreamImpl === "function"
+        ? createWriteStreamImpl
+        : fs.createWriteStream
     this.emit = typeof emit === "function" ? emit : () => {}
     this.hardwareProfile = hardwareProfile || detectHardwareProfile()
     this.backgroundCheckIntervalMs = backgroundCheckIntervalMs
@@ -591,9 +610,8 @@ class LocalModelManager {
       })
     }
 
-    emitProgress(true)
-
     try {
+      emitProgress(true)
       await fsp.mkdir(stagingDir, { recursive: true, mode: 0o700 })
       if (isCancelledOrDeleted()) {
         throw new Error("Download cancelled")
@@ -682,9 +700,16 @@ class LocalModelManager {
           if (!res.body) {
             throw new Error(`Empty response stream for ${fileSpec.relPath}.`)
           }
-          const writeStream = fs.createWriteStream(partFile, {
+          const writeStream = this.createWriteStreamImpl(partFile, {
             flags: resumeOffset > 0 ? "a" : "w",
             mode: 0o600,
+          })
+          // Keep an error listener attached for the full stream lifecycle so delayed
+          // write errors never crash the process and always fail the download.
+          let writeStreamError = null
+          const getWriteError = () => writeStreamError
+          writeStream.on("error", (err) => {
+            if (!writeStreamError) writeStreamError = err
           })
           let fileBytes = resumeOffset
           let sizeExceeded = false
@@ -704,6 +729,9 @@ class LocalModelManager {
             if (isCancelledOrDeleted()) {
               throw new Error("Download cancelled")
             }
+            if (writeStreamError) {
+              throw writeStreamError
+            }
             const chunk = Buffer.isBuffer(rawChunk)
               ? rawChunk
               : Buffer.from(rawChunk)
@@ -720,7 +748,7 @@ class LocalModelManager {
               throw limitErr
             }
             fileBytes += chunk.length
-            await writeChunkToStream(writeStream, chunk)
+            await writeChunkToStream(writeStream, chunk, getWriteError)
             tracker.receivedBytes = completedPriorFilesBytes + fileBytes
             emitProgress(false)
           }
@@ -742,7 +770,16 @@ class LocalModelManager {
                 await consumeChunk(rawChunk)
               }
             }
-            await closeWriteStream(writeStream, { destroy: false })
+            if (writeStreamError) {
+              throw writeStreamError
+            }
+            await closeWriteStream(writeStream, {
+              destroy: false,
+              getWriteError,
+            })
+            if (writeStreamError) {
+              throw writeStreamError
+            }
           } catch (streamErr) {
             await closeWriteStream(writeStream, { destroy: true })
             if (sizeExceeded) {
@@ -855,14 +892,18 @@ class LocalModelManager {
       if ((this._deleteSeq.get(modelId) || 0) !== startDeleteSeq) {
         await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {})
       }
-      this.emit({
-        scope: "local-models",
-        type: "download-error",
-        modelId,
-        revision: manifest.revision,
-        cancelled: isCancelledOrDeleted(),
-        message: String(error?.message || "Model download failed.").slice(0, 240),
-      })
+      try {
+        this.emit({
+          scope: "local-models",
+          type: "download-error",
+          modelId,
+          revision: manifest.revision,
+          cancelled: isCancelledOrDeleted(),
+          message: String(error?.message || "Model download failed.").slice(0, 240),
+        })
+      } catch {
+        // Ignore listener errors during failure reporting so the original error propagates cleanly.
+      }
       throw error
     } finally {
       this._downloads.delete(modelId)

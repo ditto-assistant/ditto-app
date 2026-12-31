@@ -8,7 +8,7 @@ const fsp = require("node:fs/promises")
 const os = require("node:os")
 const path = require("node:path")
 const { createServer } = require("node:http")
-const { once } = require("node:events")
+const { EventEmitter, once } = require("node:events")
 
 const {
   SCHEMA_VERSION,
@@ -729,4 +729,160 @@ test("downloadModel aborts streaming immediately and deletes .part when response
   )
   assert.equal(fs.existsSync(partPath), false)
   assert.ok(chunksPulled <= 5, `expected early abort, pulled ${chunksPulled} chunks`)
+})
+
+test("downloadModel retains delayed write-stream errors after write() returns true and never promotes .part", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-write-err-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const payload = Buffer.from("DELAYED-WRITE-ERROR-PAYLOAD")
+  const sha = sha256Hex(payload)
+
+  const manager = new LocalModelManager({
+    modelsRoot: path.join(dir, "models"),
+    fetchImpl: async () =>
+      new Response(payload, {
+        status: 200,
+        headers: { "content-length": String(payload.length) },
+      }),
+    createWriteStreamImpl: () => {
+      const ws = new EventEmitter()
+      ws.write = () => {
+        setImmediate(() => ws.emit("error", new Error("ENOSPC: disk full")))
+        return true
+      }
+      ws.end = (cb) => {
+        setImmediate(() => {
+          if (typeof cb === "function") cb()
+          ws.emit("finish")
+        })
+      }
+      ws.destroy = () => {}
+      return ws
+    },
+  })
+  t.after(() => manager.close())
+
+  const manifest = {
+    schema_version: SCHEMA_VERSION,
+    model_id: "ditto/delayed-write-error",
+    hf_repo: "ditto/delayed-write-error",
+    revision: REV_1,
+    role: "executor",
+    format: "gguf",
+    sha256: sha,
+    size_bytes: payload.length,
+    quantization: "Q8_0",
+    context_window: 32768,
+    memory_mb_estimate: 2000,
+    license: "Apache-2.0",
+    download_url: "http://127.0.0.1:9999/delayed.gguf",
+  }
+
+  await assert.rejects(
+    () => manager.downloadModel(manifest, { activate: true }),
+    /ENOSPC: disk full/
+  )
+  assert.equal(await manager.getActiveModel("executor"), null)
+  const finalDir = path.join(
+    dir,
+    "models",
+    sanitizeModelDirKey(manifest.model_id),
+    REV_1
+  )
+  assert.equal(fs.existsSync(finalDir), false)
+})
+
+test("downloadModel releases in-flight slot if initial progress emit throws synchronously", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-emit-throw-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const payload = Buffer.from("RECOVERABLE-PAYLOAD")
+  const sha = sha256Hex(payload)
+  let shouldThrow = true
+
+  const manager = new LocalModelManager({
+    modelsRoot: path.join(dir, "models"),
+    emit: (ev) => {
+      if (shouldThrow && ev.type === "download-progress") {
+        throw new Error("subscriber crashed")
+      }
+    },
+    fetchImpl: async () =>
+      new Response(payload, {
+        status: 200,
+        headers: { "content-length": String(payload.length) },
+      }),
+  })
+  t.after(() => manager.close())
+
+  const manifest = {
+    schema_version: SCHEMA_VERSION,
+    model_id: "ditto/emit-throw-test",
+    hf_repo: "ditto/emit-throw-test",
+    revision: REV_1,
+    role: "executor",
+    format: "gguf",
+    sha256: sha,
+    size_bytes: payload.length,
+    quantization: "Q8_0",
+    context_window: 32768,
+    memory_mb_estimate: 2000,
+    license: "Apache-2.0",
+    download_url: "http://127.0.0.1:9999/emit.gguf",
+  }
+
+  await assert.rejects(
+    () => manager.downloadModel(manifest),
+    /subscriber crashed/
+  )
+  // Slot must have been released so a retry succeeds cleanly instead of failing with "already in progress".
+  shouldThrow = false
+  const installed = await manager.downloadModel(manifest)
+  assert.equal(installed.revision, REV_1)
+})
+
+test("recommendModelsForHardware prefers matching recommendedQuantization when exact executor ID is absent", () => {
+  const lowRamLinux = detectHardwareProfile({
+    totalMemBytes: 8 * 1024 ** 3,
+    platform: "linux",
+    arch: "x64",
+  })
+  assert.equal(lowRamLinux.recommendedQuantization, "Q6_K")
+
+  const catalog = {
+    schema_version: CATALOG_SCHEMA_VERSION,
+    catalog_version: "2026.12.31",
+    models: [
+      validateLocalModelManifest({
+        schema_version: SCHEMA_VERSION,
+        model_id: "ditto/alt-2b-gguf-q8",
+        hf_repo: "ditto/alt-2b-gguf-q8",
+        revision: REV_1,
+        role: "executor",
+        format: "gguf",
+        sha256: "a".repeat(64),
+        quantization: "Q8_0",
+        context_window: 32768,
+        memory_mb_estimate: 2200,
+        license: "Apache-2.0",
+      }),
+      validateLocalModelManifest({
+        schema_version: SCHEMA_VERSION,
+        model_id: "ditto/alt-2b-gguf-q6",
+        hf_repo: "ditto/alt-2b-gguf-q6",
+        revision: REV_1,
+        role: "executor",
+        format: "gguf",
+        sha256: "b".repeat(64),
+        quantization: "Q6_K",
+        context_window: 32768,
+        memory_mb_estimate: 1750,
+        license: "Apache-2.0",
+      }),
+    ],
+  }
+
+  const rec = recommendModelsForHardware(catalog, lowRamLinux)
+  assert.equal(rec.primaryExecutorId, "ditto/alt-2b-gguf-q6")
 })

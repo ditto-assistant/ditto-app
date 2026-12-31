@@ -13,6 +13,7 @@ const {
   CodemodeSidecarClient,
   SovereignLocalExecutor,
   buildSovereignMessages,
+  evaluateArithmetic,
 } = require("../src/sovereign-executor.cjs")
 
 function makePngDataUrl(width, height) {
@@ -698,4 +699,193 @@ test("CodemodeSidecarClient.runCode serializes overlapping runs so each keeps it
     { tag: "run-2", out: "h2:run-2" },
   ])
   assert.equal(client._toolHandler, null)
+})
+
+test("evaluateArithmetic gives exponentiation higher precedence than unary minus while supporting negative exponents", () => {
+  assert.equal(evaluateArithmetic("-2^2"), -4)
+  assert.equal(evaluateArithmetic("2^-2"), 0.25)
+  assert.equal(evaluateArithmetic("(-2)^2"), 4)
+  assert.equal(evaluateArithmetic("-2^-2"), -0.25)
+  assert.equal(evaluateArithmetic("2^3^2"), 512)
+  assert.equal(evaluateArithmetic("--2^3"), 8)
+})
+
+test("CodemodeSidecarClient._handleHostToolCall ignores write failure when sidecar closes mid-callback", async () => {
+  const client = new CodemodeSidecarClient({ binaryPath: "" })
+  let releaseTool
+  const toolGate = new Promise((resolve) => {
+    releaseTool = resolve
+  })
+  let notifyToolStarted
+  const toolStarted = new Promise((resolve) => {
+    notifyToolStarted = resolve
+  })
+
+  client._toolHandler = async () => {
+    notifyToolStarted()
+    await toolGate
+    return { ok: true }
+  }
+  client._writeFrame = () => {
+    throw new Error("Codemode sidecar is not running")
+  }
+
+  let unhandled = null
+  const onUnhandled = (err) => {
+    unhandled = err
+  }
+  process.once("unhandledRejection", onUnhandled)
+  try {
+    const callbackPromise = client._handleHostToolCall({
+      id: 42,
+      params: { tool: "calculator", args: { expression: "1+1" } },
+    })
+    await toolStarted
+    client.close()
+    releaseTool()
+    await callbackPromise
+    await new Promise((r) => setImmediate(r))
+    assert.equal(unhandled, null)
+  } finally {
+    process.off("unhandledRejection", onUnhandled)
+  }
+})
+
+test("CodemodeSidecarClient.runCode and SovereignLocalExecutor.cancel abort both active and queued Code Mode runs", async (t) => {
+  // 1. Queued cancellation: aborting a queued run rejects immediately without invoking request("run_code"),
+  //    while the active run and subsequent queued runs still execute in order.
+  const client = new CodemodeSidecarClient({ binaryPath: "" })
+  const startedTags = []
+  let releaseFirst
+  const firstGate = new Promise((resolve) => {
+    releaseFirst = resolve
+  })
+  let notifyFirstStarted
+  const firstStarted = new Promise((resolve) => {
+    notifyFirstStarted = resolve
+  })
+
+  client.request = async (_method, params) => {
+    startedTags.push(params.tag)
+    if (params.tag === "first") {
+      notifyFirstStarted()
+      await firstGate
+    }
+    return { tag: params.tag }
+  }
+
+  const p1 = client.runCode({ tag: "first" }, async () => null)
+  await firstStarted
+
+  const queuedAbort = new AbortController()
+  const p2 = client.runCode(
+    { tag: "queued-aborted" },
+    async () => null,
+    { signal: queuedAbort.signal }
+  )
+  const p3 = client.runCode({ tag: "third" }, async () => null)
+
+  queuedAbort.abort()
+  await assert.rejects(p2, (err) => err?.name === "AbortError")
+  // p3 must still wait for p1 to finish before starting.
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(startedTags, ["first"])
+
+  releaseFirst()
+  const [r1, r3] = await Promise.all([p1, p3])
+  assert.equal(r1.tag, "first")
+  assert.equal(r3.tag, "third")
+  assert.deepEqual(startedTags, ["first", "third"])
+
+  // 2. Active cancellation via SovereignLocalExecutor.cancel(runId):
+  //    aborts an in-flight Code Mode run and propagates signal into host tool handler.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-sov-cancel-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  let observedToolSignal = null
+  let notifyToolInFlight
+  const toolInFlight = new Promise((resolve) => {
+    notifyToolInFlight = resolve
+  })
+  let chatCalls = 0
+  const fakeHarness = {
+    async runSovereignLocalCompletion() {
+      chatCalls += 1
+      return {
+        ok: true,
+        content: "",
+        toolCalls: [
+          {
+            id: "call_cancel",
+            type: "function",
+            function: {
+              name: "run_code",
+              arguments: JSON.stringify({
+                code: 'return await mcp.slow_tool({});',
+              }),
+            },
+          },
+        ],
+        finishReason: "tool_calls",
+      }
+    },
+  }
+
+  const executor = new SovereignLocalExecutor({
+    localHarness: fakeHarness,
+    sidecarBinaryPath: path.join(dir, "unused"),
+  })
+  t.after(() => executor.close())
+
+  // Wire sidecar.runCode to invoke the provided toolHandler with the active signal.
+  let sidecarAborted = false
+  executor.sidecar.isAvailable = () => true
+  executor.sidecar.runCode = async (_params, toolHandler, options = {}) => {
+    const signal = options.signal
+    if (signal) {
+      signal.addEventListener(
+        "abort",
+        () => {
+          sidecarAborted = true
+        },
+        { once: true }
+      )
+    }
+    const result = await toolHandler("slow_tool", {}, { signal })
+    return { return: result }
+  }
+
+  const runPromise = executor.execute({
+    runId: "cancel-active-1",
+    baseUrl: "http://127.0.0.1:8781/v1",
+    model: "ditto-2b",
+    question: "Run slow tool",
+    stream: false,
+    extraToolHandlers: {
+      slow_tool: async (_args, { signal }) => {
+        observedToolSignal = signal
+        notifyToolInFlight()
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => {
+              const err = new Error("aborted")
+              err.name = "AbortError"
+              reject(err)
+            },
+            { once: true }
+          )
+        })
+      },
+    },
+  })
+  await toolInFlight
+  assert.ok(observedToolSignal)
+  assert.equal(observedToolSignal.aborted, false)
+
+  assert.equal(executor.cancel("cancel-active-1"), true)
+  await assert.rejects(runPromise, (err) => err?.name === "AbortError")
+  assert.equal(observedToolSignal.aborted, true)
+  assert.equal(sidecarAborted, true)
+  assert.equal(chatCalls, 1)
 })

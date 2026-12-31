@@ -106,10 +106,19 @@ class LocalRetrievalProvider {
       throw new Error(`Local embeddings endpoint returned HTTP ${res.status}.`)
     }
     const payload = await res.json()
-    const list = Array.isArray(payload?.data) ? payload.data : []
-    return list
-      .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
-      .map((item) => item.embedding)
+    const list = Array.isArray(payload?.data) ? payload.data : null
+    if (!list || list.length !== inputs.length) {
+      throw new Error(
+        `Incomplete local embeddings response (expected ${inputs.length}, got ${list ? list.length : 0}).`
+      )
+    }
+    const vectors = [...list]
+      .sort((a, b) => (a?.index ?? 0) - (b?.index ?? 0))
+      .map((item) => item?.embedding)
+    if (vectors.some((vec) => !Array.isArray(vec) || vec.length === 0)) {
+      throw new Error("Invalid embedding vector in local embeddings response.")
+    }
+    return vectors
   }
 
   /**

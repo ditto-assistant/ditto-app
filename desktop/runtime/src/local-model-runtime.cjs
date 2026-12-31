@@ -586,6 +586,27 @@ class LocalModelRuntimeSupervisor {
             const msg = `Selected Ollama model "${servedModel}" is not registered in Ollama.`
             this._state.status = "error"
             this._state.lastError = msg
+            this.emit({
+              scope: "local-models",
+              type: "runtime-status",
+              ...this._state,
+            })
+            throw new Error(msg)
+          }
+        }
+        // For vLLM-MLX servers, verify the requested servedModel is actually exposed.
+        if (picked.id === "vllm-mlx" && servedModel) {
+          const hasModel = probe.models.some((m) => m.id === servedModel)
+          if (!hasModel) {
+            await this.stop()
+            const msg = `Selected vLLM model "${servedModel}" is not exposed by the vLLM server.`
+            this._state.status = "error"
+            this._state.lastError = msg
+            this.emit({
+              scope: "local-models",
+              type: "runtime-status",
+              ...this._state,
+            })
             throw new Error(msg)
           }
         }
@@ -606,6 +627,11 @@ class LocalModelRuntimeSupervisor {
     await this.stop()
     this._state.status = "error"
     this._state.lastError = "Timed out waiting for local model runtime to become healthy."
+    this.emit({
+      scope: "local-models",
+      type: "runtime-status",
+      ...this._state,
+    })
     throw new Error(this._state.lastError)
   }
 

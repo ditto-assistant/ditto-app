@@ -888,4 +888,111 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
       ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
     }
   })
+
+  it("supports WAI-ARIA radio-group roving tabindex and arrow-key navigation for inference mode", async () => {
+    await enrollThisBrowser()
+
+    const prevDesktop = (window as { dittoDesktop?: unknown }).dittoDesktop
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      capabilities: {
+        onEvent: () => () => {},
+        localModelsStatus: async () => ({
+          ok: true as const,
+          value: {
+            catalogVersion: "2026-12-31",
+            activeModelId: null,
+            hardware: {
+              platform: "darwin",
+              arch: "arm64",
+              totalMemBytes: 32 * 1024 ** 3,
+              totalRamGb: 32,
+              isAppleSilicon: true,
+              tier: "apple_silicon_high",
+              preferredFormat: "mlx",
+              recommendedExecutorId:
+                "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              recommendedQuantization: "mlx-8bit",
+              companionMode: "local_mlx_8bit",
+              rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+            },
+            recommendation: {
+              primaryExecutorId:
+                "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              companionModelIds: [],
+            },
+            updates: [],
+            models: [],
+          },
+        }),
+        localModelsRuntimeStatus: async () => ({
+          ok: true as const,
+          value: {
+            status: "stopped" as const,
+            managed: false,
+            engine: null,
+            baseUrl: "http://127.0.0.1:8781/v1",
+            modelId: null,
+            servedModel: null,
+            pid: null,
+            healthy: false,
+            reachable: false,
+            models: [],
+            maxModelLen: null,
+            lastError: null,
+            availableEngines: [],
+          },
+        }),
+      },
+    }
+
+    try {
+      mount(() => <SovereignMemoryPanel />)
+      const localRadio = await screen.findByTestId("sovereign-mode-local")
+      const cloudRadio = screen.getByTestId("sovereign-mode-cloud")
+
+      // Default is cloud_zdr once vault state loads: cloud has tabIndex 0, local has tabIndex -1.
+      await waitFor(() => {
+        expect(cloudRadio).toHaveAttribute("aria-checked", "true")
+        expect(cloudRadio).toHaveAttribute("tabindex", "0")
+        expect(localRadio).toHaveAttribute("aria-checked", "false")
+        expect(localRadio).toHaveAttribute("tabindex", "-1")
+      })
+
+      // ArrowLeft moves focus and selection to Local.
+      cloudRadio.focus()
+      await fireEvent.keyDown(cloudRadio, { key: "ArrowLeft" })
+      await waitFor(() => {
+        expect(localRadio).toHaveAttribute("aria-checked", "true")
+        expect(localRadio).toHaveAttribute("tabindex", "0")
+        expect(cloudRadio).toHaveAttribute("aria-checked", "false")
+        expect(cloudRadio).toHaveAttribute("tabindex", "-1")
+      })
+      expect(document.activeElement).toBe(localRadio)
+
+      // ArrowRight moves focus and selection back to Cloud ZDR.
+      await fireEvent.keyDown(localRadio, { key: "ArrowRight" })
+      await waitFor(() => {
+        expect(cloudRadio).toHaveAttribute("aria-checked", "true")
+        expect(cloudRadio).toHaveAttribute("tabindex", "0")
+        expect(localRadio).toHaveAttribute("aria-checked", "false")
+        expect(localRadio).toHaveAttribute("tabindex", "-1")
+      })
+      expect(document.activeElement).toBe(cloudRadio)
+
+      // Home selects Local; End selects Cloud ZDR.
+      await fireEvent.keyDown(cloudRadio, { key: "Home" })
+      await waitFor(() =>
+        expect(localRadio).toHaveAttribute("aria-checked", "true")
+      )
+      expect(document.activeElement).toBe(localRadio)
+
+      await fireEvent.keyDown(localRadio, { key: "End" })
+      await waitFor(() =>
+        expect(cloudRadio).toHaveAttribute("aria-checked", "true")
+      )
+      expect(document.activeElement).toBe(cloudRadio)
+    } finally {
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
+  })
 })

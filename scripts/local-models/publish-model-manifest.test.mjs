@@ -10,6 +10,7 @@ import {
   buildManifestEntry,
   ensureTokenizerToolParser,
   hashFileStreaming,
+  joinDownloadUrl,
 } from "./publish-model-manifest.mjs"
 
 const VALID_REV = "a".repeat(40)
@@ -195,4 +196,31 @@ test("buildManifestEntry follows symlinked artifact files and directories", asyn
     "shards/model-00001.safetensors",
     "tokenizer_config.json",
   ])
+})
+
+test("joinDownloadUrl percent-encodes special characters in each path segment while preserving slashes", async (t) => {
+  assert.equal(
+    joinDownloadUrl("https://cdn.example/models/", "sub/model#v1?raw=1.gguf"),
+    "https://cdn.example/models/sub/model%23v1%3Fraw%3D1.gguf"
+  )
+
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-pub-urlenc-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const specialName = "model#v1?raw=1.gguf"
+  await fsp.writeFile(path.join(dir, specialName), Buffer.from("GGUF-SPECIAL"))
+
+  const entry = await buildManifestEntry(
+    makeBaseEntry({
+      format: "gguf",
+      quantization: "Q8_0",
+      artifact_file: specialName,
+      runtime: { engines: ["llama-server"] },
+    }),
+    { cwd: dir, baseUrl: "https://cdn.example/models" }
+  )
+  assert.equal(
+    entry.download_url,
+    "https://cdn.example/models/model%23v1%3Fraw%3D1.gguf"
+  )
 })

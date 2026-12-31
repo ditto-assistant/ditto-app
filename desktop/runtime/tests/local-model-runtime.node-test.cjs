@@ -584,3 +584,207 @@ test("LocalRetrievalProvider.shortlistTools falls back to lexical-fallback when 
     ["tool_a", "tool_b"]
   )
 })
+
+test("LocalRetrievalProvider falls back cleanly on partial or malformed embeddings responses", async () => {
+  let responsePayload = { data: [{ index: 0, embedding: [1, 0] }] } // 1 vector for 3 inputs
+  const provider = new LocalRetrievalProvider({
+    modelManager: {
+      async getActiveModel(role) {
+        return {
+          modelId: `ditto/${role}:v3`,
+          revision: "e".repeat(40),
+          manifest: {
+            runtime: {
+              base_url: "http://127.0.0.1:8783/v1",
+              served_model: `ditto/${role}:v3`,
+            },
+          },
+        }
+      },
+    },
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/health") || String(url).endsWith("/models")) {
+        return new Response(
+          JSON.stringify({ status: "ok", data: [{ id: "ditto/doc_pointer:v3" }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      if (String(url).endsWith("/embeddings")) {
+        return new Response(JSON.stringify(responsePayload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      }
+      return new Response("not found", { status: 404 })
+    },
+  })
+
+  const partialRank = await provider.rankPassages({
+    query: "home",
+    passages: ["Austin", "Rome"],
+    limit: 2,
+  })
+  assert.equal(partialRank.used, false)
+  assert.equal(partialRank.provider, "potion-base-8M")
+  assert.deepEqual(partialRank.passages, ["Austin", "Rome"])
+
+  const partialShortlist = await provider.shortlistTools({
+    query: "weather",
+    tools: [
+      { name: "tool_a", description: "A" },
+      { name: "tool_b", description: "B" },
+      { name: "tool_c", description: "C" },
+    ],
+    limit: 2,
+  })
+  assert.equal(partialShortlist.used, false)
+  assert.equal(partialShortlist.provider, "lexical-fallback")
+
+  // Matching count but an empty embedding vector must also reject and fall back.
+  responsePayload = {
+    data: [
+      { index: 0, embedding: [1, 0] },
+      { index: 1, embedding: [] },
+      { index: 2, embedding: [0, 1] },
+    ],
+  }
+  const emptyVecRank = await provider.rankPassages({
+    query: "home",
+    passages: ["Austin", "Rome"],
+    limit: 2,
+  })
+  assert.equal(emptyVecRank.used, false)
+  assert.equal(emptyVecRank.provider, "potion-base-8M")
+})
+
+test("LocalModelRuntimeSupervisor fails closed for missing vllm-mlx model and emits final error runtime-status on failed starts", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-rt-vllm-err-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  await fsp.writeFile(
+    path.join(dir, "tokenizer_config.json"),
+    JSON.stringify({ tool_parser_type: "qwen3_coder" }),
+    "utf8"
+  )
+
+  let mode = "wrong-model"
+  const server = createServer((req, res) => {
+    if (mode === "unhealthy") {
+      res.writeHead(503).end("starting")
+      return
+    }
+    if (req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ status: "ok" }))
+      return
+    }
+    if (req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ data: [{ id: "wrong-model" }] }))
+      return
+    }
+    res.writeHead(404).end()
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => server.close())
+
+  const port = server.address().port
+  const statusEvents = []
+  let killed = 0
+  const fakeSpawn = () => {
+    const child = new EventEmitter()
+    child.pid = 77777
+    child.stdout = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.kill = () => {
+      killed += 1
+      setImmediate(() => child.emit("exit", 0, "SIGTERM"))
+      return true
+    }
+    return child
+  }
+
+  // 1. vllm-mlx rejects healthy probe when servedModel is missing and ends with status="error" event.
+  const vllmSup = new LocalModelRuntimeSupervisor({
+    platform: "darwin",
+    defaultPort: port,
+    spawnImpl: fakeSpawn,
+    whichImpl: (cmd) => (cmd === "vllm-mlx" ? "/usr/local/bin/vllm-mlx" : null),
+    emit: (ev) => {
+      if (ev.type === "runtime-status") statusEvents.push({ ...ev })
+    },
+  })
+  await assert.rejects(
+    () =>
+      vllmSup.start({
+        port,
+        modelPath: dir,
+        modelId: "ditto/qwen35-9b",
+        manifest: {
+          format: "mlx",
+          runtime: { engines: ["vllm-mlx"], served_model: "ditto-9b-expected" },
+        },
+      }),
+    /not exposed by the vLLM server/i
+  )
+  assert.equal(killed, 1)
+  assert.equal(vllmSup._state.status, "error")
+  const lastVllmEvent = statusEvents.at(-1)
+  assert.equal(lastVllmEvent?.status, "error")
+  assert.match(lastVllmEvent?.lastError || "", /not exposed by the vLLM server/i)
+
+  // 2. Missing Ollama model also emits final status="error" event after stop().
+  const ollamaEvents = []
+  const ollamaSup = new LocalModelRuntimeSupervisor({
+    platform: "linux",
+    defaultPort: port,
+    spawnImpl: fakeSpawn,
+    whichImpl: (cmd) => (cmd === "ollama" ? "/usr/bin/ollama" : null),
+    emit: (ev) => {
+      if (ev.type === "runtime-status") ollamaEvents.push({ ...ev })
+    },
+  })
+  await assert.rejects(
+    () =>
+      ollamaSup.start({
+        port,
+        modelId: "ditto-2b",
+        manifest: {
+          format: "ollama",
+          runtime: { engines: ["ollama"], served_model: "ditto-2b" },
+        },
+      }),
+    /not registered in Ollama/i
+  )
+  assert.equal(ollamaEvents.at(-1)?.status, "error")
+  assert.match(ollamaEvents.at(-1)?.lastError || "", /not registered in Ollama/i)
+
+  // 3. Startup timeout emits final status="error" event after stop().
+  mode = "unhealthy"
+  const timeoutEvents = []
+  const timeoutSup = new LocalModelRuntimeSupervisor({
+    platform: "darwin",
+    defaultPort: port,
+    startupTimeoutMs: 1,
+    spawnImpl: fakeSpawn,
+    whichImpl: (cmd) => (cmd === "vllm-mlx" ? "/usr/local/bin/vllm-mlx" : null),
+    emit: (ev) => {
+      if (ev.type === "runtime-status") timeoutEvents.push({ ...ev })
+    },
+  })
+  await assert.rejects(
+    () =>
+      timeoutSup.start({
+        port,
+        modelPath: dir,
+        modelId: "ditto/qwen35-9b",
+        manifest: {
+          format: "mlx",
+          runtime: { engines: ["vllm-mlx"], served_model: "ditto-9b-expected" },
+        },
+      }),
+    /timed out/i
+  )
+  assert.equal(timeoutEvents.at(-1)?.status, "error")
+  assert.match(timeoutEvents.at(-1)?.lastError || "", /timed out/i)
+})

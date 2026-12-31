@@ -783,6 +783,43 @@ async function consumeOpenAiSseStream(
   return { content, toolCalls, finishReason, usage }
 }
 
+function combineAbortSignals(callerSignal, timeoutSignal) {
+  if (!callerSignal) {
+    return { signal: timeoutSignal, cleanup: () => {} }
+  }
+  if (typeof AbortSignal.any === "function") {
+    return {
+      signal: AbortSignal.any([callerSignal, timeoutSignal]),
+      cleanup: () => {},
+    }
+  }
+  const controller = new AbortController()
+  const onAbort = (src) => {
+    if (!controller.signal.aborted) {
+      controller.abort(src.reason)
+    }
+  }
+  if (callerSignal.aborted) {
+    controller.abort(callerSignal.reason)
+    return { signal: controller.signal, cleanup: () => {} }
+  }
+  if (timeoutSignal.aborted) {
+    controller.abort(timeoutSignal.reason)
+    return { signal: controller.signal, cleanup: () => {} }
+  }
+  const onCallerAbort = () => onAbort(callerSignal)
+  const onTimeoutAbort = () => onAbort(timeoutSignal)
+  callerSignal.addEventListener("abort", onCallerAbort, { once: true })
+  timeoutSignal.addEventListener("abort", onTimeoutAbort, { once: true })
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      callerSignal.removeEventListener("abort", onCallerAbort)
+      timeoutSignal.removeEventListener("abort", onTimeoutAbort)
+    },
+  }
+}
+
 function chooseChatModel(models) {
   if (!Array.isArray(models) || models.length === 0) return ""
   const nonEmbed = models.find((name) => !isEmbeddingModelName(name))
@@ -1810,7 +1847,7 @@ class LocalHarness {
     const modelEntry = (compat.modelMeta || []).find((m) => m.id === model)
     const maxModelLen = Math.min(
       SOVEREIGN_MAX_CONTEXT_TOKENS,
-      modelEntry?.maxModelLen || compat.maxModelLen || SOVEREIGN_MAX_CONTEXT_TOKENS
+      modelEntry?.maxModelLen || SOVEREIGN_MAX_CONTEXT_TOKENS
     )
 
     // Estimate prompt token footprint against the runtime's reported max_model_len.
@@ -1902,37 +1939,81 @@ class LocalHarness {
     }
 
     const timeoutSignal = AbortSignal.timeout(timeoutMs)
-    const combinedSignal =
-      signal && typeof AbortSignal.any === "function"
-        ? AbortSignal.any([signal, timeoutSignal])
-        : signal || timeoutSignal
+    const { signal: combinedSignal, cleanup: cleanupCombinedSignal } =
+      combineAbortSignals(signal, timeoutSignal)
 
     const startedAt = this.now()
-    const res = await this.fetchImpl(chatUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      redirect: "manual",
-      body: JSON.stringify(requestBody),
-      signal: combinedSignal,
-    })
-    if (!res.ok) {
-      const err = new Error(`Local Sovereign model endpoint returned HTTP ${res.status}.`)
-      err.code = "sovereign_local_model_failed"
-      throw err
-    }
+    try {
+      const res = await this.fetchImpl(chatUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        redirect: "manual",
+        body: JSON.stringify(requestBody),
+        signal: combinedSignal,
+      })
+      if (!res.ok) {
+        const err = new Error(`Local Sovereign model endpoint returned HTTP ${res.status}.`)
+        err.code = "sovereign_local_model_failed"
+        throw err
+      }
 
-    if (stream) {
-      const streamed = await consumeOpenAiSseStream(res, onDelta)
-      const usage = streamed.usage || {}
+      if (stream) {
+        const streamed = await consumeOpenAiSseStream(res, onDelta)
+        const usage = streamed.usage || {}
+        return {
+          ok: true,
+          engine: "sovereign-local-loopback",
+          baseUrl,
+          model,
+          maxModelLen,
+          content: streamed.content,
+          toolCalls: streamed.toolCalls,
+          finishReason: streamed.finishReason,
+          usage: {
+            inputTokens: Number(usage.prompt_tokens) || 0,
+            outputTokens: Number(usage.completion_tokens) || 0,
+            totalTokens:
+              Number(usage.total_tokens) ||
+              (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0),
+          },
+          durationMs: Math.max(0, this.now() - startedAt),
+        }
+      }
+
+      const rawJsonText = await readBoundedResponseText(
+        res,
+        SOVEREIGN_MAX_HTTP_RESPONSE_BYTES,
+        {
+          code: "sovereign_local_model_failed",
+          label: "Local Sovereign model response",
+        }
+      )
+
+      let data = null
+      try {
+        data = rawJsonText ? JSON.parse(rawJsonText) : null
+      } catch {
+        data = null
+      }
+      const choice = data?.choices?.[0]
+      const message = choice?.message || {}
+      const rawContent = typeof message.content === "string" ? message.content : ""
+      const content =
+        rawContent.length > SOVEREIGN_MAX_RESPONSE_CHARS
+          ? rawContent.slice(0, SOVEREIGN_MAX_RESPONSE_CHARS)
+          : rawContent
+      const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+      const usage = data?.usage || {}
+
       return {
         ok: true,
         engine: "sovereign-local-loopback",
         baseUrl,
         model,
         maxModelLen,
-        content: streamed.content,
-        toolCalls: streamed.toolCalls,
-        finishReason: streamed.finishReason,
+        content,
+        toolCalls,
+        finishReason: choice?.finish_reason || null,
         usage: {
           inputTokens: Number(usage.prompt_tokens) || 0,
           outputTokens: Number(usage.completion_tokens) || 0,
@@ -1942,50 +2023,8 @@ class LocalHarness {
         },
         durationMs: Math.max(0, this.now() - startedAt),
       }
-    }
-
-    const rawJsonText = await readBoundedResponseText(
-      res,
-      SOVEREIGN_MAX_HTTP_RESPONSE_BYTES,
-      {
-        code: "sovereign_local_model_failed",
-        label: "Local Sovereign model response",
-      }
-    )
-
-    let data = null
-    try {
-      data = rawJsonText ? JSON.parse(rawJsonText) : null
-    } catch {
-      data = null
-    }
-    const choice = data?.choices?.[0]
-    const message = choice?.message || {}
-    const rawContent = typeof message.content === "string" ? message.content : ""
-    const content =
-      rawContent.length > SOVEREIGN_MAX_RESPONSE_CHARS
-        ? rawContent.slice(0, SOVEREIGN_MAX_RESPONSE_CHARS)
-        : rawContent
-    const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
-    const usage = data?.usage || {}
-
-    return {
-      ok: true,
-      engine: "sovereign-local-loopback",
-      baseUrl,
-      model,
-      maxModelLen,
-      content,
-      toolCalls,
-      finishReason: choice?.finish_reason || null,
-      usage: {
-        inputTokens: Number(usage.prompt_tokens) || 0,
-        outputTokens: Number(usage.completion_tokens) || 0,
-        totalTokens:
-          Number(usage.total_tokens) ||
-          (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0),
-      },
-      durationMs: Math.max(0, this.now() - startedAt),
+    } finally {
+      cleanupCombinedSignal()
     }
   }
 
