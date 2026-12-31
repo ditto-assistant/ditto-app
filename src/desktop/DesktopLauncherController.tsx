@@ -193,7 +193,8 @@ export default function DesktopLauncherController() {
       space: spaces.spaces().length > 1 ? (space?.label ?? "") : "",
       elsewhere: !here,
       account: several ? (space?.account.name ?? "") : "",
-      scopes: space ? scopesOf(space) : [EVERYWHERE],
+      // While accounts are switched, the Space may still be the other one's.
+      scopes: space ? scopesOf(space) : several ? [] : [EVERYWHERE],
     })
     const { kgID } = activeGraph()
     const others = elsewhere()
@@ -324,27 +325,29 @@ export default function DesktopLauncherController() {
     // comes after this gave up must not switch accounts any more.
     let waiting = true
     let entering = false
+    let fail = () => {}
+    const failed = new Promise<false>((resolve) => {
+      fail = () => resolve(false)
+    })
     const held = deferSurfaceLeave(() => {
       if (!waiting) return
       entering = true
-      void enter().catch(() => {})
+      void enter().catch(fail)
     })
-    const refused = new Promise<false>((resolve) => {
-      if (!held) return
-      const refuse = () => resolve(false)
-      if (!afterPendingSurfaceLeave(() => {}, refuse, refuse)) refuse()
-    })
-    if (!held) {
+    if (held) {
+      if (!afterPendingSurfaceLeave(() => {}, fail, fail)) fail()
+    } else {
       try {
         await enter()
       } catch {
         return false
       }
     }
-    let opened = await Promise.race([until(entered, OPEN_MS), refused])
+    let opened = await Promise.race([until(entered, OPEN_MS), failed])
     waiting = false
     // Allowed just before the end, it still gets its time to switch.
-    if (!opened && entering) opened = await until(entered, OPEN_MS)
+    if (!opened && entering)
+      opened = await Promise.race([until(entered, OPEN_MS), failed])
     if (!opened) return false
     // The Space of the account that was left has to be gone first.
     await new Promise((resolve) => setTimeout(resolve, 40))

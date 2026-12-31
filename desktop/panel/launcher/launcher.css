@@ -388,8 +388,12 @@ button:focus-visible {
 .foot__notice:not(:empty) + .foot__who {
   display: none;
 }
+/* Still there for screen readers, which announce what appears in it. */
 .foot__notice:empty {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 .foot__hints {
   margin-left: auto;
