@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See save problems while you work",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep save errors in the open dialog",
+          "description": "When a save fails in agent customization, Projects, message sharing, project editing, group chat creation, or computer settings, the open dialog now explains the problem so you can respond without waiting for a notification after it closes. Agent and Space skill errors also use clearer wording."
+        }
+      ]
+    }
+  ]
+}
