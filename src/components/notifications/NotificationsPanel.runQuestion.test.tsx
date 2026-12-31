@@ -313,6 +313,31 @@ describe("V2 notification workflow questions", () => {
     expect(screen.getByRole("radio", { name: "Warm" })).toBeVisible()
   })
 
+  it("ignores held Enter when opening and closing a compact question", () => {
+    seed()
+    flush()
+    render(() => <NotificationList compact />)
+    for (const name of ["Answer here", "Hide question"]) {
+      const toggle = screen.getByRole("button", { name })
+      expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(
+          fireEvent.keyDown(toggle, { key: "Enter", repeat: true, ...ime })
+        ).toBe(true)
+      }
+      expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(toggle, { key: " " })).toBe(true)
+      fireEvent.click(toggle)
+      flush()
+    }
+    expect(screen.getByRole("button", { name: "Answer here" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+  })
+
   it("routes only to the approved Space, conversation and step", () => {
     const thread = { graphId: "space-a", sessionId: "author" }
     upsertNotification({ ...question(), thread })

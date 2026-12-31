@@ -8,6 +8,7 @@ import {
   toggleNotificationsPopover,
   upsertNotification,
 } from "@/components/notifications/notificationList"
+import * as inbox from "@/hooks/useNotificationInbox"
 import { setNotificationsDock } from "@/lib/notificationsDock"
 import {
   cardSurfaceView,
@@ -69,6 +70,27 @@ function Harness() {
 }
 
 describe("Notifications full view focus (DITTO-4020)", () => {
+  it("prevents held Enter from loading another page of notifications", () => {
+    const older = vi.spyOn(inbox, "hasOlderNotifications").mockReturnValue(true)
+    try {
+      render(() => <NotificationsSurface />)
+      const button = screen.getByRole("button", { name: "Load older" })
+      button.focus()
+      expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(
+          fireEvent.keyDown(button, { key: "Enter", repeat: true, ...ime })
+        ).toBe(true)
+      }
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(button, { key: " " })).toBe(true)
+    } finally {
+      older.mockRestore()
+    }
+  })
+
   it.each([
     { key: "Home", ctrlKey: true },
     { key: "ArrowLeft", shiftKey: true },

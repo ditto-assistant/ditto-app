@@ -201,6 +201,11 @@ export const kindIcon = (entry: Notification) => {
   }
 }
 
+const preventRepeatedEnter = (event: KeyboardEvent) => {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 /** The drawer stays compact until asked. Keep a started answer mounted when
  * collapsed, keyed to this step, so a refresh cannot wipe what was typed. */
 const WorkflowQuestionActions: Component<{
@@ -244,6 +249,7 @@ const WorkflowQuestionActions: Component<{
           class="notification-action is-primary"
           aria-expanded={expanded() ? "true" : "false"}
           aria-controls={formId}
+          onKeyDown={preventRepeatedEnter}
           onClick={() => setDisclosure(expanded() ? "closed" : "open")}
         >
           {expanded() ? t(msg("Hide question")) : t(msg("Answer here"))}
@@ -1110,9 +1116,6 @@ export const NotificationList: Component<{
     ),
     ...(openGroups().has("handled") ? handled() : []),
   ]
-  const preventGroupRepeat = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && event.repeat) event.preventDefault()
-  }
   const toggleGroup = (id: string) =>
     setOpenGroups((open) => {
       const next = new Set(open)
@@ -1433,7 +1436,7 @@ export const NotificationList: Component<{
             data-unread={unread() > 0 ? "true" : "false"}
             aria-expanded={open() ? "true" : "false"}
             aria-controls={open() ? groupId : undefined}
-            onKeyDown={preventGroupRepeat}
+            onKeyDown={preventRepeatedEnter}
             onClick={() => toggleGroup(sender().id)}
           >
             <span class="notification-icon">
@@ -1814,7 +1817,7 @@ export const NotificationList: Component<{
               type="button"
               class="notifications-handled-toggle"
               aria-expanded={openGroups().has("handled") ? "true" : "false"}
-              onKeyDown={preventGroupRepeat}
+              onKeyDown={preventRepeatedEnter}
               onClick={() => toggleGroup("handled")}
             >
               <Check aria-hidden="true" />
@@ -2139,6 +2142,7 @@ const OlderNotifications: Component = () => {
           class="notification-action"
           aria-disabled={loading() ? "true" : undefined}
           aria-busy={loading() ? "true" : "false"}
+          onKeyDown={preventRepeatedEnter}
           onClick={() => void loadOlder()}
         >
           {loading()
