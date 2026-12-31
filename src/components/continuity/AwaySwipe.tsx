@@ -74,6 +74,7 @@ export function AwaySwipe(props: {
         return
       }
       dragging = true
+      setArmed(false)
       row.setPointerCapture?.(event.pointerId)
       clearTimeout(resting)
       setLoose(true)
@@ -89,8 +90,11 @@ export function AwaySwipe(props: {
   }
   async function end(event: PointerEvent) {
     if (!touch || event.pointerId !== touch.id) return
-    const { armed: act, x, width } = touch
-    const left = event.clientX < x
+    // Where the finger lifts decides, and not the last move that was reported.
+    const dx = event.clientX - touch.x
+    const width = touch.width
+    const act = Math.abs(dx) >= reach(width)
+    const left = dx < 0
     touch = undefined
     if (!dragging) return
     dragging = false

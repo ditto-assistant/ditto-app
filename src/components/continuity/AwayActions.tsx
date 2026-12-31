@@ -207,6 +207,7 @@ export default function AwayActions(props: {
       if ((choice === "skip" || choice === "snooze") && key) {
         setPutAwayHere((keys) => [...keys, key])
         setOpenRow((open) => (open === key ? undefined : open))
+        setSnoozing((asked) => (asked === key ? undefined : asked))
       }
       latest = next
       setLocal(next)

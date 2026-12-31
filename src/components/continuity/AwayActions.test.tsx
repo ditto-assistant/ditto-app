@@ -506,6 +506,46 @@ describe("AwayActions", () => {
       expect(screen.queryByText("Snooze until")).toBeNull()
     })
 
+    it("goes by where the finger lifts, and starts each pull fresh", async () => {
+      mount(two)
+      await screen.findByText("Which venue?")
+      const el = row("Reply: Dana")
+      vi.spyOn(el, "clientWidth", "get").mockReturnValue(360)
+      const at = (x: number) => ({
+        pointerId: 1,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: 200 + x,
+        clientY: 100,
+      })
+      const pull = (moved: number, lifted: number) => {
+        fireEvent.pointerDown(el, at(0))
+        fireEvent.pointerMove(el, at(moved / 2))
+        fireEvent.pointerMove(el, at(moved))
+        flush()
+        const shown = el.querySelector("[data-away-swipe-action]")!.className
+        fireEvent.pointerUp(el, at(lifted))
+        flush()
+        return shown.includes("bg-foreground")
+      }
+      expect(pull(-150, -20)).toBe(true)
+      expect(pull(-60, -20)).toBe(false)
+      expect(choices()).toEqual([])
+      pull(-60, -150)
+      expect(await screen.findByText("Dismissed: Dana")).toBeTruthy()
+    })
+
+    it("does not ask for a time again after Dismiss and Undo", async () => {
+      mount({ workflows: [{ recipeId: "r1", name: "Triage", runs: 1 }] })
+      fireEvent.click(screen.getByRole("button", { name: "Snooze: Triage" }))
+      await screen.findByText("Snooze until")
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss: Triage" }))
+      await screen.findByText("Dismissed: Triage")
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+      await screen.findByRole("button", { name: "Snooze: Triage" })
+      expect(screen.queryByText("Snooze until")).toBeNull()
+    })
+
     it("asks for a time after a swipe to the right, and undoes it", async () => {
       mount(two)
       await screen.findByText("Which venue?")
