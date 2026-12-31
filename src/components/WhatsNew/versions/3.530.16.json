@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use larger text with clear agent controls",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the Edit agent label clear of its menu arrow",
+          "description": "The Edit agent option now leaves more room between its label and the menu arrow, keeping them clear and readable at larger text sizes."
+        }
+      ]
+    }
+  ]
+}
