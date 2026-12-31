@@ -1153,7 +1153,10 @@ type MockUseGoogleStatusOptions = {
 }
 const mockUseGoogleStatus = vi.hoisted(() =>
   vi.fn((_options: MockUseGoogleStatusOptions = {}) => ({
-    data: { isConnected: false },
+    data: { isConnected: false } as {
+      isConnected: boolean
+      gmailEnabled?: boolean
+    },
     isLoading: false,
     isPending: false,
     status: "success" as const,
@@ -5654,9 +5657,9 @@ describe("SendMessage", () => {
       await waitFor(() => expect(textarea.value).toBe("Use "))
     })
 
-    it("offers a connected first-party Google Workspace app mention", () => {
+    it("offers Gmail by name when only the older Google connection has it", () => {
       mockUseGoogleStatus.mockReturnValue({
-        data: { isConnected: true },
+        data: { isConnected: true, gmailEnabled: true },
         isLoading: false,
         isPending: false,
         status: "success",
@@ -5665,20 +5668,18 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
-        target: { value: "Use @google" },
+        target: { value: "Use @gmail" },
       })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       expect(
-        props?.items.find((item) => item.key === "app:google-workspace")
+        props?.items.find((item) => item.key === "app:gmail")
       ).toMatchObject({
-        label: "Google Workspace",
-        iconKind: "google",
-        contextMention: {
-          type: "app",
-          id: "google-workspace",
-          token: "@app:google-workspace",
-        },
+        label: "Gmail",
+        contextMention: { type: "app", id: "gmail", token: "@app:gmail" },
       })
+      expect(
+        props?.items.some((item) => /Workspace|Super/.test(item.label))
+      ).toBe(false)
     })
 
     it("searches cached files fuzzily and submits only the selected identity", async () => {
