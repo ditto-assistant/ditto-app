@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process"
-import { readFile } from "node:fs/promises"
+import { readFile, stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import type { ListCache } from "./listCache"
 import type { LauncherApp, LauncherProfile } from "./model"
 
 /** Where each Chrome keeps its profiles, by app name. */
@@ -52,20 +53,27 @@ export function parseProfiles(
   })
 }
 
+/** Read again only once Chrome has written its file again. */
 export async function readProfiles(
   apps: readonly LauncherApp[],
+  lists: ListCache,
   support = join(homedir(), "Library", "Application Support")
 ): Promise<Omit<LauncherProfile, "nickname">[]> {
   const found = await Promise.all(
     apps.map(async (app) => {
       if (!Object.hasOwn(BROWSERS, app.name)) return []
-      try {
-        const file = join(support, BROWSERS[app.name], "Local State")
-        return parseProfiles(JSON.parse(await readFile(file, "utf8")), app)
-      } catch {
-        // Never opened, or caught mid-write; it is read again next time.
-        return []
-      }
+      const file = join(support, BROWSERS[app.name], "Local State")
+      const profiles = await lists.refresh({
+        key: `profiles:${app.id}`,
+        stamp: async () => {
+          const { ino, mtimeMs, size } = await stat(file)
+          return `${ino}:${mtimeMs}:${size}`
+        },
+        // Caught mid-write, the last list stays until the next look.
+        read: async () =>
+          parseProfiles(JSON.parse(await readFile(file, "utf8")), app),
+      })
+      return profiles ?? []
     })
   )
   return found.flat()

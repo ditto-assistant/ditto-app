@@ -2,7 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
+
+vi.mock("electron", () => ({}))
+
 import { openProfile, parseProfiles, readProfiles } from "./chrome"
+import { ListCache } from "./listCache"
 import type { LauncherUsage } from "./model"
 import { linkKey, parseLink, profileKey } from "./profiles"
 import { recordUsage } from "./rank"
@@ -92,9 +96,27 @@ describe("reading Chrome's profiles", () => {
       const file = join(support, "Google/Chrome/Local State")
       const canary = { id: "/x.app", name: "Google Chrome Canary" }
       await writeFile(file, JSON.stringify(localState))
-      expect(await readProfiles([...apps, canary], support)).toEqual(read)
+      const lists = new ListCache({
+        dir: () => support,
+        cipher: { isEncryptionAvailable: () => false } as never,
+        logError: vi.fn(),
+      })
+      const names = async () =>
+        (await readProfiles([...apps, canary], lists, support)).map(
+          ({ name }) => name
+        )
+      expect(await readProfiles([...apps, canary], lists, support)).toEqual(
+        read
+      )
+      // Half written: the last list stays, and it is read again after that.
       await writeFile(file, "{")
-      expect(await readProfiles(apps, support)).toEqual([])
+      expect(await names()).toEqual(["Sam", "Acme", "Client"])
+      const { Default } = localState.profile.info_cache
+      await writeFile(
+        file,
+        JSON.stringify({ profile: { info_cache: { Default } } })
+      )
+      expect(await names()).toEqual(["Sam"])
     } finally {
       await rm(support, { recursive: true })
     }

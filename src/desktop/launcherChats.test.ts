@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => {
   }
 })
 const [sessions, setSessions] = createSignal<Session[]>([])
+const [searching, setSearching] = createSignal(false)
+/** The pause before what was typed is searched for. */
+const [typing, setTyping] = createSignal(false)
+const [failed, setFailed] = createSignal(false)
 const [user, setUser] = createSignal<{ uid: string } | null>(null)
 
 vi.mock("@tanstack/solid-query", async (original) => ({
@@ -31,12 +35,21 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kgID,
 }))
 vi.mock("@/hooks/useAppScopedThreads", () => ({
-  useAppScopedThreads: () => ({ sessions: () => [], isFetching: () => false }),
+  useAppScopedThreads: () => ({
+    sessions: () => [],
+    isPending: () => true,
+    isFetching: () => false,
+    isError: () => false,
+    isSearchPending: () => false,
+  }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
-  useThreadSearch: () => ({
+  useThreadSearch: (query: () => string) => ({
     sessions,
-    isFetching: () => false,
+    settledQuery: () => (typing() ? "" : query()),
+    isPending: () => false,
+    isFetching: searching,
+    isError: failed,
   }),
 }))
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
@@ -294,6 +307,51 @@ describe("useLauncherChats", () => {
     const later = Date.now() + 11 * 60_000
     await again(() => now.mockReturnValue(later))
     now.mockRestore()
+  })
+
+  it("shows who was found long ago until the server has answered", async () => {
+    const now = vi.spyOn(Date, "now")
+    const { result } = renderHook(() => useLauncherChats())
+    result.find("", null)
+    await settle()
+    result.done()
+    await settle()
+    now.mockReturnValue(Date.now() + 11 * 60_000)
+    setSessions([])
+    setTyping(true)
+    result.find("des", null)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+    setSearching(true)
+    setTyping(false)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+    // No answer is not the answer that the chat is gone.
+    setFailed(true)
+    setSearching(false)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+    setFailed(false)
+    await settle()
+    expect(titles()).toEqual([])
+    now.mockRestore()
+  })
+
+  it("keeps the chats of a Space for when it is open again", async () => {
+    const { result } = renderHook(() => useLauncherChats())
+    const open = async (kgID: string) => {
+      result.done()
+      await settle()
+      mocks.kgID = kgID
+      result.find("", null)
+      await settle()
+    }
+    await open("main")
+    setSessions([])
+    await open("other")
+    expect(titles()).toEqual([])
+    await open("main")
+    expect(titles()).toEqual(["s1"])
   })
 
   it("keeps a synced chat that belongs to another account", async () => {
