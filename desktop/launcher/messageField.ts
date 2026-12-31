@@ -71,11 +71,16 @@ const cleanLabel = (text: string) =>
 
 export function parseFrame(value: unknown): Frame | null {
   const raw = (value ?? {}) as Record<string, unknown>
+  // Number() alone reads null and "" as 0.
+  const number = (given: unknown) =>
+    typeof given === "number" || (typeof given === "string" && given.trim())
+      ? Number(given)
+      : NaN
   const frame = {
-    x: Number(raw.x),
-    y: Number(raw.y),
-    w: Number(raw.w ?? raw.width),
-    h: Number(raw.h ?? raw.height),
+    x: number(raw.x),
+    y: number(raw.y),
+    w: number(raw.w ?? raw.width),
+    h: number(raw.h ?? raw.height),
   }
   return Object.values(frame).every(Number.isFinite) &&
     frame.w > 0 &&
@@ -164,8 +169,10 @@ export function findKnown(
       (field.label !== "" ||
         Math.abs(field.at.y + field.at.h - known.bottom) < 0.2)
   )
-  if (same.length === 1) return same[0]
   const byId = known.id ? same.filter((field) => field.id === known.id) : []
+  // Without a label, another box could have taken its place.
+  const sure = known.label !== "" || !known.id
+  if (sure && same.length === 1) return same[0]
   return byId.length === 1 ? byId[0] : null
 }
 

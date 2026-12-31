@@ -18,6 +18,8 @@ export interface OpenChats {
   appId: string
   open: string
   chats: ListedChat[]
+  /** Pictures of the chats that have one, by name. */
+  faces?: Record<string, string>
 }
 
 export function parseChatTarget(value: unknown): OpenChatTarget | null {
@@ -93,17 +95,20 @@ export function openChatGroup(
     target: OpenChatTarget,
     title: string,
     detail: string,
-    kind = app.name
+    kind = app.name,
+    face?: string
   ): Row => ({
     key: `open-chat:${target}`,
     title,
     detail: openChatProblem(app, target, text, files) || detail,
-    icon: { type: "app", id: app.id },
+    icon: face ? { type: "face", src: face } : { type: "app", id: app.id },
     kind,
     action: { type: "send-open-chat", app, target },
   })
-  const { open, chats } =
+  const { open, chats, faces }: Omit<OpenChats, "appId"> =
     listed?.appId === app.id ? listed : { open: "", chats: [] }
+  const faceOf = (name: string) =>
+    faces && Object.hasOwn(faces, name) ? faces[name] : undefined
   const same = chats.filter((chat) => chat.name === open)
   const others = chats.flatMap((chat) =>
     // The open one is the first row already.
@@ -114,7 +119,8 @@ export function openChatGroup(
             chatTarget(chat),
             chat.name,
             chat.section,
-            chat.project ? "Project" : app.name
+            chat.project ? "Project" : app.name,
+            faceOf(chat.name)
           ),
         ]
   )
@@ -123,7 +129,7 @@ export function openChatGroup(
     label: writing ? "Send to" : "Open or send to",
     rows: [
       open
-        ? row("current", open, `Open in ${app.name}`)
+        ? row("current", open, `Open in ${app.name}`, app.name, faceOf(open))
         : row(
             "current",
             "Current conversation",

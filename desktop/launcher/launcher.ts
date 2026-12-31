@@ -16,7 +16,7 @@ import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
 import { learnCommands, mergeRuns } from "./commands"
 import { readAppHistory } from "./history"
-import type { FieldDescription } from "./messageField"
+import type { FieldDescription, Frame } from "./messageField"
 import {
   EMAIL_APP,
   LAUNCHER_APP_CHANNEL,
@@ -42,11 +42,14 @@ import {
   type SpotlightConflict,
 } from "./model"
 import { pickBox } from "./boxPicker"
+import { colorDisc, cutOut } from "./faces"
 import {
   accessibilityTurnedOn,
   type ChatComputer,
+  type Face,
   holdClipboard,
   newClaudeChat,
+  readFaces,
   readOpenChats,
   sendToOpenChat,
 } from "./openChat"
@@ -126,6 +129,27 @@ async function renderMacIcon(path: string): Promise<Buffer | null> {
   }
 }
 
+/** Twice the size of a row's icon. */
+const FACE_PX = 56
+
+function cutFaces(picture: Buffer, window: Frame, areas: Frame[]) {
+  const image = nativeImage.createFromBuffer(picture)
+  const { width, height } = image.getSize()
+  const bitmap = { data: image.toBitmap(), width, height }
+  return areas.map((area) => {
+    const at = { ...area, x: area.x - window.x, y: area.y - window.y }
+    const scale = width / window.w
+    const whole = cutOut(bitmap, at, scale)
+    const face = whole ?? colorDisc(bitmap, at, scale)
+    if (!face) return null
+    const src = nativeImage
+      .createFromBitmap(Buffer.from(face.data), face)
+      .resize({ width: FACE_PX, height: FACE_PX, quality: "best" })
+      .toDataURL()
+    return { src, whole: whole !== null }
+  })
+}
+
 /**
  * The Ditto launcher: a small bar over any app, opened by a global shortcut.
  *
@@ -171,6 +195,15 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let keepDraft = false
   /** The conversations the bar was last told an app has. */
   let listed: OpenChats | null = null
+  /** By app, then by name. Kept until Ditto quits, and never written down. */
+  const faces = new Map<string, Record<string, Face>>()
+  const facesOf = (appId: string) =>
+    Object.fromEntries(
+      Object.entries(faces.get(appId) ?? {}).map(([name, { src }]) => [
+        name,
+        src,
+      ])
+    )
   /** Stops waiting for a permission. Set while one is asked for. */
   let permissionAsked: (() => void) | undefined
 
@@ -639,8 +672,30 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const read = await readOpenChats(chatApp, options.computer())
         // The bar may have moved on to another app meanwhile. It checks.
         if (!read) return false
-        listed = { appId: chatApp.id, ...read }
+        const { pictured, ...chats } = read
+        const shown = {
+          appId: chatApp.id,
+          ...chats,
+          faces: facesOf(chatApp.id),
+        }
+        listed = shown
         send({ type: "open-chats", listed })
+        if (!pictured) return true
+        // The names come first: a picture of the window can take a while.
+        void readFaces(chatApp, options.computer(), cutFaces).then((seen) => {
+          if (!Object.keys(seen).length) return
+          const known = Object.entries(faces.get(chatApp.id) ?? {})
+          faces.set(chatApp.id, {
+            ...seen,
+            // One that scrolls half out of view doesn't replace a whole one.
+            ...Object.fromEntries(
+              known.filter(([name, { whole }]) => whole || !seen[name])
+            ),
+          })
+          if (listed !== shown) return
+          listed = { ...shown, faces: facesOf(chatApp.id) }
+          send({ type: "open-chats", listed })
+        })
         return true
       }
       case "open-chat": {
@@ -655,15 +710,23 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
               ? findTarget(listed, target)
               : undefined
             : null
-        if (chat === undefined) return false
+        if (chat === undefined) {
+          send({
+            type: "notice",
+            text: "That chat isn’t listed now. Pick one.",
+          })
+          return false
+        }
         if (typeof raw !== "string" || raw.length > MAX_PROMPT_LENGTH)
           return false
         const text = raw.trim()
         const pictures = parseFiles(attached)
         if (openChatProblem(chatApp, target, text, pictures)) return false
         // One left behind must not go unnoticed.
-        if (Array.isArray(attached) && attached.length !== pictures.length)
+        if (Array.isArray(attached) && attached.length !== pictures.length) {
+          send({ type: "notice", text: "A picture can’t be sent. Remove it." })
           return false
+        }
         hide()
         // These need no permission: macOS opens them.
         const opening =
