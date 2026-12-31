@@ -94801,6 +94801,18 @@
     "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once.": {
       "hash": "a2bc5e3bb3b52a33",
       "source": "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once."
+    },
+    "Keep Insights filters easy to use": {
+      "hash": "c943d0cb1e866ef9",
+      "source": "Keep Insights filters easy to use"
+    },
+    "Keep keyboard focus while adjusting topics": {
+      "hash": "bbb1eb063745d1f7",
+      "source": "Keep keyboard focus while adjusting topics"
+    },
+    "When you clear or reset selected topics in Insights, keyboard focus now stays with a useful filter control. Holding Enter won’t unexpectedly repeat an action after focus moves.": {
+      "hash": "fba1e796f51ea84d",
+      "source": "When you clear or reset selected topics in Insights, keyboard focus now stays with a useful filter control. Holding Enter won’t unexpectedly repeat an action after focus moves."
     }
   }
 }
