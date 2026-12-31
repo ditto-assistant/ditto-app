@@ -68,13 +68,14 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * of the time (⌘K search, while a term is typed); the cache entry is the same.
  * `poll` says whether the list as last fetched can still change what the caller
  * shows; a caller that says no revalidates on mount, focus and mutation only.
+ * A caller that knows when the list will change returns the ms until then.
  */
 export function useAutomationsList(
   opts: {
     enabled?: () => boolean
     poll?: (
       list: z.infer<typeof AutomationListResponseSchema> | undefined
-    ) => boolean
+    ) => boolean | number
   } = {}
 ) {
   const activeGraph = useActiveGraphState()
@@ -94,11 +95,11 @@ export function useAutomationsList(
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       // Serve cached data instantly on (re)navigation; refresh in the background.
       staleTime: 15_000,
-      refetchInterval: (q) =>
-        isTerminalPollError(q.state.error) ||
-        opts.poll?.(q.state.data) === false
-          ? false
-          : 30_000,
+      refetchInterval: (q) => {
+        if (isTerminalPollError(q.state.error)) return false
+        const poll = opts.poll?.(q.state.data) ?? true
+        return poll === true ? 30_000 : poll
+      },
       refetchOnWindowFocus: !!opts.poll,
     }
   })
