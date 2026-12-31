@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate back to your agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Back to agents from opening Main Ditto",
+          "description": "Holding Enter on Back to agents no longer opens Main Ditto unexpectedly."
+        }
+      ]
+    }
+  ]
+}

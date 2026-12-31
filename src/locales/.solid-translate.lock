@@ -94737,6 +94737,30 @@
     "When a profile link is invalid, its error now appears beside the field that needs attention.": {
       "hash": "9b63baf40e3108de",
       "source": "When a profile link is invalid, its error now appears beside the field that needs attention."
+    },
+    "Holding Enter on Back to agents no longer opens Main Ditto unexpectedly.": {
+      "source": "Holding Enter on Back to agents no longer opens Main Ditto unexpectedly.",
+      "hash": "93516cf4320fda68"
+    },
+    "Keep Back to agents from opening Main Ditto": {
+      "source": "Keep Back to agents from opening Main Ditto",
+      "hash": "47838277d47d7656"
+    },
+    "Navigate back to your agents": {
+      "source": "Navigate back to your agents",
+      "hash": "cdaca0ee90a56c23"
+    },
+    "After you delete a message, the agent list now updates its preview to show the newest message still in the conversation.": {
+      "hash": "f6d18e1259eb2e71",
+      "source": "After you delete a message, the agent list now updates its preview to show the newest message still in the conversation."
+    },
+    "Keep agent previews up to date": {
+      "hash": "f21dd1227bb61de6",
+      "source": "Keep agent previews up to date"
+    },
+    "Refresh the latest message after deleting one": {
+      "hash": "0058ba393d060362",
+      "source": "Refresh the latest message after deleting one"
     }
   }
 }
