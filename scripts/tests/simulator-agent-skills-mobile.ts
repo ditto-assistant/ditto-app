@@ -43,13 +43,13 @@ try {
     .click()
   await page
     .getByText(
-      "Imported as a draft. Review it and save to add it to this Ditto.",
+      "Imported as a draft. Review it and save to add it to this agent.",
       { exact: true }
     )
     .waitFor()
   await page.getByRole("button", { name: "Save skills", exact: true }).click()
   await page
-    .getByText("Saved. Available to this Ditto in all its chats.", {
+    .getByText("Saved. Available to this agent in all its chats.", {
       exact: true,
     })
     .waitFor()
