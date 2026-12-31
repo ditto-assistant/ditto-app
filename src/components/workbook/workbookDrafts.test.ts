@@ -1,5 +1,5 @@
 import { IDBFactory } from "fake-indexeddb"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   forgetStoredWorkbook,
   openWorkbookSession,
@@ -59,18 +59,42 @@ describe("forgetStoredWorkbook", () => {
     expect(kept?.baseRevision).toBeUndefined()
   })
 
+  it("keeps the unsaved edits of a file that can come back from Trash", async () => {
+    const edited = slot({ artifactId: "sheet-1" })
+    const clean = slot({ sourceId: JSON.stringify(["main", "sheet-1"]) })
+    await save(edited)
+    await save(clean, { dirty: false })
+    const session = openWorkbookSession()
+
+    await forgetStoredWorkbook("user-a", "", "sheet-1", { keepUnsaved: true })
+
+    expect(await readStoredWorkbook(clean)).toBeUndefined()
+    expect(await readStoredWorkbook(edited)).toMatchObject({ dirty: true })
+    // The closing editor still gets to write its last edits.
+    await writeStoredWorkbook(edited, { name: "Last.xlsx" }, session)
+    expect(await readStoredWorkbook(edited)).toMatchObject({
+      name: "Last.xlsx",
+    })
+  })
+
   it("refuses a late write by an editor that was open during the delete", async () => {
     const key = slot({ artifactId: "sheet-1" })
-    const session = openWorkbookSession()
     const record = { name: "QA.xlsx", dirty: true }
-    const early = writeStoredWorkbook(key, record, session)
-    const forgotten = forgetStoredWorkbook("user-a", "", "sheet-1")
-    await Promise.all([early, forgotten])
+    const session = openWorkbookSession()
     await writeStoredWorkbook(key, record, session)
+
+    // Another tab has its own copy of this module and shares only the storage.
+    vi.resetModules()
+    const otherTab = await import("./workbookDrafts")
+    await otherTab.forgetStoredWorkbook("user-a", "", "sheet-1")
+
+    await expect(writeStoredWorkbook(key, record, session)).rejects.toThrow(
+      "This spreadsheet was deleted."
+    )
     expect(await readStoredWorkbook(key)).toBeUndefined()
 
     // Restored from Trash and opened again, the file keeps its edits as before.
-    await writeStoredWorkbook(key, record, openWorkbookSession())
+    await writeStoredWorkbook(key, record, openWorkbookSession() + 1)
     expect(await readStoredWorkbook(key)).toMatchObject({ dirty: true })
   })
 })

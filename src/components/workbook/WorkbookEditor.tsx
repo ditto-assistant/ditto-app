@@ -83,6 +83,7 @@ import { cellFontName, cellFontStack } from "./workbookFonts"
 import {
   openWorkbookSession,
   readStoredWorkbook,
+  WorkbookDeletedError,
   workbookSlot,
   writeStoredWorkbook,
 } from "./workbookDrafts"
@@ -368,11 +369,13 @@ export default function WorkbookEditor(props: {
           status() === "Saving locally…"
         )
           setStatus("Saved locally")
-      } catch {
+      } catch (cause) {
         if (scope() === key) {
           setStatus("Not saved")
           setError(
-            "Browser storage is unavailable. Download the workbook to keep your changes."
+            cause instanceof WorkbookDeletedError
+              ? "This spreadsheet was deleted. Download the workbook to keep your changes."
+              : "Browser storage is unavailable. Download the workbook to keep your changes."
           )
         }
       }

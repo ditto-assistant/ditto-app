@@ -1476,7 +1476,8 @@ export function useDeleteAgentArtifact(
         void forgetStoredWorkbook(
           input.openedBy,
           input.kg ?? "",
-          input.artifactId
+          input.artifactId,
+          { keepUnsaved: !!input.retention }
         )
       }
       queryClient.invalidateQueries({

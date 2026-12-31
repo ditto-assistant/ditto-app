@@ -15,14 +15,23 @@ export interface StoredWorkbook {
 
 const STORE = "workbooks"
 
-// An open editor writes its edits once more as it closes, which can come after
-// its file was deleted. Counting opens and deletes tells that late write from
-// one by an editor opened later, on a file restored from Trash.
-let clock = 0
-const deletedAt = new Map<string, number>()
+// An open editor writes its edits once more as it closes, and one in another
+// tab can stay open, so a write can come after its file was deleted. A marker
+// next to the records, with no contents, tells such a write from one by an
+// editor opened later, on a file restored from Trash.
+interface DeletedMarker {
+  deletedAt: number
+}
+const markerKey = (slot: string) => `deleted:${slot}`
+const MARKER_LIFETIME = 30 * 24 * 60 * 60 * 1000
 
 /** Marks when an editor opened, for its later writes. */
-export const openWorkbookSession = (): number => ++clock
+export const openWorkbookSession = (): number => Date.now()
+
+/** The file was deleted while its editor was open, so nothing was written. */
+export class WorkbookDeletedError extends Error {
+  override name = "WorkbookDeletedError"
+}
 
 const spacePrefix = (uid: string, kgID: string) => `${uid}:${kgID}:`
 
@@ -75,9 +84,24 @@ export async function writeStoredWorkbook(
   record: StoredWorkbook,
   session: number
 ): Promise<void> {
-  await run("readwrite", (store) =>
-    (deletedAt.get(slot) ?? 0) > session ? undefined : store.put(record, slot)
-  )
+  let deleted = false
+  try {
+    // One transaction, so that a delete in another tab can't come in between.
+    await run("readwrite", (store) => {
+      const marker: IDBRequest<DeletedMarker | undefined> = store.get(
+        markerKey(slot)
+      )
+      marker.onsuccess = () => {
+        deleted = (marker.result?.deletedAt ?? 0) >= session
+        // Takes the write below back.
+        if (deleted) store.transaction.abort()
+      }
+      return store.put(record, slot)
+    })
+  } catch (cause) {
+    if (deleted) throw new WorkbookDeletedError("This spreadsheet was deleted.")
+    throw cause
+  }
 }
 
 /** The file id in an uploaded .xlsx's slot, which ends in `source:[agent, id]`. */
@@ -94,29 +118,37 @@ function sourceArtifactId(file: string): string | undefined {
 /**
  * Removes what this browser keeps of a deleted Library file. A slot of another
  * file can hold a copy that was saved as the deleted one: it goes too, unless
- * it has unsaved edits. Those stay, and save as a new file.
+ * it has unsaved edits. Those stay, and save as a new file. A file that can
+ * come back from Trash keeps its own unsaved edits too (`keepUnsaved`).
  */
 export async function forgetStoredWorkbook(
   uid: string,
   kgID: string,
-  artifactId: string
+  artifactId: string,
+  { keepUnsaved = false }: { keepUnsaved?: boolean } = {}
 ): Promise<void> {
   if (typeof indexedDB === "undefined") return
   const prefix = spacePrefix(uid, kgID)
-  deletedAt.set(prefix + artifactId, ++clock)
+  const now = Date.now()
   try {
     await run("readwrite", (store) => {
+      const mark = (slot: string) =>
+        store.put({ deletedAt: now } satisfies DeletedMarker, markerKey(slot))
+      if (!keepUnsaved) mark(prefix + artifactId)
       const request = store.openCursor()
       request.onsuccess = () => {
         const cursor = request.result
         if (!cursor) return
         const slot = String(cursor.key)
-        if (slot.startsWith(prefix)) {
+        if (slot.startsWith(markerKey(""))) {
+          const { deletedAt } = cursor.value as DeletedMarker
+          if (now - deletedAt > MARKER_LIFETIME) cursor.delete()
+        } else if (slot.startsWith(prefix)) {
           const file = slot.slice(prefix.length)
           const record = cursor.value as StoredWorkbook
           if (file === artifactId || sourceArtifactId(file) === artifactId) {
-            deletedAt.set(slot, clock)
-            cursor.delete()
+            if (!keepUnsaved) mark(slot)
+            if (!keepUnsaved || record.dirty === false) cursor.delete()
           } else if (record.isCopy && record.copyArtifactId === artifactId) {
             if (record.dirty === false) cursor.delete()
             else
