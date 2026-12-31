@@ -6,6 +6,7 @@ import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
 import { getAPIBaseURL, routes } from "@/firebaseConfig"
 import { desktopMusicLease } from "@/desktop/desktopMusicTools"
+import { desktopFilesLease } from "@/desktop/desktopFileTools"
 import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
 import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
 import type { ConversationStart } from "@/lib/conversationStart"
@@ -727,6 +728,8 @@ export async function prompt(opts: {
       tok.ok.userID
     )
     if (localObsidianLease) body.desktopObsidianLease = localObsidianLease
+    const localFilesLease = desktopFilesLease(getAPIBaseURL(), tok.ok.userID)
+    if (localFilesLease) body.desktopFilesLease = localFilesLease
     // Public metadata of X accounts connected in this Ditto Desktop, so
     // list_connected_accounts can list them (x_local_connected_accounts).
     const localXAccounts = xLocalChatAccounts(tok.ok.userID)

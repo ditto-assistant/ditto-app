@@ -182,7 +182,27 @@ export interface DesktopObsidianStatus {
   cloudConnected: boolean
 }
 
+/** A folder the person lets Ditto read in chats sent from this computer. */
+export interface DesktopGrantedFolder {
+  id: string
+  name: string
+  path: string
+  /** False when the folder moved or is gone since it was granted. */
+  available: boolean
+}
+
+export interface DesktopFilesStatus {
+  folders: DesktopGrantedFolder[]
+  connected: boolean
+}
+
 export type DesktopCapabilityEvent =
+  | {
+      scope: "files"
+      type: "relay" | "folders"
+      connected?: boolean
+      leaseID?: string
+    }
   | {
       scope: "omnisynth"
       type: "access" | "relay"
@@ -556,5 +576,17 @@ export interface DesktopCapabilitiesBridge {
     apiBase: string
   ): Call<{ leaseID: string; connected: boolean }>
   obsidianRelayUnlink?(uid: string): Call<unknown>
+  filesStatus?(uid: string): Call<DesktopFilesStatus>
+  /** Null when the person closed the chooser. */
+  filesChooseFolder?(
+    uid: string
+  ): Call<{ added: boolean; reason?: "too-broad" | "too-many" } | null>
+  filesRemoveFolder?(uid: string, folderId: string): Call<boolean>
+  filesRelayLink?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Call<{ leaseID: string; connected: boolean }>
+  filesRelayUnlink?(uid: string): Call<unknown>
   onEvent(callback: (event: DesktopCapabilityEvent) => void): () => void
 }

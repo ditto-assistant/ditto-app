@@ -65,6 +65,9 @@ vi.mock("@/components/desktop/DesktopDevicesPanel", () => ({
   default: () => <div data-testid="panel-devices">Devices panel</div>,
 }))
 
+vi.mock("@/components/desktop/DesktopFilesPanel", () => ({
+  default: () => <div data-testid="panel-files">Files panel</div>,
+}))
 vi.mock("@/components/desktop/DesktopObsidianPanel", () => ({
   default: () => <div data-testid="panel-obsidian">Obsidian panel</div>,
 }))
@@ -283,6 +286,32 @@ describe("LocalComputerTabContent", () => {
     expect(screen.getByTestId("row-local-computers")).toBeInTheDocument()
     expect(screen.queryByTestId("panel-local-computers-section")).toBeNull()
     expect(screen.queryByRole("textbox")).toBeNull()
+  })
+
+  it("offers folders Ditto can read only with the feature or a granted folder", async () => {
+    installDesktopMock()
+    const folders: unknown[] = []
+    window.dittoDesktop!.capabilities!.filesStatus = vi.fn(() =>
+      Promise.resolve({ ok: true, value: { folders, connected: false } })
+    ) as never
+    const first = render(() => <LocalComputerTabContent />)
+    await screen.findByTestId("local-computer-open-workspace")
+    expect(screen.queryByTestId("local-computer-open-files")).toBeNull()
+    first.unmount()
+
+    folders.push({ id: "a", name: "Work", path: "/w", available: true })
+    const second = render(() => <LocalComputerTabContent />)
+    expect(
+      await screen.findByTestId("local-computer-open-files")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Work")).toBeInTheDocument()
+    second.unmount()
+
+    folders.length = 0
+    mocks.features = { ...mocks.features, desktop_files: true }
+    render(() => <LocalComputerTabContent />)
+    fireEvent.click(await screen.findByTestId("local-computer-open-files"))
+    expect(await screen.findByTestId("panel-files")).toBeInTheDocument()
   })
 
   it("opens each focused drawer with its matching desktop panels", async () => {
