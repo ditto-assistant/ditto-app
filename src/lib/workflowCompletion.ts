@@ -15,10 +15,18 @@ export function workflowCompletionHref(row: {
   return `/settings/workflows?${recipeId ? "r" : "a"}=${encodeURIComponent(id)}&run=${encodeURIComponent(run)}`
 }
 
+// Until backend PR 6374 (merged 2026-12-18), every completed run posted a report
+// to chat. Since then only workflows with a chosen delivery setting do, such as
+// "Never wake (post report only)", and those reports must show. Both kinds have
+// the same text, so the date is what tells them apart. The cutoff leaves a few
+// hours for that change to go live.
+const RECEIPTS_CHOSEN_SINCE = Date.parse("2026-12-19T00:00:00Z")
+
 // Legacy recipe reports are one-sided saves without structured run metadata.
 // Match only the generated completion heading and trailing run link.
 export function isWorkflowReceipt(message: Memory) {
   if (
+    !(new Date(message.timestamp).getTime() < RECEIPTS_CHOSEN_SINCE) ||
     message.source !== "notification" ||
     message.messageOrigin ||
     message.output?.length ||

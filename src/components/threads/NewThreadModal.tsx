@@ -1111,9 +1111,30 @@ export function NewThreadModal() {
     })
   onCleanup(stopRevealingName)
 
+  const [retryingSubjects, setRetryingSubjects] = createSignal(false)
+  const retrySubjects = async (event: MouseEvent) => {
+    if (retryingSubjects()) return
+    const keyboard =
+      event.detail === 0 && event.currentTarget === document.activeElement
+    setRetryingSubjects(true)
+    try {
+      await topSubjectsResult.refetch()
+    } finally {
+      setRetryingSubjects(false)
+      if (keyboard && !disposed) {
+        scheduleRestoreFocusIfDropped(() =>
+          disposed || contextQuery() || topSubjectsResult.error()
+            ? undefined
+            : contextSearchRef
+        )
+      }
+    }
+  }
+
   // Removing a chip or closing a dialog can return focus while Enter is held.
   const preventRepeatedToggle = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && event.repeat) event.preventDefault()
+    if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+      event.preventDefault()
   }
 
   // A chip's Remove button leaves with its chip, so hand focus to the matching
@@ -1766,16 +1787,40 @@ export function NewThreadModal() {
                 <Show when={!contextQuery()}>
                   <Show
                     when={
-                      topSubjectsResult.isLoading() ||
+                      (topSubjectsResult.isLoading() && !retryingSubjects()) ||
                       topSubjectsResult.topSubjects().length > 0
                     }
                     fallback={
-                      <p class="text-xs text-muted-foreground px-1">
-                        <T>
-                          Just name it and start chatting — you can add context
-                          later.
-                        </T>
-                      </p>
+                      <Show
+                        when={
+                          retryingSubjects() ||
+                          topSubjectsResult.error() !== null
+                        }
+                        fallback={
+                          <p class="text-xs text-muted-foreground px-1">
+                            <T>
+                              Just name it and start chatting — you can add
+                              context later.
+                            </T>
+                          </p>
+                        }
+                      >
+                        <div class="flex flex-wrap items-center gap-2 px-1">
+                          <p role="alert" class="text-xs text-destructive">
+                            {t(msg("Couldn't load subjects"))}
+                          </p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={retryingSubjects()}
+                            onKeyDown={preventRepeatedToggle}
+                            onClick={retrySubjects}
+                          >
+                            <T>Try again</T>
+                          </Button>
+                        </div>
+                      </Show>
                     }
                   >
                     <div class="space-y-2">
