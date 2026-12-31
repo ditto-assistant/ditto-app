@@ -78,7 +78,7 @@ const updatePersonalAutoTopUp = ({ body }: RouteContext) => {
   // Like the backend: without the fee agreed to, refills start at $25.
   const terms =
     body.acceptProcessingFee === true
-      ? autoTopUpTerms(next, next.amountCents)
+      ? autoTopUpTerms(cardAskAutoTopUp, next.amountCents)
       : FEE_FREE_TERMS
   if (
     next.enabled &&

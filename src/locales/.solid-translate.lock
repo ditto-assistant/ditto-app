@@ -85262,9 +85262,9 @@
       "source": "Auto-top-up is off because your saved refill amount is below the minimum. Check the amount and turn auto-top-up back on.",
       "hash": "ad6f763e86fdd619"
     },
-    "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.": {
-      "source": "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.",
-      "hash": "970139f42681e664"
+    "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, fees and tax included. Change it or turn it off anytime in Settings › Usage.": {
+      "source": "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, fees and tax included. Change it or turn it off anytime in Settings › Usage.",
+      "hash": "5afc93d1ef50852a"
     },
     "Card saved. Turn on auto top-up?": {
       "source": "Card saved. Turn on auto top-up?",
@@ -85670,9 +85670,9 @@
       "source": "When your balance falls below the threshold, add your chosen amount. The monthly limit includes fees and tax and resets on the first day of each month (UTC).",
       "hash": "1232e7883adb5501"
     },
-    "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.": {
-      "source": "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.",
-      "hash": "ca16eea90420e36c"
+    "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going. Each time, your card is charged {2} plus any tax, which includes a {3} processing fee.": {
+      "source": "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going. Each time, your card is charged {2} plus any tax, which includes a {3} processing fee.",
+      "hash": "2cb9cf5dc130c644"
     },
     "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.": {
       "source": "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.",
@@ -85702,9 +85702,9 @@
       "source": "You're offline. Your message is still in the box; send it when you reconnect.",
       "hash": "a068f6cb8df68f7c"
     },
-    "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.": {
-      "source": "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.",
-      "hash": "3fc6ea92ca0ac3df"
+    "Your balance is {0}, so the first {1} charge, plus any tax, happens as soon as you turn this on.": {
+      "source": "Your balance is {0}, so the first {1} charge, plus any tax, happens as soon as you turn this on.",
+      "hash": "c029e67dcc6ceb81"
     },
     "Your refills have no processing fee. Changing the top-up amount adds one.": {
       "source": "Your refills have no processing fee. Changing the top-up amount adds one.",
