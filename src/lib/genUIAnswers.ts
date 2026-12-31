@@ -25,6 +25,9 @@ export const GEN_UI_SKIP_ACTION_ID = "skip_question"
 export const isGenUISkip = (answer: GenUIAnswer): boolean =>
   answer.actionId === GEN_UI_SKIP_ACTION_ID
 
+/** The action id a card sends when the person types an answer of their own. */
+export const GEN_UI_FREE_TEXT_ACTION_ID = "free_text_reply"
+
 const [answers, setAnswers] = createSignal<ReadonlyMap<string, GenUIAnswer>>(
   new Map()
 )
