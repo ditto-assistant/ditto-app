@@ -35,6 +35,11 @@ import {
   pendingPixelStage,
   resetPixelStage,
 } from "@/lib/pixelStage"
+import {
+  pendingCommandMessages,
+  pendingCommandScopeKey,
+  setPendingCommandRevision,
+} from "@/lib/pendingCommandMessages"
 import { setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
 import { ensureStudentPrivateThread } from "@/lib/studentPrivateThread"
 import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
@@ -3279,6 +3284,47 @@ describe("BotSidebar", () => {
     expect(screen.getByLabelText("120 unread messages")).toHaveTextContent(
       "99+"
     )
+  })
+
+  it("shows a message whose reply was stopped before it had text, as soon as it stops", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops agent",
+        lastMessage: {
+          at: new Date("2026-10-30T10:00:00Z"),
+          threadId: "ops-main",
+          text: "Deploy finished",
+          senderName: "",
+          fromSelf: false,
+        },
+      }),
+    ]
+    const scope = pendingCommandScopeKey("u1", "", "ops-main")
+    const row = {
+      id: "remote-turn-1",
+      input: [{ type: "text" as const, content: "Reply only OK" }],
+      timestamp: new Date("2026-10-30T10:01:00Z"),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    try {
+      pendingCommandMessages.set(scope, [{ ...row, output: [] }])
+      render(() => <BotSidebar />)
+      expect(screen.getByText("Deploy finished")).toBeVisible()
+      pendingCommandMessages.set(scope, [
+        {
+          ...row,
+          output: [{ type: "text", content: "_You stopped this response._" }],
+        },
+      ])
+      setPendingCommandRevision((revision) => revision + 1)
+      flush()
+      expect(screen.getByText("You: Reply only OK")).toBeVisible()
+      expect(screen.queryByText("Deploy finished")).toBeNull()
+    } finally {
+      pendingCommandMessages.delete(scope)
+    }
   })
 
   it("gives phone-home rows a compact time that advances while home stays open", () => {
