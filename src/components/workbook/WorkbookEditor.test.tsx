@@ -1429,6 +1429,35 @@ describe("Workbook editor persistence and permissions", () => {
       toolbar().queryByRole("button", { name: "Undo workbook changes" })
     ).toBeDisabled()
   })
+  it("counts typed money and percentages and keeps their look", async () => {
+    await seedDraft(3, false)
+    mount()
+    await waitFor(() => firstRow().getByRole("button", { name: "A1: 42" }))
+    const bar = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    const type = async (cell: RegExp, text: string) => {
+      await fireEvent.click(firstRow().getByRole("button", { name: cell }))
+      flush()
+      await fireEvent.input(bar, { target: { value: text } })
+      flush()
+      await fireEvent.blur(bar)
+      flush()
+    }
+    await type(/^A1:/, "50%")
+    await type(/^B1:/, "$1,200")
+    await type(/^C1:/, "=SUM(A1:B1)")
+    expect(firstRow().getByRole("button", { name: "A1: 50%" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "B1: $1,200" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "C1: 1200.5" })).toBeVisible()
+    // A percentage is edited as one: 60 typed over 50% is 60%, not 6000%.
+    await fireEvent.click(firstRow().getByRole("button", { name: "A1: 50%" }))
+    flush()
+    expect(bar).toHaveValue("50%")
+    await type(/^A1:/, "60")
+    expect(firstRow().getByRole("button", { name: "A1: 60%" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "C1: 1200.6" })).toBeVisible()
+  })
   it("does not copy a read-only cell when Cut is pressed", async () => {
     await seedDraft(3, false)
     mount(false)
