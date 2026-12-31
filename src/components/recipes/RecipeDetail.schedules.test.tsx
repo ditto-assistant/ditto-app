@@ -81,7 +81,7 @@ vi.mock("@/components/workflows/startGuide", () => ({
 }))
 vi.mock("@/components/workflows/WorkflowEditor", () => ({
   WorkflowEditor: (props: Record<string, unknown>) => {
-    mocks.editorProps = { existing: props.existing }
+    mocks.editorProps = { existing: props.existing, onDone: props.onDone }
     return <p>Editor</p>
   },
 }))
@@ -146,6 +146,7 @@ function show(
     onSelectRun: vi.fn(),
     onSelectScheduleRun: vi.fn(),
     onRemoveSchedule: vi.fn(),
+    onPageChange: vi.fn(),
   }
   render(() => (
     <ConfirmationDialogProvider>
@@ -233,6 +234,45 @@ describe("a workflow page's schedule", () => {
         existing: { recipeId: "r1", automationId: "a2" },
       })
     )
+  })
+
+  it("starts at the top when the editor opens and when it closes", async () => {
+    const { onPageChange } = show([schedule()])
+    expect(onPageChange).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await screen.findByText("Editor")
+    expect(onPageChange).toHaveBeenCalledOnce()
+    ;(mocks.editorProps!.onDone as () => void)()
+    flush()
+    expect(screen.queryByText("Editor")).toBeNull()
+    expect(onPageChange).toHaveBeenCalledTimes(2)
+  })
+
+  it("lists only the limits that a workflow's schedule applies", () => {
+    show([
+      schedule({
+        maxRuns: 10,
+        runCount: 3,
+        disableOnFailureCount: 2,
+        expiresAt: "2027-02-01T09:00:00Z",
+      }),
+    ])
+    const value = (label: string) =>
+      section().getByText(label).nextSibling?.textContent
+    expect(value("If the last run isn't finished")).toBe("skip the next one")
+    expect(value("Runs so far")).toBe("3 of 10")
+    expect(value("Cost so far")).toMatch(/ \(no limit\)$/)
+    expect(value("Pauses itself after")).toBe("2 failed runs in a row")
+    expect(value("Ends on")).toMatch(/2027/)
+    // Never applied to a workflow's steps.
+    for (const label of [
+      "Time limit per run",
+      "Most tool calls per run",
+      "Most AI turns per run",
+      "Cost limit per run",
+      "Tools it can use",
+    ])
+      expect(section().queryByText(label)).toBeNull()
   })
 
   it("says so when the schedule to edit was removed elsewhere", async () => {

@@ -69,69 +69,80 @@ function mainRows(x: Automation, t: TranslateFn, ofWorkflow: boolean): Row[] {
   ])
 }
 
-function moreRows(x: Automation, t: TranslateFn): Row[] {
+function duration(seconds: number, t: TranslateFn): string {
+  if (seconds < 60 || seconds % 60)
+    return t(msg("{{count}} sec"), { count: seconds })
+  return t(msg("{{count}} min"), { count: seconds / 60 })
+}
+
+function pausesAfter(x: Automation, t: TranslateFn): string {
+  const count = x.disableOnFailureCount
+  if (count === 1) return t(msg("1 failed run"))
+  if (count) return t(msg("{{count}} failed runs in a row"), { count })
+  // No explicit limit still has a safety net (backend
+  // fn_automation_failure_pauses): "off" was never true of it.
+  return t(msg("5 failed runs in a row, over at least 6 hours"))
+}
+
+function moreRows(x: Automation, t: TranslateFn, ofWorkflow: boolean): Row[] {
+  const noLimit = t(msg("no limit"))
+  const soFar = (used: string, limit: string | undefined) =>
+    limit
+      ? t(msg("{{used}} of {{limit}}"), { used, limit })
+      : t(msg("{{used}} (no limit)"), { used })
+  // These limit a run without a workflow. A workflow's steps have their own,
+  // and the backend never applies the schedule's to them.
+  const runRows: Array<[string, string | undefined]> = ofWorkflow
+    ? []
+    : [
+        [t(msg("Time limit per run")), duration(x.timeoutSeconds, t)],
+        [t(msg("Most tool calls per run")), String(x.maxToolCalls)],
+        [t(msg("Most AI turns per run")), String(x.maxTurns)],
+        [
+          t(msg("Cost limit per run")),
+          x.maxCostMillicents ? fmtCost(x.maxCostMillicents, t) : noLimit,
+        ],
+        [
+          t(msg("Tools it can use")),
+          x.allowedTools.length ? x.allowedTools.join(", ") : t(msg("all")),
+        ],
+        [
+          t(msg("Tools it can use without asking")),
+          x.autoApproveTools.length ? x.autoApproveTools.join(", ") : undefined,
+        ],
+      ]
   return present([
     [
-      t(msg("Concurrency")),
+      t(msg("If the last run isn't finished")),
       x.concurrencyPolicy === "allow"
-        ? t(msg("allow overlap"))
-        : t(msg("skip while active")),
-    ],
-    [t(msg("Per-run timeout")), `${x.timeoutSeconds}s`],
-    [t(msg("Max tool calls")), String(x.maxToolCalls)],
-    [t(msg("Max turns")), String(x.maxTurns)],
-    [
-      t(msg("Per-run cost cap")),
-      x.maxCostMillicents ? fmtCost(x.maxCostMillicents, t) : t(msg("none")),
+        ? t(msg("start the next one anyway"))
+        : t(msg("skip the next one")),
     ],
     [
-      t(msg("Lifetime budget")),
-      x.budgetMillicents
-        ? `${fmtCost(x.spentMillicents, t)} / ${fmtCost(x.budgetMillicents, t)}`
-        : t(msg("{{spent}} spent (no cap)"), {
-            spent: fmtCost(x.spentMillicents, t),
-          }),
+      t(msg("Runs so far")),
+      soFar(String(x.runCount), x.maxRuns ? String(x.maxRuns) : undefined),
     ],
     [
-      t(msg("Runs")),
-      x.maxRuns
-        ? `${x.runCount} / ${x.maxRuns}`
-        : t(msg("{{count}} (no cap)"), { count: x.runCount }),
+      t(msg("Cost so far")),
+      soFar(
+        fmtCost(x.spentMillicents, t),
+        x.budgetMillicents ? fmtCost(x.budgetMillicents, t) : undefined
+      ),
     ],
     [
-      t(msg("Avg cost / run")),
+      t(msg("Average cost per run")),
       x.runCount > 0 && x.spentMillicents > 0
         ? fmtCost(x.spentMillicents / x.runCount, t)
         : undefined,
     ],
+    ...runRows,
+    [t(msg("Pauses itself after")), pausesAfter(x, t)],
     [
-      t(msg("Failure auto-pause")),
-      x.disableOnFailureCount
-        ? t(msg("after {{count}} (current streak {{streak}})"), {
-            count: x.disableOnFailureCount,
-            streak: x.consecutiveFailures,
-          })
-        : // No explicit limit still has a safety net (backend
-          // fn_automation_failure_pauses): "off" was never true of it.
-          t(
-            msg(
-              "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})"
-            ),
-            { streak: x.consecutiveFailures }
-          ),
+      t(msg("Failed runs in a row now")),
+      x.consecutiveFailures > 0 ? String(x.consecutiveFailures) : undefined,
     ],
-    [t(msg("Starts")), x.startAt ? fmtDateTime(x.startAt) : undefined],
-    [t(msg("Expires")), x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
-    [
-      t(msg("Allowed tools")),
-      x.allowedTools.length
-        ? x.allowedTools.join(", ")
-        : t(msg("all available")),
-    ],
-    [
-      t(msg("Auto-approved tools")),
-      x.autoApproveTools.length ? x.autoApproveTools.join(", ") : undefined,
-    ],
+    [t(msg("Starts on")), x.startAt ? fmtDateTime(x.startAt) : undefined],
+    [t(msg("Ends on")), x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
   ])
 }
 
@@ -173,8 +184,10 @@ export const AutomationSettings: Component<{
         <summary class="cursor-pointer text-muted-foreground">
           <T>More settings</T>
         </summary>
-        <dl class="mt-1 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-          <Rows rows={moreRows(props.automation, t)} />
+        <dl class="mt-1 grid grid-cols-[fit-content(50%)_1fr] gap-x-4 gap-y-1">
+          <Rows
+            rows={moreRows(props.automation, t, props.ofWorkflow ?? false)}
+          />
         </dl>
       </details>
     </section>

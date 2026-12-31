@@ -48,6 +48,14 @@ describe("CronBuilder", () => {
     expect(second.cron()).toBe("30 7 * * 5")
   })
 
+  it("says that months without the chosen day are skipped", () => {
+    const first = setup("0 9 28 * *")
+    expect(screen.queryByText(/are skipped/)).toBeNull()
+    first.unmount()
+    setup("0 9 31 * *")
+    expect(screen.getByText(/are skipped/)).toBeVisible()
+  })
+
   it("names the repeat select and the day buttons", () => {
     setup("0 10 * * 0")
     expect(screen.getByRole("combobox", { name: "Repeats" })).toBeTruthy()

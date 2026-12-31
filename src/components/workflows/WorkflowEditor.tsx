@@ -457,6 +457,16 @@ export const WorkflowEditor: Component<{
   )
   const keepsSavedRun = () =>
     f.runMode === "once" && !!savedRunAt && f.runAt === savedRunAt
+  // Likewise the end time of a saved schedule that is over.
+  const savedEnd = untrack(() =>
+    savedWorkflow() &&
+    props.existing?.automationId &&
+    props.seedSchedule?.runMode === "cron"
+      ? props.seedSchedule.expiresAt
+      : undefined
+  )
+  const keepsSavedEnd = () =>
+    f.runMode === "cron" && !!savedEnd && f.expiresAt === savedEnd
   const hasPassed = (localTime: string) =>
     !(new Date(localTime).getTime() > Date.now())
   // Moves when the picked time passes with the form open, so the page says so.
@@ -466,17 +476,23 @@ export const WorkflowEditor: Component<{
     return f.runMode === "once" && !!f.runAt && hasPassed(f.runAt)
   }
   const needsLaterTime = () => runAtPassed() && !keepsSavedRun()
+  const endPassed = () => {
+    clock()
+    return f.runMode === "cron" && !!f.expiresAt && hasPassed(f.expiresAt)
+  }
+  const needsLaterEnd = () => endPassed() && !keepsSavedEnd()
   createEffect(
-    () => (f.runMode === "once" ? f.runAt : ""),
-    (runAt) => {
-      if (!runAt || hasPassed(runAt)) return
-      const at = new Date(runAt).getTime()
+    () =>
+      f.runMode === "once" ? f.runAt : f.runMode === "cron" ? f.expiresAt : "",
+    (picked) => {
+      if (!picked || hasPassed(picked)) return
+      const at = new Date(picked).getTime()
       let timer: ReturnType<typeof setTimeout>
       // In steps: one long timeout overflows past 24 days.
       const wait = () => {
         timer = setTimeout(
           () => {
-            if (hasPassed(runAt)) setClock(Date.now())
+            if (hasPassed(picked)) setClock(Date.now())
             else wait()
           },
           Math.min(at - Date.now(), 60 * 60 * 1000)
@@ -583,7 +599,12 @@ export const WorkflowEditor: Component<{
     quietSuccess: !savedWorkflow(),
     quietError: !savedWorkflow(),
   })
-  const updateAutomation = useUpdateAutomation({ quietError: true })
+  // Saving the workflow already says "Workflow updated". The schedule is
+  // written each time, so its own toast would claim a change nobody made.
+  const updateAutomation = useUpdateAutomation({
+    quietSuccess: true,
+    quietError: true,
+  })
   const deleteAutomation = useDeleteAutomation({ quietError: true })
 
   // Advanced (graph) mode renders the full editor (branches/loops/parallel)
@@ -1630,8 +1651,11 @@ export const WorkflowEditor: Component<{
       f.runMode === "cron"
         ? Math.max(0, Math.floor(Number(f.maxRuns) || 0))
         : 0,
-    expiresAt:
-      f.runMode === "cron" && f.expiresAt
+    // Left alone, it goes back exactly as it came (see runAt in scheduleSpec).
+    expiresAt: keepsSavedEnd()
+      ? (props.existing?.keepAutomation?.expiresAt ??
+        new Date(f.expiresAt).toISOString())
+      : f.runMode === "cron" && f.expiresAt
         ? new Date(f.expiresAt).toISOString()
         : null,
   })
@@ -1753,6 +1777,7 @@ export const WorkflowEditor: Component<{
     const invalid = validationError()
     if (invalid) return invalid
     if (needsLaterTime()) return t(msg("Pick a time in the future."))
+    if (needsLaterEnd()) return t(msg("Pick an end time in the future."))
     if (!inChat() && !isWorkflowRoutingValid(outputRouting())) {
       return t(msg("Enter a chat thread ID for output delivery."))
     }
@@ -2976,6 +3001,8 @@ export const WorkflowEditor: Component<{
                   })
                 }}
                 class="max-w-xs"
+                aria-invalid={needsLaterEnd() ? "true" : undefined}
+                aria-describedby={endPassed() ? "wf-end-passed" : undefined}
               />
             </label>
             <Show when={Boolean(f.maxRuns || f.expiresAt)}>
@@ -2991,6 +3018,21 @@ export const WorkflowEditor: Component<{
               </TextAction>
             </Show>
           </div>
+          <Show when={endPassed()}>
+            <p
+              id="wf-end-passed"
+              class={needsLaterEnd() ? "text-xs text-destructive" : helperText}
+            >
+              {needsLaterEnd() ? (
+                <T>Pick an end time in the future.</T>
+              ) : (
+                <T>
+                  This end time has passed. Pick a later one to start the
+                  schedule again.
+                </T>
+              )}
+            </p>
+          </Show>
           <p class={helperText}>
             <T>
               Leave blank to run indefinitely. Failed scheduled runs count

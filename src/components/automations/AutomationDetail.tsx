@@ -66,6 +66,8 @@ export const AutomationDetail: Component<{
   // there, the same place "Configure" in the list goes, instead of to the
   // schedule form here.
   onEdit?: () => void
+  // The editor opened over this page, or closed back to it.
+  onPageChange?: () => void
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
@@ -81,6 +83,10 @@ export const AutomationDetail: Component<{
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const [editing, setEditing] = createSignal(false)
+  // The page and its editor swap in place, so each starts at its top.
+  createEffect(editing, (_, previous) => {
+    if (previous !== undefined) props.onPageChange?.()
+  })
   // Closing the editor removes the button that was pressed. Focus goes back to
   // Edit, which mounts again with this page, instead of falling to <body>.
   let editButton: HTMLButtonElement | undefined

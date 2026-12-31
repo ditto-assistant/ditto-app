@@ -1030,10 +1030,6 @@
       "hash": "e3d6d4345ad8bde8",
       "source": "{{count}} more"
     },
-    "{{count}} (no cap)": {
-      "hash": "2fcb4f8b1af524a4",
-      "source": "{{count}} (no cap)"
-    },
     "{{count}} / {{max}} runs": {
       "hash": "bedaddd6f19d84c8",
       "source": "{{count}} / {{max}} runs"
@@ -1414,10 +1410,6 @@
       "hash": "fd5a98f564074004",
       "source": "Advanced: token JSON config"
     },
-    "after {{count}} (current streak {{streak}})": {
-      "hash": "cd1bbfeb85a822d7",
-      "source": "after {{count}} (current streak {{streak}})"
-    },
     "again.": {
       "hash": "4976e23dbe3080d2",
       "source": "again."
@@ -1562,10 +1554,6 @@
       "hash": "a52ace420f2175d0",
       "source": "All"
     },
-    "all available": {
-      "hash": "8a3c56ec919b6b8c",
-      "source": "all available"
-    },
     "All conversations": {
       "hash": "ecf200f4c2e5f330",
       "source": "All conversations"
@@ -1634,10 +1622,6 @@
       "hash": "56ac845a2003260f",
       "source": "Allow all"
     },
-    "allow overlap": {
-      "hash": "e74195fcfe036bfd",
-      "source": "allow overlap"
-    },
     "Allow overlapping runs": {
       "hash": "89dda38dc294e628",
       "source": "Allow overlapping runs"
@@ -1645,10 +1629,6 @@
     "Allowed": {
       "hash": "1bb201d188352e9b",
       "source": "Allowed"
-    },
-    "Allowed tools": {
-      "hash": "73f3619da32094de",
-      "source": "Allowed tools"
     },
     "Already have an account?": {
       "hash": "e77fea936d3e0118",
@@ -1989,10 +1969,6 @@
     "available: {{key}}": {
       "hash": "f3b44e5e41af57e0",
       "source": "available: {{key}}"
-    },
-    "Avg cost / run": {
-      "hash": "6b9f448f56909a1a",
-      "source": "Avg cost / run"
     },
     "Awaiting approval": {
       "hash": "ae25c9b1d366d159",
@@ -4618,10 +4594,6 @@
       "hash": "e2f8abfd15409201",
       "source": "Failed {{count}} times in a row"
     },
-    "Failure auto-pause": {
-      "hash": "36870807c8d19020",
-      "source": "Failure auto-pause"
-    },
     "Fan out": {
       "hash": "bfea293af734c641",
       "source": "Fan out"
@@ -4985,10 +4957,6 @@
     "Let's brainstorm something": {
       "hash": "2130870270b7ff97",
       "source": "Let's brainstorm something"
-    },
-    "Lifetime budget": {
-      "hash": "e4d8b974651b56c2",
-      "source": "Lifetime budget"
     },
     "Lifetime budget ($)": {
       "hash": "5ef67eb850fad1eb",
@@ -6282,10 +6250,6 @@
       "hash": "e3ecee64b2a9e2e1",
       "source": "per item"
     },
-    "Per-run cost cap": {
-      "hash": "2966ab4955000a98",
-      "source": "Per-run cost cap"
-    },
     "Per-run cost cap ($)": {
       "hash": "f737a676639eda6f",
       "source": "Per-run cost cap ($)"
@@ -6293,10 +6257,6 @@
     "Per-run limits": {
       "hash": "6d45ab878a2e5610",
       "source": "Per-run limits"
-    },
-    "Per-run timeout": {
-      "hash": "abaf6279f3f70db7",
-      "source": "Per-run timeout"
     },
     "Permanently delete this workspace": {
       "hash": "559681306b891100",
@@ -7977,10 +7937,6 @@
     "Skip while a run is active": {
       "hash": "5420482a6c1b99cf",
       "source": "Skip while a run is active"
-    },
-    "skip while active": {
-      "hash": "41941dc3228e4785",
-      "source": "skip while active"
     },
     "Slack connected!": {
       "hash": "ef50fa5a7c31b4a8",
@@ -10146,10 +10102,6 @@
       "hash": "e39ea7a94d8cfb95",
       "source": "{{spent}} spent"
     },
-    "{{spent}} spent (no cap)": {
-      "hash": "b20a5040dbae05f7",
-      "source": "{{spent}} spent (no cap)"
-    },
     "{{type}} Preview": {
       "hash": "6b335c1ed8fe089f",
       "source": "{{type}} Preview"
@@ -10425,10 +10377,6 @@
     "Authorizing...": {
       "hash": "c9e27fc4ec2dc3a5",
       "source": "Authorizing..."
-    },
-    "Auto-approved tools": {
-      "hash": "61546176888c8378",
-      "source": "Auto-approved tools"
     },
     "Auto-pause after N failures": {
       "hash": "4f007c363a8e9d32",
@@ -22941,10 +22889,6 @@
     "Automatic recall": {
       "hash": "020a857e98976291",
       "source": "Automatic recall"
-    },
-    "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})": {
-      "hash": "6a30289beb7a6767",
-      "source": "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})"
     },
     "Automation": {
       "hash": "d909750b1bbb71a3",
@@ -95405,6 +95349,114 @@
     "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended.": {
       "hash": "351f655743801bd8",
       "source": "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended."
+    },
+    "Pick an end time in the future.": {
+      "hash": "95d69bf6be72305f",
+      "source": "Pick an end time in the future."
+    },
+    "This end time has passed. Pick a later one to start the schedule again.": {
+      "hash": "b27a82b9870b4c26",
+      "source": "This end time has passed. Pick a later one to start the schedule again."
+    },
+    "Months without a day {{day}} are skipped.": {
+      "hash": "5cbc04061b8805d2",
+      "source": "Months without a day {{day}} are skipped."
+    },
+    "{{count}} sec": {
+      "hash": "c6494c5b02bf5ae5",
+      "source": "{{count}} sec"
+    },
+    "{{count}} min": {
+      "hash": "70ff3490c559ec42",
+      "source": "{{count}} min"
+    },
+    "{{count}} failed runs in a row": {
+      "hash": "69902af775fda7e7",
+      "source": "{{count}} failed runs in a row"
+    },
+    "5 failed runs in a row, over at least 6 hours": {
+      "hash": "fd08375ce8219471",
+      "source": "5 failed runs in a row, over at least 6 hours"
+    },
+    "no limit": {
+      "hash": "b53557b24e111e0f",
+      "source": "no limit"
+    },
+    "{{used}} of {{limit}}": {
+      "hash": "a3e0bb4b2c93501d",
+      "source": "{{used}} of {{limit}}"
+    },
+    "{{used}} (no limit)": {
+      "hash": "007e7579e82fe8f5",
+      "source": "{{used}} (no limit)"
+    },
+    "Time limit per run": {
+      "hash": "dfa2e5c317a2a9d9",
+      "source": "Time limit per run"
+    },
+    "Most tool calls per run": {
+      "hash": "d3504fd45eddea07",
+      "source": "Most tool calls per run"
+    },
+    "Most AI turns per run": {
+      "hash": "9f5185b68b58f258",
+      "source": "Most AI turns per run"
+    },
+    "Cost limit per run": {
+      "hash": "c9f8e7a8e4cff06e",
+      "source": "Cost limit per run"
+    },
+    "Tools it can use": {
+      "hash": "028ee1f57c780986",
+      "source": "Tools it can use"
+    },
+    "Tools it can use without asking": {
+      "hash": "f0e2b8dbb27c5a99",
+      "source": "Tools it can use without asking"
+    },
+    "all": {
+      "hash": "5ef5ef0364b6939c",
+      "source": "all"
+    },
+    "If the last run isn't finished": {
+      "hash": "28a1f4034d5c8b8d",
+      "source": "If the last run isn't finished"
+    },
+    "start the next one anyway": {
+      "hash": "f65826cf69a283e6",
+      "source": "start the next one anyway"
+    },
+    "skip the next one": {
+      "hash": "0a7293c905eaa540",
+      "source": "skip the next one"
+    },
+    "Runs so far": {
+      "hash": "5ea665bb01c3f790",
+      "source": "Runs so far"
+    },
+    "Cost so far": {
+      "hash": "535f2553f77d28a5",
+      "source": "Cost so far"
+    },
+    "Average cost per run": {
+      "hash": "3917e9f4a83391af",
+      "source": "Average cost per run"
+    },
+    "Pauses itself after": {
+      "hash": "a238a4c49077fe21",
+      "source": "Pauses itself after"
+    },
+    "Failed runs in a row now": {
+      "hash": "9db5bd7a2dcee2b7",
+      "source": "Failed runs in a row now"
+    },
+    "Starts on": {
+      "hash": "642efcf146d12253",
+      "source": "Starts on"
+    },
+    "Ends on": {
+      "hash": "bfd9598957799ce4",
+      "source": "Ends on"
     },
     "Avoid offering to send an agent that is already transferring": {
       "source": "Avoid offering to send an agent that is already transferring",
