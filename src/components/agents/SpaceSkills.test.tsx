@@ -52,6 +52,19 @@ function mount(kg: string, uid: string, refresh = async () => {}) {
   fireEvent.click(screen.getByText(/\/report/))
 }
 describe("space skill folders", () => {
+  it("prevents repeated Enter from toggling an existing skill folder", () => {
+    mount("here", "person")
+    const summary = screen.getByText(/\/report/)
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(summary, held)).toBe(false)
+    expect(fireEvent.keyDown(summary, { ...held, isComposing: true })).toBe(
+      true
+    )
+    expect(fireEvent.keyDown(summary, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(summary, { key: "Enter" })
+    expect(fireEvent.keyDown(summary, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(summary, { key: " " })).toBe(true)
+  })
   it("does not toggle the new folder closed on repeated Enter", () => {
     mount("here", "person")
     const toggle = screen.getByText("New skill folder")

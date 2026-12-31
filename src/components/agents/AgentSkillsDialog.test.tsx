@@ -204,6 +204,29 @@ describe("AgentSkillsDialog", () => {
       await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
     }
   )
+  it("keeps the skill import open when Enter is held", async () => {
+    show()
+    const summary = await screen.findByText("Import a SKILL.md")
+    const details = summary.closest("details")!
+    const enter = async (repeat: boolean) => {
+      if (fireEvent.keyDown(summary, { key: "Enter", repeat }))
+        await fireEvent.click(summary, { detail: 0 })
+    }
+    await enter(false)
+    expect(details.open).toBe(true)
+    await enter(true)
+    expect(details.open).toBe(true)
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(summary, { ...held, isComposing: true })).toBe(
+      true
+    )
+    expect(fireEvent.keyDown(summary, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(summary, { key: "Enter" })
+    await enter(false)
+    expect(details.open).toBe(false)
+    await fireEvent.click(summary)
+    expect(details.open).toBe(true)
+  })
   it("lets the Markdown file picker shrink on narrow screens", async () => {
     show()
     await fireEvent.click(await screen.findByText("Import a SKILL.md"))

@@ -656,7 +656,17 @@ export function AgentSkillsDialog(props: {
               </div>
             </Show>
             <details class="rounded-md border p-3">
-              <summary class="cursor-pointer text-sm font-medium">
+              <summary
+                class="cursor-pointer text-sm font-medium"
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    event.repeat &&
+                    !isComposingKey(event)
+                  )
+                    event.preventDefault()
+                }}
+              >
                 <T>Import a SKILL.md</T>
               </summary>
               <div class="mt-3 grid gap-3">

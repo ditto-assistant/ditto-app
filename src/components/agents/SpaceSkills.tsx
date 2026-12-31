@@ -194,7 +194,10 @@ export function SpaceSkills(props: {
             )
           return (
             <details class="rounded-lg border border-border p-3">
-              <summary class="cursor-pointer break-words text-sm font-medium">
+              <summary
+                class="cursor-pointer break-words text-sm font-medium"
+                onKeyDown={preventRepeatedEnter}
+              >
                 /{folder.skill.name}{" "}
                 <span class="text-muted-foreground">
                   {" "}
