@@ -3181,6 +3181,20 @@ describe("ThreadProvider", () => {
     )
   })
 
+  it("reads a thread's stored metadata with keys the app doesn't know (DITTO-5182)", async () => {
+    const metadata = { description: "Finds papers", manual_title: true }
+    threadMocks.fetchWithDittoHeaders
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ...makeSession("thread-1"), metadata }),
+      })
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+    const threads = renderThreadProvider()
+
+    expect(await threads().readThreadMetadata("thread-1")).toEqual(metadata)
+    await expect(threads().readThreadMetadata("thread-1")).rejects.toThrow()
+  })
+
   // Creating stores no description; it came back empty after a reload.
   it("saves a new agent's description after creating it, keeping its other metadata (DITTO-4168)", async () => {
     threadMocks.fetchWithDittoHeaders.mockImplementation(async () => ({

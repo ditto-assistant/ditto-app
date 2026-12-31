@@ -8,7 +8,8 @@ import {
   type MockChatSidebarResult,
   simulatorSessionsForGraph,
 } from "./mockChatSidebar"
-import { updateSimulatorSession } from "./mockChatState"
+import { simulatorSessions, updateSimulatorSession } from "./mockChatState"
+import { restoreSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 
 const ItemSchema = z.object({
   id: z.number().int(),
@@ -115,6 +116,8 @@ export function handleMockAgentSettings(
   if (sessionMatch) {
     // Collection creation/listing and DELETE retain their existing handlers.
     if (method !== "GET" && method !== "PATCH") return null
+    // Tabs share one store, so another tab's saved settings count here too.
+    restoreSimulatorSessionMetadata(simulatorSessions)
     const kg = url.searchParams.get("kg") ?? ""
     const id = decodeURIComponent(sessionMatch[1]!)
     const mainRequest = id === "main" || id.startsWith("main:")
