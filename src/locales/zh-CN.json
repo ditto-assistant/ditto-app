@@ -5,6 +5,8 @@
   " and ": " 和 ",
   " and more": " 等更多",
   "-{{count}} removed": "-{{count}} 已移除",
+  "New folder: {{name}}": "新文件夹：{{name}}",
+  "Top level": "顶层",
   "—": "—",
   "— needs setup": "— 需要设置",
   "— roughly {0} more turns of headroom": "— 大约还可容纳 {0} 轮对话",

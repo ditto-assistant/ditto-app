@@ -1093,6 +1093,7 @@ function LibraryEntryMenu(props: { entry: LibraryEntry }) {
           <FileRowMenu
             artifact={props.entry.artifact}
             onOpen={() => directory.openLibraryEntry(props.entry)}
+            folders={directory.knownFolders}
             favorite={directory.isEntryFavorite(props.entry)}
             onToggleFavorite={toggleFavorite}
           />

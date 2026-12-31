@@ -1350,8 +1350,10 @@ describe("FilesDirectory", () => {
         directory.setQuery(term)
         flush()
         expect(directory.query()).toBe(term)
+        // The last settled list stays, so no prefix is fetched.
         expect(options.query()).toBe("")
-        expect(options.enabled()).toBe(false)
+        expect(options.enabled()).toBe(true)
+        expect(directory.categoryPending()).toBe(true)
         vi.advanceTimersByTime(100)
       }
       vi.advanceTimersByTime(150)
@@ -3217,6 +3219,44 @@ describe("FilesDirectory", () => {
     mocks.feed.bump()
     flush()
     expect(container).toHaveTextContent("43 KB")
+  })
+
+  it("offers every loaded file's folder, not a project's or a bookmark's (DITTO-5053)", () => {
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return null
+    }
+    const at = (id: string, path: string, more = {}) => ({
+      ...artifact,
+      id,
+      path,
+      ...more,
+    })
+    mocks.feed.loaded = [
+      {
+        items: [
+          at("a", "Work/2026/Plan.md"),
+          at("b", "Notes/One.md"),
+          at("c", "Notes/Two.md"),
+          at("d", "Top.md"),
+          at("e", "site/src/index.md", { metadata: { projectDir: "site" } }),
+          at("f", "bookmarks/Reply.md", { artifactType: "bookmark" }),
+        ],
+      },
+    ]
+    mocks.feed.bump()
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    flush()
+    expect(directory.knownFolders()).toEqual(["", "Notes", "Work/2026"])
+    // A filtered list still offers them all.
+    directory.selectFolderFilter("Notes")
+    flush()
+    expect(directory.knownFolders()).toEqual(["", "Notes", "Work/2026"])
   })
 
   it("keeps the sidebar's Docs count whatever the filters or search show", () => {

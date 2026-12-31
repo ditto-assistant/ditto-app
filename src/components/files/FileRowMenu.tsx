@@ -102,6 +102,8 @@ const FileRowDeleteDialog = lazy(() =>
 export default function FileRowMenu(props: {
   artifact: AgentArtifact
   onOpen: () => void
+  /** Folders "Move to folder…" offers. */
+  folders?: () => readonly string[]
   /** When given, the menu also offers Favorites (the Library's star). */
   favorite?: boolean
   onToggleFavorite?: () => void
@@ -363,6 +365,7 @@ export default function FileRowMenu(props: {
           <SpaceFileDialog
             file={props.artifact}
             action={mode}
+            folders={props.folders?.()}
             trigger={() => trigger}
             onClose={() => setAction(null)}
           />
