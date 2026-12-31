@@ -215,7 +215,8 @@ export default function FileRowMenu(props: {
             trigger = element
             // Cancel returns focus before keyup. Intercept repeats before Kobalte.
             const stopRepeat = (event: KeyboardEvent) => {
-              if (event.key !== "Enter" || !event.repeat) return
+              if ((event.key !== "Enter" && event.key !== " ") || !event.repeat)
+                return
               if (!isComposingKey(event)) event.preventDefault()
               event.stopPropagation()
             }

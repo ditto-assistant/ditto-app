@@ -136,18 +136,18 @@ describe("choosing from the file row menu (DITTO-4466)", () => {
   afterEach(cleanup)
 
   it.each(["Enter", " "])(
-    "ignores held Enter after Cancel and opens on a fresh %j",
+    "ignores held activation after Cancel and opens on a fresh %j",
     async (key) => {
       render(() => <FileRowMenu artifact={file} onOpen={() => ran("Open")} />)
       const trigger = screen.getByRole("button", { name: /file actions for/i })
       trigger.focus()
-      const held = { key: "Enter", repeat: true }
+      const held = { key, repeat: true }
       expect(fireEvent.keyDown(trigger, held)).toBe(false)
       expect(fireEvent.keyDown(trigger, { ...held, isComposing: true })).toBe(
         true
       )
       expect(fireEvent.keyDown(trigger, { ...held, keyCode: 229 })).toBe(true)
-      await fireEvent.keyUp(trigger, { key: "Enter" })
+      await fireEvent.keyUp(trigger, { key })
       expect(screen.queryByRole("menu")).toBeNull()
       expect(trigger).toHaveFocus()
       await fireEvent.keyDown(trigger, { key })
