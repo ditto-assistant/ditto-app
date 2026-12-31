@@ -773,7 +773,10 @@ describe("Space to-dos", () => {
     expect(screen.getByText(MISSING)).toBeTruthy()
     // Trying again can't bring it back.
     expect(screen.queryByRole("alert")).toBeNull()
-    expect(screen.getByRole("button", { name: "Back to board" })).toBeTruthy()
+    // Named in view, since phones have another back arrow in the top bar.
+    expect(
+      screen.getByRole("button", { name: "Back to board" }).textContent
+    ).toBe("Back to board")
   })
 
   it("says so for a key no to-do can have, without looking it up", () => {

@@ -136,12 +136,10 @@ export default function StudioSidebar(props: {
   }
   const [searchOpen, setSearchOpen] = createSignal(false)
   // The "Agents" heading (screen readers only) heads the list itself, not an
-  // app's chats or a history drilled into from it.
+  // app's chats or a history drilled into from it. Leaving a tool page such as
+  // Library or To-dos shows this same list (DITTO-5135).
   const onAgentsList = () =>
-    showChatHistory() &&
-    mainSurface() !== "temporary" &&
-    !codeActive() &&
-    !sidebarDrill()
+    mainSurface() !== "temporary" && !codeActive() && !sidebarDrill()
   return (
     <div class="studio-sidebar is-mobile is-mobile-home">
       {/* Phones have no drawer: this is the home screen (option A inbox).
@@ -213,9 +211,11 @@ export default function StudioSidebar(props: {
         </h1>
       </Show>
       <div class="studio-sidebar-scroll">
-        <Show when={!showChatHistory() || codeActive()}>
+        {/* Only Code replaces the agents here; over any other page this screen
+            is the agents already. */}
+        <Show when={codeActive()}>
           <BackToAgents
-            onBack={codeActive() ? props.onLeaveCodeList : undefined}
+            onBack={props.onLeaveCodeList}
             onNavigate={props.onNavigate}
           />
         </Show>

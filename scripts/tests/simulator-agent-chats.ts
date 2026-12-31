@@ -110,6 +110,15 @@ export async function selectChatFilter(
     .waitFor()
 }
 
+/**
+ * Phones: go from another page back to the chat that was open. The app menu is
+ * the agents list and has no row for this (DITTO-5135), and picking an agent
+ * there opens that agent's newest chat, so ask the simulator for it.
+ */
+export async function returnToOpenChat(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.returnToOpenChat())
+}
+
 export async function navigateMobilePrimary(
   page: Page,
   destination: "Library" | "Friends" | "Temporary"

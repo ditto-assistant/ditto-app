@@ -617,17 +617,24 @@ function Board(props: {
     <div class="flex justify-center">
       <Card class="w-full max-w-6xl">
         <CardHeader>
-          <CardTitle class="flex items-center gap-2">
-            <Show
-              when={props.issue}
-              fallback={<TodoGlyph name="board" class="size-6 text-primary" />}
+          {/* Says where it goes: on phones the top bar has a back arrow of its
+              own, which leaves for the agents (DITTO-5135). */}
+          <Show when={props.issue}>
+            <button
+              type="button"
+              class="-ml-2 inline-flex min-h-11 cursor-pointer items-center gap-2 self-start rounded-xl px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && event.repeat)
+                  event.preventDefault()
+              }}
+              onClick={() => props.onBack()}
             >
-              <TodoAction
-                icon="back"
-                label={t(msg("Back to board"))}
-                onClick={() => props.onBack()}
-              />
-            </Show>
+              <TodoGlyph name="back" />
+              <T>Back to board</T>
+            </button>
+          </Show>
+          <CardTitle class="flex items-center gap-2">
+            <TodoGlyph name="board" class="size-6 text-primary" />
             <PageHeading
               ref={(el: HTMLHeadingElement) => {
                 heading = el

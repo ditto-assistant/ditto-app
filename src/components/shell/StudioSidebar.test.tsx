@@ -1025,7 +1025,7 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       screen.getByRole("button", { name: "Search agents and chats" })
     ).toBeVisible()
-    expect(screen.getByRole("button", { name: "Tools" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Apps and tools" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
     await openMenu(screen.getByRole("button", { name: /Account menu for/ }))
     await choose(await screen.findByRole("menuitem", { name: "Settings" }))
@@ -1039,12 +1039,18 @@ describe("Studio sidebar: the agents pane", () => {
       screen.queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
     expect(mocks.cachedFeatures).not.toHaveBeenCalled()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Back to agents" })
-    )
-    flush()
-    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
   })
+  it.each(["settings", "files", "todos", "friends"])(
+    "is the agents screen itself over %s, with nothing to go back to (DITTO-5135)",
+    (surface) => {
+      mocks.surface = surface
+      render(() => <StudioSidebar mobile />)
+      expect(screen.getByRole("heading", { name: "Agents" })).toBeVisible()
+      expect(
+        screen.queryByRole("button", { name: "Back to agents" })
+      ).toBeNull()
+    }
+  )
   it("keeps temporary history, starting a new draft, reopening and deleting connected to the real local store", async () => {
     mocks.surface = "temporary"
     const chat = createTemporaryChat()
