@@ -51490,6 +51490,10 @@
       "hash": "b2cf8f000e9b9ca8",
       "source": "Merge or delete account"
     },
+    "Merge pull request": {
+      "hash": "4aa62232d8e439c5",
+      "source": "Merge pull request"
+    },
     "Merge request cancelled": {
       "hash": "e384ace0b8386d71",
       "source": "Merge request cancelled"
@@ -71122,6 +71126,10 @@
       "hash": "0642766ee53a8076",
       "source": "GitHub rate limit reached"
     },
+    "GitHub review": {
+      "hash": "5d662c9f6528bb24",
+      "source": "GitHub review"
+    },
     "GitHub review draft": {
       "hash": "06138e8716a234d6",
       "source": "GitHub review draft"
@@ -71809,10 +71817,6 @@
     "Prepare a new GitHub review draft for my confirmation. Keep this event and text.": {
       "hash": "d68a3e8db225a4f6",
       "source": "Prepare a new GitHub review draft for my confirmation. Keep this event and text."
-    },
-    "Prepare GitHub review": {
-      "hash": "bf402deae431b715",
-      "source": "Prepare GitHub review"
     },
     "Preparing a secure login card...": {
       "hash": "6fb7205e1bcff76d",
@@ -89425,6 +89429,10 @@
     "See organization billing options in the right place": {
       "source": "See organization billing options in the right place",
       "hash": "7d9a7bd8d56a2841"
+    },
+    "See result": {
+      "hash": "f354093b945b81a1",
+      "source": "See result"
     },
     "See results from your latest friend search": {
       "source": "See results from your latest friend search",

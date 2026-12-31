@@ -117,6 +117,10 @@ import {
   parseDeduplicatedToolResult,
 } from "./toolResultDedup"
 import {
+  personalPRActionDone,
+  personalPRActionLabel,
+} from "./personalPRActions"
+import {
   isAskUserQuestionResult,
   isAskUserQuestionTool,
   parseAskUserQuestions,
@@ -2327,8 +2331,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const getToolCallLabel = (part: ContentV2) => {
     if (!part.toolCall) return ""
     const { name, args } = part.toolCall
-    if (name === "personal_github_submit_review")
-      return t(msg("Prepare GitHub review"))
+    const personalPRAction = personalPRActionLabel(name)
+    if (personalPRAction) return t(personalPRAction)
     if (name === "show_personal_pr") return t(msg("Show PR evidence"))
     const meta = getToolMeta(name)
     if (
@@ -2785,6 +2789,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const rowLabel = () =>
           (status() === "error" && resultError()?.title) ||
           getToolCallLabel(part)
+        const personalPRDraft = () =>
+          !!personalPRActionLabel(name) &&
+          !personalPRActionDone(absorbedPayload().value)
         const statusSubtitle = () => {
           const error = resultError()
           if (error) return summarizeToolError(error)
@@ -2795,7 +2802,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             })
           }
           if (absorbedDedup()) return t(msg("Reused earlier result"))
-          if (status() === "done" && name === "personal_github_submit_review")
+          if (status() === "done" && personalPRDraft())
             return t(msg("Draft prepared"))
           if (status() === "no_result") return t(msg("No result recorded"))
           return ""
@@ -2853,12 +2860,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   label={t(msg("Running"))}
                 />
               </Show>
-              <Show
-                when={
-                  status() === "done" &&
-                  name !== "personal_github_submit_review"
-                }
-              >
+              <Show when={status() === "done" && !personalPRDraft()}>
                 <Check
                   size={14}
                   class="shrink-0 text-green-600 dark:text-green-400"
