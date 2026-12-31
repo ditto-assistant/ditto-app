@@ -96397,6 +96397,74 @@
     "Run workflows with the information they need": {
       "hash": "404d2f56e16a7690",
       "source": "Run workflows with the information they need"
+    },
+    "A smoother way to start a conversation": {
+      "source": "A smoother way to start a conversation",
+      "hash": "a7419cda7af9ca78"
+    },
+    "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click.": {
+      "source": "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click.",
+      "hash": "a97cbb01189e7423"
+    },
+    "Keep long launcher prompts in view": {
+      "source": "Keep long launcher prompts in view",
+      "hash": "220f9f9a76d1abc8"
+    },
+    "Start typing right after choosing an agent": {
+      "source": "Start typing right after choosing an agent",
+      "hash": "05401a28c40ade39"
+    },
+    "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing.": {
+      "source": "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing.",
+      "hash": "52984420c9369745"
+    },
+    "Browse your ChatGPT chats from the Desktop launcher": {
+      "hash": "8d8c68f4ce1ae463",
+      "source": "Browse your ChatGPT chats from the Desktop launcher"
+    },
+    "Clear mobile chat searches when you leave": {
+      "hash": "ec385ceea81f13c7",
+      "source": "Clear mobile chat searches when you leave"
+    },
+    "Close the Desktop launcher reliably": {
+      "hash": "312155276746f3c9",
+      "source": "Close the Desktop launcher reliably"
+    },
+    "Closing the phone drawer or pressing Escape now clears your All chats search, so an old search won’t filter the list the next time you open it.": {
+      "hash": "70939bfc19861938",
+      "source": "Closing the phone drawer or pressing Escape now clears your All chats search, so an old search won’t filter the list the next time you open it."
+    },
+    "Escape and clicks outside the launcher now dismiss it consistently, including when you reopen it quickly.": {
+      "hash": "ab67baf98f1e3410",
+      "source": "Escape and clicks outside the launcher now dismiss it consistently, including when you reopen it quickly."
+    },
+    "Find and open the conversations you need": {
+      "hash": "2b4d81f753593efa",
+      "source": "Find and open the conversations you need"
+    },
+    "Holding Enter while moving between memory topics no longer disrupts keyboard navigation.": {
+      "hash": "15b54b9c9db7e897",
+      "source": "Holding Enter while moving between memory topics no longer disrupts keyboard navigation."
+    },
+    "Keep memory topic navigation steady": {
+      "hash": "44d6425411e18527",
+      "source": "Keep memory topic navigation steady"
+    },
+    "Keep navigation and the launcher predictable": {
+      "hash": "a9f04894ea6fefc8",
+      "source": "Keep navigation and the launcher predictable"
+    },
+    "Keep workflow Try it results in view": {
+      "hash": "adc212049c9b8207",
+      "source": "Keep workflow Try it results in view"
+    },
+    "The launcher can now list chats from ChatGPT and open the conversation you choose. If ChatGPT needs to be brought into view first, the launcher lets you know and checks again once it is visible.": {
+      "hash": "fbc3217ec030ef72",
+      "source": "The launcher can now list chats from ChatGPT and open the conversation you choose. If ChatGPT needs to be brought into view first, the launcher lets you know and checks again once it is visible."
+    },
+    "When Try it takes you to a required workflow field or its report, the page now stays scrolled to the relevant content instead of jumping back to its previous position.": {
+      "hash": "3c940ed8a1445292",
+      "source": "When Try it takes you to a required workflow field or its report, the page now stays scrolled to the relevant content instead of jumping back to its previous position."
     }
   }
 }
