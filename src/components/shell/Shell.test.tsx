@@ -3176,9 +3176,7 @@ describe("Shell desktop sidebar", () => {
       ).toBeNull()
       expect(within(menu).queryByRole("link", { name: "Chats" })).toBeNull()
       const launcher = within(menu).getByRole("button", {
-        name: ["new-chat", "chat"].includes(surface)
-          ? "Apps and tools"
-          : "Tools",
+        name: "Apps and tools",
       })
       expect(launcher).toBeVisible()
       expect(launcher.closest(".mobile-home__bar")).not.toBeNull()
@@ -3313,14 +3311,16 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByText("Editor header")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
-    // Off the agents, the drawer offers the way back to them.
+    // The drawer is the agents screen, so it has no way back to them.
     expect(
-      within(drawer).getByRole("button", { name: "Back to agents" })
-    ).toBeVisible()
-    const menu = await openMenu(
-      within(drawer).getByRole("button", { name: "Tools" })
+      within(drawer).queryByRole("button", { name: "Back to agents" })
+    ).toBeNull()
+    const sheet = await openAppsSheet(
+      within(drawer).getByRole("button", { name: "Apps and tools" })
     )
-    await choose(within(menu).getByRole("menuitem", { name: "Friends" }))
+    await fireEvent.click(
+      within(sheet).getByRole("button", { name: "Friends" })
+    )
     expect(mocks.openPrimary).toHaveBeenCalledWith("friends")
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
@@ -4221,7 +4221,9 @@ describe("Shell desktop sidebar", () => {
     expect(
       within(drawer).queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
-    expect(within(drawer).getByRole("button", { name: "Tools" })).toBeVisible()
+    expect(
+      within(drawer).getByRole("button", { name: "Apps and tools" })
+    ).toBeVisible()
     expect(within(drawer).getByRole("list", { name: "Agents" })).toBeVisible()
     expect(
       within(drawer).queryByRole("region", { name: "Settings sections" })
@@ -4250,13 +4252,15 @@ describe("Shell desktop sidebar", () => {
     expect(
       drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
-    // The drawer keeps the agents, the launcher and a way back, never the
-    // Settings sections of the page underneath.
-    expect(drawerQueries.getByRole("button", { name: "Tools" })).toBeVisible()
+    // The drawer keeps the agents and the launcher, never the Settings
+    // sections of the page underneath.
+    expect(
+      drawerQueries.getByRole("button", { name: "Apps and tools" })
+    ).toBeVisible()
     expect(drawerQueries.getByRole("list", { name: "Agents" })).toBeVisible()
     expect(
-      drawerQueries.getByRole("button", { name: "Back to agents" })
-    ).toBeVisible()
+      drawerQueries.queryByRole("button", { name: "Back to agents" })
+    ).toBeNull()
     expect(
       drawerQueries.queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
@@ -4514,7 +4518,7 @@ describe("Shell desktop sidebar", () => {
       // The home keeps its launcher on Settings; with no close button,
       // Escape leaves it and hands focus back to the header opener.
       expect(
-        within(drawer).getByRole("button", { name: "Tools" })
+        within(drawer).getByRole("button", { name: "Apps and tools" })
       ).toBeVisible()
       expect(within(drawer).queryByRole("link")).toBeNull()
       await fireEvent.keyDown(window, { key: "Escape" })

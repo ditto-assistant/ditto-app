@@ -183,6 +183,8 @@ declare global {
   interface Window {
     __dittoSimulator?: {
       openThread: (threadId: string | null) => void
+      /** Leave another page for the chat that is still open, where it was. */
+      returnToOpenChat: () => void
       seedNavigationCache: () => void
       openMainThread: () => void
       openNewChat: () => void
@@ -614,6 +616,7 @@ export function installSimulatorControls(
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
     }),
+    returnToOpenChat: navigationCommand(requestMainAgent),
     // A large restored account can force a Date-aware cache write during
     // an otherwise local navigation. Keep this fixture out of normal boot.
     seedNavigationCache: () => {
