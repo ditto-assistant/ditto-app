@@ -604,12 +604,16 @@ describe("Todos", () => {
     await submit()
     expect(field).toHaveAttribute("aria-invalid", "true")
     expect(field).toHaveValue("https://app.heyditto.ai/chat")
-    expect(field).toHaveAccessibleDescription(/^This link can't be added\./)
+    expect(field).toHaveAccessibleDescription(
+      /^Paste an issue, PR or to-do link This link can't be added\./
+    )
 
     fireEvent.input(field, { target: { value: "https://example.com" } })
     flush()
     expect(field).not.toHaveAttribute("aria-invalid")
-    expect(field).toHaveAccessibleDescription("")
+    expect(field).toHaveAccessibleDescription(
+      /^Paste an issue, PR or to-do link\s*$/
+    )
   })
 
   it("never makes a non-http link navigable", () => {

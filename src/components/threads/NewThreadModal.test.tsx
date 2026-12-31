@@ -113,9 +113,11 @@ vi.mock("@/components/ui/button", () => ({
     variant?: string
     size?: string
     type?: "button" | "submit" | "reset"
+    "aria-label"?: string
   }) => (
     <button
       ref={props.ref}
+      aria-label={props["aria-label"]}
       type={props.type ?? "button"}
       onClick={props.onClick}
       onKeyDown={props.onKeyDown}
@@ -1174,7 +1176,7 @@ describe("NewThreadModal", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "Edit note Alpha" }))
     flush()
-    const field = screen.getByRole("textbox", { name: "Edit note" })
+    const field = screen.getByRole("textbox", { name: "Edit note Alpha" })
     // The Enter that pressed Edit doesn't add line breaks while it is held.
     expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(false)
     expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
@@ -1193,6 +1195,57 @@ describe("NewThreadModal", () => {
         .map((button) => button.getAttribute("aria-label"))
     ).toEqual(["Edit note Alpha two", "Edit note Bravo"])
   })
+
+  it.each(["Escape", "Cancel"])(
+    "leaves one open note as it was on %s, and keeps the other open (DITTO-5132)",
+    (way) => {
+      render(() => <NewThreadModal />)
+      const add = screen.getByLabelText("Add a note or instruction")
+      for (const text of ["Alpha", "Bravo"]) {
+        fireEvent.input(add, { target: { value: text } })
+        flush()
+        fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+        flush()
+        fireEvent.click(
+          screen.getByRole("button", { name: `Edit note ${text}` })
+        )
+        flush()
+      }
+      // Each open field says which note it is, also while it is retyped.
+      const alpha = screen.getByRole("textbox", { name: "Edit note Alpha" })
+      const bravo = screen.getByRole("textbox", { name: "Edit note Bravo" })
+      for (const field of [alpha, bravo])
+        fireEvent.input(field, { target: { value: "Changed" } })
+      flush()
+      expect(alpha).toHaveAccessibleName("Edit note Alpha")
+      expect(screen.queryByRole("button", { name: /^Remove note/ })).toBeNull()
+
+      // Escape that ends an input method's word isn't a cancel.
+      fireEvent.keyDown(alpha, { key: "Escape", isComposing: true })
+      flush()
+      expect(alpha).toBeInTheDocument()
+
+      if (way === "Escape")
+        // Handled here, so the window doesn't close on it.
+        expect(fireEvent.keyDown(alpha, { key: "Escape" })).toBe(false)
+      else
+        fireEvent.click(
+          screen.getAllByRole("button", { name: "Cancel edit" })[0]!
+        )
+      flush()
+      expect(alpha).not.toBeInTheDocument()
+      const edit = screen.getByRole("button", { name: "Edit note Alpha" })
+      expect(edit).toHaveFocus()
+      expect(fireEvent.keyDown(edit, { key: "Escape", repeat: true })).toBe(
+        false
+      )
+      expect(fireEvent.keyDown(edit, { key: "Escape" })).toBe(true)
+      expect(
+        screen.getByRole("button", { name: "Remove note Alpha" })
+      ).toBeInTheDocument()
+      expect(bravo).toHaveValue("Changed")
+    }
+  )
 
   it.each(["Add", "Remove"])(
     "blocks Enter carried from %s note without blocking intentional line breaks",
@@ -1561,7 +1614,9 @@ describe("NewThreadModal", () => {
       })
     )
     flush()
-    const field = screen.getByRole("textbox", { name: "Edit note" })
+    const field = screen.getByRole("textbox", {
+      name: "Edit note Always cite sorces",
+    })
     expect(field).toHaveFocus()
     expect(field).toHaveValue("Always cite sorces")
     expect(save).toBeDisabled()
@@ -1609,7 +1664,7 @@ describe("NewThreadModal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit note " + text }))
       flush()
     }
-    const fields = screen.getAllByRole("textbox", { name: "Edit note" })
+    const fields = screen.getAllByRole("textbox", { name: /^Edit note / })
     for (const field of fields)
       fireEvent.input(field, { target: { value: "" } })
     flush()
@@ -1624,11 +1679,11 @@ describe("NewThreadModal", () => {
     expect(fields[0]).not.toBeInTheDocument()
     expect(fields[1]).toHaveAttribute("aria-invalid", "true")
     expect(fields[1]).toHaveAccessibleDescription(
-      "Write this note or remove it."
+      "Write something, or cancel to keep the note as it was."
     )
   })
 
-  it("refuses an emptied note until it is written or removed (DITTO-5123)", async () => {
+  it("refuses an emptied note until it is written or canceled (DITTO-5123)", async () => {
     mockEditingSession = editableAgent({ thought_train_id: 42 })
     mockFetch
       .mockResolvedValueOnce(
@@ -1640,7 +1695,7 @@ describe("NewThreadModal", () => {
       await screen.findByRole("button", { name: "Edit note Be brief" })
     )
     flush()
-    const field = screen.getByRole("textbox", { name: "Edit note" })
+    const field = screen.getByRole("textbox", { name: "Edit note Be brief" })
     for (const button of ["Done", "Save changes"]) {
       fireEvent.input(field, { target: { value: "Be" } })
       flush()
@@ -1651,10 +1706,14 @@ describe("NewThreadModal", () => {
       flush()
       expect(field).toHaveFocus()
       expect(field).toHaveAttribute("aria-invalid", "true")
-      expect(field).toHaveAccessibleDescription("Write this note or remove it.")
+      expect(field).toHaveAccessibleDescription(
+        "Write something, or cancel to keep the note as it was."
+      )
     }
     expect(mockFetch).toHaveBeenCalledTimes(1)
 
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Remove note Be brief" })
     )

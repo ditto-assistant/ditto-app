@@ -51,7 +51,9 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { todoBoardRequests } from "@/hooks/useHomeScreen"
 import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
+import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { todoLinkRefusal } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
@@ -256,6 +258,8 @@ export default function Todos() {
     </div>
   )
 }
+/** Wide enough for the long search hint in every language. */
+const ROOMY = "(min-width: 1024px)"
 const selector =
   "h-11 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm"
 function Board(props: {
@@ -267,6 +271,7 @@ function Board(props: {
   onBack: () => void
 }) {
   const t = useT()
+  const roomy = useMediaQuery(ROOMY)
   const [offset, setOffset] = createSignal(0)
   const board = useTodos(props.graph, offset, props.issue)
   // A link whose key can't be a to-do's is missing without asking the server.
@@ -736,10 +741,15 @@ function Board(props: {
                 </p>
               </Show>
               <Input
-                class="min-w-36 flex-1"
+                // Takes its own row where the hint wouldn't fit beside the menu.
+                class="min-w-36 flex-[1_1_16rem]"
                 type="search"
                 aria-label={t(msg("Search to-dos"))}
-                placeholder={t(msg("Search to-dos, people or sources"))}
+                placeholder={
+                  roomy()
+                    ? t(msg("Search to-dos, people or sources"))
+                    : t(msg("Search to-dos"))
+                }
                 value={filter()}
                 onInput={(e) => {
                   setFilter(e.currentTarget.value)
@@ -781,7 +791,9 @@ function Board(props: {
               </Show>
               <form class="flex flex-wrap items-center gap-2" onSubmit={add}>
                 <select
-                  class={cn(selector, "max-w-56 truncate")}
+                  // A set width: its options change as epics come and go, and
+                  // the field being typed in must not move with them.
+                  class={cn(selector, "w-56 truncate")}
                   value={parent()}
                   aria-label={t(msg("Parent epic"))}
                   onChange={(e) => setParent(e.currentTarget.value)}
@@ -798,34 +810,38 @@ function Board(props: {
                     )}
                   </For>
                 </select>
-                <label class="sr-only" for="todo-new">
-                  <T>New to-do</T>
-                </label>
-                <Input
-                  id="todo-new"
-                  ref={(el: HTMLInputElement) => {
-                    newTodo = el
-                  }}
-                  class="min-w-36 flex-1"
-                  placeholder={t(msg("Add a to-do"))}
-                  value={draft()}
-                  onInput={(e) => {
-                    setDraft(e.currentTarget.value)
-                  }}
-                />
-                <Button
-                  type="submit"
-                  disabled={
-                    !draft().trim() || !valid() || (!!parent() && !parentItem())
-                  }
-                >
-                  <Show
-                    when={adds.saving() && !draft().trim()}
-                    fallback={<T>Add</T>}
+                <div class="flex min-w-0 flex-[1_1_18rem] items-center gap-2">
+                  <label class="sr-only" for="todo-new">
+                    <T>New to-do</T>
+                  </label>
+                  <Input
+                    id="todo-new"
+                    ref={(el: HTMLInputElement) => {
+                      newTodo = el
+                    }}
+                    class="min-w-36 flex-1"
+                    placeholder={t(msg("Add a to-do"))}
+                    value={draft()}
+                    onInput={(e) => {
+                      setDraft(e.currentTarget.value)
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    disabled={
+                      !draft().trim() ||
+                      !valid() ||
+                      (!!parent() && !parentItem())
+                    }
                   >
-                    <T>Adding…</T>
-                  </Show>
-                </Button>
+                    <Show
+                      when={adds.saving() && !draft().trim()}
+                      fallback={<T>Add</T>}
+                    >
+                      <T>Adding…</T>
+                    </Show>
+                  </Button>
+                </div>
               </form>
               <Show when={adds.failed().length > 0}>
                 <section
@@ -1513,9 +1529,9 @@ function TodoCard(props: {
                   // Below 12rem the button wraps, leaving the field a full row.
                   class="h-8 min-w-0 flex-[1_1_12rem] text-xs"
                   type="url"
+                  placeholder="https://"
                   aria-invalid={linkProblem() ? "true" : undefined}
-                  aria-describedby={`todo-link-problem-${props.item.id}`}
-                  placeholder={t(msg("Paste an issue, PR or to-do link"))}
+                  aria-describedby={`todo-link-hint-${props.item.id} todo-link-problem-${props.item.id}`}
                   value={url()}
                   readonly={addLink.isPending}
                   onInput={(e) => {
@@ -1530,6 +1546,13 @@ function TodoCard(props: {
                 >
                   <T>Link</T>
                 </Button>
+                {/* Not a placeholder: cards are too narrow to show it whole. */}
+                <p
+                  id={`todo-link-hint-${props.item.id}`}
+                  class="w-full text-xs text-muted-foreground"
+                >
+                  <T>Paste an issue, PR or to-do link</T>
+                </p>
                 <p
                   id={`todo-link-problem-${props.item.id}`}
                   role="alert"
@@ -1760,6 +1783,17 @@ function IssueEditor(props: { item: Todo }) {
   const holdFocus = useFocusHold()
   let editAction: HTMLElement | undefined
   let titleField: HTMLTextAreaElement | undefined
+  // Only for browsers without CSS `field-sizing`; the class covers the rest.
+  useAutoResizeTextarea(() => titleField ?? null, {
+    value: title,
+    maxHeight: Infinity,
+    debounceMs: 0,
+    onResize: (field) => {
+      // The measured height leaves out the border.
+      const border = field.offsetHeight - field.clientHeight
+      field.style.height = `${field.offsetHeight + border}px`
+    },
+  })
   // Edit can move focus here before its Enter key is released.
   let openingTitle = false
   const begin = () => {
@@ -1843,7 +1877,8 @@ function IssueEditor(props: { item: Todo }) {
               ref={(el) => {
                 titleField = el
               }}
-              class="block w-full rounded-md border p-2"
+              // Grows with the title, so its first line is never cut off.
+              class="block field-sizing-content max-h-[50vh] min-h-[3.625rem] w-full rounded-md border p-2 wrap-anywhere"
               rows={2}
               value={title()}
               readonly={update.isPending}

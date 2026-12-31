@@ -409,5 +409,11 @@ export const FLAG_ONBOARDING_CARD_ASK = "onboarding_card_ask"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
+  // The caller's half of every flag a percentage rollout decides for them; a
+  // flag that is on or off for any other reason is not listed.
+  rollouts: z
+    .record(z.string(), z.enum(["treatment", "control"]))
+    .optional()
+    .catch(undefined),
 })
 export type FeaturesResponse = z.infer<typeof FeaturesResponseSchema>

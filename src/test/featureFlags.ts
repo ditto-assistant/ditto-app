@@ -23,9 +23,16 @@ export const setTestFeaturesAnswer = (
   setAnswer(next)
 }
 
-/** Replace the flags (every flag not listed is off). */
-export const setTestFlags = (next: Record<string, boolean>): void => {
+type Halves = Record<string, "treatment" | "control">
+const [halves, setHalves] = createSignal<Halves>({})
+
+/** Replace the flags (every flag not listed is off) and the rollout halves. */
+export const setTestFlags = (
+  next: Record<string, boolean>,
+  rollouts: Halves = {}
+): void => {
   setFlags({ ...next })
+  setHalves({ ...rollouts })
 }
 
 /** The workflow flags, all on. */
@@ -44,6 +51,7 @@ export const featuresMock = {
     keys.map((key) => () => flags()[key] === true),
   useFeature: (key: string) => () => flags()[key] === true,
   useCachedFeature: (key: string) => () => flags()[key] === true,
+  useCachedRolloutHalf: (key: string) => () => halves()[key],
   useFeaturesCurrent: () => () => answer() === "current",
   useFeaturesAnswer: () => answer,
   useFeatures: () => ({

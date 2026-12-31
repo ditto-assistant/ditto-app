@@ -53654,17 +53654,13 @@
       "hash": "2c0901574eefc663",
       "source": "Write this instruction or remove it."
     },
-    "Edit note": {
-      "hash": "299e604ccff332f5",
-      "source": "Edit note"
-    },
     "Edit note {{label}}": {
       "hash": "6aef25e257b374f5",
       "source": "Edit note {{label}}"
     },
-    "Write this note or remove it.": {
-      "hash": "150cb5755d53920b",
-      "source": "Write this note or remove it."
+    "Write something, or cancel to keep the note as it was.": {
+      "hash": "33b6b501d859ed56",
+      "source": "Write something, or cancel to keep the note as it was."
     },
     "Write your handoff": {
       "hash": "54a5729cd75e2154",

@@ -10,12 +10,15 @@ import {
   Switch,
 } from "solid-js"
 import { getAutoTopUp, setupAutoTopUp, updateAutoTopUp } from "@/api/autoTopUp"
+import { FLAG_ONBOARDING_CARD_ASK } from "@/api/features"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useCachedRolloutHalf } from "@/hooks/useFeatures"
+import { useFlagExposure } from "@/hooks/useFlagExposure"
 import {
   useOnboardingProfile,
   usePatchOnboardingProfile,
@@ -64,7 +67,11 @@ const MONTHLY_CAP = centsAsDollars(CARD_ASK_AUTO_TOP_UP.monthlyBudgetCents)
  *
  * Mounted by OnboardingBillingAsk, once per account, above Main's composer.
  */
-export default function OnboardingBillingCard(props: { uid: string }) {
+export default function OnboardingBillingCard(props: {
+  uid: string
+  /** False in a rollout's other half: the same rules run and nothing is drawn. */
+  offered: boolean
+}) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -146,6 +153,16 @@ export default function OnboardingBillingCard(props: { uid: string }) {
   }
   const balance = () => queryData(account)?.balance ?? 0
 
+  const half = useCachedRolloutHalf(FLAG_ONBOARDING_CARD_ASK)
+  useFlagExposure(
+    FLAG_ONBOARDING_CARD_ASK,
+    () => props.uid,
+    () => {
+      if (!half() || !stage()) return undefined
+      return props.offered ? "treatment" : "control"
+    }
+  )
+
   const finish = (resolution: OnboardingStepResolution) => {
     setAnswered(true)
     clearCardAskHandoff(props.uid)
@@ -222,7 +239,7 @@ export default function OnboardingBillingCard(props: { uid: string }) {
   }
 
   return (
-    <Show when={stage()}>
+    <Show when={props.offered && stage()}>
       {(current) => (
         <section
           class="onboarding-billing-card rounded-2xl border border-border bg-card px-4 py-3.5 text-card-foreground"
