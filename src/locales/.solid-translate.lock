@@ -82,6 +82,10 @@
       "hash": "b06493f6c2a0920f",
       "source": "Couldn't refresh remote sessions. Showing their last known status."
     },
+    "Enter another person's @username or email address.": {
+      "hash": "e2e73848620f84c4",
+      "source": "Enter another person's @username or email address."
+    },
     "Every space in this account": {
       "hash": "c212c84d0de45e76",
       "source": "Every space in this account"
@@ -129,6 +133,10 @@
     "No computers connected yet. Connect one from Devices to run tasks on it and see its sessions here.": {
       "hash": "05cd23f016619e13",
       "source": "No computers connected yet. Connect one from Devices to run tasks on it and see its sessions here."
+    },
+    "No one on Ditto has that username. Check the spelling, or enter their email address to invite them.": {
+      "hash": "50aff69b190b22f3",
+      "source": "No one on Ditto has that username. Check the spelling, or enter their email address to invite them."
     },
     "Nothing here yet.": {
       "hash": "2de5247a982a1cd6",
@@ -709,6 +717,10 @@
     "View, pause or revoke the computers on this account, and approve new ones.": {
       "source": "View, pause or revoke the computers on this account, and approve new ones.",
       "hash": "ead209d0afd702b4"
+    },
+    "You've shared with many email addresses in a short time. Try again in an hour.": {
+      "hash": "6587d0c768099de4",
+      "source": "You've shared with many email addresses in a short time. Try again in an hour."
     },
     "Your computer": {
       "hash": "493611954285e785",

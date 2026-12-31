@@ -14,6 +14,7 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { accountExistsRefusal } from "./accountExistsRefusal"
+import { agentShareRefusal } from "./agentShareRefusal"
 import { bittensorRefusal } from "./bittensorRefusal"
 import { limitRefusal } from "./limitRefusal"
 import { mergeRefusal, PINNED_MERGE_VERDICTS } from "./mergeRefusal"
@@ -509,6 +510,8 @@ function classify(
   if (limit) return limit
   const accountExists = accountExistsRefusal(code, t)
   if (accountExists) return accountExists
+  const agentShare = agentShareRefusal(code, t)
+  if (agentShare) return agentShare
   // Archived Spaces are read-only on purpose; nothing is broken or lost.
   if (code === "space_archived") {
     return {
