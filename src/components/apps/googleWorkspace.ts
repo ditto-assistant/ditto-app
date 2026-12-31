@@ -1,9 +1,10 @@
 import type { ComposioApp } from "@/api/composio"
 import { msg, type TranslateFn } from "@/i18n"
+import { GOOGLE_SUPER_SLUG } from "@/lib/googleProductMentions"
 import { appConnectionIssue } from "./connectionIssue"
 
-// Google Super is a separate, opt-in alternative to per-service consent.
-export const GOOGLE_SUPER_SLUG = "googlesuper"
+// One sign-in for all of Google: an opt-in alternative to per-service consent.
+export { GOOGLE_SUPER_SLUG }
 export const GOOGLE_WORKSPACE_SLUGS = [
   GOOGLE_SUPER_SLUG,
   "gmail",
@@ -122,10 +123,12 @@ export function describeGoogleWorkspace(
       services: summary.attentionApps.map((app) => app.name).join(", "),
     })
   if (summary.connectedSlugs.includes(GOOGLE_SUPER_SLUG))
-    return t(msg("Google Super connected"))
+    return t(msg("Google connected"))
   const hasSuper = summary.apps.some((app) => app.slug === GOOGLE_SUPER_SLUG)
   if (hasSuper && !summary.connectedSlugs.length)
-    return t(msg("Connect Google Super or choose individual Google services."))
+    return t(
+      msg("Connect all of Google at once, or choose individual services.")
+    )
   const connected = summary.connectedSlugs.length
   if (connected === 0)
     return t(msg("Gmail, Calendar, Drive, Docs, Sheets and more."))

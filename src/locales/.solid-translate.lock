@@ -26,9 +26,33 @@
       "hash": "21876888a2c880b4",
       "source": "A file with this name already exists. Choose another name and try again."
     },
+    "All of Google in one sign-in": {
+      "hash": "991109a369940a97",
+      "source": "All of Google in one sign-in"
+    },
     "Anywhere": {
       "hash": "911b14a9b9aeba4a",
       "source": "Anywhere"
+    },
+    "Choose one Google sign-in or individual services": {
+      "hash": "f7e794b8579180ec",
+      "source": "Choose one Google sign-in or individual services"
+    },
+    "Connect all of Google": {
+      "hash": "a2e5deae83893b10",
+      "source": "Connect all of Google"
+    },
+    "Connect all of Google at once, or choose individual services.": {
+      "hash": "c9467ec4dc2eeb14",
+      "source": "Connect all of Google at once, or choose individual services."
+    },
+    "Connect all of Google or choose individual services": {
+      "hash": "415078713138e09b",
+      "source": "Connect all of Google or choose individual services"
+    },
+    "Connect Gmail, Calendar, Drive, and more together with one Google sign-in, or select only the Google services you want to connect individually.": {
+      "hash": "0092a4d0eb63e40a",
+      "source": "Connect Gmail, Calendar, Drive, and more together with one Google sign-in, or select only the Google services you want to connect individually."
     },
     "Couldn't refresh remote sessions. Showing their last known status.": {
       "hash": "b06493f6c2a0920f",
@@ -49,6 +73,10 @@
     "Loading your work…": {
       "hash": "1bc0bf3e19b4757d",
       "source": "Loading your work…"
+    },
+    "Meetings and recordings": {
+      "hash": "2be1ae2223120143",
+      "source": "Meetings and recordings"
     },
     "More in Code": {
       "hash": "02e4c1a2be35e1d9",
@@ -94,6 +122,10 @@
       "hash": "5d4c13c0b6b9a0ac",
       "source": "Pull request inbox"
     },
+    "Reconnect Google": {
+      "hash": "b724411569e0c3ef",
+      "source": "Reconnect Google"
+    },
     "Remove filter: {{name}}": {
       "hash": "95a333d85a715c9c",
       "source": "Remove filter: {{name}}"
@@ -109,6 +141,10 @@
     "Search history": {
       "hash": "df165949f5ddf03d",
       "source": "Search history"
+    },
+    "Show one sign-in for all of Google": {
+      "hash": "1c44761c3bb83ab6",
+      "source": "Show one sign-in for all of Google"
     },
     "Sort and filter": {
       "hash": "a7271336233a0d87",
@@ -133,6 +169,10 @@
     "New folder: {{name}}": {
       "hash": "9cdfb21e9bd900e4",
       "source": "New folder: {{name}}"
+    },
+    "To-do lists": {
+      "hash": "3f75927ebeed226c",
+      "source": "To-do lists"
     },
     "Top level": {
       "hash": "f61dd2542ac99ed5",
@@ -318,9 +358,21 @@
       "source": "Edit labels for {{title}}",
       "hash": "553bfec7f21294c3"
     },
+    "Email in your Google account": {
+      "hash": "b4ae519558c908b3",
+      "source": "Email in your Google account"
+    },
+    "Events and free time": {
+      "hash": "5166864767254361",
+      "source": "Events and free time"
+    },
     "Everyone": {
       "source": "Everyone",
       "hash": "da2e5dc515b188dc"
+    },
+    "Files and folders": {
+      "hash": "f78cb14a525d9ab2",
+      "source": "Files and folders"
     },
     "Filter by kind": {
       "source": "Filter by kind",
@@ -1018,6 +1070,10 @@
       "hash": "16b694bc53b5e607",
       "source": "to {0} in {1}"
     },
+    "When setting up email and calendar, you can now use one Google sign-in to connect Gmail, Calendar, Drive, and more, or choose just Gmail or Calendar. Connecting is optional.": {
+      "hash": "1543e4d97d71420b",
+      "source": "When setting up email and calendar, you can now use one Google sign-in to connect Gmail, Calendar, Drive, and more, or choose just Gmail or Calendar. Connecting is optional."
+    },
     "working on it": {
       "hash": "fe56231dc5d1f73c",
       "source": "working on it"
@@ -1117,6 +1173,10 @@
     ". Your email is shown only here and never to the agent.": {
       "hash": "09ce1fc230f4879b",
       "source": ". Your email is shown only here and never to the agent."
+    },
+    "Google connected": {
+      "hash": "57266a2dbf641370",
+      "source": "Google connected"
     },
     "GroupMe emoji": {
       "hash": "5fa9f48e5e81c91f",
@@ -73198,6 +73258,50 @@
       "hash": "b3f20cf61ce3d169",
       "source": "Use / between folders. This moves the file within the current Space and keeps its links."
     },
+    "No Google Drive files yet": {
+      "hash": "f69ab3016c8f39c8",
+      "source": "No Google Drive files yet"
+    },
+    "Drive files Ditto opens in your chats will show up here.": {
+      "hash": "349824c048695a1f",
+      "source": "Drive files Ditto opens in your chats will show up here."
+    },
+    "Enter a file name.": {
+      "hash": "c660726ed6289b2b",
+      "source": "Enter a file name."
+    },
+    "Remove the last /, or add a file name after it.": {
+      "hash": "fe980d7ef0768e74",
+      "source": "Remove the last /, or add a file name after it."
+    },
+    "Remove the / at the start.": {
+      "hash": "a7d459d32ae22043",
+      "source": "Remove the / at the start."
+    },
+    "Remove the extra /. Every folder needs a name.": {
+      "hash": "792efb9725e4efc7",
+      "source": "Remove the extra /. Every folder needs a name."
+    },
+    "A folder or file can’t be named “.” or “..”.": {
+      "hash": "1498bba02d5b39c9",
+      "source": "A folder or file can’t be named “.” or “..”."
+    },
+    "Use / between folders, not \\.": {
+      "hash": "917c07747e85ae5f",
+      "source": "Use / between folders, not \\."
+    },
+    "Remove the space at the start or end.": {
+      "hash": "ae6de31a66790b1e",
+      "source": "Remove the space at the start or end."
+    },
+    "End the name with {{extension}}, or leave the ending out.": {
+      "hash": "ad693500950495d0",
+      "source": "End the name with {{extension}}, or leave the ending out."
+    },
+    "Leave {{extension}} out of the name.": {
+      "hash": "fad2a6af6fe2176c",
+      "source": "Leave {{extension}} out of the name."
+    },
     "Use site tools by default": {
       "hash": "ba1d14c39159b2f4",
       "source": "Use site tools by default"
@@ -83326,14 +83430,6 @@
       "hash": "e607acc2485b0137",
       "source": "The “Loading newer messages” status no longer appears during routine background refreshes in an active conversation. It appears when you open a conversation from cached messages or return after being away for a while."
     },
-    "Connect Google Super": {
-      "hash": "dd87b538cda5041d",
-      "source": "Connect Google Super"
-    },
-    "Connect Google Super or choose individual Google services.": {
-      "hash": "2d961c55a2834cf2",
-      "source": "Connect Google Super or choose individual Google services."
-    },
     "Connecting is optional. Review the permissions in Google before granting access.": {
       "hash": "0de46bba0e60f436",
       "source": "Connecting is optional. Review the permissions in Google before granting access."
@@ -83346,14 +83442,6 @@
       "hash": "f2e85d918bfd135c",
       "source": "Give Ditto access to Gmail, Calendar, Drive and more through Composio in one sign-in. For narrower access, choose individual services below."
     },
-    "Google Super": {
-      "hash": "933fdc257a8aa145",
-      "source": "Google Super"
-    },
-    "Google Super connected": {
-      "hash": "a8c0df02002e9322",
-      "source": "Google Super connected"
-    },
     "Individual services": {
       "hash": "b28294c6f76a3f2e",
       "source": "Individual services"
@@ -83362,21 +83450,9 @@
       "hash": "778b9ff59b9c2fe3",
       "source": "Manage each connection from its app card in the catalog."
     },
-    "Reconnect Google Super": {
-      "hash": "713da2e6410259a0",
-      "source": "Reconnect Google Super"
-    },
     "Choose how to connect Google": {
       "hash": "eb10fcacf923fd5b",
       "source": "Choose how to connect Google"
-    },
-    "Connect Gmail, Calendar, Drive, and more together with one Google Super sign-in, or select only the Google services you want to connect individually.": {
-      "hash": "9b86b2447d177da5",
-      "source": "Connect Gmail, Calendar, Drive, and more together with one Google Super sign-in, or select only the Google services you want to connect individually."
-    },
-    "Connect Google Super or choose individual services": {
-      "hash": "45a042f808125763",
-      "source": "Connect Google Super or choose individual services"
     },
     "A quicker-loading app": {
       "source": "A quicker-loading app",
@@ -83390,22 +83466,6 @@
       "source": "The app now loads less code before it appears. The rich message editor, approval cards, voice recorder, and dialogs load when needed, while your draft, selection, and focus stay in place as the editor becomes available.",
       "hash": "abe35f074211393d"
     },
-    "Add Google Super": {
-      "hash": "598ce9f2b96d0d3a",
-      "source": "Add Google Super"
-    },
-    "Choose Google Super or individual services": {
-      "hash": "adc929a2cc4e98df",
-      "source": "Choose Google Super or individual services"
-    },
-    "Google Super connects Gmail, Calendar, Drive and more through Composio in one sign-in. For less access, choose just Gmail or Calendar. You can skip this step.": {
-      "hash": "1979b9d43a0876c9",
-      "source": "Google Super connects Gmail, Calendar, Drive and more through Composio in one sign-in. For less access, choose just Gmail or Calendar. You can skip this step."
-    },
-    "Google Super is connected.": {
-      "hash": "7c708e6733e06f75",
-      "source": "Google Super is connected."
-    },
     "Keep individual services": {
       "hash": "48912aa2226d501c",
       "source": "Keep individual services"
@@ -83413,14 +83473,6 @@
     "Set up Google during onboarding": {
       "hash": "d96f0e8d78a11d45",
       "source": "Set up Google during onboarding"
-    },
-    "Show Google Super": {
-      "hash": "e7769d3e22e98de0",
-      "source": "Show Google Super"
-    },
-    "When setting up email and calendar, you can now start with Google Super to connect Gmail, Calendar, Drive, and more in one sign-in, or choose just Gmail or Calendar. Connecting is optional.": {
-      "hash": "d254568d67a5cf62",
-      "source": "When setting up email and calendar, you can now start with Google Super to connect Gmail, Calendar, Drive, and more in one sign-in, or choose just Gmail or Calendar. Connecting is optional."
     },
     "Your individual connections stay active for existing workflows. Use the same Google account to combine matching actions in search. Keep separate accounts for work and personal use.": {
       "hash": "78e10e13365ee803",
@@ -96394,49 +96446,97 @@
       "hash": "404d2f56e16a7690",
       "source": "Run workflows with the information they need"
     },
-    "No Google Drive files yet": {
-      "hash": "f69ab3016c8f39c8",
-      "source": "No Google Drive files yet"
+    "A smoother way to start a conversation": {
+      "source": "A smoother way to start a conversation",
+      "hash": "a7419cda7af9ca78"
     },
-    "Drive files Ditto opens in your chats will show up here.": {
-      "hash": "349824c048695a1f",
-      "source": "Drive files Ditto opens in your chats will show up here."
+    "Browse your ChatGPT chats from the Desktop launcher": {
+      "source": "Browse your ChatGPT chats from the Desktop launcher",
+      "hash": "8d8c68f4ce1ae463"
     },
-    "Enter a file name.": {
-      "hash": "c660726ed6289b2b",
-      "source": "Enter a file name."
+    "Clear mobile chat searches when you leave": {
+      "source": "Clear mobile chat searches when you leave",
+      "hash": "ec385ceea81f13c7"
     },
-    "Remove the last /, or add a file name after it.": {
-      "hash": "fe980d7ef0768e74",
-      "source": "Remove the last /, or add a file name after it."
+    "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click.": {
+      "source": "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click.",
+      "hash": "a97cbb01189e7423"
     },
-    "Remove the / at the start.": {
-      "hash": "a7d459d32ae22043",
-      "source": "Remove the / at the start."
+    "Close the Desktop launcher reliably": {
+      "source": "Close the Desktop launcher reliably",
+      "hash": "312155276746f3c9"
     },
-    "Remove the extra /. Every folder needs a name.": {
-      "hash": "792efb9725e4efc7",
-      "source": "Remove the extra /. Every folder needs a name."
+    "Closing the phone drawer or pressing Escape now clears your All chats search, so an old search won’t filter the list the next time you open it.": {
+      "source": "Closing the phone drawer or pressing Escape now clears your All chats search, so an old search won’t filter the list the next time you open it.",
+      "hash": "70939bfc19861938"
     },
-    "A folder or file can’t be named “.” or “..”.": {
-      "hash": "1498bba02d5b39c9",
-      "source": "A folder or file can’t be named “.” or “..”."
+    "Escape and clicks outside the launcher now dismiss it consistently, including when you reopen it quickly.": {
+      "source": "Escape and clicks outside the launcher now dismiss it consistently, including when you reopen it quickly.",
+      "hash": "ab67baf98f1e3410"
     },
-    "Use / between folders, not \\.": {
-      "hash": "917c07747e85ae5f",
-      "source": "Use / between folders, not \\."
+    "Find and open the conversations you need": {
+      "source": "Find and open the conversations you need",
+      "hash": "2b4d81f753593efa"
     },
-    "Remove the space at the start or end.": {
-      "hash": "ae6de31a66790b1e",
-      "source": "Remove the space at the start or end."
+    "Holding Enter while moving between memory topics no longer disrupts keyboard navigation.": {
+      "source": "Holding Enter while moving between memory topics no longer disrupts keyboard navigation.",
+      "hash": "15b54b9c9db7e897"
     },
-    "End the name with {{extension}}, or leave the ending out.": {
-      "hash": "ad693500950495d0",
-      "source": "End the name with {{extension}}, or leave the ending out."
+    "Keep long launcher prompts in view": {
+      "source": "Keep long launcher prompts in view",
+      "hash": "220f9f9a76d1abc8"
     },
-    "Leave {{extension}} out of the name.": {
-      "hash": "fad2a6af6fe2176c",
-      "source": "Leave {{extension}} out of the name."
+    "Keep memory topic navigation steady": {
+      "source": "Keep memory topic navigation steady",
+      "hash": "44d6425411e18527"
+    },
+    "Keep navigation and the launcher predictable": {
+      "source": "Keep navigation and the launcher predictable",
+      "hash": "a9f04894ea6fefc8"
+    },
+    "Keep workflow Try it results in view": {
+      "source": "Keep workflow Try it results in view",
+      "hash": "adc212049c9b8207"
+    },
+    "Start typing right after choosing an agent": {
+      "source": "Start typing right after choosing an agent",
+      "hash": "05401a28c40ade39"
+    },
+    "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing.": {
+      "source": "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing.",
+      "hash": "52984420c9369745"
+    },
+    "The launcher can now list chats from ChatGPT and open the conversation you choose. If ChatGPT needs to be brought into view first, the launcher lets you know and checks again once it is visible.": {
+      "source": "The launcher can now list chats from ChatGPT and open the conversation you choose. If ChatGPT needs to be brought into view first, the launcher lets you know and checks again once it is visible.",
+      "hash": "fbc3217ec030ef72"
+    },
+    "When Try it takes you to a required workflow field or its report, the page now stays scrolled to the relevant content instead of jumping back to its previous position.": {
+      "source": "When Try it takes you to a required workflow field or its report, the page now stays scrolled to the relevant content instead of jumping back to its previous position.",
+      "hash": "3c940ed8a1445292"
+    },
+    "Links in to-do items are now easier to distinguish and read, so you can tell where they lead.": {
+      "hash": "8bc748e21920b3e8",
+      "source": "Links in to-do items are now easier to distinguish and read, so you can tell where they lead."
+    },
+    "Make to-do links easier to read": {
+      "hash": "b7ce653f0c8caa3e",
+      "source": "Make to-do links easier to read"
+    },
+    "Message agents from any Space in the Desktop launcher": {
+      "hash": "c9b6bcd88b8761ba",
+      "source": "Message agents from any Space in the Desktop launcher"
+    },
+    "Reach agents across your Spaces": {
+      "hash": "89a8194954326ffb",
+      "source": "Reach agents across your Spaces"
+    },
+    "See links clearly in your to-dos": {
+      "hash": "f4e3ac4a505d596e",
+      "source": "See links clearly in your to-dos"
+    },
+    "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there.": {
+      "hash": "9b443f54ff5f986d",
+      "source": "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there."
     }
   }
 }

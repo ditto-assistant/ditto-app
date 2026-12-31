@@ -792,13 +792,19 @@ html:is(
   min-width: 0;
   padding-top: 18px;
 }
+/* The list or map fills what the status line leaves. */
+.space-page:not([data-view="ask"]) .space-library {
+  display: flex;
+  flex-direction: column;
+}
 #public-graph-status:not(:empty),
 #space-notes p {
   color: var(--muted-foreground);
   margin-block: 1rem;
 }
 #public-space-graph {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   border-radius: 16px;
   overflow: hidden;
 }
@@ -808,7 +814,8 @@ html:is(
   flex-direction: column;
 }
 #space-notes {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
 }
 #space-notes input {
   background: var(--card);
