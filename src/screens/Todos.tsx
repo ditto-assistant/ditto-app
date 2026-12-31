@@ -4,6 +4,7 @@ import { TodoAudit } from "./TodoAudit"
 import { submitOnModEnter, TodoActivityEntry } from "./TodoActivityEntry"
 import { pressedControl, useFocusHold } from "./todoFocus"
 import { useAddQueue } from "./todoAddQueue"
+import { cn } from "@/lib/cn"
 import { PRIORITY_LABELS } from "./todoEvent"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { useSearchParams } from "@solidjs/router"
@@ -705,7 +706,7 @@ function Board(props: {
               </Show>
               <form class="flex flex-wrap items-center gap-2" onSubmit={add}>
                 <select
-                  class={selector + " max-w-56"}
+                  class={cn(selector, "max-w-56 truncate")}
                   value={parent()}
                   aria-label={t(msg("Parent epic"))}
                   onChange={(e) => setParent(e.currentTarget.value)}
