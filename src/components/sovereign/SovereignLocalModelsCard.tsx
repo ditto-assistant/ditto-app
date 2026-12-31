@@ -428,7 +428,7 @@ export function SovereignLocalModelsCard(props: {
             type="button"
             role="radio"
             aria-checked={mode() === "local" ? "true" : "false"}
-            tabIndex={mode() === "cloud_zdr" ? -1 : 0}
+            tabindex={mode() === "cloud_zdr" ? -1 : 0}
             data-testid="sovereign-mode-local"
             class={`min-h-11 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               mode() === "local"
@@ -461,7 +461,7 @@ export function SovereignLocalModelsCard(props: {
             type="button"
             role="radio"
             aria-checked={mode() === "cloud_zdr" ? "true" : "false"}
-            tabIndex={mode() === "cloud_zdr" ? 0 : -1}
+            tabindex={mode() === "cloud_zdr" ? 0 : -1}
             data-testid="sovereign-mode-cloud"
             class={`min-h-11 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               mode() === "cloud_zdr"
