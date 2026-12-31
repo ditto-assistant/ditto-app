@@ -49162,6 +49162,10 @@
       "hash": "150d92c40cfd0d1e",
       "source": "To Do"
     },
+    "To-dos under this one": {
+      "hash": "9b51fe7b1bfb888d",
+      "source": "To-dos under this one"
+    },
     "To-dos": {
       "hash": "4c5f6d477e4fd852",
       "source": "To-dos"
@@ -85921,6 +85925,18 @@
     "Delete this to-do?": {
       "hash": "a858416bdc00206d",
       "source": "Delete this to-do?"
+    },
+    "“{{title}}” will be permanently deleted with its comments and links. This can't be undone.": {
+      "hash": "47cfa40a06dc8965",
+      "source": "“{{title}}” will be permanently deleted with its comments and links. This can't be undone."
+    },
+    "“{{title}}” and the to-do under it will be permanently deleted with their comments and links. This can't be undone.": {
+      "hash": "21ed157c0f92e63f",
+      "source": "“{{title}}” and the to-do under it will be permanently deleted with their comments and links. This can't be undone."
+    },
+    "“{{title}}” and the {{count}} to-dos under it will be permanently deleted with their comments and links. This can't be undone.": {
+      "hash": "96312cae56f708f6",
+      "source": "“{{title}}” and the {{count}} to-dos under it will be permanently deleted with their comments and links. This can't be undone."
     },
     "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone.": {
       "hash": "b90bfe36b921df37",
