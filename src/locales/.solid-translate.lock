@@ -94737,6 +94737,18 @@
     "When a profile link is invalid, its error now appears beside the field that needs attention.": {
       "hash": "9b63baf40e3108de",
       "source": "When a profile link is invalid, its error now appears beside the field that needs attention."
+    },
+    "Holding Enter on Back to agents no longer opens Main Ditto unexpectedly.": {
+      "hash": "93516cf4320fda68",
+      "source": "Holding Enter on Back to agents no longer opens Main Ditto unexpectedly."
+    },
+    "Keep Back to agents from opening Main Ditto": {
+      "hash": "47838277d47d7656",
+      "source": "Keep Back to agents from opening Main Ditto"
+    },
+    "Navigate back to your agents": {
+      "hash": "cdaca0ee90a56c23",
+      "source": "Navigate back to your agents"
     }
   }
 }
