@@ -42,6 +42,7 @@ import {
  *   /files/graph         memory graph
  *   /files/insights      memory insights
  *   /files/about-you     what Ditto knows about you
+ *   /files/decisions     a space's decisions and other labeled memories
  *   /temporary           temporary chats (legacy /search redirects here)
  *   /settings[/:tab]     settings, including the pages that were Customize
  *                        (instructions, spaces, models, workflows, Ditto Code,
@@ -191,17 +192,10 @@ export function isKnownViewPath(
   if (!options?.appPageUrls && APP_PAGE_URL_PATH_HEADS.has(head)) {
     return false
   }
-  // Memory views and Tasks have no per-item URL (the subject viewer and the
-  // task detail are not part of the contract), so /files/memories/<topic> or
-  // /files/tasks/<id> is a stale or hand-made link. Show not-found rather than
-  // quietly opening the list over it (DITTO-3823, DITTO-4205).
-  if (
-    head === "files" &&
-    FILES_LIST_ONLY_SEGMENTS.has(segments[1] ?? "") &&
-    segments.length > 2
-  ) {
-    return false
-  }
+  // Library paths stop at the folder or view. Artifact links carry the
+  // artifact and owner in the query string. An extra segment would silently
+  // open the list instead of the requested item.
+  if (head === "files" && segments.length > 2) return false
   const sub = segments[1] ?? ""
   if (head === "files" && sub) {
     return FILES_LIST_ONLY_SEGMENTS.has(sub) || isFilesCategory(sub)
@@ -217,6 +211,7 @@ const FILES_LIST_ONLY_SEGMENTS = new Set([
   "graph",
   "insights",
   "about-you",
+  "decisions",
   "tasks",
 ])
 
@@ -376,6 +371,14 @@ export function parsePathToView(
           threadId: null,
           settingsTab: null,
           memoriesTab: "facts",
+        }
+      }
+      if (sub === "decisions") {
+        return {
+          surface: "memories",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: "decisions",
         }
       }
       return {
@@ -612,6 +615,8 @@ export function buildViewPath(args: {
           return "/files/insights"
         case "facts":
           return "/files/about-you"
+        case "decisions":
+          return "/files/decisions"
         case "map":
         default:
           return "/files/graph"

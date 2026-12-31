@@ -163,4 +163,117 @@ describe("PluginReview", () => {
     expect(screen.queryByRole("radio")).toBeNull()
     expect(screen.getByTestId("plugin-install")).toBeDisabled()
   })
+
+  // DITTO-4099: these rows showed issue keys and notes for our own team.
+  it("says why parts were left out without internal notes", () => {
+    const [weekly] = plugin.skills
+    const { container } = render(() => (
+      <PluginReview
+        plugin={{
+          ...plugin,
+          skills: [
+            weekly!,
+            {
+              ...weekly!,
+              name: "dedupe",
+              status: "deferred",
+              reason:
+                "ships 1 script(s) (dedupe.py); running skill scripts needs the sandbox in a later slice",
+              followup: "DITTO-2761",
+              scripts: ["dedupe.py"],
+            },
+            {
+              ...weekly!,
+              name: "docx",
+              status: "blocked",
+              reason: "held since DITTO-1580 was reviewed",
+            },
+            {
+              ...weekly!,
+              name: "closed",
+              status: "blocked",
+              reason: "Ditto refuses licence LicenseRef-proprietary.",
+            },
+          ],
+          components: [
+            {
+              kind: "mcp_remote",
+              status: "separate",
+              reason: "the URL is kept so a change is flagged",
+              followup: "DITTO-2766",
+              paths: [".mcp.json"],
+            },
+            {
+              kind: "rules",
+              status: "deferred",
+              reason: "Cursor rules need the instruction review path",
+              followup: "DITTO-2764",
+              paths: [],
+            },
+            {
+              kind: "something_new",
+              status: "deferred",
+              reason: "Not available yet.",
+              paths: [],
+            },
+          ],
+        }}
+        install={{ kind: "pin", pin }}
+        organizations={[]}
+        onInstalled={mocks.installed}
+        onChanged={vi.fn()}
+      />
+    ))
+    for (const reason of [
+      "This skill needs scripts that Ditto can't run yet.",
+      "Ditto is still reviewing this, so it can't be imported yet.",
+      "Ditto refuses licence LicenseRef-proprietary.",
+      "Connect these in Connectors or Custom tools (MCP).",
+      "Rules apply to every message, so Ditto doesn't import them yet.",
+      "Not available yet.",
+    ]) {
+      expect(screen.getByText(reason)).toBeInTheDocument()
+    }
+    expect(container).not.toHaveTextContent(
+      /DITTO-\d|Follow-up|later slice|review path|flagged/
+    )
+  })
+
+  it("names each skill in its own controls and reads organizations apart", () => {
+    const [weekly] = plugin.skills
+    render(() => (
+      <PluginReview
+        plugin={{
+          ...plugin,
+          skills: [
+            weekly!,
+            {
+              ...weekly!,
+              name: "monthly",
+              files: [{ path: "a.md", digest: "sha256:a", text: "A" }],
+              notCarried: ["run.sh", "check.sh"],
+            },
+          ],
+        }}
+        install={{ kind: "pin", pin }}
+        organizations={[company("acme", "Acme")]}
+        onInstalled={mocks.installed}
+        onChanged={vi.fn()}
+      />
+    ))
+    const summary = (name: string) =>
+      document.querySelector(`summary[aria-label="${name}"]`)
+    expect(summary("Show SKILL.md for weekly")).toHaveTextContent(
+      /^Show SKILL\.md$/
+    )
+    expect(summary("Show SKILL.md for monthly")).not.toBeNull()
+    expect(
+      summary("1 reference file, loaded when needed for monthly")
+    ).not.toBeNull()
+    expect(summary("2 files left behind for monthly")).not.toBeNull()
+    expect(
+      screen.getByRole("radio", { name: "Acme, Organization" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "My account" })).toBeChecked()
+  })
 })

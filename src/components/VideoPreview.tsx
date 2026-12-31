@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { type LiveModeCameraDevice } from "@/hooks/useLiveModeCamera"
 import { msg, T, useT } from "@/i18n"
+import { isDesktopApp } from "@/lib/platform"
 
 interface VideoPreviewProps {
   cameraOn: boolean
@@ -138,25 +139,28 @@ export function LiveCameraToggle(props: { class: string }) {
   const live = useLiveMode()
   const t = useT()
 
+  // Desktop only grants microphone access, so the camera can never start there.
   return (
-    <button
-      type="button"
-      class={props.class}
-      onClick={live.toggleCamera}
-      disabled={!live.cameraOn() && !live.cameraAvailable()}
-      data-active={live.cameraOn() ? "" : undefined}
-      aria-pressed={live.cameraOn() ? "true" : "false"}
-      aria-busy={live.cameraBusy() ? "true" : "false"}
-      aria-label={
-        live.cameraOn() ? t(msg("Turn off camera")) : t(msg("Turn on camera"))
-      }
-    >
-      <Show
-        when={live.cameraOn()}
-        fallback={<CameraOff class="h-5 w-5" aria-hidden="true" />}
+    <Show when={!isDesktopApp()}>
+      <button
+        type="button"
+        class={props.class}
+        onClick={live.toggleCamera}
+        disabled={!live.cameraOn() && !live.cameraAvailable()}
+        data-active={live.cameraOn() ? "" : undefined}
+        aria-pressed={live.cameraOn() ? "true" : "false"}
+        aria-busy={live.cameraBusy() ? "true" : "false"}
+        aria-label={
+          live.cameraOn() ? t(msg("Turn off camera")) : t(msg("Turn on camera"))
+        }
       >
-        <Camera class="h-5 w-5" aria-hidden="true" />
-      </Show>
-    </button>
+        <Show
+          when={live.cameraOn()}
+          fallback={<CameraOff class="h-5 w-5" aria-hidden="true" />}
+        >
+          <Camera class="h-5 w-5" aria-hidden="true" />
+        </Show>
+      </button>
+    </Show>
   )
 }

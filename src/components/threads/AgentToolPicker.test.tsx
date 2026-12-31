@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import type { AgentToolsResponse } from "@/api/agentTools"
-import { AgentToolPicker } from "@/components/threads/AgentToolPicker"
+import {
+  type AgentToolMode,
+  AgentToolPicker,
+} from "@/components/threads/AgentToolPicker"
 
 const memberCatalog: AgentToolsResponse = {
   workspaceKind: "company",
@@ -19,6 +23,207 @@ const memberCatalog: AgentToolsResponse = {
     },
   ],
 }
+
+function openDisclosure(button: HTMLElement) {
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  fireEvent.click(button)
+  flush()
+  expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false)
+  expect(button).toHaveAttribute("aria-expanded", "true")
+  expect(fireEvent.keyDown(button, { key: " " })).toBe(true)
+}
+
+describe("AgentToolPicker filters", () => {
+  it.each([
+    ["ditto", /Ditto tools/, "Find a tool"],
+    ["app", /Connected apps/, "Find an app or action"],
+  ] as const)(
+    "prevents implicit form submission from the %s filter",
+    async (group, heading, name) => {
+      const submit = vi.fn()
+      const tools = Array.from({ length: 7 }, (_, i) => ({
+        name: `tool_${i}`,
+        label: `Tool ${i}`,
+        group,
+        connectionId: "",
+        connectionName: "",
+        personalConnection: false,
+        description: "",
+        available: true,
+        blockedReason: "",
+      }))
+      render(() => (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            submit()
+          }}
+        >
+          <AgentToolPicker
+            catalog={{ ...memberCatalog, tools, connections: [] }}
+            loading={false}
+            error={false}
+            mode="custom"
+            selected={["tool_0"]}
+            onModeChange={vi.fn()}
+            onSelectedChange={vi.fn()}
+          />
+          <button type="submit">Create agent</button>
+        </form>
+      ))
+      openDisclosure(screen.getByRole("button", { name: heading }))
+      if (group === "app")
+        openDisclosure(screen.getByRole("button", { expanded: false }))
+      const filter = await screen.findByRole("textbox", { name })
+      fireEvent.input(filter, { target: { value: "Tool 2" } })
+      const enter = (options: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        })
+        fireEvent(filter, event)
+        return event.defaultPrevented
+      }
+      expect(enter({ isComposing: true })).toBe(false)
+      expect(enter({ keyCode: 229 })).toBe(true)
+      expect(enter()).toBe(true)
+      expect(filter).toHaveValue("Tool 2")
+      expect(submit).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+      expect(submit).toHaveBeenCalledOnce()
+    }
+  )
+})
+
+it("lets tool access options stack and wrap beside the checkmark", () => {
+  render(() => (
+    <AgentToolPicker
+      catalog={memberCatalog}
+      loading={false}
+      error={false}
+      mode="all"
+      selected={[]}
+      onModeChange={vi.fn()}
+      onSelectedChange={vi.fn()}
+    />
+  ))
+  expect(screen.getByRole("radiogroup", { name: "Tool access" })).toHaveClass(
+    "grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))]"
+  )
+  for (const label of ["All tools", "Limited access"]) {
+    expect(screen.getByText(label).parentElement).toHaveClass(
+      "min-w-0",
+      "[overflow-wrap:anywhere]"
+    )
+  }
+})
+
+describe("Tool access keyboard navigation", () => {
+  it.each(["tool", "source"])(
+    "keeps focus when toggling a %s",
+    async (kind) => {
+      const [selected, setSelected] = createSignal([
+        "search_memory",
+        "get_partner_guide",
+      ])
+      const catalog = {
+        ...memberCatalog,
+        connections: [],
+        tools: [
+          {
+            name: "search_memory",
+            label: "Search memory",
+            group: "mcp",
+            connectionId: "memory",
+            connectionName: "Memory",
+            personalConnection: false,
+            description: "",
+            available: true,
+            blockedReason: "",
+          },
+        ],
+      }
+      render(() => (
+        <AgentToolPicker
+          catalog={catalog}
+          loading={false}
+          error={false}
+          mode="custom"
+          selected={selected()}
+          onModeChange={vi.fn()}
+          onSelectedChange={setSelected}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: /^Memory/ }))
+      const control =
+        kind === "source"
+          ? screen.getByRole("switch", { name: "Memory" })
+          : await screen.findByRole("button", { name: "Disable Search memory" })
+      control.focus()
+      fireEvent.click(control)
+      flush()
+      expect(selected()).toEqual(["get_partner_guide"])
+      expect(control).toHaveFocus()
+      expect(screen.queryByText(/partner guide/i)).not.toBeInTheDocument()
+    }
+  )
+
+  it.each([
+    ["ArrowLeft", "ArrowRight"],
+    ["ArrowDown", "ArrowUp"],
+    ["Home", "End"],
+  ])(
+    "moves focus and selection with %s and %s without resetting the subset",
+    (first, second) => {
+      const [mode, setMode] = createSignal<AgentToolMode>("custom")
+      const selected = vi.fn()
+      render(() => (
+        <AgentToolPicker
+          catalog={memberCatalog}
+          loading={false}
+          error={false}
+          mode={mode()}
+          selected={["search_web"]}
+          onModeChange={setMode}
+          onSelectedChange={selected}
+        />
+      ))
+      const all = screen.getByRole("radio", { name: /All tools/ })
+      const limited = screen.getByRole("radio", { name: /Limited access/ })
+      limited.focus()
+      expect.soft(all.tabIndex).toBe(-1)
+      expect(limited.tabIndex).toBe(0)
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        const event = new KeyboardEvent("keydown", {
+          key: first,
+          bubbles: true,
+          cancelable: true,
+          ...ime,
+        })
+        fireEvent(limited, event)
+        flush()
+        expect(event.defaultPrevented).toBe(false)
+        expect(limited).toHaveFocus()
+        expect(limited).toHaveAttribute("aria-checked", "true")
+      }
+      fireEvent.keyDown(limited, { key: first })
+      flush()
+      expect(all).toHaveFocus()
+      expect(all).toHaveAttribute("aria-checked", "true")
+      expect(all.tabIndex).toBe(0)
+      expect(limited.tabIndex).toBe(-1)
+      fireEvent.keyDown(all, { key: second })
+      flush()
+      expect(limited).toHaveFocus()
+      expect(limited).toHaveAttribute("aria-checked", "true")
+      expect(all.tabIndex).toBe(-1)
+      expect(limited.tabIndex).toBe(0)
+      expect(selected).not.toHaveBeenCalled()
+    }
+  )
+})
 
 describe("AgentToolPicker company MCP access", () => {
   it("lets a partner select a catalogued partner tool", async () => {
@@ -323,8 +528,8 @@ describe("AgentToolPicker company MCP access", () => {
       />
     ))
 
-    fireEvent.click(screen.getByRole("button", { name: /Ditto tools/ }))
-    fireEvent.click(await screen.findByRole("button", { name: /Spaces/ }))
+    openDisclosure(screen.getByRole("button", { name: /Ditto tools/ }))
+    openDisclosure(await screen.findByRole("button", { name: /Spaces/ }))
     fireEvent.click(
       await screen.findByRole("button", { name: "Enable Create Space" })
     )

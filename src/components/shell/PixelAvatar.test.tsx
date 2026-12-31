@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs"
 import { render } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
 import PixelAvatar, {
   PIXEL_COLORS,
   PIXEL_PROPS,
@@ -8,6 +10,7 @@ import PixelAvatar, {
   pixelLookFor,
   storedPixelLook,
 } from "./PixelAvatar"
+import { nextOutfit, PIXEL_AUTO_SHAPES } from "./pixelAvatarCustomization"
 
 describe("PixelAvatar", () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -106,13 +109,86 @@ describe("PixelAvatar", () => {
     expect(a54.color !== a55.color || a54.shape !== a55.shape).toBe(true)
   })
 
-  it("is deterministic for generic ids across the 8 colours, 7 shapes, and props", () => {
+  it("keeps job costumes for agents with that job", () => {
+    // This id used to come up as a chef.
+    expect(pixelLookFor({ id: "1773019323460", name: "Life coach" }).prop).toBe(
+      "hoodie"
+    )
+    for (let i = 0; i < 500; i++)
+      expect(["toque", "hardhat", "scholar"]).not.toContain(
+        pixelLookFor({ id: `a-${i}`, name: "Helper" }).prop
+      )
+    expect(pixelLookFor({ id: "a1", name: "Meal planner" }).prop).toBe("toque")
+  })
+
+  it("wears the clothes that were picked over its role and old look", () => {
+    const wear = (outfit: "none" | "beret") =>
+      pixelLookFor({
+        id: "a1",
+        name: "Chef",
+        paperLook: { eyewear: 1 },
+        pixelLook: { outfit },
+      }).prop
+    expect(wear("beret")).toBe("beret")
+    expect(wear("none")).toBe("none")
+    expect(storedPixelLook({ outfit: "beret" })).toEqual({ outfit: "beret" })
+    expect(storedPixelLook({ outfit: "cape" })).toBeUndefined()
+  })
+
+  it("goes through every outfit before one comes back", () => {
+    const tried = [nextOutfit([])]
+    while (tried.length < PIXEL_PROPS.length) tried.push(nextOutfit(tried))
+    expect(new Set(tried).size).toBe(PIXEL_PROPS.length)
+    expect(nextOutfit(tried)).not.toBe(tried.at(-1))
+  })
+
+  it("is deterministic for generic ids across the colours, shapes, and props", () => {
     const first = pixelLookFor({ id: "agent-alpha-42", name: "Helper" })
     const second = pixelLookFor({ id: "agent-alpha-42", name: "Helper" })
     expect(first).toEqual(second)
     expect(PIXEL_COLORS).toContain(first.color)
-    expect(PIXEL_SHAPES).toContain(first.shape)
+    expect(PIXEL_AUTO_SHAPES).toContain(first.shape)
     expect(PIXEL_PROPS).toContain(first.prop)
+  })
+
+  it("keeps the look agents already have when shapes are added", () => {
+    expect(PIXEL_AUTO_SHAPES).toEqual([
+      "round",
+      "squircle",
+      "tall",
+      "wide",
+      "drop",
+      "ears",
+      "bean",
+    ])
+    for (let i = 0; i < 200; i++)
+      expect(PIXEL_AUTO_SHAPES).toContain(pixelLookFor({ id: `a-${i}` }).shape)
+  })
+
+  it("dresses the newer shapes like the first ones", () => {
+    const draw = (shape: "round" | "unicorn") => {
+      const { container, unmount } = render(() => (
+        <PixelAvatar id="x" name="Code" size={96} pixelLook={{ shape }} />
+      ))
+      const parts = container.querySelectorAll("[data-sway] > *").length
+      unmount()
+      return parts
+    }
+    expect(draw("unicorn")).toBe(draw("round"))
+  })
+
+  it("draws picked shapes with their ears and horns when flat", () => {
+    for (const shape of PIXEL_SHAPES) {
+      const { container, unmount } = render(() => (
+        <PixelAvatar id="x" kind="main" size={40} pixelLook={{ shape }} />
+      ))
+      const { outer, extras } = COMPANION_HEAD_SHAPES[shape]
+      const paths = [...container.querySelectorAll("path")].map((path) =>
+        path.getAttribute("d")
+      )
+      if (extras) expect(paths).toEqual(expect.arrayContaining([extras, outer]))
+      unmount()
+    }
   })
 
   it("respects stored legacy PaperLook tint and body indices", () => {
@@ -188,7 +264,29 @@ describe("PixelAvatar", () => {
           "pattern, stop, .pixel-avatar__bits, .pixel-avatar__halo"
         )
       ).toBeNull()
-      expect(avatar.getAttribute("style")).toContain("--px-look-delay")
+      expect(avatar.getAttribute("style")).toContain("--px-blink-delay")
     }
+  })
+
+  it("bobs in a few small moves, not one per screen refresh", () => {
+    // Each move of an SVG part lays the page out again. A smooth curve here
+    // costs a streaming reply about 8 MB a second.
+    const css = readFileSync("src/components/shell/PixelAvatar.css", "utf8")
+    const rule = css.match(
+      /\.pixel-avatar--working \[data-sway\] \{([^}]*)\}/
+    )![1]
+    const moves = rule
+      .match(/animation-timing-function:\s*linear\(([^)]*)\)/)![1]
+      .split(",")
+      .map((move) => move.trim().split(/\s+/).map(parseFloat))
+    expect(moves.length).toBeLessThanOrEqual(12)
+    // Every move holds still from its start until the next one begins.
+    let at = 0
+    for (const [, from, to] of moves) {
+      expect(from).toBe(at)
+      expect(to).toBeGreaterThan(from)
+      at = to
+    }
+    expect(at).toBe(100)
   })
 })

@@ -3,6 +3,11 @@ import {
   secretFormRequest,
   setSecretFormRequest,
 } from "@/lib/secretFormRequest"
+import {
+  activeGroupChatId,
+  clearActiveGroupChat,
+  selectGroupChat,
+} from "@/lib/groupChatState"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -16,6 +21,7 @@ import {
   autoOpenBrowser,
   browserMinimized,
   browserOpen,
+  browserUserControl,
   closeBrowser,
   filesReturnSurface,
   getLastSettingsTab,
@@ -943,6 +949,40 @@ it.each([false, true])(
   }
 )
 
+it.each([false, true])(
+  "keeps the group chat until a guarded New chat is approved (%s)",
+  async (allowed) => {
+    setMainSurface("chat")
+    flush()
+    selectGroupChat("group:gc-1")
+    flush()
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      requestNewChat()
+      flush()
+      expect(mainSurface()).toBe("chat")
+      expect(activeGroupChatId()).toBe("group:gc-1")
+      resolve(allowed)
+      await pending
+      await Promise.resolve()
+      flush()
+      expect(mainSurface()).toBe(allowed ? "new-chat" : "chat")
+      expect(activeGroupChatId()).toBe(allowed ? null : "group:gc-1")
+    } finally {
+      unregister()
+      clearActiveGroupChat()
+      flush()
+    }
+  }
+)
+
 describe("useHomeScreen requested browser session lifecycle", () => {
   it("clears requestedBrowserSession on closeBrowser and bare requestBrowser", () => {
     const desktopSession = {
@@ -998,6 +1038,28 @@ describe("useHomeScreen requested browser session lifecycle", () => {
     flush()
     expect(browserOpen()).toBe(true)
     expect(requestedBrowserSession()).toBeUndefined()
+
+    closeBrowser()
+    flush()
+  })
+
+  it("keeps control for the same computer, but not for one Ditto opens next", () => {
+    const desktop = (id: string) => ({
+      id,
+      viewUrl: `/api/v5/browser/sessions/${id}/view/?ticket=t1`,
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    })
+    rearmBrowserAutoOpen()
+    requestBrowser(desktop("ditto-c-one"), { control: true })
+    flush()
+    autoOpenBrowser(desktop("ditto-c-one"))
+    flush()
+    expect(browserUserControl()).toBe(true)
+
+    autoOpenBrowser(desktop("ditto-c-two"))
+    flush()
+    expect(browserUserControl()).toBe(false)
 
     closeBrowser()
     flush()

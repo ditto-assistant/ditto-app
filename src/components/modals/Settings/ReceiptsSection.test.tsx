@@ -128,6 +128,46 @@ describe("ReceiptsSection charge precision", () => {
     }
   )
 
+  it("totals only what the billing and app filters show", () => {
+    mocks.data = ReceiptsResponseSchema.parse({
+      summary: [
+        { leg: "ditto", calls: 5, dittoTokens: 2_000_000_000 },
+        {
+          leg: "ditto",
+          appID: "a",
+          appName: "Notes",
+          calls: 3,
+          dittoTokens: 1_000_000_000,
+        },
+        { leg: "covered", calls: 32 },
+      ],
+    })
+    const { container } = render(() => <ReceiptsSection />)
+    const cards = () =>
+      [...container.querySelectorAll(".receipt-totals > div")].map((card) =>
+        [...card.children].map((part) => part.textContent)
+      )
+    const show = (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+    }
+    const covered = ["Covered by Ditto", "No Ditto charge", "32 calls"]
+    expect(cards()).toEqual([["Ditto-billed", "$3.00", "8 calls"], covered])
+
+    show("Covered")
+    expect(cards()).toEqual([covered])
+    show("Your own keys")
+    expect(cards()).toEqual([])
+    expect(screen.getByText("No receipts in this window.")).toBeVisible()
+
+    show("Ditto-billed")
+    fireEvent.change(screen.getByLabelText("Filter receipts by app"), {
+      target: { value: "a" },
+    })
+    flush()
+    expect(cards()).toEqual([["Ditto-billed", "$1.00", "3 calls"]])
+  })
+
   it("renders machine size, vCPU/RAM, duration, and hourly rate for compute receipts", () => {
     mocks.data = ReceiptsResponseSchema.parse({
       receipts: [
@@ -154,6 +194,26 @@ describe("ReceiptsSection charge precision", () => {
       "large · 8 vCPU / 16 GiB · 1h · $0.096/hr · cathedral"
     )
     expect(within(row).getAllByRole("cell").at(-1)).toHaveTextContent("$0.096")
+  })
+})
+
+describe("ReceiptsSection model names", () => {
+  it("names both spellings of a model the same and keeps the raw id", () => {
+    mocks.isSuccess = true
+    const models = ["claude-haiku-5-5", "anthropic/claude-haiku-5.5"]
+    mocks.data = ReceiptsResponseSchema.parse({
+      receipts: models.map((model, index) => ({
+        id: index + 1,
+        timestamp: "2026-12-24T13:18:00Z",
+        leg: "ditto",
+        model,
+      })),
+      summary: [{ leg: "ditto", calls: 2 }],
+    })
+    render(() => <ReceiptsSection />)
+    expect(
+      screen.getAllByText("Claude Haiku 5.5").map((el) => el.title)
+    ).toEqual(models)
   })
 })
 

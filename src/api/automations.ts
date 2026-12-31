@@ -35,8 +35,10 @@ export const AutomationSchema = z.object({
   lastRunAt: z.string().nullable().optional(),
   lastRunStatus: z.string().default(""),
   // Health (backend automations.attention). `attention` says why the workflow
-  // needs its owner: the system paused it ("paused_failures", "paused_budget")
+  // needs its owner: the system paused it ("paused_failures", "paused_budget",
+  // or "paused_funds" / "paused_spend_limit" until the account can pay again)
   // or it is still scheduled but every fire is refused ("insufficient_balance").
+  // "paused_creator_inactive": a colleague's, whose creator isn't active.
   // A plain string, not an enum: an older client must not reject a reason a
   // newer backend adds.
   attention: z.string().default(""),
@@ -222,6 +224,13 @@ export const AutomationToolSchema = z.object({
   connector: z.string().optional(),
 })
 export type AutomationTool = z.infer<typeof AutomationToolSchema>
+
+/**
+ * The one entry an allowed-tools list holds to mean "no tools at all". An
+ * empty list means every tool. A run that finds this entry gets no tools,
+ * whatever else is listed (the backend's automations.ToolsNone).
+ */
+export const NO_TOOLS = "none"
 
 /**
  * The section a tool is listed under: a branded connector's tools under its

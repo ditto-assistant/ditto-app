@@ -4,8 +4,8 @@
  *
  * Two real preview accounts (`hero`, `friend`) in one browser:
  *
- *   1. Sign in as hero; the sidebar account menu lists hero, checked, and
- *      Add another account. Leave a composer draft as hero.
+ *   1. Sign in as hero; the sidebar account menu offers Add another account
+ *      and does not repeat hero. Leave a composer draft as hero.
  *   2. Add another account → /login (hero listed as signed in) → sign in as
  *      friend. The menu now lists both, friend checked, hero with its handle.
  *      Hero's draft is not in friend's composer.
@@ -45,6 +45,7 @@ import {
   previewTestEmail,
   previewTestUID,
   prScope,
+  routineAccounts,
 } from "../preview-test-accounts"
 import { passOnboardingIfShown } from "./onboardingFlow"
 
@@ -183,6 +184,10 @@ const composer = (page: Page) =>
 // Scoped to the sidebar account menu: the header's space switcher is a menu too.
 const accountMenu = (page: Page) => page.locator(".studio-account-menu")
 const rows = (page: Page) => accountMenu(page).getByRole("menuitemradio")
+// In the menu whatever the number of accounts: a lone account has no row,
+// because the trigger under the menu already shows it.
+const logOutItem = (page: Page) =>
+  accountMenu(page).getByRole("menuitem", { name: "Log out" })
 
 async function openMenu(page: Page): Promise<void> {
   // A switch that is still finishing (a restore through the shared HeyDitto
@@ -197,19 +202,17 @@ async function openMenu(page: Page): Promise<void> {
     )
     .catch(() => undefined)
   if (
-    await rows(page)
-      .first()
+    await logOutItem(page)
       .isVisible()
       .catch(() => false)
   )
     return
   await trigger(page).click()
-  await rows(page).first().waitFor({ timeout: 15_000 })
+  await logOutItem(page).waitFor({ timeout: 15_000 })
 }
 async function closeMenu(page: Page): Promise<void> {
   await page.keyboard.press("Escape").catch(() => undefined)
-  await rows(page)
-    .first()
+  await logOutItem(page)
     .waitFor({ state: "hidden", timeout: 5_000 })
     .catch(() => undefined)
 }
@@ -446,15 +449,15 @@ async function switchTo(
 const rosterFile = process.env.PREVIEW_ROSTER_FILE
 if (rosterFile && existsSync(rosterFile)) {
   const handles = new Set(
-    parseRoster(JSON.parse(readFileSync(rosterFile, "utf8"))).accounts.map(
-      (account) => account.handle
-    )
+    routineAccounts(
+      parseRoster(JSON.parse(readFileSync(rosterFile, "utf8"))).accounts
+    ).map((account) => account.handle)
   )
   if (!handles.has("hero") || !handles.has("friend")) {
     check(
       "roster",
       "INCONCLUSIVE",
-      "needs both `hero` and `friend` preview accounts"
+      "needs both `hero` and `friend` preview accounts, neither fresh"
     )
     report()
     process.exit(0)
@@ -504,9 +507,8 @@ try {
     coveredOne.join("; ")
   )
   expect(
-    "menu lists hero, checked",
-    (await rows(page).count()) === 1 &&
-      (await rows(page).first().getAttribute("aria-checked")) === "true",
+    "menu does not repeat the only account",
+    (await rows(page).count()) === 0,
     `${await rows(page).count()} account rows`
   )
   expect(

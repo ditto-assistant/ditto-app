@@ -58,7 +58,7 @@ describe("capability manifest", () => {
 
   it("preserves source-language titles from localized Settings labels", () => {
     expect(getCapability("settings.general")?.title).toBe("Profile")
-    expect(getCapability("settings.storage")?.title).toBe("Private Storage")
+    expect(getCapability("settings.storage")?.title).toBe("Private storage")
     expect(getCapability("settings.about")?.title).toBe("About Ditto")
   })
 })
@@ -67,6 +67,13 @@ describe("searchCapabilities", () => {
   it("returns nothing for an empty term", () => {
     expect(searchCapabilities("")).toEqual([])
     expect(searchCapabilities("   ")).toEqual([])
+  })
+
+  // DITTO-4471: the page people see as Library was only listed as "Files".
+  it("finds the Library page first by its name", () => {
+    const [first] = searchCapabilities("library")
+    expect(first?.title).toBe("Library")
+    expect(first?.deepLink).toBe("/files")
   })
 
   it("finds export via the Passport keyword", () => {
@@ -215,6 +222,13 @@ describe("parseCapabilityDeepLink", () => {
     ["/chat/archive", "archived"],
   ])("preserves navigation intent for %s", (path, tab) => {
     expect(parseCapabilityDeepLink(path)).toEqual({ type: "settings-tab", tab })
+  })
+
+  it("maps Library and memory pages to a view", () => {
+    for (const path of ["/files", "/files/tasks", "/memories/map"]) {
+      expect(parseCapabilityDeepLink(path)).toEqual({ type: "view", path })
+    }
+    expect(parseCapabilityDeepLink("/filesystem")?.type).toBe("unknown")
   })
 
   it("returns unknown for other paths", () => {

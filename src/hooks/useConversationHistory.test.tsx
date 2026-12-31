@@ -3921,6 +3921,130 @@ describe("remote stream ingestion", () => {
     flush()
   })
 
+  describe("a message sent while Ditto is replying", () => {
+    const reply = { streamID: "stream-1", turnID: "turn-1" }
+    const startReply = (get: () => ConversationContext) => {
+      get().startRemoteStream("main", "Look it up", "", reply)
+      flush()
+      get().appendRemoteStream("main", "Looking.", "", reply)
+      flush()
+    }
+    const ids = (get: () => ConversationContext) =>
+      get()
+        .messages()
+        .map((message) => message.id)
+    const parts = (get: () => ConversationContext) =>
+      (get().streamingAssistant()?.output ?? []).map((part) => [
+        part.type,
+        part.content,
+      ])
+    const joined = { id: "turn-2", clientMessageID: "cmid-2", content: "And B" }
+
+    it("moves from its own row into the reply, once", async () => {
+      const get = renderProvider()
+      startReply(get)
+      get().addCommandMessage(
+        [{ type: "text", content: "And B" }],
+        "main",
+        "turn-2"
+      )
+      await waitFor(() => expect(ids(get)).toContain("remote-turn-2"))
+
+      get().addRemoteUserMessage("main", joined, "", reply)
+      // The queue row says the same thing.
+      get().addRemoteUserMessage("main", joined, "", { turnID: "turn-1" })
+      get().appendRemoteStream("main", "Both done.", "", reply)
+      flush()
+
+      expect(parts(get)).toEqual([
+        ["text", "Looking."],
+        ["user_message", "And B"],
+        ["text", "Both done."],
+      ])
+      expect(ids(get)).toEqual(["remote-turn-1"])
+    })
+
+    it("never shows twice when it joins before its send is acknowledged", async () => {
+      const get = renderProvider()
+      startReply(get)
+      const input = [{ type: "text" as const, content: "And B" }]
+      get().addSendingCommandMessage(input, "main", "cmid-2")
+      await waitFor(() => expect(ids(get)).toContain("sending-cmid-2"))
+
+      get().addRemoteUserMessage("main", joined, "", reply)
+      flush()
+      expect(ids(get)).toEqual(["remote-turn-1"])
+      get().addCommandMessage(input, "main", "turn-2", {}, "cmid-2")
+      flush()
+      expect(ids(get)).toEqual(["remote-turn-1"])
+    })
+
+    it("gets its row back when it runs as its own turn after all", async () => {
+      const get = renderProvider()
+      startReply(get)
+      get().addCommandMessage(
+        [{ type: "text", content: "And B" }],
+        "main",
+        "turn-2"
+      )
+      get().addRemoteUserMessage("main", joined, "", reply)
+      flush()
+      expect(ids(get)).not.toContain("remote-turn-2")
+      get().releaseJoinedMessage("turn-2")
+      flush()
+      expect(ids(get)).toContain("remote-turn-2")
+    })
+
+    it("keeps its row when this device has no such reply on screen", async () => {
+      const get = renderProvider()
+      get().addCommandMessage(
+        [{ type: "text", content: "And B" }],
+        "main",
+        "turn-2"
+      )
+      get().addRemoteUserMessage("main", joined, "", reply)
+      flush()
+      await waitFor(() => expect(ids(get)).toContain("remote-turn-2"))
+    })
+
+    it("drops its row once a saved reply holds it", async () => {
+      const get = renderProvider()
+      get().addCommandMessage(
+        [{ type: "text", content: "And B" }],
+        "main",
+        "turn-2"
+      )
+      queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+        pages: [
+          {
+            items: [
+              {
+                id: "pair-1",
+                input: [{ type: "text", content: "Look it up" }],
+                output: [
+                  {
+                    type: "user_message",
+                    messageId: "turn-2",
+                    content: "And B",
+                  },
+                  { type: "text", content: "Both done." },
+                ],
+                timestamp: new Date(),
+                score: 0,
+                vector_distance: 0,
+                depth: 0,
+              },
+            ],
+            nextCursor: "",
+          },
+        ],
+        pageParams: [""],
+      })
+      flush()
+      await waitFor(() => expect(ids(get)).toEqual(["pair-1"]))
+    })
+  })
+
   it("draws a command send at send and renames that row on its acknowledgement", async () => {
     const get = renderProvider()
     const input = [{ type: "text" as const, content: "Draw me now" }]
@@ -4197,6 +4321,128 @@ describe("remote stream ingestion", () => {
       nowSpy.mockRestore()
     }
   })
+
+  // DITTO-4881: a turn stopped before any text is never saved, so only this
+  // device holds its row; later turns must still follow it.
+  it.each([
+    { name: "matching clocks", serverOffsetMs: 0 },
+    { name: "a server clock five minutes behind", serverOffsetMs: -300_000 },
+    { name: "a server clock five minutes ahead", serverOffsetMs: 300_000 },
+  ])(
+    "keeps stopped turns above the turns sent after them with $name",
+    async ({ serverOffsetMs }) => {
+      let now = 1_700_000_000_000
+      const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now)
+      const queryKey = ["conversations", "user-1", "", "main"]
+      const saved: Array<Record<string, unknown>> = [
+        {
+          id: "pair-before",
+          input: [{ type: "text", content: "Before" }],
+          output: [{ type: "text", content: "Earlier reply" }],
+          timestamp: new Date(now - 60_000 + serverOffsetMs),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ]
+      const refetch = () => {
+        queryClient.setQueryData(queryKey, {
+          pages: [{ items: [...saved], nextCursor: "" }],
+          pageParams: [""],
+        })
+        flush()
+      }
+      const send = (get: () => ConversationContext, turnID: string) => {
+        now += 10_000
+        const input = [{ type: "text" as const, content: turnID }]
+        get().addCommandMessage(input, "main", turnID)
+        get().startRemoteStream("main", turnID, "", {
+          streamID: `stream-${turnID}`,
+          turnID,
+        })
+        flush()
+        const startedAt = now
+        now += 1_000
+        return startedAt
+      }
+      const stop = (get: () => ConversationContext, turnID: string) => {
+        send(get, turnID)
+        get().finishRemoteStream(
+          "main",
+          "",
+          "",
+          { streamID: `stream-${turnID}`, turnID },
+          "_You stopped this response._"
+        )
+        flush()
+        refetch()
+      }
+      const finish = async (
+        get: () => ConversationContext,
+        turnID: string,
+        pairID: string
+      ) => {
+        const startedAt = send(get, turnID)
+        const identity = { streamID: `stream-${turnID}`, turnID }
+        get().appendRemoteStream("main", "Reply", "", identity)
+        get().finishRemoteStream("main", pairID, "", identity)
+        flush()
+        await waitFor(() =>
+          expect(
+            get()
+              .messages()
+              .some((row) => row.id === pairID)
+          ).toBe(true)
+        )
+        saved.unshift({
+          id: pairID,
+          input: [{ type: "text", content: turnID }],
+          output: [{ type: "text", content: "Reply" }],
+          timestamp: new Date(startedAt + 500 + serverOffsetMs),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        })
+        refetch()
+      }
+      // What the feed draws, oldest first.
+      const drawn = (get: () => ConversationContext) =>
+        buildChatTimeline([...get().messages()].reverse(), []).flatMap(
+          (entry) => (entry.kind === "memory" ? [entry.message.id] : [])
+        )
+
+      try {
+        refetch()
+        const get = renderProvider()
+        flush()
+        stop(get, "story")
+        expect(get().messages()[0]?.id).toBe("remote-story")
+        await finish(get, "story-again", "pair-story")
+        stop(get, "birds-1")
+        stop(get, "birds-2")
+        await finish(get, "birds-again", "pair-birds")
+
+        const expected = [
+          "pair-before",
+          "remote-story",
+          "pair-story",
+          "remote-birds-1",
+          "remote-birds-2",
+          "pair-birds",
+        ]
+        expect(drawn(get)).toEqual(expected)
+
+        // A reload in the same tab reads the rows back from its storage.
+        cleanup()
+        resetPendingCommandMessagesForTesting(true)
+        const reloaded = renderProvider()
+        flush()
+        expect(drawn(reloaded)).toEqual(expected)
+      } finally {
+        nowSpy.mockRestore()
+      }
+    }
+  )
 
   it("preserves and refreshes a cached durable pair when adoptQueuedTurnPair settles an open partial slot", async () => {
     const input = [{ type: "text" as const, content: "Long question" }]

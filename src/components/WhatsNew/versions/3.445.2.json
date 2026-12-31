@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See clearer notifications for shared Spaces",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show the real sender and message",
+          "description": "Notifications for encrypted Space shares now use the sender and details from your inbox instead of generic placeholder text. Open the notification to go to the shared item, and keep its available actions when the full details arrive."
+        }
+      ]
+    }
+  ]
+}

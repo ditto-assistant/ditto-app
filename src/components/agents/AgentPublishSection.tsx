@@ -5,6 +5,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
 } from "solid-js"
 import {
@@ -18,11 +19,13 @@ import {
   saveAgentPublish,
 } from "@/api/agentPublish"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { useAuth } from "@/hooks/useAuth"
-import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
-import { notifyError } from "@/lib/errors"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import {
   CREDITS_PER_USD,
   formatCredits,
@@ -30,6 +33,7 @@ import {
   parseCreditsInput,
 } from "@/lib/peerPrice"
 import { queryData } from "@/lib/queryData"
+import { openHandleField } from "@/lib/settingsDeepLinks"
 import { toast } from "@/lib/toast"
 import { agentPublishKey, useAgentPublish } from "@/hooks/useAgentPublish"
 import { cn } from "@/lib/utils"
@@ -57,7 +61,13 @@ const inputClass =
  * share, and sets a fee per message in credits. Hidden entirely when the
  * backend says publishing isn't available for this account.
  */
-export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
+export const AgentPublishSection: Component<{
+  agentId: string
+  /** Closes the editor hosting this section, then opens a Settings page. */
+  leave?: (open: () => void) => void
+  /** Told when this section starts or stops holding edits that aren't saved. */
+  onUnsavedChange?: (unsaved: boolean) => void
+}> = (props) => {
   const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
@@ -70,6 +80,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
   const [draft, setDraft] = createSignal<Draft | null>(null)
   const [fieldError, setFieldError] = createSignal<PublishField | "form">()
   const [needsUsername, setNeedsUsername] = createSignal(false)
+  // Unpublishing clears the saved profile but keeps the text here, so a draft
+  // that differs from the server isn't always something the person typed.
+  const [edited, setEdited] = createSignal(false)
   // The form is seeded once per account and agent from the first answer, and
   // again from a save of the details; a background refetch never overwrites
   // what is being typed, and another account never inherits it.
@@ -81,6 +94,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
       if (!s || seededFor === key) return
       seededFor = key
       setDraft(draftFrom(s))
+      setEdited(false)
       setFieldError(undefined)
       setNeedsUsername(false)
     }
@@ -89,6 +103,11 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
   const feeInput = createMemo(() =>
     parseCreditsInput(draft()?.fee ?? "", maxFee())
   )
+  // Follows the typed amount too, so "10,000,000" selects $0.01.
+  const isCurrentFee = (credits: number) => {
+    const fee = feeInput()
+    return fee.ok && fee.credits === credits
+  }
   const dirty = createMemo(() => {
     const d = draft()
     const s = settings()
@@ -102,6 +121,16 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
       fee.credits !== s.public_fee.fee_credits
     )
   })
+
+  createEffect(
+    () => edited() && dirty(),
+    (unsaved) => props.onUnsavedChange?.(unsaved)
+  )
+  onCleanup(() => props.onUnsavedChange?.(false))
+
+  // Each shows beside the button that was pressed: Unpublish is far above Save.
+  const saveResult = createDialogFailure(() => props.agentId)
+  const unpublishResult = createDialogFailure(() => props.agentId)
 
   const save = useMutation(() => ({
     mutationFn: async (update: AgentPublishUpdate) => {
@@ -126,15 +155,21 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
   const submit = async (
     update: AgentPublishUpdate,
     keepEdits = false
-  ): Promise<boolean> => {
+  ): Promise<ReturnType<typeof saveResult.begin> | undefined> => {
+    saveResult.clear()
+    unpublishResult.clear()
+    const report = (keepEdits ? unpublishResult : saveResult).begin()
     setFieldError(undefined)
     setNeedsUsername(false)
     try {
       const { next, key } = await save.mutate(update)
-      if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return false
+      if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return
       // Unpublishing clears the server profile. Keep the local draft while editing.
-      if (next.settings && !keepEdits) setDraft(draftFrom(next.settings))
-      return true
+      if (next.settings && !keepEdits) {
+        setDraft(draftFrom(next.settings))
+        setEdited(false)
+      }
+      return report
     } catch (error) {
       const refusal = publishRefusal(error)
       if (refusal?.kind === "field") {
@@ -148,19 +183,19 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
         )
         void query.refetch()
       } else {
-        notifyError(error, t, {
+        report(error, {
           operation: t(msg("Couldn't save this agent's publish settings")),
           where: "Edit agent › Publish",
         })
       }
-      return false
+      return undefined
     }
   }
 
   const unpublish = async () => {
-    if (!save.isPending && (await submit({ public: false }, true))) {
-      toast.success(t(msg("This agent is private again")))
-    }
+    if (save.isPending) return
+    const report = await submit({ public: false }, true)
+    report?.done(t(msg("This agent is private again")))
   }
 
   const saveDetails = async () => {
@@ -173,33 +208,28 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
     }
     // Private agents cannot store a public profile. Publish it with its fee.
     const publishing = !settings()?.public
-    const ok = await submit({
+    const report = await submit({
       ...(publishing ? { public: true } : {}),
       public_name: d.name.trim(),
       public_description: d.description.trim(),
       shared_note: d.sharedNote.trim(),
       public_fee_credits: fee.credits,
     })
-    if (ok)
-      toast.success(
-        publishing
-          ? t(msg("Agent published"))
-          : t(msg("Publish settings saved"))
-      )
+    report?.done(
+      publishing ? t(msg("Agent published")) : t(msg("Publish settings saved"))
+    )
   }
 
-  const update = (patch: Partial<Draft>) =>
+  const update = (patch: Partial<Draft>) => {
+    setEdited(true)
     setDraft((current) => (current ? { ...current, ...patch } : current))
-
-  const copy = (text: string) =>
-    void copyTextToClipboard(text).then((copied) => {
-      if (copied) toast.success(t(msg("Link copied")))
-    })
+  }
 
   const errorFor = (field: PublishField) => fieldError() === field
 
   return (
     <Show when={view()?.available && settings() && draft()}>
+      {/* form="" keeps these independent fields out of Edit agent submission and validation. */}
       <section
         class="space-y-4"
         aria-labelledby="agent-publish-heading"
@@ -226,6 +256,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             </Button>
           </div>
         </Show>
+        <DialogFailure failure={unpublishResult.current()} />
         <p class="text-sm text-muted-foreground">
           <T>
             People with paid messaging can find this agent on your share page.
@@ -246,7 +277,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => requestSettings("general")}
+              onClick={() =>
+                props.leave ? props.leave(openHandleField) : openHandleField()
+              }
             >
               <T>Claim a handle</T>
             </Button>
@@ -258,6 +291,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Public name</T>
           </label>
           <input
+            form=""
             id="agent-publish-name"
             type="text"
             maxlength={PUBLISH_NAME_MAX}
@@ -282,6 +316,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Public description</T>
           </label>
           <textarea
+            form=""
             id="agent-publish-description"
             rows={3}
             maxlength={PUBLISH_TEXT_MAX}
@@ -312,6 +347,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>What this agent may share</T>
           </label>
           <textarea
+            form=""
             id="agent-publish-shared-note"
             rows={3}
             maxlength={PUBLISH_TEXT_MAX}
@@ -352,6 +388,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Fee per message (credits)</T>
           </label>
           <input
+            form=""
             id="agent-publish-fee"
             type="text"
             inputmode="numeric"
@@ -378,6 +415,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
                   type="button"
                   variant="outline"
                   size="sm"
+                  aria-pressed={
+                    isCurrentFee(usd * CREDITS_PER_USD) ? "true" : "false"
+                  }
                   disabled={save.isPending}
                   onClick={() => update({ fee: String(usd * CREDITS_PER_USD) })}
                 >
@@ -429,6 +469,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             </Show>
           </Button>
         </div>
+        <DialogFailure failure={saveResult.current()} />
 
         <Show when={settings()?.public}>
           <div class="space-y-2 rounded-xl border border-border p-3 text-sm">
@@ -437,7 +478,6 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
                 <LinkRow
                   label={t(msg("Talk link"))}
                   url={url()}
-                  onCopy={() => copy(url())}
                   copyLabel={t(msg("Copy talk link"))}
                 />
               )}
@@ -447,7 +487,6 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
                 <LinkRow
                   label={t(msg("Share page"))}
                   url={url()}
-                  onCopy={() => copy(url())}
                   copyLabel={t(msg("Copy share page link"))}
                 />
               )}
@@ -481,30 +520,40 @@ const LinkRow: Component<{
   label: string
   url: string
   copyLabel: string
-  onCopy: () => void
-}> = (props) => (
-  <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-    <div class="min-w-0 flex-1">
-      <div class="text-xs text-muted-foreground">{props.label}</div>
-      <a
-        href={props.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="block truncate text-primary underline-offset-2 hover:underline"
+}> = (props) => {
+  const t = useT()
+  const linkCopy = createCopyFeedback()
+  return (
+    <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <div class="text-xs text-muted-foreground">{props.label}</div>
+        <a
+          href={props.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="block truncate text-primary underline-offset-2 hover:underline"
+        >
+          {props.url}
+        </a>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={linkCopy.copied() ? t(msg("Copied")) : props.copyLabel}
+        onClick={() => void linkCopy.copy(props.url)}
       >
-        {props.url}
-      </a>
+        <span aria-live="polite">
+          {linkCopy.copied() ? t(msg("Copied")) : t(msg("Copy"))}
+        </span>
+      </Button>
+      <Show when={linkCopy.outcome(props.url) === "failed"}>
+        <p role="alert" class="w-full text-destructive">
+          <T>Failed to copy link</T>
+        </p>
+      </Show>
     </div>
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      aria-label={props.copyLabel}
-      onClick={props.onCopy}
-    >
-      <T>Copy</T>
-    </Button>
-  </div>
-)
+  )
+}
 
 export default AgentPublishSection

@@ -25,6 +25,9 @@ export function usePeerTalkAgent(
     schema: PeerTalkAgentResponseSchema,
     enabled: () => !!peerUsername(handle()),
     staleTime: 60_000,
+    // A visitor's open page learns of a change the owner makes.
+    refetchInterval: (q) =>
+      q.state.data && !q.state.data.agent.own ? 60_000 : false,
     retry: false,
   })
 }
@@ -80,12 +83,17 @@ export function useSendPeerTalkMessage(
 ) {
   const queryClient = useQueryClient()
   return useMutation(() => ({
-    mutationFn: async (vars: { body: string; clientMessageID: string }) => {
+    mutationFn: async (vars: {
+      body: string
+      clientMessageID: string
+      maxFeeCredits: number
+    }) => {
       const result = await sendPeerTalkMessage(
         handle(),
         address(),
         vars.body,
-        vars.clientMessageID
+        vars.clientMessageID,
+        vars.maxFeeCredits
       )
       if (result.err) throw result.err
       return result.ok.message

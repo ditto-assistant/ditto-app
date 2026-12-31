@@ -13,6 +13,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   update: vi.fn(),
+  pending: () => false as boolean,
   platform: "web",
   pwa: false,
   physical: false,
@@ -43,7 +44,12 @@ vi.mock("@/hooks/useNotificationInbox", async (importOriginal) => {
         preferences: normalized,
         isEnabled: (kind: string) =>
           actual.resolveNotificationPreference(normalized(), kind),
-        update: { mutate: mocks.update },
+        update: {
+          mutate: mocks.update,
+          get isPending() {
+            return mocks.pending()
+          },
+        },
       }
     },
   }
@@ -57,6 +63,7 @@ vi.mock("@/components/NativeNotificationsController", () => ({
 }))
 
 beforeEach(() => {
+  mocks.pending = () => false
   mocks.storedPreferences = {}
   mocks.platform = "web"
   mocks.pwa = false
@@ -133,7 +140,7 @@ it("renders every active notification kind once, omits App updates, and writes o
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(19)
+  expect(NOTIFICATION_KINDS).toHaveLength(21)
   expect(
     NOTIFICATION_KINDS.some((entry) => (entry.kind as string) === "app_updates")
   ).toBe(false)
@@ -254,3 +261,52 @@ it("reads opt-in preferences as off until they are turned on", () => {
   ).map((item) => item.kind)
   expect(optIns).toEqual(["workflow_needs_you_in_chat"])
 })
+
+it("offers separate in-app and email switches for paused workflows, both on by default", () => {
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+  const inApp = screen.getByRole("switch", { name: "Workflows paused" })
+  const email = screen.getByRole("switch", {
+    name: "Workflows paused, by email",
+  })
+  expect(inApp).toBeChecked()
+  expect(email).toBeChecked()
+  fireEvent.click(email)
+  flush()
+  expect(mocks.update).toHaveBeenCalledWith({ workflow_paused_email: false })
+})
+
+it.each(["dropped", "moved", "unmounted"])(
+  "restores notification switch focus after saving only when dropped (%s)",
+  async (scenario) => {
+    const [pending, setPending] = createSignal(false)
+    mocks.pending = pending
+    const view = render(() => (
+      <TranslationProvider translations={{}}>
+        <NotificationsTabContent />
+      </TranslationProvider>
+    ))
+    const replies = screen.getByRole("switch", { name: "Replies" })
+    const preview = screen.getByRole("button", { name: "Preview notification" })
+    replies.focus()
+    fireEvent.click(replies)
+    flush()
+    expect(mocks.update).toHaveBeenCalledWith({ turn_completed: false })
+    // Model the browser blur before jsdom makes the input non-focusable.
+    replies.blur()
+    setPending(true)
+    flush()
+    expect(replies).toBeDisabled()
+    if (scenario === "moved") preview.focus()
+    if (scenario === "unmounted") view.unmount()
+    setPending(false)
+    flush()
+    await new Promise(requestAnimationFrame)
+    if (scenario === "dropped") expect(replies).toHaveFocus()
+    else if (scenario === "moved") expect(preview).toHaveFocus()
+    else expect(document.body).toHaveFocus()
+  }
+)

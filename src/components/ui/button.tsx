@@ -1,12 +1,12 @@
 import { Polymorphic } from "@kobalte/core/polymorphic"
 import { cva, type VariantProps } from "class-variance-authority"
-import { omit } from "solid-js"
+import { createSignal, omit } from "solid-js"
 
 import { cn } from "@/lib/cn"
 import type { ComponentProps, ValidComponent } from "@solidjs/web"
 
 const buttonVariants = cva(
-  "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[background-color,color,border-color,box-shadow,opacity] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
+  "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[background-color,color,border-color,box-shadow,opacity] disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
   {
     variants: {
       variant: {
@@ -45,6 +45,7 @@ type ButtonProps<T extends ValidComponent = "button"> = ComponentProps<T> &
 
 function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
   const local = props as ButtonProps<"button">
+  const [focused, setFocused] = createSignal(false)
   const rest = omit(
     props as ButtonProps<"button">,
     "class",
@@ -52,8 +53,22 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
     "variant",
     "size",
     "as",
-    "onPointerDown"
+    "disabled",
+    "aria-disabled",
+    "onPointerDown",
+    "onFocus",
+    "onBlur",
+    "onClick",
+    "onKeyDown"
   )
+
+  const isDisabled = () => !!local.disabled
+  // A focused native disabled button drops keyboard focus to <body>. Keep the
+  // focused control in the tab order with aria-disabled; unfocused disabled
+  // buttons stay natively disabled so they leave the tab order.
+  const rendersNativeButton = () => !local.as || local.as === "button"
+  const holdNativeDisabled = () =>
+    rendersNativeButton() ? isDisabled() && !focused() : isDisabled()
 
   const handlePointerDown = (e: PointerEvent) => {
     // Vibrate on press for tactile feedback (10ms is subtle, 20ms for destructive)
@@ -62,6 +77,40 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
     // Forward the original onPointerDown handler if it exists
     if (typeof local.onPointerDown === "function") {
       ;(local.onPointerDown as (e: PointerEvent) => void)(e)
+    }
+  }
+
+  const handleFocus = (e: FocusEvent) => {
+    setFocused(true)
+    if (typeof local.onFocus === "function") {
+      ;(local.onFocus as (e: FocusEvent) => void)(e)
+    }
+  }
+
+  const handleBlur = (e: FocusEvent) => {
+    setFocused(false)
+    if (typeof local.onBlur === "function") {
+      ;(local.onBlur as (e: FocusEvent) => void)(e)
+    }
+  }
+
+  const handleClick = (e: MouseEvent) => {
+    if (isDisabled()) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    if (typeof local.onClick === "function") {
+      ;(local.onClick as (e: MouseEvent) => void)(e)
+    }
+  }
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (isDisabled() && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault()
+    }
+    if (typeof local.onKeyDown === "function") {
+      ;(local.onKeyDown as (e: KeyboardEvent) => void)(e)
     }
   }
 
@@ -76,8 +125,16 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
         buttonVariants({ variant: local.variant, size: local.size }),
         local.class || local.className
       )}
+      disabled={holdNativeDisabled()}
+      aria-disabled={
+        isDisabled() ? "true" : (local["aria-disabled"] ?? undefined)
+      }
       {...rest}
       onPointerDown={local.as ? local.onPointerDown : handlePointerDown}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      onClick={handleClick}
+      onKeyDown={handleKeyDown}
     />
   )
 }

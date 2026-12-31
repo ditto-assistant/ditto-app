@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage agent skills",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose skills from an agent's Skills menu",
+          "description": "Open an agent's Skills menu to find and select its skills. Long skill names now wrap on phones, keeping them readable."
+        }
+      ]
+    }
+  ]
+}

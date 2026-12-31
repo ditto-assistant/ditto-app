@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Move items with their new name",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the new name after moving",
+          "description": "Moving an item to a folder now updates its Library title to the name you entered. If you try to make a copy with the original's name, the dialog explains why it can't; after a move, focus returns to the moved item or the next row."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   AuthRequiredError,
   DittoBackendError,
@@ -11,6 +11,7 @@ import { errorActionLabel } from "./notifyError"
 import {
   formatErrorDetails,
   handleRefusalMessage,
+  isConnectionError,
   isRequestCancelledError,
   toUserFacingError,
   workflowInvalidReason,
@@ -242,7 +243,41 @@ describe("toUserFacingError", () => {
     expect(ue.reportable).toBe(false)
   })
 
-  it("points a reached spending limit at Usage settings, not add credits", () => {
+  // DITTO-4667: a 403 here is about the model, not about somebody else's access.
+  it("sends a model that isn't offered in the region to Settings", () => {
+    const [res, body] = response(403, {
+      status: 403,
+      message: RAW,
+      code: "model_region_unavailable",
+      action: "update_settings",
+      ref: "region-ref",
+    })
+    const ue = toUserFacingError(parseDittoErrorResponse(res, body))
+    expect(ue.title).toBe("This model isn't available in your region")
+    expect(ue.message).toBe("Choose a different model in Settings.")
+    expect(ue.action).toBe("update_settings")
+    expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("says that the backup model can't read an attachment, and what to do", () => {
+    const [res, body] = response(503, {
+      status: 503,
+      message: RAW,
+      code: "fallback_attachment_unsupported",
+      action: "retry",
+      ref: "attachment-ref",
+    })
+    const ue = toUserFacingError(parseDittoErrorResponse(res, body))
+    expect(ue.title).toBe("The AI model isn't available right now")
+    expect(ue.message).toContain("can't read what you attached")
+    expect(ue.message).toContain("choose another model")
+    expect(ue.action).toBe("retry")
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("says who can raise a reached spending limit, and for which organization", () => {
     const ue = toUserFacingError({
       type: "error",
       code: "resource_spend_limit_reached",
@@ -251,9 +286,12 @@ describe("toUserFacingError", () => {
       retryable: true,
       ref: "ref-cap",
       message: RAW,
+      params: { companyId: "org-1" },
     })
+    expect(ue.spendLimitCompanyId).toBe("org-1")
     expect(ue.title).toBe("Monthly spending limit reached")
-    expect(ue.message).toContain("raise it in Usage settings")
+    expect(ue.message).toContain("Only the owner who funds the organization")
+    expect(ue.message).not.toMatch(/admin can|Usage settings/)
     expect(ue.message).not.toMatch(/out of credits|add credits/i)
     expect(ue.action).toBe("update_settings")
     expect(ue.reportable).toBe(false)
@@ -355,13 +393,70 @@ describe("toUserFacingError", () => {
         expect(ue.title).not.toContain(leak)
         expect(ue.message).not.toContain(leak)
       }
-      // ...but keeps it for the developer console.
-      expect(ue.technical).toContain("billing_ledger")
+    }
+  })
+
+  it("keeps a server response's text out of the technical detail", () => {
+    const errors = [
+      new DittoHTTPError(500, `HTTP 500: ${RAW}`, {
+        bodyText: RAW,
+        payload: { code: "secret_save_failed", message: RAW },
+      }),
+      new DittoBackendError(
+        { status: 500, message: RAW, code: "secret_save_failed" },
+        { bodyText: RAW }
+      ),
+    ]
+    for (const error of errors) {
+      const { technical, code, status } = toUserFacingError(error)
+      expect(technical).toBe(`${error.name} · 500 · secret_save_failed`)
+      expect({ code, status }).toEqual({
+        code: "secret_save_failed",
+        status: 500,
+      })
+    }
+    // An error raised in the app is not a response, so its detail stays.
+    expect(toUserFacingError(new Error(RAW)).technical).toContain(
+      "billing_ledger"
+    )
+  })
+
+  it("blames the connection only when nobody answered", () => {
+    const noNetwork = Object.assign(new Error("raw"), {
+      code: "auth/network-request-failed",
+    })
+    expect(toUserFacingError(noNetwork).title).toBe("You're offline")
+    expect(isConnectionError(noNetwork)).toBe(true)
+    const connection = vi
+      .spyOn(navigator, "onLine", "get")
+      .mockReturnValue(false)
+    try {
+      expect(isConnectionError(new Error("anything"))).toBe(true)
+      const answered = new DittoHTTPError(429, "slow down")
+      expect(isConnectionError(answered)).toBe(false)
+      expect(toUserFacingError(answered).title).toBe(
+        "Too many requests right now"
+      )
+    } finally {
+      connection.mockRestore()
     }
   })
 
   it("puts what the user can do first", () => {
     expect(toUserFacingError(new AuthRequiredError()).action).toBe("sign_in")
+    for (const code of [
+      "auth/user-token-expired",
+      "auth/user-not-found",
+      "auth/invalid-user-token",
+      "auth/invalid-refresh-token",
+    ]) {
+      const ended = toUserFacingError(Object.assign(new Error("raw"), { code }))
+      expect(ended.action, code).toBe("sign_in")
+      expect(ended.message, code).toBe("Sign in again to continue.")
+    }
+    expect(toUserFacingError(new DittoHTTPError(403, "no")).action).not.toBe(
+      "sign_in"
+    )
     expect(
       toUserFacingError(
         new DittoBackendError({ status: 402, message: "payment required" })
@@ -765,6 +860,32 @@ describe("expected conflicts", () => {
 
   it.each([
     [
+      "account_deletion_waits",
+      "The account with this address will be deleted",
+      "take the deletion back in Settings",
+    ],
+    [
+      "account_being_deleted",
+      "The account with this address is being deleted",
+      "once that is done",
+    ],
+    [
+      "privacy_request_not_waiting",
+      "The deletion can't be taken back any more",
+      "already started",
+    ],
+  ])("explains %s, and offers no retry", (code, title, message) => {
+    const ue = toUserFacingError(
+      new DittoHTTPError(409, "HTTP 409", { payload: { code } }),
+      (text) => text
+    )
+    expect(ue.title).toBe(title)
+    expect(ue.message).toContain(message)
+    expect(ue.retryable).toBe(false)
+  })
+
+  it.each([
+    [
       "connection_sync_running",
       "This connection is already syncing",
       "once the sync finishes",
@@ -797,6 +918,35 @@ describe("expected conflicts", () => {
     expect(ue.title).toBe("That changed while you were working")
     expect(ue.message).toBe("Refresh and try again.")
     expect(ue.referenceId).toBe("ref-none")
+  })
+})
+
+describe("a blocked account", () => {
+  it("names the contact and offers no retry", () => {
+    const err = parseDittoErrorResponse(
+      ...response(403, {
+        code: "account_blocked",
+        message: "This account is blocked.",
+      })
+    )
+    const ue = toUserFacingError(err)
+    expect(ue.title).toBe("This account is blocked")
+    expect(ue.message).toContain("support@heyditto.ai")
+    expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("still says so under a caller's own title, also for Firebase's answer", () => {
+    const ue = toUserFacingError(
+      Object.assign(new Error("disabled"), { code: "auth/user-disabled" }),
+      undefined,
+      { operation: "Couldn't sign in with ChatGPT" }
+    )
+    expect(ue.title).toBe("Couldn't sign in with ChatGPT")
+    expect(ue.message).toBe(
+      "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
+    )
+    expect(ue.retryable).toBe(false)
   })
 })
 
@@ -1067,5 +1217,36 @@ describe("chat history pagination errors and cancellations", () => {
     expect(`${verdict.title} ${verdict.message}`).not.toContain(
       "billing_ledger"
     )
+  })
+})
+
+describe("an account that can't be deleted yet", () => {
+  it.each([
+    ["account_delete_owns_organization", /only owner/],
+    ["account_delete_manages_organization", /manage access/],
+  ])("%s says what to do first", (code, message) => {
+    const ue = toUserFacingError(
+      new DittoHTTPError(409, "HTTP 409", { payload: { code, message: RAW } })
+    )
+    expect(ue.message).toMatch(message)
+    expect(ue.message).toMatch(/delete the organization first/)
+    // Refreshing or trying again doesn't change it.
+    expect(ue.retryable).toBe(false)
+    expect(ue.action).toBeUndefined()
+  })
+})
+
+describe("the AI help in a document has no model to ask", () => {
+  it("says that nothing was changed, and names no setting or number", () => {
+    const ue = toUserFacingError(
+      new DittoHTTPError(503, "HTTP 503", {
+        payload: { code: "prompt_unavailable", message: RAW },
+      })
+    )
+    expect(ue.message).toBe(
+      "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes."
+    )
+    expect(`${ue.title} ${ue.message}`).not.toMatch(/settings|model|\d/i)
+    expect(ue.retryable).toBe(true)
   })
 })

@@ -1,3 +1,4 @@
+import { isComposingKey } from "@/lib/isComposingKey"
 import { deepData, queryData } from "@/lib/queryData"
 import {
   Building2,
@@ -83,6 +84,7 @@ import {
   guestShareInput,
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
+import ClearSearchHistory from "@/components/modals/Settings/ClearSearchHistory"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import MobileEgressTunnel from "@/components/mobile/MobileEgressTunnel"
 import { CompanyShowcaseHandoffCard } from "@/components/modals/Settings/CompanyShowcaseHandoffCard"
@@ -301,6 +303,11 @@ const GROUP_VISIBILITY_OPTIONS = [
   },
 ]
 
+// Connected chat apps save their history to the personal Space.
+const historyShared = msg(
+  "This includes chat history saved from apps you've connected."
+)
+
 // FriendShareManager is the allow-list shown when sharing with specific friends:
 // add a friend by username, see who has access, revoke per-friend.
 function FriendShareManager(props: {
@@ -326,12 +333,12 @@ function FriendShareManager(props: {
     if (!friend || share.isPending || props.kg() !== "") return
     showConfirmationDialog({
       title: t(msg("Share your entire Personal Space?")),
-      content: t(
+      content: `${t(
         msg(
           "@{{username}} gets read-only access immediately. They can read and search existing and future memories in your Personal Space. If they subscribe, Ditto includes this Space in memory searches. To stop sharing, choose Revoke beside their name in Spaces & sharing."
         ),
         { username: friend }
-      ),
+      )} ${t(historyShared)}`,
       confirmLabel: t(msg("Share entire Space")),
       onConfirm: async () => {
         if (
@@ -1001,7 +1008,12 @@ export function GraphSharingPanel(props: {
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           {props.kg() === "" ? (
-            <T>Choose who can subscribe to your Space as read-only context.</T>
+            <>
+              <T>
+                Choose who can subscribe to your Space as read-only context.
+              </T>{" "}
+              {t(historyShared)}
+            </>
           ) : (
             <T>
               Set whether this Space is restricted to people with access or
@@ -1148,7 +1160,7 @@ function SharedWithYouPanel() {
   )
 
   return (
-    <Show when={shares.length > 0}>
+    <Show when={sharesQuery.isError || shares.length > 0}>
       <section aria-labelledby="kg-shared-with-me-heading" class="space-y-3">
         <div>
           <h3 id="kg-shared-with-me-heading" class="text-sm font-semibold">
@@ -1161,7 +1173,34 @@ function SharedWithYouPanel() {
             </T>
           </p>
         </div>
-        <ul class="space-y-2" aria-label={t(msg("Spaces shared with you"))}>
+        <Show when={sharesQuery.isError}>
+          <div class="flex flex-wrap items-center gap-2">
+            <p role="alert" class="text-sm text-destructive">
+              <T>Could not load shares.</T>
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={sharesQuery.isFetching}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  event.repeat &&
+                  !isComposingKey(event)
+                )
+                  event.preventDefault()
+              }}
+              onClick={() => void sharesQuery.refetch()}
+            >
+              <T>Retry</T>
+            </Button>
+          </div>
+        </Show>
+        <ul
+          hidden={shares.length === 0}
+          class="space-y-2"
+          aria-label={t(msg("Spaces shared with you"))}
+        >
           <For each={shares} keyed={(item) => item.id}>
             {(s) => (
               <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
@@ -1216,18 +1255,33 @@ function SharedWithYouPanel() {
 
 function SubscribePanel() {
   const t = useT()
-  const subscribe = useSubscribeKnowledgeGraph()
+  const subscribe = useSubscribeKnowledgeGraph({ inlineNotFound: true })
   const [username, setUsername] = createSignal("")
+  const [notFound, setNotFound] = createSignal(false)
+  const errorId = "kg-subscribe-error"
   const normalized = () => username().trim().replace(/^@/, "")
 
+  const editUsername = (value: string) => {
+    setUsername(value)
+    setNotFound(false)
+  }
+
   const submit = () => {
-    if (!normalized() || subscribe.isPending) return
+    const target = normalized()
+    if (!target || subscribe.isPending) return
+    // Clearing first lets a second failure be announced again.
+    setNotFound(false)
     void subscribe
-      .mutate(normalized())
+      .mutate(target)
       .then(() => {
         setUsername("")
       })
-      .catch(() => {})
+      .catch((error) => {
+        // The field stays editable while the request runs.
+        if (hasErrorStatus(error, 404) && normalized() === target) {
+          setNotFound(true)
+        }
+      })
   }
 
   return (
@@ -1245,8 +1299,10 @@ function SubscribePanel() {
           value={username()}
           placeholder="@minos"
           aria-label={t(msg("Space handle to subscribe to"))}
-          onInput={setUsername}
-          onSelect={setUsername}
+          aria-invalid={notFound() ? "true" : undefined}
+          aria-describedby={notFound() ? errorId : undefined}
+          onInput={editUsername}
+          onSelect={editUsername}
           onEnter={submit}
           useSuggestions={useSubscribableGraphSearch}
         />
@@ -1263,6 +1319,21 @@ function SubscribePanel() {
           <T>Subscribe</T>
         </Button>
       </div>
+      <Show when={notFound()}>
+        <p
+          id={errorId}
+          role="alert"
+          class="text-sm text-destructive"
+          // The field can sit at the bottom edge, with this line out of view.
+          ref={(line) =>
+            requestAnimationFrame(() =>
+              line.scrollIntoView?.({ block: "nearest" })
+            )
+          }
+        >
+          <T>No public Space with that handle.</T>
+        </p>
+      </Show>
     </section>
   )
 }
@@ -1665,6 +1736,14 @@ export default function KnowledgeGraphsTabContent(props: {
   const activeAccessGraph = createMemo(() => {
     return findKnowledgeGraphByAlias(retainedAccess, activeGraphAlias())
   })
+  // A person's main memory that an organization took over is listed twice: as
+  // their own "main" and as the organization's Space with the same storage.
+  const ownMainUID = createMemo(() => {
+    const graph = activeAccessGraph()
+    if (!graph?.isMain || graph.companyID || graph.mode !== "personal") return
+    if (retainedAccess.some((g) => g.companyID && g.kgID === graph.kgID)) return
+    return user()?.uid
+  })
   const manageableCompanies = createMemo(() =>
     retainedCompanies.map((company) => ({ id: company.id, role: company.role }))
   )
@@ -1807,6 +1886,16 @@ export default function KnowledgeGraphsTabContent(props: {
             </Badge>
           </div>
         </Show>
+        {/* Shown to everyone whose searches start them, also to guests who
+            cannot manage the Space. */}
+        <Show when={activeAccessGraph()?.searchWorkflows}>
+          <p class="mt-3 text-sm text-muted-foreground">
+            <T>
+              Workflows in this Space receive the text of searches made here.
+              Ditto deletes it from finished workflow runs after 30 days.
+            </T>
+          </p>
+        </Show>
       </SettingsGroup>
 
       <Show
@@ -1876,6 +1965,9 @@ export default function KnowledgeGraphsTabContent(props: {
             </Show>
           </Show>
           <Show when={!isEncryptionView()}>
+            <Show when={ownMainUID()} keyed>
+              {(uid) => <ClearSearchHistory uid={uid} />}
+            </Show>
             {/* Personal and company child graphs use their authoritative graph
               slug. Only a company main graph is addressed by the company handle. */}
             <Show
@@ -1927,6 +2019,9 @@ export default function KnowledgeGraphsTabContent(props: {
             <Show when={selectedAppId()}>
               <SpaceMCPServersPanel appId={selectedAppId} />
               <SpaceThreadPrivacyCard appId={selectedAppId} />
+            </Show>
+            {/* The server refuses this for a Space no organization owns. */}
+            <Show when={selectedAppId() && activeAccessGraph()?.companyID}>
               <SpaceStudentChatBillingCard appId={selectedAppId} />
             </Show>
             <Show when={managedCompany()}>

@@ -29,6 +29,14 @@ import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 // app that signs in with its provider does so in a pop-out that comes back
 // to this same chat.
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
+}))
 vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
@@ -412,7 +420,7 @@ describe("connecting a chat app during setup", () => {
     )
   })
 
-  it("hands its footer what is connected, and connects Gmail with no reply in another chat", async () => {
+  it("hands its footer what is connected, and connects Gmail with its reply in personal Main", async () => {
     // The setup chat (DITTO-2778) ships behind its flag.
     setTestFlags({ inbox_first_setup: true })
     const gmail: ChatAppDiscoveryApp = {
@@ -458,12 +466,14 @@ describe("connecting a chat app during setup", () => {
     await waitFor(() =>
       expect(screen.getByTestId("footer")).toHaveTextContent("Telegram")
     )
-    // Setup answers in its own card; Ditto's reply would land in another
-    // chat, a way out of the setup chat. With no reply to place, a graph
-    // still resolving does not hold the connection back.
+    // Setup completes in personal Main even when its card lives in a draft,
+    // so a graph still resolving does not hold the connection back.
     graphState.ready = false
     try {
-      expect(await connect()).not.toHaveProperty("replyTarget")
+      expect((await connect()).replyTarget).toEqual({
+        threadId: "main",
+        kgID: "",
+      })
     } finally {
       graphState.ready = true
     }

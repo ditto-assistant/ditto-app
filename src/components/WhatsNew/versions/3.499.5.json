@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry agent searches without starting over",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your search when a merge lookup fails",
+          "description": "If an agent search fails while merging, you can retry without retyping your query."
+        }
+      ]
+    }
+  ]
+}

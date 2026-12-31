@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit agent instructions with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Enter from changing instructions during validation",
+          "description": "While Ditto validates agent instructions, holding Enter no longer starts editing them."
+        }
+      ]
+    }
+  ]
+}

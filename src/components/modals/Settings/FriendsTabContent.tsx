@@ -99,6 +99,7 @@ function AddFriendCombobox() {
   })
 
   const options = createMemo<SearchOption[]>(() => {
+    if (inputValue().trim() !== debouncedTerm().trim()) return []
     const userOptions: SearchOption[] = results().map((user) => ({
       kind: "user",
       user,

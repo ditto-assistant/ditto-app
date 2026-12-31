@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
@@ -152,6 +153,7 @@ export const WorkflowApprovalCard: Component<{
     reportOutcome("rejected", props.proposal.goal)
   }
 
+  useWaiting(() => local() === "pending")
   const canCollapse = createMemo(
     () => local() === "applied" || local() === "cancelled"
   )

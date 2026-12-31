@@ -59,6 +59,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+  useArtifactOwnerAgents: () => ({ isSuccess: true, data: [] }),
 }))
 // Cards that navigate (a Home turn's "See it on Home") only need the
 // commands to exist here; navigation has its own tests.
@@ -227,9 +228,11 @@ vi.mock("@/contexts/ComposeContext", async (importOriginal) => ({
   useComposeContext: () => ({ setMessage: vi.fn(), focusMainInput: vi.fn() }),
 }))
 
-vi.mock("@/lib/platform", () => ({
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
+  isDesktopApp: () => false,
 }))
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
@@ -558,6 +561,26 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Quarterly plan")).toBeInTheDocument()
   })
 
+  it("shows text in angle brackets only where asked to (DITTO-5067)", async () => {
+    const parts = [
+      { type: "text", content: "**Title:** R&D <plan>" },
+    ] as ContentV2[]
+    const draw = (keepsLiteralTags?: boolean) =>
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="report"
+          keepsLiteralTags={keepsLiteralTags}
+        />
+      )).container
+    const report = draw(true)
+    await waitFor(() => expect(report).toHaveTextContent("Title: R&D <plan>"))
+    expect(report.querySelector("strong")).toHaveTextContent("Title:")
+    const ordinary = draw()
+    await waitFor(() => expect(ordinary).toHaveTextContent("Title: R&D"))
+    expect(ordinary).not.toHaveTextContent("<plan>")
+  })
+
   it("renders tool search results as a dedicated tool list", () => {
     const parts: ContentV2[] = [
       {
@@ -610,7 +633,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(
       screen.getByText("Create an event on the connected calendar.")
     ).toBeInTheDocument()
-    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+    expect(screen.queryByText("Research results")).not.toBeInTheDocument()
   })
 
   it("renders an empty tool search state", () => {
@@ -838,6 +861,62 @@ describe("MessagePartsRenderer activity grouping", () => {
       expect(screen.getByRole("button", { name: action })).toBe(button)
     }
   )
+
+  it("draws a message sent mid-reply where it came in, before its answer", () => {
+    const call = (id: string): ContentV2[] => [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id, name: "search_web", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id, output: "{}" },
+      },
+    ]
+    const before: ContentV2[] = [
+      { type: "text", content: "Looking it up." },
+      ...call("a"),
+      {
+        type: "user_message",
+        messageId: "turn-2",
+        content: "Add the weather too",
+      },
+    ]
+    const [parts, setParts] = createSignal(before)
+    const [streaming, setStreaming] = createSignal(true)
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        isMessageStreaming={streaming()}
+        keyPrefix="joined"
+        compactAssistant
+        hideToolDetails
+        answerBubble
+      />
+    ))
+    const follows = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const bubble = screen.getByTestId("joined-user-message")
+    expect(bubble).toHaveTextContent("Add the weather too")
+    // Ditto works on it under it, not above it.
+    expect(follows(bubble, screen.getByTestId("chat-typing-label"))).toBe(true)
+
+    setParts([
+      ...before,
+      ...call("b"),
+      { type: "text", content: "Both are ready." },
+    ])
+    setStreaming(false)
+    flush()
+    expect(screen.getByTestId("joined-user-message")).toBe(bubble)
+    expect(screen.queryByTestId("chat-typing-label")).toBeNull()
+    const answer = container.querySelector(".chat-answer-bubble")!
+    expect(answer).toHaveTextContent("Both are ready.")
+    expect(answer).not.toHaveTextContent("Add the weather too")
+    expect(follows(bubble, answer)).toBe(true)
+  })
 
   it.each([
     ["text alone", undefined, skillFallback, ""],
@@ -2859,7 +2938,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
       "src",
       "https://images.example/browser.png"
     )
-    expect(screen.queryByText("Image Generated")).not.toBeInTheDocument()
+    expect(screen.queryByText("Image generated")).not.toBeInTheDocument()
   })
 
   it("opens artifact results that only return artifact_id", () => {
@@ -2981,7 +3060,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(
       screen.getAllByText('unsupported artifacts operation "delete"').length
     ).toBeGreaterThan(0)
-    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+    expect(screen.queryByText("Research results")).not.toBeInTheDocument()
   })
 })
 
@@ -3481,6 +3560,7 @@ describe("MessagePartsRenderer attachments", () => {
     fireEvent.click(button)
     flush()
     expect(button).toBeDisabled()
+    await waitFor(() => expect(wordDownloadMock).toHaveBeenCalled())
     expect(wordDownloadMock).toHaveBeenCalledExactlyOnceWith(
       wordPart.content,
       wordPart.originalFilename
@@ -3650,7 +3730,7 @@ describe("MessagePartsRenderer attachments", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="markdown-attachment" />
     ))
 
-    expect(screen.getByText("Markdown File")).toBeInTheDocument()
+    expect(screen.getByText("Markdown file")).toBeInTheDocument()
     expect(screen.getByText("notes.md")).toBeInTheDocument()
     expect(
       screen.getByLabelText("Open Markdown file: notes.md")
@@ -3675,6 +3755,58 @@ describe("MessagePartsRenderer attachments", () => {
     fireEvent.click(screen.getByLabelText("Open Markdown file: notes.md"))
     flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("art-123")
+  })
+
+  it("makes a plain single image focusable and preserves its lightbox action", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="single"
+        parts={[{ type: "image", content: "/plain.png", alt: "Plain image" }]}
+      />
+    ))
+    const opener = screen.getByRole("button", {
+      name: "Open image: Plain image",
+    })
+    opener.focus()
+    expect(opener).toHaveFocus()
+    fireEvent.click(opener)
+    expect(mockHandleImageClick).toHaveBeenCalledWith("/plain.png")
+    expect(mockViewArtifact).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ originalFilename: "green.png" }, "Open image: green.png", "green.png"],
+    [{}, "Open image attachment", "Image"],
+  ])("names a sent picture without alt text (%o)", (part, label, alt) => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="in"
+        parts={[{ type: "image", content: "/sent.png", ...part }]}
+      />
+    ))
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument()
+    expect(screen.getByAltText(alt)).toBeInTheDocument()
+  })
+
+  it("keeps an artifact-backed single image on the file preview route", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="saved"
+        parts={[
+          {
+            type: "image",
+            content: "/saved.png",
+            alt: "Saved image",
+            artifactId: "saved-artifact",
+          },
+        ]}
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open image: Saved image" })
+    )
+    expect(mockViewArtifact).toHaveBeenCalledWith("saved-artifact")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
   })
 
   it("reserves a fixed frame for single image attachments", () => {
@@ -4651,7 +4783,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     // Opening Details shows the absorbed tool call row without a second standalone Tool result card.
     fireEvent.click(activityToggle)
     flush()
-    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+    expect(screen.queryByText("Research results")).not.toBeInTheDocument()
     expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
   })
 
@@ -5623,16 +5755,17 @@ describe("compact assistant transcript", () => {
         isMessageStreaming
       />
     ))
-    const approve = screen.getByRole("button", { name: /^approve$/i })
-    approve.focus()
+    // Approve waits for the server's row, so another part of the card has it.
+    const shown = screen.getByText(/"fileId": "file-1"/)
+    shown.focus()
     setParts((current) => [
       ...current,
       { type: "text", content: "Please review the proposed action." },
     ])
     flush()
-    expect(screen.getByRole("button", { name: /^approve$/i })).toBe(approve)
-    expect(document.activeElement).toBe(approve)
-    expect(approve.closest(".chat-response-details")).toBeNull()
+    expect(screen.getByText(/"fileId": "file-1"/)).toBe(shown)
+    expect(document.activeElement).toBe(shown)
+    expect(shown.closest(".chat-response-details")).toBeNull()
   })
 })
 
@@ -6984,10 +7117,10 @@ describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
     expect(
       screen.queryByText(/Internal developer chain of thought/i)
     ).toBeNull()
-    expect(screen.queryByTestId("chat-typing-dots")).toBeNull()
+    expect(screen.queryByTestId("chat-typing-label")).toBeNull()
   })
 
-  it("shows clean typing dots while streaming before any parts arrive", () => {
+  it("says it is thinking while streaming before any parts arrive", () => {
     render(() => (
       <MessagePartsRenderer
         parts={[]}
@@ -6997,10 +7130,10 @@ describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
         isMessageStreaming
       />
     ))
-    expect(screen.getByTestId("chat-typing-dots")).toBeInTheDocument()
+    expect(screen.getByTestId("chat-typing-label")).toBeInTheDocument()
   })
 
-  it("shows clean typing dots while streaming tool calls before primary output arrives", () => {
+  it("says it is thinking while streaming tool calls before primary output arrives", () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -7021,7 +7154,7 @@ describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
         isMessageStreaming
       />
     ))
-    expect(screen.getByTestId("chat-typing-dots")).toBeInTheDocument()
+    expect(screen.getByTestId("chat-typing-label")).toBeInTheDocument()
     expect(screen.queryByText(/Working/i)).toBeNull()
     expect(screen.queryByText(/Details/i)).toBeNull()
   })
@@ -7285,10 +7418,10 @@ describe("MessagePartsRenderer liveProgress", () => {
     )
     expect(screen.getByTestId("chat-progress-icon-googledrive")).toBeTruthy()
     expect(screen.getByTestId("chat-progress-icon-googledocs")).toBeTruthy()
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 
-  it("falls back to typing dots while streaming when liveProgress is absent", () => {
+  it("says it is thinking while streaming when liveProgress is absent", () => {
     const { container } = render(() => (
       <MessagePartsRenderer
         parts={[]}
@@ -7299,7 +7432,7 @@ describe("MessagePartsRenderer liveProgress", () => {
       />
     ))
     expect(screen.queryByTestId("chat-progress-line")).toBeNull()
-    expect(container.querySelector(".chat-typing-dots")).toBeTruthy()
+    expect(container.querySelector(".chat-typing-label")).toBeTruthy()
   })
 
   it("replaces AgentProgressLine once visible assistant text arrives", () => {
@@ -7379,7 +7512,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
       "Opening the webpage"
     )
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 
   it("renders resumed AgentProgressLine underneath pre-tool narration when tools run mid-turn", () => {
@@ -7410,7 +7543,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
       "Opening the webpage"
     )
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 
   it("keeps AgentProgressLine visible when the only text part is deferred", () => {
@@ -7440,7 +7573,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
       "Checking your memories"
     )
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 
   it("keeps latest interleaved text visible through tool calls until the next text part arrives", () => {
@@ -7497,7 +7630,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
       "Checking your calendar"
     )
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
 
     // Once the next text part arrives after the tool step, the older intermediate
     // text folds away and the newer text takes over cleanly.
@@ -7514,7 +7647,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.queryByText("Let me check your calendar first.")).toBeNull()
     expect(screen.getByText("Your afternoon is completely free.")).toBeTruthy()
     expect(screen.queryByTestId("chat-progress-line")).toBeNull()
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 })
 

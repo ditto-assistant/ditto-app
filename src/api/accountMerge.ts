@@ -5,6 +5,7 @@ import {
   MergeCountsSchema,
   SpaceMergeSummarySchema,
 } from "@/api/spaceMerge"
+import { passkeyProofHeaders } from "@/lib/confirmIdentity"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 
@@ -162,13 +163,42 @@ export type AccountMergeRequest = z.infer<typeof AccountMergeRequestSchema>
 
 export const AccountMergeRequestsSchema = z.object({
   requests: list(AccountMergeRequestSchema),
+  pendingIncomingCount: z.number().int().nonnegative().optional(),
 })
+
+const AccountMergeDeclineSchema = z.object({
+  id: z.string(),
+  email: z.string().catch(""),
+  displayName: z.string().catch(""),
+  createdAt: z.string().catch(""),
+})
+export type AccountMergeDecline = z.infer<typeof AccountMergeDeclineSchema>
+
+export const AccountMergeDeclinesSchema = z.object({
+  declines: list(AccountMergeDeclineSchema),
+})
+
+const DeclineAllAccountMergesResponseSchema = z.object({
+  declined: z.number().int().nonnegative().catch(0),
+})
+
+/**
+ * The notMoved notice for the merged-away account's own private chats in other
+ * people's Spaces. The merge deletes them, so the person agrees to it by itself.
+ */
+export const OWN_PRIVATE_CHATS = "own_private_chats"
 
 export interface CreateAccountMergeInput {
   targetUid?: string
   targetEmail?: string
   /** The SOURCE account's email, typed by the person. */
   confirmEmail: string
+  /**
+   * Agreed to when the preview lists OWN_PRIVATE_CHATS. Always sent: without it
+   * the backend takes the app for one that can't ask, and answers with a
+   * refusal such an app can explain.
+   */
+  confirmDeletesPrivateChats: boolean
   plan: MergePlan
 }
 
@@ -187,42 +217,96 @@ export async function previewAccountMerge(
 
 export async function createAccountMerge(
   user: MergePrincipal,
-  input: CreateAccountMergeInput
+  input: CreateAccountMergeInput,
+  passkeyProof?: string
 ): Promise<Result<AccountMergeRequest>> {
   return fetchDittoAPI(ACCOUNT_MERGE_PATH, AccountMergeRequestSchema, {
     method: "POST",
     user,
     body: input,
+    headers: passkeyProofHeaders(passkeyProof),
   })
 }
 
 export async function approveAccountMerge(
   user: MergePrincipal,
   id: string,
-  confirmEmail: string
+  confirmEmail: string,
+  passkeyProof?: string
 ): Promise<Result<AccountMergeRequest>> {
   return fetchDittoAPI(
     `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/approve`,
     AccountMergeRequestSchema,
-    { method: "POST", user, body: { confirmEmail } }
+    {
+      method: "POST",
+      user,
+      body: { confirmEmail },
+      headers: passkeyProofHeaders(passkeyProof),
+    }
   )
 }
 
 /** Re-run the finish (file copy, then deletion) of a merge whose data moved. */
 export async function retryAccountMerge(
-  id: string
+  user: MergePrincipal,
+  id: string,
+  passkeyProof?: string
 ): Promise<Result<AccountMergeRequest>> {
   return fetchDittoAPI(
     `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/retry`,
     AccountMergeRequestSchema,
-    { method: "POST", body: {} }
+    {
+      method: "POST",
+      user,
+      body: {},
+      headers: passkeyProofHeaders(passkeyProof),
+    }
   )
 }
 
-export async function cancelAccountMerge(id: string): Promise<Result<unknown>> {
+export async function cancelAccountMerge(
+  id: string,
+  options?: { forGood?: boolean }
+): Promise<Result<unknown>> {
   return fetchDittoAPI(
     `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/cancel`,
     z.unknown(),
-    { method: "POST", body: {} }
+    {
+      method: "POST",
+      body: options?.forGood ? { forGood: true } : {},
+    }
+  )
+}
+
+export async function declineAllAccountMerges(options?: {
+  forGood?: boolean
+}): Promise<Result<{ declined: number }>> {
+  return fetchDittoAPI(
+    `${ACCOUNT_MERGE_PATH}/decline-all`,
+    DeclineAllAccountMergesResponseSchema,
+    {
+      method: "POST",
+      body: options?.forGood ? { forGood: true } : {},
+    }
+  )
+}
+
+export async function listAccountMergeDeclines(
+  signal?: AbortSignal
+): Promise<Result<{ declines: AccountMergeDecline[] }>> {
+  return fetchDittoAPI(
+    `${ACCOUNT_MERGE_PATH}/declines`,
+    AccountMergeDeclinesSchema,
+    { signal }
+  )
+}
+
+export async function undoAccountMergeDecline(
+  id: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `${ACCOUNT_MERGE_PATH}/declines/${encodeURIComponent(id)}`,
+    z.unknown(),
+    { method: "DELETE" }
   )
 }

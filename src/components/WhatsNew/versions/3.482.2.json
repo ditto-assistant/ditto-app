@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent search filters",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use modified Enter without clearing filters",
+          "description": "In mobile search, pressing Enter with a modifier key now keeps your agent filters in place instead of clearing them."
+        }
+      ]
+    }
+  ]
+}

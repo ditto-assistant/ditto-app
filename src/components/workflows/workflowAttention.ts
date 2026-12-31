@@ -1,4 +1,5 @@
 import type { Automation } from "@/api/automations"
+import { readableRunError } from "@/components/recipes/runPresentation"
 import { msg } from "@/i18n"
 
 /**
@@ -20,6 +21,18 @@ export interface WorkflowAttention {
   detail: string
   /** True when turning the workflow back on is the way forward. */
   resumable: boolean
+  /** Where the money is restored, when that is what it waits for. */
+  restore?: "credits" | "spend_limit"
+}
+
+const CREATOR_INACTIVE = "paused_creator_inactive"
+
+/**
+ * A colleague's workflow that runs in the name of somebody who isn't active.
+ * Nobody else can start or resume it, so nothing may offer to.
+ */
+export function waitsForCreator(a: Pick<Automation, "attention">): boolean {
+  return a.attention === CREATOR_INACTIVE
 }
 
 export function attentionFor(a: Automation): WorkflowAttention | null {
@@ -31,7 +44,7 @@ export function attentionFor(a: Automation): WorkflowAttention | null {
         summary: msg(
           "Paused automatically after failing {{count}} runs in a row. Fix the problem below, then resume it."
         ),
-        detail: a.attentionDetail,
+        detail: readableRunError(a.attentionDetail),
         resumable: true,
       }
     case "paused_budget":
@@ -44,15 +57,48 @@ export function attentionFor(a: Automation): WorkflowAttention | null {
         detail: "",
         resumable: true,
       }
-    case "insufficient_balance":
+    case "paused_funds":
       return {
-        tone: "warning",
-        chip: msg("can't run · balance empty"),
+        tone: "critical",
+        chip: msg("paused · out of credits"),
         summary: msg(
-          "Runs are being skipped because your balance is empty. It stays on schedule and runs again by itself once you top up."
+          "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added."
         ),
         detail: "",
         resumable: false,
+        restore: "credits",
+      }
+    case "paused_spend_limit":
+      return {
+        tone: "critical",
+        chip: msg("paused · spending limit"),
+        summary: msg(
+          "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets."
+        ),
+        detail: "",
+        resumable: false,
+        restore: "spend_limit",
+      }
+    case CREATOR_INACTIVE:
+      return {
+        tone: "warning",
+        chip: msg("paused"),
+        summary: msg(
+          "Paused, because it runs in the name of the person who created it, and that person isn't active right now. To keep it going, create it again under your own name."
+        ),
+        detail: "",
+        resumable: false,
+      }
+    case "insufficient_balance":
+      return {
+        tone: "warning",
+        chip: msg("can't run · low credits"),
+        summary: msg(
+          "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits."
+        ),
+        detail: "",
+        resumable: false,
+        restore: "credits",
       }
   }
   // Still on schedule, but the last runs failed: say so before it pauses.
@@ -68,7 +114,7 @@ export function attentionFor(a: Automation): WorkflowAttention | null {
           : msg(
               "The last {{count}} runs failed. It stays on schedule; if it keeps failing it pauses itself."
             ),
-      detail: a.attentionDetail,
+      detail: readableRunError(a.attentionDetail),
       resumable: false,
     }
   }

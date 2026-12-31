@@ -5,6 +5,7 @@ export const GroupChatAvatarSchema = z
   .object({
     color: z.string().optional(),
     shape: z.string().optional(),
+    outfit: z.string().optional(),
     body: z.number().optional(),
     tint: z.number().optional(),
     eyewear: z.number().optional(),

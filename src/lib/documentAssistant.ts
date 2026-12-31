@@ -7,6 +7,11 @@ import type {
   PreparedDocumentAssistantProposal,
 } from "@/components/artifacts/documentAssistantEditor"
 
+/** The most changes one version of an edit may hold: the check's limit and the model's. */
+export const MAX_EDIT_OPERATIONS = 64
+/** Where a longer edit is cut. Models count badly, and some change a block twice. */
+const EDIT_BLOCKS_AT_ONCE = MAX_EDIT_OPERATIONS / 2
+
 export type DocumentAssistantValidationCode =
   | "empty_request"
   | "document_too_large"
@@ -14,6 +19,7 @@ export type DocumentAssistantValidationCode =
   | "empty_response"
   | "response_incomplete"
   | "response_invalid"
+  | "too_many_changes"
   | "duplicate_variants"
   | "unknown_block"
   | "no_change"
@@ -47,6 +53,12 @@ export function documentAssistantValidationMessage(
     case "response_invalid":
       return t(
         msg("Ditto couldn't prepare that edit. Try a more specific request.")
+      )
+    case "too_many_changes":
+      return t(
+        msg(
+          "That was too many changes at once. Select a smaller part of the document and try again."
+        )
       )
     case "duplicate_variants":
       return t(msg("Ditto returned overlapping versions. Try again."))
@@ -139,7 +151,7 @@ const responseSchema = z.discriminatedUnion("type", [
           id: z.string().min(1).max(80),
           title: z.string().min(1).max(100),
           summary: z.string().min(1).max(800),
-          operations: z.array(operationSchema).min(1).max(64),
+          operations: z.array(operationSchema).min(1).max(MAX_EDIT_OPERATIONS),
         })
       )
       .min(1)
@@ -166,7 +178,9 @@ Return exactly one of these objects:
 2. When the requested direction is genuinely ambiguous: {"type":"clarification","message":"One short question","choices":["Choice one","Choice two"]}. Ask before proposing a big ambiguous edit. Choices are optional; at most three. Do not ask for confirmation for a simple, clear correction.
 3. For an edit: {"type":"proposals","message":"Short description","requiresReview":true,"variants":[{"id":"option-1","title":"Short label","summary":"What changes","operations":[...]}]}.
 
-For a small, explicit spelling, grammar or punctuation correction, or a literal instruction to replace one word/phrase with another or remove a named word, return one minimal variant with requiresReview:false. A literal replacement must use replace_text with the exact requested before and after text. A named-word removal uses replace_text with that word as before and an empty after. General rewrites, block deletions, style changes, structural changes and large changes require review. For a big creative change, offer two or three meaningfully different versions when useful. Do not manufacture alternatives for a precise request. Never exceed three variants or 64 operations per variant.
+For a small, explicit spelling, grammar or punctuation correction, or a literal instruction to replace one word/phrase with another or remove a named word, return one minimal variant with requiresReview:false. A literal replacement must use replace_text with the exact requested before and after text. A named-word removal uses replace_text with that word as before and an empty after. General rewrites, block deletions, style changes, structural changes and large changes require review. For a big creative change, offer two or three meaningfully different versions when useful. Do not manufacture alternatives for a precise request. Never exceed three variants.
+
+THE LIMIT: a variant holds at most ${MAX_EDIT_OPERATIONS} operations. The app cannot use a longer one at all, so a complete edit with more is worth nothing to the person. When more than ${EDIT_BLOCKS_AT_ONCE} blocks need a change, do only the first part: return one variant, go through the blocks from the top, change each with a single operation that holds all its corrections, and stop after ${EDIT_BLOCKS_AT_ONCE} changed blocks. The "message" must then say how far you got, with the first words of the last block you changed and never its ID, and that the rest is still to do, for example: "This is only the first part, up to “The first words of that block …”. Apply it, then select the next part of the document and ask again." When you are asked to continue, start at the first block that still needs a change.
 
 Operations:
 - {"type":"replace_text","blockId":"EXACT_ID","before":"exact existing text","after":"replacement text"}
@@ -243,21 +257,37 @@ export function buildDocumentAssistantPrompt(
   return prompt
 }
 
+/**
+ * The JSON object in a model's answer. Some put a sentence in front of it, or a
+ * code fence around it. Both of our formats begin with the object's type.
+ */
+export function assistantJSON(text: string): string {
+  let answer = text.trim().replace(/^```(?:json)?\s*/i, "")
+  if (answer.endsWith("```")) answer = answer.slice(0, -3).trimEnd()
+  const start = /^\{\s*"/.test(answer) ? 0 : answer.search(/\{\s*"type"\s*:/)
+  return answer.slice(Math.max(start, 0))
+}
+
 export function parseDocumentAssistantResponse(
   text: string,
   snapshot: DocumentAssistantSnapshot
 ): DocumentAssistantResponse {
-  const trimmed = text
-    .trim()
-    .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1")
   let raw: unknown
   try {
-    raw = JSON.parse(trimmed)
+    raw = JSON.parse(assistantJSON(text))
   } catch {
     throw new DocumentAssistantValidationError("response_incomplete")
   }
   const parsed = responseSchema.safeParse(raw)
   if (!parsed.success) {
+    // Never the first ones of a longer list: the person would take them for the whole edit.
+    if (
+      parsed.error.issues.some(
+        (issue) =>
+          issue.code === "too_big" && issue.path.at(-1) === "operations"
+      )
+    )
+      throw new DocumentAssistantValidationError("too_many_changes")
     throw new DocumentAssistantValidationError("response_invalid")
   }
   const response = parsed.data

@@ -1,8 +1,8 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import {
   isNotificationUnread,
   needsYouList,
@@ -128,6 +128,18 @@ describe("V2 notification workflow questions", () => {
     flush()
   }
 
+  // The form loads with the first question; later ones render at once.
+  beforeAll(async () => {
+    seed()
+    flush()
+    render(() => <NotificationList />)
+    expect(screen.getByRole("status", { name: "Loading…" })).toBeVisible()
+    expect(await screen.findByRole("radio", { name: "Warm" })).toBeVisible()
+    cleanup()
+    resetNotificationsForTest()
+    flush()
+  })
+
   it("separates past and current requests for the same workflow", () => {
     const current = {
       ...question(),
@@ -157,8 +169,8 @@ describe("V2 notification workflow questions", () => {
     expect(screen.getAllByRole("button", { name: "Send answer" })).toHaveLength(
       1
     )
-    expect(screen.getByText(/Dec 15.*9:30/)).toBeVisible()
-    expect(screen.getByText(/Dec 16.*9:30:47/)).toBeVisible()
+    expect(screen.getByTitle(/12\/15\/2026.*9:30/)).toBeVisible()
+    expect(screen.getByTitle(/12\/16\/2026.*9:30:47/)).toBeVisible()
   })
 
   it("does not reopen an accepted answer on stale inbox replay", async () => {
@@ -299,6 +311,31 @@ describe("V2 notification workflow questions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Answer here" }))
     flush()
     expect(screen.getByRole("radio", { name: "Warm" })).toBeVisible()
+  })
+
+  it("ignores held Enter when opening and closing a compact question", () => {
+    seed()
+    flush()
+    render(() => <NotificationList compact />)
+    for (const name of ["Answer here", "Hide question"]) {
+      const toggle = screen.getByRole("button", { name })
+      expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(
+          fireEvent.keyDown(toggle, { key: "Enter", repeat: true, ...ime })
+        ).toBe(true)
+      }
+      expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(toggle, { key: " " })).toBe(true)
+      fireEvent.click(toggle)
+      flush()
+    }
+    expect(screen.getByRole("button", { name: "Answer here" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
   })
 
   it("routes only to the approved Space, conversation and step", () => {

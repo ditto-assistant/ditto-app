@@ -20,6 +20,7 @@ type Status = { has_accepted: boolean; tos_version?: string } | null
 const [uid, setUid] = createSignal("fresh")
 const [status, setStatus] = createSignal<Status>(null)
 const [readError, setReadError] = createSignal<string | null>(null)
+const [blocked, setBlocked] = createSignal(false)
 const refetch = vi.hoisted(() => vi.fn())
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
@@ -45,6 +46,9 @@ vi.mock("@/hooks/useTermsOfService", async (importOriginal) => {
       get error() {
         return readError()
       },
+      get blocked() {
+        return blocked()
+      },
     }),
   }
 })
@@ -56,6 +60,7 @@ afterEach(() => {
   setUid("fresh")
   setStatus(null)
   setReadError(null)
+  setBlocked(false)
   refetch.mockReset()
   vi.useRealTimers()
   flush()
@@ -129,6 +134,22 @@ describe("TermsSendHoldSync", () => {
     expect(refetch).toHaveBeenCalledTimes(6)
   })
 
+  it("re-reads as soon as the browser reconnects, then only until answered", () => {
+    vi.useFakeTimers()
+    render(() => <TermsSendHoldSync />)
+    setReadError("offline")
+    flush()
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[0])
+    const before = refetch.mock.calls.length
+    window.dispatchEvent(new Event("online"))
+    expect(refetch).toHaveBeenCalledTimes(before + 2)
+    setReadError(null)
+    setStatus({ has_accepted: true, tos_version: "2.0" })
+    flush()
+    window.dispatchEvent(new Event("online"))
+    expect(refetch).toHaveBeenCalledTimes(before + 2)
+  })
+
   it("stays `error` while a failed read is re-read", () => {
     vi.useFakeTimers()
     let terms: () => string = () => ""
@@ -179,6 +200,16 @@ describe("TermsSendHoldSync", () => {
       TERMS_RETRY_DELAYS_MS[0] + TERMS_RETRY_DELAYS_MS[1] - 5_000
     )
     expect(refetch).toHaveBeenCalledTimes(4)
+  })
+
+  it("does not read again for a blocked account", () => {
+    vi.useFakeTimers()
+    render(() => <TermsSendHoldSync />)
+    setBlocked(true)
+    setReadError("This account is blocked.")
+    flush()
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0))
+    expect(refetch).not.toHaveBeenCalled()
   })
 
   it("does not hold an account whose Terms are current (control)", () => {

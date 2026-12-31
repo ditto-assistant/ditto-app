@@ -12,6 +12,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { toast } from "@/lib/toast"
 import { GOOGLE_APP_ICONS } from "@/components/apps/GoogleIcons"
 import {
@@ -45,7 +46,9 @@ import {
   useFilesDirectory,
 } from "@/components/files/FilesDirectory"
 import {
+  entrySizeBytes,
   formatLibraryActivity,
+  formatLibrarySize,
   LIBRARY_TABS,
   LIBRARY_TYPE_FILTERS,
   type LibraryEntry,
@@ -67,14 +70,24 @@ import {
   requestThread,
 } from "@/hooks/useHomeScreen"
 import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
-import { msg, useT } from "@/i18n"
+import { msg, Plural, useT } from "@/i18n"
 import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  holdFocusWhileDropped,
+  moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 
 import "./Library.css"
 import type { JSX } from "@solidjs/web"
 
 const DriveLogo = GOOGLE_APP_ICONS.drive
+
+// Folder navigation and removing a favorite can move focus before keyup.
+function preventEnterRepeat(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault()
+}
 
 /**
  * The Library: Ditto's own files and the Drive files the agent touched, in
@@ -89,6 +102,29 @@ export default function Library(props: {
 }) {
   const t = useT()
   const directory = useFilesDirectory()
+  let library: HTMLElement | undefined
+  const openFolder = (id: FileCategory) => {
+    directory.selectCategory(id)
+    scheduleRestoreFocusIfDropped(() =>
+      library?.querySelector<HTMLButtonElement>(
+        id === "all"
+          ? '[data-library-tab-id="all"][aria-selected="true"]'
+          : ".library-breadcrumb button"
+      )
+    )
+  }
+  const returnToFolders = (id: FileCategory) => {
+    directory.selectCategory("folders")
+    scheduleRestoreFocusIfDropped(
+      () =>
+        library?.querySelector<HTMLButtonElement>(`.library-folder.is-${id}`) ??
+        library?.querySelector<HTMLButtonElement>(
+          '[data-library-tab-id="folders"][aria-selected="true"]'
+        )
+    )
+  }
+  let searchInput: HTMLInputElement | undefined
+  const searchField = () => searchInput
   const folderCategory = (): FileCategory | null => {
     const category = directory.category()
     return category === "docs" ||
@@ -100,6 +136,9 @@ export default function Library(props: {
 
   return (
     <section
+      ref={(el) => {
+        library = el
+      }}
       class="library"
       aria-labelledby="v2-library-title"
       data-library-tab={directory.libraryTab()}
@@ -109,7 +148,11 @@ export default function Library(props: {
       <header class="library-header">
         <PageHeading id="v2-library-title">{t(msg("Library"))}</PageHeading>
         <div class="library-toolbar">
-          <LibrarySearch />
+          <LibrarySearch
+            inputRef={(element) => {
+              searchInput = element
+            }}
+          />
           <LibraryTrash />
           <LibraryNewMenu />
           <FileFilterMenu class="library-icon-button" placement="bottom-end" />
@@ -119,7 +162,8 @@ export default function Library(props: {
       </header>
 
       <LibraryTabs />
-      <LibraryActiveFilters />
+      <LibraryActiveFilters searchField={searchField} />
+      <LibraryResultStatus />
 
       <div
         class="library-body"
@@ -127,9 +171,13 @@ export default function Library(props: {
         id="v2-library-panel"
         aria-labelledby={`v2-library-tab-${directory.libraryTab()}`}
       >
-        <Switch fallback={<LibraryEntries />}>
+        <Switch fallback={<LibraryEntries searchField={searchField} />}>
           <Match when={directory.category() === "folders"}>
-            <LibraryFolders onOpenMemories={props.onOpenMemories} />
+            <LibraryFolders
+              openFolder={openFolder}
+              onOpenMemories={props.onOpenMemories}
+              searchField={searchField}
+            />
           </Match>
           <Match when={folderCategory()}>
             {(category) => (
@@ -140,7 +188,8 @@ export default function Library(props: {
                 >
                   <button
                     type="button"
-                    onClick={() => directory.selectCategory("folders")}
+                    onKeyDown={preventEnterRepeat}
+                    onClick={() => returnToFolders(category())}
                   >
                     {t(msg("Folders"))}
                   </button>
@@ -153,9 +202,9 @@ export default function Library(props: {
                   </span>
                 </nav>
                 <div class="library-folder-tools">
-                  <FileLibraryToolbar />
+                  <FileLibraryToolbar searchField={searchField} />
                 </div>
-                <FileDirectoryList variant="main" />
+                <FileDirectoryList variant="main" searchField={searchField} />
               </div>
             )}
           </Match>
@@ -165,13 +214,23 @@ export default function Library(props: {
   )
 }
 
-function LibrarySearch() {
+/** Where focus goes when a pressed "clear" button removes itself. */
+type SearchField = () => HTMLInputElement | undefined
+
+function LibrarySearch(props: {
+  inputRef: (element: HTMLInputElement) => void
+}) {
   const t = useT()
   const directory = useFilesDirectory()
+  let input: HTMLInputElement | undefined
   return (
     <div class="library-search">
       <BrandIcon name="search" />
       <input
+        ref={(element) => {
+          input = element
+          props.inputRef(element)
+        }}
         type="search"
         aria-label={t(msg("Search library"))}
         placeholder={t(msg("Search library"))}
@@ -182,12 +241,50 @@ function LibrarySearch() {
         <button
           type="button"
           aria-label={t(msg("Clear library search"))}
-          onClick={() => directory.setQuery("")}
+          onClick={() => {
+            // Clearing removes this button, so focus has to leave it first.
+            input?.focus()
+            directory.setQuery("")
+          }}
         >
           <BrandIcon name="close" />
         </button>
       </Show>
     </div>
+  )
+}
+
+/**
+ * Says how many files a search or filter left. It sits outside the list, which
+ * is aria-busy while it loads, and stays mounted so a changed count is
+ * announced. The Folders tab and its folders report their own counts.
+ */
+function LibraryResultStatus() {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const count = () => directory.libraryEntries().length
+  const settled = () =>
+    directory.libraryTab() !== "folders" &&
+    directory.filtersActive() &&
+    !directory.categoryPending() &&
+    !directory.categoryError() &&
+    !directory.filterDraining()
+  // Suggested is a capped list, so more pages don't add to it.
+  const hasMore = () =>
+    directory.libraryTab() !== "recents" && directory.hasMoreFiles()
+  return (
+    <p class="sr-only" role="status" data-testid="library-result-count">
+      <Show when={settled()}>
+        <Show when={count() > 0} fallback={t(msg("No matching files"))}>
+          <Show
+            when={hasMore()}
+            fallback={<Plural n={count()} one="1 result" other="{n} results" />}
+          >
+            {t(msg("{{count}}+ results"), { count: count() })}
+          </Show>
+        </Show>
+      </Show>
+    </p>
   )
 }
 
@@ -201,6 +298,14 @@ function LibraryTabs() {
     directory.selectCategory(id)
   }
   const handleKeyDown = (event: KeyboardEvent): void => {
+    if (
+      isComposingKey(event) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
     const current = tabIds.indexOf(directory.libraryTab())
     let next: number | null = null
     if (event.key === "ArrowRight") next = (current + 1) % tabIds.length
@@ -253,9 +358,25 @@ function LibraryTabs() {
 }
 
 /** Removable chips for whatever the Filters menu has narrowed. */
-function LibraryActiveFilters() {
+function LibraryActiveFilters(props: { searchField: SearchField }) {
   const t = useT()
   const directory = useFilesDirectory()
+  // A pressed chip goes away: move to its neighbor, or to the search field
+  // after the last one.
+  const leaveChip = (
+    event: MouseEvent & { currentTarget: HTMLElement }
+  ): void => {
+    const chip = event.currentTarget
+    const chips = [
+      ...(chip.parentElement?.querySelectorAll<HTMLElement>(".library-chip") ??
+        []),
+    ]
+    const index = chips.indexOf(chip)
+    moveFocusFromPressed(event, {
+      control: chips[index + 1] ?? chips[index - 1],
+      field: props.searchField(),
+    })
+  }
   const typeChips = () =>
     LIBRARY_TYPE_FILTERS.filter((type) => directory.typeFilter().has(type.id))
   const sourceLabel = () =>
@@ -273,7 +394,10 @@ function LibraryActiveFilters() {
             <button
               type="button"
               class="library-chip"
-              onClick={() => directory.toggleTypeFilter(type.id)}
+              onClick={(event) => {
+                leaveChip(event)
+                directory.toggleTypeFilter(type.id)
+              }}
               aria-label={t(msg("Remove filter {{name}}"), {
                 name: t(type.label),
               })}
@@ -287,7 +411,10 @@ function LibraryActiveFilters() {
           <button
             type="button"
             class="library-chip"
-            onClick={() => directory.selectSourceFilter("all")}
+            onClick={(event) => {
+              leaveChip(event)
+              directory.selectSourceFilter("all")
+            }}
             aria-label={t(msg("Remove filter {{name}}"), {
               name: t(sourceLabel()),
             })}
@@ -300,7 +427,10 @@ function LibraryActiveFilters() {
           <button
             type="button"
             class="library-chip"
-            onClick={() => directory.selectAgentFilter(null)}
+            onClick={(event) => {
+              leaveChip(event)
+              directory.selectAgentFilter(null)
+            }}
             aria-label={t(msg("Remove filter {{name}}"), {
               name: directory.agentFilterLabel(),
             })}
@@ -312,7 +442,10 @@ function LibraryActiveFilters() {
         <button
           type="button"
           class="library-chip-clear"
-          onClick={directory.clearFilters}
+          onClick={(event) => {
+            moveFocusFromPressed(event, { field: props.searchField() })
+            directory.clearFilters()
+          }}
         >
           {t(msg("Clear filters"))}
         </button>
@@ -321,55 +454,73 @@ function LibraryActiveFilters() {
   )
 }
 
+const AppTemplateDialog = lazy(() => import("./AppTemplateDialog"))
+
 function LibraryNewMenu() {
   const t = useT()
   const directory = useFilesDirectory()
+  const [templatesOpen, setTemplatesOpen] = createSignal(false)
   return (
-    <DropdownMenu placement="bottom-end">
-      <DropdownMenuTrigger
-        class="library-new"
-        aria-label={t(msg("New"))}
-        disabled={directory.createPending()}
-      >
-        <BrandIcon name="plus" />
-        <span>{t(msg("New"))}</span>
-        <BrandIcon name="down" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent class="library-menu portal-scope">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel class="library-menu-label">
-            {t(msg("Create new"))}
-          </DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => void directory.createDocument()}>
-            <span class="library-menu-glyph is-document">
-              <BrandIcon name="file-doc" />
+    <>
+      <DropdownMenu placement="bottom-end">
+        <DropdownMenuTrigger
+          class="library-new"
+          aria-label={t(msg("New"))}
+          disabled={directory.createPending()}
+        >
+          <BrandIcon name="plus" />
+          <span>{t(msg("New"))}</span>
+          <BrandIcon name="down" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="library-menu portal-scope">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel class="library-menu-label">
+              {t(msg("Create new"))}
+            </DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => void directory.createDocument()}>
+              <span class="library-menu-glyph is-document">
+                <BrandIcon name="file-doc" />
+              </span>
+              <span>{t(msg("Document"))}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => void directory.createDocument("spreadsheet")}
+            >
+              <span class="library-menu-glyph is-document">
+                <BrandIcon name="file-doc" />
+              </span>
+              <span>{t(msg("Spreadsheet"))}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setTemplatesOpen(true)}>
+              <span class="library-menu-glyph is-app">
+                <BrandIcon name="grid" />
+              </span>
+              <span>{t(msg("App from template"))}</span>
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={directory.openUploadPicker}>
+            <span class="library-menu-glyph">
+              <BrandIcon name="paperclip" />
             </span>
-            <span>{t(msg("Document"))}</span>
+            <span>{t(msg("Upload files"))}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => void directory.createDocument("spreadsheet")}
-          >
-            <span class="library-menu-glyph is-document">
-              <BrandIcon name="file-doc" />
+          <DropdownMenuItem onSelect={() => requestSettings("apps")}>
+            <span class="library-menu-glyph is-logo">
+              <DriveLogo size={16} aria-hidden="true" />
             </span>
-            <span>{t(msg("Spreadsheet"))}</span>
+            <span>{t(msg("Connect an app"))}</span>
           </DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={directory.openUploadPicker}>
-          <span class="library-menu-glyph">
-            <BrandIcon name="paperclip" />
-          </span>
-          <span>{t(msg("Upload files"))}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => requestSettings("apps")}>
-          <span class="library-menu-glyph is-logo">
-            <DriveLogo size={16} aria-hidden="true" />
-          </span>
-          <span>{t(msg("Connect an app"))}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* Mounted only while open: its code and template list load when someone
+        asks for them, not with every Library. */}
+      <Show when={templatesOpen()}>
+        <Loading>
+          <AppTemplateDialog open onOpenChange={setTemplatesOpen} />
+        </Loading>
+      </Show>
+    </>
   )
 }
 
@@ -487,7 +638,11 @@ function LibrarySettings() {
 }
 
 /** The Folders tab: Ditto's folders, Memories and Tasks, plus Google Drive. */
-function LibraryFolders(props: { onOpenMemories: () => void }) {
+function LibraryFolders(props: {
+  openFolder: (id: FileCategory) => void
+  onOpenMemories: () => void
+  searchField: SearchField
+}) {
   const t = useT()
   const directory = useFilesDirectory()
   const workspaces = useWorkspaceDirectory()
@@ -511,21 +666,21 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
         label: msg("Docs"),
         detail: msg("Notes and documents"),
         icon: "docs-folder",
-        open: () => directory.selectCategory("docs"),
+        open: () => props.openFolder("docs"),
       },
       {
         id: "projects",
         label: msg("Projects"),
         detail: msg("Apps and sites"),
         icon: "projects-folder",
-        open: () => directory.selectCategory("projects"),
+        open: () => props.openFolder("projects"),
       },
       {
         id: "audio",
         label: msg("Audio"),
         detail: msg("Recordings and clips"),
         icon: "mic",
-        open: () => directory.selectCategory("audio"),
+        open: () => props.openFolder("audio"),
       },
       {
         id: "memories",
@@ -559,7 +714,7 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
               icon: "folder" as IconName,
               logo: true,
               open: () => {
-                directory.selectCategory("all")
+                props.openFolder("all")
                 directory.selectSourceFilter("google-drive")
               },
             },
@@ -579,56 +734,80 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
     )
   })
   return (
-    <Show
-      when={visibleFolders().length > 0}
-      fallback={
-        <div class="library-empty" role="status">
-          <h2>{t(msg("No matching folders"))}</h2>
-          <p>{t(msg("Try another name or clear your search."))}</p>
-          <button type="button" onClick={() => directory.setQuery("")}>
-            {t(msg("Clear search"))}
-          </button>
-        </div>
-      }
-    >
-      <div
-        class="library-folders"
-        role="group"
-        aria-label={t(msg("File folders"))}
-      >
-        <For each={visibleFolders()}>
-          {(folder) => (
+    <>
+      {/* Stays mounted so a changed count is announced. */}
+      <p class="sr-only" role="status" data-testid="library-folder-count">
+        <Show when={directory.query().trim()}>
+          <Show
+            when={visibleFolders().length > 0}
+            fallback={t(msg("No matching folders"))}
+          >
+            <Plural
+              n={visibleFolders().length}
+              one="1 result"
+              other="{n} results"
+            />
+          </Show>
+        </Show>
+      </p>
+      <Show
+        when={visibleFolders().length > 0}
+        fallback={
+          <div class="library-empty">
+            <h2>{t(msg("No matching folders"))}</h2>
+            <p>{t(msg("Try another name or clear your search."))}</p>
             <button
               type="button"
-              class={`library-folder is-${folder.id}`}
-              aria-label={t(msg("Open {{folder}} folder"), {
-                folder: t(folder.label),
-              })}
-              // The label names the action; the visible detail ("17 graphs",
-              // "Agent runs") stays available to screen readers as the
-              // button's description instead of being masked by the label.
-              aria-describedby={`${detailIdPrefix}-${folder.id}`}
-              onClick={folder.open}
+              onClick={(event) => {
+                moveFocusFromPressed(event, { field: props.searchField() })
+                directory.setQuery("")
+              }}
             >
-              <span class="library-folder-art" aria-hidden="true">
-                <Show
-                  when={folder.logo}
-                  fallback={<BrandIcon name={folder.icon} />}
-                >
-                  <DriveLogo size={34} aria-hidden="true" />
-                </Show>
-              </span>
-              <span class="library-folder-copy">
-                <strong>{t(folder.label)}</strong>
-                <small id={`${detailIdPrefix}-${folder.id}`}>
-                  {t(folder.detail)}
-                </small>
-              </span>
+              {t(msg("Clear search"))}
             </button>
-          )}
-        </For>
-      </div>
-    </Show>
+          </div>
+        }
+      >
+        <div
+          class="library-folders"
+          role="group"
+          aria-label={t(msg("File folders"))}
+        >
+          <For each={visibleFolders()}>
+            {(folder) => (
+              <button
+                type="button"
+                class={`library-folder is-${folder.id}`}
+                aria-label={t(msg("Open {{folder}} folder"), {
+                  folder: t(folder.label),
+                })}
+                // The label names the action; the visible detail ("17 graphs",
+                // "Agent runs") stays available to screen readers as the
+                // button's description instead of being masked by the label.
+                aria-describedby={`${detailIdPrefix}-${folder.id}`}
+                onKeyDown={preventEnterRepeat}
+                onClick={folder.open}
+              >
+                <span class="library-folder-art" aria-hidden="true">
+                  <Show
+                    when={folder.logo}
+                    fallback={<BrandIcon name={folder.icon} />}
+                  >
+                    <DriveLogo size={34} aria-hidden="true" />
+                  </Show>
+                </span>
+                <span class="library-folder-copy">
+                  <strong>{t(folder.label)}</strong>
+                  <small id={`${detailIdPrefix}-${folder.id}`}>
+                    {t(folder.detail)}
+                  </small>
+                </span>
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+    </>
   )
 }
 
@@ -660,7 +839,7 @@ function emptyCopy(tab: string): { title: string; body: string } {
 }
 
 /** Suggested, Favorites, Images and All. */
-function LibraryEntries() {
+function LibraryEntries(props: { searchField: SearchField }) {
   const t = useT()
   const directory = useFilesDirectory()
   const [activityNow, setActivityNow] = createSignal(Date.now())
@@ -713,7 +892,13 @@ function LibraryEntries() {
           <div class="library-empty">
             <h2>{t(msg("No matching files"))}</h2>
             <p>{t(msg("Try another search or clear the filters."))}</p>
-            <button type="button" onClick={directory.clearFilters}>
+            <button
+              type="button"
+              onClick={(event) => {
+                moveFocusFromPressed(event, { field: props.searchField() })
+                directory.clearFilters()
+              }}
+            >
               {t(msg("Clear filters"))}
             </button>
           </div>
@@ -733,7 +918,11 @@ function LibraryEntries() {
         <Match when={!isGrid()}>
           <div class="library-columns" aria-hidden="true">
             <span>{t(msg("Name"))}</span>
-            <span>{t(msg("Last activity"))}</span>
+            <span>
+              {directory.sort() === "size"
+                ? t(msg("Size"))
+                : t(msg("Last activity"))}
+            </span>
             <span />
           </div>
           <ul class="library-rows" aria-label={t(msg("Files"))}>
@@ -826,13 +1015,41 @@ function LibraryGlyph(props: { entry: LibraryEntry; large?: boolean }) {
   )
 }
 
-function entryAccessibleName(
+/** Replaces the row's own text for screen readers, so a size that is on show
+ *  has to be part of it. */
+export function entryAccessibleName(
   entry: LibraryEntry,
-  t: ReturnType<typeof useT>
+  t: ReturnType<typeof useT>,
+  showSize: boolean
 ): string {
-  return entry.source === "google_drive"
-    ? t(msg("Open {{name}} in Google Drive"), { name: entry.name })
-    : `Open ${entry.name}`
+  const name =
+    entry.source === "google_drive"
+      ? t(msg("Open {{name}} in Google Drive"), { name: entry.name })
+      : `Open ${entry.name}`
+  if (!showSize || entrySizeBytes(entry) === 0) return name
+  return `${name}, ${t(msg("Size"))}: ${formatLibrarySize(entry)}`
+}
+
+/**
+ * Where focus goes when removing a favorite takes its row off the list: the
+ * star of the next row, or the previous one, or the open tab once the list is
+ * empty. Null when the row stays, as it does on the All tab.
+ */
+function focusAfterUnfavorite(
+  directory: ReturnType<typeof useFilesDirectory>,
+  entry: LibraryEntry
+): HTMLElement | null {
+  const favoritesOnly =
+    directory.libraryTab() === "favorites" || directory.starredOnly()
+  if (!favoritesOnly || !directory.isEntryFavorite(entry)) return null
+  const row = document.querySelector(
+    `#v2-library-panel [data-layout-key="${CSS.escape(entry.key)}"]`
+  )
+  const neighbor = row?.nextElementSibling ?? row?.previousElementSibling
+  return (
+    neighbor?.querySelector<HTMLElement>(".library-favorite") ??
+    document.getElementById(`v2-library-tab-${directory.libraryTab()}`)
+  )
 }
 
 function LibraryFavoriteButton(props: { entry: LibraryEntry }) {
@@ -843,14 +1060,15 @@ function LibraryFavoriteButton(props: { entry: LibraryEntry }) {
     <button
       type="button"
       class="library-favorite"
+      onKeyDown={preventEnterRepeat}
       aria-pressed={favorite() ? "true" : "false"}
-      aria-label={
-        favorite()
-          ? t(msg("Remove {{name}} from Favorites"), { name: props.entry.name })
-          : t(msg("Add {{name}} to Favorites"), { name: props.entry.name })
-      }
+      // The label stays the same: aria-pressed already says which way it is.
+      aria-label={t(msg("Favorite {{name}}"), { name: props.entry.name })}
       onClick={(event) => {
         event.stopPropagation()
+        moveFocusFromPressed(event, {
+          control: focusAfterUnfavorite(directory, props.entry),
+        })
         directory.toggleEntryFavorite(props.entry)
       }}
     >
@@ -861,6 +1079,12 @@ function LibraryFavoriteButton(props: { entry: LibraryEntry }) {
 
 function LibraryEntryMenu(props: { entry: LibraryEntry }) {
   const directory = useFilesDirectory()
+  const toggleFavorite = (): void => {
+    const target = focusAfterUnfavorite(directory, props.entry)
+    directory.toggleEntryFavorite(props.entry)
+    // The closing menu can't return focus to a button that left with its row.
+    if (target) holdFocusWhileDropped(() => target)
+  }
   return (
     <Show
       when={props.entry.source === "google_drive" && props.entry}
@@ -869,8 +1093,9 @@ function LibraryEntryMenu(props: { entry: LibraryEntry }) {
           <FileRowMenu
             artifact={props.entry.artifact}
             onOpen={() => directory.openLibraryEntry(props.entry)}
+            folders={directory.knownFolders}
             favorite={directory.isEntryFavorite(props.entry)}
-            onToggleFavorite={() => directory.toggleEntryFavorite(props.entry)}
+            onToggleFavorite={toggleFavorite}
           />
         ) : null
       }
@@ -881,16 +1106,46 @@ function LibraryEntryMenu(props: { entry: LibraryEntry }) {
             (entry() as Extract<LibraryEntry, { source: "google_drive" }>).item
           }
           onOpen={() => directory.openLibraryEntry(props.entry)}
+          onToggleFavorite={toggleFavorite}
         />
       )}
     </Show>
   )
 }
 
-function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
+function DriveItemMenu(props: {
+  item: LibraryItem
+  onOpen: () => void
+  onToggleFavorite: () => void
+}) {
   const t = useT()
   const directory = useFilesDirectory()
   const kgID = useActiveGraphKgID()
+  const toggleHidden = () => {
+    const item = props.item
+    if (!item.hidden && !directory.showHidden()) {
+      // The menu returns focus to its trigger, then the Drive refetch removes
+      // that row. Follow that removal once unless the user has moved on.
+      const row = document.querySelector(
+        `#v2-library-panel [data-layout-key="${CSS.escape(`drive:${item.id}`)}"]`
+      )
+      const tab = document.getElementById(
+        `v2-library-tab-${directory.libraryTab()}`
+      )
+      if (row && tab) {
+        const neighbor = row.nextElementSibling ?? row.previousElementSibling
+        const actions = neighbor?.querySelector<HTMLElement>(".file-row-menu")
+        let pending = true
+        holdFocusWhileDropped(() => {
+          if (!pending || row.isConnected) return
+          pending = false
+          if (tab.getAttribute("aria-selected") === "true")
+            return actions?.isConnected ? actions : tab
+        })
+      }
+    }
+    directory.setDriveItemHidden(item, !item.hidden)
+  }
   const copyLink = async (): Promise<void> => {
     const url = safeDriveURL(props.item.webUrl)
     if (!url) return
@@ -931,26 +1186,14 @@ function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
             </DropdownMenuItem>
           )}
         </Show>
-        <DropdownMenuItem
-          onSelect={() =>
-            directory.toggleEntryFavorite({
-              source: "google_drive",
-              key: `drive:${props.item.id}`,
-              name: props.item.name,
-              fileType: props.item.fileType,
-              activityAt: 0,
-              activityKind: props.item.lastActivityKind,
-              item: props.item,
-            })
-          }
-        >
+        <DropdownMenuItem onSelect={props.onToggleFavorite}>
           <span class="library-menu-glyph">
             <BrandIcon name="bookmark" />
           </span>
           <span>
             {props.item.favorite
-              ? t(msg("Remove from Favorites"))
-              : t(msg("Add to Favorites"))}
+              ? t(msg("Remove from favorites"))
+              : t(msg("Add to favorites"))}
           </span>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void copyLink()}>
@@ -960,11 +1203,7 @@ function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
           <span>{t(msg("Copy link"))}</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() =>
-            directory.setDriveItemHidden(props.item, !props.item.hidden)
-          }
-        >
+        <DropdownMenuItem onSelect={toggleHidden}>
           <span class="library-menu-glyph">
             <BrandIcon name="eye" />
           </span>
@@ -998,7 +1237,11 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
       <button
         type="button"
         class="library-row-main"
-        aria-label={entryAccessibleName(props.entry, t)}
+        aria-label={entryAccessibleName(
+          props.entry,
+          t,
+          directory.sort() === "size"
+        )}
         onClick={() => directory.openLibraryEntry(props.entry)}
       >
         <Show
@@ -1019,7 +1262,9 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
           </Show>
         </span>
         <span class="library-row-activity">
-          {formatLibraryActivity(props.entry, t, props.now)}
+          {directory.sort() === "size"
+            ? formatLibrarySize(props.entry)
+            : formatLibraryActivity(props.entry, t, props.now)}
         </span>
       </button>
       <span class="library-row-actions">
@@ -1034,9 +1279,14 @@ export function LibraryCompactActivity(props: {
   entry: LibraryEntry
   now: number
   favorite: boolean
+  /** Shows the size instead, for a Library sorted by size. */
+  showSize?: boolean
 }) {
   const t = useT()
-  const activity = () => formatLibraryActivity(props.entry, t, props.now)
+  const activity = () =>
+    props.showSize
+      ? formatLibrarySize(props.entry)
+      : formatLibraryActivity(props.entry, t, props.now)
   return (
     <span
       class="library-card-compact-activity"
@@ -1052,7 +1302,11 @@ export function LibraryCompactActivity(props: {
           <FileStarIcon filled />
         </span>
       </Show>
-      <span>{formatLibraryActivity(props.entry, t, props.now, true)}</span>
+      <span>
+        {props.showSize
+          ? activity()
+          : formatLibraryActivity(props.entry, t, props.now, true)}
+      </span>
     </span>
   )
 }
@@ -1075,7 +1329,11 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
       <button
         type="button"
         class="library-card-main"
-        aria-label={entryAccessibleName(props.entry, t)}
+        aria-label={entryAccessibleName(
+          props.entry,
+          t,
+          directory.sort() === "size"
+        )}
         onClick={() => directory.openLibraryEntry(props.entry)}
       >
         <strong class="library-card-title" title={props.entry.name}>
@@ -1091,7 +1349,11 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
           </Show>
         </span>
         <span class="library-card-footer">
-          <span>{formatLibraryActivity(props.entry, t, props.now)}</span>
+          <span>
+            {directory.sort() === "size"
+              ? formatLibrarySize(props.entry)
+              : formatLibraryActivity(props.entry, t, props.now)}
+          </span>
           <Show when={props.entry.source === "google_drive"}>
             <DriveLogo size={14} aria-hidden="true" />
           </Show>
@@ -1102,6 +1364,7 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
           entry={props.entry}
           now={props.now}
           favorite={directory.isEntryFavorite(props.entry)}
+          showSize={directory.sort() === "size"}
         />
         <LibraryFavoriteButton entry={props.entry} />
         <LibraryEntryMenu entry={props.entry} />

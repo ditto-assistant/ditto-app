@@ -1,3 +1,4 @@
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
 import { EditorState } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
@@ -64,6 +65,7 @@ import {
   untrack,
 } from "solid-js"
 import { Dynamic } from "@solidjs/web"
+import { forgetRecentFile } from "@/lib/recentFiles"
 import { toast, type ToastId } from "@/lib/toast"
 import {
   getNotificationScopeRevision,
@@ -285,11 +287,18 @@ import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestions"
+import { previewTitle } from "@/components/files/filePreviewChrome"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { countLines } from "@/lib/countLines"
+import {
+  copyDeployedAppLink,
+  openDeployedAppInNewTab,
+} from "@/lib/deployedAppUrl"
+import { useDeployedAppSrc } from "@/hooks/useDeployedAppSrc"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -299,6 +308,7 @@ import {
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
+import { useExternalImageConsent } from "@/hooks/useExternalImageConsent"
 import { downloadProjectAsZip } from "@/lib/projectZip"
 import {
   artifactActionCapabilities,
@@ -317,9 +327,12 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
   legacyHtmlFrameSandbox,
+  safeBrowserURL,
+  safeExternalURL,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
+  detectCsvDelimiter,
   extractCsvBody,
   parseCsv,
   stringifyCsv,
@@ -522,7 +535,7 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "projects", label: msg("Projects") },
   { id: "image_generation", label: msg("Images") },
   { id: "audio", label: msg("Audio") },
-  { id: "bookmark", label: msg("Pinned") },
+  { id: "bookmark", label: msg("Bookmarks") },
 ]
 
 const sourceFilterOptions: Array<{
@@ -654,6 +667,12 @@ export const reconcileArtifactEditorRead = (input: {
       ? input.currentBaseRevision
       : input.nextRevision,
   }
+}
+
+/** A plain page for an app the viewer may not open (DITTO-818). */
+function privateAppNotice(text: string): string {
+  const escaped = text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  return `<!doctype html><body style="font:14px system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#555">${escaped}</body>`
 }
 
 function extractHtmlFromCodeBlock(content: string): string {
@@ -2547,8 +2566,7 @@ const hippiusObjectToArtifact = (
     options.read?.totalLines ??
     options.totalLines ??
     baseArtifact?.totalLines ??
-    (item.totalLines ||
-      (content ? content.replace(/\r\n/g, "\n").split("\n").length : 0))
+    (item.totalLines || countLines(content))
   const sizeBytes =
     options.read?.totalBytes ??
     options.totalBytes ??
@@ -3060,11 +3078,14 @@ export const HippiusBucketArtifactViewer: Component<{
     })
   }
 
+  const askForExternalImages = useExternalImageConsent()
   const downloadPdf = async (artifact: AgentArtifact) => {
     try {
+      const content = draftContent()
       const blob = await markdownToPdfBlob(
-        draftContent(),
-        artifact.title || artifact.path
+        content,
+        artifact.title || artifact.path,
+        { includeExternalImages: await askForExternalImages(content) }
       )
       downloadBlob(
         blob,
@@ -3254,7 +3275,7 @@ export const HippiusBucketArtifactViewer: Component<{
           >
             <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
               <Loader2 class="h-5 w-5 animate-spin" />
-              <T>Loading artifact content</T>
+              <T>Loading file…</T>
             </div>
           </Show>
         }
@@ -3496,7 +3517,7 @@ export const HippiusBucketArtifactViewer: Component<{
                   >
                     <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
                       <Loader2 class="h-5 w-5 animate-spin" />
-                      <T>Loading artifact content</T>
+                      <T>Loading file…</T>
                     </div>
                   </Match>
                   <Match when={true}>
@@ -3951,9 +3972,7 @@ const HippiusBucketWorkspace: Component<{
   const handleObjectSaved = (artifact: AgentArtifact, content: string) => {
     const key = selectedObjectKey()
     if (!key) return
-    const totalLines = content
-      ? content.replace(/\r\n/g, "\n").split("\n").length
-      : 0
+    const totalLines = countLines(content)
     mergeObjectArtifactOptions(key, {
       artifact,
       content,
@@ -4465,6 +4484,10 @@ export const ArtifactsWorkspace: Component<{
   // confirm (which lives in an open dropdown and caused menu reflow/flicker).
   const [deleteDialogArtifact, setDeleteDialogArtifact] =
     createSignal<AgentArtifact | null>(null)
+  const isDeleteDialogBookmark = () => {
+    const artifact = deleteDialogArtifact()
+    return !!artifact && isBookmarkArtifact(artifact)
+  }
   // Folder/file row actions now route through a ⋯ menu + shared dialogs
   // instead of an inline double-tap trash: a folder-delete confirm target, a
   // rename target (file or folder), and a read-only details descriptor.
@@ -5064,8 +5087,9 @@ export const ArtifactsWorkspace: Component<{
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
     // Repo placeholder artifacts open GitHub in a new tab
     const meta = artifact.metadata as Record<string, unknown> | undefined
-    if (meta?.isRepoPlaceholder && meta?.repoUrl) {
-      window.open(meta.repoUrl as string, "_blank", "noopener,noreferrer")
+    const repoURL = safeExternalURL(meta?.repoUrl)
+    if (meta?.isRepoPlaceholder && repoURL) {
+      window.open(repoURL, "_blank", "noopener,noreferrer")
       return
     }
 
@@ -5854,12 +5878,17 @@ export const ArtifactsWorkspace: Component<{
     }
   }
 
+  const askForExternalImages = useExternalImageConsent()
   const handleDownloadPdf = async (artifact: AgentArtifact) => {
     try {
+      const content = await exportSourceContent(artifact)
       const blob = await markdownToPdfBlob(
-        await exportSourceContent(artifact),
+        content,
         artifact.title || artifact.path,
-        { resolveImageURL: loadArtifactImageURL }
+        {
+          resolveImageURL: loadArtifactImageURL,
+          includeExternalImages: await askForExternalImages(content),
+        }
       )
       downloadBlob(
         blob,
@@ -5908,7 +5937,7 @@ export const ArtifactsWorkspace: Component<{
     if (options?.auto && saveConflict())
       return { status: "skipped", reason: "existing-conflict" }
     if (contentIsDirty() && read?.truncated) {
-      toast.error(t(msg("Cannot save a truncated artifact window")))
+      toast.error(t(msg("Cannot save a truncated file")))
       return { status: "skipped", reason: "truncated" }
     }
 
@@ -7032,6 +7061,7 @@ ${instruction}`
     await deleteArtifact.mutate({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
+      bookmark: isBookmarkArtifact(artifact),
     })
     if (!artifactWriteTargetStillActive(target)) return
     track("artifacts", { action: "delete", type: artifact.artifactType })
@@ -7096,6 +7126,7 @@ ${instruction}`
       if (!artifactWriteTargetStillActive(writeTarget)) return
       try {
         await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
+        if (uid) forgetRecentFile(uid, writeTarget.kgID, artifact)
         deleted++
       } catch {
         // continue deleting remaining files
@@ -7107,7 +7138,7 @@ ${instruction}`
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     toast.success(
-      t(msg("Deleted {{count}} artifacts from {{folder}}"), {
+      t(msg("Deleted {{count}} files from {{folder}}"), {
         count: deleted,
         folder: folderPath,
       })
@@ -7796,11 +7827,7 @@ ${instruction}`
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
-      if (await copyTextToClipboard(meta.serviceUrl as string)) {
-        toast.success(t(msg("App link copied to clipboard")))
-      } else {
-        toast.error(t(msg("Failed to copy app link")))
-      }
+      await copyDeployedAppLink(meta.serviceUrl as string, t)
       return null
     }
     return await publishArtifact(artifact, { visibility, handle })
@@ -7832,7 +7859,7 @@ ${instruction}`
   )
 
   const openDownload = (artifact: AgentArtifact) => {
-    const url = getArtifactOpenURL(artifact)
+    const url = safeBrowserURL(getArtifactOpenURL(artifact))
     if (!url) return
     window.open(url, "_blank", "noopener,noreferrer")
     track("artifacts", {
@@ -8150,7 +8177,7 @@ ${instruction}`
                 <Show when={listIsFetchingMore()}>
                   <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
-                    <T>Loading more artifacts</T>
+                    <T>Loading more files</T>
                   </div>
                 </Show>
               </Match>
@@ -8368,7 +8395,7 @@ ${instruction}`
                   <>
                     <Loader2 class="h-5 w-5 animate-spin" />
                     <p class="text-sm font-medium">
-                      <T>Loading artifact</T>
+                      <T>Loading file…</T>
                     </p>
                   </>
                 }
@@ -8602,7 +8629,7 @@ ${instruction}`
                                     }
                                   }}
                                   class="h-9 font-mono text-sm"
-                                  aria-label={t(msg("Artifact path"))}
+                                  aria-label={t(msg("File path"))}
                                 />
                               </Show>
                               <Show when={artifact.createdByName}>
@@ -8710,7 +8737,7 @@ ${instruction}`
                           when={
                             (!isAudioArtifact(artifact) ||
                               effectiveCanDownloadAudio()) &&
-                            getArtifactOpenURL(artifact)
+                            safeBrowserURL(getArtifactOpenURL(artifact))
                           }
                         >
                           <Button
@@ -8837,18 +8864,7 @@ ${instruction}`
                                           variant="ghost"
                                           class="h-8 min-w-0 px-2 text-xs md:h-7"
                                           onClick={() =>
-                                            void handleCopy(
-                                              url(),
-                                              t(msg("App URL")),
-                                              {
-                                                success: t(
-                                                  msg("App URL copied")
-                                                ),
-                                                failure: t(
-                                                  msg("Could not copy app URL")
-                                                ),
-                                              }
-                                            )
+                                            void copyDeployedAppLink(url(), t)
                                           }
                                         >
                                           <Link2 class="h-4 w-4" />
@@ -9399,16 +9415,7 @@ ${instruction}`
                                         variant="ghost"
                                         class="h-8 min-w-0 px-2 text-xs md:h-7"
                                         onClick={() =>
-                                          void handleCopy(
-                                            url(),
-                                            t(msg("App URL")),
-                                            {
-                                              success: t(msg("App URL copied")),
-                                              failure: t(
-                                                msg("Could not copy app URL")
-                                              ),
-                                            }
-                                          )
+                                          void copyDeployedAppLink(url(), t)
                                         }
                                       >
                                         <Link2 class="h-4 w-4" />
@@ -10633,7 +10640,9 @@ ${instruction}`
             <DialogContent class="max-w-sm">
               <DialogHeader>
                 <DialogTitle>
-                  <T>Delete file</T>
+                  {isDeleteDialogBookmark()
+                    ? t(msg("Remove bookmark"))
+                    : t(msg("Delete file"))}
                 </DialogTitle>
                 <DialogDescription>
                   <T>
@@ -11034,7 +11043,11 @@ const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
   const { sessions, sidebarAgents } = useThreads()
   const label = () => {
     const normalized = normalizeArtifactAgentId(props.agentId)
-    if (normalized === "main") return t(msg("Main Agent"))
+    if (normalized === "main")
+      return mainAgentVisibleName(
+        sidebarAgents().find((agent) => isMainAgentID(agent.id))?.name,
+        t(msg("Ditto"))
+      )
     return (
       sidebarAgents()
         .find(
@@ -11071,7 +11084,11 @@ const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
   const { sessions, sidebarAgents } = useThreads()
   const agentLabel = (agentId: string) => {
     const normalized = normalizeArtifactAgentId(agentId)
-    if (normalized === "main") return t(msg("Main Agent"))
+    if (normalized === "main")
+      return mainAgentVisibleName(
+        sidebarAgents().find((agent) => isMainAgentID(agent.id))?.name,
+        t(msg("Ditto"))
+      )
     return (
       sidebarAgents()
         .find(
@@ -11790,7 +11807,10 @@ const CsvTablePreview: Component<{
   class?: string
 }> = (props) => {
   const t = useT()
-  const savedRows = createMemo(() => parseCsv(extractCsvBody(props.content)))
+  const savedBody = createMemo(() => extractCsvBody(props.content))
+  // Saving writes back the separator the file came with.
+  const delimiter = createMemo(() => detectCsvDelimiter(savedBody()))
+  const savedRows = createMemo(() => parseCsv(savedBody(), delimiter()))
   // null = no local edits; the table tracks its own draft so Save/Revert are
   // explicit and a background refetch can't silently clobber typed cells.
   const [draftRows, setDraftRows] = createSignal<string[][] | null>(null)
@@ -11841,7 +11861,7 @@ const CsvTablePreview: Component<{
     if (!next || saving()) return
     setSaving(true)
     try {
-      props.setContent(stringifyCsv(next))
+      props.setContent(stringifyCsv(next, delimiter()))
       flush()
       await props.onSave()
       setDraftRows(null)
@@ -12131,6 +12151,7 @@ export const ArtifactBody: Component<{
   const previewURL = () =>
     getArtifactPreviewURL(props.artifact, props.attachment)
   const openURL = () => getArtifactOpenURL(props.artifact, props.attachment)
+  const openFileURL = () => safeBrowserURL(openURL())
   const filename = () =>
     props.artifact.originalFilename ||
     props.artifact.title ||
@@ -12187,7 +12208,7 @@ export const ArtifactBody: Component<{
       <Match when={displayKind() === "markdown" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          <T>Loading artifact content</T>
+          <T>Loading file…</T>
         </div>
       </Match>
       <Match when={displayKind() === "markdown" && props.readError}>
@@ -12199,8 +12220,8 @@ export const ArtifactBody: Component<{
             </p>
             <p class="mt-1 text-xs text-muted-foreground">
               <T>
-                The artifact metadata is available, but the markdown body could
-                not be read.
+                The file metadata is available, but the markdown body could not
+                be read.
               </T>
             </p>
           </div>
@@ -12227,7 +12248,7 @@ export const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label={t(msg("HTML Source"))}
+          label={t(msg("HTML source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -12239,11 +12260,14 @@ export const ArtifactBody: Component<{
             props.artifact.metadata as Record<string, unknown> | undefined
           const projectDir = () =>
             deployableArtifactProjectTarget(props.artifact)?.projectDir
+          // A Space-only app refuses its own URL; it loads through a session
+          // the backend opens for a member (DITTO-818).
+          const liveSrc = useDeployedAppSrc(() => serviceUrl() ?? "")
           return (
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
                 <span class="text-[11px] font-medium text-muted-foreground">
-                  {serviceUrl() ? <T>Live App</T> : <T>HTML Preview</T>}
+                  {serviceUrl() ? <T>Live app</T> : <T>HTML preview</T>}
                 </span>
                 <Show when={!serviceUrl() && meta()?.projectType === "app"}>
                   <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
@@ -12272,18 +12296,25 @@ export const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success(t(msg("App link copied")))
-                          }}
+                          onSelect={() =>
+                            void copyDeployedAppLink(serviceUrl()!, t)
+                          }
                         >
                           <ExternalLink class="h-4 w-4" />
                           <T>Copy app URL</T>
                         </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            void openDeployedAppInNewTab(serviceUrl()!, t)
+                          }
+                        >
+                          <ExternalLink class="h-4 w-4" />
+                          <T>Open in new tab</T>
+                        </DropdownMenuItem>
                         <Show when={props.onRedeployProject && projectDir()}>
                           <DropdownMenuItem
                             disabled={props.projectActionsDisabled}
-                            onClick={() => {
+                            onSelect={() => {
                               const dir = projectDir()
                               if (!dir) return
                               void props.onRedeployProject!(dir)
@@ -12298,7 +12329,7 @@ export const ArtifactBody: Component<{
                           <DropdownMenuItem
                             variant="destructive"
                             disabled={props.projectActionsDisabled}
-                            onClick={() => {
+                            onSelect={() => {
                               const dir = projectDir()
                               if (!dir || !serviceUrl()) return
                               void props.onUnpublishProject!(dir, serviceUrl()!)
@@ -12315,31 +12346,57 @@ export const ArtifactBody: Component<{
               </div>
               {/* A srcdoc frame would share the app's origin, so inline HTML
                   never gets allow-same-origin. serviceUrl has already passed
-                  deployedAppFrameURL, so the live frame is always an https
-                  run.app URL with the supported deployment shape. These
-                  full-stack apps keep their origin for relative fetches,
-                  storage and cookies. One frame per mode, so a stale srcdoc never
-                  covers a live URL. */}
+                  deployedAppFrameURL. A public app loads that run.app URL; a
+                  Space-only one loads a member's session URL on the API
+                  (DITTO-818), which stays opaque because the API host is not
+                  the app's own origin. Public full-stack apps keep theirs for
+                  relative fetches, storage and cookies. One frame per
+                  address, so a stale srcdoc never covers a live URL and
+                  changed sandbox flags apply. */}
               <Show
                 when={serviceUrl()}
-                keyed
                 fallback={
                   <iframe
                     sandbox={legacyHtmlFrameSandbox()}
                     class="flex-1 border-0 bg-white"
                     srcdoc={extractHtmlFromCodeBlock(props.content)}
-                    title={t(msg("HTML Preview"))}
+                    title={t(msg("HTML preview"))}
                   />
                 }
               >
-                {(url) => (
-                  <iframe
-                    sandbox={legacyHtmlFrameSandbox(url)}
-                    class="flex-1 border-0 bg-white"
-                    src={url}
-                    title={t(msg("Live App"))}
-                  />
-                )}
+                <Switch>
+                  {/* While the address resolves there is nothing to load
+                      yet: say so rather than show an empty frame. */}
+                  <Match when={liveSrc() === undefined}>
+                    <div
+                      class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      <T>Opening the live app…</T>
+                    </div>
+                  </Match>
+                  <Match when={liveSrc() === null}>
+                    <iframe
+                      sandbox={legacyHtmlFrameSandbox()}
+                      class="flex-1 border-0 bg-white"
+                      srcdoc={privateAppNotice(
+                        t(msg("This app is private to its Space."))
+                      )}
+                      title={t(msg("Live app"))}
+                    />
+                  </Match>
+                  <Match when={liveSrc()} keyed>
+                    {(url) => (
+                      <iframe
+                        sandbox={legacyHtmlFrameSandbox(url)}
+                        class="flex-1 border-0 bg-white"
+                        src={url}
+                        title={t(msg("Live app"))}
+                      />
+                    )}
+                  </Match>
+                </Switch>
               </Show>
             </div>
           )
@@ -12360,8 +12417,8 @@ export const ArtifactBody: Component<{
             </p>
             <p class="mt-1 text-xs text-muted-foreground">
               <T>
-                The artifact metadata is available, but the CSV body could not
-                be read.
+                The file metadata is available, but the CSV body could not be
+                read.
               </T>
             </p>
           </div>
@@ -12373,7 +12430,7 @@ export const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label={t(msg("CSV Source"))}
+          label={t(msg("CSV source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -12502,7 +12559,7 @@ export const ArtifactBody: Component<{
               class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
               onClick={() =>
                 handleImageClick(openURL() || previewURL(), {
-                  filename: filename(),
+                  filename: previewTitle(props.artifact),
                   contentType: props.artifact.contentType,
                   artifact: { ...props.artifact, kg: activeKgID() },
                 })
@@ -12511,7 +12568,7 @@ export const ArtifactBody: Component<{
             >
               <img
                 src={previewURL()}
-                alt={filename()}
+                alt={previewTitle(props.artifact)}
                 class="max-h-[calc(100dvh-8.5rem)] w-auto max-w-full rounded object-contain md:max-h-[calc(100dvh-12rem)]"
                 loading="lazy"
               />
@@ -12541,7 +12598,7 @@ export const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label={t(msg("PDF HTML Source"))}
+          label={t(msg("PDF HTML source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -12624,7 +12681,7 @@ export const ArtifactBody: Component<{
             </p>
             <p class="mt-1 text-xs text-muted-foreground">
               <T>
-                The artifact metadata is available, but Ditto could not fetch a
+                The file metadata is available, but Ditto could not fetch a
                 playable audio URL.
               </T>
             </p>
@@ -12632,7 +12689,9 @@ export const ArtifactBody: Component<{
         </div>
       </Match>
       <Match
-        when={openURL() && (displayKind() !== "audio" || canDownloadAudio())}
+        when={
+          openFileURL() && (displayKind() !== "audio" || canDownloadAudio())
+        }
       >
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
           {(() => {
@@ -12666,7 +12725,7 @@ export const ArtifactBody: Component<{
             <Button
               variant="outline"
               onClick={() =>
-                window.open(openURL(), "_blank", "noopener,noreferrer")
+                window.open(openFileURL(), "_blank", "noopener,noreferrer")
               }
             >
               <ExternalLink class="h-4 w-4" />
@@ -12683,8 +12742,8 @@ export const ArtifactBody: Component<{
           </p>
           <p class="max-w-sm text-xs text-muted-foreground">
             <T>
-              Ditto saved this artifact, but the current response does not
-              include inline content or a downloadable file URL.
+              Ditto saved this file, but the current response does not include
+              inline content or a downloadable file URL.
             </T>
           </p>
         </div>
@@ -13042,10 +13101,9 @@ function ProjectCardList(props: {
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success(t(msg("App URL copied")))
-                        }}
+                        onSelect={() =>
+                          void copyDeployedAppLink(project.serviceUrl, t)
+                        }
                       >
                         <ExternalLink class="h-4 w-4" />
                         <T>Copy app URL</T>

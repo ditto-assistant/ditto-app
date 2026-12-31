@@ -1,4 +1,11 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Check, ChevronDown } from "lucide-solid"
 import {
   Popover,
@@ -8,6 +15,14 @@ import {
 } from "@/components/ui/popover"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
+
+const isNavigationArrow = (event: KeyboardEvent) =>
+  (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+  !event.altKey &&
+  !event.ctrlKey &&
+  !event.metaKey &&
+  !event.shiftKey
 
 export default function CatalogCategoryPicker(props: {
   value: string
@@ -60,6 +75,19 @@ export default function CatalogCategoryPicker(props: {
         : (index + direction + buttons.length) % buttons.length
     ]?.focus()
   }
+  // Kobalte dismisses on document keydown. Keep a composing Escape at
+  // the input without cancelling the IME's own handling of the key.
+  const onSearchKeyDown = (event: KeyboardEvent) => {
+    if (isComposingKey(event)) {
+      if (event.key === "Escape") event.stopPropagation()
+      return
+    }
+    if (isNavigationArrow(event)) {
+      event.preventDefault()
+      move(undefined, event.key === "ArrowDown" ? 1 : -1)
+    }
+  }
+  onCleanup(() => input?.removeEventListener("keydown", onSearchKeyDown))
   return (
     <Popover
       placement="bottom-end"
@@ -80,6 +108,9 @@ export default function CatalogCategoryPicker(props: {
           category: selected(),
         })}
         title={selected()}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault()
+        }}
         class="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border border-input bg-background px-3 py-2 text-left text-sm sm:w-56 hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <span class="min-w-0 flex-1 truncate">{selected()}</span>
@@ -106,7 +137,9 @@ export default function CatalogCategoryPicker(props: {
           </h3>
           <Input
             ref={(element) => {
+              input?.removeEventListener("keydown", onSearchKeyDown)
               input = element
+              element.addEventListener("keydown", onSearchKeyDown)
             }}
             type="search"
             aria-label={t(msg("Find category"))}
@@ -114,12 +147,6 @@ export default function CatalogCategoryPicker(props: {
             value={search()}
             class="min-h-11 shrink-0"
             onInput={(event) => setSearch(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault()
-                move(undefined, event.key === "ArrowDown" ? 1 : -1)
-              }
-            }}
           />
           <div
             ref={(element) => {
@@ -133,14 +160,14 @@ export default function CatalogCategoryPicker(props: {
               {(option) => (
                 <button
                   type="button"
-                  class="flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-muted"
+                  class="flex min-h-11 w-full items-center justify-between gap-[min(0.75rem,12px)] rounded-md px-[min(0.75rem,12px)] py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-muted"
                   aria-pressed={props.value === option.value ? "true" : "false"}
                   onClick={() => {
                     props.onChange(option.value)
                     setOpen(false)
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    if (isNavigationArrow(event)) {
                       event.preventDefault()
                       move(
                         event.currentTarget,
@@ -149,7 +176,7 @@ export default function CatalogCategoryPicker(props: {
                     }
                   }}
                 >
-                  <span>{option.label}</span>
+                  <span class="min-w-0 wrap-anywhere">{option.label}</span>
                   <Show when={props.value === option.value}>
                     <Check class="size-4 shrink-0" aria-hidden="true" />
                   </Show>

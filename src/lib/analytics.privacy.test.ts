@@ -707,7 +707,7 @@ describe("pageview path redaction covers every route (DITTO-2772)", () => {
       ),
       // Settings tabs and their legacy aliases (normalizeSettingsSurfaceTab).
       ...[...settingsBody.matchAll(/case "([^"]+)":/g)].map((m) => m[1]!),
-      ...quoted(home.match(/export type MemoriesTab = ([^\n]+)/)![1]!),
+      ...quoted(home.match(/export type MemoriesTab =(.*?)\n\n/s)![1]!),
       ...quoted(categories),
       ...[...read("src/lib/viewRoutes.ts").matchAll(/sub === "([^"]+)"/g)].map(
         (m) => m[1]!

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make model selection easier to navigate",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear which model is selected",
+          "description": "The model picker now makes the selected model clear to assistive technology, helping you confirm your choice while navigating with a screen reader."
+        }
+      ]
+    }
+  ]
+}

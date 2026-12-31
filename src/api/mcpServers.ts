@@ -225,9 +225,15 @@ export function startMCPServerOAuth(
   return fetchDittoAPI(
     `/api/v2/mcp/servers/${id}/oauth/start`,
     StartMCPServerOAuthResponseSchema,
-    options.loopbackPort
-      ? { method: "POST", body: { loopback_port: options.loopbackPort } }
-      : { method: "POST" }
+    {
+      method: "POST",
+      ...(options.loopbackPort
+        ? { body: { loopback_port: options.loopbackPort } }
+        : {}),
+      // Lets the response set the cookie that shows, when the sign-in comes
+      // back, that this browser began it. Without it the person has to confirm.
+      credentials: "include",
+    }
   )
 }
 

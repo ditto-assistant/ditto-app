@@ -1476,6 +1476,54 @@ describe("Local Discord organized directory UI", () => {
       desktop.googleMessages = original
     }
   })
+  it("offers to open a paired window that can't be read and says when it connects", async () => {
+    const desktop = window.dittoDesktop!
+    const original = desktop.googleMessages
+    desktop.googleMessages = {
+      signIn: vi.fn(),
+      cancelSignIn: vi.fn(),
+      supportsWebPairing: true,
+    }
+    const announced = Promise.withResolvers<unknown>()
+    const success = vi.spyOn(toast, "success").mockImplementation((text) => {
+      announced.resolve(text)
+      return ""
+    })
+    try {
+      channelStatus.mockResolvedValue({
+        connected: false,
+        configured: true,
+        pairingMethod: "web",
+        unreadable: true,
+        detail: "Google Messages is still paired. Open it to continue.",
+      })
+      channelConversations.mockResolvedValue([])
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+      expect(await surface.findByText(/is still paired/)).toBeTruthy()
+      expect(
+        surface.queryByRole("button", { name: "Pair with Google" })
+      ).toBeNull()
+      channelLogin.mockResolvedValueOnce({ connected: false })
+      channelStatus.mockResolvedValue({
+        connected: true,
+        configured: true,
+        pairingMethod: "web",
+        user: { id: "gm-web-123", displayName: "Google Messages" },
+      })
+      await fireEvent.click(
+        surface.getByRole("button", { name: "Open Google Messages" })
+      )
+      expect(await announced.promise).toContain("running in the background")
+    } finally {
+      success.mockRestore()
+      desktop.googleMessages = original
+    }
+  })
   it("can disconnect an expired Web profile before switching pairing methods", async () => {
     channelStatus.mockResolvedValue({
       connected: false,
@@ -1935,6 +1983,32 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
     })
     expect(surface.queryByText(/PRIVATE/)).toBeNull()
+  })
+
+  it("tells the person a blocked Discord sign-in did not connect", async () => {
+    initializeLocalChannels()
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelLogin.mockRejectedValue(
+      new Error(
+        "Discord blocked this sign-in (Cloudflare 40333, retry after ~14m)."
+      )
+    )
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    await fireEvent.click(
+      await surface.findByRole("button", {
+        name: "Connect Discord account (QR code)",
+      })
+    )
+    expect(
+      await surface.findByText(
+        /your account isn’t connected.*try again in 14 minutes/
+      )
+    ).toBeTruthy()
   })
 
   it("does not loop refreshChannel on connection.error during restore, formats 401 cleanly, and keeps Connect Discord account (QR code) clickable while loading", async () => {

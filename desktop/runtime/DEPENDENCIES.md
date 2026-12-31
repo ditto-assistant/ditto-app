@@ -72,11 +72,15 @@ Local capabilities (DITTO-1606 activation):
   app (omniaura/omnisynth); nothing from it is bundled.
 
 - Computer Use: `native-src/computer-use` holds Ditto's own Swift launcher and
-  accessibility helper from ditto-desktop d30f753. The engine is the separate
-  cmux-cua 0.8.12 universal binary (Cua AI, Inc., MIT; `ENGINE-LICENSE`),
-  fetched only by `build-computer-sidecar.mjs --with-engine` and verified
-  against a pinned SHA-256. It is launched as its own app for its own TCC
-  identity, not linked. Builds are unsigned or ad-hoc signed only; signing,
+  accessibility helper from ditto-desktop d30f753, plus the engine host
+  (`engine-host.swift`). The engine is the separate cua-driver 0.87.0 universal
+  binary (trycua/cua, Cua AI, Inc., MIT; `ENGINE-LICENSE`), fetched only by
+  `build-computer-sidecar.mjs --with-engine` and verified against a pinned
+  SHA-256. The host is launched as its own app for its own TCC identity and
+  runs the engine as a child process, not linked. The engine starts with
+  `engine-policy.yaml`, which refuses every call that would move the real mouse
+  pointer. Its telemetry and update checks are off. Never bundle its optional
+  perception extension: it includes AGPL code. Builds are unsigned or ad-hoc signed only; signing,
   notarization and entitlements are owner-gated release steps.
 
 Native helpers communicate over versioned stdio; the app does not import their

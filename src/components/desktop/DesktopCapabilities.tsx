@@ -112,7 +112,7 @@ export function DesktopLocalMemoryPanel() {
         title={t(msg("Local memory"))}
         description={t(
           msg(
-            "Index code folders and coding-agent history on this computer for this account. The index stays on this computer until you export it."
+            "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts."
           )
         )}
       >
@@ -178,6 +178,36 @@ export function DesktopLocalMemoryPanel() {
             >
               <T>Scan now</T>
             </Button>
+            <Show when={memory()?.codingChats === false}>
+              <Button
+                variant="outline"
+                disabled={memory()?.scanning}
+                onClick={async () => {
+                  await run(
+                    (id) => api?.memoryAddCodingChats?.(id),
+                    t(msg("The scan stopped. Try again."))
+                  )
+                  void refreshMemory()
+                }}
+              >
+                <T>Index Codex and Cursor chats</T>
+              </Button>
+            </Show>
+            <Show when={memory()?.codingChats || memory()?.hasCodingChats}>
+              <Button
+                variant="outline"
+                disabled={memory()?.scanning}
+                onClick={async () => {
+                  await run(
+                    (id) => api?.memoryRemoveCodingChats?.(id),
+                    t(msg("Couldn't finish removing those chats. Try again."))
+                  )
+                  void refreshMemory()
+                }}
+              >
+                <T>Remove Codex and Cursor chats</T>
+              </Button>
+            </Show>
             <Button
               variant="ghost"
               onClick={() =>

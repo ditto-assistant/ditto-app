@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep typing after removing a Space mention",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return focus to the message composer",
+          "description": "After removing a Space mention, focus now returns to the message composer so you can continue typing."
+        }
+      ]
+    }
+  ]
+}

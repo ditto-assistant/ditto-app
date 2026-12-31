@@ -57,8 +57,7 @@ export async function updateGoogleSettings(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to update settings: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return GoogleStatusSchema.parse(data)
@@ -73,8 +72,7 @@ export async function getGoogleAuthURL(
     `${getAPIBaseURL()}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}${service ? "&service=" + encodeURIComponent(service) : ""}`
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to get auth URL: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return data.url
@@ -96,8 +94,7 @@ export async function exchangeGoogleCode(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to exchange code: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
 }
 
@@ -129,8 +126,7 @@ export async function updateGoogleAccount(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to update Google account: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return GoogleAccountSchema.parse(data)

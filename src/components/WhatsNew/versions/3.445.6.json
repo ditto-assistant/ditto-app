@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Work with private memories more efficiently",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sync and copy private memories with less waiting",
+          "description": "Ditto validates private memory data more efficiently and copies it in larger batches, reducing how often the full vault needs to be saved again."
+        }
+      ]
+    },
+    {
+      "title": "Keep your message draft focused",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep follow-up suggestions out of your draft",
+          "description": "Clicking in the message box to start typing no longer inserts a follow-up suggestion into your draft."
+        }
+      ]
+    }
+  ]
+}

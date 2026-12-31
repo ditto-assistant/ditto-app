@@ -120,26 +120,35 @@ function formatDiscordEmbedsText(baseText, embeds) {
   return base.trim() ? `${base}\n\n${combined}` : combined;
 }
 
+// Keep these media rules the same as src/desktop/local-chat-model.ts. An embed's
+// original media sits on a server its sender can choose, which would learn the
+// reader's IP address and when they read the message. Use only the copies on
+// Discord's own hosts. Discord proxies outside media through
+// images-ext-N.discordapp.net.
+function isDiscordMediaHost(hostname) {
+  return hostname === "cdn.discordapp.com" || hostname.endsWith(".discordapp.net");
+}
+
+function discordMediaUrl(rawUrl) {
+  const safe = safeHttpsUrl(rawUrl);
+  return safe && isDiscordMediaHost(new URL(safe).hostname) ? safe : "";
+}
+
 function isPlayableEmbedVideoUrl(rawUrl, embedType) {
   const safe = safeHttpsUrl(rawUrl);
   if (!safe) return false;
-  try {
-    const parsed = new URL(safe);
-    const pathLower = parsed.pathname.toLowerCase();
-    if (/\.(?:mp4|webm|mov|m4v|ogv)$/.test(pathLower)) return true;
-    if (
-      embedType === "gifv" &&
-      (parsed.hostname === "media.discordapp.net" ||
-        parsed.hostname === "cdn.discordapp.com" ||
-        parsed.hostname.endsWith(".tenor.com") ||
-        parsed.hostname.endsWith(".giphy.com"))
-    ) {
-      return true;
-    }
-    return false;
-  } catch {
+  const parsed = new URL(safe);
+  // GIF libraries serve everyone's GIFs, so a sender cannot read their logs.
+  if (
+    !isDiscordMediaHost(parsed.hostname) &&
+    !parsed.hostname.endsWith(".tenor.com") &&
+    !parsed.hostname.endsWith(".giphy.com")
+  ) {
     return false;
   }
+  return (
+    embedType === "gifv" || /\.(?:mp4|webm|mov|m4v|ogv)$/.test(parsed.pathname.toLowerCase())
+  );
 }
 
 /**
@@ -244,10 +253,10 @@ function formatDiscordMessageForCloud(message, { strictAttachmentUrls = false } 
         continue;
       }
       const imageCandidate =
-        safeHttpsUrl(embed.imageUrl) ||
-        safeHttpsUrl(embed.imageProxyUrl) ||
-        safeHttpsUrl(embed.thumbnailUrl) ||
-        safeHttpsUrl(embed.thumbnailProxyUrl);
+        discordMediaUrl(embed.imageUrl) ||
+        discordMediaUrl(embed.imageProxyUrl) ||
+        discordMediaUrl(embed.thumbnailUrl) ||
+        discordMediaUrl(embed.thumbnailProxyUrl);
       if (imageCandidate && !existingUrls.has(imageCandidate)) {
         existingUrls.add(imageCandidate);
         attachments.push({

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open Settings lists more quickly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get to Models and Connectors sooner",
+          "description": "The Models list now appears sooner and fills in the remaining options as you browse. Reopening Connectors is also smoother, so you can get back to managing your apps with less waiting."
+        }
+      ]
+    }
+  ]
+}

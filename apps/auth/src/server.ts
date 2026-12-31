@@ -7,6 +7,7 @@ import type { ConsentContext, ConsentProfile } from "@/api/oauth"
 import type {
   AuthDeviceContext,
   AuthDevicePage,
+  AuthDevicePermission,
   AuthLoginContext,
   AuthPageData,
   AuthPublicError,
@@ -337,7 +338,9 @@ export async function readAuthSession(
   context: AuthRequestContext
 ): Promise<AuthSession | null> {
   const response = await authAPI<unknown>(context, "/api/v5/auth/session")
-  if (response.status === 401) return null
+  // A blocked account's browser is signed out; signing in again says why.
+  if (response.status === 401 || response.code === "account_blocked")
+    return null
   const parsed = sessionSchema.safeParse(response.data)
   if (!parsed.success) throw new Error("Could not read browser session")
   return {
@@ -382,6 +385,33 @@ export function appDeviceURL(config: AuthServerConfig, search: string): string {
   return appReturnURL(config, "/device" + search)
 }
 
+const devicePermissionsSchema = z
+  .array(
+    z.object({
+      id: z.string().min(1).max(128),
+      group: z.string().min(1).max(64).optional(),
+      group_title: z.string().max(120).optional(),
+      title: z.string().max(200),
+      description: z.string().max(1000).default(""),
+      risk: z.enum(["standard", "sensitive", "high"]).optional(),
+    })
+  )
+  .max(128)
+  .nullish()
+
+function devicePermissions(
+  entries: z.infer<typeof devicePermissionsSchema>
+): AuthDevicePermission[] {
+  return (entries ?? []).map((entry) => ({
+    id: entry.id,
+    ...(entry.group ? { group: entry.group } : {}),
+    ...(entry.group_title ? { groupTitle: entry.group_title } : {}),
+    title: entry.title,
+    description: entry.description,
+    ...(entry.risk ? { risk: entry.risk } : {}),
+  }))
+}
+
 const deviceContextSchema = z.object({
   user_code: z.string(),
   status: z.enum(["pending", "approved", "denied", "expired"]),
@@ -391,19 +421,8 @@ const deviceContextSchema = z.object({
   hostname: z.string().default(""),
   client_unverified: z.boolean().optional(),
   network_mismatch: z.boolean().optional(),
-  permissions: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(128),
-        group: z.string().min(1).max(64).optional(),
-        group_title: z.string().max(120).optional(),
-        title: z.string().max(200),
-        description: z.string().max(1000).default(""),
-        risk: z.enum(["standard", "sensitive", "high"]).optional(),
-      })
-    )
-    .max(128)
-    .nullish(),
+  permissions: devicePermissionsSchema,
+  also_granted: devicePermissionsSchema,
 })
 
 /** Read what the CLI asked for. Only the fields this page shows are kept. */
@@ -437,14 +456,8 @@ export async function loadDevicePage(
     hostname: data.hostname,
     clientUnverified: data.client_unverified === true,
     networkMismatch: data.network_mismatch === true,
-    permissions: (data.permissions ?? []).map((entry) => ({
-      id: entry.id,
-      ...(entry.group ? { group: entry.group } : {}),
-      ...(entry.group_title ? { groupTitle: entry.group_title } : {}),
-      title: entry.title,
-      description: entry.description,
-      ...(entry.risk ? { risk: entry.risk } : {}),
-    })),
+    permissions: devicePermissions(data.permissions),
+    alsoGranted: devicePermissions(data.also_granted),
   }
   return { userCode, context: device, lookup: "ok" }
 }

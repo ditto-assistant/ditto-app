@@ -40,6 +40,70 @@ const BUILTIN_DENIED_APPS = Object.freeze([
   { id: "org.keepassxc.keepassxc", label: "KeePassXC" },
 ]);
 
+// Surfaces the engine may never read or drive, whatever the app lists say:
+// macOS sign-in and permission prompts, terminals (agents have their own
+// shell), and this helper. The engine does not refuse all of these by itself.
+const PROTECTED_SURFACES = Object.freeze({
+  system: [
+    "com.apple.securityagent",
+    "com.apple.loginwindow",
+    "com.apple.authorizationhost",
+    "com.apple.keychainauthorizationhost",
+    "com.apple.localauthentication",
+    "com.apple.authenticationservices",
+    "com.apple.coreservices.uiagent",
+    "com.apple.accessibility.universalaccessauthwarn",
+    "securityagent",
+    "loginwindow",
+    "authorizationhost",
+    "coreautha",
+    "coreauthd",
+    "coreservicesuiagent",
+    "universalaccessauthwarn",
+    "usernotificationcenter",
+    "system preferences",
+  ],
+  terminal: [
+    "com.apple.terminal",
+    "com.googlecode.iterm2",
+    "com.mitchellh.ghostty",
+    "com.github.wez.wezterm",
+    "net.kovidgoyal.kitty",
+    "org.alacritty",
+    "dev.warp",
+    "co.zeit.hyper",
+    "terminal",
+    "iterm",
+    "iterm2",
+    "ghostty",
+    "wezterm",
+    "wezterm-gui",
+    "kitty",
+    "alacritty",
+    "warp",
+    "hyper",
+  ],
+  self: [
+    "ai.heyditto.computer-use",
+    "ai.heyditto.computer-use.dev",
+    "ditto computer use",
+    "ditto computer use dev",
+  ],
+});
+const PROTECTED_REASONS = {
+  system: "macOS sign-in and permission prompts are left to you. Ask the user to do this step.",
+  terminal: "Computer Use does not control terminal apps. Run the command in your own shell instead.",
+  self: "Computer Use does not control itself.",
+};
+
+function protectedSurface(candidate) {
+  return Object.keys(PROTECTED_SURFACES).find((kind) =>
+    PROTECTED_SURFACES[kind].some(
+      (token) => candidate === token || (token.includes(".") && candidate.startsWith(`${token}.`)),
+    ),
+  );
+}
+
 const BUILTIN_DENIED_TOKENS = new Set(
   BUILTIN_DENIED_APPS.flatMap((entry) => [
     entry.id.toLowerCase(),
@@ -202,6 +266,7 @@ function extractTargetCandidates(args, target) {
   if (target && typeof target === "object") {
     push(target.appBundleId);
     push(target.appName);
+    for (const alias of Array.isArray(target.aliases) ? target.aliases : []) push(alias);
   }
   if (args && typeof args === "object" && !Array.isArray(args)) {
     push(args.appBundleId);
@@ -212,6 +277,19 @@ function extractTargetCandidates(args, target) {
     push(args.app_name);
     push(args.app);
     push(args.application);
+    push(args.name);
+    // Opening a link or a bundle can launch an app the call never names.
+    for (const url of Array.isArray(args.urls) ? args.urls : []) {
+      if (typeof url !== "string") continue;
+      if (/^\s*x-apple\.systempreferences:/i.test(url)) push("com.apple.systempreferences");
+      // A web address names no app, whatever its path says.
+      if (/^\s*https?:/i.test(url)) continue;
+      let decoded = url;
+      try {
+        decoded = decodeURIComponent(url);
+      } catch {}
+      push(decoded);
+    }
   }
   return candidates;
 }
@@ -503,6 +581,14 @@ class ComputerLocalPolicy {
       this.state.deniedApps.map((item) => item.toLowerCase()),
     );
     for (const candidate of candidates) {
+      const surface = protectedSurface(candidate);
+      if (surface) {
+        return {
+          allowed: false,
+          code: "denied_locally",
+          reason: `Refused locally: ${PROTECTED_REASONS[surface]}`,
+        };
+      }
       for (const token of BUILTIN_DENIED_TOKENS) {
         if (
           candidate === token ||
@@ -533,10 +619,8 @@ class ComputerLocalPolicy {
     if (options && options.requireVerifiedTarget === true) {
       const hasTrustedIdentity =
         Boolean(target && target.verified === true) &&
-        Boolean(
-          (typeof target.appBundleId === "string" && target.appBundleId.trim()) ||
-            (typeof target.appName === "string" && target.appName.trim()),
-        );
+        typeof target.appBundleId === "string" &&
+        Boolean(target.appBundleId.trim());
       if (!hasTrustedIdentity) {
         return {
           allowed: false,

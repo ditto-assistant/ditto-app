@@ -1270,7 +1270,7 @@ async function rehearsal(
   assert.equal(await page.getByText(TRIED_SHORT).count(), 0)
   assert.equal((await requestLog(page)).tries.length, 2)
   await page
-    .getByRole("button", { name: "Cancel" })
+    .getByRole("button", { name: /^(Cancel|Save draft and close)$/ })
     .first()
     .evaluate((el) => el.scrollIntoView({ block: "start" }))
   await shot(page, `${label}-07-passed`)
@@ -1385,7 +1385,7 @@ async function blockedInput(
   await needs.locator("input").fill("ditto-assistant/backend")
   assert(await tryIt.isEnabled())
   await page
-    .getByRole("button", { name: "Cancel" })
+    .getByRole("button", { name: /^(Cancel|Save draft and close)$/ })
     .first()
     .evaluate((el) => el.scrollIntoView({ block: "start" }))
   await shot(page, `${label}-03-try-needs-value`)
@@ -1740,7 +1740,7 @@ async function outcomes(
   await shot(page, `${label}-01-list-row`)
 
   // Its page: the second step's goal names the first step, not `news.results`.
-  await row.getByRole("button", { name: /Weekly AI news/ }).click()
+  await row.getByRole("button", { name: /^Weekly AI news/ }).click()
   const token = main(page).locator("[data-step-token]").first()
   await token.waitFor({ timeout: 10_000 })
   assert.equal(await token.innerText(), "Find this week's AI news")
@@ -1989,7 +1989,7 @@ async function failedRun(
     })
     .first()
   await row.waitFor({ timeout: 20_000 })
-  await row.getByRole("button", { name: /Pricing comparison/ }).click()
+  await row.getByRole("button", { name: /^Pricing comparison/ }).click()
 
   // Its first run can't format the first step's answer.
   await main(page).getByRole("button", { name: "Run now" }).first().click()
@@ -2197,7 +2197,10 @@ async function recommendations(
     "recommendation",
     `${label}: the draft says it started from the suggestion`
   )
-  await page.getByRole("button", { name: "Cancel" }).first().click()
+  await page
+    .getByRole("button", { name: /^(Cancel|Save draft and close)$/ })
+    .first()
+    .click()
   await digest.waitFor({ timeout: 10_000 })
   await digest.getByRole("button", { name: "Review", exact: true }).waitFor()
   await shot(page, `${label}-02-still-suggested-after-cancel`)

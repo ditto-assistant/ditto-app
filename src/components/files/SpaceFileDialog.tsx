@@ -3,9 +3,12 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onCleanup,
   Show,
+  snapshot,
+  untrack,
 } from "solid-js"
 import {
   type AgentArtifact,
@@ -26,15 +29,30 @@ import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGrap
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
+import { fileFolder } from "@/lib/filePreferences"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
-import { copyPath, spaceFileLink, validFilePath } from "./spaceFileActions"
+import { focusRowOrBeside } from "./fileRowFocus"
+import {
+  copiedFile,
+  copyFieldValue,
+  fileFolderPath,
+  movedFile,
+  moveFieldValue,
+  spaceFileLink,
+  validFilePath,
+} from "./spaceFileActions"
 
 export default function SpaceFileDialog(props: {
   file: AgentArtifact
   action: "copy" | "move"
+  /** Folders offered when moving; "" is the top level. */
+  folders?: readonly string[]
+  /** The row's menu button, which asked for the dialog. */
+  trigger?: () => HTMLElement | undefined
   onClose: () => void
 }) {
   const t = useT()
@@ -43,18 +61,33 @@ export default function SpaceFileDialog(props: {
   const graph = useActiveGraphState()
   const client = useQueryClient()
   // Freeze the file, scope and revision the person saw when opening the dialog.
-  const { id, agentId, revision, title, path, kgId } = props.file
+  const file = snapshot(props.file)
+  const { id, agentId, revision, title, path, kgId } = file
   const source = graph().kgID
   const uid = user()?.uid
   const copying = props.action === "copy"
-  const initial = copying ? copyPath(path) : path
+  const initial = copying ? copyFieldValue(file, true) : moveFieldValue(file)
   const [nextPath, setNextPath] = createSignal(initial)
   const [destination, setDestination] = createSignal(source)
   const [error, setError] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [resultLink, setResultLink] = createSignal("")
   const [resultName, setResultName] = createSignal("")
+  const [resultTitle, setResultTitle] = createSignal("")
   const [edited, setEdited] = createSignal(false)
+  // Frozen, so a list refresh can't change the choices under an open menu.
+  const folders = [
+    ...new Set(["", fileFolder(file), ...untrack(() => props.folders ?? [])]),
+  ].sort((left, right) => left.localeCompare(right))
+  const nextFolder = () => fileFolder({ path: nextPath() })
+  const pickFolder = (folder: string) => {
+    const name = nextPath().slice(fileFolderPath(nextPath()).length)
+    setEdited(true)
+    setNextPath(folder ? `${folder}/${name}` : name)
+    setError("")
+  }
+  const linkCopy = createCopyFeedback()
+  const hintId = createUniqueId()
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -83,20 +116,27 @@ export default function SpaceFileDialog(props: {
       if (!valid) props.onClose()
     }
   )
+  const next = () =>
+    copying ? copiedFile(file, nextPath()) : movedFile(file, nextPath())
+  // The typed value is checked too: its extension may be the one people see.
+  const validName = () =>
+    validFilePath(nextPath(), nextPath()) && validFilePath(next().path, path)
+  const nameTaken = () =>
+    copying && destination() === source && next().path === path
   const allowed = () =>
     current() &&
     !busy() &&
     !resultLink() &&
     (copying ? !!target() : graph().canWrite) &&
-    validFilePath(nextPath(), path) &&
-    (destination() !== source || nextPath() !== path)
+    validName() &&
+    (copying ? !nameTaken() : next().path !== path || next().title !== title)
 
   const submit = async () => {
     if (!uid || !allowed()) return
     const alias = target()?.alias || "main"
     const name = target()?.isMain ? t(msg("Personal Space")) : alias
     const dest = destination()
-    const newPath = nextPath()
+    const { path: newPath, title: newTitle } = next()
     setError("")
     setBusy(true)
     try {
@@ -109,6 +149,7 @@ export default function SpaceFileDialog(props: {
               destination: dest || "main",
               revision,
               path: newPath,
+              title: newTitle,
             },
             uid
           )
@@ -118,7 +159,7 @@ export default function SpaceFileDialog(props: {
               artifactId: id,
               kg: source,
               path: newPath,
-              title,
+              title: newTitle,
               baseRevision: revision,
             },
             uid
@@ -132,9 +173,16 @@ export default function SpaceFileDialog(props: {
       if (!current()) return
       if (copying) {
         setResultName(name)
+        setResultTitle(newTitle)
         setResultLink(spaceFileLink(alias, saved))
       } else {
-        toast.success(t(msg("File moved")))
+        toast.success(
+          fileFolderPath(newPath) === fileFolderPath(path)
+            ? t(msg("File renamed"))
+            : t(msg("File moved"))
+        )
+        // The row leaves the list when it no longer matches the open folder.
+        holdFocusWhileDropped(focusRowOrBeside(props.trigger?.()))
         props.onClose()
       }
     } catch (e) {
@@ -160,6 +208,7 @@ export default function SpaceFileDialog(props: {
   return (
     <Dialog
       open={!!current()}
+      returnFocusTo={props.trigger}
       onOpenChange={(open) => {
         if (!open && !busy()) props.onClose()
       }}
@@ -173,8 +222,17 @@ export default function SpaceFileDialog(props: {
             {copying ? t(msg("Copy file")) : t(msg("Move to folder"))}
           </DialogTitle>
           <DialogDescription class="break-words">
-            {title || path} ·{" "}
-            {t(msg("Revision {{number}}"), { number: revision })}
+            <Show
+              when={resultTitle()}
+              fallback={
+                <>
+                  {title || path} ·{" "}
+                  {t(msg("Revision {{number}}"), { number: revision })}
+                </>
+              }
+            >
+              {resultTitle()}
+            </Show>
           </DialogDescription>
         </DialogHeader>
         <Show
@@ -184,16 +242,19 @@ export default function SpaceFileDialog(props: {
               <p class="text-sm break-words">
                 {t(msg("Saved in {{space}}"), { space: resultName() })}
               </p>
+              <Show when={linkCopy.outcome() === "failed"}>
+                <p role="alert" class="text-sm text-destructive">
+                  {t(msg("Could not copy the link"))}
+                </p>
+              </Show>
               <DialogFooter>
                 <Button
                   variant="outline"
-                  onClick={async () => {
-                    if (await copyTextToClipboard(resultLink()))
-                      toast.success(t(msg("Link copied")))
-                    else toast.error(t(msg("Could not copy the link")))
-                  }}
+                  onClick={() => void linkCopy.copy(resultLink())}
                 >
-                  {t(msg("Copy link"))}
+                  <span aria-live="polite">
+                    {linkCopy.copied() ? t(msg("Copied")) : t(msg("Copy link"))}
+                  </span>
                 </Button>
                 <Button
                   onClick={() =>
@@ -223,7 +284,9 @@ export default function SpaceFileDialog(props: {
                   onChange={(event) => {
                     const kg = event.currentTarget.value
                     setDestination(kg)
-                    if (!edited()) setNextPath(kg === source ? initial : path)
+                    setError("")
+                    if (!edited())
+                      setNextPath(copyFieldValue(file, kg === source))
                   }}
                 >
                   <Show when={!target()}>
@@ -249,6 +312,30 @@ export default function SpaceFileDialog(props: {
                 <p role="alert">{t(msg("Could not load your Spaces."))}</p>
               </Show>
             </Show>
+            <Show when={!copying}>
+              <label class="grid min-w-0 gap-1.5 text-sm font-medium">
+                {t(msg("Folder"))}
+                <select
+                  class="h-11 w-full min-w-0 rounded-md border border-input bg-background px-2 text-base"
+                  disabled={busy()}
+                  value={nextFolder()}
+                  onChange={(event) => pickFolder(event.currentTarget.value)}
+                >
+                  <Show when={!folders.includes(nextFolder())}>
+                    <option value={nextFolder()} selected>
+                      {t(msg("New folder: {{name}}"), { name: nextFolder() })}
+                    </option>
+                  </Show>
+                  <For each={folders}>
+                    {(folder) => (
+                      <option value={folder} selected={nextFolder() === folder}>
+                        {folder || t(msg("Top level"))}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+            </Show>
             <label class="grid min-w-0 gap-1.5 text-sm font-medium">
               {t(msg("Folder and file name"))}
               <Input
@@ -259,19 +346,24 @@ export default function SpaceFileDialog(props: {
                   setNextPath(e.currentTarget.value)
                   setError("")
                 }}
-                aria-invalid={
-                  validFilePath(nextPath(), path) ? "false" : "true"
-                }
+                aria-invalid={validName() && !nameTaken() ? "false" : "true"}
+                aria-describedby={hintId}
               />
             </label>
-            <p class="text-sm text-muted-foreground">
-              {validFilePath(nextPath(), path)
+            <p id={hintId} class="text-sm text-muted-foreground">
+              {validName()
                 ? copying
-                  ? t(
-                      msg(
-                        "Anyone with access to the destination can read this separate copy. The original and its share links stay where they are."
+                  ? nameTaken()
+                    ? t(
+                        msg(
+                          "The original already has this name. Choose a different name or folder."
+                        )
                       )
-                    )
+                    : t(
+                        msg(
+                          "Anyone with access to the destination can read this separate copy. The original and its share links stay where they are."
+                        )
+                      )
                   : t(
                       msg(
                         "Use / between folders. This moves the file within the current Space and keeps its links."

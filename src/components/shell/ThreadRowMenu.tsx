@@ -11,6 +11,7 @@ import { BrandIcon } from "@/components/shell/Brand"
 import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { useSaveAsWorkflow } from "@/components/chat-message/useSaveAsWorkflow"
 import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
+import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
@@ -46,7 +47,7 @@ function MakeWorkflowItem(props: { disabled: boolean; onSelect: () => void }) {
   const enabled = useFeature(FLAG_WORKFLOW_FROM_CHAT)
   return (
     <Show when={enabled()}>
-      <DropdownMenuItem disabled={props.disabled} onClick={props.onSelect}>
+      <DropdownMenuItem disabled={props.disabled} onSelect={props.onSelect}>
         <T>Make a workflow from this chat</T>
       </DropdownMenuItem>
     </Show>
@@ -59,6 +60,12 @@ const LOCAL_PIN_ERROR_CLEAR_MS = 8_000
 
 export default function ThreadRowMenu(props: {
   session: Session
+  /** Agent history knows the canonical Main ID even on a fallback Space. */
+  isMain?: boolean
+  /** Keep the accessible name aligned with host-specific Main labels. */
+  mainLabel?: string
+  beforeArchive?: () => () => void
+  beforeUnpin?: () => void
   onArchived?: () => void
   /** Extra entries a host adds after Pin (the rail's "Move to section"). */
   extraItems?: JSX.Element
@@ -145,6 +152,7 @@ export default function ThreadRowMenu(props: {
     clearLocalPinError()
     toast.dismiss?.(errorToastId)
     try {
+      if (!pinned) props.beforeUnpin?.()
       const req = updateThread(sessionId, { pinned })
       guard.trackRequest()
       await req
@@ -169,7 +177,16 @@ export default function ThreadRowMenu(props: {
     }
   }
 
-  const title = () => props.session.title?.trim() || t(msg("this chat"))
+  // Kobalte selects on keydown. Prevent the browser's following click from
+  // activating the editor control that receives focus during that same press.
+  const preventDialogKeyClick = (event: KeyboardEvent) => {
+    if (event.key === "Enter" || event.key === " ") event.preventDefault()
+  }
+
+  const title = () =>
+    props.isMain
+      ? (props.mainLabel ?? t(msg("Main chat")))
+      : props.session.title?.trim() || t(msg("this chat"))
 
   const unarchive = async (restorePinned: boolean): Promise<void> => {
     try {
@@ -187,6 +204,7 @@ export default function ThreadRowMenu(props: {
   const archive = async (): Promise<void> => {
     if (archiving()) return
     setArchiving(true)
+    const onUndo = props.beforeArchive?.()
     const wasPinned = props.session.pinned
     try {
       await updateThread(props.session.id, {
@@ -202,7 +220,10 @@ export default function ThreadRowMenu(props: {
         duration: 8_000,
         action: {
           label: t(msg("Undo")),
-          onClick: () => void unarchive(Boolean(wasPinned)),
+          onClick: () => {
+            onUndo?.()
+            void unarchive(Boolean(wasPinned))
+          },
         },
       })
     } catch {
@@ -221,6 +242,19 @@ export default function ThreadRowMenu(props: {
         <DropdownMenuTrigger
           as="button"
           type="button"
+          ref={(element: HTMLButtonElement) => {
+            // Archive can move focus here before keyup. Intercept repeats before Kobalte.
+            const stopRepeat = (event: KeyboardEvent) => {
+              if (!event.repeat || (event.key !== "Enter" && event.key !== " "))
+                return
+              event.preventDefault()
+              event.stopPropagation()
+            }
+            element.addEventListener("keydown", stopRepeat, true)
+            onCleanup(() =>
+              element.removeEventListener("keydown", stopRepeat, true)
+            )
+          }}
           class="thread-row-menu"
           // Named after the chat it acts on. A sidebar of 100 chats otherwise
           // presents 100 buttons all called "Chat actions", which tells a
@@ -235,10 +269,15 @@ export default function ThreadRowMenu(props: {
             if (props.keepFocusOnClose?.()) event.preventDefault()
           }}
         >
-          <DropdownMenuItem onClick={rename}>
-            <T>Rename</T>
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void togglePinned()}>
+          <Show when={!props.isMain && !isConnectedChatSession(props.session)}>
+            <DropdownMenuItem
+              onSelect={rename}
+              onKeyDown={preventDialogKeyClick}
+            >
+              <T>Rename</T>
+            </DropdownMenuItem>
+          </Show>
+          <DropdownMenuItem onSelect={() => void togglePinned()}>
             <Show when={props.session.pinned} fallback={<T>Pin</T>}>
               <T>Unpin</T>
             </Show>
@@ -251,16 +290,18 @@ export default function ThreadRowMenu(props: {
           <Show
             when={props.session.status === "archived"}
             fallback={
-              <DropdownMenuItem
-                disabled={archiving()}
-                onClick={() => void archive()}
-              >
-                <T>Archive</T>
-              </DropdownMenuItem>
+              <Show when={!props.isMain}>
+                <DropdownMenuItem
+                  disabled={archiving()}
+                  onSelect={() => void archive()}
+                >
+                  <T>Archive</T>
+                </DropdownMenuItem>
+              </Show>
             }
           >
             <DropdownMenuItem
-              onClick={() => void unarchive(Boolean(props.session.pinned))}
+              onSelect={() => void unarchive(Boolean(props.session.pinned))}
             >
               <T>Unarchive</T>
             </DropdownMenuItem>

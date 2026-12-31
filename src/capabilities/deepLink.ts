@@ -3,6 +3,8 @@
 
 export type CapabilityDeepLinkTarget =
   | { type: "settings-tab"; tab: string }
+  /** A page inside the app shell, for `parsePathToView`. */
+  | { type: "view"; path: string }
   | { type: "unknown"; path: string }
 
 /**
@@ -21,5 +23,7 @@ export function parseCapabilityDeepLink(
   if (deepLink === "/friends") return { type: "settings-tab", tab: "friends" }
   if (deepLink === "/chat/archive")
     return { type: "settings-tab", tab: "archived" }
+  if (/^\/(?:files|memories)(?:\/|$)/.test(deepLink))
+    return { type: "view", path: deepLink }
   return { type: "unknown", path: deepLink }
 }

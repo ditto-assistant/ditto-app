@@ -99,12 +99,6 @@ describe("neutral popup content in the shared drawer", () => {
     expect(componentSource("threads/NewThreadModal.tsx")).toContain(
       'data-slot="dialog-footer"'
     )
-    expect(componentSource("GraphSwitcher.tsx")).toContain(
-      'data-slot="dialog-footer"'
-    )
-    expect(componentSource("GraphSwitcher.tsx")).toContain(
-      'class="notification-action is-primary disabled:opacity-50"'
-    )
   })
 
   it("keeps feedback choices neutral and programmatically selected", () => {
@@ -132,6 +126,12 @@ describe("neutral popup content in the shared drawer", () => {
   it("allows short viewports to shrink below a legacy popup minimum", () => {
     expect(styles).toMatch(
       /:is\(\.top-drawer-peek, \.top-drawer-history, \.top-drawer-dialog\) \{[^}]*max-height: min\(76dvh, var\(--drawer-available-height\)\) !important;[^}]*min-height: 0;/
+    )
+  })
+
+  it("lets a page-blocking form cover the composer in a short window", () => {
+    expect(styles).toMatch(
+      /#v2-top-drawer-root\[data-short="true"\]\s+\.top-drawer-dialog\[data-modal-root\]\[aria-modal="true"\] \{\s*max-height: var\(--drawer-form-height\) !important;/
     )
   })
 

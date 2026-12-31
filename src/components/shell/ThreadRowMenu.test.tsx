@@ -114,6 +114,10 @@ afterEach(() => vi.clearAllMocks())
 
 describe("ThreadRowMenu", () => {
   // Kobalte menus open on pointerdown, not click.
+  // Menu items act on pointer up and on Enter or Space, not on click.
+  const select = (item: HTMLElement) =>
+    fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+
   const openMenu = async () => {
     fireEvent.pointerDown(
       screen.getByRole("button", { name: /^Chat actions for / }),
@@ -125,6 +129,45 @@ describe("ThreadRowMenu", () => {
     flush()
     return screen.findByRole("menuitem", { name: "Archive" })
   }
+
+  it.each(["Enter", " "])(
+    "ignores held %j after archiving another chat but accepts a fresh press",
+    async (key) => {
+      render(() => <ThreadRowMenu session={session} />)
+      const trigger = screen.getByRole("button", {
+        name: "Chat actions for Quarterly plan",
+      })
+      trigger.focus()
+      await fireEvent.keyDown(trigger, { key, repeat: true })
+      flush()
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(trigger).toHaveFocus()
+      await fireEvent.keyUp(trigger, { key })
+      await fireEvent.keyDown(trigger, { key })
+      flush()
+      expect(await screen.findByRole("menu")).toBeVisible()
+    }
+  )
+
+  it.each(["Main thread", "Weekly build"])(
+    "uses the visible Router Main title %s for the protected menu",
+    async (mainLabel) => {
+      render(() => (
+        <ThreadRowMenu session={session} isMain mainLabel={mainLabel} />
+      ))
+      const button = screen.getByRole("button", {
+        name: `Chat actions for ${mainLabel}`,
+      })
+      button.focus()
+      fireEvent.keyDown(button, { key: "Enter" })
+      flush()
+      expect(
+        await screen.findByRole("menuitem", { name: "Unpin" })
+      ).toBeVisible()
+      expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Archive" })).toBeNull()
+    }
+  )
 
   // Retiring the legacy shell (#2178) deleted TopBar and MenuPanelContent and
   // left ThreadSidebarContent unrendered, which quietly took rename and pin
@@ -139,20 +182,64 @@ describe("ThreadRowMenu", () => {
     expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeInTheDocument()
   })
 
+  it("keeps pin and archive but omits rename for connected chats", async () => {
+    const connected = {
+      ...session,
+      type: "external" as const,
+      metadata: { provider: "telegram" },
+      pinned: false,
+    }
+    render(() => <ThreadRowMenu session={connected} />)
+    expect(await openMenu()).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "Pin" })).toBeVisible()
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+  })
+
   it("hands the session to the editor when renaming", async () => {
     render(() => <ThreadRowMenu session={session} />)
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    select(screen.getByRole("menuitem", { name: "Rename" }))
     flush()
 
     expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
     expect(mocks.openNewThreadModal).toHaveBeenCalled()
   })
 
+  it.each(["Enter", " "])("opens Rename with %j", async (key) => {
+    render(() => <ThreadRowMenu session={session} />)
+    await openMenu()
+    const item = screen.getByRole("menuitem", { name: "Rename" })
+    item.focus()
+    const allowedDefault = fireEvent.keyDown(item, { key })
+    flush()
+
+    expect(allowedDefault).toBe(false)
+
+    expect(mocks.setEditingSession).toHaveBeenCalledExactlyOnceWith(session)
+    expect(mocks.openNewThreadModal).toHaveBeenCalledTimes(1)
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["Archive", "Enter"],
+    ["Archive", " "],
+    ["Unpin", "Enter"],
+    ["Unpin", " "],
+  ])("runs %s with %j", async (name, key) => {
+    render(() => <ThreadRowMenu session={session} />)
+    await openMenu()
+    const item = screen.getByRole("menuitem", { name })
+    item.focus()
+    fireEvent.keyDown(item, { key })
+    flush()
+
+    await waitFor(() => expect(mocks.updateThread).toHaveBeenCalledTimes(1))
+  })
+
   it("toggles pinning against the session's current state", async () => {
     render(() => <ThreadRowMenu session={session} />)
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    select(screen.getByRole("menuitem", { name: "Unpin" }))
     flush()
 
     expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
@@ -177,7 +264,7 @@ describe("ThreadRowMenu", () => {
     }
     render(() => <ThreadRowMenu session={imported} />)
     await openMenu()
-    fireEvent.click(
+    select(
       screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
     )
     flush()
@@ -264,7 +351,7 @@ describe("ThreadRowMenu", () => {
         .mockResolvedValueOnce({ ok: investorDraft })
       render(() => <ThreadRowMenu session={session} />)
       await openMenu()
-      fireEvent.click(
+      select(
         screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
       )
       flush()
@@ -310,7 +397,7 @@ describe("ThreadRowMenu", () => {
       mocks.synthesize.mockResolvedValue({ err })
       render(() => <ThreadRowMenu session={session} />)
       await openMenu()
-      fireEvent.click(
+      select(
         screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
       )
       flush()
@@ -335,7 +422,7 @@ describe("ThreadRowMenu", () => {
     )
     render(() => <ThreadRowMenu session={session} />)
     await openMenu()
-    fireEvent.click(
+    select(
       screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
     )
     flush()
@@ -377,7 +464,7 @@ describe("ThreadRowMenu", () => {
 
   it("archives immediately without a confirmation dialog and clears pinning", async () => {
     render(() => <ThreadRowMenu session={session} />)
-    fireEvent.click(await openMenu())
+    select(await openMenu())
     flush()
 
     expect(screen.queryByText("Archive this chat?")).toBeNull()
@@ -407,7 +494,7 @@ describe("ThreadRowMenu", () => {
     )
     flush()
     const item = await screen.findByRole("menuitem", { name: "Unarchive" })
-    fireEvent.click(item)
+    select(item)
     flush()
 
     await waitFor(() =>
@@ -433,7 +520,7 @@ describe("ThreadRowMenu", () => {
     )
     flush()
     const item = await screen.findByRole("menuitem", { name: "Unarchive" })
-    fireEvent.click(item)
+    select(item)
     flush()
 
     await waitFor(() =>
@@ -448,7 +535,7 @@ describe("ThreadRowMenu", () => {
     mocks.updateThread.mockRejectedValueOnce(new Error("PATCH 500"))
     render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    select(screen.getByRole("menuitem", { name: "Pin" }))
     flush()
 
     const alert = await screen.findByRole("alert")
@@ -461,14 +548,14 @@ describe("ThreadRowMenu", () => {
       .mockResolvedValueOnce(undefined)
     render(() => <ThreadRowMenu session={{ ...session, pinned: true }} />)
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    select(screen.getByRole("menuitem", { name: "Unpin" }))
     flush()
 
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Unpin did not stick. Try again.")
 
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    select(screen.getByRole("menuitem", { name: "Unpin" }))
     flush()
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
@@ -491,10 +578,10 @@ describe("ThreadRowMenu", () => {
     render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
 
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    select(screen.getByRole("menuitem", { name: "Pin" }))
     flush()
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    select(screen.getByRole("menuitem", { name: "Pin" }))
     flush()
     expect(pending).toHaveLength(2)
 
@@ -522,7 +609,7 @@ describe("ThreadRowMenu", () => {
     render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
 
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    select(screen.getByRole("menuitem", { name: "Pin" }))
     flush()
 
     const alert = await screen.findByRole("alert")

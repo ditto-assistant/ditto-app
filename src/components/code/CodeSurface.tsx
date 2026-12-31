@@ -88,6 +88,9 @@ const AgentJobDetail = lazy(
   () => import("@/components/agent-tasks/AgentJobDetail"),
   { export: "AgentJobDetail" }
 )
+const DesktopSubscriptionLauncher = lazy(
+  () => import("@/components/shell/DesktopSubscriptionLauncher")
+)
 
 /** The chat composer's textarea, which Code mode borrows for new tasks. */
 const focusComposer = () =>
@@ -443,6 +446,9 @@ export function CodeSurface(props: {
                   <CodeTaskLauncher />
                 </Loading>
               </Show>
+              <Loading fallback={null}>
+                <DesktopSubscriptionLauncher />
+              </Loading>
               <Loading fallback={null}>
                 <CodeConnectedHostsStrip />
               </Loading>

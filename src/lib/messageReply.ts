@@ -1,3 +1,4 @@
+import { Lexer, type Token, type Tokens } from "marked"
 import type { AgentDraftMetadata } from "@/api/userDrafts"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 
@@ -28,8 +29,56 @@ export function isMessageReplyRole(value: unknown): value is MessageReplyRole {
   return value === "user" || value === "assistant"
 }
 
+/** The text of each Markdown block, without the marks that make it one. */
+function blockTexts(tokens: Token[]): string[] {
+  return tokens.flatMap((token) => {
+    switch (token.type) {
+      case "space":
+      case "hr":
+      case "checkbox":
+        return []
+      case "list":
+        return (token as Tokens.List).items.flatMap((item) =>
+          blockTexts(item.tokens)
+        )
+      case "blockquote":
+        return blockTexts((token as Tokens.Blockquote).tokens)
+      case "table": {
+        const table = token as Tokens.Table
+        return [table.header, ...table.rows]
+          .map((row) =>
+            row
+              .map((cell) => cell.text.trim())
+              .filter(Boolean)
+              .join(", ")
+          )
+          .filter(Boolean)
+          .join("; ")
+      }
+      case "heading":
+      case "paragraph":
+      case "text":
+      case "code":
+        return (token as Tokens.Text).text
+      default:
+        return token.raw
+    }
+  })
+}
+
+/**
+ * A message as the one line a reply quote shows. Headings, lists, quotes,
+ * tables, dividers and code fences lose their marks here, while the line breaks
+ * that give them meaning are still there; inline marks stay for `ReplyPreview`
+ * to draw. The backend's `messagereply.FormatPreview` does the same for a saved
+ * quote, so the text does not change once a message is saved.
+ */
 export function formatMessageReplyPreview(text: string): string {
-  const collapsed = text.replace(/\s+/g, " ").trim()
+  const oneLine = (value: string) => value.replace(/\s+/g, " ").trim()
+  // A message that is nothing but block marks still needs a quote.
+  const collapsed =
+    oneLine(blockTexts(Lexer.lex(text, { gfm: true })).join(" ")) ||
+    oneLine(text)
   if (!collapsed) return ""
   const chars = Array.from(collapsed)
   if (chars.length <= MAX_MESSAGE_REPLY_PREVIEW_CHARS) return collapsed
@@ -43,6 +92,18 @@ export function replyDraftKey(
   reply: Pick<MessageReplyRef, "pairID" | "role"> | null | undefined
 ): string {
   return reply ? `${reply.pairID}:${reply.role}` : ""
+}
+
+/** The same target once its message is gone; nothing quoted is kept. */
+export function unavailableReplyDraft(
+  draft: MessageReplyDraft
+): MessageReplyDraft {
+  return {
+    pairID: draft.pairID,
+    role: draft.role,
+    preview: "",
+    available: false,
+  }
 }
 
 export function replyDraftToRef(

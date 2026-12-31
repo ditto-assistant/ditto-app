@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share agents without losing your edits",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep sharing separate from saving agent changes",
+          "description": "Sharing an agent no longer submits the agent editor. You can also confirm a recipient in the sharing field without accidentally submitting your edits."
+        }
+      ]
+    }
+  ]
+}

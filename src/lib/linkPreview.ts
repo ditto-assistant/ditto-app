@@ -12,7 +12,6 @@ export interface CompactLinkFallback {
   title: string
   subtitle?: string
   shortPath: string
-  faviconUrl?: string
   intentBadge?: string
 }
 
@@ -116,7 +115,7 @@ export function isPreviewableLinkUrl(
   return true
 }
 
-/** True when `raw` is a safe public HTTPS image/favicon URL. */
+/** True when `raw` is a safe public HTTPS image URL. */
 export function isSafePreviewMediaUrl(raw: string | null | undefined): boolean {
   if (!raw) return false
   const trimmed = raw.trim()
@@ -353,60 +352,6 @@ export function formatShortPath(rawHref: string, maxLen = 44): string {
   return truncateCodePoints(pathname, maxLen)
 }
 
-export function buildDefaultFaviconUrl(rawHref: string): string | undefined {
-  try {
-    const parsed = new URL(rawHref.trim())
-    const host = parsed.hostname.toLowerCase().replace(/\.$/, "")
-    if (!host || isLocalOrPrivateHost(host)) return undefined
-    return `https://${host}/favicon.ico`
-  } catch {
-    return undefined
-  }
-}
-
-const REGISTRY_SECOND_LEVELS = new Set([
-  "ac",
-  "co",
-  "com",
-  "edu",
-  "gob",
-  "gov",
-  "govt",
-  "ltd",
-  "mil",
-  "ne",
-  "net",
-  "nhs",
-  "or",
-  "org",
-  "plc",
-  "sch",
-])
-
-/**
- * A subdomain's parent site icon, for hosts like gemini.google.com that serve
- * no /favicon.ico of their own. Undefined for a two-label host.
- */
-export function parentDomainFaviconUrl(rawHref: string): string | undefined {
-  try {
-    const labels = new URL(rawHref.trim()).hostname
-      .toLowerCase()
-      .replace(/\.$/, "")
-      .split(".")
-    if (labels.length < 3) return undefined
-    const parent = labels.slice(1)
-    // example.com.au's parent is the registry suffix com.au, not a site.
-    // Without a public-suffix list, a two-label parent whose first label is
-    // a common second-level registry name is treated as a suffix.
-    if (parent.length === 2 && REGISTRY_SECOND_LEVELS.has(parent[0]!))
-      return undefined
-    const candidate = `https://${parent.join(".")}/favicon.ico`
-    return isSafePreviewMediaUrl(candidate) ? candidate : undefined
-  } catch {
-    return undefined
-  }
-}
-
 /** True when `label` is meaningful custom text rather than a raw URL echo. */
 export function isCustomLinkLabel(
   label: string | undefined,
@@ -452,7 +397,6 @@ export function buildCompactLinkFallback(
             ? `${targetDomain}${targetShortPath}`
             : targetDomain),
         subtitle: intent.text,
-        faviconUrl: buildDefaultFaviconUrl(intent.targetUrl),
         intentBadge: intent.action,
       }
     }
@@ -462,7 +406,6 @@ export function buildCompactLinkFallback(
       shortPath: "",
       title: customLabel || intent.action,
       subtitle: intent.text,
-      faviconUrl: buildDefaultFaviconUrl(rawHref),
       intentBadge: intent.action,
     }
   }
@@ -474,6 +417,5 @@ export function buildCompactLinkFallback(
     shortPath,
     title: customLabel || (shortPath ? `${domain}${shortPath}` : domain),
     subtitle: customLabel && shortPath ? shortPath : undefined,
-    faviconUrl: buildDefaultFaviconUrl(rawHref),
   }
 }

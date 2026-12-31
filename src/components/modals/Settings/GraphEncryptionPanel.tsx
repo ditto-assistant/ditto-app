@@ -271,8 +271,13 @@ export function GraphEncryptionPanel(props: {
         <p class="text-sm text-muted-foreground">
           <T>
             This setting protects saved memories. Ditto can still read them to
-            answer you. It does not cover uploaded files or chat request logs.
+            answer you. Some of your content isn't covered yet, such as uploaded
+            files.
           </T>
+          <Show when={(state()?.notYetProtected ?? []).length > 0}>
+            {" "}
+            <T>See the list under "About encryption".</T>
+          </Show>
         </p>
       </Show>
       <Show when={status() === "done" ? boundWallet() : null}>
@@ -513,7 +518,7 @@ export function GraphEncryptionPanel(props: {
             <p id={consentID} class="text-sm text-muted-foreground">
               <T>
                 Search by meaning still works. Keyword search will be
-                unavailable. You can’t remove this extra protection in the app.
+                unavailable. Once encryption is on, it can't be turned off.
               </T>
             </p>
             <Show

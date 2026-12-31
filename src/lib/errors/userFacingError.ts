@@ -1,3 +1,7 @@
+import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  isBlockedAccountCode,
+} from "@/lib/blockedAccount"
 import { isCancelledError } from "@tanstack/solid-query"
 import { msg, type TranslateFn } from "@/i18n"
 import {
@@ -9,7 +13,9 @@ import {
   isUsageAccessError,
   ResponseValidationError,
 } from "@/types/errors"
+import { accountExistsRefusal } from "./accountExistsRefusal"
 import { bittensorRefusal } from "./bittensorRefusal"
+import { limitRefusal } from "./limitRefusal"
 import { mergeRefusal, PINNED_MERGE_VERDICTS } from "./mergeRefusal"
 import { pluginRefusal } from "./pluginRefusal"
 import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
@@ -51,15 +57,22 @@ export type UserFacingError = {
   reportable: boolean
   code?: string
   status?: number
+  /** The organization whose spending limit refused the work, when known. */
+  spendLimitCompanyId?: string
   /** The backend `ref` (request id). Finds the log line and error_events row. */
   referenceId?: string
-  /** Raw detail for the report/copy payload. Never render this. */
+  /**
+   * Detail for the console and the report. Never render this. Holds no server
+   * response text (DITTO-2337).
+   */
   technical: string
 }
 
 export type UserFacingErrorOptions = {
   /** What failed, in the user's words: "Couldn't rename the chat". Becomes the title. */
   operation?: string
+  /** The person only asked something, so nothing of theirs could have changed. */
+  readOnly?: boolean
 }
 
 const identity: TranslateFn = (key, params) =>
@@ -71,6 +84,8 @@ const identity: TranslateFn = (key, params) =>
 
 // A workflow the backend won't save as written (see workflowInvalidReason).
 const WORKFLOW_INVALID_CODE = "workflow_invalid"
+// A draft write for a workflow that another tab created in the meantime.
+const WORKFLOW_ALREADY_CREATED_CODE = "workflow_already_created"
 
 const ACTIONS: ReadonlySet<string> = new Set<UserErrorAction>([
   "retry",
@@ -123,10 +138,16 @@ function backendRetryable(error: unknown): boolean | undefined {
   return typeof retryable === "boolean" ? retryable : undefined
 }
 
+/**
+ * An HTTP error's message and body are the server's response text, which can
+ * repeat what the person submitted (a secret, a key). Only its kind, status
+ * and code are kept; the reference finds the rest in the server's own record.
+ */
 function technicalOf(error: unknown): string {
   if (error instanceof DittoHTTPError) {
-    return [error.name, error.status, error.message, error.bodyText]
-      .filter((part) => part !== undefined && part !== "")
+    const code = payloadOf(error)?.code
+    return [error.name, error.status, typeof code === "string" ? code : ""]
+      .filter((part) => part !== "")
       .join(" · ")
   }
   if (error instanceof Error) return `${error.name}: ${error.message}`
@@ -137,10 +158,17 @@ function technicalOf(error: unknown): string {
   }
 }
 
-function isOffline(error: unknown): boolean {
+function isOffline(
+  error: unknown,
+  status: number | undefined,
+  code: string | undefined
+): boolean {
+  // Someone answered, so the connection is not what failed.
+  if (status !== undefined) return false
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return true
   }
+  if (code === "auth/network-request-failed") return true
   // fetch rejects with a TypeError, but several layers (LLM.ts, the queue
   // transport) rethrow it as a plain Error with the same text.
   return (
@@ -149,6 +177,11 @@ function isOffline(error: unknown): boolean {
       error.message
     )
   )
+}
+
+/** The request never reached a server, so it is worth repeating once there is a connection. */
+export function isConnectionError(error: unknown): boolean {
+  return isOffline(error, getErrorStatus(error), getErrorCode(error))
 }
 
 function isTimeout(error: unknown): boolean {
@@ -176,7 +209,7 @@ export function isRequestCancelledError(error: unknown, depth = 0): boolean {
 
 type Verdict = Omit<
   UserFacingError,
-  "code" | "status" | "referenceId" | "technical"
+  "code" | "status" | "spendLimitCompanyId" | "referenceId" | "technical"
 >
 
 const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
@@ -206,6 +239,18 @@ export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
  */
 export function isSpendLimitErrorCode(code: string | undefined): boolean {
   return code === "resource_spend_limit_reached"
+}
+
+/**
+ * The organization whose limit was reached: `params.companyId` on an API
+ * error, `spendLimitCompanyId` on a failed chat turn.
+ */
+function spendLimitCompanyOf(
+  payload: Record<string, unknown> | undefined
+): string | undefined {
+  const id =
+    payload?.spendLimitCompanyId ?? asRecord(payload?.params)?.companyId
+  return typeof id === "string" && id ? id : undefined
 }
 
 /**
@@ -258,12 +303,23 @@ export function toUserFacingError(
     (typeof payload?.status === "number" ? payload.status : undefined)
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
+  if (code === "prompt_unavailable" && options.readOnly) {
+    verdict.message = t(
+      msg(
+        "The AI help isn't available right now. Please try again in a few minutes."
+      )
+    )
+  }
   // Held funds are never a reason to buy credits, and always worth retrying,
   // whatever action or retryable flag rode along. Some merge refusals keep
   // their verdict the same way (PINNED_MERGE_VERDICTS).
   const pinned =
     code === "wallet_funds_reserved" ||
+    // "Sign in again" only reloads, which keeps the old sign-in.
+    code === "email_confirmation_required" ||
+    code === "recent_sign_in_required" ||
     code === "conversation_feed_invalid" ||
+    isBlockedAccountCode(code) ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned
     ? verdict.action
@@ -279,6 +335,9 @@ export function toUserFacingError(
     reportable: verdict.reportable && !isUserFixable(action),
     code,
     status,
+    ...(isSpendLimitErrorCode(code)
+      ? { spendLimitCompanyId: spendLimitCompanyOf(payload) }
+      : {}),
     referenceId: getErrorReference(error),
     technical: technicalOf(error),
   }
@@ -302,7 +361,15 @@ function classify(
   code: string | undefined,
   t: TranslateFn
 ): Verdict {
-  if (error instanceof AuthRequiredError || status === 401) {
+  if (
+    error instanceof AuthRequiredError ||
+    status === 401 ||
+    // Firebase could not renew the session's token.
+    code === "auth/user-token-expired" ||
+    code === "auth/user-not-found" ||
+    code === "auth/invalid-user-token" ||
+    code === "auth/invalid-refresh-token"
+  ) {
     return {
       title: t(msg("You're signed out")),
       message: t(msg("Sign in again to continue.")),
@@ -326,6 +393,16 @@ function classify(
           "Due to regulatory restrictions, Ditto can't be used from your current location."
         )
       ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+
+  if (isBlockedAccountCode(code)) {
+    return {
+      title: t(msg("This account is blocked")),
+      // Whole, because a caller's own title can replace the one above.
+      message: t(BLOCKED_ACCOUNT_MESSAGE),
       retryable: false,
       reportable: false,
     }
@@ -428,6 +505,10 @@ function classify(
   // fallbacks below, which would call a Space limit "out of credits".
   const template = spaceTemplateRefusal(error, code, t)
   if (template) return template
+  const limit = limitRefusal(error, code, t)
+  if (limit) return limit
+  const accountExists = accountExistsRefusal(code, t)
+  if (accountExists) return accountExists
   // Archived Spaces are read-only on purpose; nothing is broken or lost.
   if (code === "space_archived") {
     return {
@@ -438,6 +519,22 @@ function classify(
         )
       ),
       action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+
+  // A file's name is its path, so creating or renaming one onto another is
+  // refused. Not the 409 below: nothing changed and a refresh won't help.
+  if (code === "artifact_path_taken") {
+    return {
+      title: t(msg("That name is taken")),
+      message: t(
+        msg(
+          "A file with this name already exists. Choose another name and try again."
+        )
+      ),
+      action: "fix_input",
       retryable: false,
       reportable: false,
     }
@@ -511,14 +608,14 @@ function classify(
     }
   }
   // An org's monthly spending limit (or this member's share of it) is used
-  // up. Credits may remain, so "add credits" would be wrong; an owner or admin
-  // raises the limit. Before the 402 fallback below.
+  // up. Credits may remain, so "add credits" would be wrong; only the owner
+  // whose plan funds the org can raise it (admins can't). Before the 402 fallback below.
   if (isSpendLimitErrorCode(code)) {
     return {
       title: t(msg("Monthly spending limit reached")),
       message: t(
         msg(
-          "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month."
+          "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period."
         )
       ),
       action: "update_settings",
@@ -680,6 +777,46 @@ function classify(
       ),
       action: "update_settings",
       retryable: false,
+      reportable: false,
+    }
+  }
+  // The help inside a document or workbook: no model answered. Nobody picks a model
+  // there, so there is none to change.
+  if (code === "prompt_unavailable") {
+    return {
+      title: t(msg("A service Ditto depends on is having trouble")),
+      message: t(
+        msg(
+          "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  // DITTO-4667: the chosen model's provider doesn't offer it in the person's country.
+  if (code === "model_region_unavailable") {
+    return {
+      title: t(msg("This model isn't available in your region")),
+      message: t(msg("Choose a different model in Settings.")),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // DITTO-4662: the chosen model failed, and Ditto's backup model reads no sound
+  // or files of this kind. The turn is not sent on to a model that can't.
+  if (code === "fallback_attachment_unsupported") {
+    return {
+      title: t(msg("The AI model isn't available right now")),
+      message: t(
+        msg(
+          "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text."
+        )
+      ),
+      action: "retry",
+      retryable: true,
       reportable: false,
     }
   }
@@ -848,7 +985,7 @@ function classify(
       title: t(msg("Ditto couldn't respond")),
       message: t(
         msg(
-          "Your message is saved. Try again, or send feedback if it keeps happening."
+          "This may be temporary. Your message is saved, so you can try again."
         )
       ),
       action: "retry",
@@ -941,6 +1078,21 @@ function classify(
       message: t(
         msg(
           "Your message is saved. Try rewording it or removing an attachment."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: true,
+    }
+  }
+  // The provider's own safety filter withheld the reply. The same message to
+  // the same model is refused again, so this never suggests a plain retry.
+  if (code === "provider_content_filtered") {
+    return {
+      title: t(msg("The AI provider blocked this reply")),
+      message: t(
+        msg(
+          "Its content filter stopped the response. Your message is saved. Try rewording it or choosing a different model."
         )
       ),
       action: "fix_input",
@@ -1145,6 +1297,14 @@ function classify(
       reportable: false,
     }
   }
+  if (code === WORKFLOW_ALREADY_CREATED_CODE) {
+    return {
+      title: t(msg("This workflow was already created")),
+      message: t(msg("Your changes here weren't saved.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "conversation_feed_invalid") {
     return {
       title: t(msg("Chat history is out of date")),
@@ -1182,7 +1342,7 @@ function classify(
       reportable: true,
     }
   }
-  if (isOffline(error)) {
+  if (isOffline(error, status, code)) {
     return {
       title: t(msg("You're offline")),
       message: t(msg("Check your connection and try again.")),
@@ -1248,6 +1408,57 @@ function classify(
       reportable: true,
     }
   }
+  if (
+    code === "account_delete_owns_organization" ||
+    code === "account_delete_manages_organization"
+  ) {
+    return {
+      title: t(msg("Your account can't be deleted yet")),
+      message:
+        code === "account_delete_owns_organization"
+          ? t(
+              msg(
+                "You're the only owner of one of your organizations. Make somebody else an owner or delete the organization first, then delete your account."
+              )
+            )
+          : t(
+              msg(
+                "Without you, nobody could manage access in one of your organizations. Give another owner full access or delete the organization first, then delete your account."
+              )
+            ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // A deletion that waits before its first step (WaitingDeletion).
+  if (code === "account_deletion_waits") {
+    return {
+      title: t(msg("The account with this address will be deleted")),
+      message: t(
+        msg(
+          "To keep it, sign in the way you did before and take the deletion back in Settings. Otherwise, you can sign up again once it's deleted."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "account_being_deleted") {
+    return {
+      title: t(msg("The account with this address is being deleted")),
+      message: t(msg("You can sign up again once that is done.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "privacy_request_not_waiting") {
+    return {
+      title: t(msg("The deletion can't be taken back any more")),
+      message: t(msg("It has already started, or was taken back before.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (status === 409 || code === "conflict") {
     return {
       title: t(msg("That changed while you were working")),
@@ -1286,6 +1497,19 @@ function classify(
       ),
       retryable: true,
       reportable: true,
+    }
+  }
+  // Shown where "Confirm it's you" can't open, such as outside the app shell.
+  if (code === "recent_sign_in_required") {
+    return {
+      title: t(msg("Confirm it's you")),
+      message: t(
+        msg(
+          "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed."
+        )
+      ),
+      retryable: false,
+      reportable: false,
     }
   }
   // FB-75: Live setup did not fit even after the backend left out overflow
@@ -1646,6 +1870,10 @@ export function handleRefusalMessage(
   if (!code || !HANDLE_REFUSAL_CODES.has(code)) return undefined
   return toUserFacingError(error, t).message
 }
+
+/** The draft being saved is a live workflow by now: created in another tab. */
+export const isWorkflowAlreadyCreated = (error: unknown): boolean =>
+  getErrorCode(error) === WORKFLOW_ALREADY_CREATED_CODE
 
 /**
  * The backend's reason a workflow can't be saved, for the editor to show next

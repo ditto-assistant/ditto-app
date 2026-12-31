@@ -121,6 +121,14 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
       wants_endpoint: false,
       client_unverified: true,
       requested_ip: "203.0.113.9",
+      also_granted: [
+        {
+          id: "profile:read",
+          group: "account",
+          title: "Read your profile",
+          description: "Your name and plan.",
+        },
+      ],
       permissions: [
         {
           id: "files:read",
@@ -185,6 +193,7 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
       hostname: "studio-mac",
       clientUnverified: true,
       networkMismatch: false,
+      alsoGranted: [{ id: "profile:read", title: "Read your profile" }],
       permissions: [
         {
           id: "files:read",
@@ -310,6 +319,16 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
       "Review the permissions this sign-in asks for, then try again."
     )
     expect(verifyCalls()).toHaveLength(0)
+  })
+
+  it.each([
+    [403, "email_confirmation_required", /^Confirm your email address first\./],
+    [503, "email_confirmation_unavailable", /^We couldn't check your email/],
+  ])("says what to do about %s %s", async (status, code, text) => {
+    verifyReply = { status, body: { message: SENTINEL, code } }
+    const { page } = await post("/auth/device/approve", decision)
+    expect(page?.error?.message).toMatch(text)
+    expect(JSON.stringify(page)).not.toContain(SENTINEL)
   })
 
   it("chooses copy from the refusal code, never the backend message", async () => {

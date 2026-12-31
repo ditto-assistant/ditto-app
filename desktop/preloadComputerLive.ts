@@ -1,6 +1,8 @@
 import { ipcRenderer } from "electron"
 import type { IpcRendererEvent } from "electron"
 
+import { liveSocketTarget } from "../src/lib/liveSocketTarget"
+
 // Channel names are repeated from computerLive.ts: the preload bundle must not
 // import main-process code.
 const CHANNEL = "desktop:computer-live"
@@ -120,7 +122,8 @@ export const computerLivePreload = Object.freeze({
       target.searchParams.get("client_caps") !== "delegated_task,desktop_offer"
     )
       return null
-    const socket = new WebSocket(target.href)
+    const connection = liveSocketTarget(target.href)
+    const socket = new WebSocket(connection.url, connection.protocols)
     socket.onopen = () => relay("open")
     socket.onerror = () => relay("error")
     socket.onclose = (event) => relay("close", String(event.code))

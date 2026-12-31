@@ -15,8 +15,18 @@ const mocks = vi.hoisted(() => ({
   rerunPending: false,
   // What an answered question was sent with.
   answer: vi.fn(),
+  // What a resolved approval was sent with.
+  resolveAction: vi.fn(),
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
+}))
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipeRunDetail: () => ({
     isPending: false,
@@ -53,7 +63,7 @@ vi.mock("@/hooks/useRecipes", () => ({
       return mocks.history ? { runs: mocks.history } : undefined
     },
   }),
-  useResolveRecipeAction: () => ({ mutate: vi.fn() }),
+  useResolveRecipeAction: () => ({ mutate: mocks.resolveAction }),
   useAnswerRecipeRun: () => ({ isPending: false, mutate: mocks.answer }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -128,11 +138,23 @@ beforeEach(() => {
   mocks.rerun.mockReset()
   mocks.rerun.mockResolvedValue({ id: "run-2" })
   mocks.rerunPending = false
+  mocks.resolveAction.mockReset()
+  mocks.resolveAction.mockResolvedValue({ status: "applied" })
   mocks.run = undefined
   // By default the run on screen is the workflow's only one: its first.
   mocks.history = [{ id: "run-1", status: "completed", createdAt: FIRST }]
 })
 afterEach(cleanup)
+
+// The backend moves startedAt forward every minute a run works.
+it("measures a run from when it was created, not its last sign of life", () => {
+  mocks.run = run({
+    startedAt: "2026-09-30T00:04:00Z",
+    finishedAt: "2026-09-30T00:04:20Z",
+  })
+  render(() => <RecipeRunDetail runId="run-1" />)
+  expect(screen.getByText(/Completed in/).textContent).toContain("4m 20s")
+})
 
 describe("RecipeRunDetail", () => {
   it.each(["scheduled", "repeat"])(
@@ -156,6 +178,19 @@ describe("RecipeRunDetail", () => {
       expect(screen.queryByText(/Source freshness unverified/)).toBeNull()
     }
   )
+
+  it("keeps text in angle brackets in the result and under Show data", () => {
+    mocks.run = run({
+      stepRuns: [step({ kind: "script", output: '{"title":"R&D <plan>"}' })],
+    })
+    render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+    fireEvent.click(screen.getByText("Show data"))
+    flush()
+    // Escaped for Markdown, which would drop an unknown tag.
+    expect(
+      screen.getAllByTestId("markdown").map((el) => el.textContent)
+    ).toEqual(["**Title:** R&D &lt;plan>", "**Title:** R&D &lt;plan>"])
+  })
 
   it("says a run that found nothing finished but found nothing, with Fix it", () => {
     const onFix = vi.fn()
@@ -440,6 +475,8 @@ describe("RecipeRunDetail", () => {
         document.querySelector("[data-run-failure-reason]")?.textContent
       ).toBe(reason)
       const reconnect = screen.getByRole("link", { name: "Reconnect Google" })
+      // The link opens Settings outside this Space, so it is said here.
+      expect(screen.getByTestId("account-reach")).toBeInTheDocument()
       expect(reconnect).toHaveAttribute(
         "href",
         "/settings/apps?connect=google&connectSource=ditto"
@@ -452,6 +489,44 @@ describe("RecipeRunDetail", () => {
       fireEvent.click(openWorkflow)
       flush()
       expect(onBack).toHaveBeenCalledTimes(1)
+    })
+
+    it("offers Add credits, and no raw error, when the balance is empty", async () => {
+      const onOpenRun = vi.fn()
+      const reason =
+        "You're out of credits. Add credits, then run the workflow again."
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage:
+          "insufficient_balance: insufficient balance: account balance is empty; add credits to keep going",
+        failureCode: "insufficient_balance",
+        failureReason: reason,
+        stepRuns: [],
+      })
+      render(() => (
+        <RecipeRunDetail runId="run-1" onBack={vi.fn()} onOpenRun={onOpenRun} />
+      ))
+      expect(screen.getByText("This run didn't finish.")).toBeVisible()
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(reason)
+      const add = screen.getByRole("link", { name: "Add credits" })
+      expect(add).toHaveAttribute("href", "/settings/usage")
+      expect(add).toHaveClass("bg-primary")
+      // The workflow's steps are not the problem, and there is no more to say.
+      expect(screen.queryByRole("button", { name: "Open workflow" })).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Show error details" })
+      ).toBeNull()
+      expect(text()).not.toMatch(/insufficient|Check that step's/)
+
+      const again = screen.getByRole("button", { name: "Run again" })
+      expect(again).not.toHaveClass("bg-primary")
+      fireEvent.click(again)
+      flush()
+      await Promise.resolve()
+      expect(onOpenRun).toHaveBeenCalledWith("run-2")
     })
 
     it("keeps the technical error under Show error details, without step 0", () => {
@@ -528,6 +603,40 @@ describe("RecipeRunDetail", () => {
         screen.getByText("search_web: the request timed out")
       ).toBeVisible()
       expect(text()).not.toMatch(/step 1 \(Compare plans\)/)
+    })
+
+    it("sends the owner of a failed Code step to its code", () => {
+      mocks.recipeSteps = [
+        { id: "st1", position: 0, name: "Add up", kind: "script" },
+      ]
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage:
+          "step 0 (Add up) failed: SyntaxError: Unexpected token * (line 2, column 14)",
+        stepRuns: [
+          step({
+            stepId: "st1",
+            name: "Add up",
+            kind: "script",
+            status: "failed",
+            errorMessage: "SyntaxError: Unexpected token * (line 2, column 14)",
+          }),
+        ],
+      })
+      render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(
+        "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong."
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show error details" })
+      )
+      flush()
+      expect(
+        screen.getByText("SyntaxError: Unexpected token * (line 2, column 14)")
+      ).toBeVisible()
     })
 
     it("doesn't start a second run while one is starting", () => {
@@ -719,5 +828,95 @@ describe("a run whose decision step decided what happened", () => {
       document.querySelector('[data-run-decision="unusable"]')
     ).not.toBeNull()
     expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+  })
+
+  it("opens a finished run with what it comes down to and what changed", () => {
+    mocks.run = run({
+      brief: {
+        headline: "Two PRs are waiting on your review",
+        next: "Review the billing PR first.",
+        changes: ["The login PR merged"],
+        needsYou: true,
+      },
+      stepRuns: [step({ output: "The full digest" })],
+    })
+    render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+    const headline = screen.getByText("Two PRs are waiting on your review")
+    expect(screen.getByText("The login PR merged")).toBeVisible()
+    expect(screen.getByText("Review the billing PR first.")).toBeVisible()
+    expect(
+      headline.compareDocumentPosition(
+        screen.getByRole("heading", { name: "Result" })
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it("shows immediate loading state and disables sibling cards while Always allow is in flight", async () => {
+    let settle!: (val: { status: string }) => void
+    mocks.resolveAction.mockReturnValue(
+      new Promise<{ status: string }>((res) => {
+        settle = res
+      })
+    )
+    const parked = (id: string, summary: string) => ({
+      id,
+      stepRunId: "s1",
+      recipeRunId: "run-1",
+      userId: "u1",
+      toolName: "jira__edit_issue",
+      summary,
+      status: "pending",
+      createdAt: FIRST,
+    })
+    mocks.run = run({
+      status: "awaiting_approval",
+      stepRuns: [step({ status: "awaiting_approval", name: "Triage" })],
+      actions: [
+        parked("a1", "Edit DITTO-1"),
+        parked("a2", "Edit DITTO-2"),
+        parked("a3", "Edit DITTO-3"),
+      ],
+    })
+    render(() => <RecipeRunDetail runId="run-1" />)
+
+    const alwaysButtons = screen.getAllByRole("button", {
+      name: /Always allow \(3\)/,
+    })
+    expect(alwaysButtons).toHaveLength(3)
+
+    fireEvent.click(alwaysButtons[0]!)
+    flush()
+
+    expect(mocks.resolveAction).toHaveBeenCalledTimes(1)
+    expect(mocks.resolveAction).toHaveBeenCalledWith({
+      actionId: "a1",
+      apply: true,
+      always: true,
+      runId: "run-1",
+    })
+    // Batch progress banner appears immediately.
+    expect(screen.getByText(/Applying… · Jira: edit issue \(3\)/)).toBeVisible()
+    // Clicked button shows "Allowing…"; sibling cards show "Applying…" and all buttons are disabled.
+    expect(screen.getByRole("button", { name: /Allowing…/ })).toBeDisabled()
+    const applyingButtons = screen.getAllByRole("button", {
+      name: /Applying…/,
+    })
+    expect(applyingButtons).toHaveLength(2)
+    for (const btn of applyingButtons) expect(btn).toBeDisabled()
+    // All 3 cards are marked aria-busy while resolving.
+    expect(document.querySelectorAll('[aria-busy="true"]')).toHaveLength(3)
+
+    // Clicking another button while in flight is a no-op.
+    fireEvent.click(applyingButtons[0]!)
+    expect(mocks.resolveAction).toHaveBeenCalledTimes(1)
+
+    // Settling clears the loading state.
+    settle({ status: "applied" })
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    expect(screen.queryByText(/Applying… · Jira: edit issue \(3\)/)).toBeNull()
+    expect(document.querySelectorAll('[aria-busy="true"]')).toHaveLength(0)
   })
 })

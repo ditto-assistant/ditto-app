@@ -401,6 +401,37 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "launcher",
+    availability: "conditional",
+    platforms: ["web"],
+    constraints: ["Only shown inside the Ditto Desktop app on a Mac."],
+    category: "code",
+    summary:
+      "Set up the Mac launcher bar: the shortcut that opens it from any app, whether it suggests terminal commands you run often, and which terminal opens them. Suggestions are learned from your shell history, which stays on the Mac.",
+    exampleQueries: [
+      "change the launcher shortcut",
+      "open Ditto with command space",
+      "run a terminal command from the launcher",
+      "use Ghostty for launcher commands",
+    ],
+    howTo: [
+      "Open Settings → Launcher in Ditto Desktop on a Mac",
+      "Pick a shortcut under Open the launcher",
+      "Turn on Suggest commands you run often, then type part of a command in the launcher and press Return to run it without a window, or ⌥ Return to run it in your terminal",
+    ],
+    keywords: [
+      "launcher",
+      "shortcut",
+      "command space",
+      "spotlight",
+      "raycast",
+      "terminal",
+      "shell history",
+      "ghostty",
+      "iterm",
+    ],
+  },
+  {
     tab: "email-sequences",
     category: "integrations",
     summary:
@@ -535,7 +566,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
     howTo: [
       "Open Settings → Connectors → Custom tools (MCP)",
-      "Choose Add Server and enter its name and URL",
+      "Choose Add server and enter its name and URL",
       "If the server uses OAuth, choose Connect and finish signing in",
       "Expand a server to review its tools, or turn it off without removing it",
     ],
@@ -567,7 +598,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Open Settings → Connectors → Use Ditto in other apps",
       "Pick your app (ChatGPT, Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
       "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
-      "To revoke a key or create a custom-named one, open Manage API Keys",
+      "To revoke a key or create a custom-named one, open Manage API keys",
     ],
     keywords: [
       "model context protocol",
@@ -604,7 +635,8 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
     constraints: [
       "Not end-to-end encryption: Ditto's servers can decrypt encrypted memories to run features, and AI model providers see what is sent to them",
-      "Protects the selected Space's memories and search data, not chat-app message history or files",
+      "Protects the selected Space's memories and search data. Some content isn't covered yet, such as files and chat-app message history; the list is in Settings under About encryption",
+      "Once encryption is on, it can't be turned off",
     ],
   },
   {
@@ -844,6 +876,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     constraints: [
       "Both accounts approve an account merge, each with its own sign-in; the merged account is then deleted and can't be restored.",
       "Connected apps, API and MCP keys, vault secrets, team memberships and the plan don't move with an account merge.",
+      "Deleting an account, or merging it away, doesn't cancel an App Store or Google Play subscription. Cancel it in the store too, or the store keeps charging for it.",
       "Team Spaces can't be merged. Encrypted Spaces merge and stay encrypted: a Space an encrypted Space merges into becomes encrypted too.",
     ],
   },
@@ -1382,6 +1415,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     summary: "A visual knowledge graph of your memories and how they connect.",
     category: "memory",
     kind: "screen",
+    deepLink: "/memories/map",
     exampleQueries: [
       "show me my memory map",
       "visualize my knowledge graph",
@@ -1397,6 +1431,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Browse, edit, and manage the subjects/topics Ditto has learned about you.",
     category: "memory",
     kind: "screen",
+    deepLink: "/memories/subjects",
     exampleQueries: ["browse my memory subjects", "edit what Ditto knows"],
     howTo: ["Open the Memories surface → Subjects"],
     keywords: ["topics", "subjects"],
@@ -1408,6 +1443,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "AI-generated insights about your memories — themes, distinctive topics, and activity patterns.",
     category: "memory",
     kind: "screen",
+    deepLink: "/memories/insights",
     exampleQueries: [
       "show me insights about my memories",
       "what are my themes",
@@ -1587,19 +1623,28 @@ export const curatedCapabilities: AuthoredCapability[] = [
     // asserts "artifacts" only appears when the artifacts tool is enabled. The
     // word is fine in the summary/keywords (those aren't in the prompt index).
     id: "action.artifacts",
-    title: "Files & documents",
+    title: "Library",
     summary:
       "Browse, edit, share, and download files Ditto generates or you upload — code, docs, images, and agent outputs (artifacts).",
     category: "files",
     kind: "screen",
+    deepLink: "/files",
     exampleQueries: [
       "where are my files",
       "show my artifacts",
       "share a file",
       "edit the code Ditto wrote",
     ],
-    howTo: ["Open the Files/Artifacts surface to browse and manage files"],
-    keywords: ["files", "artifacts", "code", "download", "share"],
+    howTo: ["Open Library from the sidebar to browse and manage files"],
+    keywords: [
+      "library",
+      "documents",
+      "files",
+      "artifacts",
+      "code",
+      "download",
+      "share",
+    ],
   },
   {
     id: "action.threads",
@@ -1832,20 +1877,21 @@ export const curatedCapabilities: AuthoredCapability[] = [
     id: "action.message-actions",
     title: "Edit, retry, and copy messages",
     summary:
-      "Edit a message and resend it, regenerate Ditto's reply, copy text, or branch a new thread from any point.",
+      "Edit your latest message and resend it, try a stopped or cut-off reply again, copy text, or send a message to another agent.",
     category: "chat",
     kind: "action",
     exampleQueries: [
       "edit my message",
-      "regenerate the response",
+      "retry a reply I stopped",
       "copy this answer",
       "redo the last reply",
     ],
     howTo: [
       "Hover or long-press a message to reveal its actions",
-      "Edit & resend, regenerate, copy, or branch from there",
+      "To get a new answer to your latest message, choose Edit message and send it again",
+      "Under a latest reply you stopped or that was cut off, press Try again",
     ],
-    keywords: ["edit", "regenerate", "retry", "copy", "branch", "resend"],
+    keywords: ["edit", "regenerate", "retry", "copy", "forward", "resend"],
   },
   {
     id: "action.feedback",
@@ -1891,6 +1937,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Publish a file Ditto made as a private, friend-shared, or public link — under your own Ditto handle.",
     category: "files",
     kind: "action",
+    deepLink: "/files",
     exampleQueries: [
       "share a file",
       "make this public",
@@ -1949,6 +1996,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Queue, watch, and review Ditto Code jobs — live progress, event logs, and approval cards all in one place.",
     category: "code",
     kind: "screen",
+    deepLink: "/files/tasks",
     exampleQueries: [
       "show my tasks",
       "check on my coding job",

@@ -13,7 +13,9 @@ import {
   harnessDisplayName,
   harnessRoutes,
   harnessSignedIn,
+  harnessSupportsChat,
   hostLabel,
+  launchNeedsEndpoint,
   machineNeedsEndpoint,
   orderedByosHarnesses,
   pendingStartKeys,
@@ -145,7 +147,7 @@ function DesktopSubscriptionLauncherInner(props: {
 
   const needsEndpoint = createMemo(() => {
     const host = selectedHost()
-    return Boolean(host && machineNeedsEndpoint(host))
+    return Boolean(host && launchNeedsEndpoint(host, harness()))
   })
 
   const selectedHarnessSignedIn = createMemo(() => {
@@ -163,6 +165,7 @@ function DesktopSubscriptionLauncherInner(props: {
     const host = selectedHost()
     setHarness(nextHarness)
     if (host) setInference(byosDefaultRoute(host, nextHarness))
+    if (!harnessSupportsChat(nextHarness)) handleModeChange("coding")
     setErrorText(null)
   }
 
@@ -264,7 +267,7 @@ function DesktopSubscriptionLauncherInner(props: {
       >
         <button
           type="button"
-          class="bot-row__open flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
+          class="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
           data-testid="desktop-subscription-launcher-open"
           onClick={() => setOpen(true)}
         >
@@ -442,8 +445,8 @@ function DesktopSubscriptionLauncherInner(props: {
                     type="button"
                     aria-pressed={sessionMode() === "chat" ? "true" : "false"}
                     data-testid="byos-mode-chat"
-                    disabled={busy()}
-                    class={`min-h-11 rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors ${
+                    disabled={busy() || !harnessSupportsChat(harness())}
+                    class={`min-h-11 rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors disabled:opacity-50 ${
                       sessionMode() === "chat"
                         ? "border-primary bg-primary/10 text-foreground"
                         : "border-input bg-background text-muted-foreground hover:bg-muted/50"
@@ -470,7 +473,7 @@ function DesktopSubscriptionLauncherInner(props: {
                     onClick={() => handleModeChange("coding")}
                   >
                     <span class="block text-sm font-medium text-foreground">
-                      <T>Hybrid Coding + Chat</T>
+                      <T>Hybrid coding + chat</T>
                     </span>
                     <span class="block text-[11px] text-muted-foreground">
                       {availableProjects().length > 0 ? (
@@ -587,7 +590,7 @@ function DesktopSubscriptionLauncherInner(props: {
 }
 
 /**
- * Chat-accessible Bring Your Own Subscription launcher for Ditto Mobile and Web.
+ * Bring Your Own Subscription launcher, shown on the Code start page.
  * Shown whenever at least one online Ditto Desktop / `heyditto host` accepts
  * remote session starts, independent of the internal `remote_coding_tasks` flag.
  */

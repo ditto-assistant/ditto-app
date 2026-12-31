@@ -10,6 +10,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import type { AgentHandoff } from "@/lib/agentHandoff"
 import { agentActivityPreview } from "@/lib/agentActivityNote"
 import { crossAgentReplyPreviewText } from "@/lib/crossAgentReply"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import MarkdownRenderer from "../MarkdownRenderer"
 import { CrossAgentReplyPreview } from "./CrossAgentReplyPreview"
 
@@ -65,18 +66,19 @@ export function AgentHandoffThread(props: {
     knownAgent(props.handoff.targetAgentId, props.handoff.targetThreadId)
   )
   const source = createMemo(() => knownAgent(props.handoff.sourceAgentId))
-  const targetName = () => props.handoff.targetName
+  const targetName = () =>
+    isMainAgentID(props.handoff.targetAgentId)
+      ? mainAgentVisibleName(props.handoff.targetName, t(msg("Ditto")))
+      : props.handoff.targetName
   // One face object per agent, parsed once rather than on every read of the
   // avatar's agent prop.
   const targetFace = createMemo(() =>
     faceFor(target(), props.handoff.targetAgentId, targetName())
   )
   const sourceName = () =>
-    source()?.name.trim() ||
-    (props.handoff.sourceAgentId === "main" ||
-    props.handoff.sourceAgentId.startsWith("main:")
-      ? t(msg("Main Agent"))
-      : t(msg("This agent")))
+    isMainAgentID(props.handoff.sourceAgentId)
+      ? mainAgentVisibleName(source()?.name, t(msg("Ditto")))
+      : source()?.name.trim() || t(msg("This agent"))
   const sourceFace = createMemo(() =>
     faceFor(source(), props.handoff.sourceAgentId, sourceName())
   )

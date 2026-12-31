@@ -1,3 +1,4 @@
+import { AccountReach } from "@/components/apps/ConnectionReach"
 import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
@@ -67,6 +68,7 @@ import { requestConnectorManager } from "@/components/apps/connectorManagerReque
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
+import "./MCPServersTabContent.css"
 
 function formatDate(date: Date): string {
   // Wrap in new Date() to unwrap SolidJS store proxies —
@@ -177,11 +179,12 @@ const ServerRow: Component<{
       id={mcpServerRowId(props.server.id)}
       data-reconnect-target={props.isReconnectTarget ? "" : undefined}
       class={cn(
-        "rounded-lg",
-        props.isReconnectTarget && "ring-2 ring-primary ring-offset-2"
+        "mcp-server-row rounded-lg",
+        props.isReconnectTarget && "ring-2 ring-inset ring-primary"
       )}
     >
       <SettingsDisclosure
+        class="mcp-server-disclosure"
         open={props.isExpanded}
         onOpenChange={() => props.onToggleExpand(props.server.id)}
         label={t(
@@ -191,8 +194,8 @@ const ServerRow: Component<{
           { name: displayName() }
         )}
         title={
-          <span class="flex min-w-0 flex-wrap items-center gap-2">
-            <span class="truncate">{displayName()}</span>
+          <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="min-w-0 break-words">{displayName()}</span>
             <Show when={!props.server.enabled}>
               <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                 <T>Disabled</T>
@@ -223,7 +226,9 @@ const ServerRow: Component<{
           <span class="flex min-w-0 flex-col gap-1">
             <span class="truncate">{configSummary()}</span>
             <Show when={props.server.description}>
-              <span>{props.server.description}</span>
+              <span class="min-w-0 break-words">
+                {props.server.description}
+              </span>
             </Show>
           </span>
         }
@@ -236,12 +241,12 @@ const ServerRow: Component<{
           />
         }
         action={
-          <span class="flex items-center gap-1">
+          <span class="mcp-server-actions">
             <Show when={isOAuth() && oauthStatus() !== "connected"}>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                class="h-8 px-2 text-primary"
+                class="mcp-server-reconnect-btn h-8 shrink-0 whitespace-nowrap border-primary/30 px-2.5 text-primary hover:bg-primary/10 hover:text-primary"
                 onClick={() => props.onConnectOAuth(props.server.id)}
                 disabled={props.isConnecting}
                 aria-label={
@@ -251,78 +256,80 @@ const ServerRow: Component<{
                 }
                 data-mcp-reconnect=""
               >
-                <Link2 class="h-4 w-4 mr-1" />
+                <Link2 class="h-4 w-4 mr-1 shrink-0" />
                 <Show when={props.isReconnectTarget} fallback="Connect">
                   <T>Reconnect</T>
                 </Show>
               </Button>
             </Show>
-            <Show when={canRefreshTools()}>
+            <span class="mcp-server-icon-actions">
+              <Show when={canRefreshTools()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-11 w-11 p-0 text-muted-foreground hover:text-foreground"
+                  onClick={() => props.onRefreshTools(props.server)}
+                  disabled={props.isRefreshing}
+                  aria-busy={props.isRefreshing ? "true" : undefined}
+                  aria-label={
+                    props.isRefreshing
+                      ? t(msg("Refreshing tools…"))
+                      : t(msg("Refresh tools"))
+                  }
+                  title={
+                    props.isRefreshing
+                      ? t(msg("Refreshing tools…"))
+                      : t(msg("Refresh tools"))
+                  }
+                  data-mcp-refresh=""
+                >
+                  <RefreshCw
+                    class={cn("h-4 w-4", props.isRefreshing && "animate-spin")}
+                  />
+                </Button>
+              </Show>
               <Button
                 variant="ghost"
                 size="sm"
-                class="h-11 w-11 p-0 text-muted-foreground hover:text-foreground"
-                onClick={() => props.onRefreshTools(props.server)}
-                disabled={props.isRefreshing}
-                aria-busy={props.isRefreshing ? "true" : undefined}
+                class={cn(
+                  "h-11 w-11 p-0",
+                  props.server.enabled
+                    ? "text-foreground hover:text-foreground/75"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+                onClick={() => props.onToggleEnabled(props.server)}
                 aria-label={
-                  props.isRefreshing
-                    ? t(msg("Refreshing tools…"))
-                    : t(msg("Refresh tools"))
+                  props.server.enabled
+                    ? t(msg("Disable server"))
+                    : t(msg("Enable server"))
                 }
-                title={
-                  props.isRefreshing
-                    ? t(msg("Refreshing tools…"))
-                    : t(msg("Refresh tools"))
-                }
-                data-mcp-refresh=""
               >
-                <RefreshCw
-                  class={cn("h-4 w-4", props.isRefreshing && "animate-spin")}
-                />
+                <Show
+                  when={props.server.enabled}
+                  fallback={<X class="h-4 w-4" />}
+                >
+                  <Check class="h-4 w-4" />
+                </Show>
               </Button>
-            </Show>
-            <Button
-              variant="ghost"
-              size="sm"
-              class={cn(
-                "h-11 w-11 p-0",
-                props.server.enabled
-                  ? "text-foreground hover:text-foreground/75"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-              onClick={() => props.onToggleEnabled(props.server)}
-              aria-label={
-                props.server.enabled
-                  ? t(msg("Disable server"))
-                  : t(msg("Enable server"))
-              }
-            >
-              <Show
-                when={props.server.enabled}
-                fallback={<X class="h-4 w-4" />}
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-11 w-11 p-0"
+                onClick={() => props.onEdit(props.server)}
+                aria-label={t(msg("Edit server"))}
               >
-                <Check class="h-4 w-4" />
-              </Show>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-11 w-11 p-0"
-              onClick={() => props.onEdit(props.server)}
-              aria-label={t(msg("Edit server"))}
-            >
-              <ExternalLink class="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
-              onClick={() => props.onDelete(props.server.id)}
-              aria-label={t(msg("Delete server"))}
-            >
-              <Trash2 class="h-4 w-4" />
-            </Button>
+                <ExternalLink class="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
+                onClick={() => props.onDelete(props.server.id)}
+                aria-label={t(msg("Delete server"))}
+              >
+                <Trash2 class="h-4 w-4" />
+              </Button>
+            </span>
           </span>
         }
         contentClass="space-y-2 bg-muted/30 p-4"
@@ -338,7 +345,7 @@ const ServerRow: Component<{
             {(lastUsed) => (
               <div class="flex justify-between">
                 <span class="text-muted-foreground">
-                  <T>Last Used:</T>
+                  <T>Last used:</T>
                 </span>
                 <span>{formatDate(lastUsed())}</span>
               </div>
@@ -348,7 +355,7 @@ const ServerRow: Component<{
             {(refreshedAt) => (
               <div class="flex justify-between">
                 <span class="text-muted-foreground">
-                  <T>Tools Refreshed:</T>
+                  <T>Tools refreshed:</T>
                 </span>
                 <span>{formatDate(refreshedAt())}</span>
               </div>
@@ -357,9 +364,9 @@ const ServerRow: Component<{
         </div>
 
         <Show when={isOAuth()}>
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs text-muted-foreground">OAuth connection</span>
-            <div class="flex items-center gap-1">
+            <div class="flex flex-wrap items-center gap-1">
               <Button
                 variant="ghost"
                 size="sm"
@@ -388,9 +395,9 @@ const ServerRow: Component<{
 
         <Show when={props.server.enabled}>
           <div class="mt-3">
-            <div class="flex items-center justify-between gap-2 mb-1">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
               <div class="text-xs font-medium">
-                <T>Available Tools:</T>
+                <T>Available tools:</T>
               </div>
               <Show when={canRefreshTools()}>
                 <Button
@@ -438,9 +445,9 @@ const ServerRow: Component<{
                     <For each={tools()}>
                       {(tool) => (
                         <div class="text-xs bg-background rounded px-2 py-1">
-                          <div class="font-mono">{tool.name}</div>
+                          <div class="font-mono break-all">{tool.name}</div>
                           <Show when={tool.description}>
-                            <div class="text-muted-foreground mt-0.5">
+                            <div class="text-muted-foreground mt-0.5 break-words">
                               {tool.description}
                             </div>
                           </Show>
@@ -694,7 +701,7 @@ const ServerForm: Component<{
         <Match when={authType() === "x-api-key"}>
           <div class="space-y-2">
             <label for="auth-apikey" class="text-sm font-medium">
-              <T>API Key</T>
+              <T>API key</T>
             </label>
             <Input
               id="auth-apikey"
@@ -789,7 +796,7 @@ const MCPServersTabContent: Component = () => {
   >(new Set())
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [editingServer, setEditingServer] = createSignal<MCPServer | null>(null)
-  // Where focus goes back to when the create/edit form closes. "Add Server"
+  // Where focus goes back to when the create/edit form closes. "Add server"
   // re-renders as a new node, so it is reached through its ref instead.
   let formTrigger: HTMLElement | null = null
   let addServerButton: HTMLButtonElement | undefined
@@ -1028,12 +1035,21 @@ const MCPServersTabContent: Component = () => {
             },
           })
         : existingPopup
+    // Closing the window before the sign-in page loads is a cancel. Only a
+    // browser that opened no window at all signs in using this tab.
+    const cancelled = () =>
+      Boolean(popup?.closed && !isDesktopExternalSignInPopup(popup))
+    if (cancelled()) return
     // A handed-in window may have been opened without this.
     severOpener(popup)
     if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
       const result = await startOAuthMutation.mutate(serverId)
+      if (cancelled()) {
+        if (popup) oauthPopups.delete(popup)
+        return
+      }
       const authorizationURL = requireSafeAuthorizationURL(
         result.authorization_url
       )
@@ -1075,10 +1091,19 @@ const MCPServersTabContent: Component = () => {
     }),
     ({ request, resolved, oauthServerId, branded, error }) => {
       if (!request) return
-      if (error) {
+      const uid = auth.user()?.uid
+      if (
+        error &&
+        (hasErrorStatus(error, 401) ||
+          hasErrorStatus(error, 403) ||
+          !uid ||
+          queryClient.getQueryData(["mcpServers", uid]) === undefined)
+      ) {
         clearMCPReconnect()
         return
       }
+      // A failed refresh keeps the list already here, which is enough to
+      // start signing in.
       if (!resolved) return
       if (branded) {
         // Its manager on Connectors signs in, in the window already open.
@@ -1196,7 +1221,7 @@ const MCPServersTabContent: Component = () => {
 
   const handleDeleteServer = (id: string) => {
     showConfirmationDialog({
-      title: t(msg("Delete MCP Server")),
+      title: t(msg("Delete MCP server")),
       content: t(
         msg(
           "Are you sure you want to delete this server? This action cannot be undone."
@@ -1252,8 +1277,8 @@ const MCPServersTabContent: Component = () => {
           <Show when={showCreateForm() || editingServer()}>
             <SettingsGroup
               title={
-                <Show when={editingServer()} fallback={<T>Create Server</T>}>
-                  <T>Edit Server</T>
+                <Show when={editingServer()} fallback={<T>Create server</T>}>
+                  <T>Edit server</T>
                 </Show>
               }
               bodyClass="p-4"
@@ -1322,11 +1347,12 @@ const MCPServersTabContent: Component = () => {
                   onClick={() => openServerForm(null)}
                 >
                   <Plus class="h-4 w-4 mr-1" />
-                  <T>Add Server</T>
+                  <T>Add server</T>
                 </Button>
               </Show>
             }
           >
+            <AccountReach mcp class="px-4 py-3" />
             <Switch>
               <Match when={serversQuery.isPending && !serversResolved()}>
                 <div class="space-y-2">

@@ -57,10 +57,12 @@ import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
 import { localeEndonym, msg, useAppLocale, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import type { DittoAccountSession } from "@/lib/firebase"
-import { planTierDisplayName } from "@/lib/planTierNames"
+import { isComposingKey } from "@/lib/isComposingKey"
+import { isPayAsYouGoPlan, planTierDisplayName } from "@/lib/planTierNames"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
@@ -69,6 +71,12 @@ import type { JSX } from "@solidjs/web"
 // A store trial is a paid plan in its free period: show plan management, not the upsell.
 const isPaidSubscriptionStatus = (status: string | null | undefined) =>
   status === "active" || status === "trialing"
+
+// Opening or closing the chooser moves focus before Enter is released.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 interface AccountSurfaceProps {
   settingsSurface: JSX.Element
@@ -112,6 +120,10 @@ export default function AccountSurface(props: AccountSurfaceProps) {
     returnFocusTo = accountDetail()
     setAccountDetail(null)
   }
+  createEffect(accountDetail, (detail) => {
+    if (!detail) return
+    return registerSettingsEscapeStep(closeAccountDetail)
+  })
 
   return (
     <MobileSettingsSectionOwnerContext value={true}>
@@ -223,7 +235,7 @@ function SettingsDetail(props: {
           <button
             type="button"
             class="header-back"
-            aria-label={t(msg("Back to Account"))}
+            aria-label={t(msg("Back to account"))}
             onClick={handleBack}
           >
             <BrandIcon name="back" />
@@ -491,7 +503,7 @@ function AccountLanding(props: {
     if (billingResolving()) return t(msg("Loading plan…"))
     const versioned = versionedPlan()
     if (versioned) {
-      if (versioned.planKey === "free") return t(msg("Free plan"))
+      if (isPayAsYouGoPlan(versioned.planKey)) return t(msg("Pay as you go"))
       return versioned.status === "active"
         ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
         : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })
@@ -506,7 +518,7 @@ function AccountLanding(props: {
       ? t(msg("{{tier}} · Active"), {
           tier: planTierDisplayName(planTier || 1),
         })
-      : t(msg("Free plan"))
+      : t(msg("Pay as you go"))
   })
   const storageDetail = createMemo(() => {
     if (storage.isPending || storage.isLoading)
@@ -732,6 +744,7 @@ function AccountLanding(props: {
   }
 
   const handleAccountSwitcherKeyDown = (event: KeyboardEvent): void => {
+    preventRepeatedEnter(event)
     if (event.key === "Escape") {
       event.preventDefault()
       closeAccountSwitcher()
@@ -837,6 +850,7 @@ function AccountLanding(props: {
                     aria-haspopup="menu"
                     aria-expanded={accountSwitcherOpen() ? "true" : "false"}
                     aria-controls="account-switcher"
+                    onKeyDown={preventRepeatedEnter}
                     onClick={toggleAccountSwitcher}
                   >
                     {/* An address is only worth showing when it tells saved
@@ -980,12 +994,14 @@ function AccountLanding(props: {
                     </span>
                   </button>
                 </div>
-
-                <Show when={accountError()}>
-                  <p class="account-switcher-error" role="alert">
-                    {accountError()}
-                  </p>
-                </Show>
+              </div>
+            </Show>
+            {/* The switch can fail after the chooser was dismissed. */}
+            <Show when={accountError()}>
+              <div class="account-switcher">
+                <p class="account-switcher-error" role="alert">
+                  {accountError()}
+                </p>
               </div>
             </Show>
           </div>
@@ -1133,7 +1149,9 @@ function AccountLanding(props: {
             </strong>
             <Show when={!profile.isError && profileData()}>
               <small>
-                {hasPaidPlan() ? plan() : t(msg("Compare Free, Plus and Pro"))}
+                {hasPaidPlan()
+                  ? plan()
+                  : t(msg("Compare Pay as you go, Plus and Pro"))}
               </small>
             </Show>
           </span>

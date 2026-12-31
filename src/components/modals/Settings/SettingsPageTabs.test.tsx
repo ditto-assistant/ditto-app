@@ -99,6 +99,10 @@ describe("SettingsPageTabs", () => {
   it("moves with ArrowRight, ArrowLeft, Home and End, wrapping and focusing", async () => {
     const { select } = setup("preferences")
     const strip = screen.getByRole("tablist", { name: "General" })
+    expect(
+      await fireEvent.keyDown(strip, { key: "ArrowRight", metaKey: true })
+    ).toBe(true)
+    expect(select).not.toHaveBeenCalled()
     await fireEvent.keyDown(strip, { key: "ArrowRight" })
     flush()
     expect(select).toHaveBeenLastCalledWith("voice")

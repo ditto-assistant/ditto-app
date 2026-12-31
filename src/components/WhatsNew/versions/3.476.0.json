@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage computer access in one place",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Scan computer permissions and sessions",
+          "description": "The On this computer page now brings your computer's access areas and current states into one scannable list. Open an area for details, see failed checks on its row, and find inactive computers grouped below the ones in use."
+        }
+      ]
+    }
+  ]
+}

@@ -127,4 +127,14 @@
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
         tools:node="remove" />
+    <!-- Declared by the in-app browser library (io.ionic.libs:ioninappbrowser-android)
+         for websites that ask for location. Ditto only uses that browser for sign-in
+         and never reads location, so keep both out of the merged manifest
+         (DITTO-4429). checkReleaseLocationPermissions in build.gradle enforces it. -->
+    <uses-permission
+        android:name="android.permission.ACCESS_COARSE_LOCATION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        tools:node="remove" />
 </manifest>

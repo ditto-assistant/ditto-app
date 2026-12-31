@@ -55,7 +55,7 @@ const CODE_COPY: Record<string, string> = {
   unattended_unavailable: msg(
     "Background access needs to be restored before you can encrypt this Memory."
   ),
-  mode_irreversible: msg("This can't be turned off from the app once it's on."),
+  mode_irreversible: msg("This can't be turned off once it's on."),
   kdf_busy: msg(
     "Ditto is busy checking passphrases. Wait a few seconds and try again."
   ),

@@ -27,7 +27,9 @@ const mocks = vi.hoisted(() => ({
   isFetching: vi.fn(),
   isPending: vi.fn(),
   refetch: vi.fn(),
+  planTier: 0,
   requestSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
   selectWorkspace: vi.fn(),
   setActiveGraphAlias: vi.fn(),
   sharedWorkspaces: vi.fn(),
@@ -79,7 +81,25 @@ vi.mock("@/hooks/useCompanies", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
+  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
 }))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "viewer" }) }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    isPending: false,
+    isLoading: false,
+    status: "success",
+    fetchStatus: "idle",
+    dataUpdatedAt: 1,
+    data: { planTier: mocks.planTier },
+  }),
+}))
+
+vi.mock("@/lib/hotkeys", () => ({ createHotkey: vi.fn() }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openTodoBoard: mocks.openTodoBoard }),
@@ -112,6 +132,7 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: copy.success, error: copy.error },
 }))
 
+import "@/components/spaces/SpaceSwitcherDialog"
 import WorkspaceStrip from "./WorkspaceStrip"
 
 function graph(
@@ -134,28 +155,19 @@ function graph(
   }
 }
 
-// Kobalte opens on pointer events, not a bare click.
-const openMenu = () => {
-  const trigger = screen.getByRole("button", { name: /^Memory:/ })
-  fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+const openMenu = async () => {
+  fireEvent.click(screen.getByRole("button", { name: /^Memory:/ }))
   flush()
-  fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
-  flush()
-  fireEvent.click(trigger)
-  flush()
-  vi.runAllTimers()
+  await vi.advanceTimersByTimeAsync(50)
   flush()
 }
 
-// Kobalte menu items fire onSelect on pointerUp + click.
-const selectMenuItem = (item: HTMLElement) => {
-  fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
-  flush()
-  fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
-  flush()
+const switcher = () => screen.getByRole("dialog", { name: "Switch Space" })
+
+const selectMenuItem = async (item: HTMLElement) => {
   fireEvent.click(item)
   flush()
-  vi.runAllTimers()
+  await vi.advanceTimersByTimeAsync(50)
   flush()
 }
 
@@ -196,6 +208,9 @@ describe("WorkspaceStrip", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     setTestFlags({})
+    localStorage.clear()
+    mocks.openTodoBoard.mockReset()
+    mocks.setSettingsSurfaceTab.mockReset()
     mocks.activeAlias = "main"
     mocks.activeGraphState = { status: "main", label: "Personal Space" }
     mocks.companiesPending = false
@@ -224,13 +239,13 @@ describe("WorkspaceStrip", () => {
     document.body.innerHTML = ""
   })
 
-  it("names the active memory on the trigger with prod's vocabulary", () => {
+  it("names the active memory on the trigger with prod's vocabulary", async () => {
     render(() => <WorkspaceStrip />)
 
     expect(
       screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
-    // No Life/Work axis: switching happens in the dropdown, not a segmented pill.
+    // No Life/Work axis: switching happens in the switcher, not a segmented pill.
     expect(
       screen.queryByRole("button", { name: "Life" })
     ).not.toBeInTheDocument()
@@ -239,99 +254,63 @@ describe("WorkspaceStrip", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("closes from the sheet header's close button", () => {
+  it("closes from its close button", async () => {
     render(() => <WorkspaceStrip />)
-    openMenu()
+    await openMenu()
 
-    const menu = screen.getByRole("menu")
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Close" }))
+    const menu = switcher()
+    fireEvent.click(
+      within(menu).getByRole("button", { name: "Close Space switcher" })
+    )
     flush()
     vi.runAllTimers()
     flush()
 
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Switch Space" })
+    ).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toHaveAttribute("aria-expanded", "false")
   })
 
-  it("groups personal and shared memories in the dropdown", () => {
+  it("groups personal and shared Spaces and says what each one is", async () => {
     render(() => <WorkspaceStrip />)
-    openMenu()
+    await openMenu()
 
-    // Scoped to the menu: "Personal Space" also names the active graph on the
-    // trigger.
-    const menu = within(screen.getByRole("menu"))
-    expect(menu.getByText("Personal")).toBeVisible()
-    expect(menu.getByText("Personal Space")).toBeVisible()
+    const menu = within(switcher())
+    const names = (group: string) =>
+      within(menu.getByRole("group", { name: group }))
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("aria-label"))
     // DITTO-1991: the subtitle says what the Space holds, not "memory".
-    expect(menu.getByText("Your own agents, chats, and memories")).toBeVisible()
-    // Shared memory keeps its company heading, the same hierarchy prod shows.
-    expect(menu.getByText("Acme")).toBeVisible()
-    expect(menu.getByText("Acme Ops")).toBeVisible()
-    expect(menu.getByText("subnet")).toBeVisible()
-    expect(menu.getByText("Inside ditto")).toBeVisible()
-    expect(menu.getByText("Ada's notes")).toBeVisible()
-    expect(menu.getByText("Read-only")).toBeVisible()
-
-    // One radio set: exactly the current space is checked.
+    expect(names("Personal")).toEqual([
+      "Personal Space, Your own agents, chats, and memories, Current Space",
+    ])
+    expect(names("Acme")).toEqual(["Acme Ops", "subnet, Inside ditto"])
+    expect(names("Subscribed")).toEqual(["Ada's notes, @ada · Read-only"])
     expect(
-      menu.getByRole("menuitemradio", { name: /Personal Space/ })
-    ).toHaveAttribute("aria-checked", "true")
-    expect(
-      menu.getByRole("menuitemradio", { name: /Acme Ops/ })
-    ).toHaveAttribute("aria-checked", "false")
-    expect(menu.getAllByRole("menuitemradio")).toHaveLength(4)
-
-    const iconFor = (label: string) =>
       menu
-        .getByText(label)
-        .closest('[role="menuitemradio"]')
-        ?.querySelector("[data-v2-provided-icon]")
-
-    expect(iconFor("Personal Space")).toHaveAttribute(
-      "data-v2-provided-icon",
-      "memory-dropdown-brain"
-    )
-    expect(iconFor("Acme Ops")).toHaveAttribute(
-      "data-v2-provided-icon",
-      "memory-dropdown-brain-chip"
-    )
-    expect(iconFor("Ada's notes")).toHaveAttribute(
-      "data-v2-provided-icon",
-      "memory-dropdown-brain-chip"
-    )
-    expect(iconFor("subnet")).toHaveAttribute(
-      "data-v2-provided-icon",
-      "memory-dropdown-brain-network"
-    )
-    expect(
-      document.querySelectorAll('[data-v2-icon="memory-dropdown"]')
-    ).toHaveLength(2)
-    expect(
-      document.querySelectorAll('[data-v2-icon="memory-dropdown-graph"]')
-    ).toHaveLength(2)
-    expect(
-      document.querySelectorAll('[data-v2-icon="memory-dropdown-nested"]')
+        .getAllByRole("option")
+        .filter((option) => option.hasAttribute("aria-current"))
     ).toHaveLength(1)
-    expect(document.querySelectorAll('[data-v2-icon="eye"]')).toHaveLength(0)
   })
 
-  it("switches through the real workspace selection interface", () => {
+  it("switches through the real workspace selection interface", async () => {
     render(() => <WorkspaceStrip />)
-    openMenu()
-
-    const item = screen.getByText("Acme Ops")
-    fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
-    flush()
-    fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
-    flush()
-    fireEvent.click(item)
-    flush()
-    vi.runAllTimers()
-    flush()
+    await openMenu()
+    await selectMenuItem(
+      within(switcher()).getByRole("option", { name: "Acme Ops" })
+    )
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
+    expect(mocks.track).toHaveBeenCalledWith("graph_switcher", {
+      action: "switch",
+      readonly: false,
+    })
+    expect(
+      screen.queryByRole("dialog", { name: "Switch Space" })
+    ).not.toBeInTheDocument()
     expect(
       screen
         .getByRole("button", { name: /^Memory: Acme Ops/ })
@@ -339,7 +318,121 @@ describe("WorkspaceStrip", () => {
     ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain-chip")
   })
 
-  it("still renders when main memory is the only graph", () => {
+  const field = () => within(switcher()).getByRole("combobox")
+  const type = (value: string) => {
+    fireEvent.input(field(), { target: { value } })
+    flush()
+  }
+  const press = async (key: string) => {
+    fireEvent.keyDown(field(), { key })
+    flush()
+    await vi.advanceTimersByTimeAsync(50)
+    flush()
+  }
+
+  it("opens a Space from the keyboard alone", async () => {
+    render(() => <WorkspaceStrip />)
+    await openMenu()
+    expect(field()).toHaveFocus()
+    type("sub")
+    const option = within(switcher()).getByRole("option")
+    expect(option).toHaveAccessibleName("subnet, Inside ditto")
+    expect(field()).toHaveAttribute("aria-activedescendant", option.id)
+    await press("Enter")
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(nested)
+  })
+
+  it("clears the search on Escape before it closes", async () => {
+    render(() => <WorkspaceStrip />)
+    await openMenu()
+    type("sub")
+    await press("Escape")
+    expect(field()).toHaveValue("")
+    expect(within(switcher()).getAllByRole("option")).toHaveLength(4)
+    await press("Escape")
+    expect(
+      screen.queryByRole("dialog", { name: "Switch Space" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("offers to create what a search did not find, already named", async () => {
+    render(() => <WorkspaceStrip />)
+    await openMenu()
+    type("Garden")
+    expect(within(switcher()).queryAllByRole("option")).toHaveLength(0)
+    await press("Enter")
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
+    expect(within(dialog).getByLabelText("New Space name")).toHaveValue(
+      "Garden"
+    )
+  })
+
+  it("starts on the Space before this one, so Enter goes back", async () => {
+    mocks.selectWorkspace(company)
+    flush()
+    render(() => <WorkspaceStrip />)
+    flush()
+    mocks.selectWorkspace(personal)
+    mocks.selectWorkspace.mockClear()
+    flush()
+    await openMenu()
+    expect(
+      within(
+        within(switcher()).getByRole("group", { name: "Recent Spaces" })
+      ).getAllByRole("button")
+    ).toHaveLength(1)
+    await press("Enter")
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
+  })
+
+  it("shows the same Spaces as a list, and remembers that", async () => {
+    const view = render(() => <WorkspaceStrip />)
+    await openMenu()
+    await selectMenuItem(
+      within(switcher()).getByRole("button", { name: "Show as list" })
+    )
+    const options = within(switcher()).getAllByRole("option")
+    expect(options).toHaveLength(4)
+    await press("ArrowDown")
+    await press("Enter")
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
+    view.unmount()
+    render(() => <WorkspaceStrip />)
+    await openMenu()
+    expect(
+      within(switcher()).getByRole("button", { name: "Show as list" })
+    ).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("sends a locked New company to Plans & usage", async () => {
+    render(() => <WorkspaceStrip />)
+    await openMenu()
+    await selectMenuItem(
+      within(switcher()).getByRole("button", { name: "New company" })
+    )
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
+    expect(mocks.track).toHaveBeenCalledWith("graph_switcher", {
+      action: "new_company",
+      locked: true,
+    })
+  })
+
+  it("opens another Space's to-dos by going there first", async () => {
+    setTestFlags({ todo_boards: true })
+    render(() => <WorkspaceStrip />)
+    await openMenu()
+    type("Acme Ops")
+    await selectMenuItem(
+      within(switcher()).getByRole("button", { name: "Open to-dos" })
+    )
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
+    expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
+    expect(mocks.selectWorkspace.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.openTodoBoard.mock.invocationCallOrder[0]
+    )
+  })
+
+  it("still renders when main memory is the only graph", async () => {
     mocks.sharedWorkspaces.mockReturnValue([])
     mocks.workspaces.mockReturnValue([personal])
     render(() => <WorkspaceStrip />)
@@ -351,7 +444,7 @@ describe("WorkspaceStrip", () => {
     ).toBeVisible()
   })
 
-  it("paints Personal Space immediately while the directory loads, and shows loading feedback for non-main spaces and inside the menu", () => {
+  it("paints Personal Space immediately while the directory loads, and shows loading feedback for non-main spaces and inside the menu", async () => {
     mocks.activeAlias = "main"
     mocks.isPending.mockReturnValue(true)
     mocks.activeWorkspace.mockReturnValue(undefined)
@@ -361,10 +454,10 @@ describe("WorkspaceStrip", () => {
     expect(
       screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
-    openMenu()
-    expect(
-      within(screen.getByRole("menu")).getByRole("status")
-    ).toHaveTextContent("Loading memories")
+    await openMenu()
+    expect(within(switcher()).getByRole("status")).toHaveTextContent(
+      "Loading Spaces"
+    )
     unmount()
 
     mocks.activeAlias = "acme-ops"
@@ -375,7 +468,7 @@ describe("WorkspaceStrip", () => {
     mocks.activeAlias = "main"
   })
 
-  it("keeps the open menu and trigger mounted as pending memories arrive", () => {
+  it("keeps the open menu and trigger mounted as pending memories arrive", async () => {
     const [pending, setPending] = createSignal(true)
     const [rows, setRows] = createSignal<AccessibleKnowledgeGraph[]>([])
     mocks.isPending.mockImplementation(pending)
@@ -384,23 +477,21 @@ describe("WorkspaceStrip", () => {
     render(() => <WorkspaceStrip compact />)
 
     const trigger = screen.getByRole("button", { name: /^Memory:/ })
-    openMenu()
-    const menu = screen.getByRole("menu")
-    expect(within(menu).getByRole("status")).toHaveTextContent(
-      "Loading memories"
-    )
+    await openMenu()
+    const menu = switcher()
+    expect(within(menu).getByRole("status")).toHaveTextContent("Loading Spaces")
     setRows([personal, company])
     flush()
     setPending(false)
     flush()
     // The open menu hides its trigger from the accessibility tree.
     expect(document.querySelector(".workspace-trigger")).toBe(trigger)
-    expect(screen.getByRole("menu")).toBe(menu)
-    expect(within(menu).getByText("Acme Ops")).toBeVisible()
-    expect(within(menu).queryByRole("status")).toBeNull()
+    expect(switcher()).toBe(menu)
+    expect(within(menu).getByRole("option", { name: "Acme Ops" })).toBeVisible()
+    expect(within(menu).queryByText("Loading Spaces…")).toBeNull()
   })
 
-  it("shows failed memories with a working retry and no invented choices", () => {
+  it("shows failed memories with a working retry and no invented choices", async () => {
     const [fetching, setFetching] = createSignal(false)
     mocks.isFetching.mockImplementation(fetching)
     mocks.activeWorkspace.mockReturnValue(undefined)
@@ -408,17 +499,20 @@ describe("WorkspaceStrip", () => {
     mocks.error.mockReturnValue(new Error("request failed"))
     mocks.refetch.mockImplementation(() => setFetching(true))
     render(() => <WorkspaceStrip />)
-    openMenu()
-    const menu = within(screen.getByRole("menu"))
-    expect(menu.getByRole("status")).toHaveTextContent("Couldn’t load memories")
-    expect(document.querySelectorAll(".workspace-menu-item")).toHaveLength(0)
-    fireEvent.click(menu.getByRole("menuitem", { name: "Retry" }))
+    await openMenu()
+    const menu = within(switcher())
+    expect(menu.getByRole("status")).toHaveTextContent("Couldn’t load Spaces")
+    expect(menu.queryAllByRole("option")).toHaveLength(0)
+    fireEvent.click(menu.getByRole("button", { name: "Retry" }))
     flush()
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
-    expect(menu.getByRole("menuitem", { name: "Retrying…" })).toBeDisabled()
+    expect(menu.getByRole("button", { name: "Retrying…" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
   })
 
-  it("names a link to a Space the viewer can't open Unavailable, not its raw alias", () => {
+  it("names a link to a Space the viewer can't open Unavailable, not its raw alias", async () => {
     mocks.activeAlias = "nope-graph"
     mocks.activeGraphState = { status: "missing", label: "Unavailable Space" }
     mocks.activeWorkspace.mockReturnValue(undefined)
@@ -428,7 +522,7 @@ describe("WorkspaceStrip", () => {
     expect(trigger).not.toHaveTextContent("nope-graph")
   })
 
-  it("keeps the raw alias on the trigger when the directory request failed", () => {
+  it("keeps the raw alias on the trigger when the directory request failed", async () => {
     mocks.activeAlias = "acme-ops"
     mocks.activeGraphState = { status: "missing", label: "Unavailable Space" }
     mocks.activeWorkspace.mockReturnValue(undefined)
@@ -440,41 +534,39 @@ describe("WorkspaceStrip", () => {
     ).toHaveTextContent("acme-ops")
   })
 
-  it("distinguishes a successful empty response from loading", () => {
+  it("distinguishes a successful empty response from loading", async () => {
     mocks.activeWorkspace.mockReturnValue(undefined)
     mocks.workspaces.mockReturnValue([])
     render(() => <WorkspaceStrip />)
-    openMenu()
-    expect(
-      within(screen.getByRole("menu")).getByRole("status")
-    ).toHaveTextContent("No memories available")
-    expect(screen.queryByRole("menuitem", { name: "Retry" })).toBeNull()
+    await openMenu()
+    expect(within(switcher()).getByRole("status")).toHaveTextContent(
+      "No Spaces available"
+    )
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
   })
 
-  it("retains available choices during a failed background refresh", () => {
+  it("retains available choices during a failed background refresh", async () => {
     mocks.error.mockReturnValue(new Error("refresh failed"))
     mocks.isFetching.mockReturnValue(true)
     render(() => <WorkspaceStrip />)
-    openMenu()
-    const menu = within(screen.getByRole("menu"))
-    expect(menu.getByText("Acme Ops")).toBeVisible()
-    expect(menu.queryByRole("status")).toBeNull()
+    await openMenu()
+    const menu = within(switcher())
+    expect(menu.getByRole("option", { name: "Acme Ops" })).toBeVisible()
+    expect(menu.queryByText(/Couldn’t load/)).toBeNull()
   })
 
-  it("keeps a memory row mounted when fresh directory objects arrive", () => {
+  it("keeps a memory row mounted when fresh directory objects arrive", async () => {
     const [rows, setRows] = createSignal([personal, company])
     mocks.workspaces.mockImplementation(rows)
     render(() => <WorkspaceStrip />)
-    openMenu()
-    const row = screen.getByText("Acme Ops").closest(".workspace-menu-item")
+    await openMenu()
+    const row = screen.getByRole("option", { name: "Acme Ops" })
     setRows([{ ...personal }, { ...company, name: "Acme Research" }])
     flush()
-    expect(
-      screen.getByText("Acme Research").closest(".workspace-menu-item")
-    ).toBe(row)
+    expect(screen.getByRole("option", { name: "Acme Research" })).toBe(row)
   })
 
-  it("returns focus to the stable trigger before Retry replaces its button", () => {
+  it("moves focus to the search field before Retry replaces its button", async () => {
     const [pending, setPending] = createSignal(false)
     mocks.workspaces.mockReturnValue([])
     mocks.activeWorkspace.mockReturnValue(undefined)
@@ -482,17 +574,16 @@ describe("WorkspaceStrip", () => {
     mocks.error.mockReturnValue(new Error("request failed"))
     mocks.refetch.mockImplementation(() => setPending(true))
     render(() => <WorkspaceStrip />)
-    const trigger = screen.getByRole("button", { name: /^Memory:/ })
-    openMenu()
-    const retry = screen.getByRole("menuitem", { name: "Retry" })
+    await openMenu()
+    const retry = screen.getByRole("button", { name: "Retry" })
     retry.focus()
     fireEvent.click(retry)
     flush()
-    expect(screen.queryByRole("menuitem", { name: "Retry" })).toBeNull()
-    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+    expect(field()).toHaveFocus()
   })
 
-  it("keeps the shared memory dropdown available in the compact rail", () => {
+  it("keeps the shared memory dropdown available in the compact rail", async () => {
     const { container } = render(() => <WorkspaceStrip compact />)
 
     expect(
@@ -508,10 +599,8 @@ describe("WorkspaceStrip", () => {
     ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain")
   })
 
-  it("keeps the full memory name on the folded rail's icon-only trigger", () => {
-    const { container } = render(() => (
-      <WorkspaceStrip compact iconOnly placement="right-start" />
-    ))
+  it("keeps the full memory name on the folded rail's icon-only trigger", async () => {
+    const { container } = render(() => <WorkspaceStrip compact iconOnly />)
 
     expect(
       screen.getByRole("button", { name: /^Memory: Personal Space/ })
@@ -523,13 +612,13 @@ describe("WorkspaceStrip", () => {
     expect(container.querySelector(".workspace-trigger-caret")).toBeNull()
   })
 
-  it("offers New Space with no feature flags (dedicated_graphs is retired)", () => {
+  it("offers New Space with no feature flags (dedicated_graphs is retired)", async () => {
     render(() => <WorkspaceStrip compact />)
-    openMenu()
+    await openMenu()
 
-    const menu = within(screen.getByRole("menu"))
-    expect(menu.getByRole("menuitem", { name: "New Space" })).toBeVisible()
-    expect(menu.queryByRole("menuitem", { name: "From a template" })).toBeNull()
+    const menu = within(switcher())
+    expect(menu.getByRole("button", { name: "New Space" })).toBeVisible()
+    expect(menu.queryByRole("button", { name: "From a template" })).toBeNull()
   })
 
   it("creates a Space from the menu, switches into it, and notifies onNavigate", async () => {
@@ -540,15 +629,14 @@ describe("WorkspaceStrip", () => {
     })
     const onNavigate = vi.fn()
     render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
-    openMenu()
+    await openMenu()
 
-    const menu = within(screen.getByRole("menu"))
-    expect(menu.queryByRole("menuitem", { name: "From a template" })).toBeNull()
-    const newSpaceItem = menu.getByRole("menuitem", { name: "New Space" })
+    const menu = within(switcher())
+    expect(menu.queryByRole("button", { name: "From a template" })).toBeNull()
+    const newSpaceItem = menu.getByRole("button", { name: "New Space" })
     expect(newSpaceItem).toBeVisible()
-    expect(newSpaceItem).not.toHaveClass("workspace-menu-item")
 
-    selectMenuItem(newSpaceItem)
+    await selectMenuItem(newSpaceItem)
 
     const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const input = within(dialog).getByLabelText("New Space name")
@@ -578,13 +666,12 @@ describe("WorkspaceStrip", () => {
     setTestFlags({})
     mocks.createSpaceMutate.mockRejectedValue(new Error("limit reached"))
     render(() => <WorkspaceStrip compact />)
-    openMenu()
+    await openMenu()
 
-    const newSpaceItem = within(screen.getByRole("menu")).getByRole(
-      "menuitem",
-      { name: "New Space" }
-    )
-    selectMenuItem(newSpaceItem)
+    const newSpaceItem = within(switcher()).getByRole("button", {
+      name: "New Space",
+    })
+    await selectMenuItem(newSpaceItem)
 
     const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const input = within(dialog).getByLabelText("New Space name")
@@ -602,50 +689,48 @@ describe("WorkspaceStrip", () => {
     expect(input).toHaveValue("Research")
   })
 
-  it("offers the Space board independently of extraction", () => {
+  it("offers the Space board independently of extraction", async () => {
     setTestFlags({ todo_boards: true, todo_extraction: false })
     render(() => <WorkspaceStrip />)
-    openMenu()
+    await openMenu()
     expect(
-      within(screen.getByRole("menu")).getByRole("menuitem", {
+      within(switcher()).getByRole("button", {
         name: "Open to-dos",
       })
     ).toBeVisible()
   })
-  it("opens the board in the app through the surface coordinator", () => {
+  it("opens the board in the app through the surface coordinator", async () => {
     setTestFlags({ todo_boards: true })
     const onNavigate = vi.fn()
     render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
-    openMenu()
-    const item = within(screen.getByRole("menu")).getByRole("menuitem", {
+    await openMenu()
+    const item = within(switcher()).getByRole("button", {
       name: "Open to-dos",
     })
-    item.focus()
-    fireEvent.keyDown(item, { key: "Enter" })
-    flush()
+    await selectMenuItem(item)
     expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
     expect(onNavigate).toHaveBeenCalledOnce()
   })
-  it("honors a board denial even when extraction is enabled", () => {
+  it("honors a board denial even when extraction is enabled", async () => {
     setTestFlags({ todo_boards: false, todo_extraction: true })
     render(() => <WorkspaceStrip />)
-    openMenu()
+    await openMenu()
     expect(
-      within(screen.getByRole("menu")).queryByRole("menuitem", {
+      within(switcher()).queryByRole("button", {
         name: "Open to-dos",
       })
     ).toBeNull()
   })
-  it("offers From a template when space_templates is enabled", () => {
+  it("offers From a template when space_templates is enabled", async () => {
     setTestFlags({ space_templates: true })
     const onNavigate = vi.fn()
     render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
-    openMenu()
+    await openMenu()
 
-    const item = within(screen.getByRole("menu")).getByRole("menuitem", {
+    const item = within(switcher()).getByRole("button", {
       name: "From a template",
     })
-    selectMenuItem(item)
+    await selectMenuItem(item)
 
     expect(mocks.requestSettings).toHaveBeenCalledWith("groups")
     expect(mocks.track).toHaveBeenCalledWith("graph_switcher", {
@@ -670,10 +755,10 @@ describe("WorkspaceStrip", () => {
       return { appID: "space-qa", slug: "launch-qa", name: "Launch QA" }
     })
     render(() => <WorkspaceStrip compact />)
-    openMenu()
+    await openMenu()
 
-    selectMenuItem(
-      within(screen.getByRole("menu")).getByRole("menuitem", {
+    await selectMenuItem(
+      within(switcher()).getByRole("button", {
         name: "New Space",
       })
     )
@@ -700,10 +785,10 @@ describe("WorkspaceStrip", () => {
       name: "Legal",
     })
     render(() => <WorkspaceStrip compact />)
-    openMenu()
+    await openMenu()
 
-    selectMenuItem(
-      within(screen.getByRole("menu")).getByRole("menuitem", {
+    await selectMenuItem(
+      within(switcher()).getByRole("button", {
         name: "New Space",
       })
     )
@@ -735,9 +820,9 @@ describe("WorkspaceStrip", () => {
         name: "Legal",
       })
       render(() => <WorkspaceStrip compact />)
-      openMenu()
-      selectMenuItem(
-        within(screen.getByRole("menu")).getByRole("menuitem", {
+      await openMenu()
+      await selectMenuItem(
+        within(switcher()).getByRole("button", {
           name: "New Space",
         })
       )
@@ -821,10 +906,10 @@ describe("WorkspaceStrip", () => {
       name: "Legal",
     })
     render(() => <WorkspaceStrip compact />)
-    openMenu()
+    await openMenu()
 
-    selectMenuItem(
-      within(screen.getByRole("menu")).getByRole("menuitem", {
+    await selectMenuItem(
+      within(switcher()).getByRole("button", {
         name: "New Space",
       })
     )
@@ -880,10 +965,10 @@ describe("WorkspaceStrip", () => {
     mocks.companiesPending = true
     mocks.workspaces.mockReturnValue([personal, company, nested, readOnly])
     render(() => <WorkspaceStrip compact />)
-    openMenu()
+    await openMenu()
 
-    selectMenuItem(
-      within(screen.getByRole("menu")).getByRole("menuitem", {
+    await selectMenuItem(
+      within(switcher()).getByRole("button", {
         name: "New Space",
       })
     )
@@ -908,13 +993,12 @@ describe("WorkspaceStrip", () => {
     })
     const onNavigate = vi.fn()
     render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
-    openMenu()
+    await openMenu()
 
-    const newSpaceItem = within(screen.getByRole("menu")).getByRole(
-      "menuitem",
-      { name: "New Space" }
-    )
-    selectMenuItem(newSpaceItem)
+    const newSpaceItem = within(switcher()).getByRole("button", {
+      name: "New Space",
+    })
+    await selectMenuItem(newSpaceItem)
 
     const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
@@ -962,10 +1046,10 @@ describe("WorkspaceStrip", () => {
     it("copies the active Space's ?graph= link", async () => {
       mocks.activeWorkspace.mockImplementation(() => nested)
       render(() => <WorkspaceStrip />)
-      openMenu()
-      selectMenuItem(
-        within(screen.getByRole("menu")).getByRole("menuitem", {
-          name: "Copy link to this Space",
+      await openMenu()
+      await selectMenuItem(
+        within(switcher()).getByRole("button", {
+          name: "Copy link to subnet",
         })
       )
       await Promise.resolve()
@@ -973,20 +1057,24 @@ describe("WorkspaceStrip", () => {
       expect(copy.text).toHaveBeenCalledWith(
         `${window.location.origin}/?graph=acme%2Fditto%2Fsubnet`
       )
-      expect(copy.success).toHaveBeenCalledWith(
+      // In the window: notifications wait until it has closed (DITTO-5049).
+      expect(
+        within(screen.getByTestId("space-switcher-card")).getByRole("status")
+      ).toHaveTextContent(
         "Link copied. Only members of this Space can open it."
       )
+      expect(copy.success).not.toHaveBeenCalled()
     })
 
-    it("is not offered for Personal Space or a subscribed graph", () => {
-      render(() => <WorkspaceStrip />)
-      openMenu()
+    it("is not offered for Personal Space or a subscribed graph", async () => {
+      const view = render(() => <WorkspaceStrip />)
+      await openMenu()
       expect(screen.queryByTestId("copy-space-link")).not.toBeInTheDocument()
-      document.body.innerHTML = ""
+      view.unmount()
 
       mocks.activeWorkspace.mockImplementation(() => readOnly)
       render(() => <WorkspaceStrip />)
-      openMenu()
+      await openMenu()
       expect(screen.queryByTestId("copy-space-link")).not.toBeInTheDocument()
     })
   })

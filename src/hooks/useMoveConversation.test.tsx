@@ -1,5 +1,9 @@
 import { flush } from "solid-js"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConversationInfiniteData } from "@/lib/conversationCacheUpdates"
@@ -10,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   move: vi.fn(),
   moveBack: vi.fn(),
   title: vi.fn(),
+  fetchSidebar: vi.fn(),
   notifyError: vi.fn(),
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
@@ -31,6 +36,10 @@ vi.mock("@/api/conversationMove", () => ({
   moveConversationBack: mocks.moveBack,
 }))
 vi.mock("@/api/threadTitles", () => ({ generateThreadTitle: mocks.title }))
+vi.mock("@/lib/fetchDittoAPI", async (original) => ({
+  ...(await original<typeof import("@/lib/fetchDittoAPI")>()),
+  fetchDittoAPIOrThrow: mocks.fetchSidebar,
+}))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
@@ -116,6 +125,54 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("useMoveConversation", () => {
+  it("re-reads only the first page of the agent list", async () => {
+    const headRead = Promise.withResolvers<void>()
+    const page = (ids: string[], agentNextCursor: string) => ({
+      items: [],
+      agents: ids.map((id) => ({ id, name: id })),
+      agentNextCursor,
+    })
+    mocks.fetchSidebar.mockImplementation(async (url: () => string) => {
+      headRead.resolve()
+      expect(url()).not.toContain("agentCursor")
+      return page(["agent-60", "agent-1"], "c1")
+    })
+    const directoryKey = ["sessions", "", "user-1", "agent-directory", ""]
+    const laneKey = ["sessions", "", "user-1", "recent"]
+    queryClient.setQueryData(laneKey, {})
+    queryClient.setQueryData(directoryKey, {
+      pages: [page(["agent-1", "agent-2"], "c1"), page(["agent-60"], "")],
+      pageParams: ["", "c1"],
+    })
+    const pagesRead = vi.fn()
+    const stop = new InfiniteQueryObserver(queryClient, {
+      queryKey: directoryKey,
+      queryFn: ({ pageParam }) => {
+        pagesRead(pageParam)
+        return page([], "")
+      },
+      initialPageParam: "",
+      getNextPageParam: (last) => last.agentNextCursor || undefined,
+      staleTime: Infinity,
+    }).subscribe(() => {})
+
+    await mount().move("weather-1", "what is the weather tomorrow")
+    await headRead.promise
+    const agents = () =>
+      queryClient
+        .getQueryData<{ pages: { agents: { id: string }[] }[] }>(directoryKey)
+        ?.pages.map((entry) => entry.agents.map((agent) => agent.id))
+    // The agent that moved up leaves the page it was on.
+    await vi.waitFor(() =>
+      expect(agents()).toEqual([["agent-60", "agent-1", "agent-2"], []])
+    )
+    stop()
+
+    expect(pagesRead).not.toHaveBeenCalled()
+    expect(mocks.fetchSidebar).toHaveBeenCalledTimes(1)
+    expect(queryClient.getQueryState(laneKey)?.isInvalidated).toBe(true)
+  })
+
   it("moves the conversation, shows it in the new chat at once, and opens it", async () => {
     const api = mount()
 

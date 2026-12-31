@@ -21,8 +21,12 @@ export type LivePromptRequest = {
    * Who asked. "voice" (the default) is Live Mode, labelled "Voice Agent
    * message" in the feed. "suggestion" is a reply the person tapped (Home's
    * suggested replies, DITTO-3082): their own message, so it carries no label.
+   * "launcher" was typed in the desktop launcher bar, so it carries none
+   * either.
    */
-  source?: "voice" | "suggestion"
+  source?: "voice" | "suggestion" | "launcher"
+  /** Files to send with it, in place of any in the composer. */
+  attachments?: File[]
 }
 
 /** What the composer gets alongside a request. */

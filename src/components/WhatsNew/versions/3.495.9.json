@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent move destinations clear",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Distinguish sections with the same name",
+          "description": "When sidebar sections share a name, the agent move menu now numbers them in the same order they appear in the sidebar, so you can choose the right destination."
+        }
+      ]
+    }
+  ]
+}

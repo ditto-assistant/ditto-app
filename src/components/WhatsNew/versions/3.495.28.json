@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Track friend requests to the right person",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep sent requests matched to their recipient",
+          "description": "A friend request now stays marked as sent for the person you invited, even when their temporary ID changes or they choose a handle. Ditto matches email invitations only when there's a single person with that address."
+        }
+      ]
+    }
+  ]
+}

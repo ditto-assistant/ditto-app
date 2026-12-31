@@ -364,7 +364,7 @@ async function runOAuthConsentLayout(page: Page) {
     }),
     { waitUntil: "commit", timeout: 20_000 }
   )
-  await page.getByText("Authorize Application", { exact: true }).waitFor()
+  await page.getByText("Authorize application", { exact: true }).waitFor()
 
   const mcpPermissionLists = await page
     .getByLabel("Requested permissions")
@@ -412,7 +412,7 @@ async function runOAuthConsentLayout(page: Page) {
 
   await page.setViewportSize({ width: 390, height: 667 })
   await page.reload({ waitUntil: "commit", timeout: 20_000 })
-  await page.getByText("Authorize Application", { exact: true }).waitFor()
+  await page.getByText("Authorize application", { exact: true }).waitFor()
   const mobileScrollRoot = page.getByTestId("oauth-consent-scroll")
   const mobileBefore = await mobileScrollRoot.evaluate((element) => ({
     clientHeight: element.clientHeight,
@@ -1712,7 +1712,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   // A pending reveal may already have opened it; a click would close it.
   if (!(await keys.evaluate((element) => (element as HTMLDetailsElement).open)))
     await keys.locator(":scope > summary").click()
-  await keys.getByText("API Keys", { exact: true }).waitFor({
+  await keys.getByText("API keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -2379,7 +2379,7 @@ async function runSettingsMCPInteractionStability(page: Page) {
     timeout: 30_000,
   })
 
-  const addServer = panel.getByRole("button", { name: "Add Server" })
+  const addServer = panel.getByRole("button", { name: "Add server" })
   // Isolate the explicit MCP cache reset below from unrelated initial query
   // loads caused by switching settings tabs on a slower CI browser.
   await page.waitForFunction(
@@ -5027,13 +5027,13 @@ async function measureTouchTarget(
 
 async function runNewTaskTouchTargets(page: Page) {
   const viewport = page.viewportSize()
-  if (!viewport) throw new Error("New Task geometry viewport is unavailable")
+  if (!viewport) throw new Error("New task geometry viewport is unavailable")
   const coarsePointer = await page.evaluate(
     () => matchMedia("(pointer: coarse)").matches
   )
   if (!coarsePointer) {
     throw new Error(
-      "New Task touch geometry page does not expose a coarse pointer"
+      "New task touch geometry page does not expose a coarse pointer"
     )
   }
 
@@ -5056,14 +5056,14 @@ async function runNewTaskTouchTargets(page: Page) {
     })
     window.__dittoSimulator!.openAgentTasks()
   })
-  const newTask = page.getByRole("button", { name: "New Task", exact: true })
+  const newTask = page.getByRole("button", { name: "New task", exact: true })
   await newTask.waitFor({ state: "visible", timeout: 30_000 })
   const metrics: Record<string, { width: number; height: number }> = {
-    queueNewTask: await measureTouchTarget(newTask, "Task queue New Task"),
+    queueNewTask: await measureTouchTarget(newTask, "Task queue New task"),
   }
   await newTask.click()
 
-  const dialog = page.getByRole("dialog", { name: "New Task" })
+  const dialog = page.getByRole("dialog", { name: "New task" })
   await dialog.waitFor({ state: "visible", timeout: 30_000 })
   metrics.exitFullscreen = await measureTouchTarget(
     dialog.getByRole("button", { name: "Exit fullscreen" }),
@@ -5139,7 +5139,7 @@ async function runNewTaskTouchTargets(page: Page) {
   const footerBox = await planWorkflow.boundingBox()
   const dialogBox = await dialog.boundingBox()
   if (!footerBox || !dialogBox) {
-    throw new Error("New Task landscape reachability geometry is unavailable")
+    throw new Error("New task landscape reachability geometry is unavailable")
   }
   if (
     footerBox.y < dialogBox.y - 0.5 ||

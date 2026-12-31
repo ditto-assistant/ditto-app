@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Message actions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus on message actions",
+          "description": "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message."
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,9 @@
-import { OctagonX, Play, Plus, Shield, ShieldOff, Trash2 } from "lucide-solid"
+import { OctagonX, Play, Plus, Trash2 } from "lucide-solid"
 import { createSignal, For, onSettled, Show } from "solid-js"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import SettingsDrawer from "@/components/shell/SettingsDrawer"
 import {
-  SettingsGroup,
+  SettingsActionRow,
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
@@ -21,7 +22,8 @@ import type {
 } from "@/types/desktop"
 
 /**
- * Desktop-only Mac-local safety controls (DITTO-3258):
+ * Desktop-only Mac-local safety rows (DITTO-3258). STOP stays on the page; the
+ * denied apps and the log open in a drawer:
  * - Kill Switch Layer 5: STOP button (mirrors menu-bar item & ⌘⇧⎋ hotkey) that
  *   persists locally on disk and cannot be overridden by the server.
  * - Mac-local denied apps list (built-in protected apps + user-added apps).
@@ -41,6 +43,7 @@ export default function DesktopComputerSafety() {
   >([])
   const [appDraft, setAppDraft] = createSignal("")
   const [busy, setBusy] = createSignal(false)
+  const [open, setOpen] = createSignal(false)
   let statusSeq = 0
   let logSeq = 0
 
@@ -171,14 +174,23 @@ export default function DesktopComputerSafety() {
     }
   }
 
+  const blockedSummary = () => {
+    const current = status()
+    if (!current) return t(msg("Apps Ditto may never use on this Mac"))
+    const added = current.deniedApps.length
+    const always = t(msg("{{count}} apps always protected"), {
+      count: current.builtinDeniedApps.length,
+    })
+    return added > 0
+      ? `${t(msg("{{count}} blocked by you"), { count: added })} · ${always}`
+      : always
+  }
+
   return (
     <Show
       when={localComputersEnabled() && api() && status()?.supported !== false}
     >
-      <SettingsGroup
-        title={t(msg("Local safety & kill switch"))}
-        data-testid="desktop-computer-safety"
-      >
+      <>
         <Show
           when={
             computerLiveAvailable() &&
@@ -188,7 +200,6 @@ export default function DesktopComputerSafety() {
           }
         >
           <SettingsRow
-            icon={<Shield class="h-4 w-4" />}
             title={t(msg("Computer Use"))}
             description={t(
               msg(
@@ -216,17 +227,10 @@ export default function DesktopComputerSafety() {
           />
         </Show>
         <SettingsRow
-          icon={
-            status()?.localStopped ? (
-              <ShieldOff class="h-4 w-4 text-destructive" />
-            ) : (
-              <Shield class="h-4 w-4" />
-            )
-          }
           title={
             status()?.localStopped
               ? t(msg("Stopped on this Mac"))
-              : t(msg("Mac-local STOP switch"))
+              : t(msg("Emergency stop"))
           }
           description={
             status()?.localStopped
@@ -237,7 +241,7 @@ export default function DesktopComputerSafety() {
                 )
               : t(
                   msg(
-                    "Immediately kills local computer sessions on this Mac. Also available from the menu bar and ⌘⇧⎋."
+                    "Ends everything Ditto is doing on this Mac. Also in the menu bar and on ⌘⇧⎋."
                   )
                 )
           }
@@ -273,105 +277,113 @@ export default function DesktopComputerSafety() {
           }
         />
 
-        <div class="grid gap-3 px-4 py-3">
-          <div class="grid gap-1">
-            <span class="text-xs font-medium text-foreground">
-              <T>Mac-local denied apps</T>
-            </span>
-            <p class="text-xs text-muted-foreground">
-              <T>
-                Apps listed here are blocked locally on this Mac before any
-                action runs. The server cannot override this list.
-              </T>
-            </p>
-          </div>
-
-          <form class="flex items-center gap-2" onSubmit={handleAddDeniedApp}>
-            <Input
-              value={appDraft()}
-              onInput={(e) => setAppDraft(e.currentTarget.value)}
-              aria-label={t(msg("App name or bundle ID to block"))}
-              placeholder={t(
-                msg("App name or bundle ID (e.g. Signal or com.apple.Notes)")
-              )}
-              disabled={busy()}
-              data-testid="desktop-denied-app-input"
-            />
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              disabled={busy() || !appDraft().trim()}
-              data-testid="desktop-denied-app-add"
-            >
-              <Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-              <T>Block</T>
-            </Button>
-          </form>
-
-          <Show when={(status()?.deniedApps.length ?? 0) > 0}>
-            <ul class="grid gap-1.5" data-testid="desktop-user-denied-apps">
-              <For each={status()?.deniedApps ?? []}>
-                {(appName) => (
-                  <li class="flex items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-1.5 text-xs">
-                    <span class="truncate font-mono text-foreground">
-                      {appName}
-                    </span>
-                    <button
-                      type="button"
-                      class="text-muted-foreground hover:text-destructive"
-                      disabled={busy()}
-                      aria-label={t(msg("Remove {{app}}"), { app: appName })}
-                      onClick={() => void handleRemoveDeniedApp(appName)}
-                    >
-                      <Trash2 class="h-3.5 w-3.5" />
-                    </button>
-                  </li>
+        <SettingsActionRow
+          title={t(msg("Blocked apps and activity"))}
+          description={blockedSummary()}
+          ariaLabel={t(msg("Blocked apps and activity"))}
+          ariaHaspopup="dialog"
+          openTestId="desktop-computer-safety-open"
+          trailing="chevron"
+          onActivate={() => setOpen(true)}
+        />
+        <SettingsDrawer
+          open={open()}
+          onOpenChange={setOpen}
+          title={t(msg("Blocked apps and activity"))}
+          description={t(
+            msg(
+              "Ditto can't use blocked apps. The list stays on this Mac, and the server can't override it."
+            )
+          )}
+        >
+          <div class="grid gap-6">
+            <form class="flex items-center gap-2" onSubmit={handleAddDeniedApp}>
+              <Input
+                value={appDraft()}
+                onInput={(e) => setAppDraft(e.currentTarget.value)}
+                aria-label={t(msg("App name or bundle ID to block"))}
+                placeholder={t(
+                  msg("App name or bundle ID (e.g. Signal or com.apple.Notes)")
                 )}
-              </For>
-            </ul>
-          </Show>
+                disabled={busy()}
+                data-testid="desktop-denied-app-input"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                disabled={busy() || !appDraft().trim()}
+                data-testid="desktop-denied-app-add"
+              >
+                <Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                <T>Block</T>
+              </Button>
+            </form>
 
-          <Show when={(status()?.builtinDeniedApps.length ?? 0) > 0}>
-            <div class="grid gap-1">
-              <span class="text-[11px] font-medium text-muted-foreground">
-                <T>Always protected on this Mac</T>
-              </span>
-              <div class="flex flex-wrap gap-1.5">
-                <For each={status()?.builtinDeniedApps ?? []}>
-                  {(entry) => (
-                    <span class="rounded-md border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground">
-                      {entry.label}
-                    </span>
-                  )}
-                </For>
-              </div>
-            </div>
-          </Show>
-
-          <Show when={logEntries().length > 0}>
-            <div class="grid gap-1 border-t border-border/60 pt-2">
-              <span class="text-[11px] font-medium text-muted-foreground">
-                <T>Recent local log entries</T>
-              </span>
-              <ul class="grid max-h-36 gap-1 overflow-y-auto text-[11px]">
-                <For each={logEntries().slice(0, 8)}>
-                  {(entry) => (
-                    <li class="flex items-center justify-between gap-2 rounded bg-muted/30 px-2 py-1">
+            <Show when={(status()?.deniedApps.length ?? 0) > 0}>
+              <ul class="grid gap-1.5" data-testid="desktop-user-denied-apps">
+                <For each={status()?.deniedApps ?? []}>
+                  {(appName) => (
+                    <li class="flex items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-1.5 text-xs">
                       <span class="truncate font-mono text-foreground">
-                        {entry.toolName} · {entry.decision}
+                        {appName}
                       </span>
-                      <span class="shrink-0 text-muted-foreground">
-                        {entry.outcome}
-                      </span>
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-destructive"
+                        disabled={busy()}
+                        aria-label={t(msg("Remove {{app}}"), { app: appName })}
+                        onClick={() => void handleRemoveDeniedApp(appName)}
+                      >
+                        <Trash2 class="h-3.5 w-3.5" />
+                      </button>
                     </li>
                   )}
                 </For>
               </ul>
-            </div>
-          </Show>
-        </div>
-      </SettingsGroup>
+            </Show>
+
+            <Show when={(status()?.builtinDeniedApps.length ?? 0) > 0}>
+              <div class="grid gap-2">
+                <span class="text-sm font-medium">
+                  <T>Always protected on this Mac</T>
+                </span>
+                <div class="flex flex-wrap gap-1.5">
+                  <For each={status()?.builtinDeniedApps ?? []}>
+                    {(entry) => (
+                      <span class="rounded-md border border-border/60 bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground">
+                        {entry.label}
+                      </span>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            <Show when={logEntries().length > 0}>
+              <div class="grid gap-2">
+                <span class="text-sm font-medium">
+                  <T>Recent activity on this Mac</T>
+                </span>
+                <ul class="grid gap-1 text-xs">
+                  <For each={logEntries().slice(0, 8)}>
+                    {(entry) => (
+                      <li class="flex items-center justify-between gap-2 rounded bg-muted/30 px-2 py-1">
+                        <span class="truncate font-mono text-foreground">
+                          {entry.toolName} · {entry.decision}
+                        </span>
+                        <span class="shrink-0 text-muted-foreground">
+                          {entry.outcome}
+                        </span>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
+            </Show>
+          </div>
+        </SettingsDrawer>
+      </>
     </Show>
   )
 }

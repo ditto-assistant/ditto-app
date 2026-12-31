@@ -123,6 +123,30 @@ describe("browser device store with OPFS", () => {
     expect((await reopened.loadDevice(uid))?.deviceId).toBe(record.deviceId)
   })
 
+  it("saves a device and its state together or not at all", async () => {
+    const store = createBrowserDeviceStore()
+    const first = await device()
+    await store.saveDevice(first, {
+      ...emptyVaultState(),
+      pendingJoin: first.deviceId,
+    })
+    expect((await store.loadState(uid)).pendingJoin).toBe(first.deviceId)
+    // The state is written first, then the device can't be stored.
+    const second = {
+      ...(await device()),
+      deviceId: `dev_${"b".repeat(32)}`,
+      platform: (() => {}) as never,
+    }
+    await expect(
+      store.saveDevice(second, {
+        ...emptyVaultState(),
+        pendingJoin: second.deviceId,
+      })
+    ).rejects.toThrow()
+    expect((await store.loadDevice(uid))?.deviceId).toBe(first.deviceId)
+    expect((await store.loadState(uid)).pendingJoin).toBe(first.deviceId)
+  })
+
   it("refuses exportable private keys before writing a device", async () => {
     const store = createBrowserDeviceStore()
     const record = await device()

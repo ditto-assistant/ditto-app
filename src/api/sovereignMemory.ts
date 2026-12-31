@@ -189,6 +189,9 @@ export type PullResponse = z.infer<typeof PullResponseSchema>
 /** `POST /epochs/rotate` (`sovereignsync.RotateRequest`). */
 export interface RotateRequest {
   revoke?: RosterEntryWire
+  /** An active device signs `rotationMessage`. Earlier apps leave these out. */
+  deviceId?: string
+  signature?: string
   namespaceId: string
   keybags: EpochKeybagWire[]
   newEpoch: number
@@ -217,6 +220,9 @@ export type ShredResult = z.infer<typeof ShredResultSchema>
 
 /** `POST /mpc/enroll` (`sovereignsync.MPCEnrollRequest`). */
 export interface MpcEnrollRequest {
+  /** An active device signs `mpcEnrollMessage`. */
+  deviceId?: string
+  signature?: string
   namespaceId: string
   /** SHA-384 launch measurement (48 bytes) this build pins. */
   pinnedLaunchMeasure: string
@@ -267,6 +273,10 @@ export const SOVEREIGN_ERROR_CODES = [
   "sovereign_mpc_quorum_unavailable",
   "sovereign_model_not_zdr",
   "sovereign_legacy_wallet_challenge",
+  "sovereign_encrypted_content",
+  "sovereign_account_leaving",
+  "sovereign_recent_sign_in_required",
+  "sovereign_device_proof_required",
   "sovereign_failed",
 ] as const
 export type SovereignErrorCode = (typeof SOVEREIGN_ERROR_CODES)[number]
@@ -276,8 +286,9 @@ export type SovereignErrorCode = (typeof SOVEREIGN_ERROR_CODES)[number]
  * the real one; tests pass an in-memory relay that enforces the same contract.
  */
 export interface SovereignTransport {
-  status(): Promise<SovereignStatus>
-  enroll(body: EnrollRequest): Promise<EnrollReceipt>
+  /** `expectedUserID` drops the call if another account became active. */
+  status(expectedUserID?: string): Promise<SovereignStatus>
+  enroll(body: EnrollRequest, expectedUserID?: string): Promise<EnrollReceipt>
   keybag(): Promise<Keybag>
   appendRoster(entry: RosterEntryWire): Promise<AppendResult>
   /** Base64 CBOR envelopes, at most 16 per call. */
@@ -296,13 +307,17 @@ const assertHexNamespace = (namespaceId: string) => {
   if (!/^[0-9a-f]{64}$/.test(namespaceId)) throw new Error("bad namespace id")
 }
 
-export const getSovereignStatus = () =>
-  fetchDittoAPIOrThrow(SOVEREIGN_STATUS_URL, SovereignStatusSchema)
+export const getSovereignStatus = (expectedUserID?: string) =>
+  fetchDittoAPIOrThrow(SOVEREIGN_STATUS_URL, SovereignStatusSchema, {
+    expectedUserID,
+    cache: "no-store",
+  })
 
-export const enrollSovereign = (body: EnrollRequest) =>
+export const enrollSovereign = (body: EnrollRequest, expectedUserID?: string) =>
   fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/enroll`, EnrollReceiptSchema, {
     method: "POST",
     body,
+    expectedUserID,
   })
 
 export const getSovereignKeybag = () =>

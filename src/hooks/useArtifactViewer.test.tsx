@@ -33,7 +33,9 @@ import {
   selectedArtifactViewerAgentId,
   selectedArtifactViewerId,
   setRightPaneTab,
+  setRightSidebarDirectPreview,
   setRightSidebarOpen,
+  takeDirectPreviewOpener,
   useArtifactViewer,
 } from "./useArtifactViewer"
 import { filePreviewRequest, resetFilePreviewRequests } from "@/lib/filePreview"
@@ -187,5 +189,62 @@ describe("useArtifactViewer", () => {
     } finally {
       release()
     }
+  })
+
+  describe("the control that opened a direct preview", () => {
+    const addButton = (parent: HTMLElement = document.body) => {
+      const button = document.createElement("button")
+      parent.append(button)
+      return button
+    }
+
+    beforeEach(() => {
+      document.body.replaceChildren()
+      setRightSidebarDirectPreview(false)
+      takeDirectPreviewOpener()
+      flush()
+    })
+
+    it("is the latest attachment opened from the chat, and is given once", () => {
+      const { result } = renderHook(() => useArtifactViewer())
+      const first = addButton()
+      const second = addButton()
+      first.focus()
+      result.viewArtifact("artifact-1")
+      flush()
+      second.focus()
+      result.viewArtifact("artifact-2")
+      flush()
+      expect(takeDirectPreviewOpener()).toBe(second)
+      expect(takeDirectPreviewOpener()).toBeNull()
+    })
+
+    it("stays in the chat when a link inside the preview opens another file", () => {
+      const { result } = renderHook(() => useArtifactViewer())
+      const attachment = addButton()
+      attachment.focus()
+      result.viewArtifact("artifact-1")
+      flush()
+      const pane = document.createElement("section")
+      pane.id = "v2-context-right-pane"
+      document.body.append(pane)
+      addButton(pane).focus()
+      result.viewArtifact("artifact-2")
+      flush()
+      expect(takeDirectPreviewOpener()).toBe(attachment)
+    })
+
+    it("is not recorded for a file opened from the Chat details overview", () => {
+      const { result } = renderHook(() => useArtifactViewer())
+      const pane = document.createElement("section")
+      pane.id = "v2-context-right-pane"
+      document.body.append(pane)
+      setRightSidebarOpen(true)
+      flush()
+      addButton(pane).focus()
+      result.viewArtifact("artifact-1")
+      flush()
+      expect(takeDirectPreviewOpener()).toBeNull()
+    })
   })
 })

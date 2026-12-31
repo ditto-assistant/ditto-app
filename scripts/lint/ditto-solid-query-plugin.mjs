@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+
 const QUERY_HOOK_NAMES = new Set([
   "createInfiniteQuery",
   "createQuery",
@@ -89,7 +93,7 @@ const FUNCTION_TYPES = new Set([
 const HOOK_RESULT_CALLEE = /^(?:use|create)[A-Z]/
 
 function escapeIdentifierForRegex(name) {
-  return name.replace(/\$/g, "\\$")
+  return name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")
 }
 
 function jsxElementName(node) {
@@ -1469,6 +1473,41 @@ function isSharedFocusRestoreFile(filename) {
   )
 }
 
+function isSharedComposingKeyFile(filename) {
+  return /(?:^|\/)src\/lib\/isComposingKey\.[cm]?[jt]sx?$/.test(filename)
+}
+
+function isLintTestFile(filename) {
+  return /\.test\.[cm]?[jt]sx?$/.test(filename)
+}
+
+function isKeyCode229Literal(node) {
+  return node?.type === "Literal" && node.value === 229
+}
+
+function isKeyCodeMember(node) {
+  if (!isMemberExpression(node)) return false
+  if (node.property?.name === "keyCode") return true
+  return (
+    node.computed === true &&
+    node.property?.type === "Literal" &&
+    node.property.value === "keyCode"
+  )
+}
+
+function isInlineKeyCode229Check(node) {
+  if (node?.type !== "BinaryExpression") return false
+  if (!["===", "!==", "==", "!="].includes(node.operator)) return false
+  return (
+    (isKeyCodeMember(node.left) && isKeyCode229Literal(node.right)) ||
+    (isKeyCode229Literal(node.left) && isKeyCodeMember(node.right))
+  )
+}
+
+function isLocalComposingKeyName(name) {
+  return name === "isComposingKey"
+}
+
 function isMemberExpression(node) {
   return (
     node?.type === "MemberExpression" || node?.type === "StaticMemberExpression"
@@ -1752,6 +1791,245 @@ function isLocalFocusRestoreName(name) {
   )
 }
 
+const LOADING_DISABLED_EXPR =
+  /Loading|Pending|Busy|Fetching|Saving|Submitting|Uploading|Mutating/i
+
+const loadingDisabledButtonBaseline = loadLoadingDisabledButtonBaseline()
+
+function loadLoadingDisabledButtonBaseline() {
+  const path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "loading-disabled-button-baseline.json"
+  )
+  try {
+    return JSON.parse(readFileSync(path, "utf8"))
+  } catch (error) {
+    throw new Error(
+      `Failed to load loading-disabled-button-baseline.json: ${String(error)}`
+    )
+  }
+}
+
+function repoRelativeLintPath(filename) {
+  const normalized = String(filename ?? "").replaceAll("\\", "/")
+  if (normalized.startsWith("src/") || normalized.startsWith("apps/")) {
+    return normalized
+  }
+  const markers = ["/src/", "/apps/", "/scripts/"]
+  for (const marker of markers) {
+    const index = normalized.lastIndexOf(marker)
+    if (index >= 0) return normalized.slice(index + 1)
+  }
+  return normalized
+}
+
+function loadingDisabledExpression(element) {
+  const expression = jsxAttributeExpression(element, "disabled")
+  if (!expression) return null
+  return expression
+}
+
+const noLoadingDisabledButtonRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow native disabled on buttons while they load; native disabled drops keyboard focus to body.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          ignoreBaseline: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      loadingDisabledButton:
+        "Do not set native disabled on a <button> while it loads. Native disabled drops keyboard focus to <body> (PR #5729). Keep the control focusable with aria-disabled and aria-busy (busyControlAttrs from @/lib/busyControlAttrs), and ignore clicks while busy. Shared <Button> already holds focus when a focused button becomes disabled.",
+    },
+  },
+  create(context) {
+    const ignoreBaseline = context.options?.[0]?.ignoreBaseline === true
+    const filename = repoRelativeLintPath(lintFilename(context))
+    const hits = []
+
+    return {
+      JSXElement(node) {
+        if (jsxElementName(node) !== "button") return
+        const expression = loadingDisabledExpression(node)
+        if (!expression) return
+        const source = context.sourceCode.getText(expression)
+        if (!LOADING_DISABLED_EXPR.test(source)) return
+        hits.push(node)
+      },
+      "Program:exit"() {
+        const allowed = ignoreBaseline
+          ? 0
+          : Number(loadingDisabledButtonBaseline[filename] ?? 0)
+        if (hits.length <= allowed) return
+        for (const node of hits) {
+          context.report({ node, messageId: "loadingDisabledButton" })
+        }
+      },
+    }
+  },
+}
+
+const rawErrorMessageBaseline = loadRawErrorMessageBaseline()
+
+function loadRawErrorMessageBaseline() {
+  const path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "raw-error-message-baseline.json"
+  )
+  try {
+    return JSON.parse(readFileSync(path, "utf8"))
+  } catch (error) {
+    throw new Error(
+      `Failed to load raw-error-message-baseline.json: ${String(error)}`
+    )
+  }
+}
+
+function isToastErrorCall(node) {
+  const callee = node?.callee
+  if (!isMemberExpression(callee)) return false
+  return (
+    isNamedIdentifier(callee.object, "toast") &&
+    (callee.property?.name === "error" || callee.property?.value === "error")
+  )
+}
+
+function containsRawErrorMessage(node) {
+  const stack = [node]
+  const seen = new Set()
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (!current || typeof current !== "object" || seen.has(current)) continue
+    seen.add(current)
+    if (
+      isMemberExpression(current) &&
+      (current.property?.name === "message" ||
+        current.property?.value === "message")
+    ) {
+      return true
+    }
+    if (
+      current.type === "CallExpression" &&
+      (current.callee?.name === "getErrorMessage" ||
+        current.callee?.property?.name === "getErrorMessage")
+    ) {
+      return true
+    }
+    for (const [key, value] of Object.entries(current)) {
+      if (key === "parent" || key === "range" || key === "loc") continue
+      if (Array.isArray(value)) {
+        for (const item of value) stack.push(item)
+      } else if (value && typeof value === "object" && value.type) {
+        stack.push(value)
+      }
+    }
+  }
+  return false
+}
+
+const noRawErrorMessageRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow toasting raw error.message; use notifyError so copy comes from machine fields.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          ignoreBaseline: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      rawErrorMessage:
+        "Do not toast raw error.message. User-facing errors must go through notifyError(error, t, { operation }) or toUserFacingError so copy comes from backend code/action/status, not backend text (AGENTS.md; PRs #3868 and #4198).",
+    },
+  },
+  create(context) {
+    const ignoreBaseline = context.options?.[0]?.ignoreBaseline === true
+    const filename = lintFilename(context).replaceAll("\\", "/")
+    if (/\.test\.[cm]?[jt]sx?$/.test(filename)) return {}
+    const relative = (() => {
+      if (filename.startsWith("src/") || filename.startsWith("apps/")) {
+        return filename
+      }
+      const markers = ["/src/", "/apps/"]
+      for (const marker of markers) {
+        const index = filename.lastIndexOf(marker)
+        if (index >= 0) return filename.slice(index + 1)
+      }
+      return filename
+    })()
+    const hits = []
+
+    return {
+      CallExpression(node) {
+        if (!isToastErrorCall(node)) return
+        if (
+          (node.arguments ?? []).some((arg) => containsRawErrorMessage(arg))
+        ) {
+          hits.push(node)
+        }
+      },
+      "Program:exit"() {
+        const allowed = ignoreBaseline
+          ? 0
+          : Number(rawErrorMessageBaseline[relative] ?? 0)
+        if (hits.length <= allowed) return
+        for (const node of hits) {
+          context.report({ node, messageId: "rawErrorMessage" })
+        }
+      },
+    }
+  },
+}
+
+const noInlineComposingKeyRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow inline IME composition checks; use isComposingKey from @/lib/isComposingKey.",
+    },
+    messages: {
+      inlineComposingKey:
+        "Do not copy the IME composition check (isComposing / keyCode 229). Call isComposingKey(event) from @/lib/isComposingKey so confirming Enter during composition is never treated as a command.",
+    },
+  },
+  create(context) {
+    const filename = lintFilename(context)
+    if (isSharedComposingKeyFile(filename) || isLintTestFile(filename)) {
+      return {}
+    }
+
+    return {
+      BinaryExpression(node) {
+        if (!isInlineKeyCode229Check(node)) return
+        context.report({ node, messageId: "inlineComposingKey" })
+      },
+      FunctionDeclaration(node) {
+        if (!isLocalComposingKeyName(nodeName(node.id))) return
+        context.report({ node: node.id, messageId: "inlineComposingKey" })
+      },
+      VariableDeclarator(node) {
+        if (!isLocalComposingKeyName(nodeName(node.id))) return
+        context.report({ node: node.id, messageId: "inlineComposingKey" })
+      },
+    }
+  },
+}
+
 const noLocalFocusRestoreRule = {
   meta: {
     type: "problem",
@@ -1829,6 +2107,12 @@ export const rules = {
   "no-for-key-map-lookup": noForKeyMapLookupRule,
 
   "no-local-focus-restore": noLocalFocusRestoreRule,
+
+  "no-inline-composing-key": noInlineComposingKeyRule,
+
+  "no-loading-disabled-button": noLoadingDisabledButtonRule,
+
+  "no-raw-error-message": noRawErrorMessageRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

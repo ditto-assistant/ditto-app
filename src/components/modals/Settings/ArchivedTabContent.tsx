@@ -13,6 +13,7 @@ import {
   deep,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -39,11 +40,15 @@ import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useThreads } from "@/hooks/useThreads"
+import { archivedSessionsBaseKey, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { hasErrorStatus } from "@/types/errors"
+
+const rowId = (sessionId: string) => `archived-agent-${sessionId}`
 
 const ArchivedTabContent: Component = () => {
   const t = useT()
@@ -63,7 +68,7 @@ const ArchivedTabContent: Component = () => {
     // FUNCTION form so the active-graph kg_id is TRACKED reactively — a plain
     // array would freeze the value at mount and the list (plus delete-forever)
     // would stay pinned to the main graph after switching.
-    queryKey: () => ["sessions", "archived", activeKgID()],
+    queryKey: () => archivedSessionsBaseKey(activeKgID()),
     url: (userId) =>
       `/api/v3/users/${userId}/sessions?status=archived&limit=100` +
       (activeKgID() ? `&kg=${encodeURIComponent(activeKgID()!)}` : ""),
@@ -127,12 +132,54 @@ const ArchivedTabContent: Component = () => {
     )
   })
 
+  let listRegion: HTMLDivElement | undefined
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
+
+  /**
+   * A restored or deleted row takes the pressed control with it, which drops
+   * focus to the page. Call before the write: once the row is gone, the same
+   * control on the next row is focused, else the previous row's, else the list
+   * itself. The search field is avoided because focusing it opens the on-screen
+   * keyboard.
+   */
+  const holdFocusForRemoval = (
+    sessionId: string,
+    action: "unarchive" | "more"
+  ) => {
+    const ids = filteredSessions().map((session) => session.id)
+    const index = ids.indexOf(sessionId)
+    const neighbours = [
+      ...ids.slice(index + 1),
+      ...ids.slice(0, Math.max(index, 0)).reverse(),
+    ]
+    // Holding Enter must not go on to restore every agent below.
+    ignoreHeldKey()
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(
+      () => {
+        // Still listed: the write has not finished, so its control comes back.
+        if (document.getElementById(rowId(sessionId))) return null
+        for (const id of neighbours) {
+          const control = document
+            .getElementById(rowId(id))
+            ?.querySelector<HTMLElement>(`[data-archived-action="${action}"]`)
+          if (control) return control
+        }
+        return listRegion
+      },
+      { preventScroll: true, windowMs: 10_000 }
+    )
+  }
+
   const handleUnarchive = async (session: Session) => {
+    holdFocusForRemoval(session.id, "unarchive")
     try {
       await updateThread(session.id, { status: "active" })
       track("threads", { action: "unarchive", entry: "settings_archive" })
       toast.success(t(msg("Agent restored")))
     } catch {
+      releaseFocus?.()
       toast.error(t(msg("Failed to restore agent")))
     }
   }
@@ -151,6 +198,7 @@ const ArchivedTabContent: Component = () => {
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: async () => {
+        holdFocusForRemoval(session.id, "more")
         try {
           await deleteThread(session.id)
           track("threads", {
@@ -159,6 +207,7 @@ const ArchivedTabContent: Component = () => {
           })
           toast.success(t(msg("Agent deleted")))
         } catch {
+          releaseFocus?.()
           toast.error(t(msg("Failed to delete agent")))
         }
       },
@@ -199,110 +248,131 @@ const ArchivedTabContent: Component = () => {
             <T>Search covers only the 100 archived agents shown here.</T>
           </p>
         </Show>
-        <Switch>
-          {/* Error state — gated on "nothing to show" so a failed background
-                refetch keeps the last-known list on screen. */}
-          <Match when={archivedQuery.isError && archivedSessions.length === 0}>
-            <ErrorState
-              title={t(msg("Couldn't load archived agents"))}
-              message={t(
-                msg(
-                  "Something went wrong fetching your archived agents. Check your connection and try again."
-                )
-              )}
-              onRetry={() => archivedQuery.refetch()}
-            />
-          </Match>
-          {/* Skeleton only while nothing is on screen yet — a background
-              refetch must not blank the settled list (#2623). */}
-          <Match
-            when={archivedSessions.length === 0 && archivedQuery.isPending}
-          >
-            <SettingsEmpty
-              icon={<LoaderCircle class="h-5 w-5 animate-spin" />}
-              title={<T>Loading archived agents</T>}
-            />
-          </Match>
-          <Match when={archivedSessions.length === 0}>
-            <SettingsEmpty
-              icon={<ArchiveRestore class="h-5 w-5" />}
-              title={<T>No archived agents</T>}
-              description={
-                <T>
-                  Agents you archive will appear here. You can restore or
-                  permanently delete them.
-                </T>
-              }
-            />
-          </Match>
-          <Match when={true}>
-            <Show
-              when={filteredSessions().length > 0}
-              fallback={
-                <SettingsEmpty
-                  icon={<Search class="h-5 w-5" />}
-                  title={<T>No archived agents match this search</T>}
-                  description={<T>Try another name.</T>}
-                />
-              }
+        <div
+          ref={(element) => {
+            listRegion = element
+          }}
+          role="group"
+          aria-label={t(msg("Archived agents"))}
+          tabindex={-1}
+          class="outline-none"
+        >
+          <Switch>
+            {/* Error state — gated on "nothing to show" so a failed background
+                  refetch keeps the last-known list on screen. */}
+            <Match
+              when={archivedQuery.isError && archivedSessions.length === 0}
             >
-              <div>
-                <For each={filteredSessions()}>
-                  {(session) => (
-                    <div class="settings-row">
-                      <div class="min-w-0 flex-1">
-                        <div class="truncate text-sm font-medium text-foreground">
-                          {session.title || t(msg("Untitled Agent"))}
+              <ErrorState
+                title={t(msg("Couldn't load archived agents"))}
+                message={t(
+                  msg(
+                    "Something went wrong fetching your archived agents. Check your connection and try again."
+                  )
+                )}
+                onRetry={() => archivedQuery.refetch()}
+              />
+            </Match>
+            {/* Skeleton only while nothing is on screen yet — a background
+                refetch must not blank the settled list (#2623). */}
+            <Match
+              when={archivedSessions.length === 0 && archivedQuery.isPending}
+            >
+              <SettingsEmpty
+                icon={<LoaderCircle class="h-5 w-5 animate-spin" />}
+                title={<T>Loading archived agents</T>}
+              />
+            </Match>
+            <Match when={archivedSessions.length === 0}>
+              <SettingsEmpty
+                icon={<ArchiveRestore class="h-5 w-5" />}
+                title={<T>No archived agents</T>}
+                description={
+                  <T>
+                    Agents you archive will appear here. You can restore or
+                    permanently delete them.
+                  </T>
+                }
+              />
+            </Match>
+            <Match when={true}>
+              <Show
+                when={filteredSessions().length > 0}
+                fallback={
+                  <SettingsEmpty
+                    icon={<Search class="h-5 w-5" />}
+                    title={<T>No archived agents match this search</T>}
+                    description={<T>Try another name.</T>}
+                  />
+                }
+              >
+                <div>
+                  <For each={filteredSessions()}>
+                    {(session) => (
+                      <div id={rowId(session.id)} class="settings-row">
+                        <div class="min-w-0 flex-1">
+                          <div class="truncate text-sm font-medium text-foreground">
+                            {session.title || t(msg("Untitled Agent"))}
+                          </div>
+                          <div class="text-xs text-muted-foreground">
+                            <T>Archived agent - updated</T>{" "}
+                            {formatDate(session.updatedAt)}
+                          </div>
                         </div>
-                        <div class="text-xs text-muted-foreground">
-                          <T>Archived agent - updated</T>{" "}
-                          {formatDate(session.updatedAt)}
-                        </div>
-                      </div>
-                      <Show when={isWritable()}>
-                        <div class="flex shrink-0 items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleUnarchive(session)}
-                            aria-label={t(msg("Unarchive {{name}}"), {
-                              name: session.title || t(msg("agent")),
-                            })}
-                          >
-                            <ArchiveRestore class="h-4 w-4" />
-                            <T>Unarchive</T>
-                          </Button>
-                          <DropdownMenu placement="bottom-end">
-                            <DropdownMenuTrigger
-                              class="flex size-11 items-center justify-center rounded-lg hover:bg-accent focus-visible:ring-2"
-                              aria-label={t(msg("More actions for {{name}}"), {
-                                name: session.title || t(msg("Untitled Agent")),
+                        <Show when={isWritable()}>
+                          <div class="flex shrink-0 items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              data-archived-action="unarchive"
+                              onClick={() => handleUnarchive(session)}
+                              aria-label={t(msg("Unarchive {{name}}"), {
+                                name: session.title || t(msg("agent")),
                               })}
                             >
-                              <span aria-hidden="true">•••</span>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent class="portal-scope">
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onSelect={() => handleDeleteForever(session)}
-                                aria-label={t(msg("Delete {{name}} forever"), {
-                                  name: session.title || t(msg("agent")),
-                                })}
+                              <ArchiveRestore class="h-4 w-4" />
+                              <T>Unarchive</T>
+                            </Button>
+                            <DropdownMenu placement="bottom-end">
+                              <DropdownMenuTrigger
+                                data-archived-action="more"
+                                class="flex size-11 items-center justify-center rounded-lg hover:bg-accent focus-visible:ring-2"
+                                aria-label={t(
+                                  msg("More actions for {{name}}"),
+                                  {
+                                    name:
+                                      session.title || t(msg("Untitled Agent")),
+                                  }
+                                )}
                               >
-                                <Trash2 class="h-4 w-4" />
-                                <T>Delete forever</T>
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </Show>
-                    </div>
-                  )}
-                </For>
-              </div>
-            </Show>
-          </Match>
-        </Switch>
+                                <span aria-hidden="true">•••</span>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent class="portal-scope">
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onSelect={() => handleDeleteForever(session)}
+                                  aria-label={t(
+                                    msg("Delete {{name}} forever"),
+                                    {
+                                      name: session.title || t(msg("agent")),
+                                    }
+                                  )}
+                                >
+                                  <Trash2 class="h-4 w-4" />
+                                  <T>Delete forever</T>
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </Match>
+          </Switch>
+        </div>
       </SettingsGroup>
     </SettingsPage>
   )

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Temporary chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clear expired chats automatically",
+          "description": "Expired temporary chats are now removed from your device when Ditto starts and while it’s open, instead of waiting until you open Temporary Chats again. Updated notices also explain that Ditto and its AI providers process messages and what Ditto saves on its servers."
+        }
+      ]
+    }
+  ]
+}

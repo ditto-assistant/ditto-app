@@ -5,6 +5,7 @@ import type { Memory } from "@/api/memories"
 import { useUnifiedMemorySearch } from "./useUnifiedMemorySearch"
 
 const mocks = vi.hoisted(() => ({
+  graph: "",
   searchSubjects: vi.fn(),
   linked: vi.fn(),
   searchMemories: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "search-user" }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => mocks.graph,
 }))
 vi.mock("@/api/kg", () => ({
   searchSubjects: mocks.searchSubjects,
@@ -33,10 +34,47 @@ const memory: Memory = {
   output: [],
 }
 
-describe("useUnifiedMemorySearch cancellation", () => {
+describe("useUnifiedMemorySearch", () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    mocks.graph = ""
     mocks.searchSubjects.mockResolvedValue({ ok: { results: [] } })
+  })
+
+  it("reports a subject API error alongside a rejected memory search", async () => {
+    mocks.searchSubjects.mockResolvedValue({ err: new Error("Offline") })
+    mocks.searchMemories.mockRejectedValue(new Error("Offline"))
+    const { result } = renderHook(useUnifiedMemorySearch)
+    await result.search("Research")
+    flush()
+    expect(result.error).toBe("Search failed. Please try again.")
+  })
+
+  it("keeps memory matches when the subject API returns an error", async () => {
+    mocks.searchSubjects.mockResolvedValue({ err: new Error("Offline") })
+    mocks.searchMemories.mockResolvedValue({ memories: [memory], details: {} })
+    const { result } = renderHook(useUnifiedMemorySearch)
+    await result.search("Research")
+    flush()
+    expect(result.error).toBeNull()
+    expect(result.memories).toEqual([{ ...memory, kgID: "" }])
+  })
+
+  it("says which Space each memory was found in", async () => {
+    mocks.graph = "app_team_owner"
+    mocks.searchMemories.mockResolvedValue({ memories: [memory], details: {} })
+    const { result } = renderHook(useUnifiedMemorySearch)
+    await result.search("Research")
+    flush()
+    expect(result.memories[0]?.kgID).toBe("app_team_owner")
+  })
+
+  it("accepts an empty subject response when memory search fails", async () => {
+    mocks.searchMemories.mockRejectedValue(new Error("Offline"))
+    const { result } = renderHook(useUnifiedMemorySearch)
+    await result.search("Research")
+    flush()
+    expect(result.error).toBeNull()
   })
 
   it("does not expand subjects when the search was cleared", async () => {
@@ -101,7 +139,7 @@ describe("useUnifiedMemorySearch cancellation", () => {
       flush()
       expect(result.searchTerm).toBe("fresh query")
       flush()
-      expect(result.memories).toEqual([freshMemory])
+      expect(result.memories).toEqual([{ ...freshMemory, kgID: "" }])
       flush()
       expect(result.isSearching).toBe(false)
     }

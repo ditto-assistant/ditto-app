@@ -21,6 +21,7 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
+import { parseUrl } from "@/lib/parseUrl"
 import { queryData } from "@/lib/queryData"
 import { BrowserSessionCard } from "./BrowserSessionCard"
 import { useCardOutcome } from "./cardOutcome"
@@ -140,7 +141,7 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
     // chose it that way; a result that names any other login fails closed.
     let lookup = pageUrl
     if (siteGrant()) {
-      const url = URL.canParse(pageUrl) ? new URL(pageUrl) : undefined
+      const url = parseUrl(pageUrl)
       const host = url?.hostname.replace(/\.$/, "")
       if (
         !url ||

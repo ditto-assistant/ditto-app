@@ -8,12 +8,20 @@ permissions. The workflow provisions no backend and mints no QA accounts by
 default. `[backend:prod]` explicitly selects the same behavior.
 
 For backend changes or isolated test data, add `[backend:main]` or
-`[backend:feature/my-branch]`. The workflow deploys that backend branch at
-`https://pr-N-api.heyditto.ai` with a tester database, links it to the Firebase
-preview, and publishes a Backroom link for staff test logins. The database starts empty with migrations and synthetic test accounts.
+`[backend:feature/my-branch]`. The workflow deploys an isolated backend with a
+synthetic tester database, links it to the preview build, and mints test
+accounts. The database starts empty with migrations and synthetic test accounts.
 Rerun the preview after a backend push. Retrying
 the same backend commit preserves its healthy database. Closing the owning
 frontend PR removes the backend and database.
+
+**Public PR hygiene:** this repository is public. Preview deployments report a
+clean `Deploy Preview` status check without posting preview URLs in PR comments
+or check runs, and public test-account comments list minted handles, tiers, and
+status without preview addresses, email addresses, or credentials. Do not paste
+temporary preview URLs (including `.web.app` channels) or test credentials into
+public PR descriptions, comments, or logs. Maintainers retrieve preview URLs
+and test credentials through internal tooling.
 
 Use `[backend:preview/pr-N]` to share an existing frontend PR backend.
 The old `qa` and `staging` markers are retired. Pinned builds lock the Dev
@@ -46,37 +54,36 @@ identities or hosting channels. Database title markers cannot select imports.
 
 ### Preview test accounts
 
-An isolated preview mints deterministic QA logins so an agent
-can sign in with email + password and test the PR itself. The roster is maintained in
-Backroom (Preview accounts) and served by every preview-mode backend at
+An isolated preview mints deterministic QA logins so automated checks and
+maintainers can sign in with email + password and test the PR itself. The
+roster is served by every preview-mode backend at
 `GET /api/v2/preview-test-accounts/roster`; the workflow mints whatever that
 returns. When the backend serves no roster (an older branch, or a lane outside
 preview mode) it falls back to the checked-in `scripts/preview-test-accounts.json`
 (free, spark, strong and hero accounts, some with a zero or large balance, some
 pre-seeded with fake memories). The sticky comment names which source was used. The
-workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
-with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
-backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set
-the tier, balance and memories. The account table (handles, emails, tiers,
-lane and backend commit) is posted in a sticky PR comment starting with
-`<!-- preview-test-accounts -->`; read it with `gh pr view <N> --comments` or
-`gh api`. **This repository is public, so the password is never posted** — not
-in the comment, the job summary, a log or an artifact. All accounts of a
-preview share one password derived from the `PREVIEW_LOGIN_SECRET` GitHub Actions
-secret (the scripts read it as `PREVIEW_TEST_ACCOUNT_SECRET`). It was renamed
-when it was rotated for the public flip, so a stale branch's workflow finds no
-secret and cannot post a password, and the PR-preview mint step runs the
-default branch's script from `.preview-control`. Staff read it in Backroom → **Preview logins**
-(`https://backroom.heyditto.ai/preview-logins?scope=pr<N>`, which the comment
-links) and agents call the Backroom MCP tool `get_preview_login` with `pr<N>`,
-`be-<N>` or `br-<N>`. Backroom derives it from the same value (its `PREVIEW_TEST_ACCOUNT_SECRET`
-Worker secret), so rotating it means updating both places. Never paste it into a PR,
-issue, commit or public log.
+workflow creates one Firebase user per entry with uid `preview-pr<N>-<handle>`,
+then signs in as each user and calls the backend's preview-only
+`POST /api/v2/users/{uid}/preview-test-account` to set the tier, balance and
+memories. On public `ditto-app` PRs, the sticky `<!-- preview-test-accounts -->`
+comment lists minted handles, tiers, balances, and status without preview URLs,
+test account email addresses, or passwords; read it with `gh pr view <N> --comments`
+or `gh api`. **This repository is public, so preview URLs, test account emails,
+and passwords are never posted** on PR comments, job summaries, logs, or
+artifacts. All accounts of a preview share one password derived from the
+`PREVIEW_LOGIN_SECRET` GitHub Actions secret (the scripts read it as
+`PREVIEW_TEST_ACCOUNT_SECRET`), and the PR-preview mint step runs the default
+branch's script from `.preview-control`. Maintainers retrieve preview addresses
+and credentials through internal preview tooling. Never paste preview URLs or
+test credentials into a PR, issue, commit or public log.
 
 Override the roster for one PR with a body block such as
 `<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","memories":true}]} -->`
 or disable minting with `<!-- preview-accounts none -->`, then edit the title to
-retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
+retrigger the preview. `"fixtureState":"fresh"` mints an account that has not
+accepted the Terms, for first-run testing. The automated preview checks never
+sign in as one, so list at least one other account or those checks are skipped.
+`handle` is lowercase kebab-case; `planTier` is free,
 spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
 `true` or `{"seed": 101, "count": 24}` (max 200); `orgRole` is `owner`, `admin`
 or `member` of a company the preview backend seeds (`orgSlug` names it, default The backend requires `orgSlug` to start with `<scope>-` and refuses companies created outside the preview, so rosters cannot reach another preview's or a real company.
@@ -171,7 +178,10 @@ Cloudflare-proxied CNAME to Firebase (`ditto-app-dev.web.app`, see infra
 **with the query on the first load**: the app stores the choice in that
 origin's localStorage and keeps talking to `be-N` until you open the staging
 frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
-separate origin, so a preview override never leaks into it.
+separate origin, so a preview override never leaks into it, and
+`src/lib/apiBase.ts` ignores `?apiBase=` and any stored override on the hosts
+customers use (`app.heyditto.ai`, `assistant.heyditto.ai`): the same unpinned
+build is served there.
 
 Provision from this repository (GitHub Actions, same `DITTOBOX_*` SSH
 secrets as the PR preview flow):
@@ -192,11 +202,11 @@ accounts are `be<N>-<handle>@preview-test.heyditto.ai` with uid
 `N`. The default roster is used (there is no frontend PR body to override it).
 
 The sticky `<!-- preview-test-accounts -->` comment is posted on the **backend**
-PR using `BACKEND_REPO_COMMENT_TOKEN` — a fine-grained PAT (or GitHub App
-token) on `ditto-assistant/backend` with _Pull requests: write_. If that secret
-is missing or cannot write the PR, the same markdown lands in the job summary
-and in the `preview-test-accounts-be-N` artifact. Neither carries the
-password; read it in Backroom (`get_preview_login` with `be-<N>`). `destroy` removes the lane and the Firebase users for scope `be<N>`.
+PR (a private repository) using `BACKEND_REPO_COMMENT_TOKEN` — a fine-grained
+PAT (or GitHub App token) on `ditto-assistant/backend` with _Pull requests: write_.
+Public job summaries and artifacts in this repository omit preview URLs, email
+addresses, and passwords. `destroy` removes the lane and the Firebase users for
+scope `be<N>`.
 Concurrency is per backend PR, and a redeploy at the same backend commit keeps
 its database, as with `pr-N`.
 
@@ -269,8 +279,8 @@ else in this repo can:
   exist for; a unit test's unmount/remount keeps the same JS context.
 
 ```
-PREVIEW_URL=<preview> QA_EMAIL=prN-hero@preview-test.heyditto.ai \
-  QA_PASSWORD=<from Backroom: get_preview_login pr<N>> bun scripts/tests/preview-draft-durability-smoke.ts
+PREVIEW_URL=<preview> QA_EMAIL=<preview test email> \
+  QA_PASSWORD=<preview test password> bun scripts/tests/preview-draft-durability-smoke.ts
 ```
 
 Add `--await-deploy`, then push a commit, to exercise the update path across a

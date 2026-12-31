@@ -38,7 +38,7 @@ export interface XMediaApprovalCardProps {
   media: readonly XMediaAttachmentItem[]
   accountTier?: XAccountTier
   errorMessage?: string
-  /** Called ONLY when the user explicitly clicks Approve & Upload. */
+  /** Called ONLY when the user explicitly clicks Approve & upload. */
   onApprove: () => void
   onDiscard: () => void
 }
@@ -299,7 +299,7 @@ export const XMediaApprovalCard: Component<XMediaApprovalCardProps> = (
             </Show>
             {props.status === "uploading"
               ? "Uploading from device..."
-              : "Approve & Upload"}
+              : "Approve & upload"}
           </Button>
           <Button
             size="sm"

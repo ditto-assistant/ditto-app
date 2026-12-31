@@ -2,7 +2,7 @@
 
 const fs = require("node:fs")
 const path = require("node:path")
-const { redact } = require("./memory.cjs")
+const { notACodingChat, redact } = require("./memory.cjs")
 
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 const DEFAULT_EMBED_MODEL = "embeddinggemma"
@@ -768,7 +768,7 @@ class LocalHarness {
       const results = []
       let truncated = false
       let totalBytes = 0
-      for (const mem of (Array.isArray(rawMemories) ? rawMemories : []).slice(0, limit)) {
+      for (const mem of (Array.isArray(rawMemories) ? rawMemories : []).filter(notACodingChat).slice(0, limit)) {
         const rawText =
           mem?.summary ||
           [mem?.prompt, mem?.response].filter(Boolean).join(" — ") ||

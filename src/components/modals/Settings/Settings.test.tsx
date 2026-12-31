@@ -8,7 +8,19 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createMemo, createSignal, Loading } from "solid-js"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
+import { setConfirmIdentityHandler } from "@/lib/confirmIdentity"
+import * as firebase from "@/lib/firebase"
+import { DittoHTTPError } from "@/types/errors"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleSettingsTabItems } from "./settingsNav"
 import StudioSettingsNav from "@/components/shell/StudioSettingsNav"
@@ -31,7 +43,11 @@ async function press(element: HTMLElement) {
 const mocks = vi.hoisted(() => ({
   closeSettingsModal: vi.fn(),
   showConfirmationDialog: vi.fn(),
+  featureOn: true,
   signOut: vi.fn(),
+  deleteUserAccount: vi.fn(),
+  refreshWaitingDeletion: vi.fn(),
+  waitingDeletion: undefined as { id: string; until: Date } | undefined,
   gate: vi.fn(),
   track: vi.fn(),
   installScrollResetGuard: vi.fn((_element: unknown) => ({
@@ -131,8 +147,18 @@ vi.mock("@/components/merge/MergeSettingsGroups", () => ({
   default: () => <div data-testid="merge-settings-groups" />,
 }))
 
+vi.mock("@/components/billing/StoreSubscriptionNotice", () => ({
+  MyStoreSubscriptionNotice: () => <div data-testid="my-store-notice" />,
+  PreloadStoreSubscription: () => null,
+}))
+
 vi.mock("@/api/userContent", () => ({
-  deleteUserAccount: vi.fn(),
+  deleteUserAccount: mocks.deleteUserAccount,
+}))
+
+vi.mock("@/hooks/useWaitingDeletion", () => ({
+  useWaitingDeletion: () => () => mocks.waitingDeletion,
+  refreshWaitingDeletion: mocks.refreshWaitingDeletion,
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -159,7 +185,12 @@ vi.mock("@/components/modals/Settings/FeedbackTabContent", () => ({
 }))
 
 vi.mock("@/components/sovereign/VaultSecrets", () => ({
-  VaultSecrets: (props: { children: JSX.Element }) => <>{props.children}</>,
+  VaultSecrets: (props: { children: JSX.Element; onSecurity: () => void }) => (
+    <>
+      {props.children}
+      <button onClick={props.onSecurity}>Set up your vault</button>
+    </>
+  ),
 }))
 
 vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
@@ -291,7 +322,7 @@ vi.mock("@/hooks/useFeatures", () => ({
       return { features: mocks.featureFlags }
     },
   }),
-  useFeature: () => () => true,
+  useFeature: () => () => mocks.featureOn,
 }))
 
 vi.mock("@/components/modals/Settings/ConsolesTabContent", () => ({
@@ -713,6 +744,27 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
+  it("moves focus to the Encryption tab when Secrets opens vault setup", async () => {
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("secrets")
+    render(() => (
+      <SettingsSurfaceContent
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        showDesktopSidebar={false}
+      />
+    ))
+
+    const setup = screen.getByRole("button", { name: "Set up your vault" })
+    setup.focus()
+    await fireEvent.click(setup)
+
+    expect(setup).not.toBeInTheDocument()
+    const encryption = screen.getByRole("tab", { name: "Encryption" })
+    expect(encryption).toHaveAttribute("aria-selected", "true")
+    expect(encryption).toHaveFocus()
+  })
+
   it("renders the Keyboard tab content when the keyboard tab is active", () => {
     mocks.settingsTab = "keyboard"
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
@@ -734,8 +786,113 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
+  it.each([true, false])(
+    "says that a Sovereign Vault goes too, where there can be one: %s",
+    (on) => {
+      mocks.featureOn = on
+      mocks.settingsTab = "danger"
+      mocks.showConfirmationDialog.mockClear()
+      render(() => <SettingsSurfaceContent />)
+      fireEvent.click(screen.getByRole("button", { name: "Delete account" }))
+      mocks.featureOn = true
+      const { content, notice } = mocks.showConfirmationDialog.mock.calls[0]![0]
+      expect(content).toContain("This action cannot be undone.")
+      expect(content.includes("Sovereign Vault")).toBe(on)
+      // Store subscriptions are named before the person confirms.
+      expect(render(notice).getByTestId("my-store-notice")).toBeInTheDocument()
+    }
+  )
+
+  // A deletion that waits has not started, and can be taken back.
+  it("stays signed in when the deletion waits, and offers to keep the account", async () => {
+    mocks.settingsTab = "danger"
+    const activeAuth = vi.spyOn(firebase, "getActiveAuth")
+    onTestFinished(() => activeAuth.mockRestore())
+    activeAuth.mockImplementation(
+      () => ({ currentUser: { uid: "owner" } }) as never
+    )
+    mocks.deleteUserAccount.mockResolvedValue({
+      ok: { id: "request", waitsUntil: "2027-01-12T12:00:00Z" },
+    })
+    const view = render(() => <SettingsSurfaceContent />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete account" })
+    )
+    mocks.signOut.mockClear()
+    await mocks.showConfirmationDialog.mock.lastCall![0].onConfirm()
+    expect(mocks.refreshWaitingDeletion).toHaveBeenCalledOnce()
+    expect(mocks.signOut).not.toHaveBeenCalled()
+
+    view.unmount()
+    mocks.waitingDeletion = {
+      id: "request",
+      until: new Date("2027-01-12T12:00:00Z"),
+    }
+    onTestFinished(() => {
+      mocks.waitingDeletion = undefined
+    })
+    render(() => <SettingsSurfaceContent />)
+    expect(screen.getByText(/January 12, 2027/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Keep my account" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull()
+  })
+
   // Delete account opens from the Account page (DITTO-2597): an export comes
   // first, and sharing and sign-in are left to their own pages.
+  it("confirms before deleting, and signs out only that account", async () => {
+    mocks.settingsTab = "danger"
+    const owner = { uid: "owner" } as User
+    let active: User | null = owner
+    const activeAuth = vi.spyOn(firebase, "getActiveAuth")
+    onTestFinished(() => activeAuth.mockRestore())
+    activeAuth.mockImplementation(() => ({ currentUser: active }) as never)
+    const ask = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ user: owner, passkeyProof: "proof" })
+    onTestFinished(setConfirmIdentityHandler(ask))
+    mocks.deleteUserAccount.mockImplementation(async (_user, proof) =>
+      proof
+        ? { ok: { id: "request" } }
+        : {
+            err: new DittoHTTPError(428, "HTTP 428", {
+              payload: { code: "recent_sign_in_required" },
+            }),
+          }
+    )
+    render(() => <SettingsSurfaceContent />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete account" })
+    )
+    const { onConfirm } = mocks.showConfirmationDialog.mock.lastCall![0]
+    mocks.signOut.mockClear()
+
+    await onConfirm()
+    expect(ask).toHaveBeenCalledWith(owner, "account:delete")
+    expect(mocks.deleteUserAccount).toHaveBeenCalledOnce()
+    expect(mocks.signOut).not.toHaveBeenCalled()
+
+    await onConfirm()
+    expect(mocks.deleteUserAccount).toHaveBeenLastCalledWith(owner, "proof")
+    expect(mocks.signOut).toHaveBeenCalledOnce()
+
+    // Somebody switches to another account while they confirm.
+    ask.mockImplementationOnce(async () => {
+      active = { uid: "other" } as User
+      return { user: owner, passkeyProof: "proof" }
+    })
+    await onConfirm()
+    expect(mocks.signOut).toHaveBeenCalledOnce()
+
+    // Without an account there is nothing to delete.
+    active = null
+    mocks.deleteUserAccount.mockClear()
+    await onConfirm()
+    expect(mocks.deleteUserAccount).not.toHaveBeenCalled()
+  })
+
   it("offers an export before deleting the account", async () => {
     mocks.settingsTab = "danger"
     render(() => <SettingsSurfaceContent />)
@@ -831,6 +988,10 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByRole("tablist", { name: "Account" })).toBeNull()
     expect(screen.getAllByRole("tablist")).toEqual([tablist])
 
+    expect(
+      fireEvent.keyDown(tablist, { key: "ArrowDown", ctrlKey: true })
+    ).toBe(true)
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
     flush()
 

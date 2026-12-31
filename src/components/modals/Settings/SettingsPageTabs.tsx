@@ -1,3 +1,4 @@
+import { hasShortcutModifier } from "./settingsKeyboard"
 import { PageHeading } from "@/components/shell/PageHeading"
 import { createMemo, For, Show } from "solid-js"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -63,6 +64,7 @@ export default function SettingsPageTabs(props: {
     return under && ids.includes(under) ? under : ids[0]
   }
   const onKeyDown = (event: KeyboardEvent) => {
+    if (hasShortcutModifier(event)) return
     const ids = tabs()
     const current = ids.indexOf(currentTab())
     if (current < 0) return

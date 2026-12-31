@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Review receipts more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your place while paging through receipts",
+          "description": "The receipt list now keeps keyboard focus on its paging controls as you move between pages, so you can continue browsing without losing your place."
+        },
+        {
+          "type": "improved",
+          "title": "Read model names at a glance",
+          "description": "Receipt details now show readable model names instead of raw model identifiers, making it easier to see what each charge was for."
+        }
+      ]
+    }
+  ]
+}

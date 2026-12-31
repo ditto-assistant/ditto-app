@@ -78,6 +78,11 @@ vi.mock("@/hooks/useModelsSync", () => ({
         costPerMillionInputTokens: 2,
         costPerMillionOutputTokens: 20,
       },
+      {
+        name: "test/free-model",
+        costPerMillionInputTokens: 0,
+        costPerMillionOutputTokens: 0,
+      },
     ],
   }),
 }))
@@ -91,7 +96,9 @@ vi.mock("@/components/automations/ToolAccessMatrix", () => ({
   ToolAccessMatrix: () => null,
 }))
 vi.mock("@/components/model-preferences/ModelPicker", () => ({
-  ModelPicker: () => null,
+  ModelPicker: (props: { dittoKeyOnly?: boolean }) => (
+    <p>picker, only Ditto's key: {String(props.dittoKeyOnly)}</p>
+  ),
   priceLabel: () => "picked model price",
 }))
 
@@ -130,6 +137,12 @@ function renderStep(
 const AUTO_COST = "Cost depends on the model Auto picks"
 
 describe("RecipeForm step model", () => {
+  it("tells the picker that a step runs on Ditto's key", () => {
+    renderStep("openai/gpt-6-luna")
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    flush()
+    expect(screen.getByText("picker, only Ditto's key: true")).toBeVisible()
+  })
   it("uses the personal authoring payer consistently for the form and step inspector", () => {
     renderStep()
     expect(billing.hook).toHaveBeenCalled()
@@ -346,5 +359,98 @@ describe("RecipeForm step model", () => {
         ]),
       })
     )
+  })
+})
+
+describe("RecipeForm cost of steps without a model picker", () => {
+  const SCRIPT_NOTE = "Script step — deterministic, runs with no model cost."
+
+  type Step = import("@/api/recipes").RecipeStepSpec
+  const FANOUT = {
+    sourceKey: "projects",
+    subGoal: "Summarize it",
+    maxItems: 20,
+    concurrency: 4,
+  }
+  const renderKind = (kind: Step["kind"], control?: Step["control"]) =>
+    renderSteps([{ name: "Only step", kind, control, outputKey: "out" }])
+
+  function renderSteps(steps: Step[]) {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    return render(() => (
+      <QueryClientProvider client={queryClient}>
+        <RecipeForm
+          onDone={() => {}}
+          autosave={false}
+          initialSpec={{
+            name: "Cost notes",
+            steps,
+          }}
+        />
+      </QueryClientProvider>
+    ))
+  }
+
+  it("says a fan-out uses credits for each item, up to its max items", () => {
+    renderKind("fanout", FANOUT)
+    const note = "Uses credits for each item, up to 20 items."
+    expect(screen.getByText(note)).toBeVisible()
+    expect(screen.queryByText(SCRIPT_NOTE)).toBeNull()
+    expect(screen.getByTitle(note)).toHaveTextContent("Cost varies")
+
+    fireEvent.input(screen.getByLabelText("Max items"), {
+      target: { value: "5" },
+    })
+    flush()
+    expect(
+      screen.getByText("Uses credits for each item, up to 5 items.")
+    ).toBeVisible()
+  })
+
+  it("says a sub-workflow costs what the other workflow costs", () => {
+    renderKind("subrecipe", { recipeId: "other" })
+    const note = "Cost depends on the workflow this step runs."
+    expect(screen.getByText(note)).toBeVisible()
+    expect(screen.queryByText(SCRIPT_NOTE)).toBeNull()
+    expect(screen.getByTitle(note)).toHaveTextContent("Cost varies")
+  })
+
+  it.each([
+    // 6000 input and 900 output tokens at $2 and $20 per million.
+    ["openai/gpt-6-luna", /^≥ \$0\.030 \/ run$/],
+    ["test/free-model", /^Cost varies$/],
+    ["ditto/auto-balanced", /^Cost varies$/],
+  ])(
+    "counts a fan-out after a step on %s as more than the priced steps",
+    (model, expected) => {
+      renderSteps([
+        {
+          name: "Collect",
+          kind: "agentic",
+          goal: "List projects",
+          model,
+          outputKey: "projects",
+        },
+        { name: "Each", kind: "fanout", control: FANOUT, outputKey: "out" },
+      ])
+      expect(
+        screen.getByTitle(/^Estimated model spend per run/)
+      ).toHaveTextContent(expected)
+    }
+  )
+
+  it("says a router has no model cost, without calling it a script", () => {
+    renderKind("router")
+    expect(screen.getByText("This step has no model cost.")).toBeVisible()
+    expect(screen.queryByText(SCRIPT_NOTE)).toBeNull()
+    expect(screen.queryByText("Cost varies")).toBeNull()
+  })
+
+  it("keeps the script line on script steps", () => {
+    renderKind("script")
+    expect(screen.getByText(SCRIPT_NOTE)).toBeVisible()
+    expect(screen.queryByText("Cost varies")).toBeNull()
   })
 })

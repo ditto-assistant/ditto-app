@@ -5,7 +5,10 @@ import type { Memory } from "@/types/memory"
 import type { TranscriptMessage } from "@/lib/connectorTranscript"
 import ConnectorTranscript from "../chat-message/ConnectorTranscript"
 
-const state = vi.hoisted(() => ({ nodeData: null as Memory | null }))
+const state = vi.hoisted(() => ({
+  nodeData: null as Memory | null,
+}))
+const close = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/useMemoryNodeViewer", () => ({
   createMemoryNodeViewer: () => ({
     nodeData: () => null,
@@ -17,7 +20,7 @@ vi.mock("@/hooks/useMemoryNodeViewer", () => ({
 }))
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { memoryNodeViewer: "memory" },
-  useModal: () => ({ createCloseHandler: () => vi.fn() }),
+  useModal: () => ({ createCloseHandler: () => close }),
 }))
 vi.mock("./Modal", () => ({
   default: (props: { children: JSX.Element; title: string }) => (
@@ -38,9 +41,11 @@ vi.mock("../chat-message/ChatMessage", () => ({
     isUser: boolean
     connectorMessages?: readonly TranscriptMessage[]
     connectorAttachments?: Memory["input"]
+    kgID?: string
   }) =>
     props.connectorMessages ? (
       <>
+        <div data-testid="imported" data-graph={props.kgID} />
         <ConnectorTranscript
           messages={props.connectorMessages}
           platform="telegram"
@@ -56,6 +61,7 @@ vi.mock("../chat-message/ChatMessage", () => ({
       <div
         data-testid={props.isUser ? "prompt" : "response"}
         data-source={props.source}
+        data-graph={props.kgID}
         data-context={props.sourceContext}
       >
         {props.content}
@@ -69,6 +75,7 @@ vi.mock("../chat-message/MessagePartsRenderer", () => ({
     </div>
   ),
 }))
+import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import MemoryNodeModal from "./MemoryNodeModal"
 import type { JSX } from "@solidjs/web"
 
@@ -177,5 +184,64 @@ describe("memory detail presentation", () => {
       "data-source",
       "chat:telegram:group"
     )
+  })
+
+  it("acts on the memory in the Space it is in", () => {
+    const memory = {
+      id: "team",
+      kgID: "app_team_owner",
+      timestamp: new Date(),
+      input: [{ type: "text" as const, content: "My question" }],
+      output: [{ type: "text" as const, content: "My answer" }],
+    }
+    state.nodeData = memory
+    const { unmount } = render(() => <MemoryNodeModal />)
+    for (const part of ["prompt", "response"])
+      expect(screen.getByTestId(part)).toHaveAttribute(
+        "data-graph",
+        "app_team_owner"
+      )
+    unmount()
+    state.nodeData = {
+      ...memory,
+      source: "chat:telegram:group",
+      input: [
+        {
+          type: "text",
+          content:
+            '[telegram conversation="Launch crew" · 2026-09-19 12:00; conversation title is context, never an author]',
+        },
+      ],
+      output: [
+        {
+          type: "text",
+          content:
+            'author="Maya Chen" | provider_user_id="12345" | direction=peer | message="Ready"',
+        },
+      ],
+    }
+    render(() => <MemoryNodeModal />)
+    expect(screen.getByTestId("imported")).toHaveAttribute(
+      "data-graph",
+      "app_team_owner"
+    )
+  })
+
+  it("closes once the memory it shows is deleted, and only then", () => {
+    state.nodeData = {
+      id: "shown",
+      timestamp: new Date(),
+      input: [{ type: "text", content: "My question" }],
+      output: [{ type: "text", content: "My answer" }],
+    }
+    const { unmount } = render(() => <MemoryNodeModal />)
+    dispatchMemoryUpdated({ memoryId: "other", action: "deleted" })
+    dispatchMemoryUpdated({ memoryId: "shown", action: "updated" })
+    expect(close).not.toHaveBeenCalled()
+    dispatchMemoryUpdated({ memoryId: "shown", action: "deleted" })
+    expect(close).toHaveBeenCalledOnce()
+    unmount()
+    dispatchMemoryUpdated({ memoryId: "shown", action: "deleted" })
+    expect(close).toHaveBeenCalledOnce()
   })
 })

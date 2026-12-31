@@ -9,12 +9,19 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { type LibraryItem, LibraryItemSchema } from "@/api/library"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   getNotification,
   runNotificationAction,
 } from "@/components/notifications/notificationList"
+import {
+  readRecentFiles,
+  RECENT_FILES_LIMIT,
+  recordRecentFile,
+} from "@/lib/recentFiles"
 import { toast } from "@/lib/toast"
+import { DittoBackendError } from "@/types/errors"
 import { DittoHTTPError } from "@/types/errors"
 import { FilesDirectoryProvider, useFilesDirectory } from "./FilesDirectory"
 import {
@@ -33,6 +40,7 @@ import {
   setFilesRouteState,
 } from "@/hooks/useHomeScreen"
 import FileDirectoryList, { artifactIcon } from "./FileDirectoryList"
+import { FilesSidebarDirectory } from "./FilesSurface"
 import Library from "./Library"
 import type { ProjectSummary } from "./filesState"
 
@@ -81,6 +89,7 @@ const sharedArtifact = {
 const mocks = vi.hoisted(() => ({
   sessionsEmpty: false,
   agentMetadata: [] as { id: string; mainThreadId: string; name: string }[],
+  fileError: vi.fn(),
   createArtifact: vi.fn(),
   openFiles: vi.fn(),
   openImage: vi.fn(),
@@ -94,6 +103,8 @@ const mocks = vi.hoisted(() => ({
   projectsError: false,
   artifactsError: false,
   libraryError: false,
+  driveItems: [] as LibraryItem[],
+  hideDriveItem: vi.fn(),
   docxEnabled: true,
   appDomainsEnabled: true,
   encodeDocx: vi.fn(async (_file: File, _signal?: AbortSignal) => "UEsDBBQ="),
@@ -128,23 +139,43 @@ const mocks = vi.hoisted(() => ({
   chatAgents: [] as unknown[],
 }))
 
-// The Library's Drive items come from their own query; these tests cover
-// Ditto's files, so the Library API reads as unavailable (a 404 backend).
+// Drive items come from their own query. By default, model a backend
+// without the Library API unless the test supplies Drive items.
 vi.mock("@/hooks/useLibraryItems", () => ({
   useLibraryItems: () => ({
-    items: () => [],
+    items: () => {
+      mocks.feed.revision()
+      return mocks.driveItems
+    },
     sources: () => [],
-    available: () => false,
+    available: () => mocks.driveItems.length > 0,
     isError: () => {
       mocks.feed.revision()
       return mocks.libraryError
     },
     refetch: mocks.refetchLibrary,
-    driveSource: () => undefined,
+    driveSource: () =>
+      mocks.driveItems.length
+        ? { enabled: true, itemCount: mocks.driveItems.length }
+        : undefined,
     setFavorite: async () => {},
-    setHidden: async () => {},
+    setHidden: mocks.hideDriveItem,
     setSourceEnabled: async () => {},
   }),
+}))
+
+// Without a provider, Plural leaves "{n}" in the text; fill it in so tests can
+// read the announced count.
+vi.mock("@/i18n", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/i18n")>()),
+  Plural: (props: { n: number; one: string; other: string }) => (
+    <>
+      {(props.n === 1 ? props.one : props.other).replace(
+        "{n}",
+        String(props.n)
+      )}
+    </>
+  ),
 }))
 
 // The Library Folders tab reads the graph list for its Memories card.
@@ -220,6 +251,12 @@ vi.mock("@/api/agentJobs", async (original) => ({
   redeployAgentApp: mocks.redeployApp,
 }))
 
+vi.mock("@/lib/errors/errorInbox", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@/lib/errors/errorInbox")>()
+  mocks.fileError.mockImplementation(original.fileErrorNotification)
+  return { ...original, fileErrorNotification: mocks.fileError }
+})
 vi.mock("@/lib/docxImport", () => ({
   encodeValidatedDocxFileInWorker: (...args: [File, AbortSignal?]) =>
     mocks.encodeDocx(...args),
@@ -538,6 +575,108 @@ describe("FilesDirectory", () => {
       )
     }
   )
+
+  it.each([
+    ["notes.txt", "text/plain"],
+    ["readme.md", "text/markdown"],
+    ["photo.png", "image/png"],
+  ])("confirms an upload of %s by its own name", async (name, type) => {
+    mocks.createArtifact.mockResolvedValueOnce({ ...artifact, title: name })
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [new File(["example"], name, { type })] },
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(`Uploaded ${name}`)
+    )
+  })
+
+  it("keeps both files when a name is taken and confirms the name it was saved under", async () => {
+    mocks.createArtifact.mockResolvedValueOnce({
+      ...artifact,
+      title: "notes (2).txt",
+    })
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: {
+        files: [new File(["two"], "notes.txt", { type: "text/plain" })],
+      },
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Uploaded notes (2).txt"
+      )
+    )
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ keepBoth: true, suppressErrorToast: true })
+    )
+  })
+
+  it("reports a failed upload once, by file name and without server text", async () => {
+    mocks.createArtifact.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 409,
+        message: "artifact revision conflict",
+        code: "artifact_path_taken",
+      })
+    )
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: {
+        files: [new File(["two"], "notes.txt", { type: "text/plain" })],
+      },
+    })
+    await waitFor(() =>
+      expect(mocks.fileError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Couldn't upload notes.txt",
+          message:
+            "A file with this name already exists. Choose another name and try again.",
+        }),
+        expect.anything()
+      )
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("confirms several uploads once and counts only the files that uploaded", async () => {
+    mocks.createArtifact
+      .mockResolvedValueOnce(artifact)
+      .mockRejectedValueOnce(new Error("Upload failed"))
+      .mockResolvedValueOnce(artifact)
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: {
+        files: ["a.txt", "b.txt", "c.txt"].map(
+          (name) => new File(["example"], name, { type: "text/plain" })
+        ),
+      },
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Uploaded 2 files")
+    )
+    expect(mocks.fileError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: "Couldn't upload b.txt" }),
+      expect.anything()
+    )
+  })
 
   it.each([
     ["notes.txt", "text/plain", "markdown", "notes.txt.md"],
@@ -940,6 +1079,92 @@ describe("FilesDirectory", () => {
       vi.stubGlobal("crypto", originalCrypto)
     }
   })
+  it.each([
+    ["Main Agent", "Ditto"],
+    ["Main Ditto", "Ditto"],
+    ["Charles", "Charles"],
+  ])(
+    "names the main agent in image information like the sidebar (%s)",
+    (serverName, shown) => {
+      mocks.chatAgents = [
+        { ...financialAdviceAgent, id: "main", name: serverName },
+      ]
+      const image = {
+        ...artifact,
+        id: "photo-main",
+        agentId: "main",
+        contentType: "image/png",
+        fileType: "png",
+        previewURL: "https://storage.example.com/a.png",
+        downloadURL: "https://storage.example.com/a.png",
+      }
+      mocks.feed.loaded = [{ items: [image] }]
+      mocks.feed.bump()
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <div />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.openArtifact(image)
+      flush()
+      const [, metadata] = mocks.openImage.mock.calls.at(-1)!
+      expect(metadata.artifact.agentName).toBe(shown)
+    }
+  )
+
+  it("names viewer images by their current title, not the uploaded filename", () => {
+    // A rename changes the title and path and leaves `originalFilename`
+    // (QA-136).
+    const image = (id: string, title: string, originalFilename: string) => ({
+      ...artifact,
+      id,
+      title,
+      path: `uploads/${title}`,
+      originalFilename,
+      fileType: "png",
+      contentType: "image/png",
+      previewURL: `https://storage.example.com/${id}.png`,
+      downloadURL: `https://storage.example.com/${id}.png`,
+    })
+    const renamed = image("photo-a", "New name.png", "Old name.png")
+    const neighbour = image("photo-b", "Other new.png", "Other old.png")
+    const screenshot = image(
+      "photo-c",
+      "Computer screenshot – Google Flights",
+      "Computer screenshot – Google Flights.png"
+    )
+    mocks.feed.loaded = [{ items: [renamed, neighbour, screenshot] }]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("images")
+    flush()
+    directory.openArtifact(renamed)
+    flush()
+    const [, metadata] = mocks.openImage.mock.calls.at(-1)!
+    expect(metadata.filename).toBe("New name.png")
+    expect(
+      metadata.gallery.map((item: { filename: string }) => item.filename).sort()
+    ).toEqual([
+      "Computer screenshot – Google Flights",
+      "New name.png",
+      "Other new.png",
+    ])
+  })
+
   it("opens images directly with the visible ordered collection and keeps the library mounted", () => {
     const image = {
       ...artifact,
@@ -989,7 +1214,7 @@ describe("FilesDirectory", () => {
     expect(mocks.openImage).toHaveBeenCalledWith(
       "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
       expect.objectContaining({
-        filename: "beach.jpg",
+        filename: "Beach",
         artifact: expect.objectContaining({
           id: "photo-a",
           agentId: "agent-9",
@@ -1125,8 +1350,10 @@ describe("FilesDirectory", () => {
         directory.setQuery(term)
         flush()
         expect(directory.query()).toBe(term)
+        // The last settled list stays, so no prefix is fetched.
         expect(options.query()).toBe("")
-        expect(options.enabled()).toBe(false)
+        expect(options.enabled()).toBe(true)
+        expect(directory.categoryPending()).toBe(true)
         vi.advanceTimersByTime(100)
       }
       vi.advanceTimersByTime(150)
@@ -1172,13 +1399,491 @@ describe("FilesDirectory", () => {
     directory.setQuery("zzqqxx")
     flush()
     expect(screen.queryByRole("group", { name: "File folders" })).toBeNull()
-    expect(screen.getByText("No matching folders")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "No matching folders" })
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
     flush()
     expect(directory.query()).toBe("")
     expect(
       screen.getByRole("button", { name: "Open Docs folder" })
     ).toBeInTheDocument()
+  })
+
+  describe("Library search results and focus (DITTO-4346, DITTO-4347)", () => {
+    const setup = () => {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <Library onOpenMemories={vi.fn()} />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory("all")
+      flush()
+      return directory
+    }
+    const field = () =>
+      screen.getByRole("searchbox", { name: "Search library" })
+    // A keyboard press reaches the button as a click with no pointer count.
+    const pressKey = (element: HTMLElement) => {
+      element.focus()
+      fireEvent.click(element, { detail: 0 })
+      flush()
+    }
+
+    it("prevents held Enter from reversing folder navigation", () => {
+      const directory = setup()
+      directory.selectCategory("folders")
+      flush()
+      const card = screen.getByRole("button", { name: "Open Docs folder" })
+      pressKey(card)
+      const back = screen.getByRole("button", { name: "Folders" })
+      const check = (button: HTMLElement) => {
+        expect
+          .soft(fireEvent.keyDown(button, { key: "Enter", repeat: true }))
+          .toBe(false)
+        expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+        expect(fireEvent.keyDown(button, { key: " ", repeat: true })).toBe(true)
+      }
+      check(back)
+      pressKey(back)
+      check(screen.getByRole("button", { name: "Open Docs folder" }))
+    })
+
+    it("leaves modified and composing keys alone on Library tabs", async () => {
+      const directory = setup()
+      directory.selectCategory("folders")
+      flush()
+      const folders = screen.getByRole("tab", { name: "Folders" })
+      folders.focus()
+      for (const init of [
+        { key: "Home", ctrlKey: true },
+        { key: "ArrowLeft", shiftKey: true },
+        { key: "ArrowRight", altKey: true },
+        { key: "End", metaKey: true },
+        { key: "ArrowLeft", isComposing: true },
+        { key: "ArrowRight", keyCode: 229 },
+      ]) {
+        expect(fireEvent.keyDown(folders, init)).toBe(true)
+        flush()
+        expect(folders).toHaveFocus()
+        expect(folders).toHaveAttribute("aria-selected", "true")
+      }
+      expect(fireEvent.keyDown(folders, { key: "ArrowLeft" })).toBe(false)
+      flush()
+      await waitFor(() =>
+        expect(screen.getByRole("tab", { name: "Favorites" })).toHaveFocus()
+      )
+    })
+
+    it("announces the settled match count and stays silent unfiltered", () => {
+      vi.useFakeTimers()
+      try {
+        const directory = setup()
+        const status = screen.getByTestId("library-result-count")
+        expect(status).toHaveAttribute("role", "status")
+        expect(status.closest("[aria-busy]")).toBeNull()
+        expect(status).toBeEmptyDOMElement()
+
+        const search = (term: string) => {
+          directory.setQuery(term)
+          flush()
+          // Nothing is said for a prefix the server hasn't answered yet.
+          expect(status).toBeEmptyDOMElement()
+          vi.advanceTimersByTime(250)
+          flush()
+        }
+        search("brief")
+        expect(status).toHaveTextContent(/^1 result$/)
+        search("m")
+        expect(status).toHaveTextContent(/^3 results$/)
+        search("zzq")
+        expect(status).toHaveTextContent(/^No matching files$/)
+        expect(screen.getByTestId("library-result-count")).toBe(status)
+
+        directory.setQuery("")
+        flush()
+        expect(status).toBeEmptyDOMElement()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([false, true])(
+      "restores dropped focus after opening the Drive folder (focus moved: %s)",
+      async (moved) => {
+        mocks.driveItems = [
+          LibraryItemSchema.parse({
+            id: "drive-1",
+            provider: "google_drive",
+            externalId: "example",
+            name: "Drive report",
+            fileType: "document",
+            firstActivityAt: artifact.createdAt,
+            lastActivityAt: artifact.updatedAt,
+          }),
+        ]
+        const directory = setup()
+        directory.selectCategory("folders")
+        flush()
+        pressKey(
+          screen.getByRole("button", { name: "Open Google Drive folder" })
+        )
+        if (moved) field().focus()
+        await new Promise(requestAnimationFrame)
+        const all = screen.getByRole("tab", { name: "All", selected: true })
+        expect(directory.sourceFilter()).toBe("google-drive")
+        expect(moved ? field() : all).toHaveFocus()
+      }
+    )
+
+    it("does not count or page Ditto files in a Drive-only listing", () => {
+      mocks.driveItems = [
+        LibraryItemSchema.parse({
+          id: "drive-1",
+          provider: "google_drive",
+          externalId: "example",
+          name: "Drive report",
+          fileType: "document",
+          firstActivityAt: artifact.createdAt,
+          lastActivityAt: artifact.updatedAt,
+        }),
+      ]
+      mocks.feed.remaining = [{ items: [otherArtifact] }]
+      mocks.feed.bump()
+      const directory = setup()
+      const older = () =>
+        screen.queryByRole("button", { name: "Load older files" })
+      directory.selectSourceFilter("google-drive")
+      flush()
+      expect
+        .soft(screen.getByTestId("library-result-count"))
+        .toHaveTextContent(/^1 result$/)
+      expect.soft(older()).toBeNull()
+      directory.loadMoreFiles()
+      flush()
+      expect.soft(mocks.feed.fetches).toBe(0)
+
+      directory.selectSourceFilter("all")
+      flush()
+      expect(older()).toBeInTheDocument()
+      fireEvent.click(older()!)
+      flush()
+      expect(mocks.feed.fetches).toBe(1)
+      expect(older()).toBeNull()
+    })
+
+    it.each(["next", "previous", "last", "moved", "press"])(
+      "keeps focus after hiding a Drive file (%s)",
+      async (scenario) => {
+        mocks.driveItems = ["First", "Second"].map((name) =>
+          LibraryItemSchema.parse({
+            id: name,
+            provider: "google_drive",
+            externalId: name,
+            name,
+            fileType: "document",
+            firstActivityAt: artifact.createdAt,
+            lastActivityAt: artifact.updatedAt,
+          })
+        )
+        if (scenario === "last") mocks.driveItems.pop()
+        const directory = setup()
+        directory.selectSourceFilter("google-drive")
+        flush()
+        const actions = (name: string) =>
+          screen.getByRole("button", { name: "File actions for " + name })
+        const entries = directory.libraryEntries()
+        const entry = scenario === "previous" ? entries[1] : entries[0]
+        const trigger = actions(entry.name)
+        trigger.focus()
+        fireEvent.keyDown(trigger, { key: "Enter" })
+        flush()
+        const hide = await screen.findByRole("menuitem", {
+          name: "Hide from Library",
+        })
+        hide.focus()
+        fireEvent.keyDown(hide, { key: "Enter" })
+        fireEvent.keyUp(hide, { key: "Enter" })
+        flush()
+        await waitFor(() =>
+          expect(mocks.hideDriveItem).toHaveBeenCalledWith(
+            expect.objectContaining({ name: entry.name }),
+            true
+          )
+        )
+        await waitFor(() => expect(trigger).toHaveFocus())
+        if (scenario === "moved") field().focus()
+        if (scenario === "press") fireEvent.pointerDown(document.body)
+        mocks.driveItems = mocks.driveItems.filter(
+          (item) => item.name !== entry.name
+        )
+        mocks.feed.bump()
+        flush()
+        expect(trigger.isConnected).toBe(false)
+        await new Promise(requestAnimationFrame)
+        if (scenario === "moved") expect(field()).toHaveFocus()
+        else if (scenario === "press") expect(document.body).toHaveFocus()
+        else if (scenario === "last")
+          await waitFor(() =>
+            expect(screen.getByRole("tab", { name: "All" })).toHaveFocus()
+          )
+        else
+          await waitFor(() =>
+            expect(actions(mocks.driveItems[0].name)).toHaveFocus()
+          )
+      }
+    )
+
+    it("says the count is a minimum while more matches can load", () => {
+      vi.useFakeTimers()
+      try {
+        mocks.feed.remaining = [{ items: [] }]
+        mocks.feed.bump()
+        const directory = setup()
+        directory.setQuery("brief")
+        flush()
+        vi.advanceTimersByTime(250)
+        flush()
+        expect(screen.getByTestId("library-result-count")).toHaveTextContent(
+          /^1\+ results$/
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("announces matching folders on the Folders tab", () => {
+      const directory = setup()
+      directory.selectCategory("folders")
+      flush()
+      const status = screen.getByTestId("library-folder-count")
+      expect(status).toBeEmptyDOMElement()
+      directory.setQuery("aud")
+      flush()
+      expect(status).toHaveTextContent(/^1 result$/)
+      directory.setQuery("zzqqxx")
+      flush()
+      expect(status).toHaveTextContent(/^No matching folders$/)
+      expect(screen.getByTestId("library-result-count")).toBeEmptyDOMElement()
+
+      pressKey(screen.getByRole("button", { name: "Clear search" }))
+      expect(field()).toHaveFocus()
+    })
+
+    it("returns focus to the search field from the clear button", () => {
+      const directory = setup()
+      directory.setQuery("brief")
+      flush()
+      const clear = screen.getByRole("button", { name: "Clear library search" })
+      clear.focus()
+      fireEvent.click(clear, { detail: 1 })
+      flush()
+      expect(directory.query()).toBe("")
+      expect(clear.isConnected).toBe(false)
+      expect(field()).toHaveFocus()
+    })
+
+    it("returns focus to the search field from the empty state's Clear filters", () => {
+      vi.useFakeTimers()
+      try {
+        const directory = setup()
+        directory.setQuery("zzq")
+        flush()
+        vi.advanceTimersByTime(250)
+        flush()
+        const clear = screen.getByRole("button", { name: "Clear filters" })
+        pressKey(clear)
+        expect(directory.query()).toBe("")
+        expect(clear.isConnected).toBe(false)
+        expect(field()).toHaveFocus()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps only the selected agent in the filter panel's Tab order", async () => {
+      setup()
+      pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
+      const section = within(
+        await screen.findByRole("region", { name: "Agent" })
+      )
+      const radios = section.getAllByRole("radio")
+      expect(radios.length).toBeGreaterThan(1)
+      const stops = () => radios.filter((radio) => radio.tabIndex === 0)
+      expect(stops()).toEqual([radios[0]])
+      fireEvent.keyDown(radios[0], { key: "ArrowDown" })
+      flush()
+      await Promise.resolve()
+      expect(stops()).toEqual([radios[1]])
+      pressKey(section.getByRole("button", { name: "Clear Agent" }))
+      await Promise.resolve()
+      expect(stops()).toEqual([radios[0]])
+      expect(radios[0]).toHaveFocus()
+    })
+
+    it.each([
+      ["Source", "button", "Uploaded"],
+      ["Agent", "radio", "All agents and chat apps"],
+      ["File type", "button", "Images"],
+    ])(
+      "keeps focus in the %s section after clearing it",
+      async (name, role, first) => {
+        const directory = setup()
+        directory.toggleTypeFilter("document")
+        directory.selectSourceFilter("generated")
+        directory.selectAgentFilter("agent-9")
+        flush()
+        pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
+        const section = within(await screen.findByRole("region", { name }))
+        const target = section.getByRole(role, { name: first })
+        const clear = screen.getByRole("button", { name: `Clear ${name}` })
+        pressKey(clear)
+        expect(clear.isConnected).toBe(false)
+        await Promise.resolve()
+        expect(target).toHaveFocus()
+      }
+    )
+
+    it("moves focus from a removed filter chip to its neighbor, then to the search field", () => {
+      const directory = setup()
+      directory.toggleTypeFilter("document")
+      flush()
+      directory.selectSourceFilter("generated")
+      flush()
+      const chips = () =>
+        screen.getAllByRole("button", { name: /^Remove filter / })
+      const [first, second] = chips()
+      pressKey(first)
+      expect(chips()).toEqual([second])
+      expect(second).toHaveFocus()
+      pressKey(second)
+      expect(field()).toHaveFocus()
+    })
+
+    const star = (name: string) =>
+      screen.getByRole("button", { name: `Favorite ${name}` })
+
+    it("keeps the star's label fixed while its pressed state changes (DITTO-4348)", () => {
+      const directory = setup()
+      const [entry] = directory.libraryEntries()
+      const button = star(entry.name)
+      expect(button).toHaveAttribute("aria-pressed", "false")
+      pressKey(button)
+      expect(star(entry.name)).toBe(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      // The row stays on the All tab, so focus does too.
+      expect(button).toHaveFocus()
+      pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "false")
+      expect(button).toHaveFocus()
+    })
+
+    it.each([
+      ["star", 0],
+      ["star", 1],
+      ["menu", 0],
+    ] as const)(
+      "moves focus to a neighbor, then to the Favorites tab, when the %s removes a favorite (click count %i, DITTO-4348)",
+      async (control, detail) => {
+        const directory = setup()
+        for (const entry of directory.libraryEntries()) {
+          directory.toggleEntryFavorite(entry)
+          flush()
+        }
+        directory.selectCategory("favorites")
+        flush()
+        const [first, second, third] = directory
+          .libraryEntries()
+          .map((entry) => entry.name)
+        expect(third).toBeTruthy()
+        expect(directory.libraryEntries()).toHaveLength(3)
+
+        const remove = async (name: string) => {
+          if (control === "star") {
+            star(name).focus()
+            fireEvent.click(star(name), { detail })
+          } else {
+            const trigger = screen.getByRole("button", {
+              name: `File actions for ${name}`,
+            })
+            trigger.focus()
+            fireEvent.keyDown(trigger, { key: "Enter" })
+            flush()
+            const item = await screen.findByRole("menuitem", {
+              name: "Remove from favorites",
+            })
+            fireEvent.keyDown(item, { key: "Enter" })
+          }
+          flush()
+          expect(
+            directory.libraryEntries().map((entry) => entry.name)
+          ).not.toContain(name)
+        }
+
+        await remove(second)
+        await waitFor(() => expect(star(third)).toHaveFocus())
+        if (control === "star" && detail === 0) {
+          const next = star(third)
+          const repeat = { key: "Enter", repeat: true }
+          expect(fireEvent.keyDown(next, repeat)).toBe(false)
+          fireEvent.keyUp(next, { key: "Enter" })
+          expect(fireEvent.keyDown(next, { key: "Enter" })).toBe(true)
+        }
+        await remove(third)
+        await waitFor(() => expect(star(first)).toHaveFocus())
+        await remove(first)
+        expect(screen.getByText("No favorites yet")).toBeInTheDocument()
+        await waitFor(() =>
+          expect(screen.getByRole("tab", { name: "Favorites" })).toHaveFocus()
+        )
+      }
+    )
+
+    it.each(["Docs", "Projects", "Audio"])(
+      "keeps keyboard focus through %s folder navigation",
+      async (name) => {
+        const directory = setup()
+        directory.selectCategory("folders")
+        flush()
+        const card = () =>
+          screen.getByRole("button", { name: "Open " + name + " folder" })
+        pressKey(card())
+        const back = screen.getByRole("button", { name: "Folders" })
+        await waitFor(() => expect(back).toHaveFocus())
+        pressKey(back)
+        await waitFor(() => expect(card()).toHaveFocus())
+      }
+    )
+
+    it("returns to the Folders tab when search hides the original card", async () => {
+      const directory = setup()
+      directory.selectCategory("docs")
+      directory.setQuery("Audio")
+      flush()
+      pressKey(screen.getByRole("button", { name: "Folders" }))
+      await waitFor(() =>
+        expect(screen.getByRole("tab", { name: "Folders" })).toHaveFocus()
+      )
+    })
+
+    it("returns focus to the search field from a folder's Clear filters", () => {
+      const directory = setup()
+      directory.selectCategory("docs")
+      flush()
+      directory.selectSourceFilter("generated")
+      flush()
+      const toolbarClear = document.querySelector<HTMLElement>(
+        ".file-toolbar-clear"
+      )!
+      pressKey(toolbarClear)
+      expect(toolbarClear.isConnected).toBe(false)
+      expect(field()).toHaveFocus()
+    })
   })
 
   it("keeps each Library folder's visible detail as its accessible description (DITTO-4080)", () => {
@@ -1320,6 +2025,7 @@ describe("FilesDirectory", () => {
   })
 
   beforeEach(() => {
+    mocks.driveItems = []
     mocks.createArtifact.mockReset()
     mocks.createArtifact.mockImplementation(async (input) => ({
       ...artifact,
@@ -1365,6 +2071,56 @@ describe("FilesDirectory", () => {
     flush()
   })
 
+  it.each([
+    ["the whole list is loaded", true],
+    ["more pages remain", false],
+    ["a search narrows the list", false],
+    ["a kind narrows the list", false],
+  ] as const)(
+    "judges deleted files in a full opened list only when %s",
+    (state, known) => {
+      const more = { items: [otherArtifact] }
+      mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+      mocks.feed.remaining = state === "more pages remain" ? [more] : []
+      mocks.feed.bump()
+      recordRecentFile("user-1", "", otherArtifact, 1)
+      for (let index = 2; index <= RECENT_FILES_LIMIT; index += 1)
+        recordRecentFile(
+          "user-1",
+          "",
+          { agentId: "main", id: `gone-${index}` },
+          index
+        )
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <div />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory(
+        state === "a kind narrows the list" ? "docs" : "all"
+      )
+      if (state === "a search narrows the list") directory.setQuery("brief")
+      flush()
+
+      directory.openArtifact(artifact)
+      flush()
+
+      const opened = readRecentFiles("user-1", "").map(
+        (entry) => entry.artifactId
+      )
+      expect(opened).toHaveLength(RECENT_FILES_LIMIT)
+      expect(opened[0]).toBe(artifact.id)
+      // The oldest entry is a file that still exists.
+      expect(opened.includes(otherArtifact.id)).toBe(known)
+      expect(opened.includes("gone-2")).toBe(!known)
+    }
+  )
+
   describe("project navigation ownership", () => {
     const project: ProjectSummary = {
       agentId: "agent-9",
@@ -1404,6 +2160,162 @@ describe("FilesDirectory", () => {
       flush()
       return { directory, unmount: rendered.unmount }
     }
+
+    it.each(["preview", "list", "newer create", "none"] as const)(
+      "respects subsequent navigation during document creation (%s)",
+      async (destination) => {
+        const pending = deferred()
+        mocks.createArtifact.mockReturnValueOnce(pending.promise)
+        const { directory } = mountDirectory()
+        const creating = directory.createDocument()
+        flush()
+        if (destination === "preview")
+          directory.openArtifactById("selected-file", "main")
+        if (destination === "list") directory.showList()
+        if (destination === "newer create") {
+          mocks.createArtifact.mockResolvedValueOnce(otherArtifact)
+          await directory.createDocument("spreadsheet")
+        }
+        flush()
+        const navigations = mocks.openFiles.mock.calls.length
+        pending.resolve(artifact)
+        await creating
+        flush()
+        if (destination === "none") {
+          expect(directory.previewTarget()).toMatchObject({
+            artifactId: artifact.id,
+            startTyping: true,
+          })
+          expect(mocks.openFiles).toHaveBeenCalledTimes(navigations + 1)
+          return
+        }
+        if (destination === "list") expect(directory.previewTarget()).toBeNull()
+        else
+          expect(directory.previewTarget()?.artifactId).toBe(
+            destination === "preview" ? "selected-file" : otherArtifact.id
+          )
+        expect(mocks.openFiles).toHaveBeenCalledTimes(navigations)
+      }
+    )
+
+    it.each([
+      "preview",
+      "category",
+      "away and back",
+      "folder",
+      "folder round trip",
+      "document",
+      "project",
+      "none",
+    ] as const)(
+      "confirms uploads without overriding subsequent navigation (%s)",
+      async (destination) => {
+        const original = mocks.scope()
+        const [scope, setScope] = createSignal(original)
+        mocks.scope = scope
+        const { directory } = mountDirectory()
+        if (destination === "folder round trip") {
+          directory.selectCategory("docs")
+          directory.selectFolderFilter("")
+        } else if (destination === "folder") directory.selectCategory("docs")
+        else if (destination !== "project")
+          directory.selectCategory("favorites")
+        flush()
+        const upload = deferred()
+        mocks.createArtifact.mockReturnValueOnce(upload.promise)
+        await fireEvent.change(
+          screen.getByLabelText("Upload files from device"),
+          {
+            target: {
+              files: [
+                new File(["example"], "notes.txt", { type: "text/plain" }),
+              ],
+            },
+          }
+        )
+        await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledOnce())
+
+        const pending = deferred()
+        let opening: Promise<void> | undefined
+        if (destination === "preview")
+          directory.openArtifactById("selected-file", "main")
+        if (destination === "category") directory.selectCategory("recents")
+        if (destination === "folder") directory.selectFolderFilter("")
+        if (destination === "folder round trip") {
+          directory.clearFilters()
+          flush()
+          expect(directory.folderFilter()).toBeNull()
+          directory.selectFolderFilter("")
+        }
+        if (destination === "away and back") {
+          setScope({ ...original, surface: "chat" })
+          flush()
+          setScope(original)
+        }
+        if (destination === "document") {
+          mocks.createArtifact.mockReturnValueOnce(pending.promise)
+          opening = directory.createDocument()
+        }
+        if (destination === "project") {
+          mocks.loadProject.mockReturnValueOnce(pending.promise)
+          opening = directory.openProject(project)
+        }
+        flush()
+        upload.resolve({
+          ...artifact,
+          title: "notes.txt",
+          contentType: "text/plain",
+        })
+        await waitFor(() =>
+          expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+            "Uploaded notes.txt"
+          )
+        )
+        flush()
+        if (opening) {
+          pending.resolve(otherArtifact)
+          await opening
+          flush()
+          expect(directory.previewTarget()?.artifactId).toBe(otherArtifact.id)
+        } else if (destination === "preview") {
+          expect(directory.previewTarget()?.artifactId).toBe("selected-file")
+        } else if (
+          destination === "folder" ||
+          destination === "folder round trip"
+        ) {
+          expect(directory.folderFilter()).toBe("")
+        } else {
+          expect(directory.category()).toBe(
+            destination === "category"
+              ? "recents"
+              : destination === "none"
+                ? "all"
+                : "favorites"
+          )
+        }
+      }
+    )
+
+    it.each(["project", "document"])(
+      "keeps a pending %s open request through folder changes",
+      async (kind) => {
+        const { directory } = mountDirectory()
+        const pending = deferred()
+        const load =
+          kind === "project" ? mocks.loadProject : mocks.createArtifact
+        load.mockReturnValueOnce(pending.promise)
+        const opening =
+          kind === "project"
+            ? directory.openProject(project)
+            : directory.createDocument()
+        directory.selectFolderFilter("")
+        flush()
+        pending.resolve(artifact)
+        await opening
+        flush()
+        expect(directory.previewTarget()?.artifactId).toBe(artifact.id)
+      }
+    )
 
     it("publishes the selected app and opens domains for that exact project", async () => {
       const liveProject = { ...project, serviceURL: "https://pilot.run.app" }
@@ -1846,9 +2758,7 @@ describe("FilesDirectory", () => {
     ))
 
     await fireEvent.click(screen.getByRole("button", { name: "Main Agent" }))
-    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
-      "Main Agent"
-    )
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent("Ditto")
     expect(screen.getByTestId("matches")).toHaveTextContent(
       "Meeting notes,Shared roadmap"
     )
@@ -2011,7 +2921,7 @@ describe("FilesDirectory", () => {
     // Telegram owns no file on page one, and its twelve per-thread agents fold
     // into ONE row rather than twelve identical ones.
     expect(screen.getByTestId("agent-options")).toHaveTextContent(
-      "Main Agent,Financial Advice,Research Agent,Telegram"
+      "Ditto,Financial Advice,Research Agent,Telegram"
     )
     // And a row from that agent is named after the agent, not after whichever
     // thread title happened to be loaded.
@@ -2312,6 +3222,114 @@ describe("FilesDirectory", () => {
     expect(screen.getByTestId("matches")).toHaveTextContent(
       "Project brief,Meeting notes,Shared roadmap"
     )
+  })
+
+  it("shows a file's size in Docs only when it is known", () => {
+    mocks.feed.loaded = [{ items: [{ ...artifact, sizeBytes: 0 }] }]
+    mocks.feed.bump()
+    const { container } = render(() => (
+      <FilesDirectoryProvider>
+        <FileDirectoryList variant="main" />
+      </FilesDirectoryProvider>
+    ))
+    expect(container).toHaveTextContent("Project brief")
+    expect(container).not.toHaveTextContent("0 KB")
+
+    mocks.feed.loaded = [{ items: [{ ...artifact, sizeBytes: 44_032 }] }]
+    mocks.feed.bump()
+    flush()
+    expect(container).toHaveTextContent("43 KB")
+  })
+
+  it("offers every loaded file's folder, not a project's or a bookmark's (DITTO-5053)", () => {
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return null
+    }
+    const at = (id: string, path: string, more = {}) => ({
+      ...artifact,
+      id,
+      path,
+      ...more,
+    })
+    mocks.feed.loaded = [
+      {
+        items: [
+          at("a", "Work/2026/Plan.md"),
+          at("b", "Notes/One.md"),
+          at("c", "Notes/Two.md"),
+          at("d", "Top.md"),
+          at("e", "site/src/index.md", { metadata: { projectDir: "site" } }),
+          at("f", "bookmarks/Reply.md", { artifactType: "bookmark" }),
+        ],
+      },
+    ]
+    mocks.feed.bump()
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    flush()
+    expect(directory.knownFolders()).toEqual(["", "Notes", "Work/2026"])
+    // A filtered list still offers them all.
+    directory.selectFolderFilter("Notes")
+    flush()
+    expect(directory.knownFolders()).toEqual(["", "Notes", "Work/2026"])
+  })
+
+  it("keeps the sidebar's Docs count whatever the filters or search show", () => {
+    vi.useFakeTimers()
+    try {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <FilesSidebarDirectory />
+      }
+      mocks.feed.loaded = [
+        {
+          items: [artifact, { ...otherArtifact, path: "Notes/Meeting.md" }],
+        },
+      ]
+      mocks.feed.bump()
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory("docs")
+      flush()
+      const docs = screen.getByRole("button", { name: "Open Docs folder" })
+      expect(docs).toHaveTextContent("2 items")
+
+      directory.selectFolderFilter("Notes")
+      flush()
+      expect(directory.artifacts()).toHaveLength(1)
+      expect(docs).toHaveTextContent("2 items")
+      directory.selectFolderFilter(null)
+
+      // The server answers a search with only the files that match it.
+      directory.setQuery("brief")
+      flush()
+      expect(docs).toHaveTextContent("2 items")
+      vi.advanceTimersByTime(250)
+      mocks.feed.loaded = [{ items: [artifact] }]
+      mocks.feed.bump()
+      flush()
+      expect(docs).toHaveTextContent("2 items")
+
+      directory.setQuery("")
+      flush()
+      expect(docs).toHaveTextContent("1 item")
+
+      mocks.feed.remaining = [{ items: [otherArtifact] }]
+      mocks.feed.bump()
+      flush()
+      expect(docs).toHaveTextContent("1+ items")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("renders the same directory truth through main and sidebar adapters", () => {

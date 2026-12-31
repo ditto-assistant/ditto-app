@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { markdownToPdfBlob } from "./artifactDownloads"
+import { externalImageHosts, markdownToPdfBlob } from "./artifactDownloads"
 
 describe("markdownToPdfBlob", () => {
   afterEach(() => {
@@ -76,6 +76,15 @@ describe("markdownToPdfBlob", () => {
     expect(pdf).toContain("54.0 684.0 m 558.0 684.0 l S")
   })
 
+  it("keeps escaped markup as text and decodes entities once", async () => {
+    const blob = await markdownToPdfBlob(
+      "Use &lt;script&gt; tags, <b>bold</b> and &amp;lt; signs"
+    )
+    const pdf = await blob.text()
+
+    expect(pdf).toContain("Use <script> tags, bold and &lt; signs")
+  })
+
   it("renders Markdown tables as PDF table cells", async () => {
     const blob = await markdownToPdfBlob(
       [
@@ -137,6 +146,7 @@ describe("markdownToPdfBlob", () => {
       "Intro\n\n![Launch sketch](https://example.com/launch.jpg)\n\nOutro",
       "Image Export",
       {
+        includeExternalImages: true,
         loadImage: async () => ({
           dataHex: "FFD8FFD9",
           width: 640,
@@ -222,11 +232,49 @@ describe("markdownToPdfBlob", () => {
     }
   })
 
+  it("leaves images from other websites out unless the person agreed", async () => {
+    const markdown = [
+      "![Outside](https://attacker.example/leak.png?d=secret)",
+      "![Again](https://attacker.example/other.png)",
+      "![Other](//second.example/pic.png)",
+      "![Own](https://cdn.heyditto.ai/pic.png)",
+      "![Artifact](ditto://artifact/abc)",
+      "```",
+      "![Code](https://code.example/pic.png)",
+      "```",
+    ].join("\n")
+    expect(externalImageHosts(markdown)).toEqual([
+      "attacker.example",
+      "second.example",
+    ])
+    const loaded: string[] = []
+    const loadImage = async (src: string) => {
+      loaded.push(src)
+      return null
+    }
+    const pdf = await (
+      await markdownToPdfBlob(markdown, "Export", { loadImage })
+    ).text()
+    expect(loaded).toEqual([
+      "https://cdn.heyditto.ai/pic.png",
+      "ditto://artifact/abc",
+    ])
+    expect(pdf).toContain("(Outside)")
+
+    loaded.length = 0
+    await markdownToPdfBlob(markdown, "Export", {
+      loadImage,
+      includeExternalImages: true,
+    })
+    expect(loaded).toHaveLength(5)
+  })
+
   it("falls back to image alt text when an image cannot be loaded", async () => {
     const blob = await markdownToPdfBlob(
       "![Missing diagram](https://example.com/missing.png)",
       "Fallback Export",
       {
+        includeExternalImages: true,
         loadImage: async () => null,
       }
     )

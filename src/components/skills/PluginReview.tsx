@@ -33,8 +33,11 @@ import {
 } from "./PluginParts"
 import {
   componentKindLabel,
+  componentReason,
+  controlNameFor,
   formatLabel,
   skillCountLabel,
+  skillReason,
   skillStatusLabel,
 } from "./pluginLabels"
 
@@ -51,6 +54,21 @@ function SectionTitle(props: { children: string }) {
 
 function SkillItem(props: { plugin: Plugin; skill: PluginSkill }) {
   const t = useT()
+  // Every skill has the same controls, so each one names its skill.
+  const nameFor = (control: string) =>
+    controlNameFor(control, props.skill.name, t)
+  const filesLabel = () =>
+    props.skill.files.length === 1
+      ? t(msg("1 reference file, loaded when needed"))
+      : t(msg("{{count}} reference files, loaded when needed"), {
+          count: props.skill.files.length,
+        })
+  const notCarriedLabel = () =>
+    props.skill.notCarried.length === 1
+      ? t(msg("1 file left behind"))
+      : t(msg("{{count}} files left behind"), {
+          count: props.skill.notCarried.length,
+        })
   return (
     <li class="grid min-w-0 gap-1 py-3">
       <p class="break-words font-mono text-sm font-medium">
@@ -71,21 +89,16 @@ function SkillItem(props: { plugin: Plugin; skill: PluginSkill }) {
       </Show>
       <Show when={props.skill.markdown}>
         {(markdown) => (
-          <Disclosure summary={<T>Show SKILL.md</T>}>
+          <Disclosure
+            summary={<T>Show SKILL.md</T>}
+            label={nameFor(t(msg("Show SKILL.md")))}
+          >
             <CodeBlock text={markdown()} />
           </Disclosure>
         )}
       </Show>
       <Show when={props.skill.files.length > 0}>
-        <Disclosure
-          summary={
-            props.skill.files.length === 1
-              ? t(msg("1 reference file, loaded when needed"))
-              : t(msg("{{count}} reference files, loaded when needed"), {
-                  count: props.skill.files.length,
-                })
-          }
-        >
+        <Disclosure summary={filesLabel()} label={nameFor(filesLabel())}>
           <For each={props.skill.files}>
             {(file) => (
               <Show
@@ -112,13 +125,8 @@ function SkillItem(props: { plugin: Plugin; skill: PluginSkill }) {
       </Show>
       <Show when={props.skill.notCarried.length > 0}>
         <Disclosure
-          summary={
-            props.skill.notCarried.length === 1
-              ? t(msg("1 file left behind"))
-              : t(msg("{{count}} files left behind"), {
-                  count: props.skill.notCarried.length,
-                })
-          }
+          summary={notCarriedLabel()}
+          label={nameFor(notCarriedLabel())}
         >
           <ul class="grid gap-1">
             <For each={props.skill.notCarried}>
@@ -131,21 +139,12 @@ function SkillItem(props: { plugin: Plugin; skill: PluginSkill }) {
   )
 }
 
-/** Why something was left out, and the issue that tracks it. */
-function Reason(props: { reason?: string; followup?: string }) {
+/** Why something was left out. */
+function Reason(props: { reason: string }) {
   return (
-    <>
-      <Show when={props.reason}>
-        <p class="text-sm text-muted-foreground">{props.reason}</p>
-      </Show>
-      <Show when={props.followup}>
-        <p class="text-xs text-muted-foreground">
-          <T>
-            Follow-up: <Var>{props.followup}</Var>
-          </T>
-        </p>
-      </Show>
-    </>
+    <Show when={props.reason}>
+      <p class="text-sm text-muted-foreground">{props.reason}</p>
+    </Show>
   )
 }
 
@@ -312,7 +311,7 @@ export function PluginDetails(props: {
                       {skillStatusLabel(skill.status, t)}
                     </Badge>
                   </p>
-                  <Reason reason={skill.reason} followup={skill.followup} />
+                  <Reason reason={skillReason(skill, t)} />
                   <Show when={skill.scripts.length > 0}>
                     <p class="break-all font-mono text-xs text-muted-foreground">
                       {skill.scripts.join(", ")}
@@ -333,8 +332,11 @@ export function PluginDetails(props: {
                     </Badge>
                   </p>
                   <Reason
-                    reason={component.reason}
-                    followup={component.followup}
+                    reason={componentReason(
+                      component.kind,
+                      component.reason,
+                      t
+                    )}
                   />
                   <Show when={component.paths.length > 0}>
                     <p class="break-all font-mono text-xs text-muted-foreground">

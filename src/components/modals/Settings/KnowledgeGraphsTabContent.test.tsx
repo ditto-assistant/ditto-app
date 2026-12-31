@@ -1,8 +1,14 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Minimal query shapes: only the fields the component reads. Mutable module
 // state, reset in beforeEach and configured per test before render.
@@ -34,6 +40,7 @@ const {
   mockShare,
   mockShowConfirmationDialog,
   mutationStub,
+  mockSubscribe,
 } = vi.hoisted(() => {
   const pendingQuery = <T,>(): MockQuery<T> => ({
     isPending: true,
@@ -65,14 +72,21 @@ const {
     successQuery,
     errorQuery,
     state: {
+      incoming: pendingQuery<unknown[]>(),
+      retryIncoming: vi.fn(),
       settings: pendingQuery<SharingSettings>(),
       friendShares: pendingQuery<FriendShare[]>(),
+      // Overrides on the one accessible Space, the caller's Personal Space.
+      graph: {} as Record<string, unknown>,
+      graphsPending: false,
+      otherGraphs: [] as Record<string, unknown>[],
     },
     mockUpdateSettingsMutate: vi.fn(),
     mockRevokeFriendShareMutate: vi.fn(),
     mockShare: vi.fn(async () => {}),
     mockShowConfirmationDialog: vi.fn(),
     mutationStub: () => ({ mutate: vi.fn(), isPending: false }),
+    mockSubscribe: vi.fn(),
   }
 })
 
@@ -125,11 +139,17 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
     isPending: false,
   }),
   useDismissKnowledgeGraphShare: mutationStub,
-  useKnowledgeGraphSharesToMe: () => pendingQuery(),
+  useKnowledgeGraphSharesToMe: () => ({
+    ...state.incoming,
+    refetch: state.retryIncoming,
+  }),
   useKnowledgeGraphSubscribers: () => pendingQuery(),
   useKnowledgeGraphSubscriptions: () => pendingQuery(),
   useSubscribableGraphSearch: () => pendingQuery(),
-  useSubscribeKnowledgeGraph: mutationStub,
+  useSubscribeKnowledgeGraph: () => ({
+    mutate: mockSubscribe,
+    isPending: false,
+  }),
   useUnsubscribeKnowledgeGraph: mutationStub,
 }))
 
@@ -152,20 +172,24 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (importOriginal) => ({
     typeof import("@/hooks/useAccessibleKnowledgeGraphs")
   >()),
   useAccessibleKnowledgeGraphs: () =>
-    successQuery({
-      knowledgeGraphs: [
-        {
-          alias: "main",
-          kgID: "user_memories_test-uid",
-          mode: "personal",
-          role: "owner",
-          isMain: true,
-          appID: "",
-          canRead: true,
-          canWrite: true,
-        },
-      ],
-    }),
+    state.graphsPending
+      ? pendingQuery()
+      : successQuery({
+          knowledgeGraphs: [
+            {
+              alias: "main",
+              kgID: "user_memories_test-uid",
+              mode: "personal",
+              role: "owner",
+              isMain: true,
+              appID: "",
+              canRead: true,
+              canWrite: true,
+              ...state.graph,
+            },
+            ...state.otherGraphs,
+          ],
+        }),
   useDeleteAccessibleKnowledgeGraph: mutationStub,
 }))
 
@@ -198,13 +222,27 @@ vi.mock("@/components/modals/Settings/SpaceArchivePanels", () => ({
   ArchivedSpacesPanel: () => null,
 }))
 
+vi.mock("@/components/modals/Settings/SpaceMCPServersPanel", () => ({
+  SpaceMCPServersPanel: () => null,
+}))
+
+vi.mock("@/components/modals/Settings/GraphEncryptionPanel", () => ({
+  GraphEncryptionPanel: () => <div>Encryption panel</div>,
+}))
+
 vi.mock("@/components/UsernameAutocomplete", () => ({
   UsernameAutocomplete: (props: {
     value: string
+    "aria-label"?: string
+    "aria-invalid"?: "true"
+    "aria-describedby"?: string
     onInput: (value: string) => void
   }) => (
     <input
       value={props.value}
+      aria-label={props["aria-label"]}
+      aria-invalid={props["aria-invalid"]}
+      aria-describedby={props["aria-describedby"]}
       onInput={(e) => props.onInput(e.currentTarget.value)}
     />
   ),
@@ -257,6 +295,198 @@ it("mounts Space adoption on the personal Space when opening sharing settings", 
     subscribe.compareDocumentPosition(screen.getByText("Templates")) &
       Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy()
+})
+
+describe("Shared with you", () => {
+  const mount = () =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeGraphsTabContent />
+      </QueryClientProvider>
+    ))
+  afterEach(() => {
+    state.incoming = pendingQuery()
+    state.retryIncoming.mockReset()
+  })
+
+  it("reports a failed invitation lookup and offers a deliberate retry", async () => {
+    state.incoming = errorQuery()
+    mount()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load shares."
+    )
+    const retry = screen.getByRole("button", { name: "Retry" })
+    expect(fireEvent.keyDown(retry, { key: "Enter", repeat: true })).toBe(false)
+    fireEvent.click(retry)
+    expect(state.retryIncoming).toHaveBeenCalledOnce()
+  })
+
+  it("hides an empty invitation inbox", async () => {
+    state.incoming = successQuery([])
+    mount()
+    await screen.findByText("Subscribe to a Space")
+    expect(screen.queryByText("Shared with you")).toBeNull()
+  })
+})
+
+describe("Search history", () => {
+  const section = () =>
+    screen.queryByRole("heading", { name: "Search history" })
+  const mount = (view?: "sharing" | "encryption") =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeGraphsTabContent view={view} />
+      </QueryClientProvider>
+    ))
+  afterEach(() => {
+    state.graph = {}
+    state.graphsPending = false
+    state.otherGraphs = []
+  })
+
+  it("can be cleared for the Personal Space", async () => {
+    mount()
+    await waitFor(() => expect(section()).toBeInTheDocument())
+  })
+
+  // Clearing only reaches the Personal Space, so offering it next to another
+  // Space would promise something it does not do.
+  it.each([
+    ["an organization's main Space", { companyID: "org", mode: "company" }],
+    ["a Space of my own", { isMain: false, appID: "mine" }],
+    ["a Space shared with me", { isMain: false, mode: "subscription" }],
+  ])("is not offered for %s", async (_, graph) => {
+    state.graph = graph
+    mount()
+    // The rest of the page is there, so the section is left out, not late.
+    expect(
+      await screen.findAllByText(/^Space (adoption|sharing)$/)
+    ).not.toHaveLength(0)
+    expect(section()).not.toBeInTheDocument()
+  })
+
+  it("is not offered for a main Space an organization took over", async () => {
+    state.otherGraphs = [
+      {
+        alias: "org",
+        kgID: "user_memories_test-uid",
+        mode: "company",
+        role: "owner",
+        isMain: true,
+        appID: "",
+        companyID: "org",
+        canRead: true,
+        canWrite: true,
+      },
+    ]
+    mount()
+    expect(
+      await screen.findAllByText(/^Space (adoption|sharing)$/)
+    ).not.toHaveLength(0)
+    expect(section()).not.toBeInTheDocument()
+  })
+
+  it("is not offered while access is unknown or in the encryption view", async () => {
+    state.graphsPending = true
+    mount()
+    expect(section()).not.toBeInTheDocument()
+    cleanup()
+    state.graphsPending = false
+    mount("encryption")
+    expect(await screen.findByText("Encryption panel")).toBeInTheDocument()
+    expect(section()).not.toBeInTheDocument()
+  })
+})
+
+describe("workflows that receive searches", () => {
+  const note = /Workflows in this Space receive the text of searches/
+  const mount = () =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeGraphsTabContent />
+      </QueryClientProvider>
+    ))
+  afterEach(() => {
+    state.graph = {}
+  })
+
+  it("says so to a guest who cannot manage the Space", async () => {
+    state.graph = {
+      searchWorkflows: true,
+      isMain: false,
+      mode: "shared",
+      role: "viewer",
+      canWrite: false,
+    }
+    mount()
+    expect(await screen.findByText(note)).toBeInTheDocument()
+  })
+
+  it("says nothing when no workflow receives searches", async () => {
+    mount()
+    expect(await screen.findByText("Space adoption")).toBeInTheDocument()
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+  })
+})
+
+describe("Subscribe to a Space", () => {
+  const notFound = () =>
+    Object.assign(new Error("not found"), { cause: { status: 404 } })
+  const field = () => screen.findByLabelText("Space handle to subscribe to")
+  const mount = () =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeGraphsTabContent />
+      </QueryClientProvider>
+    ))
+  const type = (input: HTMLElement, value: string) => {
+    fireEvent.input(input, { target: { value } })
+    flush()
+  }
+  const subscribe = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Subscribe" }))
+
+  it("keeps an unknown handle's error on the field until it is edited", async () => {
+    mockSubscribe.mockRejectedValue(notFound())
+    mount()
+    const input = await field()
+    type(input, "@nobody")
+    subscribe()
+
+    const alert = await screen.findByText("No public Space with that handle.")
+    expect(alert).toHaveAttribute("role", "alert")
+    expect(input).toHaveAttribute("aria-invalid", "true")
+    expect(input).toHaveAttribute("aria-describedby", alert.id)
+    expect(input).toHaveValue("@nobody")
+
+    type(input, "@nobod")
+    await waitFor(() => expect(input).not.toHaveAttribute("aria-invalid"))
+    expect(input).not.toHaveAttribute("aria-describedby")
+    expect(alert).not.toBeInTheDocument()
+  })
+
+  it("does not flag a handle typed after the failed one was sent", async () => {
+    let fail = (_error: Error) => {}
+    const request = new Promise((_, reject) => {
+      fail = reject
+    })
+    mockSubscribe.mockReturnValue(request)
+    mount()
+    const input = await field()
+    type(input, "@nobody")
+    subscribe()
+    type(input, "@minos")
+    expect(mockSubscribe).toHaveBeenCalledWith("nobody")
+    fail(notFound())
+    // Same chain as the component's, queued later, so its handler has run.
+    await request.then(() => {}).catch(() => {})
+    flush()
+
+    expect(input).not.toHaveAttribute("aria-invalid")
+    expect(
+      screen.queryByText("No public Space with that handle.")
+    ).not.toBeInTheDocument()
+  })
 })
 
 describe("GraphIdentity", () => {
@@ -462,6 +692,12 @@ describe("GraphSharingPanel", () => {
     })
     state.friendShares = successQuery<FriendShare[]>([])
     renderPanel()
+    // Said before any choice, because going public asks nothing.
+    const history =
+      "This includes chat history saved from apps you've connected."
+    expect(
+      screen.getByText(history, { exact: false, selector: "p" })
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("radio", { name: "Specific friends" }))
     flush()
     const input = screen.getByRole("textbox")
@@ -473,6 +709,7 @@ describe("GraphSharingPanel", () => {
     expect(dialog.title).toContain("entire Personal Space")
     expect(dialog.content).toContain("@maya")
     expect(dialog.content).toContain("future")
+    expect(dialog.content).toContain(history)
     expect(dialog.content).toContain("Revoke")
     fireEvent.input(input, { target: { value: "@other" } })
     flush()

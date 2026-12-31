@@ -24,6 +24,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getActiveAuth } from "@/lib/firebase"
 import { timestampMs } from "@/lib/chatTimeDistance"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 import {
   agentsHomeAgentPatchEpoch,
   agentsHomeDirectoryEpoch,
@@ -330,6 +331,40 @@ export async function refreshSessionsKeepingDirectoryPages(
     }),
     refreshAgentDirectoryHeads(client),
   ])
+}
+
+/**
+ * When to re-read the directory after a delete. The endpoint answers 202 and
+ * removes the message, with its files, afterwards, and nothing announces the
+ * end. The first read is usually late enough; the others cover a slow delete.
+ */
+const AFTER_DELETE_REFRESH_DELAYS_MS = [1_000, 4_000, 15_000]
+
+/**
+ * Keep each agent's newest-message line (and unread count) right after a
+ * message is deleted: the deleted one may be what the row shows. A further
+ * delete starts the reads over, so a run of deletes shares them. Returns the
+ * cleanup.
+ */
+export function refreshAgentDirectoryAfterDeletes(
+  client: QueryClient
+): () => void {
+  let timers: ReturnType<typeof setTimeout>[] = []
+  const cancel = () => {
+    timers.forEach(clearTimeout)
+    timers = []
+  }
+  const stopListening = onMemoryUpdated(({ detail }) => {
+    if (detail?.action !== "deleted") return
+    cancel()
+    timers = AFTER_DELETE_REFRESH_DELAYS_MS.map((delay) =>
+      setTimeout(() => void refreshAgentDirectoryHeads(client), delay)
+    )
+  })
+  return () => {
+    stopListening()
+    cancel()
+  }
 }
 
 /**
@@ -765,6 +800,14 @@ export function useChatAgentDirectory(
     isFetching: () => query.fetchStatus === "fetching",
     hasNextPage: () => !!query.hasNextPage,
     fetchNextPage: () => query.fetchNextPage(),
+    // A refetch only refreshes pages already loaded. Resume a failed
+    // continuation at its original cursor instead.
+    retry: () => {
+      if (query.fetchStatus === "fetching") return
+      return query.isFetchNextPageError
+        ? query.fetchNextPage()
+        : query.refetch()
+    },
     refetch: () => query.refetch(),
   }
 }

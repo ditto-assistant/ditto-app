@@ -87,6 +87,41 @@ function pendingInsertionIndex(
 }
 
 /**
+ * Where a command row that only this device holds goes among the feed's rows
+ * (newest first), or -1 while its place is on a page that is not loaded yet.
+ *
+ * `followedBy` names the turn known to have come after the row. It is what
+ * keeps a stopped turn, which the server never saves, above the turns sent
+ * after it: a saved pair carries the server's clock and the row this device's,
+ * so their timestamps decide only when that turn is not on screen.
+ */
+export function commandRowIndex(
+  items: readonly Pick<Memory, "id" | "timestamp">[],
+  row: Pick<Memory, "timestamp">,
+  followedBy: readonly string[] | undefined,
+  hasEarlierRows: boolean
+): number {
+  const rowMs = finiteTimestampMs(row.timestamp)
+  if (followedBy?.length) {
+    const next = items.findIndex((item) => followedBy.includes(item.id))
+    if (next >= 0) return next + 1
+  }
+  if (rowMs === undefined) return 0
+  let index = 0
+  while (index < items.length) {
+    const item = items[index]!
+    // Without a known successor, never pass a saved pair: clock skew can date
+    // an earlier pair after a turn that is still waiting for its reply.
+    if (!followedBy?.length && !isSyntheticTurnId(item.id)) break
+    const itemMs = finiteTimestampMs(item.timestamp)
+    if (itemMs === undefined || itemMs <= rowMs) break
+    index += 1
+  }
+  if (followedBy?.length && index === items.length && hasEarlierRows) return -1
+  return index
+}
+
+/**
  * Prepend a freshly-created pending pair to page 0 (creating the first page if
  * the cache is empty). Mirrors addOptimisticMessage's setQueryData updater.
  */
@@ -237,6 +272,14 @@ export function finalizePendingPairOutput(
 
   if (foundPending) return nextData
 
+  // TLA-ts counterexample (serverHydratesRealA -> finalizeA): if the canonical
+  // row is already hydrated in any page while the pending row is absent, do not
+  // prepend a duplicate row with the same id.
+  const alreadyHydrated = nextData.pages.some((page) =>
+    page.items.some((item) => item.id === finalizedMessage.id)
+  )
+  if (alreadyHydrated) return nextData
+
   const firstItems = nextData.pages[0]?.items ?? []
   const index = pendingInsertionIndex(firstItems, finalizedMessage)
   return {
@@ -359,15 +402,23 @@ export function swapPendingPairId(
   if (!oldData) return oldData
   // The row keeps its first key, so the finished turn is not rebuilt.
   rememberMessageRenderKey(finalizedPairId, pendingId)
+  // TLA-ts counterexample (insertPendingA -> serverHydratesRealA -> finalizeA -> swapA):
+  // if the real id is already hydrated in any page, drop the pending duplicate
+  // on page 0 instead of renaming it and creating two rows with finalizedPairId.
+  const alreadyHydrated = oldData.pages.some((page) =>
+    page.items.some((item) => item.id === finalizedPairId)
+  )
   return {
     ...oldData,
     pages: oldData.pages.map((page, idx) => {
       if (idx === 0) {
         return {
           ...page,
-          items: page.items.map((item) =>
-            item.id === pendingId ? { ...item, id: finalizedPairId } : item
-          ),
+          items: alreadyHydrated
+            ? page.items.filter((item) => item.id !== pendingId)
+            : page.items.map((item) =>
+                item.id === pendingId ? { ...item, id: finalizedPairId } : item
+              ),
         }
       }
       return page

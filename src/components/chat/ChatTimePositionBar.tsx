@@ -15,7 +15,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { ScrollOverlayControls } from "@/components/chat/ChatScroller"
-import { readChatScroll } from "@/lib/chat/scrollController"
+import { focusAfterJump } from "@/lib/chat/jumpLatestPress"
+import { chatTopInset, readChatScroll } from "@/lib/chat/scrollController"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   formatChatDayDetail,
@@ -30,7 +31,7 @@ const TIMED_ROW_SELECTOR = ".message-pair[data-message-time]"
 /** Nearer the latest message than this, the reader is not "back in time". */
 const AWAY_FROM_LATEST_PX = 120
 /** The bar's own height plus its offset: a row under it is not yet "in view". */
-const BAR_CLEARANCE_PX = 48
+export const BAR_CLEARANCE_PX = 48
 
 interface ChatDay {
   key: string
@@ -46,7 +47,10 @@ const timeOf = (row: HTMLElement) => Number(row.dataset.messageTime)
 /** The first timed row that reaches below the bar, by binary search. */
 const topVisibleRow = (container: HTMLElement): HTMLElement | undefined => {
   const rows = container.querySelectorAll<HTMLElement>(TIMED_ROW_SELECTOR)
-  const boundary = container.getBoundingClientRect().top + BAR_CLEARANCE_PX
+  const boundary =
+    container.getBoundingClientRect().top +
+    chatTopInset(container) +
+    BAR_CLEARANCE_PX
   let low = 0
   let high = rows.length - 1
   let found: HTMLElement | undefined
@@ -99,6 +103,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
   const [open, setOpen] = createSignal(false)
   const [days, setDays] = createSignal<ChatDay[]>([])
 
+  let keyboardLatest: HTMLElement | undefined
   let frame: number | undefined
   const measure = () => {
     frame = undefined
@@ -145,6 +150,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
   const onOpenChange = (next: boolean) => {
     if (next) {
       const container = props.container()
+      keyboardLatest = undefined
       setDays(container ? loadedDays(container) : [])
     }
     setOpen(next)
@@ -171,6 +177,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
       container.scrollTop +
         target.getBoundingClientRect().top -
         container.getBoundingClientRect().top -
+        chatTopInset(container) -
         BAR_CLEARANCE_PX
     )
   }
@@ -223,6 +230,22 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
           <DropdownMenuContent
             class="max-h-80 min-w-[13rem]"
             data-testid="chat-time-position-menu"
+            onCloseAutoFocus={(event) => {
+              // Latest removes the trigger. Give keyboard users the same
+              // destination as the direct jump button once the menu closes.
+              if (!keyboardLatest) return
+              event.preventDefault()
+              const item = keyboardLatest
+              keyboardLatest = undefined
+              const feed = props.container()
+              if (
+                feed?.isConnected &&
+                (document.activeElement === item ||
+                  document.activeElement === document.body)
+              ) {
+                focusAfterJump(feed)
+              }
+            }}
           >
             <For each={days()}>
               {(day) => (
@@ -241,7 +264,17 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
             <Show when={days().length > 0}>
               <DropdownMenuSeparator />
             </Show>
-            <DropdownMenuItem onSelect={() => props.scrollToLatest()}>
+            <DropdownMenuItem
+              onKeyDown={(event) => {
+                if (
+                  !event.repeat &&
+                  (event.key === "Enter" || event.key === " ")
+                ) {
+                  keyboardLatest = event.currentTarget
+                }
+              }}
+              onSelect={() => props.scrollToLatest()}
+            >
               <ArrowDown aria-hidden="true" />
               <T>Latest</T>
             </DropdownMenuItem>

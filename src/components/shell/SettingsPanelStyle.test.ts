@@ -21,6 +21,20 @@ const fullWidthPages = [
 ]
 
 describe("V2 shared settings panel styles", () => {
+  // A hidden box still scrolls for scrollIntoView(), which pushed the workflow
+  // form under the top bar with no way to scroll it back (DITTO-4898).
+  it("clips the page wrapper so nothing inside can scroll it", () => {
+    const studio = readFileSync(
+      resolve("src/components/shell/StudioSettings.css"),
+      "utf8"
+    )
+    const wrapper = studio.match(
+      /\n\.studio-shell \.studio-settings-content \{([^}]*)\}/
+    )?.[1]
+    const overflows = [...(wrapper ?? "").matchAll(/^\s*overflow: (\w+);/gm)]
+    expect(overflows.map((match) => match[1])).toEqual(["hidden", "clip"])
+  })
+
   it.each(fullWidthPages)(
     "does not apply bounded form row rules to the %s page",
     (pageClass) => {
@@ -195,6 +209,17 @@ describe("V2 shared settings panel styles", () => {
     )
   })
 
+  // DITTO-3562: the rule below won, and its ring is clipped by the row's card.
+  it("keeps the row's own focus outline where Settings resets buttons", () => {
+    const reset = styles.indexOf(
+      ":where(button, input:not(.directory-search-input), textarea):focus-visible {"
+    )
+    expect(styles.slice(reset, reset + 200)).toContain("outline: 0 !important;")
+    expect(styles).toMatch(
+      /\.settings-surface-scroll\s+\.settings-row-open\.settings-row-open:focus-visible \{\s*outline: 2px solid var\(--app-ink\) !important;\s*outline-offset: -3px !important;/
+    )
+  })
+
   it("uses one native Luma-style scroll owner for composed Usage settings", () => {
     expect(styles).toMatch(
       /\.usage-page \{[\s\S]*?height: 100%;[\s\S]*?overflow-y: auto;[\s\S]*?scrollbar-width: thin;/
@@ -215,10 +240,22 @@ describe("V2 shared settings panel styles", () => {
       /@media \(max-width: 1023px\) \{[\s\S]*?\.settings-panel-system[\s\S]*?min-height: var\(--app-target-min\) !important;/
     )
     expect(styles).toMatch(
-      /\.settings-surface \.settings-surface-scroll \{[\s\S]*?padding-bottom: calc\(96px \+ env\(safe-area-inset-bottom\)\) !important;/
+      /\.settings-surface \.settings-surface-scroll \{\s*--settings-scroll-end-space: calc\(96px \+ env\(safe-area-inset-bottom\)\);\s*padding-bottom: var\(--settings-scroll-end-space\) !important;/
     )
     expect(styles).toMatch(
       /\.settings-panel-system \.settings-surface-scroll button \{[\s\S]*?min-width: var\(--app-target-min\) !important;/
+    )
+  })
+
+  it("rests the Instructions save bar on the screen edge, not over a field", () => {
+    const studio = readFileSync(
+      resolve("src/components/shell/StudioSettings.css"),
+      "utf8"
+    )
+    // The offset must cancel the scroll area's own end padding, or the bar
+    // sticks that far up the page and splits the field behind it.
+    expect(studio).toMatch(
+      /\n\.instructions-save-bar \{[^}]*position: sticky;[^}]*bottom: calc\(-1 \* var\(--settings-scroll-end-space, 0px\)\);/
     )
   })
 })

@@ -2,6 +2,7 @@ import { ariaHideOutside } from "@/lib/ariaHideOutside"
 import { afterNextPaint } from "@/lib/deferredOpen"
 import { isInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { CHAT_SCROLL_SELECTOR } from "@/lib/chat/scrollController"
+import { isComposingKey } from "./isComposingKey"
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -29,6 +30,7 @@ let backgroundObserver: MutationObserver | null = null
 let pendingFocusRestoreTimer: number | null = null
 let pendingFocusRestoreToken = 0
 let pendingFocusRestoreExplicit = false
+const activeTrapRoots = new WeakSet<HTMLElement>()
 const isolatedBackgroundRoots = new Map<HTMLElement, () => void>()
 
 // Scroll positions of nested scrollable elements inside background roots.
@@ -36,6 +38,8 @@ const isolatedBackgroundRoots = new Map<HTMLElement, () => void>()
 // inert; we capture before isolating and restore after releasing.
 
 interface ActivateModalFocusTrapOptions {
+  /** Honor `initialFocusTarget` while an entrance animation holds it offscreen. */
+  allowOffscreenInitialFocus?: boolean
   initialFocusTarget?: HTMLElement | null
   modalElement: HTMLElement
   onClose: () => void
@@ -221,8 +225,13 @@ function getActiveModalRoots() {
   )
 }
 
-export function hasActiveModalRoot() {
-  return getActiveModalRoots().length > 0
+/** `above`: count only modals stacked over this one. */
+export function hasActiveModalRoot(above?: HTMLElement) {
+  const roots = getActiveModalRoots()
+  if (above?.dataset.modalRoot !== "true") return roots.length > 0
+  return roots.some(
+    (root) => root !== above && getModalZIndex(root) >= getModalZIndex(above)
+  )
 }
 
 function getModalZIndex(element: HTMLElement) {
@@ -404,11 +413,13 @@ function isTopmostModalElement(element: HTMLElement) {
 }
 
 export function activateModalFocusTrap({
+  allowOffscreenInitialFocus = false,
   initialFocusTarget,
   modalElement,
   onClose,
   returnFocusTo,
 }: ActivateModalFocusTrapOptions) {
+  activeTrapRoots.add(modalElement)
   const previouslyFocusedElement = getActiveElementForFocusRestore()
   let released = false
   let releaseBackgroundLock: (() => void) | null = null
@@ -429,7 +440,7 @@ export function activateModalFocusTrap({
       // Honor an explicit container target instead of selecting its first action.
       isElementVisibleForFocus(
         initialFocusTarget,
-        initialFocusTarget === modalElement
+        allowOffscreenInitialFocus || initialFocusTarget === modalElement
       )
         ? initialFocusTarget
         : null
@@ -448,6 +459,8 @@ export function activateModalFocusTrap({
     if (!isTopmostModalElement(modalElement)) return
 
     if (event.key === "Escape") {
+      // Let the input method dismiss its candidate list first.
+      if (isComposingKey(event)) return
       event.preventDefault()
       onClose()
       return
@@ -484,6 +497,7 @@ export function activateModalFocusTrap({
 
   return () => {
     released = true
+    activeTrapRoots.delete(modalElement)
     window.removeEventListener("keydown", handleKeyDown)
     cancelBackgroundLock()
     releaseBackgroundLock?.()
@@ -494,6 +508,9 @@ export function activateModalFocusTrap({
     // immediately after lifting inert on #root.
     scheduleModalFocusRestore(
       () => {
+        // A suspended drawer can resume before its old cleanup runs.
+        // Its new trap owns focus until that trap closes.
+        if (activeTrapRoots.has(modalElement)) return null
         if (returnFocusTo && isElementVisibleForFocus(returnFocusTo)) {
           return returnFocusTo
         }

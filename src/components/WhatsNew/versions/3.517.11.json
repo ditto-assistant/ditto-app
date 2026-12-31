@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Arrange parallel workflow steps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Run parallel connections side by side",
+          "description": "Choosing Parallel now removes the old dependency that made a step wait. Parallel paths rejoin at the next step, and the editor warns when making a connection parallel would disrupt a condition or loop."
+        }
+      ]
+    }
+  ]
+}

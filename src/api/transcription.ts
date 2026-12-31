@@ -1,6 +1,9 @@
 import { z } from "zod"
 import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { DAILY_LIMIT_CODE } from "@/lib/errors/limitRefusal"
+import { getErrorCode } from "@/types/errors"
 import { TranscriptionEmptyError } from "@/lib/dictation/transcriptionErrors"
 import type { Result } from "@/types/common"
 
@@ -53,11 +56,9 @@ export async function requestRealtimeTranscriptionToken(
     )
 
     if (!response.ok) {
-      const errorText = await response.text()
       return {
         err: new Error(
-          errorText.trim() ||
-            `Realtime transcription unavailable (HTTP ${response.status})`
+          `Realtime transcription unavailable (HTTP ${response.status})`
         ),
       }
     }
@@ -101,11 +102,7 @@ function getTranscriptionErrorMessage(
     return "Audio is too long to transcribe. You can attach and send it instead."
   }
 
-  if (errorText.trim().length === 0) {
-    return `Transcription failed (HTTP ${response.status})`
-  }
-
-  return `Transcription failed: ${errorText}`
+  return `Transcription failed (HTTP ${response.status})`
 }
 
 export async function transcribeAudio(
@@ -131,6 +128,8 @@ export async function transcribeAudio(
       if (response.status === 422 && isTranscriptionEmptyBody(errorText)) {
         return { err: new TranscriptionEmptyError() }
       }
+      const refused = parseDittoErrorResponse(response, errorText)
+      if (getErrorCode(refused) === DAILY_LIMIT_CODE) return { err: refused }
       return {
         err: new Error(getTranscriptionErrorMessage(response, errorText)),
       }

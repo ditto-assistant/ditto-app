@@ -33,7 +33,7 @@ export function createTopDrawerDialogSlot() {
   }
 }
 
-/** All feedback shares the header's edge, including routes without a shell. */
+/** All feedback shares one top edge, including routes without a shell. */
 export function getTopDrawerPortalRoot(): HTMLElement {
   let root = document.getElementById("v2-top-drawer-root")
   if (!root) {
@@ -55,6 +55,9 @@ export function acquireTopDrawerDialog(): () => void {
     setDialogCount((count) => Math.max(0, count - 1))
   }
 }
+
+/** At this height, a form that also makes room for the composer has none left. */
+const SHORT_VIEWPORT_PX = 500
 
 /** Measures chrome only; never moves or remounts the content underneath. */
 export function observeTopDrawerGeometry(): () => void {
@@ -92,7 +95,14 @@ export function observeTopDrawerGeometry(): () => void {
     const viewportBottom =
       viewportTop + (viewport?.height ?? window.innerHeight)
     const left = rect ? rect.left : 12
-    const top = rect ? rect.bottom - 1 : viewportTop + 12
+    // The desktop bar is clear, so a drawer hung from its lower edge would show
+    // the chat above it. There it comes down from the window's edge, over the bar.
+    const fromWindowEdge = header?.dataset.device === "desktop"
+    const top = !rect
+      ? viewportTop + 12
+      : fromWindowEdge
+        ? rect.top
+        : rect.bottom - 1
     const width = rect?.width ?? window.innerWidth - 24
     const composerRect = composer?.getBoundingClientRect()
     const composerBottomDocked =
@@ -119,7 +129,18 @@ export function observeTopDrawerGeometry(): () => void {
       "--drawer-available-height",
       `${Math.max(minAvailable, Math.round(availableBottom - top))}px`
     )
+    // For a form that blocks the page: it may cover the composer, which can't be
+    // used until the form closes. Uses the visual viewport, so an on-screen
+    // keyboard counts as well as a zoomed page.
+    root.style.setProperty(
+      "--drawer-form-height",
+      `${Math.max(120, Math.round(viewportBottom - 16 - top))}px`
+    )
+    root.dataset.short = String(
+      viewportBottom - viewportTop <= SHORT_VIEWPORT_PX
+    )
     root.dataset.attached = rect ? "true" : "false"
+    root.dataset.edge = fromWindowEdge ? "window" : "header"
   }
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(measure)

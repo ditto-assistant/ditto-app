@@ -17,6 +17,7 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
   fileFolder,
   fileIdentity,
@@ -42,7 +43,7 @@ import {
   DOCX_CONTENT_TYPE,
   DOCX_MAX_COMPRESSED_BYTES,
   validateDocxFilename,
-} from "@/lib/docx"
+} from "@/lib/docxFile"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import { isDocxFile } from "@/lib/utils"
 import { getErrorMessage } from "@/types/errors"
@@ -78,7 +79,7 @@ import {
   isLegacyAppArtifact,
   libraryTabForCategory,
   loadProjectEntrypoint,
-  MAIN_AGENT_LABEL,
+  MAIN_AGENT_ID,
   normalizeAgentId,
   type ProjectSummary,
   sortArtifacts,
@@ -100,7 +101,7 @@ import {
   isImageArtifact,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
-import { previewDownloadName } from "@/components/files/filePreviewChrome"
+import { previewTitle } from "@/components/files/filePreviewChrome"
 import {
   rightSidebarOpen,
   setRightPaneTab,
@@ -151,6 +152,8 @@ interface FilesDirectory {
   toggleStarred: (artifact: AgentArtifact) => void
   folderFilter: Accessor<string | null>
   folderOptions: Accessor<string[]>
+  /** Folders of every loose file loaded so far, whatever the tab or filters. */
+  knownFolders: Accessor<string[]>
   selectFolderFilter: (folder: string | null) => void
   filtersActive: Accessor<boolean>
   clearFilters: () => void
@@ -160,6 +163,11 @@ interface FilesDirectory {
   artifacts: Accessor<AgentArtifact[]>
   folderArtifacts: Accessor<AgentArtifact[]>
   projects: Accessor<ProjectSummary[]>
+  /**
+   * How many files the open folder holds, whatever the search or filters show.
+   * `more` means older files aren't loaded yet; null means not known.
+   */
+  folderTotal: Accessor<{ count: number; more: boolean } | null>
   categoryLabel: Accessor<string>
   categoryPending: Accessor<boolean>
   categoryError: Accessor<boolean>
@@ -251,6 +259,8 @@ export interface FilePreviewTarget {
   project?: Pick<ProjectSummary, "projectDir" | "agentId">
   /** The request opened the file inside the Chat details drawer. */
   inChatDetails?: boolean
+  /** Just created: open with the cursor in the page or the first cell. */
+  startTyping?: boolean
 }
 
 const FilesDirectoryContext = createContext<FilesDirectory>()
@@ -359,7 +369,15 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     readFilePreferences("", "")
   )
   const [starredOnly, setStarredOnly] = createSignal(false)
-  const [folderFilter, setFolderFilter] = createSignal<string | null>(null)
+  const [folderFilter, updateFolderFilter] = createSignal<string | null>(null)
+  // Track folder round trips for uploads without cancelling project or document opens.
+  let folderRevision = 0
+  const setFolderFilter = (folder: string | null): void => {
+    updateFolderFilter((current) => {
+      if (current !== folder) folderRevision += 1
+      return folder
+    })
+  }
   const [typeFilter, setTypeFilter] = createSignal<
     ReadonlySet<LibraryTypeFilter>
   >(new Set())
@@ -506,7 +524,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return () => clearTimeout(timer)
   })
   const artifactsQuery = useRecentArtifactsInfinite({
-    enabled: () => directoryActive() && !settling(),
+    // Stays on while a search settles: the key keeps the last settled term, so
+    // nothing extra is fetched. Turning it off let a tab change pass through a
+    // key with no data, and the cached list opened next then kept showing the
+    // previous search's rows (DITTO-5054, DITTO-5055).
+    enabled: directoryActive,
     pageSize: () => 100,
     // Legacy standalone apps were stored at apps/*.html without projectDir.
     // Ask narrowly for that path family; the user's Projects search remains a
@@ -745,6 +767,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return names
   })
 
+  /** Ditto, or the name its owner gave it: what the sidebar calls it. */
+  const mainAgentLabel = (name?: string): string =>
+    mainAgentVisibleName(name, t(msg("Ditto")))
+
   const agentOptions = createMemo(() => {
     // This list is only rendered by Files. Keeping its large roster projection
     // subscribed while another surface is open makes an account switch walk
@@ -756,6 +782,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       // Account-wide, including older agents such as Financial Advice that
       // may not appear in the currently loaded chat-sidebar pages.
       agents: completeAgentRoster(),
+      mainLabel: mainAgentLabel(sessionTitles().get(MAIN_AGENT_ID)),
       artifactAgentIds: [
         ...folderArtifacts().map((artifact) => artifact.agentId),
         ...fetchedArtifacts().map((artifact) => artifact.agentId),
@@ -793,19 +820,27 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return agentOptionById().get(selected)?.label ?? "Selected agent"
   }
 
+  const agentIdLabel = (id: string): string => `Agent ${id.slice(-6)}`
+
   /**
    * What a file row or folder badge should call an agent. Reads the roster
    * first: a thread title ("Launch") is not an agent name, and a connector
    * thread has no title worth showing at all.
    */
-  const agentDisplayName = (agentId: string): string => {
+  const agentDisplayName = (agentId: string): string =>
+    knownAgentName(agentId) || agentIdLabel(normalizedAgentId(agentId))
+
+  /**
+   * The agent's name, or undefined when all there is to show is an id. The
+   * agent filter labels an agent it can't name by its id, so skip that too.
+   */
+  const knownAgentName = (agentId: string): string | undefined => {
     const id = normalizedAgentId(agentId)
-    const option = agentOptionByAgentId().get(id)
-    return (
-      option?.label ||
-      sessionTitles().get(id) ||
-      (id === "main" ? MAIN_AGENT_LABEL : `Agent ${id.slice(-6)}`)
-    )
+    // The server names an unnamed main agent "Main Agent" or "Main Ditto".
+    if (isMainAgentID(id)) return mainAgentLabel(sessionTitles().get(id))
+    const label = agentOptionByAgentId().get(id)?.label
+    if (label && label !== agentIdLabel(id)) return label
+    return sessionTitles().get(id)
   }
 
   const matchesAgent = (agentId: string): boolean => {
@@ -995,6 +1030,46 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return sortProjects(matchingProjects, sort())
   }
 
+  const folderTotalScope = () =>
+    `${user()?.uid ?? ""}:${activeGraphKgID() ?? ""}:${category()}`
+  // A search replaces the loaded files with its results, so the total from
+  // before the search is kept until the search is cleared.
+  const heldFolderTotal = createMemo(
+    (
+      previous?: { scope: string; count: number; more: boolean } | null
+    ): { scope: string; count: number; more: boolean } | null => {
+      const scope = folderTotalScope()
+      if (searchTerm()) return previous?.scope === scope ? previous : null
+      if (
+        artifactsQuery.isPending ||
+        (category() === "projects" && projectsQuery.isPending)
+      )
+        return null
+      const files = fetchedArtifacts()
+      const more = !!artifactsQuery.hasNextPage
+      if (category() === "projects") {
+        const count =
+          files.filter(isLegacyAppArtifact).length +
+          (queryData(projectsQuery) ?? []).length
+        return { scope, count, more }
+      }
+      const opened =
+        category() === "recents"
+          ? new Set(
+              recentFiles().map(
+                (entry) => `${entry.agentId}:${entry.artifactId}`
+              )
+            )
+          : null
+      const count = files.filter(
+        (artifact) =>
+          artifactMatchesCategory(artifact, category()) &&
+          (!opened || opened.has(recentFileKey(artifact)))
+      ).length
+      return { scope, count, more }
+    }
+  )
+
   /**
    * Category, search and project-ness are narrowed IN SQL. Agent and source
    * cannot be: /api/v5/artifacts/recent takes no agent param, and
@@ -1045,6 +1120,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     agentFilter() === null &&
     folderFilter() === null &&
     (sourceFilter() === "all" || sourceFilter() === "google-drive")
+
+  // Drive has its own listing. More Ditto pages cannot add Drive results.
+  const hasMoreFiles = () =>
+    !settling() &&
+    sourceFilter() !== "google-drive" &&
+    !!artifactsQuery.hasNextPage
 
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
@@ -1182,6 +1263,24 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const recentAccessedAt = (artifact: AgentArtifact): number =>
     recentFileAccessedAt(artifact, recentFiles())
 
+  /**
+   * The keys of every file in this space, or null while that isn't known: the
+   * list is loading, searched, narrowed to a kind, or has more pages.
+   */
+  const everyListedFile = (): ReadonlySet<string> | null => {
+    if (
+      !directoryActive() ||
+      !["recents", "favorites", "folders", "all"].includes(category()) ||
+      searchTerm() ||
+      artifactsQuery.isPending ||
+      artifactsQuery.isFetching ||
+      artifactsQuery.isError ||
+      artifactsQuery.hasNextPage
+    )
+      return null
+    return new Set(fetchedArtifacts().map(recentFileKey))
+  }
+
   const noteOpenedArtifact = (
     artifact: AgentArtifact,
     refresh = true
@@ -1189,15 +1288,24 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const userId = user()?.uid
     const kgID = activeGraphKgID()
     if (!userId || kgID === undefined) return
-    recordRecentFile(userId, kgID, artifact)
+    recordRecentFile(
+      userId,
+      kgID,
+      artifact,
+      undefined,
+      undefined,
+      everyListedFile()
+    )
     if (refresh) setRecentRevision((revision) => revision + 1)
   }
 
   const openArtifact = (
     artifact: AgentArtifact,
-    project?: FilePreviewTarget["project"]
+    project?: FilePreviewTarget["project"],
+    startTyping?: boolean
   ): void => {
-    if (deferSurfaceLeave(() => openArtifact(artifact, project))) return
+    if (deferSurfaceLeave(() => openArtifact(artifact, project, startTyping)))
+      return
     invalidateProjectOpen()
     // `fileURL` is the durable storage address with its signature stripped,
     // so private buckets answer it with 403 (DITTO-2388). Show the signed or
@@ -1216,19 +1324,29 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
                 {
                   url,
                   thumbnailURL: safeBrowserURL(file.previewURL) || url,
-                  filename: previewDownloadName(file),
+                  filename: previewTitle(file),
                   contentType: file.contentType,
                   sizeBytes: file.sizeBytes,
-                  artifact: { ...file, kg },
+                  artifact: {
+                    ...file,
+                    kg,
+                    agentName: knownAgentName(file.agentId),
+                  },
                 },
               ]
             : []
         })
       handleImageClick(imageURL, {
-        filename: previewDownloadName(artifact),
+        // The viewer only shows this name; a download asks the server for its
+        // own. `originalFilename` keeps the uploaded name after a rename.
+        filename: previewTitle(artifact),
         contentType: artifact.contentType,
         sizeBytes: artifact.sizeBytes,
-        artifact: { ...artifact, kg },
+        artifact: {
+          ...artifact,
+          kg,
+          agentName: knownAgentName(artifact.agentId),
+        },
         gallery,
       })
       // Keep the focused row mounted while the image overlay is open. The
@@ -1251,6 +1369,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       agentId: detached.agentId,
       artifact: detached,
       project,
+      startTyping,
     })
     setView("editor")
     surfaces.openFiles({
@@ -1395,6 +1514,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     const kgID = activeGraphKgID()
     if (!uid || kgID === undefined) return
+    // Project opens and document creation compete for the same preview.
+    // Let a later navigation win without cancelling the creation itself.
+    invalidateProjectOpen()
+    const revision = projectOpenRevision
+    const surface = mainSurface()
     const artifact = await createArtifact.mutate({
       agentId: "main",
       kg: kgID,
@@ -1416,8 +1540,13 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       contentType: "text/markdown",
       content: "",
     })
-    if (user()?.uid === uid && activeGraphKgID() === kgID)
-      openArtifact(artifact)
+    if (
+      revision === projectOpenRevision &&
+      user()?.uid === uid &&
+      activeGraphKgID() === kgID &&
+      mainSurface() === surface
+    )
+      openArtifact(artifact, undefined, true)
   }
 
   const uploadFiles = async (files: FileList | null): Promise<void> => {
@@ -1429,10 +1558,28 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       return
     }
     const sameScope = () => user()?.uid === uid && activeGraphKgID() === kgID
+    // Uploads may finish after the user has moved on. Observe navigation
+    // without cancelling a pending project or document if the upload fails.
+    const revision = projectOpenRevision
+    const surface = mainSurface()
+    const initialFolderRevision = folderRevision
     let nextCategory = category()
     let uploadedCount = 0
+    // Files that still need a confirmation. Audio that is indexed into a Space
+    // reports its own result.
+    const unconfirmedNames: string[] = []
+    const reportFailure = (cause: unknown, name: string): void => {
+      notifyError(cause, t, {
+        operation: t(msg("Couldn't upload {{name}}"), { name }),
+        where: "Library upload",
+      })
+    }
     try {
       for (const file of Array.from(files)) {
+        let confirmed = false
+        // Until the file is read, a failure is about the file itself and its
+        // own message says what is wrong with it.
+        let fileRead = false
         const wordFormatError = validateDocxFilename(file)
         if (wordFormatError) {
           if (sameScope()) toast.error(wordFormatError)
@@ -1493,6 +1640,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             const { readWorkbook, workbookLibrarySnapshot } =
               await import("../workbook/workbookEngine")
             const workbook = await readWorkbook(await file.arrayBuffer())
+            fileRead = true
             const principal = user()
             if (!principal || !sameScope()) return
             const uploaded = await uploadFile(file, "workbooks", {
@@ -1501,6 +1649,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             if (uploaded instanceof Error) throw uploaded
             if (!sameScope()) return
             createdArtifact = await createArtifact.mutate({
+              suppressErrorToast: true,
               kg: kgID,
               agentId: "main",
               title: file.name,
@@ -1517,13 +1666,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               },
             })
           } catch (cause) {
-            if (sameScope())
+            if (!sameScope()) return
+            if (fileRead) reportFailure(cause, file.name)
+            else
               toast.error(
                 cause instanceof Error
                   ? cause.message
                   : "Could not upload this workbook."
               )
-            if (!sameScope()) return
             continue
           }
         } else if (isAudioUploadFile(file)) {
@@ -1544,16 +1694,26 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               path: uploadPath,
               ingestToGraph: Boolean(parseSpaceAppIdFromKg(kgID)),
               suppressErrorToast: true,
+              keepBoth: true,
             })
             if (!sameScope()) return
             createdArtifact = uploadedAudio.artifact
+            const savedName = createdArtifact.title || file.name
+            confirmed = Boolean(
+              uploadedAudio.ingestJob ||
+              uploadedAudio.ingestError ||
+              parseSpaceAppIdFromKg(kgID)
+            )
             if (uploadedAudio.ingestJob) {
               toast.success(
-                `Uploaded ${file.name} and queued indexing for Course Coach`
+                t(
+                  msg("Uploaded {{name}} and queued indexing for Course Coach"),
+                  { name: savedName }
+                )
               )
             } else if (uploadedAudio.ingestError) {
               toast.error(
-                `Uploaded ${file.name}, but indexing could not start: ${uploadedAudio.ingestError}`
+                `Uploaded ${savedName}, but indexing could not start: ${uploadedAudio.ingestError}`
               )
             } else if (parseSpaceAppIdFromKg(kgID)) {
               toast.error(
@@ -1561,10 +1721,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               )
             }
           } catch (cause) {
-            if (sameScope()) {
-              toast.error(getErrorMessage(cause))
-            }
             if (!sameScope()) return
+            reportFailure(cause, file.name)
             continue
           }
         } else {
@@ -1578,8 +1736,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
                       await file.arrayBuffer()
                     ),
                   }
+            fileRead = true
             if (!sameScope()) return
             createdArtifact = await createArtifact.mutate({
+              suppressErrorToast: true,
+              keepBoth: true,
               kg: kgID,
               agentId: "main",
               title: file.name,
@@ -1597,18 +1758,18 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               ...content,
             })
           } catch (cause) {
-            if (sameScope()) {
-              toast.error(getErrorMessage(cause))
-            }
             if (!sameScope()) return
+            if (isWordDoc && !fileRead) toast.error(getErrorMessage(cause))
+            else reportFailure(cause, file.name)
             continue
           }
         }
         if (!sameScope()) return
         uploadedCount += 1
-        if (uploadPath !== file.name) {
-          toast.success(`Imported ${file.name} as ${uploadPath}`)
-        }
+        // Name the file as the Library lists it, never by its storage path. A
+        // second "notes.txt" is saved as "notes (2).txt".
+        if (!confirmed)
+          unconfirmedNames.push(createdArtifact.title || file.name)
         const uploadedType = createdArtifact.contentType.trim().toLowerCase()
         if (FOLDER_CATEGORIES.has(category())) {
           // Inside a folder, follow the file to the folder that shows it.
@@ -1627,7 +1788,23 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         }
       }
       if (uploadedCount > 0 && sameScope()) {
-        selectCategory(nextCategory)
+        if (
+          revision === projectOpenRevision &&
+          mainSurface() === surface &&
+          folderRevision === initialFolderRevision
+        )
+          selectCategory(nextCategory)
+        if (unconfirmedNames.length === 1) {
+          toast.success(
+            t(msg("Uploaded {{name}}"), { name: unconfirmedNames[0] })
+          )
+        } else if (unconfirmedNames.length > 1) {
+          toast.success(
+            t(msg("Uploaded {{count}} files"), {
+              count: unconfirmedNames.length,
+            })
+          )
+        }
       }
     } finally {
       if (uploadInputRef) uploadInputRef.value = ""
@@ -1667,6 +1844,20 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
           [...new Set(fetchedArtifacts().map(fileFolder))].sort((left, right) =>
             left.localeCompare(right)
           ),
+        knownFolders: () =>
+          [
+            ...new Set(
+              folderArtifacts()
+                // A project's folders belong to its code, and bookmarks
+                // aren't files.
+                .filter(
+                  (artifact) =>
+                    !artifact.metadata?.projectDir &&
+                    artifactMatchesCategory(artifact, "all")
+                )
+                .map(fileFolder)
+            ),
+          ].sort((left, right) => left.localeCompare(right)),
         selectFolderFilter: setFolderFilter,
         filtersActive,
         clearFilters,
@@ -1679,6 +1870,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             matchesAgent(artifact.agentId)
           ),
         projects,
+        folderTotal: heldFolderTotal,
         categoryLabel,
         categoryPending,
         categoryError,
@@ -1717,17 +1909,13 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         closeAppDomains,
         createDocument,
         openUploadPicker,
-        hasMoreFiles: () => !settling() && !!artifactsQuery.hasNextPage,
+        hasMoreFiles,
         loadingMoreFiles: () => artifactsQuery.isFetchingNextPage,
         // Explicit, not automatic. The old surface auto-paged to exhaustion,
         // which is how a 1000-row page per agent turned into the burst this
         // change exists to remove; the user asks for more rows instead.
         loadMoreFiles: () => {
-          if (
-            !settling() &&
-            artifactsQuery.hasNextPage &&
-            !artifactsQuery.isFetchingNextPage
-          ) {
+          if (hasMoreFiles() && !artifactsQuery.isFetchingNextPage) {
             void artifactsQuery.fetchNextPage()
           }
         },

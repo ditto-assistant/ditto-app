@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Export your latest file edits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Export your edits, even after clearing a file",
+          "description": "Downloading a file from its preview now exports your current draft, including an empty draft when you’ve cleared its contents. Pressing Enter once starts only one download."
+        }
+      ]
+    }
+  ]
+}

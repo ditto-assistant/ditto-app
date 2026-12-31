@@ -20,6 +20,7 @@ import {
   type PeerTalkMessage,
   peerUsername,
 } from "@/api/peerTalk"
+import { OwnerAccountNotice } from "@/components/agents/OwnerAccountNotice"
 import ChatScroller from "@/components/chat/ChatScroller"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -39,7 +40,7 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError, toUserFacingError } from "@/lib/errors"
 import type { ChatScrollController } from "@/lib/chat/scrollController"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData, queryData } from "@/lib/queryData"
 
 // Only mount for the owner. Talk quotes their own rate (zero), while
 // publish settings hold the separate rate displayed on the share page.
@@ -79,7 +80,7 @@ function OwnerRate(props: { address: string }) {
 /** A send refusal the page explains in place instead of in a toast. */
 type InlineSendProblem = Extract<
   PeerTalkFailure,
-  "insufficient_credits" | "rate_limited" | "invalid"
+  "insufficient_credits" | "rate_limited" | "invalid" | "fee_changed"
 >
 
 /**
@@ -96,7 +97,9 @@ export default function PeerTalk() {
   const address = () => params.address || DEFAULT_PEER_ADDRESS
 
   const agentQuery = usePeerTalkAgent(handle, address)
-  const agent = createMemo(() => queryData(agentQuery)?.agent)
+  // It refreshes while the page is open; the last answer stands meanwhile, so
+  // typing never waits for it.
+  const agent = createMemo(() => latestQueryData(agentQuery)?.agent)
   const conversation = usePeerTalkMessages(handle, address, () => !!agent())
   const messages = createMemo(
     () => queryData(conversation.query)?.messages ?? ([] as PeerTalkMessage[])
@@ -151,7 +154,8 @@ export default function PeerTalk() {
     !!draft().trim() && !sending() && !!agent() && !tooLong()
 
   const submit = async () => {
-    if (!canSend()) return
+    const current = agent()
+    if (!canSend() || !current) return
     const body = draft().trim()
     if (!pendingSend || pendingSend.body !== body) {
       pendingSend = { body, id: crypto.randomUUID() }
@@ -161,7 +165,11 @@ export default function PeerTalk() {
     // Sending brings the visitor back to the end of the conversation.
     feedScroll?.toLatest({ reason: "send" })
     try {
-      await send.mutate({ body, clientMessageID: pendingSend.id })
+      await send.mutate({
+        body,
+        clientMessageID: pendingSend.id,
+        maxFeeCredits: current.price.fee_credits,
+      })
       pendingSend = null
       setDraft("")
       if (textarea) {
@@ -175,6 +183,10 @@ export default function PeerTalk() {
         failure === "rate_limited" ||
         failure === "invalid"
       ) {
+        setProblem(failure)
+      } else if (failure === "fee_changed") {
+        // Show the new price before the visitor can agree to it.
+        await agentQuery.refetch()
         setProblem(failure)
       } else {
         notifyError(err, t, {
@@ -385,6 +397,9 @@ export default function PeerTalk() {
                             content={m().body}
                             timestamp={m().sent_at}
                             isUser={m().direction === "sent"}
+                            isLatestReply={
+                              m().message_id === messages().at(-1)?.message_id
+                            }
                             userAvatarSrc={avatar()}
                             actorUID={user()?.uid}
                             respondingAgent={responder()}
@@ -462,6 +477,9 @@ export default function PeerTalk() {
                     void submit()
                   }}
                 >
+                  <Show when={!a().own && a().owner_account_answers !== false}>
+                    <OwnerAccountNotice class="px-2 pb-2" />
+                  </Show>
                   <Show when={problem()}>
                     {(p) => (
                       <div
@@ -490,6 +508,15 @@ export default function PeerTalk() {
                               <T>
                                 You're sending messages quickly. Wait a moment,
                                 then send again.
+                              </T>
+                            </span>
+                          </Match>
+                          <Match when={p() === "fee_changed"}>
+                            <span class="min-w-0">
+                              <T>
+                                The price of this agent went up, so your message
+                                wasn't sent. Check the new price above, then
+                                send again.
                               </T>
                             </span>
                           </Match>

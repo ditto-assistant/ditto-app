@@ -3,8 +3,11 @@ import type { TranslateFn } from "@/i18n"
 import {
   completionSummaryText,
   isCompletedByLimit,
+  isOneTimeDone,
+  isOneTimeRunning,
   runsLeftLabel,
   runsRemainingOf,
+  scheduleRecheckDelay,
 } from "./runBudget"
 
 const interpolate: TranslateFn = (key, params) => {
@@ -106,5 +109,80 @@ describe("runBudget helpers", () => {
     expect(expiredMsg).toContain("[es] Finished because the end time passed")
     expect(expiredMsg).toContain("4 scheduled runs")
     expect(expiredMsg).not.toContain("\u2014")
+  })
+})
+
+describe("isOneTimeDone", () => {
+  const ran = {
+    triggerType: "once" as const,
+    enabled: false,
+    runAt: "2026-12-31T13:44:00Z",
+    nextRunAt: null,
+    lastRunAt: "2026-12-31T13:44:02Z",
+  }
+
+  it("is true once the run has happened", () => {
+    expect(isOneTimeDone(ran)).toBe(true)
+  })
+
+  it.each([
+    ["still to come", { enabled: true, nextRunAt: ran.runAt, lastRunAt: null }],
+    ["paused before it ran", { lastRunAt: null }],
+    ["moved to a later time, then paused", { runAt: "2027-01-02T09:00:00Z" }],
+    ["a paused repeating one", { triggerType: "cron" as const, runAt: null }],
+  ])("is false for one that is %s", (_name, over) => {
+    expect(isOneTimeDone({ ...ran, ...over })).toBe(false)
+  })
+})
+
+describe("a run the server has started but not recorded", () => {
+  const underway = {
+    triggerType: "once" as const,
+    enabled: false,
+    runAt: "2026-12-31T13:44:00Z",
+    nextRunAt: null as string | null,
+    updatedAt: "2026-12-31T13:44:02Z",
+    runCount: 0,
+    runsReserved: 1,
+  }
+  const at = (time: string) => Date.parse(`2026-12-31T${time}Z`)
+
+  it("tells a one-time run that is going from a paused schedule", () => {
+    const now = at("13:44:10")
+    const running = (over: object) =>
+      isOneTimeRunning({ ...underway, ...over }, now)
+    expect(running({})).toBe(true)
+    expect(running({ runsReserved: 0 })).toBe(false)
+    expect(running({ runCount: 1 })).toBe(false)
+    expect(running({ triggerType: "cron" })).toBe(false)
+    // A lost run left the count ahead, then a new time was set and paused.
+    expect(running({ runAt: "2027-01-02T09:00:00Z" })).toBe(false)
+  })
+
+  it("stops counting as going when it is never recorded", () => {
+    expect(isOneTimeRunning(underway, at("14:29:00"))).toBe(true)
+    expect(isOneTimeRunning(underway, at("14:29:03"))).toBe(false)
+    expect(scheduleRecheckDelay(underway, at("14:29:00"))).toBe(7_000)
+    expect(scheduleRecheckDelay(underway, at("14:29:03"))).toBe(false)
+  })
+
+  it("is looked at every 30 seconds, then less often", () => {
+    expect(scheduleRecheckDelay(underway, at("13:44:10"))).toBe(30_000)
+    expect(scheduleRecheckDelay(underway, at("13:54:02"))).toBe(150_000)
+  })
+
+  it("waits for the next run of a schedule that is on, a day at most", () => {
+    const on = { ...underway, enabled: true, runsReserved: 0 }
+    const next = (nextRunAt: string) => ({ ...on, nextRunAt })
+    const now = at("13:40:00")
+    expect(scheduleRecheckDelay(next("2026-12-31T13:44:00Z"), now)).toBe(
+      245_000
+    )
+    expect(scheduleRecheckDelay(next("2026-12-31T13:39:50Z"), now)).toBe(30_000)
+    expect(scheduleRecheckDelay(next("2027-06-01T00:00:00Z"), now)).toBe(
+      86_400_000
+    )
+    // An event schedule has no next run to wait for.
+    expect(scheduleRecheckDelay(on, now)).toBe(false)
   })
 })

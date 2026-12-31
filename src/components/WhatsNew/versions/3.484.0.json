@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep searching chat history",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to search after loading older messages",
+          "description": "When you load the last page of older messages with the keyboard, focus now stays in the search field so you can continue browsing your results."
+        }
+      ]
+    }
+  ]
+}

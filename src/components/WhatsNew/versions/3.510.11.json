@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep search closed when canceling",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent search from reopening after Cancel",
+          "description": "On mobile, holding Enter while canceling search no longer reopens the search field."
+        }
+      ]
+    }
+  ]
+}

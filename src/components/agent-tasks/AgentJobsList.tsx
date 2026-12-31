@@ -559,7 +559,7 @@ function CombinedListView(props: {
         ]}
       >
         <Plus class="h-4 w-4" />
-        <T>New Task</T>
+        <T>New task</T>
       </button>
     )
   }
@@ -583,7 +583,7 @@ function CombinedListView(props: {
 
   return (
     <div class="flex flex-col gap-3 p-3 sm:p-4">
-      {/* New Task CTA — visible in every layout that mounts the list.
+      {/* New task CTA — visible in every layout that mounts the list.
           This button starts a single-shot job or multi-agent workflow.
           The explicit text size must win over V2's inherited button font.
           Hidden on read-only graphs (you can browse the owner's runs, not
@@ -758,13 +758,9 @@ function CombinedListView(props: {
               }
             >
               <p class="max-w-xs text-[12px] text-muted-foreground/70">
-                <T>Click</T>{" "}
-                <span class="font-medium text-foreground">
-                  <T>+ New Task</T>
-                </span>{" "}
                 <T>
-                  above, or ask Ditto in chat to run a coding, research, or
-                  multi-agent task.
+                  Choose New task above, or ask Ditto in chat to run a coding,
+                  research, or multi-agent task.
                 </T>
               </p>
             </Show>

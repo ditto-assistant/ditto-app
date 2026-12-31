@@ -1,4 +1,5 @@
 import type { MessageMention, PromptContextMention } from "@/api/LLM"
+import { isMainAgentID } from "@/lib/mainAgentIdentity"
 
 export const mentionTokenSlug = (value: string) =>
   value
@@ -45,6 +46,24 @@ export const extractStructuredMentions = (
   }
   return out
 }
+
+/**
+ * Older drafts can hold the main agent under a default name the app no longer
+ * shows. Add these last, so an agent that really has that name still wins.
+ */
+export const legacyMainAgentMentions = (
+  candidates: ReadonlyArray<{ mention: PromptContextMention }>
+) =>
+  candidates
+    .filter(
+      ({ mention }) => mention.type === "agent" && isMainAgentID(mention.id)
+    )
+    .flatMap(({ mention }) =>
+      ["@Main Agent", "@Main Ditto"].map((displayToken) => ({
+        displayToken,
+        mention,
+      }))
+    )
 
 /**
  * Resolves visible `@AgentName` / `@handle` display tokens in a message back
@@ -122,6 +141,27 @@ export const mcpServerMentionToken = (name: string, id: string) => {
 // mention itself, never from this token.
 export const workflowMentionToken = (name: string, id: string) =>
   `@workflow:${tokenSlug(name) || "workflow"}-${tokenSlug(id).replace(/[._-]/g, "").slice(0, 8)}`
+
+/**
+ * The workflow a sent `@workflow:` mention stands for (`mentionId` is the token
+ * without its prefix): the exact token, or, once the workflow was renamed, the
+ * id part when only one workflow has it.
+ */
+export const workflowForMention = <T extends { id: string; name: string }>(
+  mentionId: string,
+  workflows: readonly T[]
+): T | undefined => {
+  const token = `@workflow:${mentionId}`
+  const exact = workflows.find(
+    (w) => workflowMentionToken(w.name, w.id) === token
+  )
+  if (exact) return exact
+  const idPart = (value: string) => value.slice(value.lastIndexOf("-") + 1)
+  const sameId = workflows.filter(
+    (w) => idPart(workflowMentionToken(w.name, w.id)) === idPart(token)
+  )
+  return sameId.length === 1 ? sameId[0] : undefined
+}
 
 export interface ComposerContextMention {
   mention: PromptContextMention

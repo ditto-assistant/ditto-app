@@ -21,6 +21,12 @@ interface FormDraftConfig<
   // its id. Lets the caller reflect that id into the URL so a refresh resumes the
   // same in-progress form.
   onDraftCreated?: (id: string) => void
+  // Called after the form closes with the row still a draft, if autosave changed
+  // it since it was created, and again if a write still in flight lands later.
+  // Lets the caller refresh lists that show the draft without a list request per
+  // autosave. Not called after stop(): what promotes the row refreshes the lists
+  // itself.
+  onDraftLeft?: () => void
   debounceMs?: number
   // Upper bound on how long autosave will hold a pending change while the user
   // keeps typing without pausing. The trailing debounce alone never fires during
@@ -47,6 +53,12 @@ export interface FormDraft<TSpec> {
    * persisted instead of failing silently.
    */
   lastError: () => string | null
+  /**
+   * What the server answered the last failed save with, so the form can tell a
+   * refusal (a plan limit) from a failure worth retrying. Null when the last
+   * save landed or never reached the server.
+   */
+  lastRefusal: () => Error | null
   /**
    * Immediately persist any pending edit instead of waiting out the debounce.
    * Called when the user leaves a field (focus-out) so autosave doesn't hinge on
@@ -85,6 +97,7 @@ export function useFormDraft<
   // draft save pass silently; the form surfaces this so the user knows their
   // in-progress work isn't being persisted.
   const [lastError, setLastError] = createSignal<string | null>(null)
+  const [lastRefusal, setLastRefusal] = createSignal<Error | null>(null)
   let disposed = false
   let stopped = false
   let revision = 0
@@ -100,6 +113,7 @@ export function useFormDraft<
         scopeInvalidated = true
         stopped = true
         setDraftId(null)
+        setLastRefusal(null)
       }
     }
   )
@@ -126,11 +140,17 @@ export function useFormDraft<
     }
   }
 
+  // The row was updated since it was created, so lists show an older version.
+  let changedSinceCreate = false
+  // Out of the teardown (or the write) that noticed it.
+  const reportLeft = () => queueMicrotask(() => cfg.onDraftLeft?.())
+
   // On unmount, cancel the max-wait backstop and disable further saves so a
   // trailing debounced/max-wait timer can't fire persist() after teardown.
   onCleanup(() => {
     clearMaxWait()
     disposed = true
+    if (changedSinceCreate && !stopped) reportLeft()
   })
 
   const persist = async (write: PendingWrite) => {
@@ -151,7 +171,13 @@ export function useFormDraft<
       const res = id
         ? await cfg.update(userId, id, body)
         : await cfg.create(userId, body)
+      if (id && !res.err) {
+        // A write that lands after the form closed has missed its refresh.
+        if (disposed && !stopped && userId === user()?.uid) reportLeft()
+        changedSinceCreate = true
+      }
       if (!currentScope()) return
+      setLastRefusal(res.err ?? null)
       if (res.err) {
         setLastError(res.err.message || "Couldn't save your draft.")
         return
@@ -163,10 +189,12 @@ export function useFormDraft<
         cfg.onDraftCreated?.(res.ok.id)
       }
     } catch (e) {
-      if (currentScope())
+      if (currentScope()) {
+        setLastRefusal(null)
         setLastError(
           e instanceof Error ? e.message : "Couldn't save your draft."
         )
+      }
     } finally {
       setSaving(false)
     }
@@ -177,7 +205,8 @@ export function useFormDraft<
     chain = chain
       .then(() => persist(write))
       .catch((e) => console.error("draft autosave failed:", e))
-    return chain
+    // Not returned: the debounce would hold edits made during this write out
+    // of reach of flush() and stop(). `chain` already keeps writes in order.
   }, cfg.debounceMs ?? 800)
 
   const scheduleMaxWait = () => {
@@ -211,6 +240,7 @@ export function useFormDraft<
     saving,
     pending,
     lastError,
+    lastRefusal,
     flush,
     stop: async () => {
       const stopScope = scopeVersion

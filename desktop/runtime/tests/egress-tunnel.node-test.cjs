@@ -264,6 +264,24 @@ test("createEgressTunnelHost persists toggle in 0600 settings file and disconnec
   }
 })
 
+test("createEgressTunnelHost stays off when saved settings cannot be read", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-egress-unreadable-"))
+  const file = path.join(dir, SETTINGS_FILE)
+  try {
+    for (const contents of ["{\"enabled\":fal", "[]", "{\"enabled\":\"false\"}"]) {
+      fs.writeFileSync(file, contents)
+      const host = createEgressTunnelHost({ userDataDir: dir, allowLocal: true })
+      assert.equal(host.status().enabled, false, `expected ${contents} to keep the tunnel off`)
+      await host.close()
+      const reloaded = createEgressTunnelHost({ userDataDir: dir, allowLocal: true })
+      assert.equal(reloaded.status().enabled, false)
+      await reloaded.close()
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("egress-env orders primary language fallback before secondary locales and derives Windows platformVersion", () => {
   assert.equal(
     buildAcceptLanguage("en-GB", ["en-GB", "fr-FR"]),

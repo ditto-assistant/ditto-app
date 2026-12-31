@@ -3,6 +3,7 @@ import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { createLocalChatConsent } from "./localChatConsent"
 
 // Local capabilities from ditto-desktop (memory index, Ditto Code/Pi, browser
 // panel, terminal, engine maintenance and sign-in, OmniSynth). Kept in its own
@@ -15,6 +16,7 @@ const nativeRequire = createRequire(import.meta.url)
 const RENDERER_METHODS = new Set([
   "memory.status",
   "memory.scan",
+  "memory.remove-coding-chats",
   "memory.search",
   "memory.remove-root",
   "pi.status",
@@ -128,6 +130,8 @@ interface CapabilityRuntime {
 }
 
 interface Registration {
+  /** Features an update must fix first (featurePause.ts). */
+  pausedFeatures?: () => readonly string[]
   /** The no-sign-in gamma engine's signer (gammaWallet.ts). */
   gamma?: {
     chatTarget(): Promise<{ baseUrl: string; model: string }>
@@ -214,6 +218,9 @@ export function registerDesktopCapabilities(options: Registration): void {
             ),
         emit,
         gammaTransport: options.gamma ?? null,
+        cloudPaused: () =>
+          options.pausedFeatures?.().includes("local-chat-cloud-engines") ??
+          false,
         externalBusy: options.busy,
         getChannelRuntime: options.getChannelRuntime,
         approveChannelAction: options.approveChannelAction,
@@ -236,6 +243,22 @@ export function registerDesktopCapabilities(options: Registration): void {
       : await dialog.showOpenDialog(dialogOptions)
     return selection.canceled ? null : (selection.filePaths[0] ?? null)
   }
+
+  const consent = createLocalChatConsent(async (question) => {
+    const window = appWindow(options.isAppContents)
+    if (!window) return false
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question",
+      title: question.title,
+      message: question.message,
+      detail: question.detail,
+      buttons: ["Don’t Allow", question.confirm],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    return response === 1
+  })
 
   ipcMain.handle(
     "desktop:capabilities",
@@ -376,6 +399,34 @@ export function registerDesktopCapabilities(options: Registration): void {
                 : null,
             }
           }
+          case "memory.add-coding-chats":
+            return {
+              ok: true,
+              value: await consent.addCodingChats((name, ...rest) =>
+                local.call(name, uid, ...rest)
+              ),
+            }
+          case "localChat.set-excerpts": {
+            const { excerptEngineLabel } = nativeRequire(
+              runtimePath("src/local-env.cjs")
+            )
+            return {
+              ok: true,
+              value: await consent.setExcerpts(
+                (name, ...rest) => local.call(name, uid, ...rest),
+                args[0],
+                excerptEngineLabel
+              ),
+            }
+          }
+          case "localChat.env":
+            return {
+              ok: true,
+              value: {
+                ...((await local.call(method, uid, ...args)) as object),
+                pausedFeatures: options.pausedFeatures?.() ?? [],
+              },
+            }
           case "memory.export": {
             const result = (await local.call("memory.export", uid)) as {
               folder: string
@@ -422,6 +473,8 @@ export function registerDesktopCapabilities(options: Registration): void {
           return { ok: false, code: "invalid-operation" }
         return { ok: true, value: await local.call(method, uid, ...args) }
       } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === "feature-paused")
+          return { ok: false, code: "feature-paused" }
         options.logError("Local capability operation failed", error)
         // Detail stays in the desktop log; the renderer shows its own copy.
         return { ok: false, code: "local-operation-failed" }

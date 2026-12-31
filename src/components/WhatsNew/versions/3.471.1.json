@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find instruction targets more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search the Apply to list",
+          "description": "When choosing where an instruction applies, you can search the target list and distinguish entries with the same name. The picker also keeps a valid selection when the list changes."
+        }
+      ]
+    }
+  ]
+}

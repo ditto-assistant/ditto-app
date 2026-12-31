@@ -9,7 +9,8 @@ import { z } from "zod"
 const mockFetchDittoAPI = vi.fn()
 const mockFetchDittoAPIOrThrow = vi.fn()
 
-vi.mock("@/lib/fetchDittoAPI", () => ({
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fetchDittoAPI")>()),
   fetchDittoAPI: (...args: unknown[]) => mockFetchDittoAPI(...args),
   fetchDittoAPIOrThrow: (...args: unknown[]) =>
     mockFetchDittoAPIOrThrow(...args),
@@ -1162,7 +1163,7 @@ describe("deleteUserAccount", () => {
 
     const result = await deleteUserAccount()
 
-    expect(result).toEqual(privacyRequest)
+    expect(result).toEqual({ ok: privacyRequest })
   })
 
   it("should build the correct URL", async () => {
@@ -1181,6 +1182,17 @@ describe("deleteUserAccount", () => {
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.method).toBe("DELETE")
+  })
+
+  it("should act for the given account and send its passkey proof", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
+    const user = { uid: "other" } as User
+
+    await deleteUserAccount(user, "proof")
+
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.user).toBe(user)
+    expect(options.headers).toEqual({ "X-Ditto-Passkey-Proof": "proof" })
   })
 
   it("should pass a schema that accepts the privacy-request body", async () => {
@@ -1204,12 +1216,11 @@ describe("deleteUserAccount", () => {
   })
 
   it("should return Error when API returns err", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ err: "Auth failed" })
+    // The same object: its code says whether the person has to confirm.
+    const err = new Error("Auth failed")
+    mockFetchDittoAPI.mockResolvedValue({ err })
 
-    const result = await deleteUserAccount()
-
-    expect(result).toBeInstanceOf(Error)
-    expect((result as Error).message).toBe("Auth failed")
+    expect((await deleteUserAccount()).err).toBe(err)
   })
 
   it("should return Error when API returns no ok", async () => {
@@ -1217,8 +1228,7 @@ describe("deleteUserAccount", () => {
 
     const result = await deleteUserAccount()
 
-    expect(result).toBeInstanceOf(Error)
-    expect((result as Error).message).toBe("Failed to delete user account")
+    expect(result.err?.message).toBe("Failed to delete user account")
   })
 })
 

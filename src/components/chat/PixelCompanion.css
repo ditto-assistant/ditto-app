@@ -129,6 +129,7 @@
 }
 
 .pixel-companion-host {
+  position: relative;
   transform-origin: 50% 74%;
 }
 
@@ -766,6 +767,12 @@
   animation: pxmath 6s ease-in-out infinite both;
   transform-box: fill-box;
   transform-origin: center;
+}
+
+/* With nothing going on, Pixel holds still and costs nothing. */
+.pixel-companion-clip[data-pixel-resting] .pixel-companion-svg *,
+:root[data-pixels="still"] .pixel-companion-svg * {
+  animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

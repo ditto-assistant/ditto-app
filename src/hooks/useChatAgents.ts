@@ -6,6 +6,8 @@ import {
   useQueryClient,
 } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
+import { DittoHTTPError } from "@/types/errors"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   acceptAgentTransfer,
@@ -41,6 +43,8 @@ import {
   updateChatAgent,
   type UpdateChatAgentInput,
 } from "@/api/chatAgents"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import { confirmOwnThread } from "@/api/agentShares"
 import { type Session } from "@/api/sessions"
 import {
   type OAuthGrant,
@@ -229,13 +233,17 @@ export function useArtifactOwnerAgents(
   })
 }
 
+/** An agent still being created has a local id the server answers with 404. */
+const isServerAgentId = (id: string) =>
+  id.length > 0 && !isOptimisticAgentId(id)
+
 export function useChatAgentThreads(agentId: Accessor<string>) {
   return useDittoQuery({
     queryKey: () => [CHAT_AGENT_THREADS_QUERY_KEY, agentId()],
     url: () =>
       `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=active`,
     schema: ChatAgentThreadsResponseSchema,
-    enabled: () => agentId().length > 0,
+    enabled: () => isServerAgentId(agentId()),
     staleTime: 30 * 1000,
   })
 }
@@ -261,7 +269,7 @@ export function useChatAgentAllThreads(
     url: () =>
       `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all&thread_kind=normal&limit=500${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
     schema: ChatAgentThreadsResponseSchema,
-    enabled: () => enabled() && agentId().length > 0,
+    enabled: () => enabled() && isServerAgentId(agentId()),
     staleTime: 60 * 1000,
     retry: false,
   })
@@ -315,12 +323,13 @@ export function useCreateChatAgent() {
     mutationFn: async (input: CreateChatAgentInput): Promise<ChatAgent> =>
       unwrap(await createChatAgent(input), "Failed to create agent"),
     onSuccess: (agent) => {
+      if (!agent.kgId) confirmOwnThread(agent.mainThreadId || agent.id)
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
       toast.success(t(msg("Agent {{name}} created"), { name: agent.name }))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to create agent")))
+      notifyError(error, t, { operation: t(msg("Failed to create agent")) })
     },
   }))
 }
@@ -506,7 +515,11 @@ export function applyUpdatedChatAgentToCache(
   }
 }
 
-export function useUpdateChatAgent() {
+/**
+ * Pass `notify: false` from a dialog that shows the failure itself:
+ * notifications wait until every dialog has closed.
+ */
+export function useUpdateChatAgent(options: { notify?: boolean } = {}) {
   const t = useT()
   const queryClient = useQueryClient()
   const capturedScopes = new WeakMap<
@@ -544,7 +557,8 @@ export function useUpdateChatAgent() {
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to update agent")))
+      if (options.notify === false) return
+      notifyError(error, t, { operation: t(msg("Failed to update agent")) })
     },
   }))
 }
@@ -571,7 +585,7 @@ export function useCreateChatAgentThread() {
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to create thread")))
+      notifyError(error, t, { operation: t(msg("Failed to create thread")) })
     },
   }))
 }
@@ -597,7 +611,9 @@ export function useCreateAgentConnection() {
       toast.success(t(msg("Connection added")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to create connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to create connection")),
+      })
     },
   }))
 }
@@ -625,7 +641,9 @@ export function useUpdateAgentConnection() {
       toast.success(t(msg("Connection updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to update connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to update connection")),
+      })
     },
   }))
 }
@@ -647,7 +665,9 @@ export function useRevokeAgentConnection() {
       toast.success(t(msg("Connection revoked")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to revoke connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to revoke connection")),
+      })
     },
   }))
 }
@@ -670,7 +690,9 @@ export function useUpdateOAuthGrant() {
       toast.success(t(msg("Connection updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to update connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to update connection")),
+      })
     },
   }))
 }
@@ -691,7 +713,9 @@ export function useRevokeOAuthGrant() {
       toast.success(t(msg("Connection revoked")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to revoke connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to revoke connection")),
+      })
     },
   }))
 }
@@ -711,6 +735,8 @@ export function useAgentTransfer(
     schema: AgentTransferSchema.nullable(),
     enabled: () => agentId().length > 0,
     fallback: null,
+    fallbackOnError: (error) =>
+      error instanceof DittoHTTPError && error.status === 404,
     staleTime: 15 * 1000,
     retry: false,
   })
@@ -784,6 +810,7 @@ export function moveSummaryText(
   return parts.join(", ")
 }
 
+/** The caller reports a failure: notifications wait behind an open dialog. */
 export function useMoveChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
@@ -824,12 +851,10 @@ export function useMoveChatAgent() {
           : undefined
       )
     },
-    onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to move agent")))
-    },
   }))
 }
 
+/** The caller reports a failure: notifications wait behind an open dialog. */
 export function useMergeChatAgents() {
   const t = useT()
   const queryClient = useQueryClient()
@@ -853,14 +878,11 @@ export function useMergeChatAgents() {
           : t(msg("Agents merged"))
       )
     },
-    onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to merge agents")))
-    },
   }))
 }
 
+/** The caller reports the result: notifications wait behind an open dialog. */
 export function useCreateAgentTransfer() {
-  const t = useT()
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (vars: {
@@ -872,22 +894,14 @@ export function useCreateAgentTransfer() {
         await createAgentTransfer(vars.agentId, vars.input, vars.kg),
         "Failed to send transfer"
       ),
-    onSuccess: (transfer) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
-      toast.success(
-        t(msg("Transfer sent to @{{username}}"), {
-          username: transfer.targetUsername || t(msg("the account")),
-        })
-      )
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to send transfer")))
     },
   }))
 }
 
+/** The caller reports the result: notifications wait behind an open dialog. */
 export function useCancelAgentTransfer() {
-  const t = useT()
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (vars: { agentId: string; kg?: string }) =>
@@ -897,10 +911,6 @@ export function useCancelAgentTransfer() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
-      toast.success(t(msg("Transfer cancelled")))
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to cancel transfer")))
     },
   }))
 }
@@ -926,7 +936,7 @@ export function useAcceptAgentTransfer() {
       )
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Accept failed")))
+      notifyError(error, t, { operation: t(msg("Accept failed")) })
     },
   }))
 }
@@ -942,7 +952,7 @@ export function useDeclineAgentTransfer() {
       toast.success(t(msg("Transfer declined")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Decline failed")))
+      notifyError(error, t, { operation: t(msg("Decline failed")) })
     },
   }))
 }

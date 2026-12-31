@@ -35,18 +35,30 @@ import {
   WorkflowStatusSchema,
   workflowStatusUrl,
 } from "@/api/recipes"
-import { AutomationToolsResponseSchema } from "@/api/automations"
+import {
+  AutomationToolsResponseSchema,
+  deleteAutomation,
+} from "@/api/automations"
 import {
   formatPasskeyError,
   isPasskeyGuidanceError,
   resolveApprovalWithPasskeyRetry,
 } from "@/api/passkeys"
 import { track } from "@/lib/analytics"
-import { notifyError, workflowInvalidReason } from "@/lib/errors"
+import {
+  isWorkflowAlreadyCreated,
+  notifyError,
+  workflowInvalidReason,
+} from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { userQueryKey } from "@/hooks/useUser"
 import { clearRecipeDeleted, markRecipeDeleted } from "@/lib/deletedRecipes"
-import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
+import {
+  DittoHTTPError,
+  hasErrorStatus,
+  isTerminalPollError,
+} from "@/types/errors"
 import { msg, useT } from "@/i18n"
 import { retryUnlessGone } from "@/lib/retryUnlessGone"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -131,9 +143,18 @@ export function useRecipeTools() {
   })
 }
 
-/** Run history for one recipe, polling while a run is in flight. */
-export function useRecipeRuns(recipeId: () => string | undefined) {
-  return useDittoQuery({
+/**
+ * Run history for one recipe, polling while a run is in flight. `watch` keeps a
+ * slow poll going when none is, for a page that lists the runs: a schedule, a
+ * chat or another device can start one that nothing here hears about.
+ */
+export function useRecipeRuns(
+  recipeId: () => string | undefined,
+  opts: { watch?: boolean } = {}
+) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: () => ["recipe-runs", recipeId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}/runs`,
     schema: RecipeRunsResponseSchema,
@@ -141,12 +162,38 @@ export function useRecipeRuns(recipeId: () => string | undefined) {
     refetchInterval: (q) => {
       const runs = q.state.data?.runs ?? []
       const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
-      if (active.length === 0) return false
+      if (active.length === 0) return opts.watch ? 30_000 : false
       return active.every((r) => WAITING_ON_PERSON.has(r.status))
         ? 15_000
         : 4_000
     },
   })
+  // A run seen going and then ended has been charged: refresh the balance the
+  // sidebar shows, which otherwise keeps the old number until it goes stale.
+  let watchedRecipeId: string | undefined
+  let going: string[] = []
+  createEffect(
+    () => ({
+      current: recipeId(),
+      success: query.isSuccess,
+      updatedAt: query.dataUpdatedAt,
+      running: (queryData(query)?.runs ?? [])
+        .filter((r) => RUNNING_RUN_STATUSES.has(r.status))
+        .map((r) => r.id),
+    }),
+    ({ current, success, running }) => {
+      if (!success) return
+      const ended =
+        watchedRecipeId === current && going.some((id) => !running.includes(id))
+      watchedRecipeId = current
+      going = running
+      if (ended)
+        void queryClient.invalidateQueries({
+          queryKey: userQueryKey(user()?.uid),
+        })
+    }
+  )
+  return query
 }
 
 /** A single recipe with its steps + edges + input schema (the detail view). */
@@ -204,6 +251,7 @@ export function usePendingRecipeActions() {
 
 /** A single run with its step runs and parked actions. */
 export function useRecipeRunDetail(runId: () => string | undefined) {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const query = useDittoQuery({
     queryKey: () => ["recipe-run", runId() ?? ""],
@@ -214,7 +262,10 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
     refetchInterval: (q) => {
       const status = q.state.data?.status
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
-      return WAITING_ON_PERSON.has(status) ? 15_000 : 4_000
+      if (WAITING_ON_PERSON.has(status)) return 15_000
+      // Many runs take a few seconds: show those ending as they end.
+      const age = Date.now() - Date.parse(q.state.data?.createdAt ?? "")
+      return age < 30_000 ? 1_000 : 4_000
     },
   })
   // A run watched to its end changes what the workflows list says about its
@@ -246,8 +297,13 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
         wasRunning = running
         return
       }
-      if (wasRunning && !running)
+      if (wasRunning && !running) {
         void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        // The run was charged by the time it ended: refresh the balance too.
+        void queryClient.invalidateQueries({
+          queryKey: userQueryKey(user()?.uid),
+        })
+      }
       wasRunning = running
     }
   )
@@ -463,6 +519,8 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
       onError: (e) => {
         if (opts.quietError) return
         if (opts.invalidInline && workflowInvalidReason(e)) return
+        // The editor turns into the way to that workflow.
+        if (opts.invalidInline && isWorkflowAlreadyCreated(e)) return
         notifyError(e, t, {
           operation: t(msg("Couldn't update the workflow")),
           where: "Workflows › update",
@@ -517,9 +575,58 @@ export function useDeleteRecipe() {
     onSuccess: (_res, id) => {
       queryClient.removeQueries({ queryKey: ["recipe", id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      // The server deletes the workflow's schedules with it.
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
       track("recipes", { action: "delete" })
+      toast.success(t(msg("Workflow deleted")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't delete the workflow")),
+        where: "Workflows › delete",
+      }),
+  }))
+}
+
+/**
+ * Delete a workflow that runs on a schedule. One backed by a recipe is deleted
+ * through the recipe: the server removes its schedules in the same step.
+ * Deleting only the schedule would leave the workflow in the list.
+ */
+export function useDeleteScheduledWorkflow() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    { deleted: boolean },
+    Error,
+    { automationId: string; recipeId?: string }
+  >(() => ({
+    mutationFn: async ({ automationId, recipeId }) => {
+      const uid = user()!.uid
+      if (recipeId) {
+        const res = await deleteRecipe(uid, recipeId)
+        // Its recipe is already gone: what is left is the schedule.
+        if (!res.err || !hasErrorStatus(res.err, 404)) {
+          const deleted = unwrap(res)
+          markRecipeDeleted(uid, recipeId)
+          return deleted
+        }
+      }
+      return unwrap(await deleteAutomation(uid, automationId))
+    },
+    onSuccess: (_res, { recipeId }) => {
+      if (recipeId)
+        queryClient.removeQueries({ queryKey: ["recipe", recipeId] })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      track("automations", { action: "delete" })
       toast.success(t(msg("Workflow deleted")))
     },
     onError: (e) =>
@@ -703,6 +810,66 @@ export function useResolveRecipeAction() {
     onSuccess: (action, vars) => {
       const downgradedFromAlways = downgradedAlwaysActions.has(action)
       const wasAlways = Boolean(vars.always && !downgradedFromAlways)
+      // Immediately reflect the resolved action(s) in the cached run and
+      // approvals inbox so the UI transitions right away instead of showing
+      // stale "Needs approval" cards while the background refetch runs.
+      const resolvedRunId = vars.runId || action.recipeRunId
+      if (resolvedRunId) {
+        queryClient.setQueryData<RecipeRun>(
+          ["recipe-run", resolvedRunId],
+          (prev) => {
+            if (!prev?.actions) return prev
+            const matchesSibling = (a: RecipeProposedAction) =>
+              wasAlways &&
+              (action.status === "applied" || action.status === "failed") &&
+              a.status === "pending" &&
+              a.toolName === action.toolName &&
+              a.stepRunId === action.stepRunId
+            const nextActions = prev.actions.map((a) => {
+              if (a.id === action.id) return { ...a, status: action.status }
+              if (matchesSibling(a)) return { ...a, status: "applied" as const }
+              return a
+            })
+            const stillPending = nextActions.some((a) => a.status === "pending")
+            const nextStepRuns =
+              !stillPending && prev.stepRuns
+                ? prev.stepRuns.map((sr) =>
+                    sr.id === action.stepRunId &&
+                    sr.status === "awaiting_approval"
+                      ? { ...sr, status: "running" as const }
+                      : sr
+                  )
+                : prev.stepRuns
+            return {
+              ...prev,
+              status:
+                !stillPending && prev.status === "awaiting_approval"
+                  ? ("running" as const)
+                  : prev.status,
+              actions: nextActions,
+              stepRuns: nextStepRuns,
+            }
+          }
+        )
+      }
+      queryClient.setQueriesData<RecipeProposedAction[]>(
+        { queryKey: ["recipe-pending-actions"] },
+        (prev) => {
+          if (!Array.isArray(prev)) return prev
+          return prev.filter((a) => {
+            if (a.id === action.id) return false
+            if (
+              wasAlways &&
+              (action.status === "applied" || action.status === "failed") &&
+              a.toolName === action.toolName &&
+              a.stepRunId === action.stepRunId
+            ) {
+              return false
+            }
+            return true
+          })
+        }
+      )
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",
       })

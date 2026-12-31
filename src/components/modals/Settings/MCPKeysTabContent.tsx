@@ -118,11 +118,11 @@ const KeyRow: Component<{
 
   return (
     <SettingsRow
-      class={cn(isRevoked() && "opacity-50")}
+      class={cn("settings-row-compact-action", isRevoked() && "opacity-50")}
       icon={<Key class="h-4 w-4" />}
       title={
         <span class="flex items-center gap-2">
-          <span>{props.keyItem.name || t(msg("Unnamed Key"))}</span>
+          <span>{props.keyItem.name || t(msg("Unnamed key"))}</span>
           <Show when={isRevoked()}>
             <span class="text-xs font-medium text-destructive">
               <T>Revoked</T>
@@ -156,7 +156,7 @@ const KeyRow: Component<{
             class="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
             onClick={() => props.onRevoke(props.keyItem)}
             aria-label={t(msg("Revoke key {{name}}"), {
-              name: props.keyItem.name || t(msg("Unnamed Key")),
+              name: props.keyItem.name || t(msg("Unnamed key")),
             })}
           >
             <Trash2 class="h-4 w-4" />
@@ -1258,7 +1258,7 @@ opencode mcp list`
 
   return (
     <SettingsGroup
-      title={<T>Setup Instructions</T>}
+      title={<T>Setup instructions</T>}
       description={
         <T>
           Pick an AI app below for step-by-step instructions, CLI commands, or
@@ -1514,8 +1514,8 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     null
   )
   // Where the key was created from, so the confirmation banner renders in the
-  // same container the user acted in: "manual" -> Manage API Keys card,
-  // "inline" -> Setup Instructions card. See #1509.
+  // same container the user acted in: "manual" -> Manage API keys card,
+  // "inline" -> Setup instructions card. See #1509.
   const [keyCreationSource, setKeyCreationSource] = createSignal<
     "manual" | "inline" | null
   >(null)
@@ -1632,7 +1632,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const handleRevokeKey = (keyItem: MCPAPIKeyListItem) => {
     const keyName = getMCPKeyDisplayName(keyItem.name)
     showConfirmationDialog({
-      title: t(msg("Revoke API Key")),
+      title: t(msg("Revoke API key")),
       content: t(
         msg(
           'Are you sure you want to revoke "{{name}}"? Any MCP clients using it will lose access immediately.'
@@ -1687,7 +1687,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           {/* Primary focal point: the MCP URL sits above per-app setup guides */}
           <MCPServerURLHero />
 
-          {/* Setup Instructions — expanded by default beneath the MCP URL */}
+          {/* Setup instructions — expanded by default beneath the MCP URL */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}
             newlyCreatedKey={
@@ -1698,12 +1698,13 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             isCreatingKey={createKeyMutation.isPending}
           />
 
-          {/* Manage API Keys — collapsed by default, used for revoke + manual create */}
+          {/* Manage API keys — collapsed by default, used for revoke + manual create */}
           <SettingsDisclosure
+            class="mcp-keys-disclosure"
             open={keysExpanded()}
             onOpenChange={setKeysExpanded}
             label={t(msg("Toggle API key management"))}
-            title={<T>Manage API Keys</T>}
+            title={<T>Manage API keys</T>}
             description={
               <T>
                 View and revoke your personal keys, or create a custom-named
@@ -1721,7 +1722,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                     onClick={() => setShowCreateForm(true)}
                   >
                     <Plus class="h-4 w-4 mr-1" />
-                    <T>Create Key</T>
+                    <T>Create key</T>
                   </Button>
                 </Show>
                 <Show when={keysExpanded() && showCreateForm()}>

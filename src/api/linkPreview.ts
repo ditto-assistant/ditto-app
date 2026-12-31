@@ -16,7 +16,6 @@ export const LinkPreviewResponseSchema = z.object({
   title: z.string().optional(),
   description: z.string().optional(),
   image: z.string().optional(),
-  favicon: z.string().optional(),
   siteName: z.string().optional(),
   author: z.string().optional(),
   provider: z.string().optional(),
@@ -42,7 +41,6 @@ function sanitizePreview(data: LinkPreviewData): LinkPreviewData {
   return {
     ...data,
     image: isSafePreviewMediaUrl(data.image) ? data.image : undefined,
-    favicon: isSafePreviewMediaUrl(data.favicon) ? data.favicon : undefined,
   }
 }
 
@@ -80,6 +78,11 @@ export function getCachedLinkPreview(
     return undefined
   }
   return entry.data
+}
+
+/** Forgets a failed try, so that a person who asks again gets a new one. */
+export function forgetFailedLinkPreview(url: string): void {
+  if (!previewCache.get(url)?.data?.fetched) previewCache.delete(url)
 }
 
 /** Test-only helper to reset in-memory preview cache and in-flight map. */

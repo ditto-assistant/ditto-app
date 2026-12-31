@@ -1,18 +1,23 @@
 import {
+  forgetSavedComposioConnection,
   isComposioAppAbandoned,
+  rememberSavedComposioConnection,
   removePendingComposioConnection,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
 } from "./useComposioConnectionCompletion"
 import {
   type InfiniteData,
+  type QueryKey,
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
-import type { Accessor } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import {
   checkComposioConnection,
+  type ComposioApp,
   type ComposioAppsParams,
   type ComposioAppsResponse,
   type ComposioConnectRequest,
@@ -28,12 +33,18 @@ import {
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
 import { APP_RECOMMENDATIONS_QUERY_KEY } from "@/lib/appRecommendationKeys"
-import { isPunctuationOnlyCatalogQuery } from "@/components/apps/catalogPresentation"
+import { isUnmatchableCatalogQuery } from "@/components/apps/catalogPresentation"
 import { withCachedQueryData } from "@/lib/untrackedQueryData"
 
 export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
 
+/** Not under COMPOSIO_APPS_QUERY_KEY: cache writers there expect app pages. */
+const COMPOSIO_CONNECTING_QUERY_KEY = "composio-connecting-apps"
+
 const DEFAULT_PAGE_SIZE = 50
+const CONNECTING_POLL_MS = 3_000
+/** The most slugs the server accepts in one request. */
+const MAX_SLUG_FILTER = 25
 const EMPTY_COMPOSIO_APPS_PAGE: InfiniteData<ComposioAppsResponse> = {
   pages: [{ apps: [], total: 0, categories: [] }],
   pageParams: [""],
@@ -42,6 +53,25 @@ const EMPTY_COMPOSIO_APPS_PAGE: InfiniteData<ComposioAppsResponse> = {
 function unwrap<T>(result: { ok?: T; err?: Error }): T {
   if (result.err) throw result.err
   return result.ok as T
+}
+
+/** The apps a list shows as connecting, without sign-ins that were given up. */
+function connectingSlugs(
+  userId: string,
+  data: InfiniteData<ComposioAppsResponse> | undefined
+): string[] {
+  const slugs = (data?.pages ?? [])
+    .flatMap((page) => page.apps)
+    .filter(
+      (app) =>
+        app.connectionStatus === "connecting" &&
+        !(
+          typeof isComposioAppAbandoned === "function" &&
+          isComposioAppAbandoned(userId, app.slug)
+        )
+    )
+    .map((app) => app.slug)
+  return [...new Set(slugs)].sort().slice(0, MAX_SLUG_FILTER)
 }
 
 export interface UseComposioAppsOptions extends Omit<
@@ -107,24 +137,19 @@ export function useComposioApps(
       enabled:
         !!userId &&
         current.enabled !== false &&
-        !isPunctuationOnlyCatalogQuery(queryText),
+        !isUnmatchableCatalogQuery(queryText),
       // The catalog is persisted, so a reload restores it with its original
       // fetch time. Connection state changes in another window, so a restored
       // copy older than this is revalidated rather than shown as current.
       staleTime: 30_000,
+      // A refetch reads every loaded page, so a list that has been scrolled
+      // asks about its connecting apps alone (below).
       refetchInterval: (catalogQuery) => {
-        if (!userId) return false
-        return catalogQuery.state.data?.pages.some((page) =>
-          page.apps.some(
-            (app) =>
-              app.connectionStatus === "connecting" &&
-              !(
-                typeof isComposioAppAbandoned === "function" &&
-                isComposioAppAbandoned(userId, app.slug)
-              )
-          )
-        )
-          ? 3_000
+        const data = catalogQuery.state.data
+        return userId &&
+          data?.pages.length === 1 &&
+          connectingSlugs(userId, data).length > 0
+          ? CONNECTING_POLL_MS
           : false
       },
       // Returning from Composio's hosted connection flow is the primary status
@@ -133,6 +158,51 @@ export function useComposioApps(
       // "always": a fresh-looking copy is exactly what the hosted window made
       // stale.
       refetchOnWindowFocus: "always",
+    }
+  })
+
+  const queryClient = useQueryClient()
+  const listedConnecting = (listKey: QueryKey): string => {
+    const userId = user()?.uid
+    const data =
+      queryClient.getQueryData<InfiniteData<ComposioAppsResponse>>(listKey)
+    return userId &&
+      options().enabled !== false &&
+      (data?.pages.length ?? 0) > 1
+      ? connectingSlugs(userId, data).join(",")
+      : ""
+  }
+  // A memo, because one query's options must not read another's fetch state:
+  // that refetches the source forever (queryOptionsCrossRead.test.tsx).
+  const connecting = createMemo(() => {
+    void query.dataUpdatedAt
+    return listedConnecting(queryKey())
+  })
+  useQuery(() => {
+    const userId = user()?.uid
+    const listKey = queryKey()
+    const slugs = connecting().split(",").filter(Boolean)
+    return {
+      queryKey: [COMPOSIO_CONNECTING_QUERY_KEY, userId, connecting()],
+      queryFn: async () => {
+        const { apps } = unwrap(
+          await listComposioApps(userId as string, {
+            slugs,
+            limit: slugs.length,
+          })
+        )
+        // One of them settled: every list can now show or hold it differently.
+        if (apps.some((app) => app.connectionStatus !== "connecting"))
+          void queryClient.invalidateQueries({
+            queryKey: [COMPOSIO_APPS_QUERY_KEY, userId],
+          })
+        return apps.length
+      },
+      enabled: slugs.length > 0,
+      gcTime: 0,
+      retry: false,
+      refetchInterval: () =>
+        listedConnecting(listKey) ? CONNECTING_POLL_MS : false,
     }
   })
 
@@ -168,10 +238,15 @@ export interface UpdateComposioConnectionAliasVariables {
   alias: string
 }
 
+/**
+ * Refreshes every catalog that exposes app connections. Solid Query runs
+ * mutate() as a Solid action, which stays pending, and keeps later cache writes
+ * off screen, until every read it started settles. So the refresh starts after
+ * the mutation's own turn (DITTO-1937, DITTO-3487).
+ */
 function useInvalidateComposioCaches() {
   const queryClient = useQueryClient()
-
-  return () => {
+  const invalidate = () => {
     void queryClient.invalidateQueries({
       queryKey: [APP_RECOMMENDATIONS_QUERY_KEY],
     })
@@ -180,6 +255,48 @@ function useInvalidateComposioCaches() {
     })
     void queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
     void queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
+  }
+
+  return (beforeRefresh?: () => void | Promise<void>) => {
+    setTimeout(() => {
+      if (!beforeRefresh) invalidate()
+      else void Promise.resolve(beforeRefresh()).finally(invalidate)
+    }, 0)
+  }
+}
+
+/** Removes a disconnected account from one cached catalog list. */
+function withoutConnection(
+  data: InfiniteData<ComposioAppsResponse> | undefined,
+  { slug, connectionId }: DisconnectComposioAppVariables,
+  status: ComposioAppsParams["status"]
+): InfiniteData<ComposioAppsResponse> | undefined {
+  const has = (app: ComposioApp) =>
+    app.slug === slug && app.connections.some((c) => c.id === connectionId)
+  if (!data?.pages.some((page) => page.apps.some(has))) return data
+  // A list of connected or broken apps drops an app with no accounts left.
+  // With accounts left, only the server knows the app's new status.
+  const listsAccounts = !!status && status !== "available"
+  let dropped = 0
+  const pages = data.pages.map((page) => ({
+    ...page,
+    apps: page.apps.flatMap((app) => {
+      if (!has(app)) return [app]
+      const connections = app.connections.filter((c) => c.id !== connectionId)
+      if (connections.length) return [{ ...app, connections }]
+      if (listsAccounts) {
+        dropped++
+        return []
+      }
+      return [{ ...app, connections, connectionStatus: "available" as const }]
+    }),
+  }))
+  return {
+    ...data,
+    pages: pages.map((page) => ({
+      ...page,
+      total: Math.max(0, page.total - dropped),
+    })),
   }
 }
 
@@ -208,6 +325,7 @@ export function useConnectComposioApp(
       if (!uid) throw new Error("Sign in to connect an app.")
       const name = completionName?.()
       return withComposioConnectionRequest(uid, slug, async () => {
+        if (connectionId) rememberSavedComposioConnection(uid, connectionId)
         const result = unwrap(
           await (connectionId
             ? reconnectComposioConnection(uid, slug, connectionId)
@@ -254,19 +372,13 @@ export function useConnectComposioApp(
         return result
       })
     },
-    onSuccess: () => {
-      // A minted link is the whole success: the account connects later, in
-      // the hosted window. Refresh outside this mutation's action, whose
-      // isPending only clears once every read it started settles; a catalog
-      // refetch begun here held the card on "Opening…" and kept the catalog's
-      // later refreshes off screen for as long as it polled (DITTO-1937).
-      setTimeout(invalidateCaches, 0)
-    },
+    onSuccess: () => invalidateCaches(),
   }))
 }
 
 export function useDisconnectComposioApp() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const invalidateCaches = useInvalidateComposioCaches()
 
   return useMutation<
@@ -282,9 +394,27 @@ export function useDisconnectComposioApp() {
       // Stop any background /complete polling for a deleted or cancelled
       // pending attempt immediately across tabs and reloads (DITTO-3705).
       removePendingComposioConnection(uid, connectionId)
+      forgetSavedComposioConnection(uid, connectionId)
       return result
     },
-    onSuccess: invalidateCaches,
+    onSuccess: (_result, variables) => {
+      const queryKey = [COMPOSIO_APPS_QUERY_KEY, user()?.uid]
+      invalidateCaches(async () => {
+        // A read that began before the disconnect would bring the account back.
+        await queryClient.cancelQueries({ queryKey })
+        for (const [key, data] of queryClient.getQueriesData<
+          InfiniteData<ComposioAppsResponse>
+        >({ queryKey }))
+          queryClient.setQueryData(
+            key,
+            withoutConnection(
+              data,
+              variables,
+              key[3] as ComposioAppsParams["status"]
+            )
+          )
+      })
+    },
   }))
 }
 
@@ -305,7 +435,7 @@ export function useCheckComposioConnection() {
       if (user()?.uid !== uid) throw new Error("The signed-in account changed.")
       return result
     },
-    onSuccess: invalidateCaches,
+    onSuccess: () => invalidateCaches(),
   }))
 }
 
@@ -327,7 +457,7 @@ export function useUpdateComposioConnectionAlias() {
           alias
         )
       ),
-    onSuccess: invalidateCaches,
+    onSuccess: () => invalidateCaches(),
   }))
 }
 
@@ -349,6 +479,6 @@ export function useSetComposioDefaultConnection() {
       unwrap(
         await setComposioDefaultConnection(user()!.uid, slug, connectionId)
       ),
-    onSuccess: invalidateCaches,
+    onSuccess: () => invalidateCaches(),
   }))
 }

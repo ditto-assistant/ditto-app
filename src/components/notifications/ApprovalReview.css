@@ -1,0 +1,458 @@
+/* Labels and values of a held call. The same rows are in the notifications, the
+   banner and the chat's approval card, so they take the text colour around them. */
+.review-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.review-fields > div {
+  display: grid;
+  grid-template-columns: clamp(72px, 30%, 160px) minmax(0, 1fr);
+  gap: 0 14px;
+}
+
+.review-fields dt {
+  color: var(--app-muted, var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+
+.review-fields dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+}
+
+/* The fields of a field are under its label, a step in. */
+.review-fields > div[data-nested] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.review-fields > div[data-nested] > dd {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--app-line, var(--border));
+}
+
+.review-fields.is-short dd {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-list > li:has(> .review-fields) + li {
+  padding-top: 4px;
+  border-top: 1px solid var(--app-line, var(--border));
+}
+
+/* An open approval, as one question: who asks, for what, with which values. */
+.approval-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 20px;
+  background: color-mix(in oklab, var(--app-ink) 6%, transparent);
+  color: var(--app-ink);
+}
+
+.approval-card-head {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
+  align-items: start;
+  gap: 12px 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.approval-card-icon {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  color: var(--app-muted);
+}
+
+.approval-card-icon svg,
+.approval-card-chevron {
+  width: 18px;
+  height: 18px;
+}
+
+.approval-card-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.approval-card-who strong {
+  color: var(--app-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.approval-card-who .notification-unread-dot {
+  display: inline-block;
+  margin-inline-start: 6px;
+  vertical-align: 1px;
+}
+
+.approval-card-who .notification-time {
+  font-size: inherit;
+}
+
+.approval-card-chevron,
+.notification-chevron {
+  flex: none;
+  color: var(--app-muted);
+  transition: transform 150ms ease;
+}
+
+.approval-card[data-open="true"] .approval-card-chevron,
+[aria-expanded="true"] > .notification-chevron,
+[aria-expanded="true"] .notification-meta > .notification-chevron {
+  transform: rotate(180deg);
+}
+
+.approval-card-title {
+  grid-column: 1 / -1;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.approval-card-text {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.approval-card-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.approval-card-detail:empty {
+  display: none;
+}
+
+.approval-card-detail > .review-fields + .review-fields {
+  padding-top: 12px;
+  border-top: 1px solid var(--app-line);
+}
+
+.approval-card-detail > .notification-action,
+.approval-card-more {
+  align-self: flex-start;
+}
+
+.approval-card .approval-card-more.approval-card-more {
+  min-height: 44px;
+  margin-block: -10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--app-line);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.approval-card-more:hover {
+  color: var(--app-ink);
+}
+
+.approval-card > .approval-card-actions.notification-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+}
+
+/* A sentence, a badge and a third choice each take a line. */
+.approval-card-actions > :not(button),
+.approval-card-actions > button:nth-of-type(n + 3) {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+}
+
+#v2-top-drawer-root .approval-card-actions > .notification-action,
+.approval-card-actions > .notification-action {
+  min-height: 44px;
+  border-radius: 22px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.approval-card-actions > .notification-action:not(.is-primary),
+#v2-top-drawer-root
+  .approval-card-actions
+  > .notification-action:not(.is-primary) {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--app-ink) 10%, transparent);
+  color: var(--app-ink);
+}
+
+/* The banner of a new request is the card itself. */
+#v2-top-drawer-root .top-drawer-peek.is-approval {
+  display: block;
+  left: calc(
+    var(--drawer-left) +
+      (var(--drawer-width) - min(420px, var(--drawer-width))) / 2
+  ) !important;
+  width: min(420px, var(--drawer-width)) !important;
+  padding: 0;
+}
+
+.top-drawer-peek.is-approval > .approval-card {
+  background: transparent;
+  pointer-events: auto;
+}
+
+.top-drawer-peek.is-approval .approval-card-who {
+  padding-inline-end: 24px;
+}
+
+.top-drawer-peek.is-approval > .top-drawer-dismiss {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  margin: 0;
+}
+
+/* The list: what needs an answer, then a row for each sender. */
+.notifications-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notifications-list > section + section {
+  margin-top: 10px;
+}
+
+.notifications-section-title {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 10px;
+  color: var(--app-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.notification-approval {
+  padding: 2px 2px 6px;
+}
+
+.notification-sender .notification-icon {
+  position: relative;
+}
+
+.notification-count {
+  position: absolute;
+  inset-block-start: -8px;
+  inset-inline-end: -8px;
+  min-width: 18px;
+  padding-inline: 5px;
+  border-radius: 999px;
+  background: var(--app-ink);
+  color: var(--app-surface);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.notification-row:not([data-unread="true"]) .notification-count {
+  background: var(--app-muted);
+}
+
+.notification-copy > .notification-sender-latest {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-meta > .notification-chevron,
+.notifications-handled-toggle > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.notification-sender > ul {
+  margin-inline-start: 22px;
+  padding-block: 2px 8px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--app-line);
+}
+
+.notifications-handled {
+  border-top: 1px solid var(--app-line);
+}
+
+.notifications-handled
+  .notifications-handled-toggle.notifications-handled-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--app-muted);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.notifications-handled-toggle > span {
+  flex: 1;
+}
+
+.notifications-handled-toggle:hover {
+  color: var(--app-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approval-card-chevron,
+  .notification-chevron {
+    transition: none;
+  }
+}
+
+/* A row reads as one line of who and when, over one of what. The drawer's own
+   rules are by id, so these are too where they differ. */
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-row.notification-row {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-content: center;
+}
+
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-item.is-dismissible
+  .notification-row.notification-row {
+  padding-inline-end: 44px;
+}
+
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-row
+  .notification-icon.notification-icon {
+  grid-row: 1 / span 2;
+  align-self: start;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--app-ink) 8%, transparent);
+}
+
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-row
+  .notification-copy
+  > strong {
+  min-height: 20px;
+  padding-inline-end: 0;
+}
+
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-row
+  .notification-copy
+  > span {
+  grid-column: 2 / -1;
+  padding-inline-end: 0;
+}
+
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-row
+  .notification-meta {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  min-height: 20px;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-item
+  > .notification-dismiss {
+  inset-block-start: 0;
+}
+
+.notifications-list .notification-count {
+  inset-block-start: -4px;
+  inset-inline-end: -4px;
+}
+
+/* The sender's icon stands for all of its rows. */
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-sender
+  > ul
+  .notification-row.notification-row {
+  grid-template-columns: 0 minmax(0, 1fr) auto;
+  column-gap: 8px;
+  min-height: 44px;
+}
+
+:is(#v2-top-drawer-root, .notifications-surface)
+  .notifications-list
+  .notification-sender
+  > ul
+  .notification-icon.notification-icon {
+  display: none;
+}

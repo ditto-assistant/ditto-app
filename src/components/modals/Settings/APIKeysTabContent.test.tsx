@@ -133,7 +133,7 @@ describe("APIKeysTabContent", () => {
   it("keeps Save beside the API key entry and saves the provider draft", async () => {
     render(() => <APIKeysTabContent />)
 
-    const keyGroup = await screen.findByRole("group", { name: "API Key" })
+    const keyGroup = await screen.findByRole("group", { name: "API key" })
     const input = within(keyGroup).getByPlaceholderText("Paste API key")
     const save = within(keyGroup).getByRole("button", { name: "Save" })
 
@@ -173,7 +173,7 @@ describe("APIKeysTabContent", () => {
       await screen.findByRole("heading", { name: "Gemini" })
     ).toBeInTheDocument()
     expect(screen.getByRole("region", { name: "Gemini" })).toBeInTheDocument()
-    const keyGroup = screen.getByRole("group", { name: "API Key" })
+    const keyGroup = screen.getByRole("group", { name: "API key" })
     await fireEvent.input(
       within(keyGroup).getByPlaceholderText("Paste API key"),
       {
@@ -186,13 +186,41 @@ describe("APIKeysTabContent", () => {
     await waitFor(() => expect(onProviderReady).toHaveBeenCalledWith("google"))
   })
 
+  it.each([
+    [
+      "brave-search",
+      "Brave Search",
+      /uses several providers.*your account first/,
+    ],
+    ["desearch", "Desearch", /your account first/],
+    ["parallel", "Parallel", /Chat doesn't use your own Parallel key/],
+  ])("says how an own %s key is used", async (id, displayName, help) => {
+    mocks.providers = [
+      {
+        id,
+        displayName,
+        category: "search",
+        docsUrl: "https://example.com/keys",
+        params: [],
+        acceptsBaseUrl: false,
+        keyPrefixHints: [],
+      },
+    ]
+    render(() => <APIKeysTabContent embedded focusProvider={id} />)
+
+    expect(
+      await screen.findByRole("heading", { name: displayName })
+    ).toBeInTheDocument()
+    expect(screen.getByText(help)).toBeInTheDocument()
+  })
+
   it("does not return to a job when the saved key remains disabled", async () => {
     const onProviderReady = vi.fn()
     mocks.upsertMutateAsync.mockResolvedValue({
       keys: [{ provider: "openai", configured: true, enabled: false }],
     })
     render(() => <APIKeysTabContent onProviderReady={onProviderReady} />)
-    const keyGroup = await screen.findByRole("group", { name: "API Key" })
+    const keyGroup = await screen.findByRole("group", { name: "API key" })
     await fireEvent.input(
       within(keyGroup).getByPlaceholderText("Paste API key"),
       {
@@ -233,7 +261,7 @@ describe("APIKeysTabContent", () => {
   it("uses a flat Settings group when embedded in Usage", async () => {
     const { container } = render(() => <APIKeysTabContent embedded />)
 
-    const group = await screen.findByRole("region", { name: "API Keys" })
+    const group = await screen.findByRole("region", { name: "API keys" })
 
     expect(group).toHaveClass("settings-group")
     expect(group).not.toHaveClass("rounded-lg", "shadow-sm")

@@ -10,28 +10,32 @@ import {
   navigationRoute,
   offlineShell,
   staticImageRoute,
-} from "./scripts/build/app-navigation"
-import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists"
-import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset"
+} from "./scripts/build/app-navigation.ts"
+import { sharedAppChunk } from "./scripts/build/app-chunks.ts"
+import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists.ts"
+import { chromeExtensionStripRemoteCodePlugin } from "./scripts/build/chrome-extension-strip-remote-code.ts"
+import { oneByteScriptsPlugin } from "./scripts/build/one-byte-scripts.ts"
+import { preloadFullAppPlugin } from "./scripts/build/preload-full-app.ts"
+import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset.ts"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
 import { configDefaults, defineConfig } from "vitest/config"
 import { simulatorAliases } from "@heyditto/sim-runtime/seams"
 
-import i18nConfig from "./solid-translate.config.json"
-import { version as packageVersion } from "./package.json"
+import i18nConfig from "./solid-translate.config.json" with { type: "json" }
+import packageJson from "./package.json" with { type: "json" }
 import {
   releaseNotesChunkFileName,
   releaseNotesPrecache,
-} from "./scripts/build/release-notes-cache"
+} from "./scripts/build/release-notes-cache.ts"
 import {
   appShellFiles,
   type BundleItem,
   chunksContaining,
   POLKADOT_MODULE,
   SHELL_IMAGES,
-} from "./scripts/build/app-shell-chunks"
+} from "./scripts/build/app-shell-chunks.ts"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
 
@@ -214,24 +218,33 @@ const dropSimulatorAssets = (): Plugin => ({
 const isNativeShell = (mode: string) =>
   mode === "capacitor" || process.env.DITTO_NATIVE_SHELL === "1"
 
+// The bundle layout for the browser: not the phone apps' and not the desktop's.
+const isWebShell = (mode: string) =>
+  !isNativeShell(mode) &&
+  mode !== "chrome-extension" &&
+  process.env.DITTO_DESKTOP_RENDERER !== "1"
+
 // App.tsx imports FullApp only once the entry script has run. If the entry or
-// boot chunk imported native-shell statically, all of FullApp would run before
-// the first paint, so fail the build instead.
-const checkNativeShell = (): Plugin => ({
-  name: "ditto:check-native-shell",
+// boot chunk imported the app shell statically, all of FullApp would run before
+// the first paint. If the onboarding shell or what it shares did, its small
+// pages would download the whole app. Fail the build instead.
+const checkAppShell = (name: string): Plugin => ({
+  name: "ditto:check-app-shell",
   apply: "build",
   generateBundle(_options, bundle) {
     const chunks = Object.values(bundle).filter((file) => file.type === "chunk")
-    const shell = chunks.find((chunk) => chunk.name === "native-shell")
-    if (!shell) this.error("The native-shell chunk was not emitted")
+    const shell = chunks.find((chunk) => chunk.name === name)
+    if (!shell) this.error(`The ${name} chunk was not emitted`)
+    const separate = ["boot", "app-shared"]
+    if (name === "app-shell") separate.push("OnboardingApp")
     const early = chunks.find(
       (chunk) =>
-        (chunk.isEntry || chunk.name === "boot") &&
+        (chunk.isEntry || separate.includes(chunk.name)) &&
         chunk.imports.includes(shell.fileName)
     )
     if (early)
       this.error(
-        `${early.fileName} statically imports native-shell; move what it needs into the boot group`
+        `${early.fileName} statically imports ${name}; move what it needs into the boot group, or see scripts/build/app-chunks.ts`
       )
   },
 })
@@ -289,13 +302,17 @@ export default defineConfig(({ mode }) => ({
         this.emitFile({
           type: "asset",
           fileName: "chrome-app-version.txt",
-          source: version || packageVersion,
+          source: version || packageJson.version,
         })
       },
     },
+    mode === "chrome-extension" && chromeExtensionStripRemoteCodePlugin(),
     !isSimulator && dropSimulatorAssets(),
-    isNativeShell(mode) && checkNativeShell(),
+    isNativeShell(mode) && checkAppShell("native-shell"),
+    isWebShell(mode) && checkAppShell("app-shell"),
+    isWebShell(mode) && preloadFullAppPlugin(),
     mode === "production" && !isSimulator && apiPreconnectPlugin(),
+    oneByteScriptsPlugin(),
     splitLargeAssetPlugin(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
@@ -374,7 +391,7 @@ export default defineConfig(({ mode }) => ({
                     injectedVersion ?? ""
                   )
                     ? injectedVersion
-                    : packageVersion
+                    : packageJson.version
                   return {
                     manifest: releaseNotesPrecache(entries, currentVersion)
                       .filter(
@@ -511,7 +528,10 @@ export default defineConfig(({ mode }) => ({
   assetsInclude: ["**/*.png", "**/*.jpg", "**/*.svg"],
   resolve: {
     alias: [
-      { find: "@assets", replacement: resolve(__dirname, "src/assets") },
+      {
+        find: "@assets",
+        replacement: resolve(import.meta.dirname, "src/assets"),
+      },
       // In simulator mode, swap Firebase/auth/API helpers before the broad @
       // alias. Outside the simulator, the simulator's window hooks are a
       // no-op, so their mock API, fixtures and route tables are not bundled
@@ -520,91 +540,115 @@ export default defineConfig(({ mode }) => ({
         seams: [
           {
             find: "@/lib/firebase",
-            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
           },
           {
-            find: resolve(__dirname, "src/lib/firebase.ts"),
-            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            find: resolve(import.meta.dirname, "src/lib/firebase.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
           },
           {
             find: "@/lib/fetch",
-            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFetch.ts"
+            ),
           },
           {
-            find: resolve(__dirname, "src/lib/fetch"),
-            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            find: resolve(import.meta.dirname, "src/lib/fetch"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFetch.ts"
+            ),
           },
           {
-            find: resolve(__dirname, "src/lib/fetch.ts"),
-            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            find: resolve(import.meta.dirname, "src/lib/fetch.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFetch.ts"
+            ),
           },
           {
             find: "@/lib/fetchDittoAPI",
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFetchDittoAPI.ts"
             ),
           },
           {
             find: /^\.\/fetchDittoAPI$/,
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFetchDittoAPI.ts"
             ),
           },
           {
-            find: resolve(__dirname, "src/lib/fetchDittoAPI"),
+            find: resolve(import.meta.dirname, "src/lib/fetchDittoAPI"),
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFetchDittoAPI.ts"
             ),
           },
           {
-            find: resolve(__dirname, "src/lib/fetchDittoAPI.ts"),
+            find: resolve(import.meta.dirname, "src/lib/fetchDittoAPI.ts"),
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFetchDittoAPI.ts"
             ),
           },
           {
             find: "@/hooks/useAuth",
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/SimulatorAuthProvider.tsx"
             ),
           },
           {
-            find: resolve(__dirname, "src/hooks/useAuth.tsx"),
+            find: resolve(import.meta.dirname, "src/hooks/useAuth.tsx"),
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/SimulatorAuthProvider.tsx"
             ),
           },
           {
             find: "./useAuth",
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/SimulatorAuthProvider.tsx"
             ),
           },
           {
             find: "./firebase",
-            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
           },
           {
             find: "./lib/firebase",
-            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
           },
           {
             find: "firebase/auth",
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFirebaseAuth.ts"
             ),
           },
           {
             find: "firebase/app",
-            replacement: resolve(__dirname, "src/simulator/mockFirebaseApp.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebaseApp.ts"
+            ),
           },
           ...(simulatorKeepsPwa
             ? []
@@ -612,7 +656,7 @@ export default defineConfig(({ mode }) => ({
                 {
                   find: "virtual:pwa-register",
                   replacement: resolve(
-                    __dirname,
+                    import.meta.dirname,
                     "src/simulator/mockPwaRegister.ts"
                   ),
                 },
@@ -622,13 +666,41 @@ export default defineConfig(({ mode }) => ({
           {
             find: /^@\/simulator\/installSimulator$/,
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/installSimulator.noop.ts"
             ),
           },
         ],
       }),
-      { find: "@", replacement: resolve(__dirname, "src") },
+      // In Chrome extension builds, use Firebase's official MV3 web-extension
+      // Auth build and no-op Capacitor stubs so zero remote script loaders
+      // (gapi, reCAPTCHA) are bundled into the Chrome Web Store package.
+      ...(mode === "chrome-extension" && !isSimulator
+        ? [
+            {
+              find: /^firebase\/auth$/,
+              replacement: resolve(
+                import.meta.dirname,
+                "src/lib/chromeExtensionFirebaseAuth.ts"
+              ),
+            },
+            {
+              find: /^@capacitor-firebase\/authentication$/,
+              replacement: resolve(
+                import.meta.dirname,
+                "src/lib/chromeExtensionCapacitorAuth.ts"
+              ),
+            },
+            {
+              find: /^@capacitor-firebase\/messaging$/,
+              replacement: resolve(
+                import.meta.dirname,
+                "src/lib/chromeExtensionCapacitorMessaging.ts"
+              ),
+            },
+          ]
+        : []),
+      { find: "@", replacement: resolve(import.meta.dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
     dedupe: [
@@ -663,7 +735,7 @@ export default defineConfig(({ mode }) => ({
     rolldownOptions: {
       input: {
         main: resolve(
-          __dirname,
+          import.meta.dirname,
           mode === "chrome-extension"
             ? "extensions/ditto-companion/renderer.html"
             : "index.html"
@@ -701,27 +773,34 @@ export default defineConfig(({ mode }) => ({
                     // that only some pages need may join this group.
                     name: "boot",
                     // global.css is here so it still precedes App's styles.
-                    test: isNativeShell(mode)
-                      ? // Plus what index.jsx itself shares with FullApp, or
-                        // the entry would import native-shell to reach it.
-                        /[/\\]src[/\\](?:App\.tsx|lib[/\\](?:firebase|shell|webPush)\.ts|styles[/\\]global\.css)$/
-                      : /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts|styles[/\\]global\.css)$/,
+                    // The rest is what index.jsx itself shares with FullApp,
+                    // or the entry would import all of FullApp to reach it.
+                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\](?:firebase|shell|webPush)\.ts|styles[/\\]global\.css)$/,
                     includeDependenciesRecursively: true,
                     priority: 2,
                   },
-                  // The phone apps read every file through the native bridge's
-                  // request handler, where ~300 small files cost far more than
-                  // one large one and splitting saves no download.
+                  // FullApp's own static dependencies would be ~340 small
+                  // files, slow to download, and slower to parse one by one on
+                  // every start. The phone apps read each one through the
+                  // native bridge's request handler and have no onboarding
+                  // shell to spare, so they take one file. The web keeps what
+                  // the /mcp and /connect pages also use apart (app-chunks.ts).
                   ...(isNativeShell(mode)
-                    ? [
+                    ? []
+                    : [
                         {
-                          name: "native-shell",
-                          test: /[/\\]src[/\\]FullApp\.tsx$/,
-                          priority: 1,
-                          includeDependenciesRecursively: true,
+                          name: sharedAppChunk(
+                            resolve(import.meta.dirname, "src")
+                          ),
+                          priority: 1.5,
                         },
-                      ]
-                    : []),
+                      ]),
+                  {
+                    name: isNativeShell(mode) ? "native-shell" : "app-shell",
+                    test: /[/\\]src[/\\]FullApp\.tsx$/,
+                    priority: 1,
+                    includeDependenciesRecursively: true,
+                  },
                 ],
               },
         chunkFileNames: (chunk) =>

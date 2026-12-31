@@ -3,9 +3,9 @@ import { createSignal, For, onCleanup, Show } from "solid-js"
 import type { Accessor, Component } from "solid-js"
 import type { ApprovalContact, ApprovalContacts } from "@/api/approvalContacts"
 import { msg, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import {
   hasAddress,
-  isComposingKey,
   MAX_RECIPIENTS,
   normalizeAddress,
   splitAddressInput,

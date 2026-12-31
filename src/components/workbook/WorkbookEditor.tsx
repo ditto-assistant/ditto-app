@@ -8,6 +8,7 @@ import {
   onSettled,
   Show,
 } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { useMutation } from "@tanstack/solid-query"
 import {
   ArrowLeft,
@@ -28,19 +29,26 @@ import {
   X,
 } from "lucide-solid"
 import ExcelJS from "exceljs"
-import { readWorkbookResponse } from "./workbookDownload"
+import { fetchWorkbookSource } from "./workbookFile"
 import { uploadFile } from "@/api/userContent"
-import { presignURLV2 } from "@/api/bucket"
 import {
   useCreateAgentArtifact,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useFailedInstructions } from "@/hooks/useFailedInstructions"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
+import {
+  DocumentAssistantValidationError,
+  documentAssistantValidationMessage,
+} from "@/lib/documentAssistant"
+import { notifyError } from "@/lib/errors"
+import { getErrorCode } from "@/types/errors"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import { XLSX_CONTENT_TYPE } from "@/lib/workbookArtifact"
 import DocumentAssistantSheet, {
   type DocumentAssistantReviewVariant,
 } from "../artifacts/DocumentAssistantSheet"
@@ -62,6 +70,7 @@ import {
   workbookContext,
   workbookLibrarySnapshot,
   type WorkbookResponse,
+  WorkbookTooLargeError,
   writeWorkbook,
 } from "./workbookEngine"
 import {
@@ -86,6 +95,16 @@ const escapeHTML = (value: unknown) =>
         char
       ]!
   )
+/** A failure whose message is already written for the person, in their language. */
+class WorkbookAssistantError extends Error {}
+/** Runs read, and says what its failure means in place of a parser's own words. */
+function readable<T>(read: () => T, message: (cause: unknown) => string): T {
+  try {
+    return read()
+  } catch (cause) {
+    throw new WorkbookAssistantError(message(cause), { cause })
+  }
+}
 interface StoredWorkbook {
   sourceIdentity?: string
   name: string
@@ -139,6 +158,15 @@ export default function WorkbookEditor(props: {
   artifactAgentId?: string
   artifactRevision?: number
   canSave?: boolean
+  /**
+   * The file viewer's own title, file actions button and actions menu. The
+   * workbook covers the viewer's header, so it shows them in its own.
+   */
+  fileTitle?: () => JSX.Element
+  fileActions?: () => JSX.Element
+  fileMenu?: () => JSX.Element
+  /** The file's name is being edited, so its title shows even over a copy. */
+  renamingFile?: boolean
 }) {
   const { user } = useAuth()
   const { requestConfirmation } = useConfirmationDialog()
@@ -156,7 +184,7 @@ export default function WorkbookEditor(props: {
     props.canSave !== false &&
     !recoveryWarning()
   const createArtifact = useCreateAgentArtifact()
-  const updateArtifact = useUpdateAgentArtifactContent()
+  const updateArtifact = useUpdateAgentArtifactContent({ failOffline: true })
   const [cloudSaving, setCloudSaving] = createSignal(false)
   const [book, setBook] = createSignal(newWorkbook())
   const [revision, setRevision] = createSignal(0)
@@ -166,11 +194,13 @@ export default function WorkbookEditor(props: {
   const [dirty, setDirty] = createSignal(false)
   const [saveConflict, setSaveConflict] = createSignal(false)
   let hydratedScope = ""
+  let baseContent: string | undefined
   const conflictMessage =
     "The Library version changed. Your edits are safe locally. Download a copy before reopening the latest version."
   const [name, setName] = createSignal("Untitled.xlsx")
   const [sheetName, setSheetName] = createSignal("Sheet1")
   const [selected, setSelected] = createSignal({ row: 1, column: 1 })
+  const t = useT()
   const [rangeEnd, setRangeEnd] = createSignal({ row: 1, column: 1 })
   const [filterText, setFilterText] = createSignal("")
   const [filterColumn, setFilterColumn] = createSignal(1)
@@ -212,6 +242,8 @@ export default function WorkbookEditor(props: {
   const [nameBox, setNameBox] = createSignal("")
   const [findText, setFindText] = createSignal("")
   const [findOpen, setFindOpen] = createSignal(false)
+  const [findInput, setFindInput] = createSignal<HTMLInputElement>()
+  const [findReturnFocus, setFindReturnFocus] = createSignal<HTMLElement>()
   const [resizePreview, setResizePreview] = createSignal<{
     column: number
     pixels: number
@@ -292,10 +324,22 @@ export default function WorkbookEditor(props: {
       ? String(result)
       : safeCellText(cell)
   }
+  // Of its own, so that Stop shows at once and not when the request has ended.
+  const [asking, setAsking] = createSignal(false)
   const stop = () => {
     version++
     controller?.abort()
     controller = undefined
+    setAsking(false)
+  }
+  const failed = useFailedInstructions()
+  // Which workbook the instructions are for; one that comes back late belongs to the old one.
+  let assistantFile = 0
+  let assistantScope = ""
+  const clearInstructions = () => {
+    assistantFile++
+    setPrompt("")
+    failed.clear()
   }
   const ai = useMutation(() => ({
     mutationFn: async (request: {
@@ -312,9 +356,11 @@ export default function WorkbookEditor(props: {
           workbook: JSON.parse(request.context),
         }),
         signal: request.signal,
+        json: true,
       }),
     retry: false,
     gcTime: 0,
+    networkMode: "always" as const,
   }))
   const persist = (quiet = false) => {
     const key = scope(),
@@ -332,7 +378,12 @@ export default function WorkbookEditor(props: {
     persistence = persistence.then(async () => {
       try {
         await storage(key, record)
-        if (!quiet && scope() === key && revision() === currentRevision)
+        if (
+          !quiet &&
+          scope() === key &&
+          revision() === currentRevision &&
+          status() === "Saving locally…"
+        )
           setStatus("Saved locally")
       } catch {
         if (scope() === key) {
@@ -415,6 +466,25 @@ export default function WorkbookEditor(props: {
       ])
     )
   }
+  /**
+   * Escape in the formula bar drops the edit and goes back to the cell. The
+   * file viewer closes the workbook on an unclaimed Escape, so that takes a
+   * second press.
+   */
+  const cancelEdit = (event: KeyboardEvent) => {
+    const wasEditing = editing()
+    setEditing(false)
+    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    setRowStart(Math.floor((selected().row - 1) / 100) * 100 + 1)
+    // Leaving the formula bar commits, so the edit has to be gone first.
+    flush()
+    const cell = document.querySelector<HTMLElement>(
+      ".workbook-grid .is-selected"
+    )
+    cell?.focus()
+    if (wasEditing || (cell && document.activeElement === cell))
+      event.preventDefault()
+  }
   const select = (row: number, column: number, extend = false) => {
     commit()
     setRangeEnd({ row, column })
@@ -463,6 +533,27 @@ export default function WorkbookEditor(props: {
       average: numbers.length ? sum / numbers.length : 0,
     }
   })
+  const openFind = (trigger: HTMLElement) => {
+    if (findOpen()) {
+      findInput()?.focus()
+      return
+    }
+    setFindReturnFocus(trigger)
+    setFindOpen(true)
+  }
+  const closeFind = () => {
+    const previous = findReturnFocus()
+    const target =
+      previous?.isConnected && !previous.closest(".workbook-grid")
+        ? previous
+        : findInput()
+            ?.closest(".workbook-preview")
+            ?.querySelector<HTMLButtonElement>(".workbook-grid .is-selected")
+    setFindReturnFocus(undefined)
+    setFindInput(undefined)
+    setFindOpen(false)
+    target?.focus()
+  }
   const findNext = () => {
     commit()
     const term = findText().trim().toLowerCase()
@@ -591,6 +682,8 @@ export default function WorkbookEditor(props: {
         return
       {
         stop()
+        clearInstructions()
+        setAssistant(false)
         restoreVersion++
         setIsCopy(true)
         setCopyArtifactId(undefined)
@@ -658,7 +751,7 @@ export default function WorkbookEditor(props: {
       const bytes = await writeWorkbook(copy)
       downloadBlob(
         new Blob([bytes], {
-          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          type: XLSX_CONTENT_TYPE,
         }),
         name().replace(/\.xlsx$/i, "") + ".xlsx"
       )
@@ -783,7 +876,7 @@ export default function WorkbookEditor(props: {
     const principal = user()
     if (
       !principal ||
-      ai.isPending ||
+      asking() ||
       !graph().ready ||
       !graph().canWrite ||
       props.canSave === false ||
@@ -797,12 +890,23 @@ export default function WorkbookEditor(props: {
       key = scope(),
       requestVersion = ++version
     controller = new AbortController()
+    const tooLarge = () =>
+      t(
+        msg(
+          "This workbook is too large for one AI request. Use a smaller workbook."
+        )
+      )
     try {
-      const context = workbookContext(book())
-      setMessages([
-        ...messages().slice(-9),
-        { role: "user", content: instruction },
-      ])
+      const context = readable(
+        () => workbookContext(book()),
+        (cause) =>
+          cause instanceof WorkbookTooLargeError
+            ? tooLarge()
+            : t(msg("Couldn't edit the workbook"))
+      )
+      setAsking(true)
+      // Written along with the start of the request, the above would only show at its end.
+      flush()
       const text = await ai.mutate({
         instruction,
         context,
@@ -811,12 +915,30 @@ export default function WorkbookEditor(props: {
       })
       if (requestVersion !== version || key !== scope()) return false
       if (revision() !== capturedRevision)
-        throw new Error(
-          "The workbook changed while Ditto was working. Ask again using the current cells."
+        throw new WorkbookAssistantError(
+          t(
+            msg(
+              "The workbook changed while Ditto was working. Ask again using the current cells."
+            )
+          )
         )
-      const response = parseWorkbookResponse(text, book())
+      const response = readable(
+        () => parseWorkbookResponse(text, book()),
+        (cause) =>
+          documentAssistantValidationMessage(
+            new DocumentAssistantValidationError(
+              cause instanceof SyntaxError
+                ? "response_incomplete"
+                : "response_invalid"
+            ),
+            t
+          )
+      )
+      failed.discard(instruction)
+      // Only now: until it has worked, the panel shows the instruction itself.
       setMessages([
-        ...messages(),
+        ...messages().slice(-8),
+        { role: "user", content: instruction },
         { role: "assistant", content: response.message },
       ])
       if (response.type === "proposal") {
@@ -825,15 +947,29 @@ export default function WorkbookEditor(props: {
       }
       return true
     } catch (cause) {
-      if (requestVersion === version)
+      if (requestVersion === version && key === scope()) {
+        failed.keep(instruction)
         setError(
-          cause instanceof Error
+          cause instanceof WorkbookAssistantError
             ? cause.message
-            : "Ditto could not prepare an edit."
+            : cause instanceof DocumentAssistantValidationError
+              ? cause.code === "document_too_large"
+                ? tooLarge()
+                : documentAssistantValidationMessage(cause, t)
+              : notifyError(cause, t, {
+                  operation: t(msg("Couldn't edit the workbook")),
+                  where: "workbook-assistant",
+                  // The other wording speaks of a document.
+                  readOnly: getErrorCode(cause) === "prompt_unavailable",
+                }).message
         )
+      }
       return false
     } finally {
-      if (requestVersion === version) controller = undefined
+      if (requestVersion === version) {
+        controller = undefined
+        setAsking(false)
+      }
     }
   }
   const reviewVariants = (): DocumentAssistantReviewVariant[] => {
@@ -968,12 +1104,14 @@ export default function WorkbookEditor(props: {
     setAssistant(false)
     setUndoStack([])
     setRedoStack([])
+    stop()
     if (!graph().ready) {
       setLoading(true)
       return
     }
     const key = scope()
-    stop()
+    if (assistantScope && key !== assistantScope) clearInstructions()
+    assistantScope = key
     setLoading(true)
     setRecoveryWarning(undefined)
     setLocalRecoveryNotice(false)
@@ -1040,23 +1178,9 @@ export default function WorkbookEditor(props: {
         setRecoveryWarning(legacyWorkbookRecoveryWarning(recovered))
         workbook.model = recovered.model
       } else if (source) {
-        const principal = user()
-        const sourceURL = new URL(source)
-        const parts = sourceURL.pathname.split("/")
-        const ownerIndex = principal ? parts.indexOf(principal.uid) : -1
-        const relativePath =
-          ownerIndex >= 0 ? parts.slice(ownerIndex + 1).join("/") : ""
-        const url =
-          principal && relativePath
-            ? (await presignURLV2(relativePath, { user: principal }))
-                .presignedURL
-            : source
-        const response = await fetch(url)
-        if (!response.ok)
-          throw new Error(
-            "Could not download the workbook. Reopen it from Library to refresh its link."
-          )
-        const loaded = await readWorkbook(await readWorkbookResponse(response))
+        const loaded = await readWorkbook(
+          await fetchWorkbookSource(source, user())
+        )
         if (key !== scope() || requestVersion !== restoreVersion) return
         workbook.model = loaded.model
       }
@@ -1070,7 +1194,9 @@ export default function WorkbookEditor(props: {
       setHydrated(true)
       setLocalRecoveryNotice(legacyLocal)
       setBook(workbook)
-      setName(saved?.name ?? sourceFilename ?? "Untitled.xlsx")
+      // The Library name wins over the one stored on this device, which can
+      // predate a rename.
+      setName(sourceFilename ?? saved?.name ?? "Untitled.xlsx")
       setSheetName(
         workbook.worksheets.find((sheet) => sheet.state === "visible")?.name ??
           "Sheet1"
@@ -1108,6 +1234,16 @@ export default function WorkbookEditor(props: {
   onSettled(() => {
     void restore()
   })
+  // Remember what the open revision holds, to tell a rename from an edit.
+  createEffect(
+    () =>
+      props.artifactRevision === baseRevision()
+        ? props.initialContent
+        : undefined,
+    (content) => {
+      if (content !== undefined) baseContent = content
+    }
+  )
   createEffect(
     () =>
       JSON.stringify([
@@ -1128,6 +1264,27 @@ export default function WorkbookEditor(props: {
         (cloudSaving() || props.artifactRevision === baseRevision())
       )
         return
+      // A rename or move bumps the revision without touching the cells. Take
+      // the new name and keep the open workbook, its undo history and edits.
+      // Only the very next revision qualifies: a rename's response carries no
+      // body, so a bigger jump could hide someone else's edit.
+      if (
+        hydrated() &&
+        graph().ready &&
+        scope() === hydratedScope &&
+        props.artifactId &&
+        !isCopy() &&
+        !saveConflict() &&
+        baseContent !== undefined &&
+        props.initialContent === baseContent &&
+        props.artifactRevision === (baseRevision() ?? NaN) + 1
+      ) {
+        setBaseRevision(props.artifactRevision)
+        if (props.initialFilename) setName(props.initialFilename)
+        flush()
+        persist(true)
+        return
+      }
       if (hydrated() && scope() === hydratedScope && dirty()) {
         if (
           props.artifactId &&
@@ -1230,39 +1387,53 @@ export default function WorkbookEditor(props: {
         if (text) pasteGrid(text)
       }}
       onKeyDown={(event) => {
+        const target = event.target
         if (
-          !(event.target instanceof HTMLElement) ||
-          !event.target.closest(".workbook-grid")
+          !(target instanceof HTMLElement) ||
+          !event.currentTarget.contains(target)
         )
           return
+
+        const key = event.key.toLowerCase()
         if (
-          (event.ctrlKey || event.metaKey) &&
-          ["d", "r", "f"].includes(event.key.toLowerCase())
+          key === "s" &&
+          event.metaKey !== event.ctrlKey &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          !event.altKey &&
+          !event.shiftKey
         ) {
           event.preventDefault()
-          if (event.key.toLowerCase() === "f") {
-            setFindOpen(true)
-            queueMicrotask(() =>
-              document
-                .querySelector<HTMLInputElement>(".workbook-find input")
-                ?.focus()
-            )
-          } else {
-            commit()
-            mutate(() =>
-              fillCellRange(
-                currentSheet(),
-                range(),
-                event.key.toLowerCase() === "d" ? "down" : "right"
-              )
-            )
-          }
+          if (!event.repeat) void saveToLibrary()
           return
         }
         if (
-          (event.ctrlKey || event.metaKey) &&
-          event.key.toLowerCase() === "z"
+          key === "f" &&
+          event.metaKey !== event.ctrlKey &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          !event.altKey &&
+          !event.shiftKey
         ) {
+          event.preventDefault()
+          openFind(target)
+          return
+        }
+
+        if (!target.closest(".workbook-grid")) return
+        if ((event.ctrlKey || event.metaKey) && (key === "d" || key === "r")) {
+          event.preventDefault()
+          commit()
+          mutate(() =>
+            fillCellRange(
+              currentSheet(),
+              range(),
+              key === "d" ? "down" : "right"
+            )
+          )
+          return
+        }
+        if ((event.ctrlKey || event.metaKey) && key === "z") {
           event.preventDefault()
           if (event.shiftKey) redo()
           else undo()
@@ -1295,7 +1466,12 @@ export default function WorkbookEditor(props: {
           <ArrowLeft size={20} />
         </button>
         <div class="preview-identity">
-          <span class="preview-title">{name()}</span>
+          <Show
+            when={props.fileTitle && (!isCopy() || props.renamingFile)}
+            fallback={<span class="preview-title">{name()}</span>}
+          >
+            {props.fileTitle!()}
+          </Show>
         </div>
         <div class="preview-actions">
           <span class="preview-status">{status()}</span>
@@ -1368,8 +1544,10 @@ export default function WorkbookEditor(props: {
           >
             <PanelRight size={18} />
           </button>
+          {props.fileActions?.()}
         </div>
       </header>
+      {props.fileMenu?.()}
       <div
         class="doc-toolbar workbook-toolbar"
         role="toolbar"
@@ -1717,7 +1895,10 @@ export default function WorkbookEditor(props: {
             <button
               class="doc-menu-trigger"
               aria-expanded={findOpen() ? "true" : "false"}
-              onClick={() => setFindOpen(!findOpen())}
+              onClick={(event) => {
+                if (findOpen()) closeFind()
+                else openFind(event.currentTarget)
+              }}
             >
               <Search size={16} />
               Find
@@ -1738,6 +1919,16 @@ export default function WorkbookEditor(props: {
       <Show when={findOpen()}>
         <form
           class="workbook-find"
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Escape" ||
+              event.defaultPrevented ||
+              event.isComposing
+            )
+              return
+            event.preventDefault()
+            closeFind()
+          }}
           onSubmit={(event) => {
             event.preventDefault()
             findNext()
@@ -1745,17 +1936,19 @@ export default function WorkbookEditor(props: {
         >
           <Search size={16} />
           <input
+            ref={(element) => {
+              setFindInput(element)
+              queueMicrotask(() => {
+                if (element.isConnected) element.focus()
+              })
+            }}
             aria-label="Find in sheet"
             placeholder="Find in this sheet"
             value={findText()}
             onInput={(event) => setFindText(event.currentTarget.value)}
           />
           <button type="submit">Find next</button>
-          <button
-            type="button"
-            aria-label="Close find"
-            onClick={() => setFindOpen(false)}
-          >
+          <button type="button" aria-label="Close find" onClick={closeFind}>
             <X size={16} />
           </button>
         </form>
@@ -1817,7 +2010,11 @@ export default function WorkbookEditor(props: {
               event.preventDefault()
               jumpToRange(nameBox())
             }
-            if (event.key === "Escape") setNameBox("")
+            // Claiming Escape keeps the file viewer from closing the workbook.
+            if (event.key === "Escape" && !event.isComposing && nameBox()) {
+              event.preventDefault()
+              setNameBox("")
+            }
           }}
         />
         <span aria-hidden="true">ƒx</span>
@@ -1836,12 +2033,7 @@ export default function WorkbookEditor(props: {
               commit()
               select(Math.min(5000, selected().row + 1), selected().column)
             }
-            if (event.key === "Escape") {
-              setEditing(false)
-              setInput(
-                String(rawValue(selected().row, selected().column) ?? "")
-              )
-            }
+            if (event.key === "Escape" && !event.isComposing) cancelEdit(event)
           }}
         />
       </div>
@@ -2307,47 +2499,65 @@ export default function WorkbookEditor(props: {
         </output>
       </footer>
       <Show when={assistant()}>
-        <DocumentAssistantSheet
-          title={name()}
-          instruction={prompt()}
-          onInstructionChange={setPrompt}
-          selectionText=""
-          imageHydrationToken={0}
-          busy={ai.isPending}
-          error={error()}
-          messages={messages()}
-          variants={reviewVariants()}
-          selectedVariantId="workbook"
-          reviewError={
-            proposal() && proposalRevision() !== revision()
-              ? "The workbook changed after this proposal. Ask again before applying."
-              : ""
-          }
-          reviewNotice="Ditto receives the visible sheets in this workbook. Changes are applied only after review."
-          applied={applied()}
-          canUndo={
-            !!undoStack().length && canWrite() && hydrated() && !loading()
-          }
-          requestDisabled={
-            !user() ||
-            loading() ||
-            !hydrated() ||
-            !graph().ready ||
-            !graph().canWrite ||
-            props.canSave === false ||
-            !!recoveryWarning()
-          }
-          onSelectVariant={() => {}}
-          onSubmit={submit}
-          onApply={apply}
-          onDiscard={() => setProposal(null)}
-          onUndo={undo}
-          onStop={stop}
-          onClose={() => {
-            stop()
-            setAssistant(false)
-          }}
-        />
+        {(_open) => {
+          const file = assistantFile
+          const forThisFile =
+            (write: (value: string) => void) =>
+            (value: string): void => {
+              if (file === assistantFile) write(value)
+            }
+          return (
+            <DocumentAssistantSheet
+              title={name()}
+              instruction={prompt()}
+              onInstructionChange={forThisFile(setPrompt)}
+              failedInstructions={failed.failedInstructions()}
+              failedRequestLimitReached={failed.limitReached()}
+              onDiscardFailedInstruction={failed.discard}
+              onReturnInstruction={forThisFile((instruction) =>
+                prompt().trim()
+                  ? failed.keep(instruction.trim())
+                  : setPrompt(instruction)
+              )}
+              selectionText=""
+              imageHydrationToken={0}
+              busy={asking()}
+              error={error()}
+              messages={messages()}
+              variants={reviewVariants()}
+              selectedVariantId="workbook"
+              reviewError={
+                proposal() && proposalRevision() !== revision()
+                  ? "The workbook changed after this proposal. Ask again before applying."
+                  : ""
+              }
+              reviewNotice="Ditto receives the visible sheets in this workbook. Changes are applied only after review."
+              applied={applied()}
+              canUndo={
+                !!undoStack().length && canWrite() && hydrated() && !loading()
+              }
+              requestDisabled={
+                !user() ||
+                loading() ||
+                !hydrated() ||
+                !graph().ready ||
+                !graph().canWrite ||
+                props.canSave === false ||
+                !!recoveryWarning()
+              }
+              onSelectVariant={() => {}}
+              onSubmit={submit}
+              onApply={apply}
+              onDiscard={() => setProposal(null)}
+              onUndo={undo}
+              onStop={stop}
+              onClose={() => {
+                stop()
+                setAssistant(false)
+              }}
+            />
+          )
+        }}
       </Show>
     </div>
   )

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Memory } from "@/api/memories"
 import {
+  commandRowIndex,
   type ConversationInfiniteData,
   finalizePendingPairOutput,
   insertPendingPair,
@@ -188,6 +189,21 @@ describe("finalizePendingPairOutput", () => {
       "pair-0",
     ])
   })
+
+  it("does not duplicate an already-hydrated canonical row when pending is absent", () => {
+    const hydrated = mem("mem-a", {
+      output: [{ type: "text", content: "canonical" }],
+    })
+    const input = data([{ items: [hydrated], nextCursor: "" }])
+    const finalized = mem("mem-a", {
+      output: [{ type: "text", content: "streamed" }],
+    })
+    const result = finalizePendingPairOutput(input, "pending-a", finalized)
+    expect(result.pages[0].items.map((m) => m.id)).toEqual(["mem-a"])
+    expect(result.pages[0].items[0].output).toEqual([
+      { type: "text", content: "canonical" },
+    ])
+  })
 })
 
 describe("swapPendingPairId", () => {
@@ -200,6 +216,16 @@ describe("swapPendingPairId", () => {
     expect(result.pages[0].items.map((m) => m.id)).toEqual(["real-42", "a"])
     // Later page never rewritten.
     expect(result.pages[1]).toBe(input.pages[1])
+  })
+
+  it("drops the pending duplicate instead of creating two rows when the real id is already hydrated", () => {
+    const input = data([
+      { items: [mem("pending-1"), mem("a")], nextCursor: "" },
+      { items: [mem("real-42")], nextCursor: "cursor-1" },
+    ])
+    const result = swapPendingPairId(input, "pending-1", "real-42")!
+    const allIds = result.pages.flatMap((p) => p.items.map((m) => m.id))
+    expect(allIds).toEqual(["a", "real-42"])
   })
 
   it("passes undefined through", () => {
@@ -527,4 +553,32 @@ describe("preserved canonical duplicate provenance", () => {
       expect(JSON.stringify(original)).toBe(before)
     }
   )
+})
+
+describe("commandRowIndex", () => {
+  const row = (id: string, at: number) => ({ id, timestamp: new Date(at) })
+  // Newest first, as the feed holds them.
+  const items = [row("pair-3", 300), row("pair-2", 200), row("pair-1", 100)]
+
+  it("puts a row directly behind the turn known to follow it", () => {
+    expect(
+      commandRowIndex(items, row("remote-a", 900), ["remote-b", "pair-2"], true)
+    ).toBe(2)
+  })
+
+  it("never passes a saved pair without a known next turn", () => {
+    expect(commandRowIndex(items, row("remote-a", 1), undefined, false)).toBe(0)
+  })
+
+  it("falls back to time when the next turn was deleted", () => {
+    expect(
+      commandRowIndex(items, row("remote-a", 150), ["pair-gone"], true)
+    ).toBe(2)
+  })
+
+  it("waits for an older page that holds the row's place", () => {
+    const stopped = row("remote-a", 50)
+    expect(commandRowIndex(items, stopped, ["pair-0"], true)).toBe(-1)
+    expect(commandRowIndex(items, stopped, ["pair-0"], false)).toBe(3)
+  })
 })

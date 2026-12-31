@@ -554,7 +554,7 @@ describe("OAuth multi-agent consent UI", () => {
     }
     render(withQuery(() => <OAuthConsent />))
     const research = await screen.findByRole("checkbox", { name: "Research" })
-    expect(screen.getByRole("checkbox", { name: "Main Agent" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "Ditto" })).toBeChecked()
     expect(screen.queryByRole("checkbox", { name: "Archived" })).toBeNull()
     fireEvent.click(research)
     flush()
@@ -660,7 +660,7 @@ describe("OAuth multi-agent consent UI", () => {
     flush()
     fireEvent.click(screen.getByRole("checkbox", { name: "Writing" }))
     flush()
-    fireEvent.click(screen.getByRole("checkbox", { name: "Main Agent" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ditto" }))
     flush()
     expect(
       screen.getByRole("combobox", { name: "Agent for new sessions" })
@@ -804,7 +804,7 @@ describe("OAuth multi-agent consent UI", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     fireEvent.click(reset)
     flush()
-    expect(screen.getByRole("checkbox", { name: "Main Agent" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "Ditto" })).toBeChecked()
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
   })
 })

@@ -5,6 +5,7 @@ import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard } from "./GenUICard"
 import {
+  GenUICardSchema,
   type GenUICardValue,
   type GenUIInput,
   resolveGenUIControl,
@@ -301,9 +302,7 @@ describe("GenUI field controls", () => {
     flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
     flush()
-    expect(
-      await view.findByText('Say what "other" means for Style.')
-    ).toBeInTheDocument()
+    expect(await view.findByText("Type your other answer.")).toBeInTheDocument()
     expect(seen).toHaveLength(0)
 
     fireEvent.input(view.getByLabelText(/Style — other/), {
@@ -315,6 +314,98 @@ describe("GenUI field controls", () => {
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Style: Split level")
+  })
+
+  it.each([
+    ["radio", "Other"],
+    ["checkbox", "Something else"],
+  ])(
+    "shows one %s for Other when the model lists its own, and it takes typing",
+    async (role, name) => {
+      const seen = listen()
+      const view = render(() => (
+        <GenUICard
+          value={GenUICardSchema.parse(
+            cardWith([
+              input({
+                id: "work",
+                label: "Work",
+                kind: role === "radio" ? "select" : "multiselect",
+                allowOther: true,
+                options: options("Research", "Writing", "Other"),
+              }),
+            ])
+          )}
+        />
+      ))
+
+      expect(view.getAllByRole(role)).toHaveLength(3)
+      fireEvent.click(view.getByRole(role, { name }))
+      flush()
+      fireEvent.input(view.getByLabelText(/Work — other/), {
+        target: { value: "Bookkeeping" },
+      })
+      flush()
+      fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+      flush()
+
+      await waitFor(() => expect(seen).toHaveLength(1))
+      expect(seen[0]).toContain("Work: Bookkeeping")
+    }
+  )
+
+  describe("typing right after choosing Other", () => {
+    const style = (kind: GenUIInput["kind"], ...labels: string[]) => (
+      <GenUICard
+        value={cardWith([
+          input({
+            id: "style",
+            label: "Style",
+            kind,
+            allowOther: true,
+            options: options(...labels),
+          }),
+        ])}
+      />
+    )
+    afterEach(() => vi.unstubAllGlobals())
+
+    it.each([
+      ["radio", "radio", "Other"],
+      ["multiselect", "checkbox", "Something else"],
+    ] as const)("puts the cursor in the box of a %s", (kind, role, name) => {
+      const view = render(() => style(kind, "Ranch", "Two story"))
+      const other = view.getByRole(role, { name })
+      fireEvent.click(other, { detail: 1 })
+      expect(view.getByLabelText(/Style — other/)).toHaveFocus()
+    })
+
+    it("does it for a menu too, but not while arrow keys move through it", () => {
+      const view = render(() =>
+        style("select", "One", "Two", "Three", "Four", "Five", "Six")
+      )
+      const menu = view.getByRole("combobox")
+      menu.focus()
+      fireEvent.keyDown(menu, { key: "ArrowDown" })
+      fireEvent.change(menu, { target: { value: "__other__" } })
+      expect(menu).toHaveFocus()
+
+      fireEvent.change(menu, { target: { value: "one" } })
+      fireEvent.pointerDown(menu)
+      fireEvent.change(menu, { target: { value: "__other__" } })
+      expect(view.getByLabelText(/Style — other/)).toHaveFocus()
+    })
+
+    it("does not open the keyboard on a touch screen", () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query === "(pointer: coarse)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+      const view = render(() => style("radio", "Ranch", "Two story"))
+      fireEvent.click(view.getByRole("radio", { name: "Other" }), { detail: 1 })
+      expect(view.getByLabelText(/Style — other/)).not.toHaveFocus()
+    })
   })
 
   it("holds a number to the bounds the card gave it", async () => {
@@ -338,9 +429,7 @@ describe("GenUI field controls", () => {
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
     flush()
 
-    expect(
-      await view.findByText("Bedrooms must be at most 6.")
-    ).toBeInTheDocument()
+    expect(await view.findByText("Enter 6 or less.")).toBeInTheDocument()
     expect(seen).toHaveLength(0)
   })
 
@@ -361,6 +450,19 @@ describe("GenUI field controls", () => {
     expect(group).toContainElement(view.getByLabelText(/Max price/))
     expect(group).toContainElement(view.getByLabelText(/Down payment/))
     expect(group).not.toContainElement(view.getByLabelText(/Anything else/))
+  })
+
+  it("names a yes or no question by its label", () => {
+    const view = render(() => (
+      <GenUICard
+        value={cardWith([
+          input({ id: "pets", label: "Have pets", kind: "boolean" }),
+        ])}
+      />
+    ))
+    expect(
+      view.getByRole("radiogroup", { name: "Have pets" })
+    ).toBeInTheDocument()
   })
 
   it("keeps a structured answer through a close and reopen", () => {

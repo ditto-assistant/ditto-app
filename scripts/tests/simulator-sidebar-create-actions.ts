@@ -1,5 +1,6 @@
 import { expect } from "playwright/test"
 import type { Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { openMobileAppMenu } from "./simulator-agent-chats"
 
 /** The agent row ··· button's name: "Actions for <name>" on the main agent, "Agent actions for <name>" otherwise. */
@@ -27,8 +28,20 @@ export async function runSidebarCreateActions(page: Page) {
   }
   const drillInto = async (name: string) => {
     await openSidebar()
-    // An agent's history is "All chats" in its ··· menu.
-    await bots.getByRole("button", { name: agentActionsName(name) }).click()
+    // An agent's history is "All chats" in its menu: the ··· button on
+    // desktop, a long press (a context menu here) on narrow screens.
+    if (mobile) {
+      await bots
+        .getByRole("listitem")
+        .filter({
+          has: page.locator(".bot-row__name").getByText(name, { exact: true }),
+        })
+        .getByRole("button")
+        .first()
+        .click({ button: "right" })
+    } else {
+      await bots.getByRole("button", { name: agentActionsName(name) }).click()
+    }
     await page.getByRole("menuitem", { name: "All chats", exact: true }).click()
     const lane = page.getByRole("region", { name, exact: true })
     await expect(lane).toBeVisible()
@@ -73,6 +86,10 @@ export async function runSidebarCreateActions(page: Page) {
   await expect(nameInput).toHaveValue("")
   await nameInput.fill("Cancel this agent")
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+  // A typed name is unsaved work, so leaving it takes a second answer.
+  await page
+    .getByRole("button", { name: "Discard changes", exact: true })
+    .click()
   await expect(dialog).toHaveCount(0)
   expect(
     await shell!.evaluate(
@@ -99,9 +116,11 @@ export async function runSidebarCreateActions(page: Page) {
     ).toHaveCount(0)
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.fill("Plan the sidebar regression checks")
-  await expect(composer).toHaveValue("Plan the sidebar regression checks")
+  await expect
+    .poll(() => readComposerValue(composer))
+    .toBe("Plan the sidebar regression checks")
   await page.getByRole("button", { name: "Send message", exact: true }).click()
-  await expect(composer).toHaveValue("")
+  await expect.poll(() => readComposerValue(composer)).toBe("")
   const saved = await page.evaluate(() => window.__dittoSimulator!.activeChat())
 
   // The chat is listed under the agent.
@@ -110,6 +129,8 @@ export async function runSidebarCreateActions(page: Page) {
     `button[data-chat-thread-id="${saved.threadId}"]`
   )
   await expect(savedRow).toBeVisible()
-  await expect(savedRow).toHaveAttribute("aria-current", "page")
+  // On narrow screens the list covers the chat, so no row is "current".
+  if (mobile) await expect(savedRow).not.toHaveAttribute("aria-current")
+  else await expect(savedRow).toHaveAttribute("aria-current", "page")
   return { created: name, savedThread: saved.threadId }
 }

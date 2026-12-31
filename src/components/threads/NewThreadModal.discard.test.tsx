@@ -51,7 +51,11 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useTopSubjects", () => ({
-  useTopSubjects: () => ({ isLoading: () => false, topSubjects: () => [] }),
+  useTopSubjects: () => ({
+    isLoading: () => false,
+    topSubjects: () => [],
+    error: () => null,
+  }),
 }))
 
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
@@ -94,12 +98,25 @@ vi.mock("@/components/threads/AgentModelField", () => ({
   AgentModelField: () => null,
 }))
 vi.mock("@/components/agents/AgentPublishSection", () => ({
-  AgentPublishSection: () => null,
+  AgentPublishSection: (props: {
+    leave?: (open: () => void) => void
+    onUnsavedChange?: (unsaved: boolean) => void
+  }) => (
+    <>
+      <button type="button" onClick={() => props.onUnsavedChange?.(true)}>
+        Edit publish text
+      </button>
+      <button type="button" onClick={() => props.leave?.(openHandle)}>
+        Claim a handle
+      </button>
+    </>
+  ),
 }))
 const openPlans = vi.hoisted(() => vi.fn())
+const openHandle = vi.hoisted(() => vi.fn())
 vi.mock("@/components/agents/AgentEmailSection", () => ({
-  AgentEmailSection: (props: { onViewPlans?: (open: () => void) => void }) => (
-    <button type="button" onClick={() => props.onViewPlans?.(openPlans)}>
+  AgentEmailSection: (props: { leave?: (open: () => void) => void }) => (
+    <button type="button" onClick={() => props.leave?.(openPlans)}>
       View plans
     </button>
   ),
@@ -124,6 +141,15 @@ const editSession: Session = {
   metadata: { description: "Helpful assistant" },
   createdAt: "2026-09-16T12:00:00Z",
   updatedAt: "2026-09-16T12:00:00Z",
+}
+
+const editChatSession: Session = {
+  ...editSession,
+  id: "child-chat",
+  agentId: "research",
+  threadKind: "normal",
+  title: "Latency",
+  metadata: {},
 }
 
 describe("NewThreadModal discard confirmation with real Modal and focus management (DITTO-4030)", () => {
@@ -190,6 +216,21 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     flush()
     return opener
   }
+
+  it.each([
+    { form: "New agent", session: null, field: "Agent name" },
+    { form: "Edit agent", session: editSession, field: "Agent name" },
+    { form: "Edit chat", session: editChatSession, field: "Chat name" },
+  ])(
+    "starts $form in its name field (DITTO-4477)",
+    async ({ form, session, field }) => {
+      mockEditingSession = session
+      mountWithOpener()
+      await screen.findByRole("dialog", { name: form })
+      const name = screen.getByRole("textbox", { name: field })
+      await waitFor(() => expect(name).toHaveFocus())
+    }
+  )
 
   it("closes immediately on Escape when clean and returns focus to opener", async () => {
     const opener = mountWithOpener()
@@ -292,6 +333,32 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
       await screen.findByRole("button", { name: "Discard changes" })
     )
     await waitFor(() => expect(openPlans).toHaveBeenCalledTimes(2))
+    expect(modalOpen()).toBe(false)
+  })
+
+  it("closes before opening the handle field, and asks first about publish text that isn't saved (DITTO-4931)", async () => {
+    openHandle.mockReset()
+    mountWithOpener()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Claim a handle" })
+    )
+    flush()
+    expect(openHandle).toHaveBeenCalledOnce()
+    expect(modalOpen()).toBe(false)
+
+    setModalOpen(true)
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit publish text" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Claim a handle" }))
+    flush()
+    const discard = await screen.findByRole("button", {
+      name: "Discard changes",
+    })
+    expect(openHandle).toHaveBeenCalledOnce()
+    fireEvent.click(discard)
+    await waitFor(() => expect(openHandle).toHaveBeenCalledTimes(2))
     expect(modalOpen()).toBe(false)
   })
 })

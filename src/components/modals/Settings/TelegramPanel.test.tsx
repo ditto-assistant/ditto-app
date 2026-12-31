@@ -10,6 +10,13 @@ import { afterEach, expect, it, vi } from "vitest"
 import TelegramPanel from "./TelegramPanel"
 
 const request = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useRecentProjects: () => ({
+    isSuccess: true,
+    isRefetchError: false,
+    data: [],
+  }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "fixture" }) }),
 }))

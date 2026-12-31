@@ -21,6 +21,10 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useTemporaryChatsStore } from "@/hooks/useTemporaryChatsStore"
+import {
+  temporaryReplyText,
+  useTemporaryReplyReport,
+} from "@/hooks/useTemporaryReplyReport"
 import { useTemporaryChatTurn } from "@/hooks/useTemporaryChatTurn"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import {
@@ -39,9 +43,9 @@ import {
 import type { JSX } from "@solidjs/web"
 
 const STARTERS = [
-  "Think through something privately",
+  "Think something through",
   "Ask what my memories say about…",
-  "Draft something off the record",
+  "Draft something",
 ]
 
 export function TemporaryChatEmptyState(props: {
@@ -54,11 +58,15 @@ export function TemporaryChatEmptyState(props: {
     >
       <div class="temporary-empty-copy">
         <PageHeading id="v2-temporary-empty-heading">
-          Talk it through. Nothing sticks.
+          Talk it through in a temporary chat.
         </PageHeading>
         <p>
-          Ditto can use your memories to help, but nothing from this chat is
-          saved. It stays on this device and disappears after 24 hours.
+          Ditto can use your memories to help. The chat history is kept only on
+          this device. Ditto deletes it after 24 hours, or the next time you
+          open the app after that. Ditto and its AI providers still process your
+          messages and files. Files Ditto creates, screenshots it takes and
+          requests you're asked to approve are saved on our servers. So is
+          anything you confirm, connect or save from this chat.
         </p>
       </div>
       <div
@@ -102,6 +110,7 @@ export default function TemporaryChatSurface() {
   const { user } = useAuth()
   useTemporaryChatsStore()
   const turn = useTemporaryChatTurn()
+  const reportReply = useTemporaryReplyReport()
   const avatar = useUserAvatar()
   const chat = createMemo(() => activeTemporaryChat())
   const [pendingTrial, setPendingTrial] = createSignal<SpaceTrial>()
@@ -282,11 +291,14 @@ export default function TemporaryChatSurface() {
                   {(current) => (
                     <>
                       Deletes itself in{" "}
-                      {formatTemporaryChatTimeLeft(current().expiresAt, now())}.
+                      {formatTemporaryChatTimeLeft(current().expiresAt, now())},
+                      or the next time you open the app after that.
                     </>
                   )}
                 </Show>{" "}
-                Ditto can still read your memories to help.
+                Ditto can still read your memories to help. Files it creates,
+                screenshots it takes, requests you're asked to approve and what
+                you confirm, connect or save here are kept on our servers.
               </p>
             </span>
             <span class="temporary-actions">
@@ -321,7 +333,10 @@ export default function TemporaryChatSurface() {
                     <PageHeading>Ask about this Space</PageHeading>
                     <p>
                       Your Ditto can use your memories alongside the published
-                      notes. This chat stays on this device for up to 24 hours.
+                      notes. The chat history is kept only on this device. Ditto
+                      deletes it after 24 hours, or the next time you open the
+                      app after that. Ditto and its AI providers still process
+                      your messages and files.
                     </p>
                     <button
                       type="button"
@@ -374,9 +389,13 @@ export default function TemporaryChatSurface() {
                         outputParts={message.output}
                         timestamp={message.timestamp}
                         isUser={false}
+                        isLatestReply={message.id === messages().at(-1)?.id}
                         isOptimistic={isStreaming()}
                         actorUID={user()?.uid}
                         hideActions={{ delete: true, feedback: true }}
+                        reportHandler={reportReply(() =>
+                          temporaryReplyText(message)
+                        )}
                         menuProps={{ id: message.id }}
                       />
                     </Show>

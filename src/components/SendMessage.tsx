@@ -1,3 +1,4 @@
+import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { armComposerTapGuard } from "@/lib/iosComposerTapGuard"
@@ -14,10 +15,11 @@ import {
   availableSkills,
 } from "@/api/agentSkills"
 import {
-  getSharedAgentForThread,
-  isSharedAgentsLoading,
-  waitForSharedAgentsRegistry,
+  confirmOwnThread,
+  isSharedOwnerPending,
+  waitForSharedOwner,
 } from "@/api/agentShares"
+import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
 import {
@@ -67,8 +69,10 @@ import {
   replyDraftToRef,
   replyDraftToResolved,
   type ResolvedMessageReply,
+  unavailableReplyDraft,
 } from "@/lib/messageReply"
 import {
+  type ComponentProps,
   createEffect,
   createMemo,
   createRenderEffect,
@@ -89,6 +93,10 @@ import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "@/lib/toast"
 import { notePromptSent } from "@/lib/promptSent"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
+import {
+  countRepeatedNames,
+  moveFocusAfterAttachmentRemoval,
+} from "@/lib/attachmentRemoval"
 import {
   composerModeFor,
   draftStateFor,
@@ -150,6 +158,7 @@ import {
   chatSocketRoutesAvailable,
   isCommandInProgress,
   isDefinitiveCommandRejection,
+  isTurnAlreadyOver,
   isUnknownCommandOutcome,
   listChatMessagesREST,
   newClientMessageID,
@@ -244,6 +253,7 @@ import {
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import {
   type ComposeSubmitReceipt,
+  type MessageEditDraft,
   useComposeContext,
 } from "@/contexts/ComposeContext"
 import { msg, T, useT, Var } from "@/i18n"
@@ -255,22 +265,12 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
 import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
-import { PixelCompanion } from "@/components/chat/PixelCompanion"
-import {
-  pixelCompanionEnabled,
-  setPixelCompanionEnabled,
-} from "@/lib/pixelCompanionPreference"
-import { desktopOverlayOpen } from "@/desktop/liveLauncherState"
-import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
-import { storedPaperLook } from "@/components/shell/PaperAvatar"
-import {
-  PIXEL_PALETTES,
-  pixelLookFor,
-  storedPixelLook,
-} from "@/components/shell/PixelAvatar"
+import { storedPaperLook } from "@/components/shell/storedPaperLook"
+import { pixelLookFor, storedPixelLook } from "@/components/shell/PixelAvatar"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
   applyChatProgressEvent,
@@ -278,11 +278,7 @@ import {
   clearChatProgress,
   pauseChatProgressForContent,
 } from "@/lib/chatProgress"
-import {
-  agentHasKnownMessages,
-  pendingPixelStage,
-  pixelStageKeyFor,
-} from "@/lib/pixelStage"
+import { pendingPixelStage } from "@/lib/pixelStage"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -319,7 +315,10 @@ import {
 import { isAutoModel } from "@/lib/autoModel"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
-import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
+import {
+  mainAgentDisplayName,
+  mainAgentVisibleName,
+} from "@/lib/mainAgentIdentity"
 import {
   cancelQueuedConversationMoveIf,
   conversationMoveScope,
@@ -375,6 +374,7 @@ import {
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { mcpServerMentionOptions } from "@/lib/mcpServerMentionOption"
 import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
@@ -401,14 +401,17 @@ import {
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
 import {
+  type AsideAttachments,
+  type ComposerSubmitOptions,
   createAsideQueue,
   restoreAsideList,
   restoreAsideText,
   runAside,
 } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { onRetryReplyRequest } from "@/lib/retryReply"
-import { activeBotFor, isBotMainThread } from "@/components/shell/activeBot"
+import { activeBotFor, distinctBotLabel } from "@/components/shell/activeBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -491,8 +494,10 @@ import {
   documentContentTypeFor,
   needsDocxValidation,
   routeAttachmentFiles,
+  supportedDocumentFormats,
   validateDocxDocuments,
 } from "@/lib/attachmentRouting"
+import { clipboardFiles, textBesideFiles } from "@/lib/clipboardFiles"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
@@ -500,6 +505,7 @@ import {
   prefetchScopedMentionSources,
   scheduleMentionSourcesPrefetch,
 } from "@/lib/prefetchMentionSources"
+import { isTEEModel } from "@/lib/tee"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
@@ -537,6 +543,7 @@ import {
   extractStructuredMentions,
   fuzzyFileScore,
   githubRepoMentionToken,
+  legacyMainAgentMentions,
   rehydrateDisplayMentions,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
@@ -599,14 +606,8 @@ export async function awaitSharedRegistryForPersonalThread(
   threadId: string | null | undefined,
   stillCurrent: () => boolean
 ): Promise<boolean> {
-  if (
-    !kgID &&
-    threadId &&
-    threadId !== MAIN_SESSION_ID &&
-    !getSharedAgentForThread(threadId) &&
-    isSharedAgentsLoading()
-  ) {
-    await waitForSharedAgentsRegistry()
+  if (!kgID && threadId && isSharedOwnerPending(threadId)) {
+    await waitForSharedOwner(threadId)
     return stillCurrent()
   }
   return true
@@ -767,6 +768,17 @@ class WorkspaceChangedDuringSubmitError extends Error {
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
+// The composer's own layout boxes. A press whose target is one of these hit
+// the blank space between its contents, not a control or text.
+const COMPOSER_BLANK_SELECTOR = [
+  ".composer-form-body",
+  ".composer-message-box-row",
+  ".composer-context-deck",
+  ".composer-context-panel",
+  ".composer-action-row",
+  ".composer-plus-slot",
+  ".composer-send-slot",
+].join(", ")
 function formatMarkdownPasteFilename(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
@@ -1074,6 +1086,8 @@ export default function SendMessage(props: SendMessageProps) {
   const resolvedActiveKgID = useActiveGraphKgID()
   const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
+  // Undefined while the Space isn't known yet.
+  const knownKgID = () => (activeGraph().ready ? activeGraph().kgID : undefined)
   const composerWriteBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") return t(msg("Workspace is still loading"))
@@ -1329,6 +1343,9 @@ export default function SendMessage(props: SendMessageProps) {
     string | undefined
   >(undefined)
   const [dictationScope, setDictationScope] = createSignal<string | null>(null)
+  const [audioScope, setAudioScope] = createSignal<string | null>(null)
+  const recordingScope = () =>
+    voiceRecordingIntent() === "audio" ? audioScope() : dictationScope()
   const isLiveDictating = () =>
     isVoiceRecording() && voiceRecordingIntent() === "dictation"
   // Live dictation that writes into the composer as it goes. A recovered
@@ -1838,22 +1855,10 @@ export default function SendMessage(props: SendMessageProps) {
   })
   // Fusion mode takes over the model button label when active with a selection.
   const fusionActive = createMemo(() => fusion.enabled() && fusion.count() > 0)
+  // Only what the server reports: a provider can also offer models without a TEE.
   const selectedModelIsTEE = createMemo(() => {
     const model = currentModelDetails()
-    if (!model) return false
-    return (
-      model.catalogProvider === "chutes" ||
-      (model.catalogProvider === "gm" &&
-        model.modelFlavor === "Confidential") ||
-      /\bTEE\b/i.test(
-        [
-          model.name,
-          model.displayName,
-          model.modelFamilyDisplayName,
-          model.modelFlavor,
-        ].join(" ")
-      )
-    )
+    return !!model && isTEEModel(model)
   })
   const supportsImageInput = createMemo(
     () =>
@@ -1951,22 +1956,6 @@ export default function SendMessage(props: SendMessageProps) {
     }
     return ""
   })
-  const mediaInputDisabledReason = createMemo(() => {
-    if (isUploading()) return t(msg("Uploading files..."))
-    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
-    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
-    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
-    if (
-      !supportsImageInput() &&
-      !supportsFileInput() &&
-      !supportsAudioInput()
-    ) {
-      return t(msg("{{model}} does not support attachments"), {
-        model: currentModelLabel(),
-      })
-    }
-    return ""
-  })
   const rejectUnsupportedImageInput = () => {
     const reason = imageInputDisabledReason()
     if (!reason) return false
@@ -1994,8 +1983,6 @@ export default function SendMessage(props: SendMessageProps) {
     safeAreaBottom,
   } = getPlatformInfo()
   const {
-    messages: conversationMessages,
-    isLoading: isConversationLoading,
     setRollbackData,
     addOptimisticMessage,
     addCommandMessage,
@@ -2024,6 +2011,8 @@ export default function SendMessage(props: SendMessageProps) {
     isAnySessionStreaming,
     startRemoteStream,
     finishRemoteStream,
+    confirmRemoteStreamCompletion,
+    invalidateConversation,
     settleUnstartedRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
@@ -2092,6 +2081,7 @@ export default function SendMessage(props: SendMessageProps) {
     editingMessage,
     cancelMessageEdit,
     finishMessageEdit,
+    keepsMessageEdit,
     replyingTo = () => null,
     setReplyingTo = () => {},
     clearMessageReply = () => {},
@@ -3157,7 +3147,7 @@ export default function SendMessage(props: SendMessageProps) {
             : [
                 {
                   id: MAIN_SESSION_ID,
-                  name: t(msg("Main Agent")),
+                  name: "",
                   kind: "main",
                   mainThreadId: MAIN_SESSION_ID,
                   kgId: scopeKg,
@@ -3174,8 +3164,9 @@ export default function SendMessage(props: SendMessageProps) {
             .map((agent) => ({
               agent,
               displayName:
-                agent.name.trim() ||
-                (agent.kind === "main" ? t(msg("Main Agent")) : agent.id),
+                agent.kind === "main"
+                  ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+                  : agent.name.trim() || agent.id,
             }))
             .sort((a, b) => {
               const aCurrent =
@@ -3199,7 +3190,7 @@ export default function SendMessage(props: SendMessageProps) {
                 displayLabel: displayName,
                 detail:
                   agent.kind === "main"
-                    ? t(msg("Main Ditto agent"))
+                    ? t(msg("Your main agent"))
                     : t(msg("Ditto agent")),
                 trailing: isCurrent ? t(msg("Current")) : undefined,
                 token,
@@ -4033,6 +4024,11 @@ export default function SendMessage(props: SendMessageProps) {
     data: RollbackData,
     mentions: ComposerContextMention[]
   ): number | null => {
+    // An edit that was not sent is still open in its chat; a second copy of
+    // the same text would only ask to be restored over it.
+    const edit =
+      activeSubmission?.data === data ? activeSubmission.edit : undefined
+    if (edit && keepsMessageEdit(edit, data.messageText)) return null
     const [uid, accountVersion] = JSON.parse(revision.scope) as [string, number]
     if (
       uid !== authUser()?.uid ||
@@ -4080,6 +4076,8 @@ export default function SendMessage(props: SendMessageProps) {
     revision: ComposerRevision
     data: RollbackData
     mentions: ComposerContextMention[]
+    /** The message edit this send carries, if any. */
+    edit?: MessageEditDraft
     dispatched: boolean
     /** The server accepted the prompt (its reply stream opened). */
     streamOpened?: boolean
@@ -4470,20 +4468,6 @@ export default function SendMessage(props: SendMessageProps) {
   // When the call has its own controls, Send takes the place of the
   // composer’s Live and dictation buttons so texting stays available.
   const liveDockView = useLiveDockView()
-  // Pixel's X: hide it on this device, record the dismissal, and offer Undo
-  // plus the way back in Settings → General → Appearance.
-  const dismissPixelCompanion = () => {
-    setPixelCompanionEnabled(false, "composer")
-    toast(t(msg("Pixel hidden")), {
-      description: t(
-        msg("Turn it back on in Settings → General → Appearance.")
-      ),
-      action: {
-        label: t(msg("Undo")),
-        onClick: () => setPixelCompanionEnabled(true, "undo"),
-      },
-    })
-  }
   const liveDockOwnsVoice = () =>
     !codeChromeActive() && liveDockView() !== "none"
   const showDictationButton = () =>
@@ -4530,7 +4514,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     return activeBotFor(activeThreadId(), threadSessions(), list)
   })
-  const activePixelStage = createMemo(() => {
+  const activePixelColor = createMemo(() => {
     const bot = activePixelAgent()
     if (
       !bot ||
@@ -4551,14 +4535,7 @@ export default function SendMessage(props: SendMessageProps) {
         name: mainAgent?.name,
         pixelLook: storedPixelLook(mainAgent?.metadata.avatar),
       })
-      const mainPalette = PIXEL_PALETTES[mainLook.color]
-      return {
-        agentKey: "main",
-        color: mainLook.color,
-        shape: mainLook.shape,
-        tint: mainPalette.accent,
-        headColor: mainPalette.compactTop,
-      }
+      return mainLook.color
     }
     const look = pixelLookFor({
       id: bot.id,
@@ -4571,85 +4548,11 @@ export default function SendMessage(props: SendMessageProps) {
       paperLook: storedPaperLook(bot.metadata.avatar),
       pixelLook: storedPixelLook(bot.metadata.avatar),
     })
-    const palette = PIXEL_PALETTES[look.color]
-    return {
-      agentKey: pixelStageKeyFor(bot),
-      color: look.color,
-      shape: look.shape,
-      tint: palette.accent,
-      headColor: palette.compactTop,
-    }
+    return look.color
   })
   const composerActionPalette = createMemo(() =>
-    composerAgentActionColors(activePixelStage().color)
+    composerAgentActionColors(activePixelColor())
   )
-  const cachedFeedHasMessages = (
-    sessionId: string,
-    kgID = resolvedActiveKgID()
-  ): boolean | undefined => {
-    const uid = authUser()?.uid
-    if (!uid || kgID === undefined) return undefined
-    const entry =
-      queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
-        "conversations",
-        uid,
-        kgID,
-        sessionId,
-        "connector-private",
-      ]) ??
-      queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
-        "conversations",
-        uid,
-        kgID,
-        sessionId,
-      ])
-    if (!entry) return undefined
-    return (entry.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
-  }
-  const pixelCompanionHasMessages = createMemo(() => {
-    const preview = pendingPixelStage()
-    if (preview) {
-      // Check the target thread's cached feed (in the preview bot's own graph)
-      // before falling back to directory metadata so a cached chat with
-      // messages never flashes bashful and an uncached chat never inherits the
-      // previous thread's messages.
-      const previewKgID =
-        preview.bot !== undefined
-          ? preview.bot.kgId
-          : ((sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
-              ?.kgId ??
-            resolvedActiveKgID() ??
-            activeGraph().kgID ??
-            "")
-      const cached = cachedFeedHasMessages(preview.threadId, previewKgID)
-      if (cached !== undefined) return cached
-      return preview.hasKnownMessages
-    }
-    const active = activeThreadId()
-    const loading =
-      typeof isConversationLoading === "function" && isConversationLoading()
-    if (loading) {
-      const targetSession = active ?? MAIN_SESSION_ID
-      const cached = cachedFeedHasMessages(targetSession)
-      if (cached !== undefined) return cached
-      // Only consult agent-level metadata for the agent's main chat so a new
-      // empty secondary thread never inherits activity from another thread.
-      const bot = activePixelAgent()
-      const onMainChat =
-        !active ||
-        active === MAIN_SESSION_ID ||
-        (!!bot && isBotMainThread(bot, active))
-      if (!onMainChat) return false
-      const mainBot =
-        bot ?? (sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
-      return agentHasKnownMessages(mainBot)
-    }
-    return (
-      typeof conversationMessages === "function" &&
-      (conversationMessages()?.length ?? 0) > 0
-    )
-  })
-
   // The bot this composer talks to, by name (including a custom name given to
   // Main Ditto, e.g. "Charles"): "Message Ditto" misdirects when talking to
   // another bot or a renamed Main Ditto.
@@ -4671,10 +4574,12 @@ export default function SendMessage(props: SendMessageProps) {
       list.some(
         (agent) => agent.id === pending?.agentId && agent.kind === "main"
       )
+    const distinctLabel = (id: string) =>
+      distinctBotLabel(id, list, scopeKg, t(msg("Ditto")))
     if (pending && !pending.main && !pendingIsMain && !activeThreadId())
-      return pending.agentName?.trim() ?? ""
+      return distinctLabel(pending.agentId) ?? pending.agentName?.trim() ?? ""
     const activeBot = activeBotFor(activeThreadId(), threadSessions(), list)
-    if (activeBot) return activeBot.name.trim()
+    if (activeBot) return distinctLabel(activeBot.id) ?? activeBot.name.trim()
     return mainCustomName()
   })
   const typingPlaceholder = (): string =>
@@ -5470,6 +5375,27 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
+    // The turn is over: release what this composer holds for it.
+    const settleStoppedTurnWaiting = (
+      agentID: string,
+      graphID: string,
+      turnID: string
+    ) => {
+      flush()
+      setThreadWaiting(
+        agentID,
+        isSessionStreaming(agentID, graphID),
+        undefined,
+        graphID
+      )
+      if (submitting?.turnID === turnID) releaseSubmittingTurn(submitting.token)
+      flush()
+      if (stillVisible()) {
+        if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
+        setIsWaitingForResponse(isAnyThreadWaiting())
+      }
+    }
+
     const retryable = usesBackendQueueScheduler()
     if (!retryable && stopRequest() && !stopRequest()!.retryable) return
     const request = {
@@ -5498,8 +5424,17 @@ export default function SendMessage(props: SendMessageProps) {
             ? (submitting?.turnID ?? "")
             : "")
         const topic = activeThreadTopic()
-        if (!turnID || !topic)
-          throw new Error("The running response is not available to stop yet.")
+        if (!turnID || !topic) {
+          if (stillVisible())
+            toast.info(
+              t(
+                msg(
+                  "Couldn't stop the response yet. Press Stop once it starts."
+                )
+              )
+            )
+          return
+        }
         const agentID = activeAgentId()
         const graphID = activeKgID()
         // Mark before sending: the worker can close the stream before the
@@ -5517,7 +5452,18 @@ export default function SendMessage(props: SendMessageProps) {
           })
         } catch (error) {
           clearTurnStopRequested(turnID)
-          throw error
+          if (!isTurnAlreadyOver(error)) throw error
+          if (!sameAccount()) return
+          // The reply ended before the stop reached the server, so there is
+          // nothing to stop and nothing to report. A stopped reply can end
+          // with the same frame as a finished one, so one that arrived while
+          // the stop was in flight reads "You stopped this response": reload
+          // the saved reply, which says which it was. If its last frames were
+          // lost instead, recover the turn so Stop does not stay on screen.
+          void invalidateConversation(agentID, graphID)
+          confirmRemoteStreamCompletion(agentID, graphID, { turnID })
+          settleStoppedTurnWaiting(agentID, graphID, turnID)
+          return
         }
         if (!sameAccount()) return
         applyQueueCommandEvent(result.event)
@@ -5556,20 +5502,7 @@ export default function SendMessage(props: SendMessageProps) {
             { turnID },
             STOPPED_REPLY_MESSAGE
           )
-        flush()
-        setThreadWaiting(
-          agentID,
-          isSessionStreaming(agentID, graphID),
-          undefined,
-          graphID
-        )
-        if (submitting?.turnID === turnID)
-          releaseSubmittingTurn(submitting.token)
-        flush()
-        if (stillVisible()) {
-          if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
-          setIsWaitingForResponse(isAnyThreadWaiting())
-        }
+        settleStoppedTurnWaiting(agentID, graphID, turnID)
         return
       }
       if (!isLegacyStopTargetBusy()) return
@@ -5595,15 +5528,21 @@ export default function SendMessage(props: SendMessageProps) {
     } catch (error) {
       if (stillVisible()) {
         setStopRequest({ ...request, state: "unconfirmed" })
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : t(
-                msg(
-                  "Couldn't confirm cancellation. The response may still be running."
-                )
+        // No answer, so the stop may still have landed. A refusal is shown
+        // through the shared classifier, never as the server's own text.
+        if (isUnknownCommandOutcome(error))
+          toast.error(
+            t(
+              msg(
+                "Couldn't confirm cancellation. The response may still be running."
               )
-        )
+            )
+          )
+        else
+          notifyError(error, t, {
+            operation: t(msg("Couldn't stop the response")),
+            where: "Chat composer",
+          })
       }
     } finally {
       // Receipt writes are deferred; settle them before checking whether this
@@ -5612,7 +5551,50 @@ export default function SendMessage(props: SendMessageProps) {
       if (stopRequest() === request) setStopRequest(null)
     }
   }
-  const handleStopGeneration = () => stopGeneration()
+  const focusableComposer = () =>
+    canFocusTextareaNode(textAreaRef) ? textAreaRef : null
+
+  const handleStopGeneration = (event: MouseEvent) => {
+    // Stop is disabled as soon as it is pressed, which drops keyboard focus to
+    // the top of the page. Pointer presses are left alone: focusing the
+    // composer would open the on-screen keyboard.
+    if (event.detail === 0) {
+      ignoreHeldKey()
+      focusableComposer()?.focus({ preventScroll: true })
+      // While files upload the composer is disabled until the send is undone.
+      holdFocusWhileDropped(focusableComposer, { preventScroll: true })
+    }
+    void stopGeneration()
+  }
+
+  // Stop also goes away when the reply ends by itself. If the keyboard was on
+  // it (Send becomes Stop in place, so sending by keyboard counts), move on to
+  // the composer.
+  createEffect(showStopInSendSlot, (shown) => {
+    if (!shown) return
+    const isKeyboardOnStop = (element: Element | null) =>
+      !!element?.closest(".composer-send-slot") &&
+      element.matches(":focus-visible")
+    let keyboardOnStop = isKeyboardOnStop(document.activeElement)
+    const onFocusIn = (event: FocusEvent) => {
+      keyboardOnStop =
+        event.target instanceof Element && isKeyboardOnStop(event.target)
+    }
+    const onPointerDown = () => {
+      keyboardOnStop = false
+    }
+    document.addEventListener("focusin", onFocusIn)
+    document.addEventListener("pointerdown", onPointerDown, true)
+    return () => {
+      document.removeEventListener("focusin", onFocusIn)
+      document.removeEventListener("pointerdown", onPointerDown, true)
+      if (keyboardOnStop)
+        holdFocusWhileDropped(focusableComposer, {
+          preventScroll: true,
+          windowMs: 1000,
+        })
+    }
+  })
 
   const uploadFiles = async (fileArrays: {
     images: Array<string | File>
@@ -5889,7 +5871,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (
           event.key !== "Escape" ||
           event.defaultPrevented ||
-          event.isComposing
+          isComposingKey(event)
         )
           return
         // A modal above the composer owns Escape (it closes first).
@@ -6007,9 +5989,19 @@ export default function SendMessage(props: SendMessageProps) {
       activeSpaceContext()
     )
   })
-  const clearSpaceScopeMention = () => {
+  const clearSpaceScopeMention = (event: MouseEvent) => {
     const scope = visibleSpaceScope()
     if (!scope) return
+    // The chip is about to disappear. A held Enter must not send the draft.
+    if (event.detail === 0 && document.activeElement === event.currentTarget) {
+      ignoreHeldKey()
+      const editor = focusableComposer()
+      if (editor) editor.focus({ preventScroll: true })
+      else if (textAreaRef?.disabled) {
+        // An upload can keep the editor disabled until after the chip unmounts.
+        holdFocusWhileDropped(focusableComposer, { preventScroll: true })
+      }
+    }
     setComposerMentions((current) =>
       current.filter(({ mention }) => mention.type !== "space")
     )
@@ -6349,7 +6341,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (
     event?: Event,
-    options: { targetThreadID?: string; voiceAgent?: boolean } = {}
+    options: ComposerSubmitOptions = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
     if (isLiveDictating()) {
@@ -6366,9 +6358,14 @@ export default function SendMessage(props: SendMessageProps) {
     )
       return { status: "blocked", reason: "The account is still switching." }
     // Consent first (consentHold): the chat's own composer is replaced while
-    // the card waits; this holds for every other composer too.
+    // the card waits; this holds for every other composer too. Offline, the
+    // Terms may just be unread, so say what is really in the way.
     const consentHeld = consentHold()
-    if (consentHeld) return consentHeld
+    if (consentHeld)
+      return (
+        offlineSendBlock([...images(), ...documents(), ...audios()]) ??
+        consentHeld
+      )
     const flagOnAtEntry = singleSendGuardEnabled()
     if (
       guardedSubmitEntryCount > 0 ||
@@ -6397,8 +6394,33 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // A send started offline cannot reach the server, so refuse it before the
+  // draft leaves the box. Dispatching it anyway drew the message and a Stop
+  // button for a reply that could not start, then ended in "Couldn't confirm
+  // your message was sent" (DITTO-4051). Attachments still uploading keep
+  // their own explanation of what happens to them.
+  const offlineSendBlock = (
+    attachments: Array<string | File>
+  ): ComposeSubmitReceipt | null => {
+    if (typeof navigator === "undefined" || navigator.onLine !== false)
+      return null
+    const reason = composerAttachmentUploads.hasPending(attachments)
+      ? t(
+          msg(
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+          )
+        )
+      : t(
+          msg(
+            "You're offline. Your message is still in the box; send it when you reconnect."
+          )
+        )
+    toast.error(reason, { id: "composer-offline" })
+    return { status: "blocked", reason }
+  }
+
   const runHandleSubmit = async (
-    options: { targetThreadID?: string; voiceAgent?: boolean },
+    options: ComposerSubmitOptions,
     singleSendGuard: boolean
   ): Promise<ComposeSubmitReceipt> => {
     // Composing + Send: commit the open word first, so it is part of what is
@@ -6448,6 +6470,12 @@ export default function SendMessage(props: SendMessageProps) {
       if (!text && !hasAttachments) {
         return { status: "blocked", reason: "There is no message to send." }
       }
+      const offlineBlocked = offlineSendBlock([
+        ...attachments.images,
+        ...attachments.documents,
+        ...attachments.audios,
+      ])
+      if (offlineBlocked) return offlineBlocked
       // Say why before sending rather than let a file silently drop out of
       // the turn (DITTO-834).
       if (attachments.images.length > 0 && rejectUnsupportedImageInput()) {
@@ -6547,6 +6575,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     let messageEditDeleted = false
+    let restoreDraftBehindEdit: (() => void) | null = null
     // On the legacy /prompt path without chat commands, block editing a sent
     // message while the active agent is still responding; non-edit follow-ups
     // proceed directly through /prompt instead of stranding in a clientless queue.
@@ -6593,6 +6622,12 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       return { status: "blocked", reason: "There is no message to send." }
     }
+    const offlineBlocked = offlineSendBlock([
+      ...images(),
+      ...documents(),
+      ...audios(),
+    ])
+    if (offlineBlocked) return offlineBlocked
     const submittedUser = authUser()
     const userID = submittedUser?.uid
     if (!userID) {
@@ -6722,6 +6757,32 @@ export default function SendMessage(props: SendMessageProps) {
     let submittedStructuredMentions: MessageMention[] = []
     let mentionPrepCompleted = false
     try {
+      // Before anything changes: no upload, no deleted original of an edit, no
+      // emptied field. What is sent is what was there when Send was pressed.
+      if (!graph.kgID && isSharedOwnerPending(effectiveTargetThreadID)) {
+        submitInFlight = true
+        const shown = await sharedAgentNoteWasShown(
+          effectiveTargetThreadID,
+          () => graph.kgID,
+          t
+        )
+        if (!shown)
+          return {
+            status: "blocked",
+            reason: "Read the note above the message field, then send again.",
+          }
+        if (
+          composerDisposed ||
+          !isCurrentPrincipal() ||
+          authUser()?.uid !== userID ||
+          editingMessage() !== messageEdit ||
+          // A card's answer goes to its own chat, whichever is open.
+          (pinnedTargetThreadID
+            ? activeGraph().alias !== graph.alias
+            : actionDraftScope() !== initialDraftScope)
+        )
+          return { status: "blocked", reason: "The chat changed meanwhile." }
+      }
       // If a restored draft containing an `@mention` is submitted before the
       // lazy agent catalog has finished loading on a cold cache, wait briefly
       // for it so rehydration resolves structured mention IDs instead of sending
@@ -6758,24 +6819,25 @@ export default function SendMessage(props: SendMessageProps) {
       // rehydrate display-token mentions from the live agent/member catalog so
       // the turn still sends structured mention IDs and serialized tokens even
       // when the `@` picker was never opened after reload.
+      const displayMentionCandidates = liveAddressableCatalog.flatMap((item) =>
+        item.contextMention &&
+        (item.contextMention.type === "agent" ||
+          item.contextMention.type === "user")
+          ? [
+              {
+                displayToken: composerMentionDisplayToken(
+                  item.displayLabel ?? item.label
+                ),
+                mention: item.contextMention,
+              },
+            ]
+          : []
+      )
       const rehydratedDisplayMentions = agentMentionsEnabled()
-        ? rehydrateDisplayMentions(
-            submittedMessageText,
-            liveAddressableCatalog.flatMap((item) =>
-              item.contextMention &&
-              (item.contextMention.type === "agent" ||
-                item.contextMention.type === "user")
-                ? [
-                    {
-                      displayToken: composerMentionDisplayToken(
-                        item.displayLabel ?? item.label
-                      ),
-                      mention: item.contextMention,
-                    },
-                  ]
-                : []
-            )
-          )
+        ? rehydrateDisplayMentions(submittedMessageText, [
+            ...displayMentionCandidates,
+            ...legacyMainAgentMentions(displayMentionCandidates),
+          ])
         : []
       const spaceMentionsAllowed =
         spaceMentionsEnabled() &&
@@ -6850,6 +6912,7 @@ export default function SendMessage(props: SendMessageProps) {
       revision: submissionRevision,
       data: submittedDraft,
       mentions: submittedMentions,
+      ...(messageEdit ? { edit: messageEdit } : {}),
       dispatched: false,
       consumed: false,
       pairID: "",
@@ -7096,7 +7159,7 @@ export default function SendMessage(props: SendMessageProps) {
           placedChatName = placement.title.trim()
           targetThreadId = placement.threadId
           consumesPendingAgent = true
-          queryClient.invalidateQueries({ queryKey: ["sessions"] })
+          void refreshSessionsKeepingDirectoryPages(queryClient)
         } else if (!draftWritesMain) {
           // Main already has a conversation. Its thread is known unless Main
           // has no row yet, and then the branches below keep their behavior.
@@ -7128,7 +7191,7 @@ export default function SendMessage(props: SendMessageProps) {
           consumesPendingAgent = true
           // Through the alias the send may create Main's directory row.
           if (!mainThread) {
-            queryClient.invalidateQueries({ queryKey: ["sessions"] })
+            void refreshSessionsKeepingDirectoryPages(queryClient)
             queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
           }
         }
@@ -7224,7 +7287,7 @@ export default function SendMessage(props: SendMessageProps) {
           targetThreadId = ensured.ok.id
           registerThreadMetadata(ensured.ok, [studentAgent])
           composerSurfaces.openThread(ensured.ok.id)
-          queryClient.invalidateQueries({ queryKey: ["sessions"] })
+          void refreshSessionsKeepingDirectoryPages(queryClient)
           queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
           queryClient.invalidateQueries({
             queryKey: ["chatAgentThreads", studentAgent.id],
@@ -7406,7 +7469,7 @@ export default function SendMessage(props: SendMessageProps) {
       } else if (pendingAgent && draftWritesMain) {
         // Personal Main stays the `main` alias; that send creates its row.
         consumesPendingAgent = true
-        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        void refreshSessionsKeepingDirectoryPages(queryClient)
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
       } else if (pendingAgent && !targetThreadId) {
         // A send that failed after creating (an upload, say) left this target
@@ -7440,6 +7503,7 @@ export default function SendMessage(props: SendMessageProps) {
           thread: created.ok,
         })
         registerThreadMetadata(created.ok)
+        if (!target.kgID) confirmOwnThread(targetThreadId)
         // Name the thread from this first message, in parallel with sending it.
         // The post-turn title job only runs once the reply has streamed and
         // been recorded, so without this the new sidebar row shows its writer
@@ -7453,7 +7517,7 @@ export default function SendMessage(props: SendMessageProps) {
           messageText,
           target.kgID
         )
-        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        void refreshSessionsKeepingDirectoryPages(queryClient)
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
         queryClient.invalidateQueries({
           queryKey: ["chatAgentThreads", pendingAgent.agentId],
@@ -7596,7 +7660,28 @@ export default function SendMessage(props: SendMessageProps) {
           // The destructive half happens only after consent and uploads have
           // succeeded. Finish the edit before clearing the composer so the
           // normal draft is cleared exactly like an ordinary successful send.
-          finishMessageEdit()
+          //
+          // Opening another page or chat and coming back ends this send's
+          // claim on the box. If the box still holds just this edit, take the
+          // claim up again, or the sent text would stay behind as a draft.
+          const current = observeComposerRevision()
+          if (
+            !composerRevisions.sameScope(submissionRevision, current) &&
+            editingMessage() === messageEdit &&
+            message() === submittedMessageText &&
+            images().length === submittedDraft.images.length &&
+            documents().length === submittedDraft.documents.length &&
+            audios().length === submittedDraft.audios.length
+          ) {
+            submissionRevision = current
+            ownedSubmission.revision = current
+          }
+          restoreDraftBehindEdit = finishMessageEdit(messageEdit, {
+            message: submittedMessageText,
+            images: submittedDraft.images,
+            documents: submittedDraft.documents,
+            audios: submittedDraft.audios,
+          })
           dispatchMemoryUpdated({
             memoryId: messageEdit.pairID,
             action: "deleted",
@@ -7684,6 +7769,10 @@ export default function SendMessage(props: SendMessageProps) {
           submissionRevision = observeComposerRevision()
           ownedSubmission.revision = submissionRevision
         }
+        // The draft set aside for an edit is newer than what was just sent:
+        // if the send fails, the edit is kept for recovery beside it.
+        restoreDraftBehindEdit?.()
+        flush()
 
         // Construct complete input array for optimistic display
         const optimisticInput: PromptV2Content[] = []
@@ -7704,10 +7793,19 @@ export default function SendMessage(props: SendMessageProps) {
         }
         // Add all uploaded content (images, documents, audio files, etc.)
         optimisticInput.push(
-          ...uploadedImageURIs.map((u) => ({
-            type: "image" as const,
-            content: u,
-          })),
+          // The name is for this local copy only: the backend writes a title for
+          // a picture that arrives without one, and saves it with the message.
+          ...uploadedImageURIs.map((u, i) => {
+            const originalFilename = getUploadLabel(
+              submittedDraft.images[i]!,
+              ""
+            )
+            return {
+              type: "image" as const,
+              content: u,
+              ...(originalFilename && { originalFilename }),
+            }
+          }),
           ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
             type: contentType,
             content: url,
@@ -7753,6 +7851,7 @@ export default function SendMessage(props: SendMessageProps) {
           matchingUnconfirmedResend?.clientMessageID ?? newClientMessageID()
         submittedClientMessageID = interactiveClientMessageID
         let optimisticPairID = ""
+        options.onSending?.()
         if (commandDrivenSubmit) {
           // Draw the turn now, in the frame the composer clears and turns
           // Submitting, keyed by the clientMessageID the server will echo. The
@@ -8778,11 +8877,20 @@ export default function SendMessage(props: SendMessageProps) {
 
           const invalidReplyTarget = isInvalidReplyTargetError(error)
           if (messageEditDeleted) {
-            errorMessage = t(
-              msg(
-                "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
-              )
+            errorMessage = composerRevisions.owns(
+              submissionRevision,
+              observeComposerRevision()
             )
+              ? t(
+                  msg(
+                    "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+                  )
+                )
+              : t(
+                  msg(
+                    "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore."
+                  )
+                )
           } else if (invalidReplyTarget) {
             errorMessage = t(
               msg(
@@ -8823,9 +8931,16 @@ export default function SendMessage(props: SendMessageProps) {
             }).message
           }
 
+          // The message may have been deleted in another tab or on another
+          // device: bring the text back with its reply marked unavailable.
+          if (invalidReplyTarget && submittedReplyDraft)
+            submittedDraft.replyTo = unavailableReplyDraft(submittedReplyDraft)
+
           // Rollback optimistic message and restore the user's input
           const restoredResult = restoreInputAfterError()
           if (invalidReplyTarget && restoredResult === "full") {
+            // Restoring the reply clears its error, so let that happen first.
+            flush()
             setReplyTargetError(errorMessage)
           }
           finishSubmissionWaiting()
@@ -8948,6 +9063,7 @@ export default function SendMessage(props: SendMessageProps) {
         a2uiAction,
         sessionId,
         uiId,
+        actionId,
         cardTitle,
         actionLabel,
       }) => {
@@ -9065,6 +9181,7 @@ export default function SendMessage(props: SendMessageProps) {
             registerGenUIAnswer(uiId, {
               label: actionLabel ?? "",
               response,
+              actionId,
             })
           }
           return receipt
@@ -9141,18 +9258,30 @@ export default function SendMessage(props: SendMessageProps) {
       const [uid] = JSON.parse(identity) as [string]
       rememberActionDraftRecovery({ identity, uid, ...snapshot })
     },
-    submit: (options?: { targetThreadID?: string; voiceAgent?: boolean }) =>
+    submit: (options?: ComposerSubmitOptions) =>
       handleSubmit(undefined, options),
   }
-  const submitAside = (
+  const submitAside = async (
     text: string,
-    options?: { targetThreadID?: string; voiceAgent?: boolean },
-    control?: LivePromptControl
+    options?: ComposerSubmitOptions,
+    control?: LivePromptControl,
+    attached?: AsideAttachments<string | File, File, File>
   ): Promise<ComposeSubmitReceipt> => {
     const scope = actionDraftScope()
     // Before the queue: a held aside never swaps the person's draft out.
     const heldBefore = consentHold()
-    if (heldBefore) return Promise.resolve(heldBefore)
+    if (heldBefore) return heldBefore
+    if (
+      !(await sharedAgentNoteWasShown(
+        options?.targetThreadID ?? activeThreadId(),
+        knownKgID,
+        t
+      ))
+    )
+      return {
+        status: "blocked",
+        reason: "Read the note above the message field, then send again.",
+      }
     return enqueueAside(() => {
       if (
         composerDisposed ||
@@ -9165,7 +9294,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
       const heldNow = consentHold()
       if (heldNow) return Promise.resolve(heldNow)
-      return runAside(asideComposer, text, options, control)
+      return runAside(asideComposer, text, options, control, attached)
     })
   }
   onSettled(() => {
@@ -9175,8 +9304,8 @@ export default function SendMessage(props: SendMessageProps) {
     return stopListening
   })
   onSettled(() => {
-    const stopListening = onRetryReplyRequest(({ prompt }) =>
-      submitAside(prompt)
+    const stopListening = onRetryReplyRequest(({ prompt, onSending }) =>
+      submitAside(prompt, { onSending })
     )
     return stopListening
   })
@@ -9188,15 +9317,30 @@ export default function SendMessage(props: SendMessageProps) {
     // but they did not type it (ditto-app#3910).
     // A tapped suggested reply is the person's own choice: no label.
     const stopListening = onLivePromptRequest(
-      ({ text, threadId, source }, control) =>
-        submitAside(
+      async ({ text, threadId, source, attachments }, control) => {
+        const scope = actionDraftScope()
+        const attached = attachments?.length
+          ? await asideAttachments(attachments)
+          : undefined
+        // Checking a file takes a moment, and the account can change in it.
+        if (attachments?.length && actionDraftScope() !== scope)
+          return {
+            status: "blocked",
+            reason: "The account is still switching.",
+          }
+        // Sending the text without a file it is about would be a wrong message.
+        if (attached === null)
+          return { status: "blocked", reason: "A file could not be attached." }
+        return submitAside(
           text,
           {
             ...(threadId ? { targetThreadID: threadId } : {}),
-            voiceAgent: source !== "suggestion",
+            voiceAgent: source === undefined || source === "voice",
           },
-          control
+          control,
+          attached
         )
+      }
     )
     return stopListening
   })
@@ -9207,6 +9351,8 @@ export default function SendMessage(props: SendMessageProps) {
     supportsAudioInput: supportsAudioInput(),
     docxEnabled: !!docxEnabled(),
     subtitlesEnabled: !!subtitlesEnabled(),
+    // Only a composer that can recognise history exports lets plain JSON by.
+    jsonInspected: Boolean(historyChat),
   })
 
   /**
@@ -9258,6 +9404,29 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  /** Files for an out-of-band message, or null when any one is refused. */
+  const asideAttachments = async (
+    files: File[]
+  ): Promise<AsideAttachments<string | File, File, File> | null> => {
+    const scope = actionDraftScope()
+    const routing = routeAttachmentFiles(
+      files,
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    reportAttachmentRoutingRejections(routing)
+    const documents = needsDocxValidation(routing.documents)
+      ? await validateDocxDocuments(routing.documents, (message) =>
+          actionDraftScope() === scope && isCurrentPrincipal()
+            ? toast.error(message)
+            : undefined
+        )
+      : routing.documents
+    const { images, audios } = routing
+    const kept = images.length + audios.length + documents.length
+    return kept === files.length ? { images, documents, audios } : null
+  }
+
   /** One toast per rejection category, shared by every attachment entry point. */
   const reportAttachmentRoutingRejections = (routing: AttachmentRouting) => {
     const unsupportedByModel =
@@ -9304,9 +9473,14 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         t(
           msg(
-            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+            "{{count}} file(s) not supported. Supported types: images, audio, {{formats}}."
           ),
-          { count: routing.unsupported.length }
+          {
+            count: routing.unsupported.length,
+            formats: supportedDocumentFormats(attachmentCapabilities()).join(
+              ", "
+            ),
+          }
         ),
         { retention: "transient" }
       )
@@ -9396,7 +9570,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const routing = routeAttachmentFiles(
       ordinaryFiles,
-      { ...attachmentCapabilities(), jsonInspected: Boolean(historyChat) },
+      attachmentCapabilities(),
       (message) => toast.error(message)
     )
     await commitAttachmentRouting(routing, source)
@@ -9472,6 +9646,22 @@ export default function SendMessage(props: SendMessageProps) {
       promptSuggestions.dismiss()
       return
     }
+    // Expand the editor before the picker can consume Shift+ArrowUp.
+    if (
+      (!isMobile || isTablet) &&
+      e.key === "ArrowUp" &&
+      e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      e.preventDefault()
+      if (mentionActive()) closeMobileMentionMenu({ dismissCurrentAt: true })
+      track("compose", { action: "view", entry: "keyboard_shortcut" })
+      openComposeModal()
+      return
+    }
+
     // Escape dismisses the @ search or skill picker and keeps that @ dismissed while typing.
     if (mentionActive() && e.key === "Escape") {
       e.preventDefault()
@@ -9490,7 +9680,10 @@ export default function SendMessage(props: SendMessageProps) {
         setMentionIndex((i) => Math.max(i - 1, 0))
         return
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      const plainTab =
+        e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+      const lineBreak = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+      if ((e.key === "Enter" && !lineBreak) || plainTab) {
         e.preventDefault()
         const item = mentionFiltered()[mentionIndex()]
         if (item) handleMentionSelect(item)
@@ -9548,46 +9741,47 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
+    // Reply controls can move focus here while Enter is still held.
+    const submitOnPress = () => {
+      e.preventDefault()
+      if (!e.repeat) handleSubmit()
+    }
+
     if (isMobile && !isTablet) {
       if (e.key === "Enter") {
         if (e.ctrlKey || e.metaKey) {
-          e.preventDefault()
-          handleSubmit()
+          submitOnPress()
         } else {
           e.preventDefault()
           appendToComposerText("\n")
         }
       }
     } else {
-      if (
-        e.key === "ArrowUp" &&
-        e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        e.preventDefault()
-        track("compose", { action: "view", entry: "keyboard_shortcut" })
-        openComposeModal()
-        return
-      }
-
       if (e.key === "Enter") {
         const wantsNewLine = enterKeyBehavior() === "newline"
 
         if (wantsNewLine && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault()
-          handleSubmit()
+          submitOnPress()
         } else if (!wantsNewLine && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()
-          appendToComposerText("\n")
+          if (textAreaRef instanceof HTMLTextAreaElement) {
+            if (textAreaRef.readOnly || textAreaRef.disabled) return
+            textAreaRef.setRangeText(
+              "\n",
+              textAreaRef.selectionStart,
+              textAreaRef.selectionEnd,
+              "end"
+            )
+            textAreaRef.dispatchEvent(new Event("input", { bubbles: true }))
+          } else {
+            textAreaRef.insertLineBreak?.()
+          }
         } else if (e.shiftKey) {
           // Allow shift+enter for newlines
         } else if (wantsNewLine) {
           // Allow plain Enter for newlines when newline mode is enabled
         } else {
-          e.preventDefault()
-          handleSubmit()
+          submitOnPress()
         }
       }
     }
@@ -9810,53 +10004,105 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  const attachPastedImages = (pasted: File[]) => {
+    if (rejectUnsupportedImageInput()) return
+    const validFiles: File[] = []
+    for (const blob of pasted) {
+      // Keep the pasted file's name when available so per-thumbnail status
+      // labels stay distinct; fall back to a default name for anonymous clips.
+      const name = blob.name?.trim() || "pasted-image.png"
+      const file = new File([blob], name, {
+        type: blob.type || "image/png",
+      })
+      if (validateFileSizeCallback(file)) {
+        validFiles.push(file)
+      }
+    }
+    if (validFiles.length > 0) {
+      setImages((prev) => [...prev, ...validFiles])
+    }
+  }
+
+  /**
+   * Takes pasted text that should not go into the draft as typed: memory links
+   * become references and very long text becomes a Markdown attachment.
+   */
+  const takePastedText = (
+    pastedText: string,
+    target: ComposerTextElement | null,
+    eventTarget: EventTarget | null
+  ): boolean => {
+    if (memoryReferencesEnabled() && target) {
+      const links = findMemoryLinks(pastedText)
+      if (links.length > 0) {
+        void pasteMemoryReferences(target, pastedText, links)
+        return true
+      }
+    }
+
+    if (isUploading() || isWaitingForResponse()) return false
+    if (!pastedText.trim()) return false
+    const nextLength = nextTextareaValueLength(
+      composerText(),
+      pastedText,
+      target ?? eventTarget
+    )
+    if (
+      pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
+      nextLength < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
+    ) {
+      return false
+    }
+
+    const file = new File([pastedText], formatMarkdownPasteFilename(), {
+      type: "text/markdown",
+      lastModified: Date.now(),
+    })
+    if (!validateFileSizeCallback(file)) return true
+
+    track("compose", { action: "attach", context: "markdown_paste" })
+    setDocuments((prev) => [...prev, file])
+    toast.success(t(msg("Attached {{name}} as Markdown"), { name: file.name }))
+    return true
+  }
+
+  /**
+   * Attach pasted files and paste any text copied with them. The rich editor
+   * leaves every file paste to this code, so whatever is not taken here
+   * disappears without a word.
+   */
+  const pasteFiles = (
+    files: File[],
+    data: DataTransfer | null,
+    target: ComposerTextElement | null
+  ) => {
+    // Read the text first: `data` is only readable during the paste event.
+    const text = textBesideFiles(data, files)
+    if (files.every((file) => file.type.includes("image"))) {
+      attachPastedImages(files)
+    } else {
+      void routePickedFiles(files, "picker")
+    }
+    if (!text || takePastedText(text, target, target)) return
+    const before = composerText()
+    const start = target?.selectionStart ?? before.length
+    const end = target?.selectionEnd ?? start
+    setComposerText(before.slice(0, start) + text + before.slice(end))
+    scheduleMentionTextareaFocus({
+      force: true,
+      caretPosition: start + text.length,
+    })
+  }
+
   const handlePaste = (event: ClipboardEvent) => {
+    const files = clipboardFiles(event.clipboardData)
     if (accountTransitionMasked() || !isCurrentPrincipal()) {
-      if (
-        Array.from(event.clipboardData?.items ?? []).some((item) =>
-          item.type.startsWith("image/")
-        )
-      ) {
+      if (files.length > 0) {
         event.preventDefault()
         toast.error(t(msg("Wait for account switching to finish")))
       }
       return
     }
-    const items = event.clipboardData?.items
-    const pastedBlobs: File[] = []
-    if (items) {
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].type.indexOf("image") === -1) continue
-        const blob = items[i].getAsFile()
-        if (blob) pastedBlobs.push(blob)
-      }
-    }
-    if (pastedBlobs.length === 0 && event.clipboardData?.files?.length) {
-      for (const file of Array.from(event.clipboardData.files)) {
-        if (file.type.indexOf("image") !== -1) pastedBlobs.push(file)
-      }
-    }
-    if (pastedBlobs.length > 0) {
-      event.preventDefault()
-      if (rejectUnsupportedImageInput()) return
-      const validFiles: File[] = []
-      for (const blob of pastedBlobs) {
-        // Keep the pasted file's name when available so per-thumbnail status
-        // labels stay distinct; fall back to a default name for anonymous clips.
-        const name = blob.name?.trim() || "pasted-image.png"
-        const file = new File([blob], name, {
-          type: blob.type || "image/png",
-        })
-        if (validateFileSizeCallback(file)) {
-          validFiles.push(file)
-        }
-      }
-      if (validFiles.length > 0) {
-        setImages((prev) => [...prev, ...validFiles])
-      }
-      return
-    }
-
     const pasteComposerTarget = isComposerTextElement(event.target)
       ? event.target
       : event.target instanceof Element
@@ -9864,42 +10110,15 @@ export default function SendMessage(props: SendMessageProps) {
             '[data-composer-rich-text="true"]'
           )
         : null
-
-    if (memoryReferencesEnabled() && pasteComposerTarget) {
-      const pasted = event.clipboardData?.getData("text/plain") ?? ""
-      const links = findMemoryLinks(pasted)
-      if (links.length > 0) {
-        event.preventDefault()
-        void pasteMemoryReferences(pasteComposerTarget, pasted, links)
-        return
-      }
-    }
-
-    if (isUploading() || isWaitingForResponse()) return
-    const pastedText = event.clipboardData?.getData("text/plain") ?? ""
-    if (!pastedText.trim()) return
-    const nextLength = nextTextareaValueLength(
-      composerText(),
-      pastedText,
-      pasteComposerTarget ?? event.target
-    )
-    if (
-      pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
-      nextLength < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
-    ) {
+    if (files.length > 0) {
+      event.preventDefault()
+      pasteFiles(files, event.clipboardData, pasteComposerTarget)
       return
     }
-
-    event.preventDefault()
-    const file = new File([pastedText], formatMarkdownPasteFilename(), {
-      type: "text/markdown",
-      lastModified: Date.now(),
-    })
-    if (!validateFileSizeCallback(file)) return
-
-    track("compose", { action: "attach", context: "markdown_paste" })
-    setDocuments((prev) => [...prev, file])
-    toast.success(t(msg("Attached {{name}} as Markdown"), { name: file.name }))
+    const pastedText = event.clipboardData?.getData("text/plain") ?? ""
+    if (takePastedText(pastedText, pasteComposerTarget, event.target)) {
+      event.preventDefault()
+    }
   }
 
   const isFileDragEvent = (event: DragEvent) =>
@@ -9988,8 +10207,8 @@ export default function SendMessage(props: SendMessageProps) {
   const historyAccept = () => (historyScope() ? ",.zip,.json,.jsonl,.jex" : "")
   const documentAccept = () =>
     (docxEnabled()
-      ? "application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
-      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv") +
+      ? "application/pdf,text/plain,.txt,.text,.log,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
+      : "application/pdf,text/plain,.txt,.text,.log,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv") +
     subtitleAccept() +
     historyAccept()
   const documentPickerAccept = () => `image/*,${documentAccept()},audio/*`
@@ -10018,6 +10237,7 @@ export default function SendMessage(props: SendMessageProps) {
       action: "view",
       context: "audio_message",
     })
+    setAudioScope(actionDraftScope())
     setVoiceRecordingIntent("audio")
     setIsVoiceRecording(true)
   }
@@ -10164,19 +10384,24 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  // Cancel live dictation and any trailing wrap-up reveal cleanly if the active
+  // Cancel audio, live dictation and any trailing wrap-up reveal cleanly if the active
   // thread, workspace, account, or composer surface changes so streaming
   // callbacks never overwrite another draft.
   createEffect(
     () =>
       [
-        isLiveDictating(),
+        isVoiceRecording(),
         isDictationWrappingUp(),
         actionDraftScope(),
-        dictationScope(),
+        recordingScope(),
       ] as const,
-    ([dictating, wrappingUp, currentScope, startedScope]) => {
-      if (dictating && startedScope !== null && currentScope !== startedScope) {
+    ([recording, wrappingUp, currentScope, startedScope]) => {
+      if (recording && startedScope !== null && currentScope !== startedScope) {
+        if (untrack(voiceRecordingIntent) === "audio") {
+          toast.info(
+            t(msg("Audio message canceled because the conversation changed."))
+          )
+        }
         setDictationScope(null)
         setIsVoiceRecording(false)
       }
@@ -10219,6 +10444,36 @@ export default function SendMessage(props: SendMessageProps) {
         }
       })
     }
+  }
+
+  // A pending batch transcript can resolve after unmount, even after a new
+  // recorder opens in the original thread. Bind results to this mount.
+  const ScopedVoiceRecorder = (
+    props: Omit<
+      ComponentProps<typeof InlineVoiceRecorder>,
+      "onTranscribe" | "onAttachAudio"
+    >
+  ) => {
+    // Dictation clears its live scope while restoring text immediately
+    // before attaching fallback audio. Keep the original scope for both.
+    const startedScope = untrack(recordingScope)
+    let disposed = false
+    onCleanup(() => {
+      disposed = true
+    })
+    const current = () =>
+      !disposed && isVoiceRecording() && startedScope === actionDraftScope()
+    return (
+      <InlineVoiceRecorder
+        {...props}
+        onAttachAudio={(file) => {
+          if (current()) handleVoiceAttachAudio(file)
+        }}
+        onTranscribe={(text) => {
+          if (current()) handleVoiceTranscribe(text)
+        }}
+      />
+    )
   }
 
   const handleLiveDictationText = (text: string) => {
@@ -10279,11 +10534,31 @@ export default function SendMessage(props: SendMessageProps) {
     modal.createOpenHandler(ModalId.imageViewer)()
   }
 
+  const focusAfterAttachmentRemoval = (e: MouseEvent) =>
+    moveFocusAfterAttachmentRemoval(e, focusableComposer)
+
   const createImageClearHandler = (image: string | File) => (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    focusAfterAttachmentRemoval(e)
     handleClearImage(image)
   }
+
+  // What each attachment is called, in tray order: images, documents, audio.
+  // By position, because the same image URL can be attached twice.
+  const attachmentNames = createMemo(() =>
+    countRepeatedNames(
+      [...images(), ...documents(), ...audios()].map((item, i) =>
+        getUploadLabel(item, t(msg("Image {{n}}"), { n: i + 1 }))
+      )
+    ).map(({ name, n, total }) =>
+      total > 1
+        ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
+        : name
+    )
+  )
+  const removeAttachmentLabel = (position: number) =>
+    t(msg("Remove {{name}}"), { name: attachmentNames()[position] ?? "" })
 
   const handleSendPointerDown = (event: PointerEvent) => {
     event.preventDefault()
@@ -10541,6 +10816,27 @@ export default function SendMessage(props: SendMessageProps) {
     if (document.visibilityState === "hidden") return false
     if (hasActiveModalRoot()) return false
     return true
+  }
+
+  // The text line is only part of the box: it moves up once the toolbar takes
+  // the row below. A mouse press on a blank part belongs to the draft; without
+  // this it lands on the page, and typing after it is lost (DITTO-5057). Only
+  // the layout elements count as blank, so controls, chips and banner text keep
+  // their own presses. Touch is left alone: focus would open the keyboard.
+  const focusDraftFromBlankPress = (event: MouseEvent) => {
+    if (
+      event.button !== 0 ||
+      event.defaultPrevented ||
+      !hasFinePointer() ||
+      isVoiceRecording() ||
+      !(event.target instanceof Element) ||
+      !event.target.matches(COMPOSER_BLANK_SELECTOR) ||
+      !canFocusTextareaNode(textAreaRef)
+    )
+      return
+    // The browser would move focus to the page right after this handler.
+    event.preventDefault()
+    textAreaRef.focus({ preventScroll: true })
   }
 
   const focusTextarea = (options?: { allowStealFrom?: Element | null }) => {
@@ -11200,19 +11496,7 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
         if (files.length) {
-          // The rich editor delegates file pastes. Keep accompanying plain
-          // text at the selection, without putting an export in the draft.
-          if (text) {
-            const before = composerText()
-            const start = textarea.selectionStart ?? before.length
-            const end = textarea.selectionEnd ?? start
-            setComposerText(before.slice(0, start) + text + before.slice(end))
-            scheduleMentionTextareaFocus({
-              force: true,
-              caretPosition: start + text.length,
-            })
-          }
-          void routePickedFiles(files, "picker")
+          pasteFiles(files, data, textarea)
           return
         }
         if (consentHold() || !historyScope()) {
@@ -11383,6 +11667,7 @@ export default function SendMessage(props: SendMessageProps) {
           id="chat-composer"
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
+          onMouseDown={focusDraftFromBlankPress}
           data-compact-mobile={compactMobileComposer() ? "true" : undefined}
           data-composer-expanded={
             composerExpanded() || composerForceExpanded() ? "true" : "false"
@@ -11421,41 +11706,6 @@ export default function SendMessage(props: SendMessageProps) {
               : composerActionPalette().ink,
           }}
         >
-          <Show
-            when={
-              !accountTransitionMasked() &&
-              !codeChromeActive() &&
-              // Ditto Desktop's floating Pixel window is the one avatar while
-              // it is open; a second Pixel here would mirror it.
-              !desktopOverlayOpen() &&
-              pixelCompanionEnabled() &&
-              resolvedActiveKgID() !== undefined
-            }
-          >
-            <PixelCompanion
-              onDismiss={dismissPixelCompanion}
-              graphId={resolvedActiveKgID()!}
-              sessionId={pixelEmoteSessionId()}
-              agentKey={activePixelStage().agentKey}
-              shape={activePixelStage().shape}
-              tint={activePixelStage().tint}
-              headColor={activePixelStage().headColor}
-              composerFocused={isTextareaFocused()}
-              draftText={composerText()}
-              isStreaming={pixelEmoteStreaming()}
-              hasMessages={pixelCompanionHasMessages()}
-              liveCallActive={liveMode.isActive()}
-              liveState={liveDockView() === "pixel" ? liveMode.state() : null}
-              liveActing={
-                liveDockView() === "pixel" && !!liveMode.desktopActing?.()
-              }
-            />
-            {/* A minimized call's controls grow out of Pixel's side rather
-              than floating as an orb over it (useLiveDockView). */}
-            <Show when={liveDockView() === "pixel"}>
-              <PixelLiveControls tint={activePixelStage().tint} />
-            </Show>
-          </Show>
           <Show when={stopRequestHere()}>
             <p
               class="col-span-full px-2 py-1 text-sm text-muted-foreground"
@@ -11793,6 +12043,7 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <ReplyPreview
                             text={target().preview || t(msg("Quoted message"))}
+                            typed={target().role === "user"}
                           />
                         </p>
                       </Show>
@@ -11865,6 +12116,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Show when={hasComposerAttachments()}>
                 <div
                   class="composer-attachments-tray"
+                  data-attachment-tray=""
                   data-testid="composer-attachments"
                 >
                   {/* Image previews */}
@@ -11873,28 +12125,37 @@ export default function SendMessage(props: SendMessageProps) {
                       const imageUrl = () => imageUrls()[idx()]
                       return (
                         <div
-                          class="composer-attachment-thumb composer-attachment-thumb--image"
-                          onClick={() => handleImagePreviewClick(imageUrl())}
+                          class="composer-attachment-thumb composer-attachment-thumb--image focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                          role="group"
+                          tabindex={-1}
+                          aria-label={attachmentNames()[idx()]}
                         >
-                          <img
-                            src={imageUrl()}
-                            alt={t(msg("Preview"))}
-                            class="composer-attachment-img"
-                          />
+                          <button
+                            type="button"
+                            aria-label={t(msg("Open {{name}}"), {
+                              name: attachmentNames()[idx()] ?? "",
+                            })}
+                            class="h-full w-full cursor-pointer rounded-[inherit] p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                            onClick={() => handleImagePreviewClick(imageUrl())}
+                          >
+                            <img
+                              src={imageUrl()}
+                              alt={attachmentNames()[idx()] ?? ""}
+                              class="composer-attachment-img"
+                            />
+                          </button>
                           <AttachmentUploadStatus
                             state={attachmentUploadState(img)}
                             deferred={attachmentUploadsDeferred()}
-                            name={getUploadLabel(
-                              img,
-                              t(msg("Image {{n}}"), { n: idx() + 1 })
-                            )}
+                            name={attachmentNames()[idx()] ?? ""}
                             onRetry={() => composerAttachmentUploads.retry(img)}
                           />
                           <Button
                             variant="ghost"
                             size="icon"
                             type="button"
-                            aria-label={t(msg("Remove image"))}
+                            aria-label={removeAttachmentLabel(idx())}
+                            data-attachment-remove=""
                             class="composer-attachment-remove"
                             onClick={createImageClearHandler(img)}
                           >
@@ -11907,24 +12168,36 @@ export default function SendMessage(props: SendMessageProps) {
 
                   {/* Document previews */}
                   <For each={documents()}>
-                    {(doc) => (
-                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                    {(doc, idx) => (
+                      <div
+                        class="composer-attachment-thumb composer-attachment-thumb--file focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        role="group"
+                        tabindex={-1}
+                        aria-label={attachmentNames()[images().length + idx()]}
+                      >
                         <FileText class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
                           state={attachmentUploadState(doc)}
                           deferred={attachmentUploadsDeferred()}
-                          name={doc.name}
+                          name={
+                            attachmentNames()[images().length + idx()] ??
+                            doc.name
+                          }
                           onRetry={() => composerAttachmentUploads.retry(doc)}
                         />
                         <Button
                           variant="ghost"
                           size="icon"
                           type="button"
-                          aria-label={t(msg("Remove document"))}
+                          aria-label={removeAttachmentLabel(
+                            images().length + idx()
+                          )}
+                          data-attachment-remove=""
                           class="composer-attachment-remove"
                           onClick={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
+                            focusAfterAttachmentRemoval(e)
                             setDocuments((prev) => removeAttachment(prev, doc))
                             // Reset input to allow re-attaching the same file
                             resetFileInput("pdf-upload")
@@ -11938,24 +12211,41 @@ export default function SendMessage(props: SendMessageProps) {
 
                   {/* Audio previews */}
                   <For each={audios()}>
-                    {(audio) => (
-                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                    {(audio, idx) => (
+                      <div
+                        class="composer-attachment-thumb composer-attachment-thumb--file focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        role="group"
+                        tabindex={-1}
+                        aria-label={
+                          attachmentNames()[
+                            images().length + documents().length + idx()
+                          ]
+                        }
+                      >
                         <AudioLines class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
                           state={attachmentUploadState(audio)}
                           deferred={attachmentUploadsDeferred()}
-                          name={audio.name}
+                          name={
+                            attachmentNames()[
+                              images().length + documents().length + idx()
+                            ] ?? audio.name
+                          }
                           onRetry={() => composerAttachmentUploads.retry(audio)}
                         />
                         <Button
                           variant="ghost"
                           size="icon"
                           type="button"
-                          aria-label={t(msg("Remove audio"))}
+                          aria-label={removeAttachmentLabel(
+                            images().length + documents().length + idx()
+                          )}
+                          data-attachment-remove=""
                           class="composer-attachment-remove"
                           onClick={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
+                            focusAfterAttachmentRemoval(e)
                             setAudios((prev) => removeAttachment(prev, audio))
                             // Reset input to allow re-attaching the same file
                             resetFileInput("audio-upload")
@@ -12478,6 +12768,14 @@ export default function SendMessage(props: SendMessageProps) {
                           ref={modelContextTriggerRef}
                           type="button"
                           class="composer-context-chip composer-model-chip"
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === "Enter" &&
+                              event.repeat &&
+                              !isComposingKey(event)
+                            )
+                              event.preventDefault()
+                          }}
                           aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
                           aria-expanded={
                             isContextMenuOpen() || isMobileModelPickerOpen()
@@ -12731,7 +13029,7 @@ export default function SendMessage(props: SendMessageProps) {
                           </div>
                         }
                       >
-                        <InlineVoiceRecorder
+                        <ScopedVoiceRecorder
                           dictation={voiceRecordingIntent() === "dictation"}
                           recoverRecordingId={
                             isLiveDictating() ? recoverRecordingId() : undefined
@@ -12744,8 +13042,6 @@ export default function SendMessage(props: SendMessageProps) {
                             isLiveComposing() ? dictationBaseText() : undefined
                           }
                           audioAttachmentDisabledReason={audioInputDisabledReason()}
-                          onAttachAudio={handleVoiceAttachAudio}
-                          onTranscribe={handleVoiceTranscribe}
                           onLiveText={
                             isLiveComposing()
                               ? handleLiveDictationText
@@ -12857,8 +13153,8 @@ export default function SendMessage(props: SendMessageProps) {
                             offer the same doors in the same order. */}
                         <div class="composer-plus-slot">
                           <ComposerAttachMenu
-                            disabled={!!mediaInputDisabledReason()}
-                            disabledReason={mediaInputDisabledReason()}
+                            // Never the whole menu: tasks, the Vault and, on
+                            // phones, the model picker are in it too.
                             sourceDisabledReason={(source) =>
                               source === "files"
                                 ? fileInputDisabledReason()
@@ -12926,7 +13222,7 @@ export default function SendMessage(props: SendMessageProps) {
                             </Show>
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
-                                onClick={startMeetingMode}
+                                onSelect={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
                                 }
@@ -12937,7 +13233,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 <span>Meeting mode</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={startVoiceRecording}
+                                onSelect={startVoiceRecording}
                                 disabled={isUploading()}
                                 onPointerDown={vibrateLight}
                                 class="composer-menu-item"
@@ -12962,7 +13258,7 @@ export default function SendMessage(props: SendMessageProps) {
                               </DropdownMenuItem>
                             </Show>
                             <DropdownMenuItem
-                              onClick={requestAgentTasksContextual}
+                              onSelect={requestAgentTasksContextual}
                               onPointerDown={vibrateLight}
                               class="composer-menu-item"
                             >
@@ -13223,7 +13519,7 @@ export default function SendMessage(props: SendMessageProps) {
                             </Tooltip>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
-                                onClick={startMeetingMode}
+                                onSelect={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
                                 }
@@ -13236,7 +13532,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 </span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={startVoiceRecording}
+                                onSelect={startVoiceRecording}
                                 disabled={isUploading()}
                                 onPointerDown={vibrateLight}
                                 class="h-12"
@@ -13307,9 +13603,9 @@ export default function SendMessage(props: SendMessageProps) {
                               <Tooltip>
                                 <TooltipTrigger
                                   type="button"
-                                  onClick={() => {
+                                  onClick={(event: MouseEvent) => {
                                     if (showStopInSendSlot()) {
-                                      handleStopGeneration()
+                                      handleStopGeneration(event)
                                       return
                                     }
                                     handleSubmit()

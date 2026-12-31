@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep subject edits with the right memory",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep unsaved edits separate when switching subjects",
+          "description": "When you move to another memory subject, unsaved changes stay with the subject you were editing instead of appearing on the newly selected one."
+        }
+      ]
+    }
+  ]
+}

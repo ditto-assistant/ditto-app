@@ -65,11 +65,28 @@ describe("armComposerTapGuard", () => {
     expect(fire(other, "mousedown").defaultPrevented).toBe(false)
   })
 
-  it("disarms after the timeout", () => {
-    armComposerTapGuard(composer, { timeoutMs: 800 })
-    vi.advanceTimersByTime(801)
-    expect(fire(root, "mousedown").defaultPrevented).toBe(false)
-  })
+  it.each(["pointerup", "pointercancel"])(
+    "disarms after the timeout that starts at %s",
+    (release) => {
+      armComposerTapGuard(composer, { timeoutMs: 800 })
+      fire(composer, release)
+      vi.advanceTimersByTime(801)
+      expect(fire(root, "mousedown").defaultPrevented).toBe(false)
+    }
+  )
+
+  // Recorded on the iOS 26.5 simulator: a press held for 850 ms or more got
+  // its stale mousedown about 35 ms after release, past a press-based timeout.
+  it.each([850, 1000, 3000])(
+    "still cancels the stale mousedown after a %i ms press",
+    (heldMs) => {
+      armComposerTapGuard(composer, { timeoutMs: 800 })
+      vi.advanceTimersByTime(heldMs)
+      fire(composer, "pointerup")
+      vi.advanceTimersByTime(35)
+      expect(fire(root, "mousedown").defaultPrevented).toBe(true)
+    }
+  )
 
   it("lets a click through when no stale mousedown preceded it", () => {
     armComposerTapGuard(composer)

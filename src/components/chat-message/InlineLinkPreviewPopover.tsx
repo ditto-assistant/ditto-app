@@ -97,7 +97,7 @@ const linkFromTarget = (target: EventTarget | null) =>
     : null
 
 /**
- * The preview for favicon links inside chat prose. One per rendered message:
+ * The preview for links inside chat prose. One per rendered message:
  * it listens on the message's markdown container and shows the full link
  * preview card (title, description, domain, Copy) for the link under the
  * pointer, focused from the keyboard, or long-pressed on touch. Clicking a
@@ -355,24 +355,6 @@ export function InlineLinkPreviewPopover(props: {
         event.preventDefault()
     }
 
-    // A favicon that fails to load tries its parent domain's once, then is
-    // hidden rather than shown broken.
-    const onImageError = (event: Event) => {
-      const target = event.target
-      if (
-        !(target instanceof HTMLImageElement) ||
-        !target.classList.contains("chat-inline-link-favicon")
-      )
-        return
-      const fallback = target.dataset.fallbackSrc
-      if (fallback) {
-        delete target.dataset.fallbackSrc
-        target.src = fallback
-        return
-      }
-      target.classList.add("is-broken")
-    }
-
     container.addEventListener("pointerover", onPointerOver)
     container.addEventListener("pointerout", onPointerOut)
     container.addEventListener("focusin", onFocusIn)
@@ -388,7 +370,6 @@ export function InlineLinkPreviewPopover(props: {
     container.addEventListener("pointercancel", onPointerCancel)
     container.addEventListener("click", onClickCapture, true)
     container.addEventListener("contextmenu", onContextMenu)
-    container.addEventListener("error", onImageError, true)
 
     return () => {
       container.removeEventListener("pointerover", onPointerOver)
@@ -401,7 +382,6 @@ export function InlineLinkPreviewPopover(props: {
       container.removeEventListener("pointercancel", onPointerCancel)
       container.removeEventListener("click", onClickCapture, true)
       container.removeEventListener("contextmenu", onContextMenu)
-      container.removeEventListener("error", onImageError, true)
     }
   })
 

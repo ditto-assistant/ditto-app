@@ -1,0 +1,44 @@
+{
+  "sections": [
+    {
+      "title": "Find and manage your notifications",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reach older notifications and mark them all read",
+          "description": "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish."
+        }
+      ]
+    },
+    {
+      "title": "Keep connected apps and agents up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep saved accounts when you stop reconnecting",
+          "description": "If you stop reconnecting an app, Ditto keeps the account you already saved. If an account remains stuck connecting, you can start reconnecting it from chat."
+        },
+        {
+          "type": "improved",
+          "title": "See agent edits in the sidebar right away",
+          "description": "An agent’s updated name and description now appear in the sidebar as soon as you save your changes."
+        }
+      ]
+    },
+    {
+      "title": "Keep your network and device controls clear",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your own network outside the residential tunnel",
+          "description": "On Android and desktop, the residential tunnel now avoids routing traffic to your own network through the tunnel."
+        },
+        {
+          "type": "improved",
+          "title": "Hide camera controls when they aren’t available",
+          "description": "Live Mode no longer shows camera actions when your desktop can’t use a camera."
+        }
+      ]
+    }
+  ]
+}

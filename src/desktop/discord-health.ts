@@ -1,12 +1,7 @@
+import { discordBlocked } from "../../desktop/discordPause"
 import { track } from "@/lib/analytics"
 import { APP_VERSION } from "@/lib/appVersion"
 import type { ChannelEvent } from "@/types/desktopChannels"
-
-export function discordBlocked(message: string) {
-  return /"code"\s*:\s*40333\b|discord_blocked_40333|Cloudflare 40333/.test(
-    message
-  )
-}
 
 // Only product-defined labels cross the analytics boundary. Neither provider
 // responses nor arbitrary IPC error codes are safe analytics properties.

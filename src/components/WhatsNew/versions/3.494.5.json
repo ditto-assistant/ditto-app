@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose the right destination when moving agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Distinguish destinations with matching names",
+          "description": "When multiple sidebar destinations share a name, Ditto now distinguishes them in the move menu so you can choose the intended destination."
+        }
+      ]
+    }
+  ]
+}

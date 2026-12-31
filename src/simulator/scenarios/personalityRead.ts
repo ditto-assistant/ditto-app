@@ -3,7 +3,7 @@
  * personality, for the "An assistant that adapts to how you work" demo
  * (.ditto/videos/personality-read).
  *
- * Memories → Insights → Personality starts empty, with Start Analysis. The
+ * Memories → Insights → Personality starts empty, with Start analysis. The
  * POST starts a job that reports `processing` for a few seconds and then
  * `completed`, after which the assessments endpoint returns three completed
  * assessments. Every shape mirrors the backend:
@@ -33,7 +33,7 @@ export const isPersonalityReadScenario = () =>
 
 /**
  * Maya's saved conversations: above the 30 the Personality tab needs before
- * it offers Start Analysis.
+ * it offers Start analysis.
  */
 export const PERSONALITY_READ_CONVERSATIONS = 48
 

@@ -17,6 +17,7 @@ import {
   verifyTeleportCapsule,
 } from "@/api/teleport"
 import { useAuth } from "@/hooks/useAuth"
+import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -170,7 +171,7 @@ export function useLaunchTeleportCloudSession() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [TELEPORT_CAPSULES_QUERY_KEY] })
-      queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      void refreshSessionsKeepingDirectoryPages(queryClient)
       queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
       toast.success(t(msg("Cloud session starting")))
     },

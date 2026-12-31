@@ -17,6 +17,10 @@ import {
   customizeAgentTarget,
 } from "@/components/agents/customizeAgentModalState"
 import {
+  agentActionTarget,
+  closeAgentActionModal,
+} from "@/components/agents/agentActionModalState"
+import {
   closeMoveAgentModal,
   moveAgentTarget,
 } from "@/components/agents/moveAgentModalState"
@@ -46,6 +50,14 @@ const setConnectorThreadMemorySaving = vi.fn(
   })
 )
 
+const setConnectorThreadNotificationChannel = vi.fn(
+  async (_sessionId: string, enabled: boolean, _principal: unknown) => ({
+    ok: { notificationChannel: enabled },
+    err: null,
+  })
+)
+const patchThread = vi.fn()
+
 vi.mock("@/hooks/useThreads", () => ({
   isSupersededPinError: () => false,
   useThreads: () => ({
@@ -66,7 +78,7 @@ vi.mock("@/hooks/useThreads", () => ({
             uid: "u1",
             kgID: "",
             inScope: () => true,
-            patch: vi.fn(),
+            patch: patchThread,
           },
   }),
 }))
@@ -124,6 +136,11 @@ vi.mock("@/api/connectors", () => ({
     enabled: boolean,
     principal: unknown
   ) => setConnectorThreadMemorySaving(sessionId, enabled, principal),
+  setConnectorThreadNotificationChannel: (
+    sessionId: string,
+    enabled: boolean,
+    principal: unknown
+  ) => setConnectorThreadNotificationChannel(sessionId, enabled, principal),
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -177,6 +194,13 @@ const sampleConnectorSession: Session = {
   unreadMessages: 4,
   readToken: "tok-1",
   memorySaving: true,
+}
+
+function openMemoryAndNotifications() {
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Memory and notifications" })
+  )
+  flush()
 }
 
 describe("useSidebarContextMenus", () => {
@@ -274,6 +298,7 @@ describe("useSidebarContextMenus", () => {
             data-testid="other-space-agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, otherSpaceAgent, {
+                displayName: "Research Bot · -space",
                 onNavigate: onNavigateAgent,
                 onMoved: onMovedAgent,
               })
@@ -430,6 +455,9 @@ describe("useSidebarContextMenus", () => {
       clientY: 200,
     })
     flush()
+    // The chat's switches share one entry, so the menu stays short.
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull()
+    openMemoryAndNotifications()
     const memToggle = screen.getByRole("menuitemcheckbox", {
       name: "Save to Ditto memories",
     })
@@ -441,6 +469,46 @@ describe("useSidebarContextMenus", () => {
       false,
       { uid: "u1" }
     )
+  })
+
+  it("marks a connected chat as a notification channel, and undoes it when that fails", async () => {
+    renderHarness()
+    const open = () => {
+      fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+        clientX: 120,
+        clientY: 200,
+      })
+      flush()
+      openMemoryAndNotifications()
+      return screen.getByRole("menuitemcheckbox", {
+        name: "Notification channel",
+      })
+    }
+    const toggle = open()
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(toggle)
+    flush()
+    expect(setConnectorThreadNotificationChannel).toHaveBeenCalledWith(
+      "slack-general",
+      true,
+      { uid: "u1" }
+    )
+    expect(patchThread).toHaveBeenCalledWith("slack-general", {
+      notificationChannel: true,
+    })
+
+    setConnectorThreadNotificationChannel.mockResolvedValueOnce({
+      err: new Error("offline"),
+    } as never)
+    const undone = Promise.withResolvers<void>()
+    patchThread.mockImplementation((_id: string, patch: Partial<Session>) => {
+      if (patch.notificationChannel === false) undone.resolve()
+    })
+    fireEvent.click(open())
+    await undone.promise
+    expect(patchThread).toHaveBeenLastCalledWith("slack-general", {
+      notificationChannel: false,
+    })
   })
 
   it("consolidates Main Ditto and agent menus: single Customize for pixel agents, Rename for logoKey agents, no dead Mark all read or redundant entries", () => {
@@ -504,7 +572,11 @@ describe("useSidebarContextMenus", () => {
         <button
           type="button"
           data-testid="logo-agent-btn"
-          onContextMenu={(e) => menus.openAgentContextMenu(e, logoAgent)}
+          onContextMenu={(e) =>
+            menus.openAgentContextMenu(e, logoAgent, {
+              displayName: "Research Bot · t-logo",
+            })
+          }
         >
           Logo Agent
         </button>
@@ -530,6 +602,7 @@ describe("useSidebarContextMenus", () => {
     flush()
     expect(customizeAgentTarget()).toEqual({
       agent: logoAgent,
+      displayName: "Research Bot · t-logo",
       focusField: "name",
     })
     closeCustomizeAgentModal()
@@ -614,6 +687,108 @@ describe("useSidebarContextMenus", () => {
     ).toBeNull()
     canWriteSpace = true
   })
+
+  it("offers Merge and Transfer with Move's rules, Merge only inside the active Space", () => {
+    closeAgentActionModal()
+    canWriteSpace = true
+    const { onNavigateAgent, onMovedAgent, otherSpaceAgent } = renderHarness()
+    const open = (testId: string) => {
+      fireEvent.keyDown(document, { key: "Escape" })
+      flush()
+      fireEvent.contextMenu(screen.getByTestId(testId), {
+        clientX: 40,
+        clientY: 260,
+      })
+      flush()
+    }
+    const mergeItem = () =>
+      screen.queryByRole("menuitem", { name: "Merge into another agent…" })
+    const transferItem = () =>
+      screen.queryByRole("menuitem", { name: "Transfer to another account…" })
+
+    // The Main Agent can be neither merged away nor transferred.
+    open("main-agent-btn")
+    expect(mergeItem()).toBeNull()
+    expect(transferItem()).toBeNull()
+
+    // A custom agent of the active Space offers both. A finished merge runs the
+    // row's navigation callback, as a move does.
+    open("agent-btn")
+    fireEvent.click(mergeItem()!)
+    flush()
+    expect(agentActionTarget()).toEqual({
+      kind: "merge",
+      agent: sampleAgent,
+      currentKgID: "",
+      onMerged: onNavigateAgent,
+    })
+    closeAgentActionModal()
+    open("agent-btn")
+    fireEvent.click(transferItem()!)
+    flush()
+    expect(agentActionTarget()).toEqual({
+      kind: "transfer",
+      agent: sampleAgent,
+      currentKgID: "",
+    })
+    closeAgentActionModal()
+
+    // An agent of another writable Space can be transferred from its own Space,
+    // but not merged: the merge targets and search are the active Space's.
+    open("other-space-agent-btn")
+    expect(mergeItem()).toBeNull()
+    fireEvent.click(transferItem()!)
+    flush()
+    expect(agentActionTarget()).toMatchObject({
+      kind: "transfer",
+      agent: otherSpaceAgent,
+      displayName: "Research Bot · -space",
+      currentKgID: "app_other_u1",
+    })
+    expect(onMovedAgent).not.toHaveBeenCalled()
+    closeAgentActionModal()
+
+    // Neither is offered for an agent in a read-only Space, or when the active
+    // Space is read-only.
+    open("readonly-space-agent-btn")
+    expect(mergeItem()).toBeNull()
+    expect(transferItem()).toBeNull()
+    canWriteSpace = false
+    open("agent-btn")
+    expect(mergeItem()).toBeNull()
+    expect(transferItem()).toBeNull()
+    canWriteSpace = true
+  })
+
+  it.each(["Merge into another agent…", "Transfer to another account…"])(
+    "blocks %s when write access is revoked while the menu is open",
+    async (name) => {
+      const { toast } = await import("@/lib/toast")
+      vi.mocked(toast.error).mockClear()
+      closeAgentActionModal()
+      canWriteSpace = true
+      renderHarness()
+      fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+        clientX: 40,
+        clientY: 260,
+      })
+      flush()
+      const item = screen.getByRole("menuitem", { name })
+
+      canWriteSpace = false
+      try {
+        fireEvent.click(item)
+        flush()
+        expect(agentActionTarget()).toBeNull()
+        expect(toast.error).toHaveBeenCalledWith(
+          "You no longer have permission to move this agent."
+        )
+      } finally {
+        canWriteSpace = true
+        closeAgentActionModal()
+      }
+    }
+  )
 
   it("reports a pin failure when updateThread rejects before advancing pinWriteSequence", async () => {
     const { toast } = await import("@/lib/toast")
@@ -758,7 +933,84 @@ describe("useSidebarContextMenus", () => {
     })
   })
 
+  it.each(["actions", "row", "pointer", "moved"])(
+    "keeps the same opener after a section move (%s)",
+    async (mode) => {
+      const move = vi.fn()
+      function Harness() {
+        const menus = useSidebarContextMenus()
+        const open = (
+          event: MouseEvent & { currentTarget: HTMLButtonElement }
+        ) => {
+          const anchor = event.currentTarget
+          menus.openAgentContextMenu(
+            { anchor, returnFocusTo: anchor },
+            sampleAgent,
+            {
+              sections: [{ id: "work", name: "Work" }],
+              sectionId: mode === "row" ? "work" : undefined,
+              onMoveSection: move,
+            }
+          )
+        }
+        return (
+          <div class="bot-sidebar">
+            <div class="bot-row">
+              <button
+                class="bot-row__open"
+                data-agent-thread="ops"
+                onClick={open}
+              >
+                Ops
+              </button>
+              <button class="agent-row-menu" onClick={open}>
+                Actions
+              </button>
+            </div>
+            <input />
+          </div>
+        )
+      }
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <Harness />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const opener = () =>
+        screen.getByRole("button", { name: mode === "row" ? "Ops" : "Actions" })
+      const row = opener().closest(".bot-row")!
+      fireEvent.click(opener())
+      flush()
+      const menu = screen.getByTestId("ditto-context-menu")
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+      flush()
+      if (mode === "pointer") {
+        fireEvent.click(screen.getByRole("menuitem", { name: "Work" }), {
+          detail: 1,
+        })
+      } else {
+        for (const key of [mode === "row" ? "u" : "w", "Enter"]) {
+          fireEvent.keyDown(menu, { key })
+          flush()
+        }
+      }
+      expect(move).toHaveBeenCalledWith(mode === "row" ? null : "work")
+      const other = screen.getByRole("textbox")
+      if (mode === "moved") other.focus()
+      row.replaceWith(row.cloneNode(true))
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      if (mode === "moved") expect(other).toHaveFocus()
+      else if (mode === "pointer") expect(opener()).not.toHaveFocus()
+      else expect(opener()).toHaveFocus()
+    }
+  )
+
   it("opens from point coordinates (touch long-press) and consolidates section moves into a Move to submenu", () => {
+    canWriteSpace = true
     const onNewSection = vi.fn()
     const onMoveSection = vi.fn()
     const queryClient = new QueryClient()
@@ -781,6 +1033,15 @@ describe("useSidebarContextMenus", () => {
                 sections: [
                   { id: "sec-1", name: "Work" },
                   { id: "sec-2", name: "Home" },
+                  { id: "sec-3", name: "New section" },
+                  { id: "sec-4", name: "Unassigned" },
+                  { id: "sec-5", name: "Another Space…" },
+                  { id: "sec-6", name: "Projects" },
+                  { id: "sec-7", name: "Projects" },
+                  { id: "sec-8", name: "Projects (1 of 2)" },
+                  { id: "sec-9", name: "Work" },
+                  { id: "sec-10", name: "Work" },
+                  { id: "sec-11", name: "Work (1 of 3)" },
                 ],
                 sectionId: "sec-1",
                 onNewSection,
@@ -810,7 +1071,8 @@ describe("useSidebarContextMenus", () => {
     expect(screen.queryByRole("menuitem", { name: "Home" })).toBeNull()
     fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
     flush()
-    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+    // The current section is hidden but still counts in sidebar order.
+    expect(screen.queryByRole("menuitem", { name: "Work (1 of 3)" })).toBeNull()
     expect(screen.getByRole("menuitem", { name: "Home" })).toBeInTheDocument()
     expect(
       screen.getByRole("menuitem", { name: "Unassigned" })
@@ -832,7 +1094,75 @@ describe("useSidebarContextMenus", () => {
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "New section" }))
     expect(onNewSection).toHaveBeenCalledOnce()
+
+    for (const [name, id] of [
+      ["Move to New section", "sec-3"],
+      ["Move to Unassigned", "sec-4"],
+      ["Move to Another Space…", "sec-5"],
+      ["Projects (1 of 2)", "sec-6"],
+      ["Projects (2 of 2)", "sec-7"],
+      ["Move to Projects (1 of 2)", "sec-8"],
+      ["Work (2 of 3)", "sec-9"],
+      ["Work (3 of 3)", "sec-10"],
+      ["Move to Work (1 of 3)", "sec-11"],
+    ]) {
+      fireEvent.click(trigger)
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name }))
+      expect(onMoveSection).toHaveBeenLastCalledWith(id)
+    }
   })
+
+  it.each(["Main chat", undefined])(
+    "labels the thread menu with the row title (%s)",
+    (displayTitle) => {
+      const queryClient = new QueryClient()
+      const chat: Session = {
+        ...sampleConnectorSession,
+        id: "main",
+        title: "Weekly planning",
+        type: "chat",
+        metadata: {},
+      }
+      function ThreadMenu() {
+        const menus = useSidebarContextMenus()
+        return (
+          <button
+            type="button"
+            onContextMenu={(event) =>
+              menus.openThreadContextMenu(event, chat, {
+                isMain: true,
+                displayTitle,
+              })
+            }
+          >
+            Open menu
+          </button>
+        )
+      }
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <AppTranslationProvider>
+            <ContextMenuProvider>
+              <ThreadMenu />
+            </ContextMenuProvider>
+          </AppTranslationProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Open menu" }), {
+        clientX: 40,
+        clientY: 200,
+      })
+      flush()
+      const expected = displayTitle ?? "Weekly planning"
+      expect(
+        screen.getByRole("menu", { name: `Chat actions for ${expected}` })
+      ).toHaveTextContent(expected)
+    }
+  )
 
   it("renders Archive agent and Archive chat as non-destructive and archives immediately with undo", async () => {
     const onArchiveAgent = vi.fn()

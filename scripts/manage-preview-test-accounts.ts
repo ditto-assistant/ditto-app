@@ -98,6 +98,7 @@ import {
   prScope,
   publicProvisionFailure,
   renderComment,
+  renderPublicStepSummary,
   requiredPreviewFeatures,
   reusablePreviewOutcomes,
   rosterCleanupUIDs,
@@ -223,13 +224,22 @@ function commentPRNumber(): number {
  * somewhere a reviewer can read: the job summary (password redacted, like the
  * frontend flow) and a file the workflow uploads as an artifact (full text).
  */
-function writeCommentFallback(comment: string, reason: string) {
+function writeCommentFallback(
+  comment: string,
+  publicSummary: string,
+  reason: string
+) {
   log("preview-accounts: not commenting on the PR (" + reason + ")")
-  process.stdout.write(comment + "\n")
+  process.stdout.write(
+    (process.env.GITHUB_ACTIONS === "true" ? publicSummary : comment) + "\n"
+  )
   const file = process.env.PREVIEW_ACCOUNTS_COMMENT_FILE
   if (file) {
     mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, comment + "\n")
+    writeFileSync(
+      file,
+      (process.env.GITHUB_ACTIONS === "true" ? publicSummary : comment) + "\n"
+    )
     log("preview-accounts: wrote the comment to " + file)
   }
 }
@@ -1211,7 +1221,7 @@ async function seed() {
     (account) =>
       priorOutcomes.get(account.handle) ?? freshOutcomes.get(account.handle)!
   )
-  const comment = renderComment({
+  const commentInput = {
     pr,
     scope,
     apiURL,
@@ -1223,9 +1233,14 @@ async function seed() {
     rosterSource,
     databaseMode,
     prTitle: process.env.PR_TITLE,
-  })
+    publicRepo: target
+      ? target.repo === "ditto-assistant/ditto-app"
+      : isAppPreviewScope(scope),
+  }
+  const comment = renderComment(commentInput)
+  const publicSummary = renderPublicStepSummary(commentInput)
   if (!target) {
-    writeCommentFallback(comment, "no token for the target PR")
+    writeCommentFallback(comment, publicSummary, "no token for the target PR")
   } else {
     try {
       await upsertStickyComment(target.token, target.repo, target.pr, comment)
@@ -1233,6 +1248,7 @@ async function seed() {
       if (!isAccessDenied(error)) throw error
       writeCommentFallback(
         comment,
+        publicSummary,
         "token cannot write " +
           target.repo +
           "#" +
@@ -1243,9 +1259,9 @@ async function seed() {
     }
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
-    // The comment carries no password (staff read it in Backroom), so the
-    // summary can repeat it verbatim.
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, comment + "\n")
+    // ditto-app Actions summaries are public, so never write preview URLs,
+    // test account emails, or internal tool links into the step summary.
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, publicSummary + "\n")
   }
   const failed = outcomes.filter((o) => o.status === "failed")
   if (failed.length) {

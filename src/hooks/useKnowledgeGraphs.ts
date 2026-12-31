@@ -17,6 +17,7 @@ import {
   type UpdateKnowledgeGraphSharingSettingsInput,
 } from "@/api/knowledgeGraphs"
 import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors/notifyError"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
@@ -48,7 +49,10 @@ export function useKnowledgeGraphSharesToMe() {
     queryKey: knowledgeGraphSharesToMeQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/shared-with-me`,
     schema: KnowledgeGraphSharesToMeSchema,
+    // A 204 means no invitations. A failed read must reach the inbox.
     fallback: [],
+    fallbackOnError: () => false,
+    retry: false,
     ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
@@ -228,7 +232,13 @@ export function useUpdateKnowledgeGraphSharingSettings(kg?: Accessor<string>) {
   }))
 }
 
-export function useSubscribeKnowledgeGraph() {
+/**
+ * `inlineNotFound`: the caller shows its own message for a handle that has no
+ * subscribable Space, so the shared toast is skipped for that case only.
+ */
+export function useSubscribeKnowledgeGraph(
+  options: { inlineNotFound?: boolean } = {}
+) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
   const t = useT()
 
@@ -248,12 +258,12 @@ export function useSubscribeKnowledgeGraph() {
     onError: (error) => {
       console.error("Failed to subscribe to knowledge graph:", error)
       if (hasErrorStatus(error, 404)) {
-        toast.error(
-          t(msg("That workspace is not public or the username was not found"))
-        )
+        if (!options.inlineNotFound) {
+          toast.error(t(msg("This Space is unavailable")))
+        }
         return
       }
-      toast.error(getErrorMessage(error))
+      notifyError(error, t, { where: "Subscribe to a Space" })
     },
   }))
 }

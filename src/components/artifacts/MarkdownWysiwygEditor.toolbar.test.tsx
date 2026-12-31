@@ -257,3 +257,97 @@ describe("Markdown formatting toolbar", () => {
     expect(toolbar.scrollLeft).toBe(42)
   })
 })
+
+it("loads an outside image only after its button is pressed", () => {
+  const source = "![Outside](https://img.example/a.png?d=1)"
+  const { editor, content } = mount(true, source)
+  const image = editor.querySelector("img")!
+  expect(image.hasAttribute("src")).toBe(false)
+  // Typing elsewhere saves the document as it was, without the button.
+  fireEvent.input(editor)
+  expect(content().trim()).toBe(source)
+
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: 'Load external image "Outside" (img.example)',
+    })
+  )
+  expect(image.getAttribute("src")).toBe("https://img.example/a.png?d=1")
+  expect(image.referrerPolicy).toBe("no-referrer")
+  fireEvent.input(editor)
+  expect(content().trim()).toBe(source)
+})
+
+it("cleans formatted text before it is pasted", () => {
+  const { editor, selectText } = mount(true)
+  selectText()
+  const paste = (html: string, text = "hi") => {
+    execCommand.mockClear()
+    const event = Object.assign(
+      new Event("paste", { bubbles: true, cancelable: true }),
+      {
+        clipboardData: {
+          getData: (type: string) => (type === "text/html" ? html : text),
+        },
+      }
+    )
+    const caret = document.createRange()
+    caret.selectNodeContents(editor)
+    caret.collapse(false)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(caret)
+    editor.dispatchEvent(event)
+    return event
+  }
+  const event = paste(
+    `<style>b{background:url(https://img.example/a.png)}</style><b style='color:red;--a:"/*";background-image:url(https://img.example/b.png);--b:"*/"'>hi</b>`
+  )
+  expect(event.defaultPrevented).toBe(true)
+  expect(execCommand).toHaveBeenCalledExactlyOnceWith(
+    "insertHTML",
+    false,
+    '<b style="color: red;">hi</b>'
+  )
+  // Markdown that makes nothing falls back to the same way.
+  const style = '<b style="background-image:url(https://img.example/a.png)">'
+  expect(
+    paste(`${style}hi</b>`, "  [ref]: https://a.test\n").defaultPrevented
+  ).toBe(true)
+  expect(execCommand).toHaveBeenCalledExactlyOnceWith(
+    "insertHTML",
+    false,
+    "<b>hi</b>"
+  )
+  // So does text that is dropped, unless it is the editor's own.
+  const drop = () => {
+    execCommand.mockClear()
+    const event = Object.assign(
+      new Event("drop", { bubbles: true, cancelable: true }),
+      { dataTransfer: { getData: () => `${style}hi</b>` } }
+    )
+    editor.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  expect(drop()).toBe(true)
+  expect(execCommand).toHaveBeenCalledExactlyOnceWith(
+    "insertHTML",
+    false,
+    "<b>hi</b>"
+  )
+  // It goes where it is dropped, in Firefox too.
+  const text = editor.querySelector("p")!.firstChild!
+  Object.defineProperty(document, "caretPositionFromPoint", {
+    configurable: true,
+    value: () => ({ offsetNode: text, offset: 3 }),
+  })
+  expect(drop()).toBe(true)
+  Reflect.deleteProperty(document, "caretPositionFromPoint")
+  const range = window.getSelection()!.getRangeAt(0)
+  expect([range.startContainer, range.startOffset]).toEqual([text, 3])
+  editor.dispatchEvent(new Event("dragstart", { bubbles: true }))
+  expect(drop()).toBe(false)
+  editor.dispatchEvent(new Event("dragend", { bubbles: true }))
+  // Without formatting, the browser pastes the text itself.
+  expect(paste("").defaultPrevented).toBe(false)
+  expect(execCommand).not.toHaveBeenCalled()
+})

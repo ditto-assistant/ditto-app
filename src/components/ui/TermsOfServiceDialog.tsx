@@ -10,6 +10,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  accountExistsLine,
+  isAccountExistsError,
+} from "@/lib/errors/accountExistsRefusal"
 import { msg, T, useT } from "@/i18n"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
@@ -115,7 +119,9 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
     } catch (error) {
       console.error("Error accepting TOS:", error)
       toast.error(
-        t(msg("Failed to accept terms of service. Please try again."))
+        isAccountExistsError(error)
+          ? accountExistsLine(t)
+          : t(msg("Failed to accept terms of service. Please try again."))
       )
     } finally {
       setAccepting(false)
@@ -130,14 +136,14 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
     if (requiresAcceptance()) {
       showConfirmationDialog({
         drawerPriority: true,
-        title: t(msg("Sign Out")),
+        title: t(msg("Sign out")),
         content: t(
           msg(
             "You need to accept the Terms of Service to keep using Ditto. You can sign out instead."
           )
         ),
-        confirmLabel: t(msg("Sign Out")),
-        cancelLabel: t(msg("Keep Reviewing")),
+        confirmLabel: t(msg("Sign out")),
+        cancelLabel: t(msg("Keep reviewing")),
         variant: "destructive",
         onConfirm: async () => {
           await signOut()

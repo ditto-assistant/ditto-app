@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add links in documents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Create links from typed addresses",
+          "description": "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links."
+        }
+      ]
+    }
+  ]
+}

@@ -25,6 +25,7 @@ import {
   computeMentionPopoverPosition,
   type RectLike,
 } from "@/lib/chat/mentionPopoverPosition"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 export type MentionOptionKind =
   | "agent"
@@ -656,7 +657,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     props.onQueryChange?.(event.currentTarget.value)
                   }
                   onKeyDown={(event) => {
-                    if (event.key !== "Enter") return
+                    if (event.key !== "Enter" || isComposingKey(event)) return
                     const selected =
                       props.items[props.selectedIndex] ?? props.items[0]
                     if (!selected) return

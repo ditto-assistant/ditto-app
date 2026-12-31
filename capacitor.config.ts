@@ -41,6 +41,10 @@ const config: CapacitorConfig = {
     CapacitorHttp: {
       enabled: isIOSSync,
     },
+    SystemBars: {
+      // Android: DittoSafeArea.java does it, after MainActivity's own insets.
+      insetsHandling: "disable",
+    },
     FirebaseAuthentication: {
       // skipNativeAuth: true means the plugin only acquires native credentials
       // (e.g. Google ID token) and returns them — the web Firebase SDK stays

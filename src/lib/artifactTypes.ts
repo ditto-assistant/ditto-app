@@ -2,7 +2,7 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
-import { DOCX_CONTENT_TYPE } from "@/lib/docx"
+import { DOCX_CONTENT_TYPE } from "@/lib/docxFile"
 
 export type ArtifactDisplayKind =
   | "html"
@@ -103,11 +103,16 @@ export const isImageAttachment = (
   )
 }
 
+/** An image Ditto made, as opposed to one the user uploaded. */
+export const isGeneratedImageArtifact = (artifact: {
+  artifactType?: string
+}): boolean => artifact.artifactType === "image_generation"
+
 export const isImageArtifact = (
   artifact: AgentArtifact,
   attachment?: AgentArtifactAttachment | null
 ) =>
-  artifact.artifactType === "image_generation" ||
+  isGeneratedImageArtifact(artifact) ||
   artifact.contentType.toLowerCase().startsWith("image/") ||
   imageFileTypes.has(artifact.fileType.toLowerCase()) ||
   imageFileTypes.has(artifactExtension(artifact)) ||
@@ -126,6 +131,15 @@ export const isDocxArtifact = (artifact: AgentArtifact) => {
     artifactExtension(artifact) === "docx"
   )
 }
+
+/**
+ * An Excel file, or a workbook the Library stores as text with metadata. List
+ * rows come without that metadata, but a workbook's title ends in .xlsx.
+ */
+export const isSpreadsheetArtifact = (artifact: AgentArtifact) =>
+  artifact.metadata?.workbookFormat === "xlsx" ||
+  artifactExtension(artifact) === "xlsx" ||
+  (isMarkdownArtifact(artifact) && /\.xlsx$/i.test(artifact.title))
 
 export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   if (!isPdfArtifact(artifact)) return false
@@ -285,6 +299,21 @@ export const safeBrowserURL = (value: string | undefined): string => {
         : window.location.href
     const url = new URL(value, base)
     return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * A link out of the app: an absolute web address, or "". Metadata such as
+ * `repoUrl` and `serviceUrl` can be set by anyone who can write to the Space,
+ * so it can hold any type and any scheme (DITTO-972).
+ */
+export const safeExternalURL = (value: unknown): string => {
+  if (typeof value !== "string") return ""
+  try {
+    const url = new URL(value)
+    return ["http:", "https:"].includes(url.protocol) ? url.href : ""
   } catch {
     return ""
   }
@@ -562,10 +591,11 @@ export const getArtifactKindLabel = (
 ): string => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return "Bookmark"
-  if (artifact.artifactType === "image_generation") return "Generated image"
+  if (isGeneratedImageArtifact(artifact)) return "Generated image"
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isDocxArtifact(artifact)) return "Word document"
+  if (isSpreadsheetArtifact(artifact)) return "Spreadsheet"
   if (isVideoArtifact(artifact, attachment)) return "Video"
   if (isAudioArtifact(artifact)) return "Audio"
   if (isCsvArtifact(artifact)) return "CSV"

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { BLOCKED_ACCOUNT_MESSAGE } from "@/lib/blockedAccount"
 
 const ACTION_CODE_SETTINGS = { url: "https://app.heyditto.ai/login" }
 
@@ -107,6 +108,11 @@ vi.mock("firebase/auth", () => ({
   EmailAuthProvider: { credential: mocks.emailCredential },
   GoogleAuthProvider: class {
     static credential = mocks.googleCredential
+    parameters: Record<string, string> = {}
+    setCustomParameters(parameters: Record<string, string>) {
+      this.parameters = parameters
+      return this
+    }
   },
   GithubAuthProvider: class {},
   TwitterAuthProvider: class {},
@@ -170,11 +176,13 @@ import {
   canUnlinkSignInProvider,
   changeEmail,
   changePassword,
+  confirmableProviders,
   createPassword,
   describeProviders,
   isCancelledCredentialError,
   mapCredentialError,
   ReauthCancelledError,
+  reauthenticateUser,
   sendPasswordResetToSelf,
   unlinkSignInProvider,
   withReauth,
@@ -375,6 +383,78 @@ describe("describeProviders", () => {
       canSetPassword: false,
       isCustomAuthOnly: false,
     })
+  })
+})
+
+describe("reauthenticateUser", () => {
+  type AuthUser = Parameters<typeof reauthenticateUser>[0]
+  const asUser = (user: unknown) => user as AuthUser
+
+  it("confirms a second account and leaves the active one alone", async () => {
+    const active = signIn()
+    const other = fakeUser({ uid: "uid-2" })
+    await expect(
+      reauthenticateUser(asUser(other), {
+        kind: "password",
+        password: "current-pw",
+      })
+    ).resolves.toBe(other)
+    expect(mocks.reauthenticateWithCredential).toHaveBeenCalledWith(
+      other,
+      expect.anything()
+    )
+    // The next request must not use a token from before.
+    expect(other.getIdToken).toHaveBeenCalledWith(true)
+    expect(active.getIdToken).not.toHaveBeenCalled()
+  })
+
+  it("returns the user object a wallet sign-in put in place", async () => {
+    const before = signIn({ email: null, providers: [] })
+    const wallet = { address: "5Abc", source: "x", name: "x" }
+    mocks.listBittensorIdentities.mockResolvedValue([
+      {
+        id: "1",
+        address: "5Abc",
+        publicKey: "",
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "",
+      },
+    ])
+    mocks.connectWallets.mockResolvedValue([
+      { ...wallet, cryptoType: "sr25519" },
+    ])
+    const after = fakeUser({ email: null, providers: [] })
+    mocks.signInWithCustomToken.mockImplementation(async () => {
+      mocks.state.currentUser = after
+      return {}
+    })
+    await expect(
+      reauthenticateUser(asUser(before), { kind: "bittensor" })
+    ).resolves.toBe(after)
+    mocks.signInWithCustomToken.mockImplementation(async () => ({}))
+  })
+
+  it("lets the person choose the Google account", async () => {
+    const user = signIn({ providers: ["google.com"] })
+    await reauthenticateUser(asUser(user), {
+      kind: "oauth",
+      providerID: "google.com",
+    })
+    expect(mocks.reauthenticateWithPopup).toHaveBeenCalledWith(
+      user,
+      expect.objectContaining({
+        parameters: expect.objectContaining({ prompt: "select_account" }),
+      })
+    )
+  })
+
+  it("offers no provider on Desktop, where its popup can't finish", () => {
+    const user = asUser(signIn({ providers: ["google.com", "github.com"] }))
+    expect(confirmableProviders(user)).toEqual(["google.com", "github.com"])
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    expect(confirmableProviders(user)).toEqual([])
+    vi.unstubAllGlobals()
   })
 })
 
@@ -1076,6 +1156,7 @@ describe("mapCredentialError", () => {
       "Too many attempts. Please try again in a few minutes.",
     ],
     ["auth/user-token-expired", "Your session expired. Please sign in again."],
+    ["account_blocked", BLOCKED_ACCOUNT_MESSAGE],
     [
       "auth/network-request-failed",
       "Network error. Check your connection and try again.",

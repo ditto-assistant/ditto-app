@@ -31,15 +31,24 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPinnedActions,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useMoveChatAgent } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import { moveInRadioList } from "@/lib/radioListKeys"
 import { cn } from "@/lib/utils"
 
 /**
@@ -49,32 +58,45 @@ import { cn } from "@/lib/utils"
  */
 export const MoveAgentDialog: Component<{
   agent: ChatAgent
+  displayName?: string
   /** The agent's current graph ("" = personal main). */
   currentKgID: string
   open: boolean
+  drawerPriority?: boolean
   onOpenChange: (open: boolean) => void
   onMoved?: (destination: AccessibleKnowledgeGraph) => void
 }> = (props) => {
   const t = useT()
   const graphs = useAccessibleKnowledgeGraphs()
   const move = useMoveChatAgent()
+  const failure = createDialogFailure(() => props.open && props.agent.id)
   const [targetKg, setTargetKg] = createSignal("")
 
+  // A successful move can refresh the Space before the mutation settles.
+  // Reset the selection without invalidating this dialog's completion.
   createEffect(
-    () => `${props.open}:${props.agent.id}:${props.currentKgID}`,
+    () => props.currentKgID,
     () => {
       setTargetKg("")
+    }
+  )
+  let generation = 0
+  createEffect(
+    () => `${props.open}:${props.agent.id}`,
+    () => {
+      setTargetKg("")
+      // A completed move must not navigate or close a later dialog.
+      return () => {
+        generation++
+      }
     }
   )
 
   const movable = () => canMoveChatAgent(props.agent)
 
   const agentName = () =>
-    chatAgentDisplayName(
-      props.agent,
-      t(msg("Main Agent")),
-      t(msg("Untitled agent"))
-    )
+    props.displayName ||
+    chatAgentDisplayName(props.agent, t(msg("Ditto")), t(msg("Untitled agent")))
 
   const groups = createMemo<GraphSwitcherGroup[]>(() => {
     const data = latestQueryData(graphs)
@@ -112,6 +134,8 @@ export const MoveAgentDialog: Component<{
   const confirm = () => {
     const destination = target()
     if (!destination || !movable() || move.isPending) return
+    const submitted = generation
+    const failed = failure.begin()
     move
       .mutate({
         agentId: props.agent.id,
@@ -121,6 +145,7 @@ export const MoveAgentDialog: Component<{
         onOpenDestination: () => setActiveGraphAlias(destination.alias),
       })
       .then(() => {
+        if (submitted !== generation) return
         try {
           props.onMoved?.(destination)
         } catch (error) {
@@ -129,11 +154,17 @@ export const MoveAgentDialog: Component<{
           props.onOpenChange(false)
         }
       })
-      .catch(() => {})
+      .catch((error) => {
+        failed(error, { operation: t(msg("Failed to move agent")) })
+      })
   }
 
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <Dialog
+      drawerPriority={props.drawerPriority}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+    >
       <DialogContent class="max-w-md" data-testid="move-agent-dialog">
         <DialogHeader>
           <DialogTitle>
@@ -160,6 +191,29 @@ export const MoveAgentDialog: Component<{
                 <T>Loading your Spaces…</T>
               </p>
             </Match>
+            <Match when={graphs.isError && !graphs.isRefetchError}>
+              <p role="alert" class="text-sm text-destructive">
+                <T>Could not load your Spaces.</T>
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async (event) => {
+                  const dialog = event.currentTarget.closest('[role="dialog"]')
+                  const focused = document.activeElement === event.currentTarget
+                  await graphs.refetch()
+                  if (focused)
+                    scheduleRestoreFocusIfDropped(() =>
+                      dialog?.querySelector<HTMLElement>(
+                        '[role="radio"][tabindex="0"], [data-retry-spaces], [data-cancel-move]'
+                      )
+                    )
+                }}
+                data-retry-spaces
+              >
+                <T>Retry</T>
+              </Button>
+            </Match>
             <Match when={destinations().length === 0}>
               <p class="text-xs text-muted-foreground">
                 <T>
@@ -169,8 +223,12 @@ export const MoveAgentDialog: Component<{
               </p>
             </Match>
             <Match when={destinations().length > 0}>
+              {/* The group headings are visual. All destinations share one radio group. */}
               <div
                 role="radiogroup"
+                onKeyDown={(event) => {
+                  if (!move.isPending) moveInRadioList(event)
+                }}
                 aria-labelledby={`move-agent-${props.agent.id}`}
                 class="max-h-64 space-y-2 overflow-y-auto rounded-md border border-border p-1.5"
               >
@@ -190,9 +248,20 @@ export const MoveAgentDialog: Component<{
                             <button
                               type="button"
                               role="radio"
+                              {...busyControlAttrs(move.isPending)}
+                              tabindex={
+                                (target() ?? destinations()[0]) === graph
+                                  ? 0
+                                  : -1
+                              }
                               aria-checked={selected() ? "true" : "false"}
                               data-testid={`move-agent-destination-${graph.alias}`}
-                              onClick={() => setTargetKg(moveTargetKg(graph))}
+                              onClick={() => {
+                                if (!move.isPending) {
+                                  failure.clear()
+                                  setTargetKg(moveTargetKg(graph))
+                                }
+                              }}
                               class={cn(
                                 "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
                                 "hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -224,21 +293,33 @@ export const MoveAgentDialog: Component<{
           </Switch>
         </div>
 
-        <DialogFooter class="gap-2">
-          <Button variant="outline" onClick={() => props.onOpenChange(false)}>
-            <T>Cancel</T>
-          </Button>
-          <Button
-            data-testid="move-agent-confirm"
-            disabled={!target() || !movable() || move.isPending}
-            onClick={confirm}
-          >
-            <ArrowRightLeft class="h-4 w-4" />
-            <Show when={move.isPending} fallback={<T>Move agent</T>}>
-              <T>Moving…</T>
-            </Show>
-          </Button>
-        </DialogFooter>
+        <DialogPinnedActions>
+          <DialogFailure failure={failure.current()} />
+          <DialogFooter class="gap-2">
+            <Button
+              data-cancel-move
+              variant="outline"
+              onClick={() => props.onOpenChange(false)}
+            >
+              <T>Cancel</T>
+            </Button>
+            <Button
+              data-testid="move-agent-confirm"
+              disabled={!target() || !movable() || move.isPending}
+              onKeyDown={(event) => {
+                // A failed move can re-enable the button before keyup.
+                if (event.key !== "Enter" || !event.repeat) return
+                if (!isComposingKey(event)) event.preventDefault()
+              }}
+              onClick={confirm}
+            >
+              <ArrowRightLeft class="h-4 w-4" />
+              <Show when={move.isPending} fallback={<T>Move agent</T>}>
+                <T>Moving…</T>
+              </Show>
+            </Button>
+          </DialogFooter>
+        </DialogPinnedActions>
       </DialogContent>
     </Dialog>
   )
@@ -255,7 +336,7 @@ export function MoveAgentModalHost() {
   const surfaces = useSurfaceCoordinator()
 
   return (
-    <Show when={moveAgentTarget()}>
+    <Show when={moveAgentTarget()} keyed>
       {(current) => {
         let lastActiveId = untrack(() => threads.activeThreadId())
         let lastActiveAgentId = lastActiveId
@@ -283,15 +364,15 @@ export function MoveAgentModalHost() {
         )
         return (
           <MoveAgentDialog
-            agent={current().agent}
-            currentKgID={current().currentKgID}
+            agent={current.agent}
+            displayName={current.displayName}
+            currentKgID={current.currentKgID}
             open
             onOpenChange={(open) => {
               if (!open) closeMoveAgentModal()
             }}
             onMoved={(destination) => {
-              const entry = current()
-              const moved = entry.agent
+              const moved = current.agent
               const activeId = threads.activeThreadId()
               const activeSession = activeId
                 ? threads.sessions().find((s) => s.id === activeId)
@@ -307,7 +388,7 @@ export function MoveAgentModalHost() {
               ) {
                 surfaces.openMainAgent()
               }
-              entry.onMoved?.(destination)
+              current.onMoved?.(destination)
             }}
           />
         )

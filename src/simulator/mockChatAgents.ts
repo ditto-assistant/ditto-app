@@ -10,6 +10,7 @@ import {
 } from "./simulatorSessionMetadata"
 import { restoreSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import {
+  mergeSimulatorAvatar,
   persistSimulatorAgentCustomization,
   restoreSimulatorAgentCustomizations,
 } from "./simulatorAgentCustomizations"
@@ -37,6 +38,12 @@ import {
   simulatorChatAgentsForGraph,
   simulatorSessionsForGraph,
 } from "./mockChatSidebar"
+import {
+  SHARED_AGENT_PEER_PATH,
+  sharedAgentScenario,
+  simulatorPeerAgent,
+  simulatorSharedAgents,
+} from "./mockSharedAgent"
 import { isLiveSimulatorPersonalSpaceKG } from "./routes/workspaceState"
 
 const STORAGE_KEY = "ditto-simulator-created-agents-and-chats"
@@ -236,7 +243,9 @@ function parseSimulatorPixelAvatar(
     typeof record.color === "string" ? record.color.trim().toLowerCase() : ""
   const shape =
     typeof record.shape === "string" ? record.shape.trim().toLowerCase() : ""
-  if (!color && !shape) return { error: "avatar must specify color or shape" }
+  const outfit = storedPixelLook(record)?.outfit
+  if (!color && !shape && !outfit)
+    return { error: "avatar must specify color, shape or outfit" }
   if (color && !(PIXEL_COLORS as readonly string[]).includes(color)) {
     return { error: `unsupported avatar color "${color}"` }
   }
@@ -247,6 +256,7 @@ function parseSimulatorPixelAvatar(
     ok: {
       ...(color ? { color: color as PixelAvatarCustomization["color"] } : {}),
       ...(shape ? { shape: shape as PixelAvatarCustomization["shape"] } : {}),
+      ...(outfit ? { outfit } : {}),
     },
   }
 }
@@ -291,7 +301,22 @@ export function handleMockChatAgents(
     url.pathname === "/api/v5/chat-agents/shared-with-me" &&
     method === "GET"
   ) {
-    return { handled: true, status: 200, body: { agents: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: { agents: simulatorSharedAgents() },
+    }
+  }
+  if (
+    url.pathname === SHARED_AGENT_PEER_PATH &&
+    method === "GET" &&
+    sharedAgentScenario()
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { agent: simulatorPeerAgent() },
+    }
   }
   const shareMatch = url.pathname.match(
     /^\/api\/v5\/chat-agents\/([^/]+)\/shares(?:\/([^/]+))?$/
@@ -356,7 +381,7 @@ export function handleMockChatAgents(
     return { handled: true, status: 200, body: { participants: [] } }
   }
   const match = url.pathname.match(
-    /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions|placement)(?:\/([^/]+)\/(title|move|move-back))?)?)?$/
+    /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions|placement|merge)(?:\/([^/]+)\/(title|move|move-back))?)?)?$/
   )
   if (!match) return null
   const body = (options.body ?? {}) as Record<string, unknown>
@@ -588,14 +613,11 @@ export function handleMockChatAgents(
     const nextPinned =
       typeof body.pinned === "boolean" ? body.pinned : undefined
     if (nextPinned !== undefined) row.pinned = nextPinned
+    if (body.status === "active" || body.status === "archived")
+      row.status = body.status
     let mergedAvatar: PixelAvatarCustomization | undefined
     if (validAvatar) {
-      const existing = storedPixelLook(row.metadata?.avatar)
-      mergedAvatar = {
-        ...(existing?.color ? { color: existing.color } : {}),
-        ...(existing?.shape ? { shape: existing.shape } : {}),
-        ...validAvatar,
-      }
+      mergedAvatar = mergeSimulatorAvatar(row.metadata?.avatar, validAvatar)
       row.metadata = { ...(row.metadata ?? {}), avatar: mergedAvatar }
       if (mainSession) {
         mainSession.metadata = {
@@ -619,6 +641,42 @@ export function handleMockChatAgents(
       body: simulatorChatAgentsForGraph(kg).find(
         (candidate) => candidate.id === id
       ),
+    }
+  }
+  if (sub === "merge") {
+    // POST /merge — the sources' threads join this agent and the sources are
+    // gone. A source's main chat becomes an ordinary one, as on the backend.
+    if (method !== "POST") return { handled: true, status: 405, body: {} }
+    const requested = Array.isArray(body.sourceAgentIds)
+      ? body.sourceAgentIds.map(String)
+      : []
+    const sources = requested.map((sourceId) =>
+      simulatorChatAgentsForGraph(kg).find((row) => row.id === sourceId)
+    )
+    if (sources.length === 0 || requested.includes(agent.id))
+      return { handled: true, status: 400, body: { error: "invalid sources" } }
+    if (sources.some((source) => !source || source.kind === "main"))
+      return { handled: true, status: 404, body: { error: "agent not found" } }
+    let threads = 0
+    for (const session of simulatorSessions) {
+      const owner = simulatorSessionAgentId(session)
+      if (!owner || !requested.includes(owner)) continue
+      session.agentId = agent.id
+      if (session.threadKind === "main") session.threadKind = "normal"
+      threads++
+    }
+    for (const sourceId of requested) {
+      const index = simulatorChatAgentRows.findIndex(
+        (row) => row.id === sourceId
+      )
+      if (index >= 0) simulatorChatAgentRows.splice(index, 1)
+      createdAgents.delete(sourceId)
+    }
+    persistCreatedChats()
+    return {
+      handled: true,
+      status: 200,
+      body: { agent, moved: { threads, agents: requested.length } },
     }
   }
   if (sub === "connections" && method === "GET")

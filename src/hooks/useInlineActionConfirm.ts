@@ -31,6 +31,7 @@ export interface InlineActionConfirmController {
     onConfirm: () => void | Promise<void>
   ) => {
     onClick: (event: MouseEvent & { currentTarget: HTMLElement }) => void
+    onKeyDown: (event: KeyboardEvent) => void
     onBlur: () => void
   }
 }
@@ -186,6 +187,10 @@ export function useInlineActionConfirm(
         } else {
           arm(action, event.currentTarget)
         }
+      },
+      onKeyDown: (event: KeyboardEvent) => {
+        // Holding Enter generates another native click on each repeat.
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
       },
       onBlur: () => {
         if (isArmed(action)) disarmEntry()

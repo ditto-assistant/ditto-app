@@ -49,6 +49,7 @@ vi.mock("electron", () => ({
       isDestroyed: () => false,
     }),
   },
+  dialog: {},
   ipcMain: {
     handle: (
       channel: string,
@@ -790,7 +791,13 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
     registerLocalBrowser({
       desktopMainDir: userDataDir,
       nativeRequire: fakeNativeRequire,
-      getLocalPolicy: () => ({ status: () => ({}) }),
+      getLocalPolicy: () => ({
+        status: () => ({}),
+        setBrowserControlEnabled: (enabled: boolean) => ({
+          browserControlEnabled: enabled,
+        }),
+      }),
+      onBrowserControlChange: () => events.push("browser-control-changed"),
       trustedSender: () => true,
       isAppContents: () => true,
       logError: vi.fn(),
@@ -831,6 +838,9 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
     }
     expect(after.ok).toBe(true)
     expect(after.value?.engine).toBe("ditto-electron")
+
+    await invoke({ sender: {} }, "set-enabled", true)
+    expect(events).toContain("browser-control-changed")
   })
 
   it("holds before-quit until an in-flight engine swap drains and prevents relaunching during shutdown", async () => {

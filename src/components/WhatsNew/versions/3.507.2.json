@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the expand shortcut available",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open the larger composer with suggestions showing",
+          "description": "Shift+Up now opens the expanded composer even while a prompt suggestion is visible, so you can keep editing in a larger space without dismissing the suggestion first."
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -10,12 +12,14 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
+import { DittoHTTPError } from "@/types/errors"
 import MCPServersTabContent from "./MCPServersTabContent"
 import { clearMCPReconnect, openMCPReconnect } from "@/lib/mcpReconnect"
 import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
 
 const mocks = vi.hoisted(() => ({
   servers: [] as MCPServer[],
+  listError: null as Error | null,
   createServer: vi.fn(),
   updateServer: vi.fn(),
   toggleServer: vi.fn(),
@@ -31,6 +35,14 @@ const mocks = vi.hoisted(() => ({
   requestConnectorManager: vi.fn(),
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
+}))
 vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
   requestSettings: mocks.requestSettings,
@@ -73,8 +85,12 @@ vi.mock("@/hooks/useMCPServers", () => ({
   useMCPServersList: () => ({
     isLoading: false,
     isPending: false,
-    isError: false,
-    error: null,
+    get isError() {
+      return mocks.listError !== null
+    },
+    get error() {
+      return mocks.listError
+    },
     get data() {
       return { servers: mocks.servers }
     },
@@ -138,13 +154,14 @@ const makeServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
   ...overrides,
 })
 
-const renderTab = (queryClient = new QueryClient()) => {
+const renderTab = (queryClient = new QueryClient(), cached = true) => {
   // The tab keeps its rows in an effect-owned store fed from the authenticated
   // cache entry, so a background refresh cannot blank them (#2628). Seed the
   // same key the component reads.
-  queryClient.setQueryData(["mcpServers", "test-user"], {
-    servers: mocks.servers,
-  })
+  if (cached)
+    queryClient.setQueryData(["mcpServers", "test-user"], {
+      servers: mocks.servers,
+    })
   return render(() => (
     <QueryClientProvider client={queryClient}>
       <MCPServersTabContent />
@@ -165,11 +182,13 @@ describe("MCPServersTabContent", () => {
 
     const group = screen.getByRole("region", { name: "Connected servers" })
     expect(
-      within(group).getByRole("button", { name: "Add Server" })
+      within(group).getByRole("button", { name: "Add server" })
     ).toBeInTheDocument()
     expect(
       within(group).getByText("No third-party servers yet")
     ).toBeInTheDocument()
+    // Who can read the answers is said before a server is added.
+    expect(within(group).getByTestId("mcp-reach")).toBeInTheDocument()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
   })
 
@@ -197,25 +216,25 @@ describe("MCPServersTabContent", () => {
     ).toBeInTheDocument()
   })
 
-  it("moves focus into the Create Server form and back to Add Server on Cancel", async () => {
+  it("moves focus into the Create server form and back to Add server on Cancel", async () => {
     renderTab()
 
-    const add = screen.getByRole("button", { name: "Add Server" })
+    const add = screen.getByRole("button", { name: "Add server" })
     add.focus()
     fireEvent.click(add)
     flush()
 
     const name = await screen.findByLabelText("Name *")
     await vi.waitFor(() => expect(document.activeElement).toBe(name))
-    expect(screen.queryByRole("button", { name: "Add Server" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Add server" })).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     flush()
 
-    // Add Server comes back as a new node; focus lands on it, not <body>.
+    // Add server comes back as a new node; focus lands on it, not <body>.
     await vi.waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: "Add Server" })
+        screen.getByRole("button", { name: "Add server" })
       )
     )
   })
@@ -395,7 +414,7 @@ describe("MCPServersTabContent branded connectors", () => {
   })
 
   const addServer = async (url: string) => {
-    await fireEvent.click(screen.getByRole("button", { name: "Add Server" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Add server" }))
     fireEvent.input(screen.getByLabelText("Name *"), {
       target: { value: "hand added" },
     })
@@ -498,6 +517,7 @@ describe("MCP reconnect deep link", () => {
     ]
   })
   afterEach(() => {
+    mocks.listError = null
     clearMCPReconnect()
     vi.unstubAllGlobals()
     cleanup()
@@ -521,6 +541,97 @@ describe("MCP reconnect deep link", () => {
     expect(mocks.startOAuth).toHaveBeenCalledExactlyOnceWith("srv-1")
     expect(open).toHaveBeenCalledTimes(1)
     expect(popup.close).not.toHaveBeenCalled()
+  })
+
+  const statusError = (status: number) =>
+    new DittoHTTPError(status, "list failed")
+
+  it("still signs in when a refresh fails but the list is already here", async () => {
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    mocks.listError = statusError(503)
+    mocks.startOAuth.mockResolvedValue({
+      authorization_url: "https://auth.example.com/authorize",
+    })
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab()
+    flush()
+    await vi.waitFor(() =>
+      expect(popup.location.href).toBe("https://auth.example.com/authorize")
+    )
+    expect(popup.close).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["signed out", 401, true],
+    ["not allowed", 403, true],
+    ["without any list", 503, false],
+  ])("closes the window when %s", (_, status, cached) => {
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    mocks.listError = statusError(status)
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab(undefined, cached)
+    flush()
+    expect(popup.close).toHaveBeenCalledOnce()
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
+  })
+
+  it("does nothing more when the window is closed before the list loads", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    popup.closed = true
+    renderTab()
+    flush()
+    // The way back is still in front of them.
+    await screen.findByRole("button", { name: "Reconnect SN118 Backroom" })
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["closed while sign-in starts", true],
+    ["blocked by the browser", false],
+  ])("handles a window %s", async (_, opened) => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => (opened ? popup : null))
+    )
+    let start!: (value: { authorization_url: string }) => void
+    mocks.startOAuth.mockReturnValue(
+      new Promise((resolve) => {
+        start = resolve
+      })
+    )
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab()
+    flush()
+    await vi.waitFor(() => expect(mocks.startOAuth).toHaveBeenCalledOnce())
+    popup.closed = true
+    start({ authorization_url: "https://auth.example.com/authorize" })
+    // Let the sign-in start's own promise chain finish.
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve()
+    expect(popup.location.href).toBe("")
+    if (opened) expect(assign).not.toHaveBeenCalled()
+    else
+      expect(assign).toHaveBeenCalledExactlyOnceWith(
+        "https://auth.example.com/authorize"
+      )
   })
 
   it("closes the reserved window without starting OAuth for an unknown server", () => {
@@ -654,5 +765,121 @@ describe("MCP OAuth completion without the popup's help", () => {
     Object.defineProperty(hint, "source", { value: popup })
     window.dispatchEvent(hint)
     expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("MCPServersTabContent responsive mobile layout", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routerMocks.searchParams = {}
+    mocks.servers = []
+  })
+
+  afterEach(() => {
+    cleanup()
+    routerMocks.searchParams = {}
+  })
+
+  it("renders separate metadata and grouped action toolbar hooks for disconnected and connected rows", () => {
+    mocks.servers = [
+      makeServer({
+        id: "srv-expired",
+        name: "T3 Code",
+        description:
+          "T3 Code relay MCP server (OAuth-protected, scopes: orchestration:read, orchestration:operate)",
+        config: {
+          url: "https://prod-fd5e9c21.relay.t3.code/mcp",
+          auth_type: "oauth",
+        },
+        oauth_status: "expired",
+        tool_count: 68,
+      }),
+      makeServer({
+        id: "srv-connected",
+        name: "Sn118 backroom",
+        description: "SN118 orchestration and ops tooling",
+        config: {
+          url: "https://backroom.sn118.omniaura.ai/mcp",
+          auth_type: "oauth",
+        },
+        oauth_status: "connected",
+        tool_count: 355,
+      }),
+    ]
+    routerMocks.searchParams = { reconnect: "srv-expired" }
+    renderTab()
+    flush()
+
+    const expiredRow = document.getElementById("mcp-server-srv-expired")!
+    const connectedRow = document.getElementById("mcp-server-srv-connected")!
+
+    expect(expiredRow).toHaveClass("mcp-server-row")
+    expect(expiredRow.querySelector(".mcp-server-disclosure")).not.toBeNull()
+    expect(expiredRow.querySelector(".mcp-server-actions")).not.toBeNull()
+    expect(expiredRow.querySelector(".mcp-server-icon-actions")).not.toBeNull()
+    const reconnectBtn = within(expiredRow).getByRole("button", {
+      name: "Reconnect T3 Code",
+    })
+    expect(reconnectBtn).toHaveClass("mcp-server-reconnect-btn")
+    // Icon actions stay grouped in their own container so they wrap cleanly
+    // together on narrow viewports without splitting 3+1.
+    const expiredIcons = expiredRow.querySelector(".mcp-server-icon-actions")!
+    expect(expiredIcons.contains(reconnectBtn)).toBe(false)
+    expect(expiredIcons.querySelectorAll("button")).toHaveLength(4)
+
+    expect(connectedRow).toHaveClass("mcp-server-row")
+    expect(connectedRow.querySelector(".mcp-server-disclosure")).not.toBeNull()
+    expect(connectedRow.querySelector(".mcp-server-reconnect-btn")).toBeNull()
+    expect(
+      connectedRow.querySelectorAll(".mcp-server-icon-actions button")
+    ).toHaveLength(4)
+  })
+
+  it("stacks the action toolbar underneath full-width metadata below 768px and preserves desktop inline layout", () => {
+    const serverStyles = readFileSync(
+      resolve("src/components/modals/Settings/MCPServersTabContent.css"),
+      "utf8"
+    )
+    const keysStyles = readFileSync(
+      resolve("src/components/modals/Settings/MCPKeysTabContent.css"),
+      "utf8"
+    )
+
+    // Desktop keeps actions inline without wrapping.
+    expect(serverStyles).toMatch(
+      /\.mcp-server-actions \{[^}]*display: flex;[^}]*flex-wrap: nowrap;/
+    )
+
+    // Below 768px, override SettingsMobileCraft's single-row 3-column squeeze
+    // by unwrapping .settings-row-meta into the grid: chevron stays top-right
+    // (row 1, col 3) and actions span the full toolbar row (row 2, col 1 / -1).
+    const narrowBlock = serverStyles.slice(
+      serverStyles.indexOf("@media (max-width: 767px)"),
+      serverStyles.indexOf("@media (max-width: 559px)")
+    )
+    expect(narrowBlock).toMatch(
+      /\.mcp-server-disclosure > \.settings-action-row,[\s\S]*?grid-template-columns: auto minmax\(0, 1fr\) auto;/
+    )
+    expect(narrowBlock).toMatch(
+      /\.mcp-server-disclosure > \.settings-action-row > \.settings-row-meta[\s\S]*?display: contents;/
+    )
+    expect(narrowBlock).toMatch(
+      /> \.settings-row-trailing[\s\S]*?grid-column: 3;[\s\S]*?grid-row: 1;/
+    )
+    expect(narrowBlock).toMatch(
+      /> \.settings-row-action[\s\S]*?grid-column: 1 \/ -1;[\s\S]*?grid-row: 2;[\s\S]*?width: 100%;/
+    )
+    expect(narrowBlock).toMatch(
+      /\.mcp-server-disclosure \.mcp-server-actions \{[^}]*flex-wrap: wrap;/
+    )
+    expect(narrowBlock).toMatch(
+      /\.mcp-server-disclosure \.mcp-server-reconnect-btn \{[^}]*margin-right: auto;/
+    )
+
+    // Sibling tab "Use Ditto in other apps" also stacks Manage API keys action
+    // below copy when expanded on mobile.
+    expect(keysStyles).toMatch(
+      /\.mcp-keys-disclosure\.is-open[\s\S]*?> \.settings-row-meta[\s\S]*?display: contents;/
+    )
   })
 })

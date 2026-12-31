@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Reply to email from your away summary",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review and answer waiting email",
+          "description": "The “while you were away” list now includes emails waiting for a reply and Gmail drafts you have not sent. Review each message and its recipients, then send it with a tap."
+        },
+        {
+          "type": "improved",
+          "title": "Know when Gmail cannot confirm a send",
+          "description": "If Gmail cannot confirm whether a message sent, the away summary now tells you instead of leaving the result unclear."
+        }
+      ]
+    },
+    {
+      "title": "Save files from previews",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Save available while previewing a file",
+          "description": "The Save action remains available in file previews, and the download action is easier to recognize."
+        }
+      ]
+    }
+  ]
+}

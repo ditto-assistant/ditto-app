@@ -72,7 +72,7 @@ export function reloadLatestBuild() {
 // Shown briefly when a stale-chunk error is caught: pulls the new version in
 // place (activates the new service worker, or reloads onto the current deploy,
 // keeping the SAME URL so an in-progress OAuth / cursor-mcp flow survives)
-// instead of stranding the user on a dead-end "Something Went Wrong" page.
+// instead of stranding the user on a dead-end "Something went wrong" page.
 export function AppUpdatingScreen(props: {
   component?: string
   class?: string
@@ -215,13 +215,13 @@ function AppCrashScreen(props: {
   const getErrorDetails = () => {
     if (error instanceof Error) {
       return {
-        type: "Navigation Error",
+        type: "Navigation error",
         message: error.message,
         stack: error.stack,
       }
     }
     return {
-      type: "Unknown Error",
+      type: "Unknown error",
       details: String(error),
     }
   }
@@ -296,7 +296,7 @@ function AppCrashScreen(props: {
           {/* Error Title */}
           <div class="space-y-2">
             <h1 class="text-3xl font-bold text-foreground">
-              <Show when={outdated} fallback={<T>Something Went Wrong</T>}>
+              <Show when={outdated} fallback={<T>Something went wrong</T>}>
                 <T>Ditto couldn’t finish updating</T>
               </Show>
             </h1>
@@ -358,7 +358,7 @@ function AppCrashScreen(props: {
               )}
             >
               <Home class="h-4 w-4" />
-              <T>Go Home</T>
+              <T>Go home</T>
             </Button>
 
             <Button

@@ -382,6 +382,24 @@ describe("buildChatTimeline turn rows", () => {
     }
   })
 
+  it("keeps a stopped turn above the saved turn after it when this device's clock is ahead", () => {
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-1", "2026-09-01T10:00:00Z"),
+        memory("remote-stopped", "2026-09-01T10:09:00Z"),
+        memory("pair-2", "2026-09-01T10:05:00Z"),
+        memory("remote-live", "2026-09-01T10:10:00Z"),
+      ],
+      []
+    )
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "memory:pair-1",
+      "memory:remote-stopped",
+      "memory:pair-2",
+      "memory:remote-live",
+    ])
+  })
+
   it("draws one row when two copies of a turn share a key", () => {
     try {
       rememberMessageRenderKey("pair-9", "remote-turn-9")
@@ -660,3 +678,23 @@ it("omits old completion receipts without hiding approvals, replies or ordinary 
   )
   expect(buildChatTimeline([receipt], [])).toEqual([])
 })
+
+it.each(["Completed", "Nothing to do", "Nothing new to report"])(
+  "shows a %s report posted after routine receipts stopped",
+  (heading) => {
+    const report: Memory = {
+      ...memory("report", "2026-12-31T10:00:00Z"),
+      source: "notification",
+      agentSaved: true,
+      input: [
+        {
+          type: "text",
+          content: `**Daily — ${heading}**\n\nReport\n\n[View run details](/settings/recipes?r=a&run=b)`,
+        },
+      ],
+    }
+    expect(buildChatTimeline([report], []).map((entry) => entry.kind)).toEqual([
+      "memory",
+    ])
+  }
+)

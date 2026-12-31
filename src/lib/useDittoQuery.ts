@@ -116,6 +116,9 @@ interface DittoQueryOptions<
 
   /** Fallback value if fetch/validation fails (prevents throwing) */
   fallback?: TData
+
+  /** Restrict fallback to expected errors. Empty successful responses still use fallback. */
+  fallbackOnError?: (error: unknown) => boolean
 }
 
 /**
@@ -171,7 +174,7 @@ export function useDittoQuery<
   const requiresAuth = options.requiresAuth !== false
   // When `fallback` swallows a terminal 4xx inside `queryFn`, TanStack records
   // a successful fetch (`error === null`). Remember the failing key so
-  // `refetchInterval` still halts until a non-terminal fetch succeeds.
+  // `refetchInterval` still halts until a later fetch succeeds or surfaces its own error.
   let terminalFallbackKey: string | null = null
 
   return useQuery<TData, Error, TData, readonly unknown[]>(() => {
@@ -238,12 +241,17 @@ export function useDittoQuery<
           // Optional transformation
           return options.transform ? options.transform(data) : (data as TData)
         } catch (error) {
-          // Return fallback if provided
-          if (options.fallback !== undefined) {
+          if (
+            options.fallback !== undefined &&
+            (options.fallbackOnError?.(error) ?? true)
+          ) {
             terminalFallbackKey = isTerminalPollError(error)
               ? serializedKey
               : null
             return options.fallback
+          }
+          if (terminalFallbackKey === serializedKey) {
+            terminalFallbackKey = null
           }
           throw error
         }

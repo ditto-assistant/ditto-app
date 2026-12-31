@@ -7,6 +7,10 @@ export type DesktopCapabilityResult<T> =
 export interface DesktopMemoryStatus {
   stats: Record<string, number>
   roots: string[]
+  /** Scans may read Codex and Cursor chats. Absent from older builds. */
+  codingChats?: boolean
+  /** Some are in the index, perhaps from an older version. */
+  hasCodingChats?: boolean
   scanning: boolean
   memoryEngine: boolean
 }
@@ -102,6 +106,8 @@ export interface DesktopLocalEngine {
   label: string
   badge: string
   detail: string
+  /** The model answers on this computer. Absent means it may not. */
+  onDevice?: boolean
 }
 
 export interface DesktopLocalEnvironment {
@@ -125,6 +131,10 @@ export interface DesktopLocalEnvironment {
   btcliDetected: boolean
   t3Detected: boolean
   harnessAvailable: boolean
+  /** Engines the person allowed excerpts for, kept by the main process. */
+  excerptEngines?: string[]
+  /** Features this version must be updated for before they work again. */
+  pausedFeatures?: string[]
 }
 
 export interface DesktopLocalChatMessage {
@@ -378,6 +388,9 @@ type Bounds = { x: number; y: number; width: number; height: number }
 export interface DesktopCapabilitiesBridge {
   memoryStatus(uid: string): Call<DesktopMemoryStatus>
   memoryScan(uid: string): Call<unknown>
+  /** Asks in a native dialog. False when the person declines. */
+  memoryAddCodingChats?(uid: string): Call<boolean>
+  memoryRemoveCodingChats?(uid: string): Call<boolean>
   memorySearch(
     uid: string,
     query: string
@@ -401,8 +414,18 @@ export interface DesktopCapabilitiesBridge {
     userMessage: DesktopLocalChatMessage
     assistantMessage: DesktopLocalChatMessage | null
     recalledCount: number
+    /** False when a memory engine is installed but could not save the turn. */
+    memorySaved?: boolean | null
     cancelled?: boolean
   }>
+  /**
+   * Asks in a native dialog before allowing. Returns the engines that may be
+   * given excerpts, or null when the person declines.
+   */
+  localChatSetExcerpts?(
+    uid: string,
+    request: { engineId: string; allowed: boolean }
+  ): Call<string[] | null>
   localChatCancel?(uid?: string, sessionId?: string): Call<boolean>
   localChatSaveMemory?(
     uid: string,

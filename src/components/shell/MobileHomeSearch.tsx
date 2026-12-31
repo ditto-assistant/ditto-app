@@ -1,17 +1,40 @@
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import { notifyError } from "@/lib/errors"
+import {
+  activeGraphIsStudent,
+  beginStudentThreadSelection,
+  ensureStudentPrivateThread,
+  findStudentPrivateSessionForAgent,
+  invalidateStudentPrivateThreadQueries,
+  tryUseQueryClient,
+} from "@/lib/studentPrivateThread"
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import {
   APP_LABELS,
+  followAppHistory,
   isOtherAppsContainer,
   MESSAGING_APPS,
   setSidebarDrill,
@@ -20,6 +43,7 @@ import {
   useAgentPaneDirectory,
 } from "./agentPane"
 import { useShellNavigation } from "./ShellNavigationContext"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 export type MobileHomeSearchFilter = "all" | "unread" | "agents" | "apps"
 
@@ -80,11 +104,31 @@ export default function MobileHomeSearch(props: {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const navigation = useShellNavigation()
+  const activeGraph = useActiveGraphState()
+  const queryClient = tryUseQueryClient()
   const pane = useAgentPaneDirectory()
+  const { directory } = pane
   const [query, setQuery] = createSignal("")
   const [filter, setFilter] = createSignal<MobileHomeSearchFilter>("all")
   let sheetRef: HTMLDivElement | undefined
   let inputRef: HTMLInputElement | undefined
+
+  let requesting = false
+  const requestDirectory = async (event: MouseEvent, nextPage: boolean) => {
+    if (requesting || directory.isFetching()) return
+    if (nextPage && !directory.hasNextPage()) return
+    const keyboard =
+      event.detail === 0 && document.activeElement === event.currentTarget
+    // A second activation can arrive before the query publishes its busy state.
+    requesting = true
+    try {
+      if (nextPage) await directory.fetchNextPage()
+      else await directory.retry()
+    } finally {
+      requesting = false
+      if (keyboard) scheduleRestoreFocusIfDropped(() => inputRef)
+    }
+  }
 
   onSettled(() => {
     if (!sheetRef) return
@@ -96,20 +140,28 @@ export default function MobileHomeSearch(props: {
   })
 
   const rows = createMemo<MobileHomeSearchResult[]>(() => {
-    const main = pane.primary()
-    const agents: AgentResult[] = [main, ...pane.others()]
-      .filter((agent): agent is ChatAgent => !!agent)
-      .map((agent) => ({
-        kind: "agent",
-        key: `agent:${agent.id}`,
-        agent,
-        name:
-          agent.kind === "main"
-            ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
-            : agent.name,
-        detail: agent.lastMessage?.text.trim() ?? "",
-        unread: agent.unreadMessages ?? 0,
-      }))
+    const others = pane.others()
+    // Match the student sidebar before applying any search or chip filters.
+    const main =
+      !activeGraphIsStudent(activeGraph()) || others.length === 0
+        ? pane.primary()
+        : undefined
+    const visible = [main, ...others].filter(
+      (agent): agent is ChatAgent => !!agent
+    )
+    const labels = agentDisplayLabels(visible, (agent) =>
+      agent.kind === "main"
+        ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+        : agent.name
+    )
+    const agents: AgentResult[] = visible.map((agent) => ({
+      kind: "agent",
+      key: `agent:${agent.id}`,
+      agent,
+      name: labels.get(agent.id)!,
+      detail: agent.lastMessage?.text.trim() ?? "",
+      unread: agent.unreadMessages ?? 0,
+    }))
     const apps: AppResult[] = pane.apps().map((app) => ({
       kind: "app",
       key: `app:${app.provider}`,
@@ -168,7 +220,54 @@ export default function MobileHomeSearch(props: {
     () => filterMobileHomeResults(rows(), "", "unread").length
   )
 
-  const open = (row: MobileHomeSearchResult): void => {
+  // Keep the current chat and search sheet until the private conversation is
+  // ready. Sidebar selections and dismissal supersede a pending search result.
+  let finishSelection: (() => void) | undefined
+  onCleanup(() => finishSelection?.())
+
+  const openStudentChat = async (agent: ChatAgent, kgID: string) => {
+    const thread = threads.activeThreadId()
+    const surface = mainSurface()
+    const selection = beginStudentThreadSelection(kgID, thread)
+    finishSelection = selection.finish
+    try {
+      let session = findStudentPrivateSessionForAgent(
+        agent.id,
+        threads.sessions(),
+        kgID
+      )
+      if (!session) {
+        const result = await ensureStudentPrivateThread(kgID, agent.id)
+        if (
+          !selection.isCurrent() ||
+          !activeGraphIsStudent(activeGraph()) ||
+          activeGraph().kgID !== kgID
+        )
+          return
+        if (!result.ok) {
+          notifyError(result.err, t, {
+            operation: t(msg("Couldn't open this chat")),
+            where: "Sidebar",
+          })
+          return
+        }
+        // Navigation cancels a late switch, not feedback on the current request.
+        if (mainSurface() !== surface || threads.activeThreadId() !== thread)
+          return
+        session = result.ok
+        invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+      }
+      threads.registerThreadMetadata(session, [agent])
+      surfaces.openThread(session.id)
+      props.onClose()
+      props.onNavigate?.()
+    } finally {
+      selection.finish()
+    }
+  }
+
+  const open = (row: MobileHomeSearchResult, event: MouseEvent): void => {
+    finishSelection?.()
     if (row.kind === "app") {
       if (row.threadId) {
         surfaces.openThread(row.threadId)
@@ -182,15 +281,21 @@ export default function MobileHomeSearch(props: {
         ".studio-sidebar.is-mobile-home .studio-sidebar-scroll"
       )
       if (scroller) scroller.scrollTop = 0
+      followAppHistory(event, row.appAgent ?? row.provider)
       setSidebarDrill(
         row.appAgent
-          ? { kind: "agent", agent: row.appAgent }
-          : { kind: "app", provider: row.provider }
+          ? { kind: "agent", agent: row.appAgent, appOrigin: "search" }
+          : { kind: "app", provider: row.provider, fromSearch: true }
       )
       props.onClose()
       return
     }
     const agent = row.agent
+    const graph = activeGraph()
+    if (activeGraphIsStudent(graph) && graph.kgID) {
+      void openStudentChat(agent, graph.kgID)
+      return
+    }
     if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
@@ -242,7 +347,17 @@ export default function MobileHomeSearch(props: {
               value={query()}
               onInput={(event) => setQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && query().trim()) searchEverything()
+                if (
+                  event.key !== "Enter" ||
+                  event.repeat ||
+                  isComposingKey(event) ||
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey
+                )
+                  return
+                if (query().trim()) searchEverything()
               }}
             />
           </label>
@@ -284,7 +399,7 @@ export default function MobileHomeSearch(props: {
                 <button
                   type="button"
                   class="mobile-home-search__row"
-                  onClick={() => open(row())}
+                  onClick={(event) => open(row(), event)}
                 >
                   <Show
                     when={
@@ -301,7 +416,7 @@ export default function MobileHomeSearch(props: {
                     }
                   >
                     {(agentRow) => (
-                      <AgentAvatar agent={agentRow().agent} size={40} />
+                      <AgentAvatar listed agent={agentRow().agent} size={40} />
                     )}
                   </Show>
                   <span class="mobile-home-search__copy">
@@ -313,7 +428,18 @@ export default function MobileHomeSearch(props: {
                     </Show>
                   </span>
                   <Show when={row().unread > 0}>
-                    <span class="bot-row__count" aria-hidden="true">
+                    {" "}
+                    <span
+                      class="bot-row__count"
+                      role="img"
+                      aria-label={
+                        row().unread === 1
+                          ? t(msg("1 unread message"))
+                          : t(msg("{{count}} unread messages"), {
+                              count: row().unread,
+                            })
+                      }
+                    >
                       {row().unread > 99 ? "99+" : row().unread}
                     </span>
                   </Show>
@@ -322,16 +448,47 @@ export default function MobileHomeSearch(props: {
             )}
           </For>
         </ul>
-        <Show when={results().length === 0}>
-          <p class="mobile-home-search__empty" role="status">
-            <Show
-              when={filter() === "unread" && !query().trim()}
-              fallback={<T>No agents or apps match.</T>}
+        <Switch>
+          <Match when={directory.isError()}>
+            <div class="mobile-home-search__empty" role="status">
+              <T>Couldn’t load your agents.</T>{" "}
+              <button
+                type="button"
+                class="min-h-11 min-w-11 px-2 underline"
+                onClick={(event) => void requestDirectory(event, false)}
+              >
+                <T>Try again</T>
+              </button>
+            </div>
+          </Match>
+          <Match
+            when={
+              directory.hasNextPage() &&
+              !directory.isFetching() &&
+              !directory.isPending()
+            }
+          >
+            <button
+              type="button"
+              class="min-h-11 px-2 underline"
+              onClick={(event) => void requestDirectory(event, true)}
             >
-              <T>You're all caught up.</T>
-            </Show>
-          </p>
-        </Show>
+              <T>Load more agents</T>
+            </button>
+          </Match>
+          <Match when={results().length === 0}>
+            <p class="mobile-home-search__empty" role="status">
+              <Switch fallback={<T>No agents or apps match.</T>}>
+                <Match when={directory.isPending() || directory.isFetching()}>
+                  <T>Loading agents…</T>
+                </Match>
+                <Match when={filter() === "unread" && !query().trim()}>
+                  <T>You're all caught up.</T>
+                </Match>
+              </Switch>
+            </p>
+          </Match>
+        </Switch>
         <Show when={query().trim()}>
           <button
             type="button"

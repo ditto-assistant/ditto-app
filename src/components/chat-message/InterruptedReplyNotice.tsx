@@ -21,10 +21,15 @@ export default function InterruptedReplyNotice(props: { message: Memory }) {
     const text = prompt()
     if (!text || retrying()) return
     setRetrying(true)
-    // The resend draws a fresh prompt row in the same place; drop this turn
-    // first so the reader never sees the prompt twice.
-    removeInterruptedMessage(props.message.id)
-    await requestRetryReply({ prompt: text })
+    // The resend draws a fresh prompt row in the same place; this turn goes
+    // with it, so the reader never sees the prompt twice. A resend that is held
+    // back draws none, and this one stays.
+    const id = props.message.id
+    await requestRetryReply({
+      prompt: text,
+      onSending: () => removeInterruptedMessage(id),
+    })
+    setRetrying(false)
   }
 
   return (

@@ -1,5 +1,11 @@
 import { createSignal, flush } from "solid-js"
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import SecretFormDialog, { widensSecretAccess } from "./SecretFormDialog"
@@ -34,8 +40,23 @@ vi.mock("@/hooks/useSecrets", () => ({
   useSecretsVocabulary: () => ({ isPending: true, isSuccess: false }),
 }))
 
+const projectList = vi.hoisted(() => ({
+  read: (): { name: string; projectDir: string }[] => [],
+}))
+
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useRecentProjects: (options: { enabled: () => boolean }) => ({
+    isSuccess: true,
+    isRefetchError: false,
+    get data() {
+      return options.enabled() ? projectList.read() : []
+    },
+  }),
+}))
+
 beforeEach(() => {
   vi.clearAllMocks()
+  projectList.read = () => []
   flags.discord = true
   flags.read = undefined
   mutations.put.mockResolvedValue({})
@@ -188,6 +209,126 @@ describe("secret name submission", () => {
       )
     }
   )
+})
+
+describe("secret project", () => {
+  const crm = { name: "Ditto CRM", projectDir: "ditto-crm" }
+  const fill = () => {
+    render(() => <SecretFormDialog open onClose={vi.fn()} />)
+    flush()
+    for (const [label, value] of [
+      ["Name", "DITTO_API_KEY"],
+      ["Value", "synthetic-value"],
+      ["Vault passphrase", "synthetic-test-passphrase"],
+    ]) {
+      fireEvent.input(screen.getByLabelText(label!), { target: { value } })
+      flush()
+    }
+  }
+  const save = () => {
+    fireEvent.submit(screen.getByLabelText("Name").closest("form")!)
+    flush()
+  }
+  const choose = async (option: string) => {
+    const trigger = screen.getByLabelText("Project")
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
+    const item = await screen.findByRole("menuitemradio", { name: option })
+    item.focus()
+    fireEvent.keyDown(item, { key: "Enter" })
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByRole("menuitemradio")).not.toBeInTheDocument()
+    )
+  }
+
+  it("saves the folder name of the project that was picked", async () => {
+    projectList.read = () => [
+      crm,
+      { ...crm, name: "Same folder, another agent" },
+      { name: "Nested", projectDir: "apps/nested" },
+    ]
+    fill()
+    expect(screen.getByLabelText("Project")).toHaveTextContent("All projects")
+    await choose("Ditto CRM (ditto-crm)")
+    await waitFor(() =>
+      expect(screen.getByLabelText("Project")).toHaveTextContent("Ditto CRM")
+    )
+    save()
+    expect(mutations.put).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ scope: "ditto-crm" })
+    )
+  })
+
+  it("offers each folder the vault accepts once", async () => {
+    projectList.read = () => [
+      crm,
+      { ...crm, name: "Same folder, another agent" },
+      { name: "Nested", projectDir: "apps/nested" },
+    ]
+    fill()
+    const trigger = screen.getByLabelText("Project")
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
+    const options = await screen.findAllByRole("menuitemradio")
+    expect(options.map((option) => option.textContent)).toEqual([
+      "All projects",
+      "Ditto CRM (ditto-crm)",
+      "Another project…",
+    ])
+  })
+
+  it("saves for every project when none is picked", () => {
+    projectList.read = () => [crm]
+    fill()
+    save()
+    expect(mutations.put).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ scope: "" })
+    )
+  })
+
+  it("accepts a typed project that isn't in the list, and goes back", async () => {
+    projectList.read = () => [crm]
+    fill()
+    await choose("Another project…")
+    fireEvent.input(screen.getByLabelText("Project"), {
+      target: { value: "not a folder" },
+    })
+    flush()
+    save()
+    expect(mutations.put).not.toHaveBeenCalled()
+    expect(screen.getByRole("alert")).toHaveTextContent("folder name")
+
+    fireEvent.input(screen.getByLabelText("Project"), {
+      target: { value: "coming-soon" },
+    })
+    flush()
+    save()
+    expect(mutations.put).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ scope: "coming-soon" })
+    )
+
+    fireEvent.click(screen.getByText("Choose from your projects"))
+    flush()
+    expect(screen.getByLabelText("Project")).toHaveTextContent("All projects")
+  })
+
+  it("keeps the field someone is typing in when the list arrives", () => {
+    const [list, setList] = createSignal<(typeof crm)[]>([])
+    projectList.read = list
+    fill()
+    const input = screen.getByLabelText("Project")
+    input.focus()
+    fireEvent.input(input, { target: { value: "ditto-crm" } })
+    flush()
+    setList([crm])
+    flush()
+    expect(screen.getByLabelText("Project")).toBe(input)
+    expect(input).toHaveValue("ditto-crm")
+    expect(input).toHaveFocus()
+  })
 })
 
 const unrestricted = {

@@ -106,13 +106,13 @@ const PROVIDER_ORDER = [
 ]
 
 const DEFAULT_DITTO_PICK_IDS = [
-  "google/gemini-3.1-flash-lite",
-  "google/gemini-3.1-pro-preview-customtools",
-  "openai/gpt-6-luna",
-  "kimi-k2.6",
-  "grok-4.3",
-  "openai/gpt-5.4",
-  "openai/gpt-5.5",
+  "anthropic/claude-haiku-5.5",
+  "google/gemini-helium",
+  "openai/gpt-6.2-sol",
+  "anthropic/claude-sonnet-5.6",
+  "openai/gpt-6.3-astra",
+  "anthropic/claude-opus-5.6",
+  "deepseek/deepseek-v4.1-flash-1214",
 ]
 const PROVIDER_FILTER_ORDER = PROVIDER_CATALOG_ORDER
 
@@ -380,7 +380,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       )
       return [
         {
-          title: t(msg("Search Results")),
+          title: t(msg("Search results")),
           families: groupIntoFamiliesNewestFirst(matchingModels),
         },
       ].filter((section) => section.families.length > 0)
@@ -435,7 +435,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     appendSection(t(msg("Favorites")), favorites)
     appendSection(t(msg("Ditto Picks")), dittoPicks)
     appendSection(
-      t(msg("Latest Models")),
+      t(msg("Latest models")),
       models.filter((model) => !listedModelIds.has(model.name)),
       groupIntoFamiliesNewestFirst
     )
@@ -523,12 +523,16 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     options: { close?: boolean } = {}
   ) => {
     if (!canWriteScope() || autoOnly()) return
-    maybeWarnBeforeModelSelect(model, () => {
-      const applied = selectModel(model)
-      // The composer's sheet is in the way of the draft, so picking a model
-      // is the end of the errand. Callers decide what counts as a choice.
-      if (applied && options.close && isDrawer()) props.onClose()
-    })
+    maybeWarnBeforeModelSelect(
+      model,
+      () => {
+        const applied = selectModel(model)
+        // The composer's sheet is in the way of the draft, so picking a model
+        // is the end of the errand. Callers decide what counts as a choice.
+        if (applied && options.close && isDrawer()) props.onClose()
+      },
+      { inUse: model.name === currentModelName() }
+    )
   }
 
   // The OpenRouter slug used as a model's identity in a fusion panel. Matches
@@ -567,7 +571,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
     showConfirmationDialog({
       drawerPriority: true,
-      title: t(msg("Expensive Model")),
+      title: t(msg("Expensive model")),
       content: () => (
         <div class="space-y-3">
           <div class="flex items-center gap-2 text-[var(--app-ink)]">
@@ -596,7 +600,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           </p>
         </div>
       ),
-      confirmLabel: t(msg("Switch Anyway")),
+      confirmLabel: t(msg("Switch anyway")),
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm,
@@ -1221,6 +1225,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         isOpen={!!detailModel()}
         onClose={() => setDetailModel(null)}
         returnFocusTo={detailReturnFocusTo()}
+        fusionEnabled={fusion.enabled()}
       />
     </>
   )

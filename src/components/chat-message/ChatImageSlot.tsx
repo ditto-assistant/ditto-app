@@ -21,6 +21,8 @@ export interface ChatImageSlotProps {
   alt: string
   kgID?: string
   agentId?: string
+  /** A carousel keeps only its visible slide in the tab order. */
+  tabIndex?: number
   onImageClick: (image: ContentV2) => void
 }
 
@@ -169,6 +171,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
           fallback={
             <button
               type="button"
+              tabindex={props.tabIndex}
               class="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-muted-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
               data-testid="chat-image-unavailable"
               aria-label={t(msg("Image preview unavailable"))}
@@ -186,6 +189,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
         >
           <button
             type="button"
+            tabindex={props.tabIndex}
             class="flex h-full w-full items-center justify-center px-3 text-center text-xs text-muted-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
             data-testid="chat-image-recovering"
             aria-label={t(msg("Recovering image preview..."))}
@@ -204,6 +208,7 @@ export const ChatImageSlot: Component<ChatImageSlotProps> = (props) => {
       {(src) => (
         <button
           type="button"
+          tabindex={props.tabIndex}
           class="block h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ring"
           aria-label={props.alt}
           onClick={(event) => {

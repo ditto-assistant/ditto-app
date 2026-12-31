@@ -716,7 +716,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
         })
       ),
     ],
-    expect: { text: ["Fetched Memories", "Pages Read"] },
+    expect: { text: ["Fetched memories", "Pages read"] },
   },
   {
     id: "generic-orphan-results",

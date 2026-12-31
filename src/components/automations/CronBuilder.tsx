@@ -1,6 +1,7 @@
 import { Component, createEffect, For, Show, untrack } from "solid-js"
 import { createStore } from "solid-js"
 import { msg, T, useT } from "@/i18n"
+import { isCronWithoutDay } from "./cronWithoutDay"
 
 /**
  * CronBuilder is a non-technical schedule editor: pick a frequency
@@ -52,6 +53,8 @@ export function parseCron(cron: string): BuilderState {
     return { ...base, freq: "monthly", hour: 0, minute: 0, dom: 1 }
 
   const f = c.split(/\s+/)
+  if (isCronWithoutDay(c))
+    return { ...base, freq: "weekly", hour: +f[1], minute: +f[0], days: [] }
   if (f.length !== 5) return { ...base, freq: "custom" }
   const [m, h, dom, mon, dow] = f
   if (mon !== "*") return { ...base, freq: "custom" }
@@ -93,8 +96,10 @@ function buildCron(b: BuilderState): string {
     case "daily":
       return `${b.minute} ${b.hour} * * *`
     case "weekly": {
-      const days = (b.days.length ? [...b.days] : [1]).sort((x, y) => x - y)
-      return `${b.minute} ${b.hour} * * ${days.join(",")}`
+      // No day picked: leave it out (see isCronWithoutDay) so the form asks for
+      // one instead of saving a day nobody chose.
+      const days = [...b.days].sort((x, y) => x - y)
+      return `${b.minute} ${b.hour} * * ${days.join(",")}`.trim()
     }
     case "monthly":
       return `${b.minute} ${b.hour} ${b.dom} * *`
@@ -166,6 +171,7 @@ export const CronBuilder: Component<{
   return (
     <div class="flex flex-wrap items-center gap-2">
       <select
+        aria-label={t(msg("Repeats"))}
         class={`${selectClass} w-40 shrink-0`}
         value={b.freq}
         onChange={(e) => patch({ freq: e.currentTarget.value as Freq })}
@@ -230,10 +236,22 @@ export const CronBuilder: Component<{
           />
           <T>of the month</T>
         </label>
+        {/* Cron skips a month without that day; it doesn't use the last one. */}
+        <Show when={b.dom > 28}>
+          <p class="w-full text-xs text-muted-foreground">
+            {t(msg("Months without a day {{day}} are skipped."), {
+              day: b.dom,
+            })}
+          </p>
+        </Show>
       </Show>
 
       <Show when={b.freq === "weekly"}>
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div
+          role="group"
+          aria-label={t(msg("Days"))}
+          class="flex flex-wrap items-center gap-1.5"
+        >
           <For each={DOW_LABELS}>
             {(label, i) => (
               <button

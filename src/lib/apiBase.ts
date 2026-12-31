@@ -125,10 +125,26 @@ export function isBuildAPIBasePinned(
   return getBuildAPIBaseURL(mode, buildBackendAlias) !== null
 }
 
+// The hosts customers use. The live build is unpinned so that QA can point
+// staging-app.heyditto.ai at a preview backend with `?apiBase=`, and the same
+// build is served on these hosts. Here the override is off: a link must not
+// be able to send a signed-in customer's requests, and the sign-in token they
+// carry, to another backend, or leave the app stuck on one (DITTO-4371).
+const PRODUCTION_APP_HOSTNAMES: ReadonlySet<string> = new Set([
+  "app.heyditto.ai",
+  "assistant.heyditto.ai",
+])
+
+function currentHostname() {
+  return typeof window === "undefined" ? "" : window.location.hostname
+}
+
 export function isDevAPIBaseSelectionEnabled(
   mode = MODE,
-  buildBackendAlias = BUILD_BACKEND_ALIAS
+  buildBackendAlias = BUILD_BACKEND_ALIAS,
+  hostname = currentHostname()
 ) {
+  if (PRODUCTION_APP_HOSTNAMES.has(hostname.toLowerCase())) return false
   return !isBuildAPIBasePinned(mode, buildBackendAlias)
 }
 
@@ -285,8 +301,9 @@ export function readDevAPIBaseURLFromSearch(search: string) {
   return null
 }
 
-export function hydrateDevAPIBaseURLFromQuery() {
-  if (!isDevAPIBaseSelectionEnabled()) return null
+export function hydrateDevAPIBaseURLFromQuery(hostname = currentHostname()) {
+  if (!isDevAPIBaseSelectionEnabled(MODE, BUILD_BACKEND_ALIAS, hostname))
+    return null
   if (typeof window === "undefined") return null
 
   const selected = readDevAPIBaseURLFromSearch(window.location.search)
@@ -301,8 +318,9 @@ export function hydrateDevAPIBaseURLFromQuery() {
   return selected
 }
 
-export function getConfiguredDevAPIBaseURL() {
-  if (!isDevAPIBaseSelectionEnabled()) return null
+export function getConfiguredDevAPIBaseURL(hostname = currentHostname()) {
+  if (!isDevAPIBaseSelectionEnabled(MODE, BUILD_BACKEND_ALIAS, hostname))
+    return null
   if (queryConfiguredDevAPIBaseURL) return queryConfiguredDevAPIBaseURL
   if (typeof window === "undefined") return null
 
@@ -335,13 +353,10 @@ export function clearConfiguredDevAPIBaseURL() {
   localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
 }
 
-export function getAPIBaseURL() {
-  const canonical =
-    typeof window === "undefined"
-      ? null
-      : previewServiceURL("api", window.location.hostname)
+export function getAPIBaseURL(hostname = currentHostname()) {
+  const canonical = hostname ? previewServiceURL("api", hostname) : null
   if (canonical) return canonical
-  const configured = getConfiguredDevAPIBaseURL()
+  const configured = getConfiguredDevAPIBaseURL(hostname)
   return configured ?? getDefaultAPIBaseURL()
 }
 

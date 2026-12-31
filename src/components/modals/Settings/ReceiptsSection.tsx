@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
+import { readableModelName } from "@/lib/model-display-names"
 import { formatSpendingUSD, TOKENS_PER_USD } from "@/lib/oauthSpendingConsent"
 import { formatDateTime } from "@/lib/time"
 import { useReceiptsPage } from "@/hooks/useReceiptsPage"
@@ -78,6 +79,25 @@ export function formatComputeDetail(receipt: Receipt): string | null {
   return parts.length > 0 ? parts.join(" · ") : null
 }
 
+/**
+ * What a receipt paid for, in words. Named from the model id alone, not the
+ * model catalog, so "claude-haiku-5-5" and "anthropic/claude-haiku-5.5" always
+ * read the same.
+ */
+export function receiptTitle(receipt: Receipt): string {
+  if (receipt.model) return readableModelName(receipt.model)
+  return receipt.serviceName || receipt.provider || "—"
+}
+
+/** Whether a summary line belongs to the active billing and app filters. */
+const matchesFilters = (
+  line: ReceiptSummaryLine,
+  leg: string,
+  app: string
+): boolean =>
+  (!leg || line.leg === leg) &&
+  (!app || (app === "-" ? !line.appID : line.appID === app))
+
 /** Calls in the window that match the active filters, from the summary. */
 export function matchingCalls(
   summary: readonly ReceiptSummaryLine[],
@@ -86,10 +106,7 @@ export function matchingCalls(
 ): number {
   let total = 0
   for (const line of summary) {
-    if (leg && line.leg !== leg) continue
-    if (app === "-" && line.appID) continue
-    if (app && app !== "-" && line.appID !== app) continue
-    total += line.calls
+    if (matchesFilters(line, leg, app)) total += line.calls
   }
   return total
 }
@@ -172,9 +189,12 @@ const ReceiptsSection: Component = () => {
       })
     }
   )
+  // The summary covers the whole window whatever the filters are, so narrow it
+  // here: totals for other receipts would contradict the list below them.
   const totals = createMemo(() => {
     const out: Record<string, { tokens: number; calls: number }> = {}
     for (const line of data()?.summary ?? []) {
+      if (!matchesFilters(line, leg(), app())) continue
       const entry = (out[line.leg] ??= { tokens: 0, calls: 0 })
       entry.tokens += line.dittoTokens
       entry.calls += line.calls
@@ -200,6 +220,12 @@ const ReceiptsSection: Component = () => {
   let tableTop: HTMLDivElement | undefined
   const shownPage = () => data()?.page ?? page()
   const atFirstPage = () => shownPage() === 0
+  // The pager stays when a later page fails to load, so its focused button
+  // survives and Previous leads back.
+  const showPager = () =>
+    query.isError
+      ? !atFirstPage()
+      : query.isSuccess && (!atFirstPage() || hasNext())
   // The buttons stay focusable while a page loads (aria-disabled, not
   // disabled), so keyboard focus never falls back to the document.
   const goNext = () => {
@@ -354,8 +380,8 @@ const ReceiptsSection: Component = () => {
                         {formatDateTime(r().timestamp)}
                       </td>
                       <td class="py-2 pr-3">
-                        <div class="break-words">
-                          {r().model || r().serviceName || r().provider || "—"}
+                        <div class="break-words" title={r().model || undefined}>
+                          {receiptTitle(r())}
                         </div>
                         <Show when={formatComputeDetail(r())}>
                           {(detail) => (
@@ -398,7 +424,7 @@ const ReceiptsSection: Component = () => {
             </table>
           </div>
         </Show>
-        <Show when={query.isSuccess && (!atFirstPage() || hasNext())}>
+        <Show when={showPager()}>
           <nav
             class="receipts-pager mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
             aria-label={t(msg("Receipts pages"))}

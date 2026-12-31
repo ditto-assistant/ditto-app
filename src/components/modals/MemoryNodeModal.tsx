@@ -1,5 +1,5 @@
 import { Trash } from "lucide-solid"
-import { createMemo, Show } from "solid-js"
+import { createMemo, onSettled, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   createMemoryNodeViewer,
@@ -8,6 +8,7 @@ import {
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { msg, T, useT } from "@/i18n"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { getMemoryText } from "@/lib/memory-utils"
 import { connectorMemoryDisplay } from "@/lib/memory-display"
 import { parseConnectorSource } from "@/lib/connectorTranscript"
@@ -32,6 +33,22 @@ export default function MemoryNodeModal() {
     return memory ? connectorMemoryDisplay(memory) : null
   })
 
+  // Clears both the context and the store.
+  const closeMemory = () => {
+    viewer.hideMemoryNode()
+    setStoreNodeData(null)
+    closeModal()
+  }
+
+  // The message menus in this window delete the memory themselves, and it can
+  // also be deleted from the chat behind it: don't keep showing it.
+  onSettled(() =>
+    onMemoryUpdated(({ detail }) => {
+      if (detail.action !== "deleted" || !detail.memoryId) return
+      if (detail.memoryId === nodeData()?.id) closeMemory()
+    })
+  )
+
   const handleDelete = () => {
     try {
       const data = nodeData()
@@ -39,10 +56,7 @@ export default function MemoryNodeModal() {
       if (data && typeof deleteCallback === "function") {
         deleteCallback(data)
       }
-      // Clear both context and store
-      viewer.hideMemoryNode()
-      setStoreNodeData(null)
-      closeModal()
+      closeMemory()
     } catch (error) {
       console.error("Error deleting node:", error)
       toast.error(t(msg("Failed to delete memory")))
@@ -54,7 +68,7 @@ export default function MemoryNodeModal() {
       id={ModalId.memoryNodeViewer}
       title={
         isRootNode() && !parseConnectorSource(nodeData()?.source)
-          ? t(msg("Your Prompt"))
+          ? t(msg("Your prompt"))
           : t(msg("Memory"))
       }
     >
@@ -106,6 +120,8 @@ export default function MemoryNodeModal() {
                         <>
                           {/* User prompt message - use v2 input array */}
                           <ChatMessage
+                            isMemoryView
+                            kgID={data().kgID}
                             content={prompt}
                             inputParts={data().input}
                             timestamp={data().timestamp}
@@ -119,12 +135,15 @@ export default function MemoryNodeModal() {
 
                           {/* Response message - use v2 output array */}
                           <ChatMessage
+                            isMemoryView
+                            kgID={data().kgID}
                             content={response}
                             outputParts={data().output}
                             timestamp={data().timestamp}
                             source={data().source}
                             sourceContext={data().sourceContext}
                             isUser={false}
+                            isLatestReply
                             menuProps={{
                               id: data().id,
                             }}
@@ -135,6 +154,8 @@ export default function MemoryNodeModal() {
                   >
                     {(imported) => (
                       <ChatMessage
+                        isMemoryView
+                        kgID={data().kgID}
                         outputParts={[
                           ...(data().input ?? []),
                           ...(data().output ?? []),

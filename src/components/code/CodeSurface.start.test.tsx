@@ -102,6 +102,9 @@ vi.mock("./CodeAttentionStrip", () => ({
   CodeAttentionStrip: () => null,
 }))
 vi.mock("./CodeSidebarPanel", () => ({ CodeSidebarPanel: () => null }))
+vi.mock("@/components/shell/DesktopSubscriptionLauncher", () => ({
+  default: () => <div data-testid="desktop-subscription-launcher" />,
+}))
 vi.mock("./CodeRemotePanel", () => ({
   CodeConnectedHostsStrip: () => null,
 }))
@@ -138,6 +141,13 @@ describe("Code task start progress", () => {
     mocks.models = []
     mocks.createAgentJob.mockReset()
     mocks.notifyError.mockReset()
+  })
+
+  it("offers subscription sessions from the Code start page", async () => {
+    renderSurface()
+    expect(
+      await screen.findByTestId("desktop-subscription-launcher")
+    ).toBeInTheDocument()
   })
 
   it("says the task is starting while the request is in flight", async () => {

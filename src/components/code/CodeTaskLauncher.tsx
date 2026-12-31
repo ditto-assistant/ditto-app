@@ -21,6 +21,7 @@ import {
   hostLabel,
   launchableMachines,
   launchCodingTasks,
+  launchNeedsEndpoint,
   machineDefaults,
   machineNeedsEndpoint,
   pendingStartKeys,
@@ -121,7 +122,7 @@ export function CodeTaskLauncher(): JSX.Element {
             name: hostLabel(host),
             project: resolved.project,
             harness: resolved.harness,
-            ...(machineNeedsEndpoint(host)
+            ...(launchNeedsEndpoint(host, resolved.harness)
               ? { endpoint: resolved.endpoint }
               : {}),
             inference: resolved.inference,
@@ -160,7 +161,7 @@ export function CodeTaskLauncher(): JSX.Element {
     const out: CodingTaskTarget[] = []
     for (const host of ready()) {
       const c = choiceFor(host.id)
-      const needsEndpoint = machineNeedsEndpoint(host)
+      const needsEndpoint = launchNeedsEndpoint(host, c.harness)
       if (
         c.selected &&
         c.project &&
@@ -186,7 +187,7 @@ export function CodeTaskLauncher(): JSX.Element {
   const missingEndpoint = createMemo(() =>
     ready().filter((host) => {
       const c = choiceFor(host.id)
-      return c.selected && machineNeedsEndpoint(host) && !c.endpoint
+      return c.selected && launchNeedsEndpoint(host, c.harness) && !c.endpoint
     })
   )
   const canStart = () =>
@@ -393,7 +394,8 @@ export function CodeTaskLauncher(): JSX.Element {
                   </Show>
                   <Show
                     when={
-                      machineNeedsEndpoint(host) && endpointSlugs().length > 0
+                      launchNeedsEndpoint(host, choice().harness) &&
+                      endpointSlugs().length > 0
                     }
                   >
                     <select

@@ -231,6 +231,25 @@ describe("FriendsTabContent", () => {
     })
   })
 
+  it("does not send to the previous match while a new search is pending", async () => {
+    mocks.searchQuery.data = [
+      {
+        uid: "friend-3",
+        username: "rivertan",
+        firstName: "River",
+        lastName: "Tan",
+      },
+    ]
+    render(() => <FriendsTabContent />)
+    const input = screen.getByRole("combobox")
+    await fireEvent.input(input, { target: { value: "river" } })
+    expect(await screen.findByRole("option")).toBeVisible()
+    await fireEvent.input(input, { target: { value: "sam" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    expect(mocks.sendMutation.mutate).not.toHaveBeenCalled()
+    expect(screen.queryByRole("option")).toBeNull()
+  })
+
   it("offers an email invite when the input is an email with no results", async () => {
     render(() => <FriendsTabContent />)
 

@@ -1284,6 +1284,8 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     // finished (`ok: false`) comes back unfinished.
     return {
       ...draft,
+      // What this pass charged, not what writing the draft did.
+      chargedCredits: 0,
       review: { limits: [], missing: [], overclaims: [] },
       repaired: false,
     }
@@ -1466,6 +1468,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
       issues: [],
       model: text(body.model) || "gpt-5.4-mini",
       attempts: 1,
+      chargedCredits: 153_400_000,
       ok: true,
     }
   }),

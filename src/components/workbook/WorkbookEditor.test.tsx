@@ -3,13 +3,20 @@ import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderDOM,
   screen,
   waitFor as waitForDOM,
 } from "@solidjs/testing-library"
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { IDBFactory } from "fake-indexeddb"
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DocumentAssistantValidationError } from "@/lib/documentAssistant"
+import { DittoHTTPError } from "@/types/errors"
 import WorkbookEditor from "./WorkbookEditor"
 import { newWorkbook } from "./workbookEngine"
 import * as workbookEngine from "./workbookEngine"
@@ -47,21 +54,22 @@ vi.mock("@/api/userContent", () => ({ uploadFile: mocks.upload }))
 vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: mocks.request,
 }))
-vi.mock("@tanstack/solid-query", () => ({
-  useMutation: (
-    options: () => { mutationFn: (input: unknown) => unknown }
-  ) => ({
-    isPending: false,
-    mutate: (input: unknown) => options().mutationFn(input),
-  }),
-}))
 // These functional assertions include real XLSX compression and IndexedDB
 // transactions; the full suite can exceed the DOM helper's default one second.
 const waitFor: typeof waitForDOM = (callback, options) =>
   waitForDOM(callback, { timeout: 5000, ...options })
+let client: QueryClient
+const render = (ui: () => import("@solidjs/web").JSX.Element) => {
+  client = new QueryClient()
+  return renderDOM(() => (
+    <QueryClientProvider client={client}>{ui()}</QueryClientProvider>
+  ))
+}
 let accountSequence = 0
 const previewBar = () =>
   within(document.querySelector<HTMLElement>(".preview-bar")!)
+const panel = () =>
+  within(document.querySelector<HTMLElement>(".document-assistant-sheet")!)
 const toolbar = () =>
   within(document.querySelector<HTMLElement>(".workbook-toolbar")!)
 const formulaBar = () =>
@@ -87,7 +95,11 @@ function mount(canSave: boolean | (() => boolean) = true) {
 async function seedDraft(
   baseRevision?: number,
   dirty?: boolean,
-  overrides: { isCopy?: boolean; copyArtifactId?: string } = {},
+  overrides: {
+    isCopy?: boolean
+    copyArtifactId?: string
+    sourceIdentity?: string
+  } = {},
   artifactKey = "qa-workbook"
 ) {
   const book = newWorkbook()
@@ -111,6 +123,134 @@ async function seedDraft(
   db.close()
 }
 describe("Workbook editor persistence and permissions", () => {
+  it("keeps the Library acknowledgement when a pending local write finishes", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const key = `${mocks.uid}::qa-workbook`
+    const written = Promise.withResolvers<void>()
+    let releaseLocalWrite: (() => void) | undefined
+    let writes = 0
+    const put = IDBObjectStore.prototype.put
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(
+      function (this: IDBObjectStore, value, recordKey) {
+        const request = put.call(this, value, recordKey)
+        if (recordKey !== key) return request
+        const transaction = this.transaction
+        if (++writes === 1) {
+          // Hold the actual local write's acknowledgement until the Library
+          // save succeeds, without guessing how long IndexedDB or XLSX takes.
+          Object.defineProperty(transaction, "oncomplete", {
+            set(handler) {
+              transaction.addEventListener("complete", (event) => {
+                releaseLocalWrite = () => handler.call(transaction, event)
+              })
+            },
+          })
+        } else if (writes === 2) {
+          // The quiet post-save write is queued after the held edit write.
+          transaction.addEventListener("complete", () => written.resolve())
+        }
+        return request
+      }
+    )
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Pending save" } })
+    await fireEvent.keyDown(formula, { key: "s", metaKey: true })
+    await waitFor(() =>
+      expect(screen.getByText("Saved to Library")).toBeVisible()
+    )
+    await waitFor(() => expect(releaseLocalWrite).toBeTypeOf("function"))
+    releaseLocalWrite!()
+    await written.promise
+    flush()
+    expect(screen.getByText("Saved to Library")).toBeVisible()
+
+    await fireEvent.input(formula, { target: { value: "Newer local edit" } })
+    await fireEvent.keyDown(formula, { key: "Enter" })
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+  })
+
+  it.each([
+    ["toolbar", "ctrl"],
+    ["toolbar", "meta"],
+    ["formula", "ctrl"],
+    ["formula", "meta"],
+    ["grid", "ctrl"],
+    ["grid", "meta"],
+  ] as const)("saves from the %s with %s+S", async (location, modifier) => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, {
+      target: { value: "Keyboard save fixture" },
+    })
+    flush()
+    const target =
+      location === "formula"
+        ? formula
+        : location === "grid"
+          ? screen.getByRole("button", { name: "A1: 42" })
+          : screen.getByRole("button", { name: "Download Excel workbook" })
+    target.focus()
+    expect(
+      await fireEvent.keyDown(target, {
+        key: "s",
+        ctrlKey: modifier === "ctrl",
+        metaKey: modifier === "meta",
+      })
+    ).toBe(false)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce())
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactId: "qa-workbook",
+        baseRevision: 3,
+        content: expect.stringContaining("Keyboard save fixture"),
+      })
+    )
+  })
+
+  it.each(["read-only", "repeat"])(
+    "does not save a %s shortcut",
+    async (mode) => {
+      await seedDraft(3, true)
+      mount(mode !== "read-only")
+      const cell = await screen.findByRole("button", { name: "A1: 42" })
+      expect(
+        await fireEvent.keyDown(cell, {
+          key: "s",
+          ctrlKey: true,
+          repeat: mode === "repeat",
+        })
+      ).toBe(false)
+      expect(mocks.upload).not.toHaveBeenCalled()
+      expect(mocks.update).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    { altKey: true },
+    { shiftKey: true },
+    { isComposing: true },
+    { metaKey: true },
+  ])("keeps other Save chords unhandled: %j", async (modifiers) => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(
+      await fireEvent.keyDown(save, {
+        key: "s",
+        ctrlKey: true,
+        ...modifiers,
+      })
+    ).toBe(true)
+    expect(mocks.upload).not.toHaveBeenCalled()
+  })
+
   beforeEach(() => {
     vi.resetAllMocks()
     // A save/cleanup transaction from the previous fixture must not adopt the
@@ -206,6 +346,130 @@ describe("Workbook editor persistence and permissions", () => {
       expect(screen.getByText(/Copy saved to Library/)).toBeVisible()
     )
   }
+  it("opens Find from the spreadsheet toolbar and formula bar and restores focus", async () => {
+    await seedDraft()
+    mount()
+    await screen.findByRole("button", { name: "A1: 42" })
+
+    const view = within(
+      screen.getByRole("toolbar", { name: "Spreadsheet tools" })
+    ).getByRole("button", { name: "View" })
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    for (const [trigger, modifier] of [
+      [view, { metaKey: true }],
+      [formula, { ctrlKey: true }],
+    ] as const) {
+      trigger.focus()
+      const dispatched = await fireEvent.keyDown(trigger, {
+        key: "f",
+        ...modifier,
+      })
+      expect(dispatched).toBe(false)
+      const find = screen.getByRole("textbox", { name: "Find in sheet" })
+      await waitFor(() => expect(find).toHaveFocus())
+      await fireEvent.keyDown(find, { key: "Escape" })
+      expect(
+        screen.queryByRole("textbox", { name: "Find in sheet" })
+      ).toBeNull()
+      expect(trigger).toHaveFocus()
+    }
+
+    expect(
+      await fireEvent.keyDown(view, { key: "F", metaKey: true, shiftKey: true })
+    ).toBe(true)
+    expect(screen.queryByRole("textbox", { name: "Find in sheet" })).toBeNull()
+    await fireEvent.click(view)
+    const findButton = screen.getByRole("button", { name: "Find" })
+    await fireEvent.click(findButton)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Find in sheet" })
+      ).toHaveFocus()
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Close find" }))
+    expect(findButton).toHaveFocus()
+  })
+
+  it("cancels only the cell edit on Escape and returns to the cell", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const onWindowEscape = vi.fn((event: KeyboardEvent) => {
+      if (event.key === "Escape") return event.defaultPrevented
+    })
+    window.addEventListener("keydown", onWindowEscape)
+    try {
+      const cell = firstRow().getByRole("button", { name: "A1: 42" })
+      const formula = formulaBar().getByRole("textbox", {
+        name: "Selected cell value or formula",
+      })
+      cell.focus()
+      await fireEvent.keyDown(cell, { key: "q" })
+      expect(document.activeElement).toBe(formula)
+      await fireEvent.input(formula, { target: { value: "qa" } })
+      flush()
+
+      // The file viewer closes on an Escape nobody claimed.
+      await fireEvent.keyDown(formula, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(true)
+      expect(document.activeElement).toBe(cell)
+      expect(cell).toHaveAccessibleName("A1: 42")
+      expect(formula).toHaveValue("42")
+
+      await fireEvent.keyDown(cell, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(false)
+
+      // Entering the formula bar without typing is still one step back.
+      await fireEvent.keyDown(cell, { key: "F2" })
+      expect(document.activeElement).toBe(formula)
+      await fireEvent.keyDown(formula, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(true)
+      expect(document.activeElement).toBe(cell)
+    } finally {
+      window.removeEventListener("keydown", onWindowEscape)
+    }
+  })
+
+  it("clears a half-typed cell address on Escape before the file can close", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const nameBox = formulaBar().getByRole("textbox", {
+      name: "Go to cell or range",
+    })
+    await fireEvent.input(nameBox, { target: { value: "B2" } })
+    flush()
+    expect(await fireEvent.keyDown(nameBox, { key: "Escape" })).toBe(false)
+    expect(nameBox).toHaveValue("")
+    expect(await fireEvent.keyDown(nameBox, { key: "Escape" })).toBe(true)
+  })
+
+  it("returns focus to the matching cell when Find moved beyond the visible rows", async () => {
+    const workbook = newWorkbook()
+    const sheet = workbook.worksheets[0]
+    sheet.getCell("A1").value = "Initial"
+    sheet.getCell("C145").value = "Orchid"
+    const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(bytes))
+    )
+    openAttachment("search", "https://example.com/search.xlsx")
+
+    const cell = await screen.findByRole("button", { name: "A1: Initial" })
+    cell.focus()
+    await fireEvent.keyDown(cell, { key: "f", metaKey: true })
+    const find = screen.getByRole("textbox", { name: "Find in sheet" })
+    await fireEvent.input(find, { target: { value: "Orchid" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Find next" }))
+    const match = screen.getByRole("button", { name: "C145: Orchid" })
+    expect(cell).not.toBeInTheDocument()
+    await fireEvent.keyDown(find, { key: "Escape" })
+    expect(match).toHaveFocus()
+  })
+
   it("keeps attachment copies separate with equal filenames and no artifact URL parameter", async () => {
     expect(new URLSearchParams(window.location.search).has("artifact")).toBe(
       false
@@ -705,6 +969,266 @@ describe("Workbook editor persistence and permissions", () => {
       previewBar().getByRole("button", { name: "Edit with Ditto" })
     ).toBeDisabled()
   })
+  it.each([
+    [
+      "a refusal",
+      () =>
+        Promise.reject(
+          new DittoHTTPError(503, "HTTP 503: raw words", {
+            payload: { code: "prompt_unavailable", message: "raw words" },
+          })
+        ),
+      "The AI help isn't available right now. Please try again in a few minutes.",
+    ],
+    [
+      "a timeout",
+      () =>
+        Promise.reject(new DOMException("raw words timed out", "TimeoutError")),
+      /^Nothing was lost\./,
+    ],
+    [
+      "a lost connection",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      /^Check your connection/,
+    ],
+    [
+      "an answer that broke off",
+      () =>
+        Promise.reject(
+          new DocumentAssistantValidationError("response_incomplete")
+        ),
+      /^Ditto returned an incomplete edit\./,
+    ],
+    [
+      "a request that is too large",
+      () =>
+        Promise.reject(
+          new DocumentAssistantValidationError("document_too_large")
+        ),
+      "This workbook is too large for one AI request. Use a smaller workbook.",
+    ],
+    [
+      "an answer that is no JSON",
+      () => Promise.resolve('{"type":"answer","message":"raw "words""}'),
+      /^Ditto returned an incomplete edit\./,
+    ],
+    [
+      "an answer of another shape",
+      () => Promise.resolve('{"type":"raw words"}'),
+      /^Ditto couldn't prepare that edit\./,
+    ],
+    [
+      "an edit of a sheet that isn't there",
+      () =>
+        Promise.resolve(
+          '{"type":"proposal","title":"T","message":"M","edits":[{"sheet":"raw words","address":"A1","value":1}]}'
+        ),
+      /^Ditto couldn't prepare that edit\./,
+    ],
+  ] as const)("puts %s in plain words", async (_name, answer, words) => {
+    mocks.request.mockImplementationOnce(answer)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
+    )
+    flush()
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Document editing instructions" }),
+      { target: { value: "Set A1 to 99" } }
+    )
+    flush()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Send editing request" })
+    )
+    flush()
+    await waitFor(() => expect(screen.getByText(words)).toBeVisible())
+    expect(
+      screen.queryByText(/HTTP|503|raw words|JSON|Failed to fetch|worksheet:/)
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
+    // The instruction is back in the box, and only there.
+    expect(
+      screen.getByRole("textbox", { name: "Document editing instructions" })
+    ).toHaveValue("Set A1 to 99")
+    expect(screen.queryByRole("log")).toBeNull()
+    expect(mocks.request).toHaveBeenCalledWith(
+      expect.objectContaining({ json: true })
+    )
+  })
+  const ask = async (words: string) => {
+    await fireEvent.input(
+      panel().getByRole("textbox", { name: "Document editing instructions" }),
+      { target: { value: words } }
+    )
+    flush()
+    await fireEvent.click(
+      await panel().findByRole("button", { name: "Send editing request" })
+    )
+    flush()
+  }
+  it("shows a stopped request once when it is sent again", async () => {
+    mocks.request.mockImplementationOnce(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason))
+        })
+    )
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
+    )
+    flush()
+    await ask("What is in A1?")
+    await fireEvent.click(
+      await panel().findByRole("button", { name: "Stop editing request" })
+    )
+    flush()
+    await waitFor(() =>
+      expect(
+        panel().getByRole("textbox", { name: "Document editing instructions" })
+      ).toHaveValue("What is in A1?")
+    )
+    expect(panel().queryByRole("log")).toBeNull()
+    mocks.request.mockResolvedValueOnce('{"type":"answer","message":"Nothing"}')
+    await ask("What is in A1?")
+    await waitFor(() => expect(panel().getByText("Nothing")).toBeVisible())
+    expect(panel().getAllByText("What is in A1?")).toHaveLength(1)
+  })
+  const box = () =>
+    panel().getByRole("textbox", { name: "Document editing instructions" })
+  const openAssistant = async () => {
+    await fireEvent.click(
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
+    )
+    flush()
+  }
+  it.each(["stopped", "failed"])(
+    "shows a request while it runs, and keeps a %s one beside new words",
+    async (how) => {
+      let fail!: (cause: Error) => void
+      mocks.request.mockImplementationOnce(
+        ({ signal }: { signal: AbortSignal }) =>
+          new Promise((_, reject) => {
+            fail = reject
+            signal.addEventListener("abort", () => reject(signal.reason))
+          })
+      )
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      await openAssistant()
+      await ask("First question")
+      await waitFor(() =>
+        expect(
+          within(panel().getByRole("log")).getByText("First question")
+        ).toBeVisible()
+      )
+      expect(box()).toHaveValue("")
+      await fireEvent.input(box(), { target: { value: "Something new" } })
+      flush()
+      if (how === "stopped")
+        await fireEvent.click(
+          panel().getByRole("button", { name: "Stop editing request" })
+        )
+      else fail(new TypeError("Failed to fetch"))
+      const retry = await panel().findByRole("button", { name: "Retry" })
+      expect(panel().getAllByText("First question")).toHaveLength(1)
+      expect(box()).toHaveValue("Something new")
+
+      mocks.request.mockResolvedValueOnce(
+        '{"type":"answer","message":"The answer"}'
+      )
+      await fireEvent.click(retry)
+      await waitFor(() => expect(panel().getByText("The answer")).toBeVisible())
+      expect(panel().queryByRole("button", { name: "Retry" })).toBeNull()
+      expect(panel().getAllByText("First question")).toHaveLength(1)
+      expect(box()).toHaveValue("Something new")
+    }
+  )
+  it("says at once that there is no connection, and sends nothing later", async () => {
+    mocks.request.mockRejectedValue(new TypeError("Failed to fetch"))
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await openAssistant()
+    onlineManager.setOnline(false)
+    try {
+      await ask("Set A1 to 99")
+      await waitFor(() =>
+        expect(panel().getByText(/^Check your connection/)).toBeVisible()
+      )
+      await waitFor(() => expect(box()).toHaveValue("Set A1 to 99"))
+    } finally {
+      onlineManager.setOnline(true)
+    }
+    await client.resumePausedMutations()
+    expect(client.isMutating()).toBe(0)
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+  it("shows Stop at once, and keeps nothing of a request for an account that is gone", async () => {
+    const answer = Promise.withResolvers<string>()
+    mocks.request.mockReturnValueOnce(answer.promise)
+    const [graph, setGraph] = createSignal({
+      ready: true,
+      canWrite: true,
+      kgID: "",
+    })
+    mocks.graph.mockImplementation(graph)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await openAssistant()
+    await ask("First question")
+    await fireEvent.click(
+      await panel().findByRole("button", { name: "Stop editing request" })
+    )
+    flush()
+    // The request itself has not ended yet.
+    expect(client.isMutating()).toBe(1)
+    expect(panel().queryByText("Working on your edit…")).toBeNull()
+
+    setGraph({ ready: false, canWrite: false, kgID: "elsewhere" })
+    flush()
+    answer.reject(new Error("too late"))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    setGraph({ ready: true, canWrite: true, kgID: "elsewhere" })
+    flush()
+    await waitFor(() => expect(save).toBeEnabled())
+    await openAssistant()
+    expect(box()).toHaveValue("")
+    expect(panel().queryByText("First question")).toBeNull()
+    expect(panel().queryByRole("alert")).toBeNull()
+  })
+  it("takes no request along to another workbook", async () => {
+    const answer = Promise.withResolvers<string>()
+    mocks.request.mockReturnValueOnce(answer.promise)
+    const [artifactId, setArtifactId] = createSignal("one")
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId={artifactId()}
+        artifactRevision={3}
+        canSave
+      />
+    ))
+    const assistantButton = () =>
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
+    await waitFor(() => expect(assistantButton()).toBeEnabled())
+    await openAssistant()
+    await ask("About the first one")
+    await panel().findByRole("button", { name: "Stop editing request" })
+    await fireEvent.input(box(), { target: { value: "More of it" } })
+    setArtifactId("two")
+    flush()
+    await waitFor(() =>
+      expect(document.querySelector(".document-assistant-sheet")).toBeNull()
+    )
+    answer.reject(new Error("too late"))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    await waitFor(() => expect(assistantButton()).toBeEnabled())
+    await openAssistant()
+    expect(box()).toHaveValue("")
+    expect(panel().queryByText("About the first one")).toBeNull()
+  })
   it("rejects AI results after cells changed during the request", async () => {
     let finish!: (value: string) => void
     mocks.request.mockImplementationOnce(
@@ -1001,6 +1525,97 @@ describe("Workbook editor persistence and permissions", () => {
       expect(mocks.update).not.toHaveBeenCalled()
     }
   )
+  it("takes a rename without reloading, and saves edits onto it", async () => {
+    const [file, setFile] = createSignal({ revision: 3, name: "QA.xlsx" })
+    const content = "# QA.xlsx"
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={file().revision}
+        initialFilename={file().name}
+        initialContent={content}
+      />
+    ))
+    const save = previewBar().getByRole("button", {
+      name: "Save workbook to Library",
+    })
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Keep me" } })
+    await fireEvent.blur(formula)
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+
+    setFile({ revision: 4, name: "Budget.xlsx" })
+    flush()
+    expect(previewBar().getByText("Budget.xlsx")).toBeVisible()
+    expect(screen.queryByText(/Library version changed/i)).toBeNull()
+    expect(
+      firstRow().getByRole("button", { name: "A1: Keep me" })
+    ).toBeVisible()
+    expect(
+      toolbar().getByRole("button", { name: "Undo workbook changes" })
+    ).toBeEnabled()
+
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce())
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ baseRevision: 4, title: "Budget.xlsx" })
+    )
+  })
+  it("holds unsaved edits back when a rename skipped a revision", async () => {
+    const [revision, setRevision] = createSignal(3)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={revision()}
+        initialFilename="QA.xlsx"
+        initialContent="# QA.xlsx"
+      />
+    ))
+    const save = previewBar().getByRole("button", {
+      name: "Save workbook to Library",
+    })
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Mine" } })
+    await fireEvent.blur(formula)
+    // Revision 4 was someone else's edit, and this response has no body.
+    setRevision(5)
+    flush()
+    expect(screen.getByText(/Library version changed/i)).toBeVisible()
+    expect(save).toBeDisabled()
+  })
+  it("shows the file's title and actions, but names an unsaved copy itself", async () => {
+    await seedDraft(3, true, {
+      isCopy: true,
+      sourceIdentity: JSON.stringify(["artifact", "main", "qa-workbook"]),
+    })
+    const [renaming, setRenaming] = createSignal(false)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={3}
+        initialFilename="Library.xlsx"
+        fileTitle={() => <button>Rename Library.xlsx</button>}
+        fileActions={() => <button>More</button>}
+        renamingFile={renaming()}
+      />
+    ))
+    expect(previewBar().getByRole("button", { name: "More" })).toBeVisible()
+    await waitFor(() => expect(previewBar().getByText("QA.xlsx")).toBeVisible())
+    expect(previewBar().queryByText("Rename Library.xlsx")).toBeNull()
+    // Renaming the original from the actions menu still needs its field.
+    setRenaming(true)
+    flush()
+    expect(previewBar().getByText("Rename Library.xlsx")).toBeVisible()
+  })
   it("holds a dirty open workbook when another revision arrives", async () => {
     const [remoteRevision, setRemoteRevision] = createSignal(3)
     render(() => (

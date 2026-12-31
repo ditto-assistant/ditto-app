@@ -20,7 +20,12 @@ import { preloadLocalChats } from "@/desktop/lazy-local-chats"
 import { type LocalService, localServices } from "@/desktop/local-chat-model"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import {
+  moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
+import {
   APP_LABELS,
+  followAppHistory,
   isOtherAppsContainer,
   setSidebarDrill,
   sidebarAppDisplayName,
@@ -49,8 +54,15 @@ import {
   type SidebarContextMenuTrigger,
   useSidebarContextMenus,
 } from "./contextMenus/useSidebarContextMenus"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const DRAG_THRESHOLD_PX = 5
+
+// Back and the edit controls can transfer focus before Enter is released.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 type SidebarAppEntry =
   | {
@@ -106,6 +118,7 @@ export default function ChatAppsSection(props: {
   mobile?: boolean
   onNavigate?: () => void
   onDrill?: () => void
+  registerEditEscape?: (exit: (() => void) | undefined) => void
 }) {
   const t = useT()
   const contextMenus = useSidebarContextMenus()
@@ -124,6 +137,7 @@ export default function ChatAppsSection(props: {
   const [reorderAnnouncement, setReorderAnnouncement] = createSignal("")
 
   let sectionRef: HTMLElement | undefined
+  let doneRef: HTMLButtonElement | undefined
   let gridRef: HTMLUListElement | undefined
   let activeDragCleanup: (() => void) | null = null
   let pendingHoldDragCleanup: (() => void) | null = null
@@ -145,10 +159,35 @@ export default function ChatAppsSection(props: {
     activeDragCleanup = null
   }
 
+  // Visibility changes remove the pressed button. Done stays mounted in both grids.
+  const focusDoneBeforeRemoval = (event: MouseEvent): void => {
+    if (event.detail === 0 && document.activeElement === event.currentTarget)
+      moveFocusFromPressed(event, { control: doneRef })
+  }
+
   const exitEditing = (): void => {
     cancelActiveDrag()
     clearPendingHoldDrag()
     setEditing(false)
+  }
+
+  const restoreEditButton = () =>
+    scheduleRestoreFocusIfDropped(() =>
+      sectionRef?.querySelector<HTMLButtonElement>(".bot-apps-head__btn")
+    )
+
+  // Each edit control is replaced on activation. Follow the keyboard press
+  // into the new mode unless focus has already moved elsewhere.
+  const toggleEditing = (event: MouseEvent): void => {
+    const follow =
+      event.detail === 0 && document.activeElement === event.currentTarget
+    if (editing()) {
+      exitEditing()
+      if (follow) restoreEditButton()
+    } else {
+      setEditing(true)
+      if (follow) scheduleRestoreFocusIfDropped(() => doneRef)
+    }
   }
 
   onCleanup(() => {
@@ -254,7 +293,7 @@ export default function ChatAppsSection(props: {
     if (entry.kind === "messaging") {
       setSidebarDrill({ kind: "app", provider: entry.provider })
     } else {
-      setSidebarDrill({ kind: "agent", agent: entry.agent })
+      setSidebarDrill({ kind: "agent", agent: entry.agent, appOrigin: "tile" })
     }
   }
 
@@ -543,11 +582,24 @@ export default function ChatAppsSection(props: {
     () => editing(),
     (isEditing) => {
       if (!isEditing || typeof window === "undefined") return
+      // A sheet owns Escape through its modal trap, including stacked menus.
+      // Register with it instead of racing its earlier window listener.
+      const register = props.registerEditEscape
+      if (register) {
+        register(() => {
+          if (draggingKey() !== null) return
+          exitEditing()
+          restoreEditButton()
+        })
+        return () => register(undefined)
+      }
       const onWindowKeyDown = (event: KeyboardEvent) => {
         if (event.key !== "Escape") return
         if (draggingKey() !== null) return
         event.preventDefault()
+        const inEditor = sectionRef?.contains(document.activeElement)
         exitEditing()
+        if (inEditor) restoreEditButton()
       }
       window.addEventListener("keydown", onWindowKeyDown)
       return () => {
@@ -622,19 +674,6 @@ export default function ChatAppsSection(props: {
             <span>{heading()}</span>
           </h3>
           <div class="bot-apps-head__actions">
-            <Show when={!editing() && hiddenEntries().length > 0}>
-              <button
-                type="button"
-                class="bot-apps-head__hidden-pill"
-                data-testid="apps-hidden-count"
-                aria-label={t(msg("Show {{count}} hidden apps"), {
-                  count: hiddenEntries().length,
-                })}
-                onClick={() => setEditing(true)}
-              >
-                {t(msg("{{count}} hidden"), { count: hiddenEntries().length })}
-              </button>
-            </Show>
             <Show
               when={editing()}
               fallback={
@@ -650,7 +689,8 @@ export default function ChatAppsSection(props: {
                     aria-expanded="false"
                     aria-label={t(msg("Edit apps"))}
                     title={props.mobile ? t(msg("Edit apps")) : undefined}
-                    onClick={() => setEditing(true)}
+                    onKeyDown={preventRepeatedEnter}
+                    onClick={toggleEditing}
                   >
                     <SlidersHorizontal size={14} aria-hidden="true" />
                   </TooltipTrigger>
@@ -662,10 +702,12 @@ export default function ChatAppsSection(props: {
             >
               <button
                 type="button"
+                ref={doneRef}
                 class="bot-apps-head__done"
                 data-testid="apps-edit-toggle"
                 aria-expanded="true"
-                onClick={() => exitEditing()}
+                onKeyDown={preventRepeatedEnter}
+                onClick={toggleEditing}
               >
                 <T>Done</T>
               </button>
@@ -684,7 +726,7 @@ export default function ChatAppsSection(props: {
                 <button
                   type="button"
                   class="bot-apps-empty__show"
-                  onClick={() => setEditing(true)}
+                  onClick={toggleEditing}
                 >
                   <T>Manage</T>
                 </button>
@@ -825,6 +867,14 @@ export default function ChatAppsSection(props: {
                           }}
                           onKeyDown={(event: KeyboardEvent) => {
                             if (editing()) {
+                              if (isComposingKey(event)) return
+                              if (
+                                event.altKey ||
+                                event.ctrlKey ||
+                                event.metaKey ||
+                                event.shiftKey
+                              )
+                                return
                               if (
                                 event.key === "ArrowLeft" ||
                                 event.key === "ArrowUp"
@@ -843,6 +893,7 @@ export default function ChatAppsSection(props: {
                               }
                               return
                             }
+                            preventRepeatedEnter(event)
                             press.onKeyDown(event)
                           }}
                           onClick={(event: MouseEvent) => {
@@ -851,8 +902,15 @@ export default function ChatAppsSection(props: {
                               return
                             }
                             if (longPress.consumeSuppressedClick(event)) return
+                            const app = entry()
+                            followAppHistory(
+                              event,
+                              app.kind === "messaging"
+                                ? app.provider
+                                : app.agent
+                            )
                             openEntry(
-                              entry(),
+                              app,
                               event.currentTarget instanceof HTMLElement
                                 ? event.currentTarget
                                 : null
@@ -938,6 +996,7 @@ export default function ChatAppsSection(props: {
                           }}
                           onClick={(event: MouseEvent) => {
                             event.stopPropagation()
+                            focusDoneBeforeRemoval(event)
                             hideChatApp(entry().key)
                           }}
                         >
@@ -1007,7 +1066,10 @@ export default function ChatAppsSection(props: {
                 type="button"
                 class="bot-apps-hidden__show-all"
                 data-testid="apps-show-all"
-                onClick={() => showAllChatApps()}
+                onClick={(event) => {
+                  focusDoneBeforeRemoval(event)
+                  showAllChatApps()
+                }}
               >
                 <T>Show all</T>
               </button>
@@ -1028,7 +1090,10 @@ export default function ChatAppsSection(props: {
                       aria-label={t(msg("Show {{name}}"), {
                         name: entry().label,
                       })}
-                      onClick={() => showChatApp(entry().key)}
+                      onClick={(event) => {
+                        focusDoneBeforeRemoval(event)
+                        showChatApp(entry().key)
+                      }}
                     >
                       <span class="bot-app-tile__frame">
                         <AppAvatar

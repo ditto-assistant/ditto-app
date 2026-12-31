@@ -1,7 +1,7 @@
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { activeBotFor } from "@/components/shell/activeBot"
-import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { storedPaperLook } from "@/components/shell/storedPaperLook"
 import {
   PIXEL_PALETTES,
   type PixelColor,
@@ -16,6 +16,19 @@ export interface ResolvedPixelLook {
   tint: string
   rimColor: string
   coreColor: string
+}
+
+/**
+ * The thread to look an agent's Pixel up by. An agent's own chat can have
+ * another id than the agent. Undefined for an agent that isn't in the list.
+ */
+export function threadOfAgent(
+  agentId: string,
+  agents: readonly ChatAgent[]
+): string | undefined {
+  if (agentId === "main") return agentId
+  const agent = agents.find((row) => row.id === agentId)
+  return agent && (agent.mainThreadId || agent.id)
 }
 
 /**

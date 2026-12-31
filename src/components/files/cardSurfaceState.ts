@@ -20,6 +20,9 @@ export type CardReturnTarget = {
 
 const [cardSurfaceViewSignal, setCardSurfaceView] =
   createSignal<CardSurfaceView>("chat")
+// Counts requests, not changes: the inbox can already be open under the phone
+// home, and asking for it again must still bring it forward.
+const [showCardsRequests, setShowCardsRequests] = createSignal(0)
 const [cardAttentionCountSignal, setCardAttentionCountSignal] = createSignal(0)
 const [selectedCardIDSignal, setSelectedCardIDSignal] = createSignal("")
 const [cardReturnTargetSignal, setCardReturnTargetSignal] =
@@ -33,6 +36,7 @@ export type CardReceipt = {
 }
 
 export const cardSurfaceView = cardSurfaceViewSignal
+export { showCardsRequests }
 export const cardAttentionCount = cardAttentionCountSignal
 export const selectedCardID = selectedCardIDSignal
 export const cardReturnTarget = cardReturnTargetSignal
@@ -126,6 +130,7 @@ export function showCards(returnTarget?: CardReturnTarget): void {
     setCardReturnTargetSignal(returnTarget)
   }
   setCardSurfaceView("cards")
+  setShowCardsRequests((count) => count + 1)
   persistCardSurface()
 }
 

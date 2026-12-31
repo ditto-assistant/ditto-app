@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Manage and find Library files",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose an existing folder when moving a file",
+          "description": "The move-to-folder menu now lists folders already in your Library. You can still type a name to create a new folder."
+        },
+        {
+          "type": "fixed",
+          "title": "See the right files after changing tabs",
+          "description": "Clearing a search while switching Library tabs now refreshes the results for the selected tab."
+        }
+      ]
+    }
+  ]
+}

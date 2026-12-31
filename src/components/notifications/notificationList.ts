@@ -1,6 +1,7 @@
 import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
+import { parseUrl } from "@/lib/parseUrl"
 import { plainText } from "@/lib/plainText"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
@@ -10,6 +11,7 @@ import {
   setVisibleNotificationThread,
 } from "@/lib/notificationPresence"
 import type { JSX } from "@solidjs/web"
+import type { ApprovalReview } from "./approvalReview"
 
 /**
  * The v2 notification center's store. One in-memory feed the bell, the
@@ -95,6 +97,7 @@ export function kindFromServerKind(kind: string): NotificationKind {
     // A workflow drafted from a chat is kept and waiting to be reviewed. It
     // is about a workflow, so it shares the icon; it does not block anything.
     case "workflow_draft_ready":
+    case "workflow_paused":
       return "workflow"
     case "friend_request":
     case "friend_accepted":
@@ -147,6 +150,13 @@ export type Notification = {
   read?: boolean
   /** Live decision state, independent of the alert's read or dismiss state. */
   actionable?: boolean
+  /**
+   * Shared by entries about one ongoing thing (a workflow's runs). The list
+   * shows the newest of them only.
+   */
+  groupKey?: string
+  /** A workflow run that failed: something to read, not a question. */
+  workflowFailed?: boolean
   /** Set only for a live ask matched to the exact waiting step by the inbox. */
   workflowQuestion?: {
     recipeId: string
@@ -195,10 +205,26 @@ export type Notification = {
    * queue stops getting cleared.
    */
   approvalId?: string
+  /** What the call would do and who asked, while it can be answered. */
+  approval?: ApprovalReview
+  /** Why an open request was not run, or has to be looked at again. */
+  approvalNotice?: string
   /** The tool being asked about, for the row's buttons and confirmation copy. */
   approvalTool?: string
   /** True when approving this row requires a WebAuthn passkey ceremony. */
   approvalRequiresPasskey?: boolean
+  /** The mark of the approval's row, sent back when it is allowed here. */
+  approvalMark?: string
+  /** Set while the call can only be approved on its card in the chat. */
+  approvedOnCardOnly?: boolean
+  /** Approving needs its text on the screen: the row opens the card. */
+  approvedAfterReading?: boolean
+  /** Whether the call was held in a chat, so that a card there asks for it. */
+  approvalInChat?: boolean
+  /** Nobody knows whether the approved call ran, so the person has to check. */
+  outcomeUnknown?: boolean
+  /** The chat it waits in, as far as known. */
+  approvalChat?: { graphId: string; sessionId: string }
   /** Local computer approval metadata (DITTO-3258). */
   approvalCanGrantScoped?: boolean
   approvalComputerName?: string
@@ -210,6 +236,41 @@ export type Notification = {
    * and its buttons. Never raw error text — only what the toast could show.
    */
   error?: NotificationError
+  /** The person's own provider key ran out of credit (DITTO-4622). */
+  keyCredit?: NotificationKeyCredit
+}
+
+export type NotificationKeyCredit = {
+  /** The provider's page for adding credit. Unset when it has none to link. */
+  creditUrl?: string
+}
+
+/** The credit pages the server may link (backend keystorage.go, CreditURL). */
+const CREDIT_PAGE_HOSTS: ReadonlySet<string> = new Set([
+  "openrouter.ai",
+  "platform.openai.com",
+  "platform.claude.com",
+])
+
+function knownCreditUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  const url = parseUrl(value)
+  // `host` includes a port, and an origin alone would hide a user name.
+  return url?.protocol === "https:" &&
+    CREDIT_PAGE_HOSTS.has(url.host) &&
+    !url.username &&
+    !url.password
+    ? url.href
+    : undefined
+}
+
+/** Set for the out-of-credit kind only, with its link to a known credit page. */
+export function keyCreditFromMetadata(
+  serverKind: string,
+  metadata: Record<string, unknown> | undefined
+): NotificationKeyCredit | undefined {
+  if (serverKind !== "provider_key_out_of_credit") return undefined
+  return { creditUrl: knownCreditUrl(metadata?.creditUrl) }
 }
 
 export type NotificationFeedback = {
@@ -281,6 +342,18 @@ export function errorDetailFromMetadata(
   }
 }
 
+/** Failures and questions share a server kind; the metadata tells them apart. */
+export function isWorkflowFailure(data: {
+  kind?: string
+  type?: string
+  metadata?: Record<string, unknown>
+}): boolean {
+  return (
+    (data.kind || data.type) === "workflow_needs_you" &&
+    data.metadata?.status === "failed"
+  )
+}
+
 export function fileSuggestionTargetFromNotification(data: {
   kind?: string
   type?: string
@@ -321,6 +394,10 @@ const [seenIds, setSeenIds, latestSeenIds] = storeSignal<ReadonlySet<string>>(
   new Set()
 )
 const [popoverOpen, setPopoverOpen] = createSignal(false)
+/** Unread server rows older than the pages this client has loaded. */
+const [olderUnread, setOlderUnread, latestOlderUnread] = storeSignal<number>(0)
+/** When Mark all read last cleared `olderUnread`. */
+let olderUnreadClearedAt = 0
 const [peekQueue, setPeekQueue, latestPeekQueue] = storeSignal<
   readonly string[]
 >([])
@@ -643,7 +720,11 @@ function resetLocalFeedback(): void {
  * than imported here: this module is a plain store with no network of its own,
  * and its unit tests must not need a fetch mock.
  */
-type ReadSync = (serverIds: string[]) => void
+type ReadSync = (
+  serverIds: string[],
+  /** Also read the rows past the loaded pages, which have no id here. */
+  options?: { everything: true }
+) => void
 let readSync: ReadSync | null = null
 
 export function setNotificationReadSync(sync: ReadSync | null): void {
@@ -768,6 +849,7 @@ export function setNotificationScope(scope: string): void {
   {
     resetLocalFeedback()
     seenScope = scope
+    setOlderUnread(0)
     setSeenIds(loadSeen(scope))
     setEntries(loadLocalHistory(scope))
     setPopoverOpen(false)
@@ -868,6 +950,26 @@ function upsertNotificationImpl(entry: Notification): void {
     return next
   })
   persistLocalHistory()
+  if (entry.groupKey && !entry.read) {
+    // The newer entry replaces the ones still waiting to be shown.
+    const earlier = new Set(
+      [...latestEntries().values()]
+        .filter(
+          (old) =>
+            old.id !== entry.id &&
+            old.groupKey === entry.groupKey &&
+            isGroupable(entry) &&
+            isGroupable(old) &&
+            old.timestamp <= entry.timestamp
+        )
+        .map((old) => old.id)
+    )
+    if (latestPeekQueue().some((id) => earlier.has(id))) {
+      const previousPeek = latestPeekQueue()[0]
+      setPeekQueue((queue) => queue.filter((id) => !earlier.has(id)))
+      if (previousPeek !== latestPeekQueue()[0]) startPeekTimer(true)
+    }
+  }
   if (
     shouldPresent &&
     entry.presentation !== "inbox" &&
@@ -913,13 +1015,61 @@ function removeNotificationImpl(id: string): void {
   if (wasActive) startPeekTimer(true)
 }
 
-/** The bell and history contain durable notifications only. Transient
- * receipts exist exclusively in the peek queue, including while visible. */
-export const notificationList = createMemo<Notification[]>(() =>
-  [...entries().values()]
+const newestFirst = (a: Notification, b: Notification): number =>
+  b.timestamp - a.timestamp
+
+/**
+ * Whether an entry can share a row with the rest of its group. A decision that
+ * is open, or that a socket frame has not settled yet, never can.
+ */
+const isGroupable = (entry: Notification): boolean =>
+  !!entry.groupKey &&
+  !!entry.serverId &&
+  !needsYou(entry) &&
+  !(
+    entry.serverKind === "workflow_needs_you" &&
+    entry.actionable === undefined &&
+    !entry.done
+  )
+
+/**
+ * The bell and history contain durable notifications only. Transient
+ * receipts exist exclusively in the peek queue, including while visible.
+ *
+ * A workflow that runs every hour is one row: its newest unread run, or its
+ * newest when all are read. `members` holds every loaded entry of such a row.
+ */
+const groupedList = createMemo(() => {
+  const all = [...entries().values()]
     .filter((entry) => entry.feedback?.retention !== "transient")
-    .sort((a, b) => b.timestamp - a.timestamp)
+    .sort(newestFirst)
+  const groups = new Map<string, Notification[]>()
+  for (const entry of all) {
+    if (!isGroupable(entry)) continue
+    const group = groups.get(entry.groupKey!)
+    if (group) group.push(entry)
+    else groups.set(entry.groupKey!, [entry])
+  }
+  const members = new Map<string, Notification[]>()
+  const hidden = new Set<string>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const lead =
+      group.find((entry) => isNotificationUnread(entry.id)) ?? group[0]
+    members.set(lead.id, group)
+    for (const entry of group) if (entry !== lead) hidden.add(entry.id)
+  }
+  return { rows: all.filter((entry) => !hidden.has(entry.id)), members }
+})
+
+export const notificationList = createMemo<Notification[]>(
+  () => groupedList().rows
 )
+
+/** Every entry a row of the list stands for, newest first. */
+export function notificationMembers(entry: Notification): Notification[] {
+  return groupedList().members.get(entry.id) ?? [entry]
+}
 
 /** Never infer a decision from warning severity, unread state, or a link. */
 export function needsYou(entry: Notification): boolean {
@@ -951,6 +1101,27 @@ export function canDismissNotification(entry: Notification): boolean {
   )
 }
 
+const isClearable = (entry: Notification): boolean =>
+  entry.feedback?.retention !== "transient" && canDismissNotification(entry)
+
+/** Whether Clear all has anything to remove, collapsed group rows included. */
+export const hasClearableNotifications = createMemo(() =>
+  [...entries().values()].some(isClearable)
+)
+
+/**
+ * Take every dismissible entry out of the list and return what was removed.
+ * Open decisions stay. The unread count past the loaded pages goes too: the
+ * server clears those rows with these.
+ */
+export function removeClearableNotifications(): Notification[] {
+  const cleared = [...latestEntries().values()].filter(isClearable)
+  for (const entry of cleared) removeNotification(entry.id)
+  setOlderUnread(0)
+  olderUnreadClearedAt = Date.now()
+  return cleared
+}
+
 /** Whether one entry still counts as new. Mirrors the badge's own rule. */
 export function isNotificationUnread(id: string): boolean {
   const entry = entries().get(id)
@@ -963,9 +1134,15 @@ export function isNotificationUnread(id: string): boolean {
   )
 }
 
+/**
+ * The badge. Counts unread rows past the loaded pages too: without them,
+ * dismissing an unread row pulled the next one into the page and the count
+ * went back up on reload (DITTO-4110).
+ */
 export const unreadNotificationCount = createMemo(
   () =>
-    notificationList().filter((entry) => isNotificationUnread(entry.id)).length
+    notificationList().filter((entry) => isNotificationUnread(entry.id))
+      .length + olderUnread()
 )
 
 export function markAllNotificationsSeen(): void {
@@ -987,7 +1164,11 @@ export function markAllNotificationsSeen(): void {
         entry.serverId && !entry.read && !entry.serverId.startsWith("pending:")
     )
     .map((entry) => entry.serverId as string)
-  if (serverIds.length > 0) readSync?.(serverIds)
+  if (latestOlderUnread() > 0) {
+    setOlderUnread(0)
+    olderUnreadClearedAt = Date.now()
+    readSync?.(serverIds, { everything: true })
+  } else if (serverIds.length > 0) readSync?.(serverIds)
 }
 
 /** Mark ONE entry seen — the row-tap path, so opening a row clears its badge. */
@@ -1015,9 +1196,19 @@ export function replaceServerNotifications(
   options: {
     /** When the list was requested; rows that arrived later are kept. */
     requestedAt?: number
+    /** Unread rows the server has past the end of this list. */
+    olderUnread?: number
   } = {}
 ): void {
-  untrack(() => replaceServerNotificationsImpl(rows, options.requestedAt))
+  untrack(() => {
+    // A list asked for before Mark all read still counts the rows it cleared.
+    if (
+      options.requestedAt === undefined ||
+      options.requestedAt > olderUnreadClearedAt
+    )
+      setOlderUnread(options.olderUnread ?? 0)
+    replaceServerNotificationsImpl(rows, options.requestedAt)
+  })
 }
 
 function replaceServerNotificationsImpl(
@@ -1141,6 +1332,8 @@ export function ingestSocketNotification(
       kgId?: string
       resourceType?: string
       resourceId?: string
+      groupKey?: string
+      quiet?: boolean
       metadata?: Record<string, unknown>
     }
     if (!data.title) return
@@ -1158,6 +1351,21 @@ export function ingestSocketNotification(
     )
       return
     const graphId = notificationGraphId(data.kgId ?? "", taskScope?.userId)
+    const workflowFailed = isWorkflowFailure(data)
+    // As the server does: a quiet run never hides a result that popped up and
+    // was not read yet.
+    const behindUnread =
+      !!data.quiet &&
+      serverKind === "workflow_run_finished" &&
+      [...latestEntries().values()].some(
+        (other) =>
+          !!data.groupKey &&
+          other.groupKey === data.groupKey &&
+          other.serverKind === serverKind &&
+          other.presentation !== "inbox" &&
+          !other.read &&
+          !latestSeenIds().has(other.id)
+      )
     upsertNotification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: kindFromServerKind(serverKind),
@@ -1178,6 +1386,13 @@ export function ingestSocketNotification(
             }
           : undefined,
       fileSuggestionTarget: fileSuggestionTargetFromNotification(data),
+      groupKey: data.groupKey || undefined,
+      workflowFailed: workflowFailed || undefined,
+      // A failure waits for nobody, so there is no decision to look up.
+      actionable: workflowFailed ? false : undefined,
+      // The person asked not to be interrupted for this one.
+      presentation: data.quiet ? "inbox" : undefined,
+      read: behindUnread || undefined,
       severity:
         data.severity === "warning" || data.severity === "critical"
           ? data.severity
@@ -1197,6 +1412,7 @@ export function ingestSocketNotification(
         serverKind === "error"
           ? errorDetailFromMetadata(data.metadata, data.resourceId)
           : undefined,
+      keyCredit: keyCreditFromMetadata(serverKind, data.metadata),
       timestamp: at,
     })
     return
@@ -1240,5 +1456,7 @@ export function resetNotificationsForTest(): void {
   readSync = null
   setEntries(new Map())
   setSeenIds(new Set<string>())
+  setOlderUnread(0)
+  olderUnreadClearedAt = 0
   setPopoverOpen(false)
 }

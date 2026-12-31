@@ -188,7 +188,7 @@ try {
     // aria-hidden by its background lock, which a role query cannot see.
     const viewer = page
       .locator('[data-modal-root="true"] h2')
-      .filter({ hasText: /^(Memory|Your Prompt)$/ })
+      .filter({ hasText: /^(Memory|Your prompt)$/ })
     // Setup failures are recorded too, so the sweep reaches every viewport.
     try {
       await page.keyboard.press("Escape").catch(() => {})
@@ -215,7 +215,7 @@ try {
         '[role="dialog"][data-modal-root="true"] h2'
       )
       const title = viewerHits.find((hit) =>
-        /^(Memory|Your Prompt)$/.test(hit.label)
+        /^(Memory|Your prompt)$/.test(hit.label)
       )
       inspected++
       if (!title)

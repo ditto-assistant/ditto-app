@@ -2,6 +2,7 @@ import { Info, TriangleAlert } from "lucide-solid"
 import {
   Accessor,
   createContext,
+  createMemo,
   createSignal,
   onCleanup,
   Show,
@@ -18,6 +19,7 @@ import {
   DrawerDialogContext,
 } from "@/components/ui/dialog"
 import { msg, useT } from "@/i18n"
+import { captureDialogOpener } from "@/lib/modal-accessibility"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { getNotificationPendingLabel } from "@/components/notifications/notificationActionLabel"
 import type { JSX } from "@solidjs/web"
@@ -25,18 +27,29 @@ import type { JSX } from "@solidjs/web"
 export interface ConfirmationDialogConfig {
   title: string
   /**
-   * Pass a function when the content uses components (`<T>`, `<Var>`, ...)
-   * and the dialog is requested from an event handler. Handlers run with no
+   * Plain text, or a function when the content uses components (`<T>`,
+   * `<Var>`, ...). Dialogs are requested from event handlers, which have no
    * reactive owner, and production Solid throws NoOwnerError when a component
-   * reads context there; a function is rendered later, under this provider.
+   * reads context there: the button then does nothing. A function is rendered
+   * later, under this provider. Bare JSX is a type error for that reason.
    */
-  content: JSX.Element | (() => JSX.Element)
+  content: string | (() => JSX.Element)
+  /**
+   * Shown below the text and not part of the dialog's description, so it may
+   * hold buttons. A function for the same reason as `content`.
+   */
+  notice?: () => JSX.Element
   confirmLabel?: string
   pendingLabel?: string
   cancelLabel?: string
   onConfirm?: () => unknown
   onCancel?: () => unknown
   variant?: "default" | "destructive"
+  /**
+   * Asked when it is this dialog's turn. True confirms it without showing it, because
+   * the answer was given while it waited.
+   */
+  alreadyConfirmed?: () => boolean
   /** A decision launched by the active drawer may temporarily replace it. */
   drawerPriority?: boolean
 }
@@ -58,6 +71,13 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   const [config, setConfig] = createSignal<ConfirmationDialogConfig | null>(
     null
   )
+  // What the dialog draws: the open question, or the last one once `config` is
+  // cleared. The parts below must not read `config` themselves. When a page
+  // change is still pending, they can run before the <Show> around them removes
+  // them, and reading a cleared config there stops every update in the app.
+  const shown = createMemo<ConfirmationDialogConfig>(
+    (last) => config() ?? last ?? { title: "", content: "" }
+  )
   const [open, setOpen] = createSignal(false)
   const [pendingAction, setPendingAction] = createSignal<
     "confirm" | "cancel" | null
@@ -66,6 +86,8 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   const [error, setError] = createSignal("")
   type Request = {
     config: ConfirmationDialogConfig
+    /** Read at request time: the menu it came from can be gone at open. */
+    opener: HTMLElement | null
     resolve?: (confirmed: boolean) => void
     presented?: boolean
   }
@@ -82,6 +104,11 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     if (disposed || activeRequest || closeTimer !== undefined) return
     const next = requests.shift()
     if (!next) return
+    if (next.resolve && next.config.alreadyConfirmed?.()) {
+      next.resolve(true)
+      openNext()
+      return
+    }
     activeRequest = next
     setConfig(next.config)
     setError("")
@@ -119,13 +146,13 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   }
 
   const showConfirmationDialog = (newConfig: ConfirmationDialogConfig) => {
-    enqueue({ config: newConfig })
+    enqueue({ config: newConfig, opener: captureDialogOpener() })
   }
 
   const requestConfirmation: ConfirmationDialogContextType["requestConfirmation"] =
     (newConfig) =>
       new Promise<boolean>((resolve) => {
-        enqueue({ config: newConfig, resolve })
+        enqueue({ config: newConfig, opener: captureDialogOpener(), resolve })
       })
 
   const finish = (request: Request, confirmed: boolean) => {
@@ -219,6 +246,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
 
       <Dialog
         drawerPriority={config()?.drawerPriority ?? false}
+        returnFocusTo={() => activeRequest?.opener}
         open={open()}
         onOpenChange={(next) => {
           if (!next) handleCancel()
@@ -251,22 +279,23 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
               <div class="top-drawer-feedback-heading">
                 <span class="top-drawer-feedback-icon" aria-hidden="true">
                   <Show
-                    when={config()!.variant === "destructive"}
+                    when={shown().variant === "destructive"}
                     fallback={<Info size={20} />}
                   >
                     <TriangleAlert size={20} />
                   </Show>
                 </span>
                 <DialogTitle class="top-drawer-feedback-title">
-                  {config()!.title}
+                  {shown().title}
                 </DialogTitle>
               </div>
               <DialogDescription
                 as="div"
                 class="top-drawer-feedback-description w-full"
               >
-                {config()!.content}
+                {shown().content}
               </DialogDescription>
+              {shown().notice?.()}
             </DialogHeader>
             <Show when={error()}>
               <div role="alert" class="feedback-dialog-error">
@@ -287,25 +316,25 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
               >
                 <span class="notification-action-label">
                   <span class="is-reserved" aria-hidden="true">
-                    {config()!.confirmLabel || t(msg("Confirm"))}
+                    {shown().confirmLabel || t(msg("Confirm"))}
                   </span>
                   <span class="is-reserved" aria-hidden="true">
-                    {config()!.pendingLabel ||
+                    {shown().pendingLabel ||
                       t(
                         getNotificationPendingLabel(
-                          config()!.confirmLabel || t(msg("Confirm"))
+                          shown().confirmLabel || t(msg("Confirm"))
                         )
                       )}
                   </span>
                   <span class="is-current">
                     {pendingAction() === "confirm"
-                      ? config()!.pendingLabel ||
+                      ? shown().pendingLabel ||
                         t(
                           getNotificationPendingLabel(
-                            config()!.confirmLabel || t(msg("Confirm"))
+                            shown().confirmLabel || t(msg("Confirm"))
                           )
                         )
-                      : config()!.confirmLabel || t(msg("Confirm"))}
+                      : shown().confirmLabel || t(msg("Confirm"))}
                   </span>
                 </span>
               </Button>
@@ -321,7 +350,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
               >
                 <span class="notification-action-label">
                   <span class="is-reserved" aria-hidden="true">
-                    {config()!.cancelLabel || t(msg("Cancel"))}
+                    {shown().cancelLabel || t(msg("Cancel"))}
                   </span>
                   <span class="is-reserved" aria-hidden="true">
                     {t(msg("Canceling…"))}
@@ -329,7 +358,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
                   <span class="is-current">
                     {pendingAction() === "cancel"
                       ? t(msg("Canceling…"))
-                      : config()!.cancelLabel || t(msg("Cancel"))}
+                      : shown().cancelLabel || t(msg("Cancel"))}
                   </span>
                 </span>
               </Button>

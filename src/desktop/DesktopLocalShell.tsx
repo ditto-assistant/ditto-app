@@ -1,4 +1,6 @@
 import { Cloud, Lock } from "lucide-solid"
+import ReplyPixel, { createPixelPlace } from "@/components/pixel3d/ReplyPixel"
+import { selectableReply } from "@/components/pixel3d/selectedReply"
 import {
   createMemo,
   createSignal,
@@ -7,6 +9,7 @@ import {
   onSettled,
   Show,
 } from "solid-js"
+import { BLOCKED_ACCOUNT_MESSAGE } from "@/lib/blockedAccount"
 import { markStudioShell } from "@/lib/studioShellMark"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import ComposerFrame from "@/components/shell/ComposerFrame"
@@ -68,6 +71,8 @@ import type {
 } from "./local-chat-model"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import DesktopGammaPanel from "./DesktopGammaPanel"
+import { CloudEnginesPausedNotice } from "./CloudEnginesPausedNotice"
+import { LocalChatDataNotice } from "./LocalChatDataNotice"
 import {
   GAMMA_ENGINE_ID,
   GAMMA_INSUFFICIENT_BALANCE,
@@ -110,28 +115,28 @@ const CLOUD_FEATURES: {
 }[] = [
   {
     id: "connectors",
-    label: "Cloud Connectors",
+    label: "Cloud connectors",
     description:
       "Connect Gmail, Slack, Discord, Telegram, Calendar, and Google Drive with Ditto Cloud.",
     icon: "plug",
   },
   {
     id: "workflows",
-    label: "Cloud Workflows",
+    label: "Cloud workflows",
     description:
       "Run scheduled automations and background agents even when this laptop is asleep.",
     icon: "workflow",
   },
   {
     id: "computers",
-    label: "Cathedral Cloud Computers",
+    label: "Cathedral cloud computers",
     description:
       "Launch managed cloud sandboxes and full-stack coding agents on Ditto Cloud.",
     icon: "code-mode",
   },
   {
     id: "sync",
-    label: "Cloud Memory Sync",
+    label: "Cloud memory sync",
     description:
       "Sync your local memories across mobile, web, and all your computers.",
     icon: "cloud",
@@ -235,8 +240,10 @@ export default function DesktopLocalShell() {
   let copiedResetTimer: ReturnType<typeof setTimeout> | undefined
   let slackSearchTimer: ReturnType<typeof setTimeout> | undefined
   let signInRunId = 0
+  let disposed = false
 
   onCleanup(() => {
+    disposed = true
     unsubscribeCapabilities?.()
     unsubscribeCapabilities = undefined
     if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
@@ -275,6 +282,30 @@ export default function DesktopLocalShell() {
     )
   })
 
+  // The main process keeps this choice and applies it. This only shows it.
+  const [excerptChange, setExcerptChange] = createSignal<string[] | null>(null)
+  const excerptEngines = () => excerptChange() ?? env()?.excerptEngines ?? []
+  const handleExcerptsChange = async (engineId: string, allowed: boolean) => {
+    const result = await window.dittoDesktop?.capabilities
+      ?.localChatSetExcerpts?.(LOCAL_UID, { engineId, allowed })
+      .catch(() => null)
+    if (!result?.ok) toast.error(t(msg("Couldn't change that. Try again.")))
+    else if (result.value) setExcerptChange(result.value)
+  }
+  // Ditto Router (gamma) never receives local excerpts, and an engine on this
+  // computer sends them nowhere, so neither has anything to ask.
+  const excerptChoiceEngine = () => {
+    const engine = activeEngine()
+    return engine && !engine.onDevice && engine.id !== GAMMA_ENGINE_ID
+      ? engine
+      : null
+  }
+  const sharesExcerpts = (engineId: string) =>
+    excerptEngines().includes(engineId)
+  // The main process refuses these sends itself. This only says why.
+  const cloudPaused = () =>
+    env()?.pausedFeatures?.includes("local-chat-cloud-engines") ?? false
+  const engineIsPaused = () => cloudPaused() && !activeEngine()?.onDevice
   const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
   const showGammaPanel = () =>
     Boolean(gammaWallet()) &&
@@ -758,9 +789,11 @@ export default function DesktopLocalShell() {
       if (!outcome.ok) {
         if (outcome.code !== "cancelled") {
           toast.error(
-            outcome.code === "timeout"
-              ? t(msg("Sign-in timed out. Try again."))
-              : t(msg("Could not complete Ditto sign-in. Try again."))
+            outcome.code === "blocked"
+              ? t(BLOCKED_ACCOUNT_MESSAGE)
+              : outcome.code === "timeout"
+                ? t(msg("Sign-in timed out. Try again."))
+                : t(msg("Could not complete Ditto sign-in. Try again."))
           )
         }
       } else {
@@ -796,12 +829,46 @@ export default function DesktopLocalShell() {
     return fresh
   }
 
+  let recheckingPause = false
   const handleSend = async (e?: Event) => {
     e?.preventDefault()
     const text = prompt().trim()
     const engine = activeEngine()
     const bridge = window.dittoDesktop?.capabilities
     if (!text || !engine || !bridge?.localChatSend || isSending()) return
+    if (engineIsPaused()) {
+      // The pause may have ended since.
+      if (recheckingPause) return
+      recheckingPause = true
+      const session = activeSessionId()
+      let latest: DesktopLocalEnvironment | null = null
+      try {
+        const result = await bridge.localChatEnv?.(LOCAL_UID)
+        if (result?.ok) latest = result.value
+      } catch {
+        // Unknown, so the message goes on to the main process, which decides.
+      } finally {
+        recheckingPause = false
+      }
+      // Whatever the person changed while waiting wins over this click.
+      const unchanged =
+        !disposed &&
+        !isSending() &&
+        prompt().trim() === text &&
+        activeSessionId() === session &&
+        activeEngine()?.id === engine.id
+      const offered =
+        !latest ||
+        engine.id === GAMMA_ENGINE_ID ||
+        latest.engines.some((item) => item.id === engine.id)
+      if (latest && !disposed) setEnv(latest)
+      if (
+        !unchanged ||
+        !offered ||
+        latest?.pausedFeatures?.includes("local-chat-cloud-engines")
+      )
+        return
+    }
 
     setErrorText(null)
     setPrompt("")
@@ -889,12 +956,16 @@ export default function DesktopLocalShell() {
         engineId: engine.id,
         ...(trialSession ? { trialSession } : {}),
       })
+      if (result.ok && result.value.memorySaved === false)
+        toast.info(t(msg("This chat was saved, but not added to memory.")))
       if (!result.ok) {
+        const paused = result.code === "feature-paused"
+        if (paused) void refreshEnvironment()
         if (sendSeq === activeSendSeq) {
           activeSendRunId = null
           setSendingSessionId(null)
           rollbackOptimistic()
-          if (!errorText()) {
+          if (!paused && !errorText()) {
             setErrorText(
               t(
                 msg(
@@ -1014,6 +1085,24 @@ export default function DesktopLocalShell() {
     void window.dittoDesktop?.capabilities?.memoryScan?.(LOCAL_UID)
   }
 
+  const handleAddCodingChats = async () => {
+    const result = await window.dittoDesktop?.capabilities
+      ?.memoryAddCodingChats?.(LOCAL_UID)
+      .catch(() => null)
+    if (!result?.ok) toast.error(t(msg("The scan stopped. Try again.")))
+    void refreshMemories()
+  }
+
+  const handleRemoveCodingChats = async () => {
+    const result = await window.dittoDesktop?.capabilities
+      ?.memoryRemoveCodingChats?.(LOCAL_UID)
+      .catch(() => null)
+    if (result?.ok) toast.success(t(msg("Removed Codex and Cursor chats.")))
+    else toast.error(t(msg("Couldn't finish removing those chats. Try again.")))
+    void refreshMemories()
+    void handleSearchMemories(memoryQuery())
+  }
+
   const startNewChat = () => {
     setActiveSessionId(null)
     setMessages([])
@@ -1067,6 +1156,30 @@ export default function DesktopLocalShell() {
         <T>Skip to main content</T>
       </a>
 
+      {/* Fixed top-left sidebar toggle matching Shell.tsx, before the
+          sidebar so that Tab reaches it first (DITTO-4084) */}
+      <div class="shell-sidebar-controls">
+        <button
+          type="button"
+          class="studio-icon-button shell-sidebar-toggle"
+          aria-label={
+            sidebarCollapsed()
+              ? t(msg("Expand sidebar"))
+              : t(msg("Collapse sidebar"))
+          }
+          title={
+            sidebarCollapsed()
+              ? t(msg("Expand sidebar"))
+              : t(msg("Collapse sidebar"))
+          }
+          aria-expanded={!sidebarCollapsed() ? "true" : "false"}
+          aria-controls="desktop-local-context-pane"
+          onClick={toggleSidebar}
+        >
+          <BrandIcon name="sidebar" />
+        </button>
+      </div>
+
       {/* Left sidebar using the universal Studio paned sidebar + collapsed icon rail */}
       <aside
         class="desktop-sidebar"
@@ -1106,12 +1219,12 @@ export default function DesktopLocalShell() {
               {/* Local chats */}
               <section
                 class="studio-section"
-                aria-label={t(msg("Local Chats"))}
+                aria-label={t(msg("Local chats"))}
               >
                 <div class="studio-section-head">
                   <span class="studio-section-toggle">
                     <span>
-                      <T>Local Chats</T>
+                      <T>Local chats</T>
                     </span>
                   </span>
                 </div>
@@ -1171,12 +1284,12 @@ export default function DesktopLocalShell() {
               {/* Local memories (Turso ditto-harness + folder index) */}
               <section
                 class="studio-section desktop-local-section-divider"
-                aria-label={t(msg("Local Memories"))}
+                aria-label={t(msg("Local memories"))}
               >
                 <div class="studio-section-head">
                   <span class="studio-section-toggle">
                     <span>
-                      <T>Local Memories</T>
+                      <T>Local memories</T>
                     </span>
                   </span>
                   <div class="studio-section-actions">
@@ -1655,29 +1768,6 @@ export default function DesktopLocalShell() {
         </div>
       </aside>
 
-      {/* Fixed top-left sidebar toggle matching Shell.tsx */}
-      <div class="shell-sidebar-controls">
-        <button
-          type="button"
-          class="studio-icon-button shell-sidebar-toggle"
-          aria-label={
-            sidebarCollapsed()
-              ? t(msg("Expand sidebar"))
-              : t(msg("Collapse sidebar"))
-          }
-          title={
-            sidebarCollapsed()
-              ? t(msg("Expand sidebar"))
-              : t(msg("Collapse sidebar"))
-          }
-          aria-expanded={!sidebarCollapsed() ? "true" : "false"}
-          aria-controls="desktop-local-context-pane"
-          onClick={toggleSidebar}
-        >
-          <BrandIcon name="sidebar" />
-        </button>
-      </div>
-
       {/* Main stage with universal liquid-glass header + chat feed + ComposerFrame */}
       <div class="shell-stage">
         <header
@@ -1929,9 +2019,16 @@ export default function DesktopLocalShell() {
                                   <T>
                                     Chat immediately with your local CLIs,
                                     environment API keys, or $1 free Bittensor
-                                    inference. Memories stay privately on your
-                                    computer in Turso.
-                                  </T>
+                                    inference. Chats are saved on this computer.
+                                  </T>{" "}
+                                  <Show
+                                    when={env()?.harnessAvailable === false}
+                                  >
+                                    <T>
+                                      This version doesn't turn them into
+                                      memories yet.
+                                    </T>
+                                  </Show>
                                 </p>
                                 <Show when={env()?.btcliDetected}>
                                   <span class="desktop-local-badge desktop-local-btcli-pill">
@@ -1946,6 +2043,26 @@ export default function DesktopLocalShell() {
                             <For each={messages()}>
                               {(message) => {
                                 const isUser = () => message.role === "user"
+                                const pixelPlace = createPixelPlace()
+                                const Pixel = (pixel: {
+                                  underReply?: boolean
+                                }) => (
+                                  <ReplyPixel
+                                    onSlot={
+                                      pixel.underReply
+                                        ? undefined
+                                        : pixelPlace.onSlot
+                                    }
+                                    away={
+                                      pixelPlace.nameInView() ===
+                                      !!pixel.underReply
+                                    }
+                                    replyId={message.id}
+                                    latest={
+                                      message.id === messages().at(-1)?.id
+                                    }
+                                  />
+                                )
                                 return (
                                   <div
                                     class={[
@@ -1955,7 +2072,16 @@ export default function DesktopLocalShell() {
                                         : "is-assistant is-assistant-bubble has-response-layout items-start",
                                     ]}
                                   >
-                                    <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                    <div
+                                      class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative"
+                                      ref={(element) => {
+                                        if (!isUser())
+                                          selectableReply(
+                                            element,
+                                            () => message.id
+                                          )
+                                      }}
+                                    >
                                       <Card class="chat-message-card py-0">
                                         <CardContent class="p-3 sm:p-4 relative">
                                           <Show
@@ -1963,6 +2089,7 @@ export default function DesktopLocalShell() {
                                             fallback={
                                               <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                                 <div class="chat-assistant-who not-prose">
+                                                  <Pixel />
                                                   <T>Ditto</T>
                                                 </div>
                                                 <MarkdownRenderer
@@ -1986,6 +2113,7 @@ export default function DesktopLocalShell() {
                                       when={!isUser() && message.content.trim()}
                                     >
                                       <div class="chat-message-meta desktop-local-message-actions">
+                                        <Pixel underReply />
                                         <button
                                           type="button"
                                           class="desktop-local-copy-btn"
@@ -2029,6 +2157,7 @@ export default function DesktopLocalShell() {
                                     <CardContent class="p-3 sm:p-4 relative">
                                       <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                         <div class="chat-assistant-who not-prose">
+                                          <ReplyPixel streaming written />
                                           <T>Ditto</T>
                                         </div>
                                         <MarkdownRenderer
@@ -2059,18 +2188,17 @@ export default function DesktopLocalShell() {
                                     <CardContent class="p-3 sm:p-4 relative">
                                       <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                         <div class="chat-assistant-who not-prose">
+                                          <ReplyPixel streaming />
                                           <T>Ditto</T>
                                         </div>
                                         <div
-                                          class="chat-typing-dots"
+                                          class="chat-typing-label"
                                           role="status"
                                           aria-label={t(
                                             msg("Ditto is thinking")
                                           )}
                                         >
-                                          <span />
-                                          <span />
-                                          <span />
+                                          {t(msg("Thinking..."))}
                                         </div>
                                       </div>
                                     </CardContent>
@@ -2119,6 +2247,17 @@ export default function DesktopLocalShell() {
                         onSubmit={handleSend}
                         class="desktop-local-composer-form"
                       >
+                        <Show when={cloudPaused()}>
+                          <CloudEnginesPausedNotice />
+                        </Show>
+                        <Show when={!engineIsPaused() && activeEngine()}>
+                          {(engine) => (
+                            <LocalChatDataNotice
+                              engine={engine()}
+                              allowed={sharesExcerpts(engine().id)}
+                            />
+                          )}
+                        </Show>
                         <ComposerFrame
                           class="composer-form-body desktop-local-composer px-3 py-2 relative w-full"
                           data-composer-mode={composerMode()}
@@ -2232,6 +2371,37 @@ export default function DesktopLocalShell() {
                                 )}
                               </Show>
 
+                              <Show when={excerptChoiceEngine()}>
+                                {(engine) => (
+                                  <button
+                                    type="button"
+                                    data-testid="local-excerpts-toggle"
+                                    class="composer-context-chip"
+                                    role="switch"
+                                    aria-label={t(msg("Local excerpts"))}
+                                    aria-describedby="local-chat-data-notice"
+                                    aria-checked={
+                                      sharesExcerpts(engine().id)
+                                        ? "true"
+                                        : "false"
+                                    }
+                                    onClick={() =>
+                                      void handleExcerptsChange(
+                                        engine().id,
+                                        !sharesExcerpts(engine().id)
+                                      )
+                                    }
+                                  >
+                                    <BrandIcon name="folder" size={16} />
+                                    <span>
+                                      {sharesExcerpts(engine().id)
+                                        ? t(msg("Local excerpts: on"))
+                                        : t(msg("Local excerpts: off"))}
+                                    </span>
+                                  </button>
+                                )}
+                              </Show>
+
                               <Show when={env()?.t3Detected}>
                                 <span class="desktop-local-badge desktop-local-t3-ready">
                                   t3 CLI ready
@@ -2270,6 +2440,37 @@ export default function DesktopLocalShell() {
                                     <T>Index a folder for memories</T>
                                   </span>
                                 </DropdownMenuItem>
+                                <Show
+                                  when={memoryStatus()?.codingChats === false}
+                                >
+                                  <DropdownMenuItem
+                                    class="composer-context-menu-item"
+                                    onSelect={handleAddCodingChats}
+                                  >
+                                    <BrandIcon name="search" size={16} />
+                                    <span>
+                                      <T>Index Codex and Cursor chats</T>
+                                    </span>
+                                  </DropdownMenuItem>
+                                </Show>
+                                <Show
+                                  when={
+                                    memoryStatus()?.codingChats ||
+                                    memoryStatus()?.hasCodingChats
+                                  }
+                                >
+                                  <DropdownMenuItem
+                                    class="composer-context-menu-item"
+                                    onSelect={() =>
+                                      void handleRemoveCodingChats()
+                                    }
+                                  >
+                                    <BrandIcon name="reset" size={16} />
+                                    <span>
+                                      <T>Remove Codex and Cursor chats</T>
+                                    </span>
+                                  </DropdownMenuItem>
+                                </Show>
                                 <DropdownMenuItem
                                   class="composer-context-menu-item"
                                   onSelect={handleRescanMemories}

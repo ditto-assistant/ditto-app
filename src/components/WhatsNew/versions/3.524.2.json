@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A clearer desktop sign-in",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when launcher sign-in is in progress",
+          "description": "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in."
+        }
+      ]
+    }
+  ]
+}

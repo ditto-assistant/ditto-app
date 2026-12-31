@@ -7,6 +7,7 @@ import type {
   ComposerRichEditorProps,
   ComposerRichEditor as RichEditor,
 } from "./ComposerRichEditor"
+import { isComposingKey } from "@/lib/isComposingKey"
 // Kept with the app stylesheet, whose composer rules are written to follow it.
 import "./composerRichEditor.css"
 
@@ -107,7 +108,7 @@ export function ComposerEditor(props: ComposerRichEditorProps) {
   })
 
   const onPlainKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return
+    if (isComposingKey(event)) return
     // As in the rich editor: these Enters are line breaks, which the field
     // makes itself. Every other key is the owner's to act on first.
     const lineBreak =

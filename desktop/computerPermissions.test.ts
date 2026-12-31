@@ -55,6 +55,29 @@ vi.mock("electron", () => ({
   },
 }))
 
+describe("composeComputerUseCapabilities", () => {
+  const permissions = {
+    accessibility: true,
+    screenRecording: true,
+    checkedAt: "2026-12-27T00:00:00.000Z",
+  }
+
+  it.each([true, false])(
+    "reports browser control %s, so the backend never mistakes it for an old build",
+    async (browserControlEnabled) => {
+      const { composeComputerUseCapabilities } =
+        await import("./computerPermissions")
+      expect(
+        composeComputerUseCapabilities({
+          permissions,
+          browserControlEnabled,
+          autonomousSocialOrigins: [],
+        })
+      ).toEqual({ ...permissions, browserCdp: browserControlEnabled })
+    }
+  )
+})
+
 describe("Computer Use permissions preload", () => {
   beforeEach(() => {
     electron.invoked.length = 0

@@ -46,12 +46,12 @@ function feed(options: { height?: number; viewport?: number } = {}) {
   el.getBoundingClientRect = () =>
     ({ top: 0, bottom: state.viewport, height: state.viewport }) as DOMRect
   /** A row whose bottom edge sits `fromBottom()` px above the viewport bottom. */
-  const addRow = (id: string, fromBottom: () => number) => {
+  const addRow = (id: string, fromBottom: () => number, height = 100) => {
     const row = document.createElement("div")
     row.dataset.messageId = id
     row.getBoundingClientRect = () => {
       const bottom = state.viewport - fromBottom()
-      return { top: bottom - 100, bottom, height: 100 } as DOMRect
+      return { top: bottom - height, bottom, height } as DOMRect
     }
     content.appendChild(row)
     return row
@@ -297,6 +297,28 @@ describe("reveal (DITTO-2108)", () => {
     controller.dispose()
   })
 
+  it("centres a row that fits, but shows the start of one that does not (DITTO-4888)", () => {
+    const { el, content, state, addRow } = feed({ height: 5000, viewport: 600 })
+    el.style.scrollPaddingTop = "40px"
+    const controller = createChatScrollController(el, content)
+    // The visible area is 40..600, so its centre is 320.
+    const short = addRow("short", () => 1000 + state.top)
+    controller.reveal(short, { block: "center" })
+    expect(short.getBoundingClientRect().top).toBe(270)
+
+    // Taller than the visible 560px: from below and from above, its start
+    // lands below the header instead of its middle landing in the centre.
+    const tall = addRow("tall", () => 1000 + state.top, 1400)
+    for (const from of [0, -4400]) {
+      el.scrollTop = from
+      controller.reveal(tall, { block: "center" })
+      expect(tall.getBoundingClientRect().top).toBe(40)
+      controller.reveal(tall, { block: "center", insetPx: 48 })
+      expect(tall.getBoundingClientRect().top).toBe(88)
+    }
+    controller.dispose()
+  })
+
   it("falls back to scrollIntoView outside the feed and honors start insetPx", () => {
     const outside = document.createElement("div")
     outside.style.scrollMarginTop = "4px"
@@ -383,6 +405,21 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
         .getBoundingClientRect().top
     )
     expect(window.__dittoChatScrollWrites?.lift).toBe(1)
+  })
+
+  it("keeps the prompt below a clear header that covers the top of the feed", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    el.style.setProperty("scroll-padding-top", "56px")
+    let turnHeight = 532
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+    expect(state.top).toBe(0)
+    turnHeight = 900
+    resize()
+    expect(state.top).toBe(-368)
   })
 
   it("waits for the send's own row instead of lifting the previous turn", () => {

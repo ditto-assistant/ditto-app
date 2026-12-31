@@ -1,11 +1,18 @@
-import { FileText, ImageIcon, Search } from "lucide-solid"
+import { ImageIcon, Search } from "lucide-solid"
 import type { JSX } from "@solidjs/web"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import { Button } from "@/components/ui/button"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Loading,
+  Show,
+} from "solid-js"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { msg, T, useT } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isImageArtifact, safeBrowserURL } from "@/lib/artifactTypes"
 import {
   type ChatSearchHit,
@@ -17,13 +24,17 @@ import {
   revealElement,
 } from "@/lib/chat/scrollController"
 import { queryData } from "@/lib/queryData"
-import { formatChatTimestamp } from "@/lib/time"
 import {
-  type ChatSearchMediaTab,
-  focusRequest,
-  takeChatSearchRequest,
-} from "./chatSearchRequest"
+  moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
+import { formatChatTimestamp } from "@/lib/time"
+import ConversationContext from "./ConversationContext"
+import { conversationContext } from "./conversationContextData"
+import { focusRequest, takeChatSearchRequest } from "./chatSearchRequest"
 import "./ChatSearchMedia.css"
+
+type ChatLibraryTab = "files" | "links" | "media"
 
 // Room above a revealed message so it does not sit under the feed's edge.
 const REVEAL_MARGIN_PX = 16
@@ -64,10 +75,10 @@ export function revealChatMessage(
 }
 
 /**
- * Search and media for the open chat (DITTO-1996): its messages matched on
- * the client, and the images and files sent in it. Chat attachments are
- * stored under the chat's id, so the agent artifact list scoped to that id
- * is this chat's media.
+ * Search and library for the open chat (DITTO-1996). Typing matches its
+ * messages on the client; with nothing typed, one set of tabs lists its files,
+ * links and media. Chat attachments are stored under the chat's id, so the
+ * agent artifact list scoped to that id is this chat's media.
  */
 export default function ChatSearchMedia(props: {
   threadId: string
@@ -75,34 +86,68 @@ export default function ChatSearchMedia(props: {
 }): JSX.Element {
   const t = useT()
   const history = useConversationHistory()
-  const [tab, setTab] = createSignal<ChatSearchMediaTab>("messages")
+  const [chosenTab, setTab] = createSignal<ChatLibraryTab>()
   const [query, setQuery] = createSignal("")
   let input: HTMLInputElement | undefined
 
-  const activeTab = tab
-  const selectTab = (next: ChatSearchMediaTab) => setTab(next)
+  const context = createMemo(() => conversationContext(history.messages()))
+  // Until someone picks a tab, open on the one that has something in it.
+  const activeTab = (): ChatLibraryTab =>
+    chosenTab() ??
+    (context().files.length === 0 && context().sources.length > 0
+      ? "links"
+      : "files")
+  createEffect(
+    () => props.threadId,
+    () => {
+      setTab(undefined)
+      setQuery("")
+    },
+    { defer: true }
+  )
   // Each header request opens its tab and focuses the field, including one
   // made while the panel was already open (Solid 2: the first argument is the
   // tracked source, the second the effect).
   createEffect(focusRequest, () => {
     const requested = takeChatSearchRequest()
     if (!requested) return
-    setTab(requested)
     if (requested === "messages")
       queueMicrotask(() => input?.focus({ preventScroll: true }))
+    else {
+      setQuery("")
+      setTab(requested)
+    }
   })
 
   const hits = createMemo(() => searchChatMessages(history.messages(), query()))
+  const typing = () => query().trim().length > 0
   const searching = () => query().trim().length >= MIN_CHAT_SEARCH_LENGTH
+
+  const searchOlder = async (event: MouseEvent) => {
+    if (history.isFetchingNextPage()) return
+    const button = event.currentTarget as HTMLButtonElement
+    const keyboard = event.detail === 0 && document.activeElement === button
+    const thread = props.threadId
+    const term = query()
+    await history.fetchNextPage()
+    // Loading the last page removes the button. Leave pointer users and
+    // anyone who has moved on to another search alone.
+    if (keyboard)
+      scheduleRestoreFocusIfDropped(() =>
+        !button.isConnected && props.threadId === thread && query() === term
+          ? input
+          : undefined
+      )
+  }
 
   const openHit = (hit: ChatSearchHit) => {
     if (revealChatMessage(hit.messageId, hit.role)) props.onRevealMessage?.()
   }
 
-  const tabs = (): { id: ChatSearchMediaTab; label: string }[] => [
-    { id: "messages", label: t(msg("Messages")) },
-    { id: "media", label: t(msg("Media")) },
+  const tabs = (): { id: ChatLibraryTab; label: string }[] => [
     { id: "files", label: t(msg("Files")) },
+    { id: "links", label: t(msg("Links")) },
+    { id: "media", label: t(msg("Media")) },
   ]
 
   return (
@@ -121,46 +166,47 @@ export default function ChatSearchMedia(props: {
           value={query()}
           placeholder={t(msg("Search this chat"))}
           aria-label={t(msg("Search this chat"))}
-          onInput={(event) => {
-            setQuery(event.currentTarget.value)
-            if (activeTab() !== "messages") selectTab("messages")
-          }}
+          onInput={(event) => setQuery(event.currentTarget.value)}
         />
       </label>
-      <div
-        class="chat-search-media__tabs"
-        role="group"
-        aria-label={t(msg("Show"))}
-      >
-        <For each={tabs()}>
-          {(item) => (
-            <button
-              type="button"
-              aria-pressed={activeTab() === item.id ? "true" : "false"}
-              class={{ "is-active": activeTab() === item.id }}
-              onClick={() => selectTab(item.id)}
-            >
-              {item.label}
-            </button>
-          )}
-        </For>
-      </div>
       <div class="chat-search-media__body">
-        <Show when={activeTab() === "messages"}>
+        <Show when={typing()}>
+          <Show when={history.isError()}>
+            <p class="context-note" role="alert">
+              <T>Chat details could not load.</T>{" "}
+              <button
+                type="button"
+                onClick={(event) => {
+                  if (document.activeElement === event.currentTarget)
+                    moveFocusFromPressed(event, { field: input })
+                  void history.refetch()
+                }}
+              >
+                <T>Try again</T>
+              </button>
+            </p>
+          </Show>
           <Show
             when={searching()}
             fallback={
               <p class="chat-search-media__hint">
-                <T>Type to search the messages in this chat.</T>
+                <T>Keep typing to search this chat.</T>
               </p>
             }
           >
             <Show
               when={hits().length > 0}
               fallback={
-                <p class="chat-search-media__hint" role="status">
-                  <T>No messages match.</T>
-                </p>
+                <Show when={!history.isError()}>
+                  <p class="chat-search-media__hint" role="status">
+                    <Show
+                      when={history.isLoading() || history.isFetching()}
+                      fallback={<T>No messages match.</T>}
+                    >
+                      <T>Loading chat details…</T>
+                    </Show>
+                  </p>
+                </Show>
               }
             >
               <p class="chat-search-media__hint" role="status">
@@ -192,58 +238,117 @@ export default function ChatSearchMedia(props: {
             </Show>
           </Show>
           <Show when={searching() && history.hasNextPage()}>
-            <Button
-              variant="outline"
-              class="min-h-11 w-full"
-              onClick={() => void history.fetchNextPage()}
+            <button
+              type="button"
+              class="context-load-more"
+              {...busyControlAttrs(history.isFetchingNextPage())}
+              onClick={(event) => void searchOlder(event)}
             >
-              <T>Search older messages</T>
-            </Button>
+              {history.isFetchingNextPage() ? (
+                <T>Loading older messages…</T>
+              ) : (
+                <T>Search older messages</T>
+              )}
+            </button>
           </Show>
         </Show>
-        <Show when={activeTab() === "media"}>
-          <ChatArtifacts threadId={props.threadId} mode="media" />
-        </Show>
-        <Show when={activeTab() === "files"}>
-          <ChatArtifacts threadId={props.threadId} mode="files" />
+        <Show when={!typing()}>
+          <div
+            class="chat-search-media__tabs"
+            role="group"
+            aria-label={t(msg("Show"))}
+          >
+            <For each={tabs()}>
+              {(item) => (
+                <button
+                  type="button"
+                  aria-pressed={activeTab() === item.id ? "true" : "false"}
+                  class={{ "is-active": activeTab() === item.id }}
+                  onClick={() => setTab(item.id)}
+                >
+                  {item.label}
+                </button>
+              )}
+            </For>
+          </div>
+          <Show
+            when={activeTab() === "media"}
+            fallback={
+              <Loading
+                fallback={
+                  <p class="chat-search-media__hint" role="status">
+                    <T>Loading context…</T>
+                  </p>
+                }
+              >
+                <ConversationContext
+                  threadId={props.threadId}
+                  view={activeTab() === "links" ? "links" : "files"}
+                />
+              </Loading>
+            }
+          >
+            <ChatMedia threadId={props.threadId} />
+          </Show>
         </Show>
       </div>
     </section>
   )
 }
 
-function ChatArtifacts(props: {
-  threadId: string
-  mode: "media" | "files"
-}): JSX.Element {
+function ChatMedia(props: { threadId: string }): JSX.Element {
   const t = useT()
   const viewer = useArtifactViewer()
   const query = useAgentArtifactsInfinite(
     () => props.threadId,
-    () =>
-      props.mode === "media" ? { kind: "image" } : { surface: "documents" },
+    () => ({ kind: "image" }),
     () => 30
   )
+  let grid: HTMLDivElement | undefined
+  let loadButton: HTMLButtonElement | undefined
+  const loadMedia = async (event: MouseEvent) => {
+    if (query.isFetching) return
+    const button = event.currentTarget as HTMLButtonElement
+    const keyboard = event.detail === 0 && document.activeElement === button
+    const thread = props.threadId
+    if (query.isError && !query.isFetchNextPageError) await query.refetch()
+    else await query.fetchNextPage()
+    if (!keyboard) return
+    // A retry or final page can remove the button. Don't open the phone keyboard.
+    scheduleRestoreFocusIfDropped(() => {
+      if (
+        button.isConnected ||
+        !grid?.isConnected ||
+        grid.closest("[hidden], [inert]") ||
+        thread !== props.threadId
+      )
+        return
+      if (loadButton?.isConnected) return loadButton
+      return grid
+        .closest(".chat-search-media")
+        ?.querySelector<HTMLButtonElement>(
+          '.chat-search-media__tabs button[aria-pressed="true"]'
+        )
+    })
+  }
   const items = createMemo(() => {
-    const all = queryData(query)?.pages.flatMap((page) => page.items) ?? []
-    return props.mode === "media"
-      ? all.filter((artifact) => isImageArtifact(artifact))
-      : all.filter((artifact) => !isImageArtifact(artifact))
+    // A failed next page keeps earlier pages but isn't a refetch error.
+    if (query.isPending) return []
+    const data = query.isFetchNextPageError ? query.data : queryData(query)
+    return (data?.pages.flatMap((page) => page.items) ?? []).filter(
+      (artifact) => isImageArtifact(artifact)
+    )
   })
   return (
     <>
       <Show when={query.isPending}>
         <p class="chat-search-media__hint" role="status">
-          {props.mode === "media"
-            ? t(msg("Loading media…"))
-            : t(msg("Loading files…"))}
+          <T>Loading media…</T>
         </p>
       </Show>
-      <Show when={query.isError && items().length === 0}>
+      <Show when={query.isError}>
         <p class="chat-search-media__hint" role="alert">
-          {props.mode === "media"
-            ? t(msg("Couldn’t load this chat’s media."))
-            : t(msg("Couldn’t load this chat’s files."))}
+          <T>Couldn’t load this chat’s media.</T>
         </p>
       </Show>
       <Show
@@ -255,16 +360,14 @@ function ChatArtifacts(props: {
         }
       >
         <p class="chat-search-media__hint">
-          {props.mode === "media"
-            ? t(msg("Images sent in this chat will appear here."))
-            : t(msg("Files sent in this chat will appear here."))}
+          <T>Images sent in this chat will appear here.</T>
         </p>
       </Show>
       <div
-        class={[
-          "chat-search-media__artifacts",
-          { "is-media": props.mode === "media" },
-        ]}
+        class="chat-search-media__artifacts"
+        ref={(element) => {
+          grid = element
+        }}
       >
         <For each={items()} keyed={(artifact) => artifact.id}>
           {(artifact) => (
@@ -276,47 +379,37 @@ function ChatArtifacts(props: {
               onClick={() => viewer.viewArtifact(artifact().id, props.threadId)}
             >
               <Show
-                when={
-                  props.mode === "media" &&
-                  safeBrowserURL(
-                    artifact().previewURL ||
-                      artifact().fileURL ||
-                      artifact().downloadURL
-                  )
-                }
-                fallback={
-                  props.mode === "media" ? (
-                    <ImageIcon size={20} aria-hidden="true" />
-                  ) : (
-                    <FileText size={18} aria-hidden="true" />
-                  )
-                }
+                when={safeBrowserURL(
+                  artifact().previewURL ||
+                    artifact().fileURL ||
+                    artifact().downloadURL
+                )}
+                fallback={<ImageIcon size={20} aria-hidden="true" />}
               >
                 {(url) => (
                   <img src={url()} alt="" loading="lazy" decoding="async" />
                 )}
               </Show>
-              <Show when={props.mode === "files"}>
-                <span>
-                  <strong>{artifact().title || artifact().path}</strong>
-                  <small>{artifact().path}</small>
-                </span>
-              </Show>
             </button>
           )}
         </For>
       </div>
-      <Show when={query.hasNextPage}>
-        <Button
-          variant="outline"
-          class="min-h-11 w-full"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
+      <Show when={query.hasNextPage || query.isError}>
+        <button
+          ref={(element) => {
+            loadButton = element
+          }}
+          type="button"
+          class="context-load-more"
+          {...busyControlAttrs(query.isFetching)}
+          onClick={(event) => void loadMedia(event)}
         >
-          {query.isFetchingNextPage
+          {query.isFetching
             ? t(msg("Loading more…"))
-            : t(msg("Load more"))}
-        </Button>
+            : query.isError
+              ? t(msg("Try again"))
+              : t(msg("Load more"))}
+        </button>
       </Show>
     </>
   )

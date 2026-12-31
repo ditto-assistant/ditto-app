@@ -1442,7 +1442,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                     </Label>
                     <select
                       id="pay-with-tao-origin"
-                      class="border-input h-11 w-full rounded-md border bg-transparent px-3 text-sm"
+                      class="border-border h-11 w-full rounded-md border bg-transparent px-3 text-sm"
                       value={origin()}
                       onChange={(e) => setOrigin(e.currentTarget.value)}
                     >
@@ -2360,6 +2360,22 @@ const BtcliSection: Component<{
                 disabled={busy()}
                 class="font-mono text-xs"
               />
+              {/* Said to everyone: whether this key has such an account is
+                  only known once it has signed. */}
+              <p
+                class="text-sm text-muted-foreground"
+                data-testid="pay-with-tao-btcli-own-account"
+              >
+                <T>
+                  If this key has used Ditto before, it has an account of its
+                  own. Only its balance moves. Its memories and chats stay
+                  there, and this key can no longer open them.
+                </T>{" "}
+                <T>
+                  To bring everything along, don't link it here. Run "heyditto
+                  claim-link" with this key and open the link it gives you.
+                </T>
+              </p>
               <div class="flex gap-2">
                 <Button
                   type="button"

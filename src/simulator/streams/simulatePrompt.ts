@@ -44,6 +44,7 @@ import {
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
 import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
+import { chatGPTImportTurn } from "@/simulator/scenarios/chatgptImport"
 import { noveltySearchTurn } from "@/simulator/scenarios/noveltySearch"
 import { personalityReadTurn } from "@/simulator/scenarios/personalityRead"
 import { simulatorKGSubscriptions } from "@/simulator/mockFetchDittoAPI"
@@ -204,7 +205,9 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   if (guide) return runGuideTurn(opts, guide, recordSimulatorTurn)
 
   // "connect my own Discord bot": the discord_bot_setup tool's card, so the
-  // inline setup can be exercised in a real chat turn.
+  // inline setup can be exercised in a real chat turn. Check this before the
+  // Bittensor subnet branch so prompts like "add my own discord bot to the
+  // bittensor discord server" still route to own-bot setup.
   if (
     /\b(set ?up|connect|add|use)\b.*\b(own|my|a)\b.*\bdiscord bot\b|\bdiscord bot setup\b/i.test(
       inputText
@@ -223,6 +226,37 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     })
     const text =
       "Love it. Your bot will answer in your server with its own name and avatar, powered by me. Four quick steps, all in this card. Your token goes straight into your encrypted Secrets, never into this chat."
+    opts.textCallback?.(text)
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    opts.onPairID?.(memory.id)
+    return text
+  }
+
+  // "connect my Bittensor subnet Discord": the subnet_discord_setup tool's card.
+  if (
+    /\b(bittensor|subnet|sn\d+)\b.*\bdiscord\b|\bsubnet discord setup\b/i.test(
+      inputText
+    )
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const netuidMatch = inputText.match(/\bsn(\d+)\b/i)
+    const netuid = netuidMatch ? Number.parseInt(netuidMatch[1], 10) : undefined
+    opts.onToolResult?.({
+      id: `sim-subnet-discord-setup-${Date.now()}`,
+      originToolName: "subnet_discord_setup",
+      output: JSON.stringify({
+        kind: "subnet_discord_setup",
+        version: "1",
+        ...(netuid !== undefined && netuid >= 0 && netuid <= 65535
+          ? { netuid }
+          : {}),
+        author: { agentId: "main", name: "Main Ditto" },
+        steps: [],
+        troubleshooting: [],
+      }),
+    })
+    const text =
+      "Follow the Bittensor Subnet Discord setup card right here: confirm your subnet netuid and responder agent, generate the 15-minute Finney remark challenge, sign it with your owner coldkey or ProxyType::Owner wallet, and verify finality to auto-provision the signed webhook."
     opts.textCallback?.(text)
     const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
     opts.onPairID?.(memory.id)
@@ -250,6 +284,10 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       simulatorKGSubscriptions.some((g) => g.graphUsername === username)
   )
   if (novelty !== undefined) return novelty
+
+  // ?scenario=chatgpt-import: the hallway paint, once its chat is imported.
+  const paint = await chatGPTImportTurn(opts, inputText, recordSimulatorTurn)
+  if (paint !== undefined) return paint
 
   // ?scenario=personality-read: a brief, direct answer for a profile that is
   // high in conscientiousness and low in agreeableness.
@@ -299,8 +337,8 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     return aboutMe.text
   }
 
-  // "show me link previews": favicon links inside prose, and a link alone in
-  // its paragraph as a full preview card.
+  // "show me link previews": links inside prose, and a link alone in
+  // its paragraph as a full preview card, and an outside image to load.
   if (inputText.trim().toLowerCase() === "show me link previews") {
     const text = [
       "These are the ones I'd try first:",
@@ -311,6 +349,8 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       "The full review:",
       "",
       "https://www.theverge.com/ai-agents-week",
+      "",
+      "![Usage chart](https://images.example.test/usage.png)",
     ].join("\n")
     for (const chunk of streamChunks(text)) {
       await new Promise((resolve) => setTimeout(resolve, 30))

@@ -1,4 +1,5 @@
 import { changeRetainedFile } from "@/api/spaceRetention"
+import { countLines } from "@/lib/countLines"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import {
   type InfiniteData,
@@ -10,6 +11,7 @@ import {
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { notifyError } from "@/lib/errors"
+import { forgetRecentFile } from "@/lib/recentFiles"
 import { toast } from "@/lib/toast"
 import {
   type AgentProject,
@@ -215,11 +217,6 @@ export const agentArtifactDetailQueryKey = (
 ) =>
   [...agentArtifactKeys.detail(agentId, artifactId), userId, scopeKey] as const
 
-const countMarkdownLines = (content: string) => {
-  if (content.trim() === "") return 0
-  return content.replace(/\r\n/g, "\n").split("\n").length
-}
-
 const countContentBytes = (content: string) =>
   new TextEncoder().encode(content).length
 
@@ -228,7 +225,7 @@ const artifactWithContentStats = (
   content: string
 ): AgentArtifact => ({
   ...artifact,
-  totalLines: countMarkdownLines(content),
+  totalLines: countLines(content),
   sizeBytes: countContentBytes(content),
 })
 
@@ -1103,7 +1100,7 @@ export function useCreateAgentArtifact() {
       console.error("Failed to create artifact:", error)
       if (context && authUser()?.uid !== context.user.uid) return
       if (!input.suppressErrorToast)
-        toast.error(t(msg("Failed to create artifact")))
+        toast.error(t(msg("Failed to create file")))
     },
   }))
 }
@@ -1129,6 +1126,7 @@ export function useUploadSpaceAudioArtifact() {
       title?: string
       path?: string
       ingestToGraph?: boolean
+      keepBoth?: boolean
       signal?: AbortSignal
       suppressErrorToast?: boolean
     }) => {
@@ -1145,6 +1143,7 @@ export function useUploadSpaceAudioArtifact() {
           title: input.title,
           path: input.path,
           ingestToGraph: input.ingestToGraph,
+          keepBoth: input.keepBoth,
         },
         { user: principal.user, signal: input.signal }
       )
@@ -1198,7 +1197,13 @@ export function useUploadSpaceAudioArtifact() {
   }))
 }
 
-export function useUpdateAgentArtifactContent() {
+/**
+ * Without a connection a save waits and is sent once it is back, also after the file was
+ * left. A caller that shows its own failures passes `failOffline` to hear of it at once.
+ */
+export function useUpdateAgentArtifactContent(
+  options: { failOffline?: boolean } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1212,6 +1217,7 @@ export function useUpdateAgentArtifactContent() {
   >()
 
   return useMutation(() => ({
+    networkMode: options.failOffline ? "always" : "online",
     // Scope writes to the active graph like reads, so saves in a
     // shared/subscribed graph resolve to the owner's artifact rows.
     mutationFn: (input: UpdateAgentArtifactContentInput) => {
@@ -1267,7 +1273,7 @@ export function useUpdateAgentArtifactContent() {
         ),
       })
       if (!input.silent) {
-        toast.success(t(msg("Artifact saved")))
+        toast.success(t(msg("File saved")))
       }
     },
     onError: (error, input) => {
@@ -1293,13 +1299,16 @@ export function useUpdateAgentArtifactContent() {
         return
       }
       if (!input.silent) {
-        toast.error(t(msg("Failed to save artifact")))
+        toast.error(t(msg("Failed to save file")))
       }
     },
   }))
 }
 
-export function useRenameAgentArtifact() {
+/** A caller with its own dialog up passes `onFailure`; see the delete below. */
+export function useRenameAgentArtifact(
+  options: { onFailure?: (message: string) => void } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1340,14 +1349,25 @@ export function useRenameAgentArtifact() {
         queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
       })
       if (!input.silent) {
-        toast.success(t(msg("Artifact renamed")))
+        toast.success(t(msg("File renamed")))
       }
     },
     onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
-      if (!input.silent) {
-        toast.error(t(msg("Failed to rename artifact")))
+      if (input.silent) return
+      if (!options.onFailure) {
+        toast.error(t(msg("Failed to rename file")))
+        return
       }
+      options.onFailure(
+        hasErrorStatus(error, 409)
+          ? t(
+              msg(
+                "The file changed or that path is already taken. Refresh the Library or choose a different name."
+              )
+            )
+          : t(msg("Failed to rename file"))
+      )
     },
   }))
 }
@@ -1402,8 +1422,15 @@ export function useSmartNameAgentArtifact() {
   }))
 }
 
-export function useDeleteAgentArtifact() {
+/**
+ * Toasts stay hidden while a dialog is open. A caller that keeps its own dialog
+ * up during the delete passes `onFailure` to show the message there instead.
+ */
+export function useDeleteAgentArtifact(
+  options: { onFailure?: (message: string) => void } = {}
+) {
   const t = useT()
+  const { user: authUser } = useAuth()
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
 
@@ -1412,6 +1439,10 @@ export function useDeleteAgentArtifact() {
     artifactId: string
     kg?: string
     retention?: { uid: string; revision: number }
+    /** The artifact is a saved bookmark, so the messages don't call it a file. */
+    bookmark?: boolean
+    /** Whose list of opened files drops the file; set when the delete starts. */
+    openedBy?: string
   }
   const mutation = useMutation(() => ({
     mutationFn: async (input: Removal) => {
@@ -1436,6 +1467,11 @@ export function useDeleteAgentArtifact() {
     onSuccess: (_, input) => {
       const agentId = normalizedAgentId(input.agentId)
       removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
+      if (input.openedBy)
+        forgetRecentFile(input.openedBy, input.kg ?? "", {
+          agentId,
+          id: input.artifactId,
+        })
       queryClient.invalidateQueries({
         queryKey: ["agent-artifacts"],
       })
@@ -1445,18 +1481,22 @@ export function useDeleteAgentArtifact() {
       toast.success(
         input.retention
           ? t(msg("Moved to Space Trash"))
-          : t(msg("Artifact deleted"))
+          : input.bookmark
+            ? t(msg("Bookmark removed"))
+            : t(msg("File deleted"))
       )
     },
     onError: (error, input) => {
       console.error("Failed to delete artifact:", error)
-      toast.error(
-        hasErrorStatus(error, 409)
+      const message = input.bookmark
+        ? t(msg("Couldn't remove the bookmark"))
+        : hasErrorStatus(error, 409)
           ? input.retention
             ? t(msg("The file changed. Reopen it before moving it to Trash."))
             : t(msg("The file changed. Reopen it before deleting it."))
-          : t(msg("Failed to delete artifact"))
-      )
+          : t(msg("Failed to delete file"))
+      if (options.onFailure) options.onFailure(message)
+      else toast.error(message)
     },
   }))
   return new Proxy(mutation, {
@@ -1466,6 +1506,7 @@ export function useDeleteAgentArtifact() {
         const scopedInput = {
           ...input,
           kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+          openedBy: authUser()?.uid,
         }
         const agentId = normalizedAgentId(input.agentId)
         await queryClient.cancelQueries({
@@ -1643,7 +1684,13 @@ export function useShareAccessList(
   })
 }
 
-export function useGrantShareAccess() {
+type ReportShareAccessFailure = (
+  error: unknown,
+  options: { operation: string; where: string }
+) => void
+
+/** Pass `onFailure` in a dialog: notifications wait until it has closed. */
+export function useGrantShareAccess(onFailure?: ReportShareAccessFailure) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1670,15 +1717,17 @@ export function useGrantShareAccess() {
       queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      notifyError(error, t, {
+      const options = {
         operation: t(msg("Couldn't share with them")),
         where: "share-access-grant",
-      })
+      }
+      if (onFailure) onFailure(error, options)
+      else notifyError(error, t, options)
     },
   }))
 }
 
-export function useRevokeShareAccess() {
+export function useRevokeShareAccess(onFailure?: ReportShareAccessFailure) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1694,10 +1743,12 @@ export function useRevokeShareAccess() {
       queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      notifyError(error, t, {
+      const options = {
         operation: t(msg("Couldn't remove their access")),
         where: "share-access-revoke",
-      })
+      }
+      if (onFailure) onFailure(error, options)
+      else notifyError(error, t, options)
     },
   }))
 }

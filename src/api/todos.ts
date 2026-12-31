@@ -94,13 +94,33 @@ export const TodoSchema = z.object({
 })
 export type Todo = z.infer<typeof TodoSchema>
 
+const TodoRefSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  title: z.string(),
+  status: z.string(),
+})
+export type TodoRef = z.infer<typeof TodoRefSchema>
+
+/**
+ * One to-do looked up on its own, with its epic and the to-dos under it. An
+ * older backend sends neither, so missing `children` means "not known".
+ */
+export const TodoDetailSchema = TodoSchema.extend({
+  parent: TodoRefSchema.optional(),
+  children: z.array(TodoRefSchema).optional(),
+})
+
 export const TodoListSchema = z.object({
   items: z.array(TodoSchema).optional().default([]),
   extractionEnabled: z.boolean().optional().default(false),
 })
 export type TodoList = z.infer<typeof TodoListSchema>
 
-export function createTodo(input: {
+export function createTodo({
+  expectedUserID,
+  ...input
+}: {
   title: string
   notes?: string
   graph?: string
@@ -108,10 +128,12 @@ export function createTodo(input: {
   dueAt?: string
   projectKey?: string
   priority?: number
+  expectedUserID?: string
 }) {
   return fetchDittoAPIOrThrow("/api/v5/todos", TodoSchema, {
     method: "POST",
     body: input,
+    expectedUserID,
   })
 }
 
@@ -197,10 +219,16 @@ const TodoEventSchema = z.object({
   source: TodoSourceSchema.optional(),
   at: z.string(),
   actorUid: z.string().optional(),
+  // The actor's profile name or handle, when the backend knows one.
+  actorName: z.string().optional(),
   field: z.string(),
   from: z.string().optional(),
   to: z.string().optional(),
+  // Comments only. An older backend sends no ID, so its comments can't change.
+  commentId: z.string().optional(),
+  editedAt: z.string().optional(),
 })
+export type TodoEvent = z.infer<typeof TodoEventSchema>
 export const TodoHistorySchema = z.object({ events: z.array(TodoEventSchema) })
 export function commentTodo(id: string, body: string, expectedUserID?: string) {
   return fetchDittoAPIOrThrow(
@@ -208,6 +236,34 @@ export function commentTodo(id: string, body: string, expectedUserID?: string) {
     TodoEventSchema,
     { method: "POST", body: { body }, expectedUserID }
   )
+}
+
+const commentPath = (id: string, commentId: string) =>
+  `/api/v5/todos/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`
+
+/** Replaces your own comment. The backend refuses anyone else's. */
+export function editTodoComment(
+  id: string,
+  commentId: string,
+  body: string,
+  expectedUserID?: string
+) {
+  return fetchDittoAPIOrThrow(commentPath(id, commentId), TodoEventSchema, {
+    method: "PATCH",
+    body: { body },
+    expectedUserID,
+  })
+}
+
+export function deleteTodoComment(
+  id: string,
+  commentId: string,
+  expectedUserID?: string
+) {
+  return fetchDittoAPIOrThrow(commentPath(id, commentId), z.unknown(), {
+    method: "DELETE",
+    expectedUserID,
+  })
 }
 
 const AuditPageSchema = z.object({

@@ -335,6 +335,28 @@ function preservesRichContent(
   )
 }
 
+const LIST_ITEMS = new Set(["listItem", "taskItem"])
+
+/**
+ * One list item in HTML or Markdown parses as a list of its own, which inside another
+ * list is a shape no saved document has. Beside an item it means more items, so this
+ * returns those. A list of another kind stays a list of its own; an item without a list
+ * around it (`<li>`) takes the kind of the one it joins. Anything else stays as proposed.
+ */
+function besideListItem(
+  content: Fragment,
+  proposed: string,
+  item: ProseMirrorNode,
+  parent: ProseMirrorNode
+): Fragment {
+  const list = content.childCount === 1 ? content.firstChild! : null
+  return LIST_ITEMS.has(item.type.name) &&
+    list?.firstChild?.type === item.type &&
+    (list.type === parent.type || /^\s*<li[\s>]/i.test(proposed))
+    ? list.content
+    : content
+}
+
 /** The bridge keeps private immutable model snapshots. AI output never mutates a draft. */
 export function createDocumentAssistantEditorBridge(
   editor: Editor
@@ -596,6 +618,12 @@ export function createDocumentAssistantEditorBridge(
             block.node.textContent.length +
             content.textBetween(0, content.size).length
         } else {
+          content = besideListItem(
+            content,
+            operation.content,
+            block.node,
+            source.doc.resolve(block.from).parent
+          )
           const position =
             operation.type === "insert_before" ? block.from : block.to
           constrain(position, position)
@@ -649,7 +677,7 @@ export function createDocumentAssistantEditorBridge(
         throw new DocumentAssistantEditError(
           "This proposal does not change the document."
         )
-      const afterMarkdown = serializeDocumentEditorNode(transform.doc)
+      const afterMarkdown = serializeDocumentEditorNode(transform.doc, editor)
       // A proposal must survive the same persistence path as a manual edit.
       const roundTrip = parseDocumentEditorContent(editor, afterMarkdown)
       if (!roundTrip.eq(transform.doc))

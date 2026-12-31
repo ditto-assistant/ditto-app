@@ -15,10 +15,10 @@ import type { JSX } from "@solidjs/web"
 import type { SendPresentation } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import {
   type EmailDraft,
   emailProblem,
-  isComposingKey,
   MAX_SUBJECT_CHARS,
   type RecipientList,
   resolvePending,
@@ -99,6 +99,11 @@ export const EmailSendApproval: Component<{
   /** The server refused this send for good (a new draft is needed): Send
    * stays off; the draft stays visible and Don't send stays available. */
   refused?: Accessor<boolean>
+  /** What the server would send now is not on the screen, so neither Send nor
+   * Save draft goes out. */
+  blocked?: Accessor<boolean>
+  /** The server closed the request before anything was sent. */
+  closedNotRun?: Accessor<boolean>
   outcome: Accessor<EmailOutcome>
   search?: ContactSearch
   /** Sends with the draft as resolved at the click (typed-but-unadded
@@ -329,6 +334,7 @@ export const EmailSendApproval: Component<{
     props.state() === "pending" &&
     !!p() &&
     !props.refused?.() &&
+    !props.blocked?.() &&
     !blocked() &&
     !busy() &&
     !(editBeforeSend() && edited()) &&
@@ -339,6 +345,7 @@ export const EmailSendApproval: Component<{
     editBeforeSend() &&
     edited() &&
     !props.refused?.() &&
+    !props.blocked?.() &&
     !blocked() &&
     !busy() &&
     (draft ? problemFor(draft) : problem()) === undefined
@@ -409,6 +416,7 @@ export const EmailSendApproval: Component<{
       case "rejected":
         return t(msg("Not sent"))
       case "failed":
+        if (props.closedNotRun?.()) return t(msg("Closed"))
         // No receipt says either way: never claim nothing was sent.
         return t(msg("Delivery not confirmed"))
       case "expired":
@@ -1317,11 +1325,13 @@ export const EmailSendApproval: Component<{
                           })
                         : props.state() === "expired"
                           ? t(msg("This draft expired. Nothing was sent."))
-                          : t(
-                              msg(
-                                "Ditto couldn't confirm this email was sent. Check your Sent folder before sending it again."
-                              )
-                            )}
+                          : props.closedNotRun?.()
+                            ? t(msg("Closed. Nothing was run."))
+                            : t(
+                                msg(
+                                  "Ditto couldn't confirm this email was sent. Check your Sent folder before sending it again."
+                                )
+                              )}
                   </>
                 }
               >

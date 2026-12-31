@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
     isRefetchError: false,
     isPending: true,
     isLoading: true,
+    isPlaceholderData: false,
   },
 }))
 
@@ -82,6 +83,7 @@ const loaded = (data: NonNullable<typeof state.profile.data>) => {
     isRefetchError: false,
     isPending: false,
     isLoading: false,
+    isPlaceholderData: false,
   }
 }
 
@@ -102,6 +104,7 @@ describe("useProfileIdentity (DITTO-1795)", () => {
       isRefetchError: false,
       isPending: true,
       isLoading: true,
+      isPlaceholderData: false,
     }
   })
 
@@ -134,6 +137,28 @@ describe("useProfileIdentity (DITTO-1795)", () => {
     state.user = { ...state.user!, displayName: null }
     const { name } = identity()
     expect(name).not.toContain("@")
+  })
+
+  // The query keeps the last account's profile while the next one loads.
+  it("never shows the previous account's identity after a switch", () => {
+    state.user = {
+      uid: "uid-2",
+      displayName: null,
+      email: "second@example.com",
+      photoURL: null,
+    }
+    loaded({
+      firstName: "First",
+      lastName: "Account",
+      handle: "first",
+      avatarURL: "https://example.com/first.jpg",
+    })
+    state.profile.isPlaceholderData = true
+
+    const switching = identity()
+    expect(switching.name).toBe("second")
+    expect(switching.detail).toBe("")
+    expect(switching.avatarURL).toBeUndefined()
   })
 
   it("paints the remembered profile photo and name while auth is restoring, and drops them when signed out", () => {
@@ -182,6 +207,7 @@ describe("useProfileIdentity (DITTO-1795)", () => {
       isRefetchError: false,
       isPending: false,
       isLoading: false,
+      isPlaceholderData: false,
     }
     state.accountSessions = [
       {

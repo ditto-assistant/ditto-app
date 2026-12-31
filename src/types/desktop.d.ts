@@ -1,3 +1,12 @@
+import type {
+  LauncherAppEvent,
+  LauncherChats,
+  LauncherDictation,
+  LauncherResult,
+  LauncherSnapshot,
+  LauncherPreferences,
+  LauncherSettings,
+} from "../../desktop/launcher/model"
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
 import type {
@@ -8,6 +17,29 @@ import type {
   PlaidLocalSyncResult,
 } from "../lib/plaidLocal"
 export type DittoDesktopCommand = "new-chat" | "settings"
+
+/** The Mac launcher bar. Its window has no account; this one answers for it. */
+export interface DittoDesktopLauncherAPI {
+  /** Main holds what the person did until a window reports ready. */
+  ready(): Promise<unknown>
+  /** Null when signed out. */
+  publish(snapshot: LauncherSnapshot | null): Promise<unknown>
+  results(query: string, results: LauncherResult[]): Promise<unknown>
+  /** Where a message could go. Absent before the bar could send to chats. */
+  chats?(chats: LauncherChats): Promise<unknown>
+  dictation(dictation: LauncherDictation): Promise<unknown>
+  /** An unsent prompt goes back to the bar with `reason`. */
+  promptDone(id: string, sent: boolean, reason?: string): Promise<unknown>
+  /** Absent before the bar could write in other chat apps. */
+  fieldPicked?(id: string, index?: number | null): Promise<unknown>
+  /** For the settings page. Absent on desktop builds without one. */
+  preferences?(): Promise<LauncherPreferences | false>
+  configure?(
+    patch: Partial<LauncherSettings>
+  ): Promise<LauncherPreferences | false>
+  openKeyboardSettings?(): Promise<unknown>
+  onEvent(callback: (event: LauncherAppEvent) => void): () => void
+}
 
 export interface DittoDesktopOAuthLoopbackAPI {
   /** Starts a one-shot 127.0.0.1 relay to apiBase's OAuth callback. */
@@ -327,6 +359,7 @@ export interface DittoDesktopAPI {
   localBrowser?: DittoDesktopLocalBrowserAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   macRunner?: DittoDesktopMacRunnerAPI
+  launcher?: DittoDesktopLauncherAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI

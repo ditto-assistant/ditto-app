@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable computer actions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose the right app for computer actions",
+          "description": "Computer actions now use an app’s bundle ID to identify the app they act on. If Ditto can’t identify the app, it stops the action rather than risking a change in the wrong place."
+        }
+      ]
+    }
+  ]
+}

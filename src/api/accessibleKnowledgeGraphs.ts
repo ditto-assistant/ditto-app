@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 // One knowledge graph the user can browse in the Memories tab. The UI labels and
 // switches by `alias` ("main" for the user's main KG, or the app id for an app
@@ -29,6 +30,9 @@ export const AccessibleKnowledgeGraphSchema = z.object({
   // True for graphs the user created themselves (their own dedicated graphs);
   // false for app KGs another app provisioned for them.
   owned: z.boolean().optional().default(false),
+  // A workflow of this Space receives the text of the caller's searches in it.
+  // Never set for a Space the caller only subscribes to.
+  searchWorkflows: z.boolean().optional(),
   // Product ownership for company graphs. This intentionally differs from the
   // immutable origin uid embedded in kgID after a graph transfer.
   companyID: z.string().optional(),
@@ -73,10 +77,7 @@ export async function deleteAccessibleKnowledgeGraph(
       { method: "DELETE" }
     )
     if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to delete Space: HTTP ${response.status} - ${errorText}`
-      )
+      return parseDittoErrorResponse(response, await response.text())
     }
     return { ok: true }
   } catch (error) {

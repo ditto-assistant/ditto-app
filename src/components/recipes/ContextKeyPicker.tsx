@@ -26,10 +26,13 @@ export const ContextKeyPicker: Component<{
   onChange: (v: string) => void
   placeholder?: string
   id?: string
+  // Its accessible name, where no <label> points at it.
+  label?: string
   class?: string
 }> = (props) => {
   const [open, setOpen] = createSignal(false)
   let ref: HTMLDivElement | undefined
+  let input: HTMLInputElement | undefined
 
   // Dedupe + drop empties; filter by what's typed (case-insensitive substring).
   const suggestions = createMemo(() => {
@@ -59,7 +62,9 @@ export const ContextKeyPicker: Component<{
   return (
     <div ref={(el) => (ref = el)} class="relative">
       <input
+        ref={(el) => (input = el)}
         id={props.id}
+        aria-label={props.label}
         class={props.class ?? inputClass}
         value={props.value}
         placeholder={props.placeholder}
@@ -70,7 +75,11 @@ export const ContextKeyPicker: Component<{
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") setOpen(false)
+          // The open list takes Escape, so the form around it stays open.
+          if (e.key === "Escape" && open() && suggestions().length > 0) {
+            e.stopPropagation()
+            setOpen(false)
+          }
           // Enter accepts the top suggestion when the field doesn't already match.
           if (e.key === "Enter" && open() && suggestions().length > 0) {
             e.preventDefault()
@@ -86,10 +95,16 @@ export const ContextKeyPicker: Component<{
               <button
                 type="button"
                 class="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-muted"
-                // pointerdown (not click) so it fires before the input blur.
-                onPointerDown={(e) => {
-                  e.preventDefault()
+                // The input keeps focus while a suggestion is pressed.
+                onMouseDown={(e) => e.preventDefault()}
+                // Picked on click, not on pointerdown: that would remove this
+                // button while the press is still being handled, and a form
+                // around the picker would take it for a press outside.
+                onClick={() => {
                   props.onChange(k)
+                  // For a suggestion reached with Tab. Focus opens the list,
+                  // so it closes after.
+                  input?.focus()
                   setOpen(false)
                 }}
               >

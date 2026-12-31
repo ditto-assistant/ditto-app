@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More reliable agent and workflow updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Retry failed agent subject suggestions",
+          "description": "When subject suggestions fail while editing an agent, you can now retry them directly."
+        },
+        {
+          "type": "fixed",
+          "title": "See the workflow reports you asked to receive",
+          "description": "Reports from workflows configured to post them now appear in chat. The app continues to hide completion notices for workflows that weren’t set to post reports."
+        }
+      ]
+    }
+  ]
+}

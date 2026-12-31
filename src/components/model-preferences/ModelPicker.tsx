@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { useAllServices } from "@/hooks/useAllServices"
+import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { msg, T, useT } from "@/i18n"
@@ -40,6 +41,7 @@ const ModelPickRow: Component<{
 }> = (props) => (
   <button
     type="button"
+    aria-pressed={props.selected ? "true" : "false"}
     onClick={props.onSelect}
     class={cn(
       "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
@@ -80,6 +82,10 @@ const ModelPickRow: Component<{
  */
 export const ModelPicker: Component<{
   value: string
+  /** The model in use, when `value` is only a draft. */
+  savedValue?: string
+  /** What is chosen here runs on Ditto's key, whatever keys the person has. */
+  dittoKeyOnly?: boolean
   onSelect: (name: string) => void
   toolsOnly?: boolean
   teeOnly?: boolean
@@ -91,6 +97,7 @@ export const ModelPicker: Component<{
 }> = (props) => {
   const t = useT()
   const modelPrefs = useModelPreferences()
+  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const prefsPending = () => props.teeOnly === undefined && modelPrefs.isLoading
   const prefsError = () => props.teeOnly === undefined && modelPrefs.isError
   const teeOnly = () =>
@@ -150,11 +157,18 @@ export const ModelPicker: Component<{
   )
 
   const handleSelect = (name: string) => {
+    const matched = availableModels().find((m) => m.name === name)
     if (teeOnly() && name && !isAutoModel(name)) {
-      const matched = availableModels().find((m) => m.name === name)
       if (!(matched ? isTEEModel(matched) : isTEEModelId(name))) return
     }
-    props.onSelect(name)
+    if (!matched) {
+      props.onSelect(name)
+      return
+    }
+    maybeWarnBeforeModelSelect(matched, () => props.onSelect(name), {
+      inUse: name === props.value || name === props.savedValue,
+      dittoKeyOnly: props.dittoKeyOnly,
+    })
   }
 
   const catalogLoading = () => {
@@ -236,6 +250,11 @@ export const ModelPicker: Component<{
         <Input
           value={search()}
           onInput={(e) => setSearch(e.currentTarget.value)}
+          onKeyDown={(event) => {
+            // Searching must not submit the surrounding editor.
+            if (event.key === "Enter" && !event.isComposing)
+              event.preventDefault()
+          }}
           placeholder={t(msg("Search models…"))}
           aria-label={t(msg("Search models"))}
           class="pl-9"
@@ -267,6 +286,11 @@ export const ModelPicker: Component<{
               No TEE models match right now. Leave on Auto to route
               confidentially to TEE inference.
             </T>
+          </p>
+        </Match>
+        <Match when={search().trim().length > 0 && visible().length === 0}>
+          <p class="px-1 py-3 text-xs text-muted-foreground" role="status">
+            <T>No matching models.</T>
           </p>
         </Match>
         <Match when={true}>

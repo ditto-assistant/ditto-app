@@ -1,3 +1,4 @@
+import { hasShortcutModifier } from "./settingsKeyboard"
 import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { toast } from "@/lib/toast"
@@ -19,6 +20,7 @@ import {
   InstructionExtensionsSection,
   KeyboardShortcutsTabContent,
   KnowledgeGraphsTabContent,
+  LauncherTabContent,
   LocalComputerTabContent,
   MCPKeysTabContent,
   MCPServersTabContent,
@@ -58,6 +60,15 @@ import {
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
+import { refreshWaitingDeletion } from "@/hooks/useWaitingDeletion"
+import { WaitingDeletion } from "./WaitingDeletion"
+import {
+  MyStoreSubscriptionNotice,
+  PreloadStoreSubscription,
+} from "@/components/billing/StoreSubscriptionNotice"
+import { ConfirmCancelledError, withConfirmation } from "@/lib/confirmIdentity"
+import { notifyError } from "@/lib/errors"
+import { getActiveAuth } from "@/lib/firebase"
 // Settings Components
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -78,7 +89,10 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
-import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
+import {
+  isLauncherSettingsVisible,
+  isLocalComputerSettingsVisible,
+} from "@/lib/localComputerSettings"
 import { createPersistedScrollPositions } from "@/lib/scroll-position-persistence"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -130,7 +144,7 @@ function useSettingsContent(
   const sovereign = useFeature(FLAG_SOVEREIGN_MEMORY)
   const t = useT()
   const navigate = useNavigate()
-  const { signOut, user } = useAuth()
+  const { signOut } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { gate, isSimulator } = useSimulatorGate()
 
@@ -144,7 +158,9 @@ function useSettingsContent(
   }
 
   const handleDeleteAccount = async () => {
-    if (!user) {
+    // Fixed from here on: only this account may be deleted.
+    const account = getActiveAuth().currentUser
+    if (!account) {
       console.error("No user currently signed in")
       toast.error(
         t(msg("You are not currently signed in. Please sign in and try again."))
@@ -154,22 +170,47 @@ function useSettingsContent(
     }
 
     // The backend privacy pipeline handles Firebase auth deletion via the
-    // Admin SDK (no recent-login requirement, no client-side `deleteUser()`
-    // needed). We kick off the async deletion, then sign out locally. The
+    // Admin SDK (no client-side `deleteUser()` needed). We kick off the async deletion, then sign out locally. The
     // Admin SDK revokes refresh tokens but the current ID token remains
     // valid up to ~1 hour, so the explicit signOut() is required.
-    const result = await deleteUserAccount()
-    if (result instanceof Error) {
-      console.error("Error deleting account: ", result)
-      toast.error(
-        t(msg("Error deleting account: {{message}}"), {
-          message: result.message,
-        })
+    let waits = false
+    try {
+      await withConfirmation(
+        "account:delete",
+        async (as, passkeyProof) => {
+          const result = await deleteUserAccount(as, passkeyProof)
+          if (result.err) throw result.err
+          waits = !!result.ok?.waitsUntil
+          console.log("Account deletion scheduled:", result.ok?.id)
+        },
+        account
+      )
+    } catch (error) {
+      if (error instanceof ConfirmCancelledError) return
+      notifyError(error, t, {
+        operation: t(msg("Couldn't delete your account")),
+        where: "Settings › Account › Delete account",
+      })
+      return
+    }
+    // Nothing has started, and the account can still be kept: stay signed in and
+    // show until when.
+    if (waits) {
+      await refreshWaitingDeletion()
+      toast.success(
+        t(
+          msg(
+            "We've received your request. Settings shows by when your account is deleted, and how to keep it."
+          )
+        )
       )
       return
     }
-
-    console.log("Account deletion scheduled:", result.id)
+    // Another account can be active by now; leave that one signed in.
+    if (getActiveAuth().currentUser?.uid !== account.uid) {
+      toast.success(t(msg("Account deletion scheduled.")))
+      return
+    }
     toast.success(t(msg("Account deletion scheduled. Signing you out…")))
     handleLogout()
   }
@@ -177,12 +218,20 @@ function useSettingsContent(
   const openDeleteDialog = () => {
     if (isSimulator) return gate()
     showConfirmationDialog({
-      title: t(msg("Confirm Account Deletion")),
-      content: t(
-        msg(
-          "Are you sure you want to delete your account? This action cannot be undone."
-        )
-      ),
+      title: t(msg("Confirm account deletion")),
+      // Nobody can bring the vault back: the server never had its key.
+      content: sovereign()
+        ? t(
+            msg(
+              "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back."
+            )
+          )
+        : t(
+            msg(
+              "Are you sure you want to delete your account? This action cannot be undone."
+            )
+          ),
+      notice: () => <MyStoreSubscriptionNotice />,
       confirmLabel: t(msg("Delete")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: handleDeleteAccount,
@@ -194,6 +243,7 @@ function useSettingsContent(
   // requests and Spaces, which no other tab needs.
   const dangerTabContent = () => (
     <SettingsPage>
+      <PreloadStoreSubscription />
       {/* Merging accounts or Spaces deletes what is merged away, so it sits
           with Delete account (DITTO-2669, DITTO-2670). */}
       <MergeSettingsGroups />
@@ -210,27 +260,29 @@ function useSettingsContent(
           }
         />
       </SettingsGroup>
-      <SettingsGroup title={<T>Delete account</T>}>
-        <SettingsRow
-          title={<T>Delete account</T>}
-          description={
-            <T>
-              Permanently remove your account and its data. This cannot be
-              undone.
-            </T>
-          }
-          action={
-            <ModalButton
-              variant="destructive"
-              onClick={openDeleteDialog}
-              fixedWidth
-              class="danger-delete-action"
-            >
-              <T>Delete account</T>
-            </ModalButton>
-          }
-        />
-      </SettingsGroup>
+      <WaitingDeletion>
+        <SettingsGroup title={<T>Delete account</T>}>
+          <SettingsRow
+            title={<T>Delete account</T>}
+            description={
+              <T>
+                Permanently remove your account and its data. This cannot be
+                undone.
+              </T>
+            }
+            action={
+              <ModalButton
+                variant="destructive"
+                onClick={openDeleteDialog}
+                fixedWidth
+                class="danger-delete-action"
+              >
+                <T>Delete account</T>
+              </ModalButton>
+            }
+          />
+        </SettingsGroup>
+      </WaitingDeletion>
     </SettingsPage>
   )
 
@@ -293,6 +345,8 @@ function useSettingsContent(
         return (
           <LocalComputerTabContent onOpenImport={() => onTabChange("import")} />
         )
+      case "launcher":
+        return <LauncherTabContent />
       case "models":
         return <ModelPreferencesModal />
       case "voice":
@@ -362,7 +416,16 @@ function useSettingsContent(
         return <SecurityKeysTabContent />
       case "secrets":
         return (
-          <VaultSecrets onSecurity={() => onTabChange("security")}>
+          <VaultSecrets
+            onSecurity={() => {
+              // The pressed button leaves with this page, so hand focus to the
+              // tab of the page it opens, as choosing that tab would.
+              document
+                .getElementById("settings-page-tab-security")
+                ?.focus({ preventScroll: true })
+              onTabChange("security")
+            }}
+          >
             <SecretsTabContent />
           </VaultSecrets>
         )
@@ -511,6 +574,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   const handleTabListKeyDown = (event: KeyboardEvent) => {
+    if (hasShortcutModifier(event)) return
     const items = visibleNavItems()
     const currentIndex = items.findIndex((item) => item.id === activeNavId())
     if (currentIndex < 0) return
@@ -720,6 +784,14 @@ export function SettingsSurfaceContent(props: {
                       }
                     >
                       {content.tabContent("local-computer")}
+                    </Match>
+                    <Match
+                      when={
+                        activeTab() === "launcher" &&
+                        isLauncherSettingsVisible()
+                      }
+                    >
+                      {content.tabContent("launcher")}
                     </Match>
                     <Match when={activeTab() === "models"}>
                       {content.tabContent("models")}

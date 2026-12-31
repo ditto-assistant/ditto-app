@@ -7,6 +7,7 @@ import { useCachedFeature } from "@/hooks/useFeatures"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatCredits, formatTimeUntilReset } from "@/lib/billingFormat"
+import { resourcePlanDisplayName } from "@/lib/planTierNames"
 import UsageForecastSection from "./UsageForecast"
 
 export function resourceBillingLabel(
@@ -32,8 +33,13 @@ export function resourceBillingLabel(
       return t(msg("Developer-distribution apps"))
     case "teleport_capsule":
       return t(msg("Teleport capsules"))
-    default:
-      return key
+    case "agent_email":
+      return t(msg("Agent email"))
+    default: {
+      // The backend can add a resource before the app has a name for it.
+      const words = key.replaceAll("_", " ")
+      return words.charAt(0).toUpperCase() + words.slice(1)
+    }
   }
 }
 /** Storage is not billed or metered per plan, so its catalog capacity is not shown. */
@@ -101,7 +107,9 @@ const ResourceUsageCard: Component<{
       <Show when={billing.snapshot()}>
         {(current) => (
           <>
-            <p class="text-sm font-medium">{current().planName}</p>
+            <p class="text-sm font-medium">
+              {resourcePlanDisplayName(current(), t)}
+            </p>
             <Show
               when={
                 current().status === "payment_required" ||

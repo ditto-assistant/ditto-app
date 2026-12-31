@@ -1,20 +1,30 @@
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
+import { LISTED } from "@/components/pixel3d/listed"
+import Pixel3D from "@/components/pixel3d/Pixel3D"
+import type { PixelActivity } from "@/components/pixel3d/activityFor"
+import { pixelIsFlat } from "@/components/pixel3d/pixelState"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
-import { createOnScreen, type PaperLook } from "./PaperAvatar"
+import type { PixelWish } from "@/components/pixel3d/studio"
+import { createOnScreen } from "./avatarMark"
 import {
-  PIXEL_SHAPES,
+  PIXEL_AUTO_SHAPES,
   type PixelAvatarCustomization,
   type PixelColor,
+  type PixelProp,
   type PixelShape,
 } from "./pixelAvatarCustomization"
+import type { PaperLook } from "./storedPaperLook"
 import "./PixelAvatar.css"
 
 export {
   PIXEL_COLORS,
+  PIXEL_PROPS,
   PIXEL_SHAPES,
   storedPixelLook,
   type PixelAvatarCustomization,
   type PixelColor,
+  type PixelProp,
   type PixelShape,
 } from "./pixelAvatarCustomization"
 
@@ -26,22 +36,6 @@ export {
  * cues in their name/description, and a deterministic hash of their id.
  * Both sizes share a flat silhouette and ink face. Large avatars add role props.
  */
-
-export const PIXEL_PROPS = [
-  "none",
-  "headset",
-  "readers",
-  "beret",
-  "cansmax",
-  "bowtie",
-  "scholar",
-  "tie",
-  "hoodie",
-  "toque",
-  "hardhat",
-] as const
-
-export type PixelProp = (typeof PIXEL_PROPS)[number]
 
 export type PixelLook = {
   color: PixelColor
@@ -68,6 +62,22 @@ export const PIXEL_SHAPE_LABELS: Record<PixelShape, string> = {
   drop: "Drop",
   ears: "Ears",
   bean: "Bean",
+  alien: "Alien",
+  robot: "Robot",
+  bunny: "Bunny",
+  bear: "Bear",
+  dragon: "Dragon",
+  mushroom: "Mushroom",
+  sprout: "Sprout",
+  axolotl: "Axolotl",
+  unicorn: "Unicorn",
+  deer: "Deer",
+  sheep: "Sheep",
+  pineapple: "Pineapple",
+  fringe: "Fringe",
+  curls: "Curls",
+  mohawk: "Mohawk",
+  ponytail: "Ponytail",
 }
 
 interface PaletteSpec {
@@ -147,7 +157,8 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
   },
 }
 
-const SHAPE_PATHS: Record<PixelShape, string> = {
+/** The newer shapes are drawn from the companion artwork instead. */
+const SHAPE_PATHS: Partial<Record<PixelShape, string>> = {
   round: "M 50 9 A 41 41 0 1 1 50 91 A 41 41 0 1 1 50 9 Z",
   squircle:
     "M 50 10 C 78 10 90 19 90 50 C 90 81 78 90 50 90 C 22 90 10 81 10 50 C 10 19 22 10 50 10 Z",
@@ -161,7 +172,7 @@ const SHAPE_PATHS: Record<PixelShape, string> = {
 const COMPACT_SIZE_THRESHOLD = 44
 
 // Legacy PaperLook tint index -> PixelColor mapping so existing stored looks
-// stay recognisable when transitioning from PaperAvatar to PixelAvatar.
+// stay recognisable when turned into a Pixel.
 const PAPER_TINT_TO_PIXEL: readonly PixelColor[] = [
   "tide",
   "signal",
@@ -256,7 +267,9 @@ const ROLE_HINTS: readonly {
 ]
 
 // Weighted props so untitled/generic agents keep a calm mix (roughly half
-// unadorned, matching PaperAvatar's calm-list design).
+// unadorned). Costumes that name a job (chef, builder, graduate) are only for
+// agents with that job, or a life coach turns up in a chef's hat. The list
+// keeps its length, so everyone else keeps their clothes.
 const HASH_PROPS: readonly PixelProp[] = [
   "none",
   "none",
@@ -268,11 +281,11 @@ const HASH_PROPS: readonly PixelProp[] = [
   "hoodie",
   "cansmax",
   "beret",
-  "scholar",
+  "readers",
   "bowtie",
   "tie",
-  "hardhat",
-  "toque",
+  "cansmax",
+  "hoodie",
 ]
 
 function mapLegacyPaperProp(paper?: Partial<PaperLook>): PixelProp | undefined {
@@ -323,7 +336,7 @@ export function pixelLookFor(opts: {
   const storedShape =
     opts.pixelLook?.shape ??
     (opts.paperLook?.body !== undefined
-      ? PIXEL_SHAPES[opts.paperLook.body % PIXEL_SHAPES.length]
+      ? PIXEL_AUTO_SHAPES[opts.paperLook.body % PIXEL_AUTO_SHAPES.length]
       : undefined)
   const storedProp = mapLegacyPaperProp(opts.paperLook)
 
@@ -347,9 +360,12 @@ export function pixelLookFor(opts: {
   const shape: PixelShape =
     storedShape ??
     (isCanonicalSingleWord ? hint?.shape : undefined) ??
-    PIXEL_SHAPES[h % PIXEL_SHAPES.length]
+    PIXEL_AUTO_SHAPES[h % PIXEL_AUTO_SHAPES.length]
   const prop: PixelProp =
-    storedProp ?? hint?.prop ?? HASH_PROPS[(h >>> 7) % HASH_PROPS.length]
+    opts.pixelLook?.outfit ??
+    storedProp ??
+    hint?.prop ??
+    HASH_PROPS[(h >>> 7) % HASH_PROPS.length]
 
   return { color, shape, prop }
 }
@@ -442,28 +458,34 @@ function PixelPropFront(props: { prop: PixelProp; palette: PaletteSpec }) {
       </Match>
       <Match when={props.prop === "readers"}>
         <g class="pixel-avatar__prop">
-          <circle
-            cx="36"
-            cy="52"
-            r="11.5"
+          <rect
+            x="24.5"
+            y="41.5"
+            width="22"
+            height="20.5"
+            rx="4.5"
             fill="none"
-            stroke="#F5C451"
-            stroke-width="2.8"
+            stroke="#17171D"
+            stroke-width="3"
           />
-          <circle
-            cx="64"
-            cy="52"
-            r="11.5"
+          <rect
+            x="53.5"
+            y="41.5"
+            width="22"
+            height="20.5"
+            rx="4.5"
             fill="none"
-            stroke="#F5C451"
-            stroke-width="2.8"
+            stroke="#17171D"
+            stroke-width="3"
           />
-          <path
-            d="M 47.5 52 Q 50 49.5 52.5 52"
-            fill="none"
-            stroke="#F5C451"
-            stroke-width="2.6"
-            stroke-linecap="round"
+          <rect
+            x="46.6"
+            y="45"
+            width="6.8"
+            height="6.6"
+            rx="1.4"
+            fill="#F8FAFC"
+            transform="rotate(-6 50 48)"
           />
           <g transform="translate(81 12) rotate(34)">
             <rect
@@ -703,6 +725,24 @@ export function PixelFace(props: { face: FaceKind; readers: boolean }) {
   )
 }
 
+function PixelHead(props: { shape: PixelShape; color: string }) {
+  const art = () => COMPANION_HEAD_SHAPES[props.shape]
+  return (
+    <Show
+      when={SHAPE_PATHS[props.shape]}
+      fallback={
+        // Artwork units, scaled so the eyes land where this face has them.
+        <g transform="translate(-5.9 0.7) scale(0.932)" fill={props.color}>
+          <path d={art().extras} />
+          <path d={art().outer} />
+        </g>
+      }
+    >
+      {(path) => <path d={path()} fill={props.color} />}
+    </Show>
+  )
+}
+
 export interface PixelAvatarProps {
   id: string
   size: number
@@ -710,7 +750,7 @@ export interface PixelAvatarProps {
   name?: string
   description?: string
   paperLook?: Partial<PaperLook>
-  /** Explicit user-selected Pixel color/shape override. */
+  /** Explicit user-selected Pixel color/shape/outfit override. */
   /** Public template variant, projected from the original agent without sharing its ID. */
   variant?: number
   pixelLook?: PixelAvatarCustomization
@@ -718,10 +758,36 @@ export interface PixelAvatarProps {
   hideProp?: boolean
   /** A reply is in flight: Pixel switches to working motion. */
   working?: boolean
+  /** What a working Pixel is seen doing. */
+  activity?: PixelActivity
   /** Selected/current agent. */
   active?: boolean
+  /** Picks how it stands, instead of `id`. */
+  pose?: string
+  /** Never moves by itself, as in a grid to choose from. */
+  still?: boolean
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
+  /** One of a list of agents: a thin outline, equal faces, always dressed. */
+  listed?: boolean
+}
+
+/** The 3D Pixel with this look, with nothing on and nothing to do. */
+export function restingPixel(
+  look: Pick<PixelLook, "color" | "shape">,
+  /** Picks how it stands, usually the agent's id. */
+  pose: string,
+  size: number
+): PixelWish {
+  return {
+    path: COMPANION_HEAD_SHAPES[look.shape].outer,
+    color: PIXEL_PALETTES[look.color].compactTop,
+    outfit: "none",
+    width: size,
+    height: size,
+    mood: "happy",
+    seed: (fnv1a(pose || "main") % 9973) / 10,
+  }
 }
 
 /**
@@ -747,11 +813,16 @@ export default function PixelAvatar(props: PixelAvatarProps) {
 
   const compact = () => props.size <= COMPACT_SIZE_THRESHOLD
   const palette = () => PIXEL_PALETTES[look().color]
-  const shapePath = () => SHAPE_PATHS[look().shape]
   const face = () => faceKindFor(props.mood, props.working)
   // Staggered blink offset per agent so a list of Pixels never blinks in unison.
   const blinkDelay = () =>
     `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
+  const outfits = () => !compact() && !props.hideProp
+  const outfit = () => (outfits() ? look().prop : "none")
+  // In 3D, clothes read well at every size that lists use.
+  const outfit3D = () =>
+    props.listed && !props.hideProp ? look().prop : outfit()
+  const canvasSize = () => props.size * (props.listed ? LISTED.room : 1)
   const viewBox = () => (compact() ? "-4 -4 108 108" : "-14 -20 128 136")
 
   return (
@@ -763,6 +834,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           "pixel-avatar--compact": compact(),
           "pixel-avatar--working": !!props.working,
           "pixel-avatar--active": !!props.active,
+          "pixel-avatar--listed": !!props.listed,
         },
       ]}
       data-pixel-color={look().color}
@@ -775,36 +847,51 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       style={{
         width: `${props.size}px`,
         height: `${props.size}px`,
-        "--px-look-delay": `-${(fnv1a(props.id) % 137) / 10}s`,
         "--px-accent": palette().accent,
+        "--px-side": `${(props.size * (1 - LISTED.room)) / 2}px`,
+        "--px-below": `${-props.size * LISTED.below}px`,
         "--px-blink-delay": blinkDelay(),
       }}
       aria-hidden="true"
     >
-      <svg
-        class="pixel-avatar__svg"
-        viewBox={viewBox()}
-        width={props.size}
-        height={props.size}
-        overflow="visible"
-        aria-hidden="true"
-      >
-        {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
-        <g data-sway="">
-          <Show when={!compact() && !props.hideProp}>
-            <PixelPropBehind prop={look().prop} palette={palette()} />
-          </Show>
+      <Pixel3D
+        class="pixel-avatar__3d"
+        wish={{
+          ...restingPixel(look(), props.pose || props.id, canvasSize()),
+          listed: props.listed,
+          outfit: outfit3D(),
+          mood: props.mood ?? "happy",
+          activity: props.working ? (props.activity ?? "thinking") : undefined,
+          still: props.still,
+        }}
+        visible={visible()}
+      />
+      <Show when={pixelIsFlat()}>
+        <svg
+          class="pixel-avatar__svg"
+          viewBox={viewBox()}
+          width={props.size}
+          height={props.size}
+          overflow="visible"
+          aria-hidden="true"
+        >
+          {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
+          <g data-sway="">
+            <Show when={outfits()}>
+              <PixelPropBehind prop={look().prop} palette={palette()} />
+            </Show>
 
-          <path d={shapePath()} fill={palette().compactTop} />
-          <PixelFace
-            face={face()}
-            readers={!compact() && !props.hideProp && look().prop === "readers"}
-          />
-          <Show when={!compact() && !props.hideProp}>
-            <PixelPropFront prop={look().prop} palette={palette()} />
-          </Show>
-        </g>
-      </svg>
+            <PixelHead shape={look().shape} color={palette().compactTop} />
+            <PixelFace
+              face={face()}
+              readers={outfits() && look().prop === "readers"}
+            />
+            <Show when={outfits()}>
+              <PixelPropFront prop={look().prop} palette={palette()} />
+            </Show>
+          </g>
+        </svg>
+      </Show>
     </span>
   )
 }

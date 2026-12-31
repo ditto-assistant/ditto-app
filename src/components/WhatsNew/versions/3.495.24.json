@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Tell agents apart in your sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Distinguish agents with matching names",
+          "description": "When agents share a name, the sidebar and action menus now show details that help you identify the one you want."
+        }
+      ]
+    },
+    {
+      "title": "Edit lists with Ditto",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Add an item to a document list",
+          "description": "You can now ask Ditto to add an item to a list in a document."
+        }
+      ]
+    },
+    {
+      "title": "Get clear guidance if Ditto blocks your account",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find out how to contact support",
+          "description": "If Ditto blocks sign-in to your account, messages now explain what happened and point you to support for help."
+        }
+      ]
+    }
+  ]
+}

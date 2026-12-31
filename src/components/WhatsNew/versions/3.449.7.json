@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand your plan options",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer plan details",
+          "description": "Plan choices now identify each option by name and describe the current plan, its price, and what’s included. The Current label also stays together on narrow cards, with long plan names wrapping instead."
+        }
+      ]
+    }
+  ]
+}

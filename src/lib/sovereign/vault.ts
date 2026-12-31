@@ -21,6 +21,7 @@
 import type {
   Broker,
   EnrollReceipt,
+  EnrollRequest,
   EpochKeybagRow,
   EpochKeybagWire,
   Keybag,
@@ -28,6 +29,7 @@ import type {
   MpcEnrollResult,
   PullResponse,
   RosterEntryWire,
+  RotateRequest,
   SovereignTransport,
 } from "@/api/sovereignMemory"
 import { z } from "zod"
@@ -44,9 +46,11 @@ import {
   randomBytes,
   toB64,
   toHex,
+  u32be,
   utf8,
   zeroize,
 } from "./bytes"
+import { signMpcEnroll } from "./deviceProof"
 import {
   namespaceId as deriveNamespaceId,
   derivePassphraseKek,
@@ -70,6 +74,7 @@ import {
   type RootKeys,
   rootWrapAAD,
   sha256,
+  sign,
   unwrapRoot,
   wireBytes,
   wrapRoot,
@@ -92,6 +97,7 @@ import {
   verifyRoster,
 } from "./dse1"
 import {
+  COPY_DETAIL_PREFIX,
   type DevicePlatform,
   type DeviceRecord,
   emptyVaultState,
@@ -112,6 +118,8 @@ export type VaultErrorCode =
   | "keybag_mismatch"
   | "receipt_mismatch"
   | "already_enrolled_here"
+  | "earlier_setup_here"
+  | "no_tab_lock"
   | "no_matching_factor"
   | "not_enrolled_here"
   | "device_revoked"
@@ -330,6 +338,34 @@ export interface EnrollResult {
  * Sovereign tier rather than Standard Protection. The receipt is checked
  * against what was sent.
  */
+/**
+ * What is known about the device here.
+ * - `confirmed`: it belongs to a vault. Nothing ever replaces it by itself.
+ * - `pending`: this app marked it before asking the relay, and got no answer.
+ * - `unknown`: an app from before DITTO-4637 made it and it holds nothing. It can
+ *   be a setup that failed, or a real vault that is still empty.
+ */
+export async function deviceStanding(
+  store: SovereignDeviceStore,
+  device: DeviceRecord
+): Promise<"confirmed" | "pending" | "unknown"> {
+  const state = await store.loadState(device.uid)
+  if (
+    state.confirmedDevice === device.deviceId ||
+    Object.keys(state.receivers).length ||
+    Object.values(state.cursors).some((cursor) => cursor > 0) ||
+    (await store.readMemories(device.uid)).length
+  )
+    return "confirmed"
+  return state.pendingJoin === device.deviceId ? "pending" : "unknown"
+}
+
+/** The verified device list of the vault has this device. */
+function confirmDevice(state: VaultState, deviceId: string) {
+  state.confirmedDevice = deviceId
+  if (state.pendingJoin === deviceId) delete state.pendingJoin
+}
+
 export async function enrollSovereignVault(
   input: EnrollInput
 ): Promise<EnrollResult> {
@@ -440,10 +476,21 @@ export async function enrollSovereignVault(
     state.namespaces[input.kgId] = ns
     // Persist the device before the relay call so a crash between the two
     // never leaves an enrolled roster entry whose private keys are gone.
-    await input.store.saveDevice(device)
-    await input.store.saveState(uid, state)
+    const existing = await input.store.loadDevice(uid)
+    if (existing) {
+      const standing = await deviceStanding(input.store, existing)
+      if (
+        standing === "confirmed" ||
+        (await input.transport.status(uid)).enrolled
+      )
+        throw new VaultError("already_enrolled_here")
+      // The relay's word alone is not enough to give up keys that may be real.
+      if (standing === "unknown") throw new VaultError("earlier_setup_here")
+    }
+    state.pendingJoin = device.deviceId
+    await input.store.saveDevice(device, state)
 
-    const receipt = await input.transport.enroll({
+    const request: EnrollRequest = {
       kdfParams: params,
       genesis,
       rootIdentityPub: toB64(rootIdentityPub),
@@ -456,7 +503,10 @@ export async function enrollSovereignVault(
       epochKeybags: [keybag],
       rootVersion: ROOT_VERSION,
       acknowledgeServerRecoveryDestroyed: true,
-    })
+    }
+    // If this fails, the keys stay and are marked as unconfirmed: the relay may
+    // have made the vault all the same.
+    const receipt = await input.transport.enroll(request, uid)
     const expectedCommitment = await keybagCommitment({
       uid,
       rootVersion: ROOT_VERSION,
@@ -479,12 +529,17 @@ export async function enrollSovereignVault(
       receipt.keybagCommitment !== expectedCommitment
     )
       throw new VaultError("receipt_mismatch")
+    confirmDevice(state, device.deviceId)
+    // If this fails, the next pull confirms the device.
+    await input.store.saveState(uid, state).catch(() => {})
 
     let mpc: MpcEnrollResult | null = null
     let mpcError: unknown = null
     if (mpcRequest) {
       try {
-        mpc = await input.transport.mpcEnroll(mpcRequest)
+        mpc = await input.transport.mpcEnroll(
+          await signMpcEnroll(uid, device, mpcRequest)
+        )
       } catch (error) {
         mpcError = error
       }
@@ -846,7 +901,7 @@ export async function pullAndMerge(input: {
   const self = roster.devices.get(device.deviceId)
   if (!self) throw new VaultError("not_enrolled_here")
   if (self.status !== "active") throw new VaultError("device_revoked")
-  if (state.pendingJoin === device.deviceId) delete state.pendingJoin
+  confirmDevice(state, device.deviceId)
   recordRevocationWatermarks(state, roster)
 
   const keys = new Map<string, Map<number, Bytes>>()
@@ -1051,9 +1106,17 @@ export async function restoreWithFactor(
     for (const [ns, epoch] of latestEpoch)
       if (!history.get(ns)?.has(epoch)) throw new VaultError("no_epoch_key")
 
-    const existing = await input.store.loadDevice(input.uid)
-    if (existing && existing.identityPub !== keybag.rootIdentityPub)
-      throw new VaultError("keybag_mismatch")
+    let existing = await input.store.loadDevice(input.uid)
+    if (existing && existing.identityPub !== keybag.rootIdentityPub) {
+      // Left over from a setup that never became a vault: this one, which the
+      // owner just opened, has another root and does not know the device.
+      if (
+        roster.devices.has(existing.deviceId) ||
+        (await deviceStanding(input.store, existing)) === "confirmed"
+      )
+        throw new VaultError("keybag_mismatch")
+      existing = null
+    }
     const known = existing && roster.devices.get(existing.deviceId)
     if (known?.status === "active")
       throw new VaultError("already_enrolled_here")
@@ -1064,15 +1127,16 @@ export async function restoreWithFactor(
       !known &&
       (await input.store.loadState(input.uid)).pendingJoin === existing.deviceId
     if (existing && !known && !retry) throw new VaultError("not_enrolled_here")
-    const device = retry
-      ? existing
-      : await newDevice(
-          input.uid,
-          input.platform,
-          root.identity.publicKey,
-          recoveryKem.publicKey,
-          now()
-        )
+    const device =
+      existing && retry
+        ? existing
+        : await newDevice(
+            input.uid,
+            input.platform,
+            root.identity.publicKey,
+            recoveryKem.publicKey,
+            now()
+          )
     const entry = await buildRosterEntry({
       roster,
       userId: input.uid,
@@ -1132,10 +1196,18 @@ export async function restoreWithFactor(
     const local = await input.store.readMemories(input.uid)
     if (input.current && !input.current())
       throw new VaultError("not_enrolled_here")
+    // The pull above checked a list that has this device only here.
+    delete state.confirmedDevice
     state.pendingJoin = device.deviceId
+    // The device first, as one that has read nothing yet. If the rest is lost,
+    // the next try takes it up again and pulls the memories once more.
+    await input.store.saveDevice(device, {
+      ...state,
+      cursors: {},
+      receivers: {},
+    })
     await input.store.writeMemories(input.uid, mergeMemories(local, memories))
     await input.store.saveState(input.uid, state)
-    await input.store.saveDevice(device)
     const appended = await input.transport.appendRoster(entry)
     const { signature: _signature, ...unsigned } = entry
     if (
@@ -1144,11 +1216,14 @@ export async function restoreWithFactor(
     )
       throw new VaultError("roster_rejected_new_device")
 
-    delete state.pendingJoin
-    await input.store.saveState(input.uid, state)
+    confirmDevice(state, device.deviceId)
+    // If this fails, the next pull confirms the device.
+    await input.store.saveState(input.uid, state).catch(() => {})
     return {
       deviceId: device.deviceId,
-      restored: memories.filter((memory) => !memory.deleted).length,
+      restored: memories.filter(
+        (memory) => !memory.deleted && !memory.id.startsWith(COPY_DETAIL_PREFIX)
+      ).length,
       namespaces: [...history.keys()],
     }
   } finally {
@@ -1169,6 +1244,22 @@ export interface RevokeResult {
   /** Namespaces whose snapshot push failed; the next push retries it. */
   pendingSnapshots: string[]
 }
+
+/** What a device signs to rotate, as the relay reads it. */
+export const rotationMessage = (uid: string, request: RotateRequest): Bytes =>
+  bind(
+    "ditto.sovereign.rotate.v1",
+    utf8(uid),
+    utf8(request.deviceId ?? ""),
+    fromB64(request.namespaceId),
+    u32be(request.newEpoch),
+    ...request.keybags.flatMap((keybag) => [
+      utf8(keybag.targetDeviceId),
+      fromB64(keybag.hpkeEnc),
+      fromB64(keybag.hpkeCt),
+      fromB64(keybag.recoveryWrappedEk ?? ""),
+    ])
+  )
 
 /**
  * Revoke a device and move every namespace to a fresh epoch sealed only to
@@ -1290,14 +1381,24 @@ export async function revokeDeviceAndRotate(input: {
             throw new VaultError("quorum_reseal_unavailable", { cause: error })
         }
       }
+      const request: RotateRequest = {
+        ...(revoke ? { revoke } : {}),
+        deviceId: device.deviceId,
+        namespaceId: toB64(fromHex(ns)),
+        keybags,
+        newEpoch: epoch,
+        purgeOldEnvelopes: false,
+      }
+      // The REVOKE entry has a signature of its own, but it says nothing about
+      // the new keys.
+      request.signature = toB64(
+        await sign(
+          device.signing.privateKey,
+          rotationMessage(input.uid, request)
+        )
+      )
       try {
-        await input.transport.rotate({
-          ...(revoke ? { revoke } : {}),
-          namespaceId: toB64(fromHex(ns)),
-          keybags,
-          newEpoch: epoch,
-          purgeOldEnvelopes: false,
-        })
+        await input.transport.rotate(request)
       } catch (error) {
         // Before the REVOKE commits, the caller can simply try again. After,
         // the target is gone from the roster and only a resume finishes.
@@ -1325,7 +1426,9 @@ export async function revokeDeviceAndRotate(input: {
       // Optional follow-ups: the rotation is already durable here.
       if (mpcRequest) {
         try {
-          await input.transport.mpcEnroll(mpcRequest)
+          await input.transport.mpcEnroll(
+            await signMpcEnroll(input.uid, device, mpcRequest)
+          )
         } catch (error) {
           result.mpcErrors.push(error)
         }

@@ -73,6 +73,13 @@ export async function exchangeMicrosoftSignIn(
     }
   )
   if (!response.ok) {
+    const failure = (await response.json().catch(() => null)) as {
+      code?: unknown
+    } | null
+    if (failure?.code === "account_blocked")
+      throw Object.assign(new Error("account blocked"), {
+        code: "account_blocked",
+      })
     throw new Error(
       `Microsoft sign-in could not be completed (status ${response.status}).`
     )

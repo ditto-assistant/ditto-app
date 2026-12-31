@@ -80,8 +80,12 @@ for (const [snippet, reason] of [
     "sign the downloadable DMG with the Developer ID (DITTO-2435)",
   ],
   [
-    'join(root, "scripts/desktop/notarize-dmg.mjs")',
-    "notarize and staple the DMG after electron-builder (DITTO-2435)",
+    '"scripts/desktop/notarize-built-dmg.cjs"',
+    "notarize and staple the DMG as soon as it is built (DITTO-2435)",
+  ],
+  [
+    '"stapler",\n      "validate",\n      dmg',
+    "refuse a DMG without a stapled ticket (DITTO-2435)",
   ],
   [
     'copy("desktop/installer", installer)',
@@ -111,7 +115,7 @@ for (const [snippet, reason] of [
     "select the staged snapshot node_modules explicitly so electron-builder does not drop @heyditto/cli and @lydell/node-pty",
   ],
   [
-    'config.asarUnpack = ["node_modules/**"]',
+    'config.asarUnpack = [\n  "node_modules/**",',
     "unpack staged node_modules beside app.asar",
   ],
 ])
@@ -238,6 +242,12 @@ check(
 check(
   workflow.concurrency?.["cancel-in-progress"] === false,
   "a new desktop dispatch must leave the running release in progress"
+)
+check(
+  workflow.jobs.build.needs === "superseded" &&
+    workflow.jobs.build.if.includes("!cancelled()") &&
+    workflow.jobs.build.if.includes("needs.superseded.outputs.by == ''"),
+  "a build may be skipped only for a newer queued release, never because the check failed"
 )
 const steps = workflow.jobs.build.steps.map((step) => step.run ?? "").join("\n")
 for (const [snippet, reason] of [

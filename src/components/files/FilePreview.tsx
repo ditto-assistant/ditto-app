@@ -1,3 +1,4 @@
+import { formatFileSize } from "@/components/files/fileSize"
 import {
   type Accessor,
   createEffect,
@@ -5,6 +6,7 @@ import {
   createSignal,
   createUniqueId,
   deep,
+  flush,
   For,
   lazy,
   Loading,
@@ -12,12 +14,18 @@ import {
   onCleanup,
   onSettled,
   Show,
+  snapshot,
   Switch,
   untrack,
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import LiveAppBar from "@/components/files/LiveAppBar"
+import { useDeployedAppSrc } from "@/hooks/useDeployedAppSrc"
 import { queryData } from "@/lib/queryData"
-import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  isFocusDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   ArrowLeft,
@@ -27,6 +35,7 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  Flag,
   FolderOpen,
   Globe,
   Loader2,
@@ -46,6 +55,10 @@ import {
 } from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import {
+  artifactFileDownloadName,
+  isImportedCodeFile,
+} from "@/lib/artifactFileDownload"
 import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
 import type { ShareVisibility } from "@/api/artifactShares"
 import {
@@ -102,6 +115,7 @@ import { DittoHandleForm } from "@/components/DittoHandleForm"
 import { requiresPersonalShareHandle } from "@/components/artifacts/artifactShareScope"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import DocumentWorkspace from "@/components/files/DocumentWorkspace"
+import GeneratedImageReportDialog from "@/components/files/GeneratedImageReportDialog"
 import { fileKind } from "@/components/files/FileDirectoryControls"
 import type { FilePreviewTarget } from "@/components/files/FilesDirectory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -109,6 +123,7 @@ import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   useAgentArtifactRead,
   useAgentArtifactShare,
+  useCreateAgentArtifact,
   useDeleteAgentArtifact,
   useGrantShareAccess,
   usePublishAgentArtifactShare,
@@ -124,6 +139,7 @@ import {
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
 import { useUser } from "@/hooks/useUser"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -137,21 +153,32 @@ import {
   readFileDraft,
   writeFileDraft,
 } from "@/lib/fileDrafts"
+import {
+  discardDraft,
+  type DraftScope,
+  draftStorageKey,
+  readLocalDraft,
+  saveDraft,
+} from "@/lib/composerDrafts"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import { RecoverableArtifactImagePreview } from "@/components/files/RecoverableArtifactImagePreview"
 import { useFriends } from "@/hooks/useFriends"
+import type { ReportableImage } from "@/hooks/useGeneratedImageReport"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import {
   artifactDisplayKind,
   artifactOpenURL,
+  deployedAppFrameURL,
   getArtifactKindLabel,
   htmlFrameSandbox,
+  isGeneratedImageArtifact,
   OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
+import { workbookSourceURL } from "@/lib/workbookArtifact"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { parseCsv } from "@/lib/csvUtils"
@@ -160,14 +187,33 @@ import { formatTimestamp } from "@/lib/time"
 import { containFocusedDocument } from "@/lib/focusedDocument"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { useDialogOverlayMount } from "@/lib/overlayMount"
-import { notifyError, sendErrorFeedback, toUserFacingError } from "@/lib/errors"
+import {
+  isConnectionError,
+  notifyError,
+  sendErrorFeedback,
+  toUserFacingError,
+} from "@/lib/errors"
+import { useOnline } from "@/hooks/useOnline"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import {
   previewDownloadName,
   previewStatusLabel,
   previewTitle,
 } from "@/components/files/filePreviewChrome"
-import type { JSX } from "@solidjs/web"
+import FileDeleteDialog from "@/components/files/FileDeleteDialog"
+import {
+  renamedFile,
+  renameSelection,
+  renameValue,
+} from "@/components/files/fileRename"
+import type { ComponentProps, JSX } from "@solidjs/web"
+import { isComposingKey } from "@/lib/isComposingKey"
+
+// A held Enter can reverse a toggle or activate a newly focused menu item.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 const FileDiscussion = lazy(() => import("./FileDiscussion"))
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
@@ -239,7 +285,7 @@ export default function FilePreview(props: {
   const [domainsOpen, setDomainsOpen] = createSignal(false)
   const [discussionKey, setDiscussionKey] = createSignal<string | null>(null)
   const [assistantOpen, setAssistantOpen] = createSignal(false)
-  const [assistantPrompt, setAssistantPrompt] = createSignal("")
+  const [assistantPrompt, setAssistantPromptValue] = createSignal("")
   const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
   const [assistantBridge, setAssistantBridge] =
     createSignal<DocumentAssistantEditorBridge>()
@@ -269,17 +315,30 @@ export default function FilePreview(props: {
       }
     | undefined
   const [renaming, setRenaming] = createSignal(false)
+  /** An open workbook is showing the file's title and actions in its header. */
+  const [workbookHeader, setWorkbookHeader] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  const [deleteError, setDeleteError] = createSignal("")
   const [documentOutlineHost, setDocumentOutlineHost] =
     createSignal<HTMLElement>()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
+  const [reporting, setReporting] = createSignal<ReportableImage | null>(null)
   const [draftBaseRevision, setDraftBaseRevision] = createSignal<number | null>(
     props.target.artifact?.revision ?? null
   )
   const [draftSourceContent, setDraftSourceContent] = createSignal(draft())
   const [saveConflict, setSaveConflict] = createSignal(false)
   const [savePending, setSavePending] = createSignal(false)
+  // The last save failed for want of a connection.
+  let saveNeedsConnection = false
   const [saveError, setSaveError] = createSignal("")
+  // The save failed because there is no file to save to any more.
+  const [fileMissing, setFileMissing] = createSignal(false)
+  // The text that "Load latest" replaced, or that restoring it replaced.
+  const [setAside, setSetAside] = createSignal<{
+    content: string
+    isLatest: boolean
+  } | null>(null)
   const [saved, setSaved] = createSignal(false)
   const [restoredDraft, setRestoredDraft] = createSignal(false)
   const [localDraftAvailable, setLocalDraftAvailable] = createSignal(true)
@@ -318,9 +377,10 @@ export default function FilePreview(props: {
     if (serverVerdict !== null) return serverVerdict
     return activeGraph().canAdminister === true
   })
-  const { user: authUser } = useAuth()
+  const { user: authUser, accountScopedStateVersion } = useAuth()
   const initialPrincipalScope = JSON.stringify([authUser()?.uid, activeKgID()])
   const { viewMemory } = useMemoryViewer()
+  const { viewArtifact } = useArtifactViewer()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const appCustomDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
@@ -334,9 +394,17 @@ export default function FilePreview(props: {
     () => true,
     { allAgentIds }
   )
-  const updateArtifact = useUpdateAgentArtifactContent()
+  const updateArtifact = useUpdateAgentArtifactContent({ failOffline: true })
+  const createArtifact = useCreateAgentArtifact()
   const renameArtifact = useRenameAgentArtifact()
-  const deleteArtifact = useDeleteAgentArtifact()
+  // The open dialog hides toasts, so it shows its own failures.
+  const reportDeleteError = (message: string): void => {
+    if (!disposed && confirmingDelete()) setDeleteError(message)
+    else toast.error(message)
+  }
+  const deleteArtifact = useDeleteAgentArtifact({
+    onFailure: reportDeleteError,
+  })
   const shareQuery = useAgentArtifactShare(
     () => props.target.agentId,
     () => props.target.artifactId
@@ -394,6 +462,13 @@ export default function FilePreview(props: {
       ["md", "markdown"].includes(current.fileType.toLowerCase())
     ) {
       return "markdown" as const
+    }
+    // Judged by the saved text, so typing never swaps the editor.
+    if (
+      detected === "markdown" &&
+      isImportedCodeFile(current.path, draftSourceContent())
+    ) {
+      return "unknown" as const
     }
     return detected
   })
@@ -498,7 +573,20 @@ export default function FilePreview(props: {
     return editable() && !!current && !current.truncated
   }
   const title = createMemo(() => previewTitle(artifact()))
+  // A rename's response has no body, so the text comes from the read itself.
+  const workbookContent = () => detail()?.content ?? artifact()?.content
   const openURL = createMemo(() => artifactOpenURL(artifact(), attachment()))
+  // A file of a deployed Ditto Code project: the bar above it opens the live
+  // app and sets who may open it (DITTO-818). A string, so a refetch that
+  // returns the same project does not remount the bar.
+  const liveAppURL = createMemo(() => {
+    const metadata = artifact()?.metadata
+    return typeof metadata?.projectDir === "string" &&
+      metadata.projectDir.trim() &&
+      typeof metadata.serviceUrl === "string"
+      ? deployedAppFrameURL(metadata.serviceUrl)
+      : ""
+  })
   const draftScope = (): FileDraftScope | null => {
     const uid = authUser()?.uid
     const kgID = activeKgID()
@@ -512,9 +600,12 @@ export default function FilePreview(props: {
     return scope ? fileDraftKey(scope) : null
   }
   const dirty = () => draft() !== draftSourceContent()
+  // The draft is safe in its own new file, so leaving needs no question.
+  let savedAsNewFile = false
   const updateDraft = (content: string): void => {
     if (content === draft()) return
 
+    savedAsNewFile = false
     setDraft(content)
     // Opening recovered work alone must not publish it. A new edit resumes
     // autosave; otherwise the recovery banner offers an explicit Save.
@@ -523,7 +614,8 @@ export default function FilePreview(props: {
   const status = createMemo(() => {
     if (savePending()) return t(msg("Saving…"))
     if (saveConflict()) return t(msg("Save conflict"))
-    if (saveError()) return t(msg("Save failed"))
+    if (saveError())
+      return fileMissing() ? t(msg("Not saved")) : t(msg("Save failed"))
     if (detail()?.truncated) return t(msg("Partial preview"))
     if (dirty())
       return localDraftAvailable()
@@ -597,6 +689,10 @@ export default function FilePreview(props: {
         setRenaming(false)
         setSaveConflict(false)
         setSaveError("")
+        setFileMissing(false)
+        setSetAside(null)
+        savedAsNewFile = false
+        saveNeedsConnection = false
         setSavePending(false)
         setConflictResolutionPending(false)
         setSaved(false)
@@ -705,7 +801,7 @@ export default function FilePreview(props: {
     resolve?.(allowed)
   }
   const unregisterLeaveGuard = registerSurfaceLeaveGuard({
-    shouldBlock: () => dirty() || savePending(),
+    shouldBlock: () => !savedAsNewFile && (dirty() || savePending()),
     beforeLeave: () =>
       new Promise<boolean>((resolve) => {
         resolveLeave = resolve
@@ -1369,6 +1465,7 @@ export default function FilePreview(props: {
   })
   /** Menu keyboard model: arrows move, Home/End jump, Escape closes. */
   const onActionsKeyDown = (event: KeyboardEvent): void => {
+    preventRepeatedEnter(event)
     if (event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()
@@ -1504,6 +1601,27 @@ export default function FilePreview(props: {
     else rootRef?.focus({ preventScroll: true })
   })
 
+  // A file the person just created opens ready to type in: the cursor goes to
+  // the page, or to the first cell of a spreadsheet, once the editor loads.
+  createEffect(
+    () => (props.target.startTyping ? props.target.artifactId : null),
+    (artifactId) => {
+      if (!artifactId) return
+      return holdFocusWhileDropped(
+        () =>
+          rootRef?.querySelector<HTMLElement>(
+            '.document-editor .ProseMirror[contenteditable="true"], .workbook-grid .is-selected'
+          ),
+        {
+          preventScroll: true,
+          windowMs: 15_000,
+          waitThroughTyping: true,
+          extraDropped: (active) => active === rootRef,
+        }
+      )
+    }
+  )
+
   onSettled(() => {
     if (lastFocusDocument) {
       cancelFilePreviewFocusReturn()
@@ -1536,26 +1654,54 @@ export default function FilePreview(props: {
       previewNode?.closest<HTMLElement>(".files-surface") ??
       previewReturnOrigin?.scope ??
       null
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
-        return
-      // A dialog, modal lightbox, or share sheet on top owns Escape first.
+    const isSaveShortcut = (event: KeyboardEvent): boolean =>
+      event.key.toLowerCase() === "s" &&
+      event.metaKey !== event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey
+    // The source, the document editor and spreadsheets handle the shortcut
+    // themselves; a preview has no field of its own to hear it.
+    const saveFromPreview = (event: KeyboardEvent): void => {
+      const target = event.target
       if (
-        shareOpen() ||
-        assistantOpen() ||
-        discussionKey() !== null ||
-        confirmingDelete() ||
-        details() !== null ||
-        leaveOpen() ||
-        !!document.querySelector(
-          '[data-modal-root]:not([aria-hidden="true"]):not([inert]), [role="dialog"]:not([aria-hidden="true"]):not([inert]), [role="alertdialog"]:not([aria-hidden="true"]):not([inert])'
-        ) ||
-        (event.target instanceof Element &&
-          event.target.closest(
-            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-modal-root]'
-          ))
+        viewMode() !== "preview" ||
+        displayKind() === "markdown" ||
+        !canShowSource() ||
+        !canEditContent() ||
+        layerOwnsKeys(event) ||
+        !(target instanceof Node) ||
+        (target !== document.body && !rootRef?.contains(target))
       )
         return
+      event.preventDefault()
+      if (event.repeat || !dirty()) return
+      const active = document.activeElement
+      const pressed = active instanceof HTMLButtonElement ? active : undefined
+      void save().then(() => focusAfterPress(pressed))
+    }
+    // A dialog, modal lightbox, or share sheet on top owns the keys first.
+    const layerOwnsKeys = (event: KeyboardEvent): boolean =>
+      shareOpen() ||
+      assistantOpen() ||
+      discussionKey() !== null ||
+      confirmingDelete() ||
+      details() !== null ||
+      reporting() !== null ||
+      leaveOpen() ||
+      !!document.querySelector(
+        '[data-modal-root]:not([aria-hidden="true"]):not([inert]), [role="dialog"]:not([aria-hidden="true"]):not([inert]), [role="alertdialog"]:not([aria-hidden="true"]):not([inert])'
+      ) ||
+      (event.target instanceof Element &&
+        !!event.target.closest(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-modal-root]'
+        ))
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || isComposingKey(event)) return
+      if (isSaveShortcut(event)) {
+        saveFromPreview(event)
+        return
+      }
+      if (event.key !== "Escape" || layerOwnsKeys(event)) return
       if (actionsOpen()) {
         event.preventDefault()
         event.stopPropagation()
@@ -1605,22 +1751,12 @@ export default function FilePreview(props: {
     }
   })
 
-  const hasExplicitFileExtension = (base: string): boolean =>
-    base.lastIndexOf(".") > 0 && /\.[A-Za-z][A-Za-z0-9_-]{0,11}$/.test(base)
-
   createEffect(renaming, (isRenaming, previous) => {
     if (previous === undefined) return
     if (isRenaming) {
       renameInputRef?.focus()
       if (renameInputRef) {
-        const value = renameInputRef.value
-        const slash = value.lastIndexOf("/")
-        const start = slash >= 0 ? slash + 1 : 0
-        const base = value.slice(start)
-        const dotInBase = hasExplicitFileExtension(base)
-          ? base.lastIndexOf(".")
-          : -1
-        const end = dotInBase > 0 ? start + dotInBase : value.length
+        const [start, end] = renameSelection(renameInputRef.value)
         if (typeof renameInputRef.setSelectionRange === "function") {
           renameInputRef.setSelectionRange(start, end)
         } else {
@@ -1649,11 +1785,73 @@ export default function FilePreview(props: {
     if (failure) sendErrorFeedback(failure, t, "Files")
   }
 
+  let stopFocusHold: (() => void) | undefined
+  onCleanup(() => stopFocusHold?.())
+  /**
+   * For a banner button that its press disables or removes: focus goes back to
+   * the button if it is still there to press, or else to the file's text.
+   */
+  const focusAfterPress = (pressed?: HTMLButtonElement): void => {
+    stopFocusHold?.()
+    if (disposed) return
+    stopFocusHold = holdFocusWhileDropped(
+      () => {
+        if (pressed?.isConnected && !pressed.disabled) return pressed
+        const retry = saveError()
+          ? rootRef?.querySelector<HTMLElement>(".preview-save-error button")
+          : null
+        if (retry) return retry
+        // On a phone, focus in the text would open the keyboard.
+        const text = isDesktop()
+          ? rootRef?.querySelector<HTMLElement>(
+              ".document-editor .ProseMirror, .preview-canvas > textarea"
+            )
+          : null
+        return text ?? rootRef
+      },
+      {
+        preventScroll: true,
+        windowMs: 2000,
+        extraDropped: (active) => active === rootRef,
+      }
+    )
+  }
+
+  const isMissingFile = (error: unknown): boolean =>
+    hasErrorStatus(error, 404) && getErrorCode(error) === "artifact_not_found"
+  const showSaveError = (error: unknown): void => {
+    const missing = isMissingFile(error)
+    setFileMissing(missing)
+    // The server gives the same answer when access to the file was taken away.
+    setSaveError(
+      missing
+        ? t(
+            msg(
+              "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it."
+            )
+          )
+        : t(msg("The file could not be saved. Your edits are still here."))
+    )
+  }
+
+  // One write at a time. A second one would carry the same base revision and come back as
+  // a conflict with the person's own change.
+  let saveInFlight: { key: string; done: Promise<boolean> } | null = null
   const save = async (options?: {
     baseRevision?: number
     allowConflict?: boolean
     content?: string
   }): Promise<boolean> => {
+    const running = saveInFlight
+    if (running && running.key === draftOwnershipKey()) {
+      await running.done
+      flush()
+      if (draftOwnershipKey() !== running.key) return false
+      if (options) return save(options)
+      if (saveError() || saveConflict()) return false
+      // What was typed meanwhile is not in the write that just ended.
+      return dirty() ? save() : true
+    }
     const file = artifact()
     const scope = draftScope()
     const baseRevision = options?.baseRevision ?? draftBaseRevision()
@@ -1662,24 +1860,38 @@ export default function FilePreview(props: {
       !scope ||
       !canEditContent() ||
       baseRevision === null ||
-      savePending() ||
       (saveConflict() && !options?.allowConflict)
     )
       return false
     const scopeKey = draftOwnershipKey()
     if (!scopeKey || !stillOwnsDraft(scopeKey)) return false
-    const content = options?.content ?? draft()
+    const write = {
+      agentId: scope.agentId,
+      artifactId: scope.artifactId,
+      kg: scope.kgID,
+      content: options?.content ?? draft(),
+      baseRevision,
+      silent: true,
+    }
+    const current = { key: scopeKey, done: Promise.resolve(false) }
+    saveInFlight = current
+    current.done = writeDraft(scopeKey, write).finally(() => {
+      if (saveInFlight === current) saveInFlight = null
+    })
+    return current.done
+  }
+  const writeDraft = async (
+    scopeKey: string,
+    write: Parameters<typeof updateArtifact.mutate>[0]
+  ): Promise<boolean> => {
+    const { content } = write
+    saveNeedsConnection = false
     setSavePending(true)
     setSaveError("")
+    // Written along with the start of the request, these would only show at its end.
+    flush()
     try {
-      const updated = await updateArtifact.mutate({
-        agentId: scope.agentId,
-        artifactId: scope.artifactId,
-        kg: scope.kgID,
-        content,
-        baseRevision,
-        silent: true,
-      })
+      const updated = await updateArtifact.mutate(write)
       if (!stillOwnsDraft(scopeKey)) return false
 
       setDraftSourceContent(content)
@@ -1691,16 +1903,23 @@ export default function FilePreview(props: {
       return draft() === content
     } catch (error) {
       if (!stillOwnsDraft(scopeKey)) return false
+      saveNeedsConnection = isConnectionError(error)
       if (hasErrorStatus(error, 409)) setSaveConflict(true)
-      else
-        setSaveError(
-          t(msg("The file could not be saved. Your edits are still here."))
-        )
+      else showSaveError(error)
       return false
     } finally {
       if (stillOwnsDraft(scopeKey)) setSavePending(false)
     }
   }
+  // A save that failed for want of a connection is repeated when it returns.
+  const saveAgainOnline = async (): Promise<void> => {
+    await saveInFlight?.done
+    flush()
+    if (!disposed && saveError() && saveNeedsConnection) await save()
+  }
+  createEffect(useOnline(), (online, before) => {
+    if (online && before === false) void saveAgainOnline()
+  })
 
   createEffect(
     () => ({
@@ -1744,6 +1963,41 @@ export default function FilePreview(props: {
   )
 
   // Metadata/refetch updates keep the same editing session and its Undo state.
+  // The "Edit with Ditto" instruction is a draft like any composer's: it lives
+  // in the local draft mirror for this artifact, so leaving for Settings (which
+  // unmounts this preview) and coming back keeps what was typed (#1626).
+  const assistantDraftScope = (): DraftScope | null => {
+    const scope = draftScope()
+    return scope
+      ? {
+          accountVersion: accountScopedStateVersion(),
+          uid: scope.uid,
+          agentID: `file-assistant:${scope.artifactId}`,
+          kgID: scope.kgID,
+          localOnly: true,
+        }
+      : null
+  }
+  const assistantPromptWriter =
+    (scope: DraftScope | null) =>
+    (value: string): void => {
+      if (scope) {
+        if (value) saveDraft(scope, { prompt: value, updatedAt: Date.now() })
+        else discardDraft(scope)
+      }
+      const current = assistantDraftScope()
+      const onScreen =
+        scope && current
+          ? draftStorageKey(scope) === draftStorageKey(current)
+          : scope === current
+      if (onScreen) setAssistantPromptValue(value)
+    }
+  const restoreAssistantPrompt = () => {
+    if (assistantPrompt()) return
+    const scope = assistantDraftScope()
+    const saved = scope ? readLocalDraft(scope)?.prompt : undefined
+    if (saved) setAssistantPromptValue(saved)
+  }
   const assistantScopeKey = createMemo(() =>
     JSON.stringify([
       draftScope(),
@@ -1796,13 +2050,16 @@ export default function FilePreview(props: {
     clearAssistantReview()
     setAssistantApplied(null)
     setAssistantSelection("")
-    setAssistantPrompt("")
+    // A scope change only empties the field. The stored draft stays with the
+    // artifact it was typed for and comes back when the assistant reopens.
+    setAssistantPromptValue("")
   })
   const openAssistant = () => {
     const bridge = assistantBridge()
     if (!bridge || !canEditContent() || !isEditing()) return
     try {
       setAssistantSelection(bridge.getSnapshot().selection.text)
+      restoreAssistantPrompt()
       setAssistantOpen(true)
     } catch {
       toast.error(
@@ -1963,12 +2220,20 @@ export default function FilePreview(props: {
     artifactId: string
   ): Promise<AgentArtifactReadResult | undefined> => {
     const refreshed = await readQuery.refetch()
-    if (!stillOwnsDraft(scopeKey) || !refreshed.isSuccess) return undefined
+    if (!stillOwnsDraft(scopeKey)) return undefined
+    if (!refreshed.isSuccess) {
+      // Deleted since the conflict: there is no other version to choose.
+      if (isMissingFile(refreshed.error)) {
+        setSaveConflict(false)
+        showSaveError(refreshed.error)
+      }
+      return undefined
+    }
     const current = refreshed.data
     return current?.artifact.id === artifactId ? current : undefined
   }
 
-  const reloadLatest = async (): Promise<void> => {
+  const reloadLatest = async (pressed: HTMLButtonElement): Promise<void> => {
     const key = draftOwnershipKey()
     if (!key || conflictResolutionPending()) return
     const artifactId = props.target.artifactId
@@ -1976,16 +2241,35 @@ export default function FilePreview(props: {
     setConflictResolutionPending(true)
     try {
       const current = await refetchConflictVersion(key, artifactId)
-      // Reload replaces the draft the user agreed to discard at click time.
+      // Reload replaces the draft as it was at click time, and sets it aside.
       // Typing while the read is pending creates newer work, which stays local.
-      if (current && draft() === requestedDraft)
+      if (current && draft() === requestedDraft) {
+        setSetAside(
+          requestedDraft === current.content
+            ? null
+            : { content: requestedDraft, isLatest: false }
+        )
         replaceDraftWithRemote(current, true)
+      }
     } finally {
-      if (stillOwnsDraft(key)) setConflictResolutionPending(false)
+      if (stillOwnsDraft(key)) {
+        setConflictResolutionPending(false)
+        focusAfterPress(pressed)
+      }
     }
   }
 
-  const keepMyEdits = async (): Promise<void> => {
+  /** Swaps the text with the one set aside, so neither press loses anything. */
+  const swapSetAside = (): void => {
+    const other = setAside()
+    if (!other || !canEditContent()) return
+    setSetAside({ content: draft(), isLatest: !other.isLatest })
+    setDraft(other.content)
+    setRestoredDraft(false)
+    setEditorRestoreToken((token) => token + 1)
+  }
+
+  const keepMyEdits = async (pressed: HTMLButtonElement): Promise<void> => {
     const key = draftOwnershipKey()
     if (!key || conflictResolutionPending()) return
     const artifactId = props.target.artifactId
@@ -2000,13 +2284,77 @@ export default function FilePreview(props: {
         content,
       })
     } finally {
-      if (stillOwnsDraft(key)) setConflictResolutionPending(false)
+      if (stillOwnsDraft(key)) {
+        setConflictResolutionPending(false)
+        focusAfterPress(pressed)
+      }
     }
+  }
+
+  /** The way out when the file is gone: the text becomes a file of its own. */
+  const saveAsNewFile = async (): Promise<AgentArtifact | undefined> => {
+    const key = draftOwnershipKey()
+    const scope = draftScope()
+    const file = artifact()
+    if (!key || !scope || !file || savePending()) return undefined
+    const content = draft()
+    setSavePending(true)
+    try {
+      const created = await createArtifact.mutate({
+        agentId: scope.agentId,
+        kg: scope.kgID,
+        path: file.path,
+        title: file.title,
+        artifactType: ["html", "csv"].includes(file.artifactType)
+          ? file.artifactType
+          : "markdown",
+        fileType: file.fileType,
+        contentType: file.contentType,
+        originalFilename: file.originalFilename,
+        content,
+        keepBoth: true,
+        suppressErrorToast: true,
+      })
+      if (!stillOwnsDraft(key)) return undefined
+      // Typed while the file was being created: the new file opens with it.
+      if (draft() !== content)
+        writeFileDraft(
+          { ...scope, agentId: created.agentId, artifactId: created.id },
+          {
+            content: draft(),
+            sourceContent: content,
+            baseRevision: created.revision,
+          }
+        )
+      clearFileDraft(scope)
+      savedAsNewFile = true
+      toast.success(
+        t(msg("Saved as a new file: {{name}}"), { name: previewTitle(created) })
+      )
+      return created
+    } catch {
+      if (stillOwnsDraft(key))
+        setSaveError(
+          t(msg("The new file could not be saved. Your edits are still here."))
+        )
+      return undefined
+    } finally {
+      if (stillOwnsDraft(key)) setSavePending(false)
+    }
+  }
+  const saveAsNewFileAndOpen = async (): Promise<void> => {
+    const created = await saveAsNewFile()
+    if (created) viewArtifact(created.id, created.agentId)
+    focusAfterPress()
   }
 
   const saveBeforeLeave = async (): Promise<void> => {
     const key = draftOwnershipKey()
     if (!key || savePending()) return
+    if (fileMissing() && saveError()) {
+      if (await saveAsNewFile()) finishLeave(true)
+      return
+    }
     if (await save()) {
       if (stillOwnsDraft(key)) finishLeave(true)
     }
@@ -2029,6 +2377,7 @@ export default function FilePreview(props: {
     setDraft(draftSourceContent())
     setRestoredDraft(false)
     setSaveError("")
+    saveNeedsConnection = false
 
     finishLeave(true)
   }
@@ -2103,41 +2452,15 @@ export default function FilePreview(props: {
     return undefined
   }
 
-  const commitRename = (nextPath: string): void => {
+  const commitRename = (nextName: string): void => {
     const file = artifact()
-    const trimmed = nextPath.trim()
     setRenaming(false)
-    if (!file || !trimmed) return
-    const currentPath = file.path
-    const currentSlash = currentPath.lastIndexOf("/")
-    const currentDir =
-      currentSlash >= 0 ? currentPath.slice(0, currentSlash + 1) : ""
-    const currentBase =
-      currentSlash >= 0 ? currentPath.slice(currentSlash + 1) : currentPath
-    const currentDot = hasExplicitFileExtension(currentBase)
-      ? currentBase.lastIndexOf(".")
-      : -1
-    const currentExt = currentDot > 0 ? currentBase.slice(currentDot) : ""
-
-    const hasExplicitDir = trimmed.includes("/")
-    let resolvedPath = hasExplicitDir ? trimmed : `${currentDir}${trimmed}`
-    const resolvedSlash = resolvedPath.lastIndexOf("/")
-    const resolvedBase =
-      resolvedSlash >= 0 ? resolvedPath.slice(resolvedSlash + 1) : resolvedPath
-    if (!resolvedBase) return
-    const userProvidedExt = hasExplicitFileExtension(resolvedBase)
-    if (!userProvidedExt && currentExt) {
-      resolvedPath = `${resolvedPath}${currentExt}`
-    }
-    if (resolvedPath === currentPath) return
-    const nextTitle = userProvidedExt
-      ? resolvedBase
-      : trimmed.split("/").pop() || resolvedBase
+    const renamed = file && renamedFile(file, nextName)
+    if (!file || !renamed) return
     renameArtifact.mutate({
       agentId: file.agentId,
       artifactId: file.id,
-      path: resolvedPath,
-      title: nextTitle,
+      ...renamed,
       baseRevision: detail()?.revision,
     })
     track("files", { action: "rename", entry: "v2_preview" })
@@ -2161,10 +2484,10 @@ export default function FilePreview(props: {
     if (!file) return
     // Unsaved text edits export what the user sees rather than the last
     // saved revision.
-    if (draft() && draft() !== draftSourceContent()) {
+    if (dirty()) {
       downloadBlob(
         new Blob([draft()], { type: file.contentType || "text/plain" }),
-        previewDownloadName(file)
+        artifactFileDownloadName(file) || previewDownloadName(file)
       )
       track("files", {
         action: "download",
@@ -2189,7 +2512,7 @@ export default function FilePreview(props: {
     if (file.totalLines)
       fields.push({ label: "Lines", value: String(file.totalLines) })
     if (file.sizeBytes)
-      fields.push({ label: "Size", value: `${file.sizeBytes} bytes` })
+      fields.push({ label: "Size", value: formatFileSize(file.sizeBytes) })
     if (file.updatedAt)
       fields.push({ label: "Updated", value: formatTimestamp(file.updatedAt) })
     if (file.createdAt)
@@ -2202,6 +2525,16 @@ export default function FilePreview(props: {
       artifactId: file.id,
     })
     track("files", { action: "details", entry: "v2_preview" })
+  }
+
+  const canReport = () => {
+    const file = artifact()
+    return !!file && isGeneratedImageArtifact(file)
+  }
+  const openReport = (): void => {
+    const file = artifact()
+    // Detached, so a refetch or a new target can't redirect an open report.
+    if (file) setReporting({ ...snapshot(file), kg: activeKgID() })
   }
 
   // A Space admin can trash a recording without editing its binary content.
@@ -2224,6 +2557,7 @@ export default function FilePreview(props: {
   }
 
   const remove = async (): Promise<void> => {
+    setDeleteError("")
     const file = artifact()
     if (!file) return
     const scope = draftScope()
@@ -2238,7 +2572,7 @@ export default function FilePreview(props: {
       (file.kgId ?? "") !== kg ||
       (kg && (!uid || !activeGraph().canWrite || !file.revision))
     ) {
-      toast.error(
+      reportDeleteError(
         t(
           msg(
             "Check your Space access and reopen this file before deleting it."
@@ -2266,6 +2600,326 @@ export default function FilePreview(props: {
     setConfirmingDelete(false)
 
     props.onBack()
+  }
+
+  // A workbook brings its own header, which covers this one. It shows the
+  // title, the actions button and the menu below in that header instead, and
+  // only one copy of them exists at a time. Its menu leaves out what acts on
+  // the stored text behind the cells (source, copy contents, download).
+  const fileTitle = () => (
+    <Show
+      when={renaming()}
+      fallback={
+        <button
+          ref={(element) => {
+            titleButtonRef = element
+          }}
+          type="button"
+          class="preview-title"
+          disabled={!editable()}
+          title={artifact()?.path || title()}
+          aria-label={editable() ? `Rename ${title()}` : `File: ${title()}`}
+          onClick={() => {
+            if (editable()) setRenaming(true)
+          }}
+        >
+          <span class="preview-title-text">{title()}</span>
+          <Show when={editable()}>
+            <Pencil class="preview-title-pencil" size={16} aria-hidden="true" />
+          </Show>
+        </button>
+      }
+    >
+      <input
+        ref={(element) => {
+          renameInputRef = element
+        }}
+        class="preview-rename"
+        value={renameValue(artifact())}
+        aria-label={t(msg("File name"))}
+        onKeyDown={(event) => {
+          if (isComposingKey(event)) return
+          if (event.key === "Enter") {
+            event.preventDefault()
+            returnFocusAfterRename = true
+            commitRename(event.currentTarget.value)
+          }
+          if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            returnFocusAfterRename = true
+            setRenaming(false)
+          }
+        }}
+        onBlur={(event) => {
+          if (renaming()) commitRename(event.currentTarget.value)
+        }}
+      />
+    </Show>
+  )
+
+  const fileActionsButton = () => (
+    <button
+      type="button"
+      class="preview-action"
+      ref={(element) => {
+        actionsTrigger = element
+      }}
+      aria-label={t(msg("More file actions for {{title}}"), {
+        title: title(),
+      })}
+      aria-haspopup="menu"
+      aria-expanded={actionsOpen() ? "true" : "false"}
+      aria-controls={actionsOpen() ? actionsDrawerId : undefined}
+      // Touch may focus the trigger before click, dismissing the drawer.
+      // Preserve the pointer's toggle intent across that focus-out.
+      onPointerDown={(event) => {
+        actionsPointerWasOpen = event.button === 0 ? actionsOpen() : undefined
+      }}
+      onPointerCancel={() => {
+        actionsPointerWasOpen = undefined
+      }}
+      onMouseDown={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        actionsPointerWasOpen = undefined
+        preventRepeatedEnter(event)
+        if (actionsOpen() && event.key === "Escape") {
+          event.preventDefault()
+          event.stopPropagation()
+          closeActions(true)
+        }
+      }}
+      onClick={() => {
+        const wasOpen = actionsPointerWasOpen ?? actionsOpen()
+        actionsPointerWasOpen = undefined
+        // Closing removes the focused item, so hand focus back here.
+        if (wasOpen) closeActions(true)
+        else setActionsOpen(true)
+      }}
+    >
+      <BrandIcon name="more" />
+    </button>
+  )
+
+  const fileActionsMenu = () => (
+    <Show when={actionsOpen()}>
+      {/* File actions open as a drawer under the header (like the editor's
+            More tools drawer) rather than a floating menu, grouped by what
+            they do: view and file, copy and export, then delete. */}
+      <div
+        id={actionsDrawerId}
+        class="preview-actions-drawer"
+        role="menu"
+        aria-label={t(msg("File actions"))}
+        ref={(element) => {
+          actionsDrawer = element
+          queueMicrotask(() =>
+            element
+              .querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")
+              ?.focus({ preventScroll: true })
+          )
+        }}
+        onKeyDown={onActionsKeyDown}
+        onFocusOut={(event) => {
+          const next = event.relatedTarget as Node | null
+          if (next) {
+            if (!actionsDrawer?.contains(next)) closeActions()
+            return
+          }
+          // Browsers omit relatedTarget when focus leaves the document.
+          // Defer until focus settles so Safari clicks inside the drawer
+          // can still activate their action.
+          queueMicrotask(() => {
+            if (!actionsOpen()) return
+            const activeElement = document.activeElement
+            const documentFocused = document.hasFocus()
+            if (!documentFocused || !actionsDrawer?.contains(activeElement))
+              closeActions(
+                documentFocused &&
+                  (activeElement === document.body ||
+                    activeElement === document.documentElement)
+              )
+          })
+        }}
+      >
+        <div class="preview-drawer-group" role="none">
+          <Show when={!workbookHeader() && discussionScope()}>
+            <DrawerAction
+              icon={<MessagesSquare size={16} aria-hidden="true" />}
+              label={t(msg("Discuss and ask Ditto"))}
+              onSelect={openDiscussion}
+            />
+          </Show>
+          <Show
+            when={
+              !workbookHeader() &&
+              displayKind() === "markdown" &&
+              canEditContent() &&
+              isEditing() &&
+              viewMode() === "preview"
+            }
+          >
+            <DrawerAction
+              icon={<WandSparkles size={16} aria-hidden="true" />}
+              label={t(msg("Edit with Ditto"))}
+              disabled={!assistantBridge()}
+              onSelect={openAssistant}
+            />
+          </Show>
+          <Show
+            when={
+              !workbookHeader() &&
+              displayKind() === "markdown" &&
+              canShowSource()
+            }
+          >
+            <DrawerAction
+              icon="code-mode"
+              label={
+                viewMode() === "source"
+                  ? t(msg("Show visual editor"))
+                  : t(msg("Show file source"))
+              }
+              onSelect={toggleViewModePreservingScroll}
+            />
+          </Show>
+          <Show when={!workbookHeader() && canFullscreen()}>
+            <DrawerAction
+              icon={fullscreen() ? "collapse" : "expand"}
+              label={
+                fullscreen()
+                  ? t(msg("Exit full screen"))
+                  : t(msg("View full screen"))
+              }
+              onSelect={toggleFullscreen}
+            />
+          </Show>
+          <Show when={props.onOpenInLibrary}>
+            {(openInLibrary) => (
+              <DrawerAction
+                icon={<FolderOpen size={16} aria-hidden="true" />}
+                label={t(msg("Open in Library"))}
+                onSelect={() => openInLibrary()()}
+              />
+            )}
+          </Show>
+          <Show when={!workbookHeader()}>
+            <DrawerAction
+              icon="share"
+              label="Share"
+              onSelect={() => openShare()}
+            />
+          </Show>
+          <Show when={sourceMessageID()}>
+            {(pairID) => (
+              <DrawerAction
+                icon="chat"
+                label={t(msg("View source message"))}
+                onSelect={() =>
+                  runAfterSurfaceLeave(() => viewMemory(pairID()))
+                }
+              />
+            )}
+          </Show>
+          <DrawerAction icon="info" label="Details" onSelect={openDetails} />
+          <Show when={editable()}>
+            <DrawerAction
+              icon="edit"
+              label="Rename"
+              onSelect={() => setRenaming(true)}
+            />
+          </Show>
+        </div>
+        <div class="preview-drawer-group" role="none">
+          <Show when={!workbookHeader() && canCopyContent()}>
+            <DrawerAction
+              icon="copy"
+              label="Copy contents"
+              onSelect={() => void copy(draft(), "Contents")}
+            />
+          </Show>
+          <DrawerAction
+            icon="copy"
+            label="Copy path"
+            onSelect={() => void copy(artifact()?.path || title(), "Path")}
+          />
+          <Show when={!workbookHeader() && shareURL()}>
+            {(url) => (
+              <DrawerAction
+                icon="link"
+                label="Copy share link"
+                onSelect={() => void copy(url(), "Share link")}
+              />
+            )}
+          </Show>
+          <Show
+            when={
+              !workbookHeader() &&
+              (displayKind() !== "audio" || canDownloadAudio())
+            }
+          >
+            <DrawerAction
+              icon={<Download size={16} aria-hidden="true" />}
+              label="Download"
+              disabled={fileDownload.downloading(artifact()?.id ?? "")}
+              onSelect={() => void download()}
+            />
+          </Show>
+          <Show
+            when={
+              !workbookHeader() &&
+              (displayKind() !== "audio" || canDownloadAudio()) &&
+              openURL()
+            }
+          >
+            {(url) => (
+              <DrawerAction
+                icon={<ExternalLink size={16} aria-hidden="true" />}
+                label="Open in new tab"
+                onSelect={() =>
+                  window.open(url(), "_blank", "noopener,noreferrer")
+                }
+              />
+            )}
+          </Show>
+          <Show when={canReport()}>
+            <DrawerAction
+              icon={<Flag size={16} aria-hidden="true" />}
+              label={t(msg("Report image"))}
+              onSelect={openReport}
+            />
+          </Show>
+        </div>
+        <Show when={canRemove()}>
+          <div class="preview-drawer-group" role="none">
+            <DrawerAction
+              icon="trash"
+              label="Delete"
+              danger
+              onSelect={() => {
+                setDeleteError("")
+                setConfirmingDelete(true)
+              }}
+            />
+          </div>
+        </Show>
+      </div>
+    </Show>
+  )
+
+  const WorkbookFileActions = () => {
+    onSettled(() => {
+      setWorkbookHeader(true)
+      return () => {
+        if (!disposed) setWorkbookHeader(false)
+      }
+    })
+    return <>{fileActionsButton()}</>
+  }
+  const workbookHeaderSlots = {
+    fileTitle,
+    fileActions: () => <WorkbookFileActions />,
+    fileMenu: () => <Show when={workbookHeader()}>{fileActionsMenu()}</Show>,
   }
 
   return (
@@ -2318,60 +2972,7 @@ export default function FilePreview(props: {
           />
         </Show>
         <div class="preview-identity">
-          <Show
-            when={renaming()}
-            fallback={
-              <button
-                ref={(element) => {
-                  titleButtonRef = element
-                }}
-                type="button"
-                class="preview-title"
-                disabled={!editable()}
-                title={artifact()?.path || title()}
-                aria-label={
-                  editable() ? `Rename ${title()}` : `File: ${title()}`
-                }
-                onClick={() => {
-                  if (editable()) setRenaming(true)
-                }}
-              >
-                <span class="preview-title-text">{title()}</span>
-                <Show when={editable()}>
-                  <Pencil
-                    class="preview-title-pencil"
-                    size={16}
-                    aria-hidden="true"
-                  />
-                </Show>
-              </button>
-            }
-          >
-            <input
-              ref={(element) => {
-                renameInputRef = element
-              }}
-              class="preview-rename"
-              value={artifact()?.path ?? ""}
-              aria-label="File path"
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault()
-                  returnFocusAfterRename = true
-                  commitRename(event.currentTarget.value)
-                }
-                if (event.key === "Escape") {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  returnFocusAfterRename = true
-                  setRenaming(false)
-                }
-              }}
-              onBlur={(event) => {
-                if (renaming()) commitRename(event.currentTarget.value)
-              }}
-            />
-          </Show>
+          <Show when={!workbookHeader()}>{fileTitle()}</Show>
           <Show when={displayKind() !== "markdown" && status()}>
             {(label) => (
               <span class="preview-status" role="status" aria-live="polite">
@@ -2409,6 +3010,7 @@ export default function FilePreview(props: {
                   : t(msg("Switch to editing mode"))
               }
               aria-pressed={isEditing() ? "true" : "false"}
+              onKeyDown={preventRepeatedEnter}
               onClick={() => setIsEditing(!isEditing())}
             >
               <Show
@@ -2469,6 +3071,7 @@ export default function FilePreview(props: {
                     : t(msg("Show file preview"))
                   : t(msg("Show file source"))
               }
+              onKeyDown={preventRepeatedEnter}
               onClick={toggleViewModePreservingScroll}
             >
               <BrandIcon name="code-mode" />
@@ -2478,9 +3081,9 @@ export default function FilePreview(props: {
             when={
               editable() &&
               canShowSource() &&
-              (viewMode() === "source" || displayKind() === "markdown") &&
-              (displayKind() !== "markdown" ||
-                (dirty() && !savePending() && !saveError()))
+              (displayKind() === "markdown"
+                ? dirty() && !savePending() && !saveError()
+                : viewMode() === "source" || dirty())
             }
           >
             <button
@@ -2489,9 +3092,13 @@ export default function FilePreview(props: {
               disabled={
                 savePending() || saveConflict() || !canEditContent() || !dirty()
               }
-              onClick={() => {
-                void save()
-                restoreDialogFocus()
+              onClick={(event) => {
+                const pressed = event.currentTarget
+                const saving = save()
+                // Outside the source, Save goes away once the file is saved.
+                if (displayKind() !== "markdown" && viewMode() === "preview")
+                  void saving.then(() => focusAfterPress(pressed))
+                else restoreDialogFocus()
               }}
             >
               Save
@@ -2597,10 +3204,14 @@ export default function FilePreview(props: {
                   class="preview-ribbon-action preview-download"
                   aria-label={t(msg("Download"))}
                   title={t(msg("Download"))}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && event.repeat)
+                      event.preventDefault()
+                  }}
                   onClick={() => void download()}
                   disabled={fileDownload.downloading(artifact()?.id ?? "")}
                 >
-                  <BrandIcon name="down" />
+                  <Download size={18} aria-hidden="true" />
                   <span>
                     <T>Download</T>
                   </span>
@@ -2626,51 +3237,13 @@ export default function FilePreview(props: {
                   ? t(msg("Exit full screen"))
                   : t(msg("View full screen"))
               }
+              onKeyDown={preventRepeatedEnter}
               onClick={toggleFullscreen}
             >
               <BrandIcon name={fullscreen() ? "collapse" : "expand"} />
             </button>
           </Show>
-          <button
-            type="button"
-            class="preview-action"
-            ref={(element) => {
-              actionsTrigger = element
-            }}
-            aria-label={t(msg("More file actions for {{title}}"), {
-              title: title(),
-            })}
-            aria-haspopup="menu"
-            aria-expanded={actionsOpen() ? "true" : "false"}
-            aria-controls={actionsOpen() ? actionsDrawerId : undefined}
-            // Touch may focus the trigger before click, dismissing the drawer.
-            // Preserve the pointer's toggle intent across that focus-out.
-            onPointerDown={(event) => {
-              actionsPointerWasOpen =
-                event.button === 0 ? actionsOpen() : undefined
-            }}
-            onPointerCancel={() => {
-              actionsPointerWasOpen = undefined
-            }}
-            onMouseDown={(event) => event.preventDefault()}
-            onKeyDown={(event) => {
-              actionsPointerWasOpen = undefined
-              if (actionsOpen() && event.key === "Escape") {
-                event.preventDefault()
-                event.stopPropagation()
-                closeActions(true)
-              }
-            }}
-            onClick={() => {
-              const wasOpen = actionsPointerWasOpen ?? actionsOpen()
-              actionsPointerWasOpen = undefined
-              // Closing removes the focused item, so hand focus back here.
-              if (wasOpen) closeActions(true)
-              else setActionsOpen(true)
-            }}
-          >
-            <BrandIcon name="more" />
-          </button>
+          <Show when={!workbookHeader()}>{fileActionsButton()}</Show>
           <Show when={displayKind() === "markdown"}>
             <span
               class="document-header-control"
@@ -2679,183 +3252,7 @@ export default function FilePreview(props: {
           </Show>
         </div>
       </header>
-      <Show when={actionsOpen()}>
-        {/* File actions open as a drawer under the header (like the editor's
-            More tools drawer) rather than a floating menu, grouped by what
-            they do: view and file, copy and export, then delete. */}
-        <div
-          id={actionsDrawerId}
-          class="preview-actions-drawer"
-          role="menu"
-          aria-label={t(msg("File actions"))}
-          ref={(element) => {
-            actionsDrawer = element
-            queueMicrotask(() =>
-              element
-                .querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")
-                ?.focus({ preventScroll: true })
-            )
-          }}
-          onKeyDown={onActionsKeyDown}
-          onFocusOut={(event) => {
-            const next = event.relatedTarget as Node | null
-            if (next) {
-              if (!actionsDrawer?.contains(next)) closeActions()
-              return
-            }
-            // Browsers omit relatedTarget when focus leaves the document.
-            // Defer until focus settles so Safari clicks inside the drawer
-            // can still activate their action.
-            queueMicrotask(() => {
-              if (!actionsOpen()) return
-              const activeElement = document.activeElement
-              const documentFocused = document.hasFocus()
-              if (!documentFocused || !actionsDrawer?.contains(activeElement))
-                closeActions(
-                  documentFocused &&
-                    (activeElement === document.body ||
-                      activeElement === document.documentElement)
-                )
-            })
-          }}
-        >
-          <div class="preview-drawer-group" role="none">
-            <Show when={discussionScope()}>
-              <DrawerAction
-                icon={<MessagesSquare size={16} aria-hidden="true" />}
-                label={t(msg("Discuss and ask Ditto"))}
-                onSelect={openDiscussion}
-              />
-            </Show>
-            <Show
-              when={
-                displayKind() === "markdown" &&
-                canEditContent() &&
-                isEditing() &&
-                viewMode() === "preview"
-              }
-            >
-              <DrawerAction
-                icon={<WandSparkles size={16} aria-hidden="true" />}
-                label={t(msg("Edit with Ditto"))}
-                disabled={!assistantBridge()}
-                onSelect={openAssistant}
-              />
-            </Show>
-            <Show when={displayKind() === "markdown" && canShowSource()}>
-              <DrawerAction
-                icon="code-mode"
-                label={
-                  viewMode() === "source"
-                    ? t(msg("Show visual editor"))
-                    : t(msg("Show file source"))
-                }
-                onSelect={toggleViewModePreservingScroll}
-              />
-            </Show>
-            <Show when={canFullscreen()}>
-              <DrawerAction
-                icon={fullscreen() ? "collapse" : "expand"}
-                label={
-                  fullscreen()
-                    ? t(msg("Exit full screen"))
-                    : t(msg("View full screen"))
-                }
-                onSelect={toggleFullscreen}
-              />
-            </Show>
-            <Show when={props.onOpenInLibrary}>
-              {(openInLibrary) => (
-                <DrawerAction
-                  icon={<FolderOpen size={16} aria-hidden="true" />}
-                  label={t(msg("Open in Library"))}
-                  onSelect={() => openInLibrary()()}
-                />
-              )}
-            </Show>
-            <DrawerAction
-              icon="share"
-              label="Share"
-              onSelect={() => openShare()}
-            />
-            <Show when={sourceMessageID()}>
-              {(pairID) => (
-                <DrawerAction
-                  icon="chat"
-                  label={t(msg("View source message"))}
-                  onSelect={() =>
-                    runAfterSurfaceLeave(() => viewMemory(pairID()))
-                  }
-                />
-              )}
-            </Show>
-            <DrawerAction icon="info" label="Details" onSelect={openDetails} />
-            <Show when={editable()}>
-              <DrawerAction
-                icon="edit"
-                label="Rename"
-                onSelect={() => setRenaming(true)}
-              />
-            </Show>
-          </div>
-          <div class="preview-drawer-group" role="none">
-            <Show when={canCopyContent()}>
-              <DrawerAction
-                icon="copy"
-                label="Copy contents"
-                onSelect={() => void copy(draft(), "Contents")}
-              />
-            </Show>
-            <DrawerAction
-              icon="copy"
-              label="Copy path"
-              onSelect={() => void copy(artifact()?.path || title(), "Path")}
-            />
-            <Show when={shareURL()}>
-              {(url) => (
-                <DrawerAction
-                  icon="link"
-                  label="Copy share link"
-                  onSelect={() => void copy(url(), "Share link")}
-                />
-              )}
-            </Show>
-            <Show when={displayKind() !== "audio" || canDownloadAudio()}>
-              <DrawerAction
-                icon={<Download size={16} aria-hidden="true" />}
-                label="Download"
-                disabled={fileDownload.downloading(artifact()?.id ?? "")}
-                onSelect={() => void download()}
-              />
-            </Show>
-            <Show
-              when={
-                (displayKind() !== "audio" || canDownloadAudio()) && openURL()
-              }
-            >
-              {(url) => (
-                <DrawerAction
-                  icon={<ExternalLink size={16} aria-hidden="true" />}
-                  label="Open in new tab"
-                  onSelect={() =>
-                    window.open(url(), "_blank", "noopener,noreferrer")
-                  }
-                />
-              )}
-            </Show>
-          </div>
-          <Show when={canRemove()}>
-            <div class="preview-drawer-group" role="none">
-              <DrawerAction
-                icon="trash"
-                label="Delete"
-                danger
-                onSelect={() => setConfirmingDelete(true)}
-              />
-            </div>
-          </Show>
-        </div>
-      </Show>
+      <Show when={!workbookHeader()}>{fileActionsMenu()}</Show>
 
       <Show when={detail()?.truncated}>
         <div class="preview-conflict" role="status">
@@ -2887,16 +3284,64 @@ export default function FilePreview(props: {
         </div>
       </Show>
       <Show when={saveError()}>
-        <div class="preview-conflict" role="alert">
+        <div class="preview-conflict preview-save-error" role="alert">
           <span>{saveError()}</span>
-          <Button
-            variant="outline"
-            disabled={savePending()}
-            onClick={() => void save()}
+          <Show
+            when={fileMissing()}
+            fallback={
+              <Button
+                variant="outline"
+                disabled={savePending()}
+                onClick={() => void save().then(() => focusAfterPress())}
+              >
+                {t(msg("Retry save"))}
+              </Button>
+            }
           >
-            {t(msg("Retry save"))}
-          </Button>
+            <Button
+              variant="outline"
+              disabled={savePending()}
+              onClick={() => void saveAsNewFileAndOpen()}
+            >
+              {t(msg("Save as a new file"))}
+            </Button>
+          </Show>
         </div>
+      </Show>
+      <Show when={!saveConflict() && !saveError() && setAside()}>
+        {(other) => (
+          <div class="preview-conflict" role="status">
+            <span>
+              {other().isLatest
+                ? t(
+                    msg(
+                      "Your edits are back. The version they replaced is kept here until you leave this file."
+                    )
+                  )
+                : t(
+                    msg(
+                      "Latest version loaded. Your edits are kept here until you leave this file."
+                    )
+                  )}
+            </span>
+            <div class="preview-conflict-actions">
+              <button type="button" onClick={swapSetAside}>
+                {other().isLatest
+                  ? t(msg("Switch back"))
+                  : t(msg("Restore my edits"))}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSetAside(null)
+                  focusAfterPress()
+                }}
+              >
+                {t(msg("Dismiss"))}
+              </button>
+            </div>
+          </div>
+        )}
       </Show>
       <Show when={leaveOpen()}>
         <Dialog
@@ -2911,11 +3356,17 @@ export default function FilePreview(props: {
                 {t(msg("Save changes before leaving?"))}
               </DialogTitle>
               <DialogDescription>
-                {t(
-                  msg(
-                    "Save updates this file. Discard removes your unsaved edits from this device."
-                  )
-                )}
+                {fileMissing() && saveError()
+                  ? t(
+                      msg(
+                        "Discard removes your unsaved edits from this device."
+                      )
+                    )
+                  : t(
+                      msg(
+                        "Save updates this file. Discard removes your unsaved edits from this device."
+                      )
+                    )}
               </DialogDescription>
             </DialogHeader>
             <Show when={saveConflict()}>
@@ -2945,7 +3396,11 @@ export default function FilePreview(props: {
                 disabled={savePending() || saveConflict()}
                 onClick={() => void saveBeforeLeave()}
               >
-                {savePending() ? t(msg("Saving…")) : t(msg("Save and leave"))}
+                {savePending()
+                  ? t(msg("Saving…"))
+                  : fileMissing() && saveError()
+                    ? t(msg("Save as a new file"))
+                    : t(msg("Save and leave"))}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -2961,19 +3416,23 @@ export default function FilePreview(props: {
             <button
               type="button"
               disabled={conflictResolutionPending()}
-              onClick={() => void reloadLatest()}
+              onClick={(event) => void reloadLatest(event.currentTarget)}
             >
               <T>Load latest</T>
             </button>
             <button
               type="button"
               disabled={updateArtifact.isPending || conflictResolutionPending()}
-              onClick={() => void keepMyEdits()}
+              onClick={(event) => void keepMyEdits(event.currentTarget)}
             >
               <T>Keep my edits</T>
             </button>
           </div>
         </div>
+      </Show>
+
+      <Show when={liveAppURL()}>
+        {(url) => <LiveAppBar serviceUrl={url()} />}
       </Show>
 
       <div class="preview-canvas">
@@ -3027,7 +3486,7 @@ export default function FilePreview(props: {
               onKeyDown={(event) => {
                 if ((event.metaKey || event.ctrlKey) && event.key === "s") {
                   event.preventDefault()
-                  if (canEditContent()) void save()
+                  if (!event.repeat && dirty() && canEditContent()) void save()
                 }
               }}
               readonly={
@@ -3040,29 +3499,23 @@ export default function FilePreview(props: {
           <Match when={artifact()?.metadata?.workbookFormat === "xlsx"}>
             <Loading fallback={<WorkbookLoading />}>
               <WorkbookEditor
-                initialContent={artifact()?.content}
+                initialContent={workbookContent()}
                 artifactId={artifact()?.id}
                 artifactAgentId={artifact()?.agentId}
                 artifactRevision={artifact()?.revision}
                 canSave={canEditContent()}
                 initialURL={
-                  safeBrowserURL(
-                    artifact()?.content?.match(
-                      /^\[workbook-source\]: (https?:\/\/\S+)$/m
-                    )?.[1]
-                  ) ||
-                  (typeof artifact()?.metadata?.workbookFileURL === "string"
-                    ? safeBrowserURL(
-                        artifact()!.metadata!.workbookFileURL as string
-                      )
-                    : undefined)
+                  workbookSourceURL(workbookContent(), artifact()?.metadata) ||
+                  undefined
                 }
                 initialFilename={String(
-                  artifact()?.metadata?.workbookFilename ||
-                    artifact()?.title ||
+                  artifact()?.title ||
+                    artifact()?.metadata?.workbookFilename ||
                     "Untitled.xlsx"
                 )}
                 onBack={props.onBack}
+                renamingFile={renaming()}
+                {...workbookHeaderSlots}
               />
             </Loading>
           </Match>
@@ -3107,10 +3560,12 @@ export default function FilePreview(props: {
                 downloading={fileDownload.downloading(file().id)}
                 onDownload={() => void download()}
                 onBack={props.onBack}
+                workbookHeader={workbookHeaderSlots}
+                renamingFile={renaming()}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
                     contentType: file().contentType,
-                    filename: previewDownloadName(file()),
+                    filename: previewTitle(file()),
                     artifact: { ...file(), kg: activeKgID() },
                   })
                 }
@@ -3134,44 +3589,66 @@ export default function FilePreview(props: {
         </Loading>
       </Show>
       <Show when={assistantOpen()}>
-        <DocumentAssistantSheet
-          title={title()}
-          instruction={assistantPrompt()}
-          onInstructionChange={setAssistantPrompt}
-          selectionText={assistantSelection()}
-          imageHydrationToken={artifactImageHydrationToken()}
-          resolveArtifactImageURL={resolveArtifactImageURL}
-          loadArtifactImageURL={loadArtifactImageURL}
-          busy={documentAssistant.busy()}
-          error={documentAssistant.error() ?? ""}
-          failedInstructions={documentAssistant.failedInstructions()}
-          failedRequestLimitReached={documentAssistant.failedRequestLimitReached()}
-          onDiscardFailedInstruction={
-            documentAssistant.discardFailedInstruction
-          }
-          messages={documentAssistant
-            .messages()
-            .filter((message) => !message.outcome)}
-          clarification={assistantClarification()}
-          variants={assistantVariants()}
-          selectedVariantId={assistantVariantId()}
-          reviewError={assistantReviewError()}
-          reviewNotice={assistantReviewNotice()}
-          applied={!!assistantApplied()}
-          canUndo={assistantCanUndo()}
-          requestDisabled={assistantRequestDisabled()}
-          onSelectVariant={setAssistantVariantId}
-          onSubmit={submitAssistant}
-          onApply={applyAssistantVariant}
-          onDiscard={() => {
-            clearAssistantReview()
-            documentAssistant.recordOutcome("discarded")
-            documentAssistant.dismissResult()
-          }}
-          onUndo={undoAssistant}
-          onStop={documentAssistant.stop}
-          onClose={closeAssistant}
-        />
+        {(_open) => {
+          // Bound to the file this sheet opened for: a send that fails after
+          // the person moved to another file puts its text back here, not
+          // under the file now on screen.
+          const scope = untrack(assistantDraftScope)
+          const openedFor = untrack(assistantScopeKey)
+          const writeInstruction = assistantPromptWriter(scope)
+          return (
+            <DocumentAssistantSheet
+              title={title()}
+              instruction={assistantPrompt()}
+              onInstructionChange={writeInstruction}
+              selectionText={assistantSelection()}
+              imageHydrationToken={artifactImageHydrationToken()}
+              resolveArtifactImageURL={resolveArtifactImageURL}
+              loadArtifactImageURL={loadArtifactImageURL}
+              busy={documentAssistant.busy()}
+              error={documentAssistant.error() ?? ""}
+              failedInstructions={documentAssistant.failedInstructions()}
+              failedRequestLimitReached={documentAssistant.failedRequestLimitReached()}
+              onDiscardFailedInstruction={
+                documentAssistant.discardFailedInstruction
+              }
+              onReturnInstruction={(instruction) => {
+                const here = assistantScopeKey() === openedFor
+                const words = here
+                  ? assistantPrompt()
+                  : ((scope && readLocalDraft(scope)?.prompt) ?? "")
+                if (!words.trim()) writeInstruction(instruction)
+                else if (here)
+                  documentAssistant.keepFailedInstruction(instruction.trim())
+                // The failed requests on screen are the open file's. For another
+                // file there is only its box, so it gets both.
+                else writeInstruction(`${words}\n\n${instruction}`)
+              }}
+              messages={documentAssistant
+                .messages()
+                .filter((message) => !message.outcome)}
+              clarification={assistantClarification()}
+              variants={assistantVariants()}
+              selectedVariantId={assistantVariantId()}
+              reviewError={assistantReviewError()}
+              reviewNotice={assistantReviewNotice()}
+              applied={!!assistantApplied()}
+              canUndo={assistantCanUndo()}
+              requestDisabled={assistantRequestDisabled()}
+              onSelectVariant={setAssistantVariantId}
+              onSubmit={submitAssistant}
+              onApply={applyAssistantVariant}
+              onDiscard={() => {
+                clearAssistantReview()
+                documentAssistant.recordOutcome("discarded")
+                documentAssistant.dismissResult()
+              }}
+              onUndo={undoAssistant}
+              onStop={documentAssistant.stop}
+              onClose={closeAssistant}
+            />
+          )
+        }}
       </Show>
 
       <Show when={shareOpen() && artifact()}>
@@ -3215,67 +3692,31 @@ export default function FilePreview(props: {
         }}
       />
 
+      <Show when={reporting()}>
+        {(image) => (
+          <GeneratedImageReportDialog
+            image={image()}
+            onClose={() => {
+              setReporting(null)
+              restoreDialogFocus()
+            }}
+            returnFocus={() => actionsTrigger}
+          />
+        )}
+      </Show>
+
       <Show when={confirmingDelete() && canRemove()}>
-        <Dialog
-          open={confirmingDelete()}
-          onOpenChange={(open) => {
-            if (!deleteArtifact.isPending) {
-              setConfirmingDelete(open)
-              if (!open) restoreDialogFocus()
-            }
+        <FileDeleteDialog
+          name={title()}
+          inSpace={!!activeKgID()}
+          pending={deleteArtifact.isPending}
+          error={deleteError()}
+          onConfirm={() => void remove()}
+          onClose={() => {
+            setConfirmingDelete(false)
+            restoreDialogFocus()
           }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                {activeKgID()
-                  ? t(msg("Move to Space Trash?"))
-                  : "Delete this file?"}
-              </DialogTitle>
-              <DialogDescription>
-                <Show
-                  when={activeKgID()}
-                  fallback={
-                    <>
-                      “{title()}” is removed from your files. This cannot be
-                      undone.
-                    </>
-                  }
-                >
-                  {t(
-                    msg(
-                      "Editors can restore “{{name}}” for 30 days. Space admins can permanently delete it sooner."
-                    ),
-                    { name: title() }
-                  )}
-                </Show>
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter class="flex-row gap-2 sm:flex-row">
-              <Button
-                variant="outline"
-                disabled={deleteArtifact.isPending}
-                onClick={() => {
-                  setConfirmingDelete(false)
-                  restoreDialogFocus()
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={deleteArtifact.isPending}
-                onClick={() => void remove()}
-              >
-                {deleteArtifact.isPending
-                  ? "Deleting…"
-                  : activeKgID()
-                    ? t(msg("Move to Trash"))
-                    : "Delete"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        />
       </Show>
     </div>
   )
@@ -3321,6 +3762,11 @@ function ArtifactPreview(props: {
   downloading?: boolean
   onDownload?: () => void
   onBack?: () => void
+  workbookHeader?: Pick<
+    ComponentProps<typeof WorkbookEditor>,
+    "fileTitle" | "fileActions" | "fileMenu"
+  >
+  renamingFile?: boolean
   onOpenImage: (src: string) => void
 }) {
   const androidRenderingStability = useAndroidRenderingStability()
@@ -3344,6 +3790,11 @@ function ArtifactPreview(props: {
           : undefined
     )
   }
+  // Only when the live frame is what renders: stored HTML and other kinds
+  // never load it, and resolving can open a Space session (DITTO-818).
+  const liveSrc = useDeployedAppSrc(() =>
+    props.displayKind === "html" && !storedHtml() ? serviceURL() : ""
+  )
   const csvRows = createMemo(() =>
     props.displayKind === "csv" ? parseCsv(props.content) : []
   )
@@ -3394,8 +3845,10 @@ function ArtifactPreview(props: {
                 openURL()
             )}
             initialFilename={
-              props.artifact.originalFilename || props.artifact.title
+              props.artifact.title || props.artifact.originalFilename
             }
+            renamingFile={props.renamingFile}
+            {...props.workbookHeader}
             onBack={() => {
               if (props.onBack) props.onBack()
               else window.history.back()
@@ -3411,11 +3864,25 @@ function ArtifactPreview(props: {
           srcdoc={storedHtml()}
         />
       </Match>
+      {/* Pending until resolved: loading the stored URL first would flash the
+          platform's refusal page for a Space-only app. */}
+      <Match when={liveSrc() === undefined}>
+        <div class="directory-state" role="status">
+          <T>Opening the live app…</T>
+        </div>
+      </Match>
+      <Match when={liveSrc() === null}>
+        <div class="binary-file">
+          <strong>
+            <T>This app is private to its Space.</T>
+          </strong>
+        </div>
+      </Match>
       <Match
         when={
           props.displayKind === "html" &&
           !storedHtml() &&
-          (serviceURL() || openURL())
+          (liveSrc() || openURL())
         }
       >
         {(url) => (

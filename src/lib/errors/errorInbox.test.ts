@@ -5,6 +5,7 @@ import {
   dismissNotificationPeek,
   notificationList,
   notificationPeek,
+  removeClearableNotifications,
   resetNotificationsForTest,
   runNotificationAction,
   setNotificationScope,
@@ -259,6 +260,17 @@ describe("fileErrorNotification", () => {
     expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(2)
   })
 
+  it("keeps two failures with the same copy and no reference apart by occurrence", () => {
+    const error = clientError()
+    fileErrorNotification(error, { where: "Chat", occurrence: "msg-1:first" })
+    fileErrorNotification(error, { where: "Chat", occurrence: "msg-1:first" })
+    flushSolid()
+    expect(notificationList()).toHaveLength(1)
+    fileErrorNotification(error, { where: "Chat", occurrence: "msg-1:second" })
+    flushSolid()
+    expect(notificationList()).toHaveLength(2)
+  })
+
   it("keeps transient errors out of the unread drawer and server inbox (DITTO-3586)", async () => {
     installSink()
     fileErrorNotification(serverError(), {
@@ -440,6 +452,105 @@ describe("notifyError", () => {
     expect(notificationList()).toHaveLength(0)
     expect(unreadNotificationCount()).toBe(0)
     expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
+  })
+})
+
+describe("a failure that happens again (DITTO-5051)", () => {
+  const failSave = (options: Parameters<typeof notifyError>[2] = {}) => {
+    notifyError(new TypeError("Failed to fetch"), (key) => key, {
+      operation: "Couldn't update the to-do",
+      where: "todos",
+      ...options,
+    })
+    flushSolid()
+  }
+  const dismiss = () => {
+    dismissNotificationPeek()
+    flushSolid()
+    expect(notificationPeek()).toBeUndefined()
+  }
+
+  it("shows every failed press and keeps one drawer entry", () => {
+    vi.useFakeTimers()
+    try {
+      failSave()
+      for (const wait of [1_000, 10_000, 31_000, 1_000]) {
+        dismiss()
+        vi.advanceTimersByTime(wait)
+        failSave()
+        expect(notificationPeek()?.title).toBe("Couldn't update the to-do")
+        expect(notificationList()).toHaveLength(1)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("shows the server's row again without filing it twice", async () => {
+    installSink()
+    mocks.reportErrorNotification.mockResolvedValue({
+      notification: serverRow(),
+      ref: "d3k1q8a0p8m2",
+      recorded: true,
+    })
+    failSave()
+    await flush()
+    dismiss()
+
+    failSave()
+    await flush()
+
+    expect(notificationPeek()?.id).toBe("srv:row-1")
+    expect(notificationList()).toHaveLength(1)
+    expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it("retries the newest attempt, not the first one", async () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    failSave({ onRetry: first })
+    dismiss()
+    failSave({ onRetry: second })
+
+    await runNotificationAction(notificationPeek()!.id, "primary")
+
+    expect(second).toHaveBeenCalledOnce()
+    expect(first).not.toHaveBeenCalled()
+  })
+
+  it("shows a transient notice again after it ended", () => {
+    failSave({ transient: true })
+    dismiss()
+    failSave({ transient: true })
+    expect(notificationPeek()?.title).toBe("Couldn't update the to-do")
+    expect(notificationList()).toHaveLength(0)
+  })
+
+  it("shows a failure again after its entry was cleared", () => {
+    failSave()
+    dismiss()
+    removeClearableNotifications()
+    flushSolid()
+    failSave()
+    expect(notificationPeek()?.title).toBe("Couldn't update the to-do")
+    expect(notificationList()).toHaveLength(1)
+  })
+
+  it("does not repeat a notice for a failure nobody pressed for", () => {
+    vi.useFakeTimers()
+    try {
+      failSave({ background: true })
+      for (const wait of [1_000, 10_000, 31_000]) {
+        dismiss()
+        vi.advanceTimersByTime(wait)
+        failSave({ background: true })
+        expect(notificationPeek()).toBeUndefined()
+        expect(notificationList()).toHaveLength(1)
+        failSave()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

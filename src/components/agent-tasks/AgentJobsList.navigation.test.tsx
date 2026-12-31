@@ -174,7 +174,7 @@ async function leaveAndReturn() {
     screen.getByRole("button", { name: "Folders destination" })
   )
   flush()
-  expect(screen.queryByRole("button", { name: "New Task" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "New task" })).toBeNull()
   await fireEvent.click(
     screen.getByRole("button", { name: "Tasks destination" })
   )
@@ -219,7 +219,7 @@ describe("task detail dismissal across surface lifecycles", () => {
       </QueryClientProvider>
     ))
     flush()
-    expect(screen.getByRole("button", { name: "New Task" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument()
     flush()
     expect(screen.queryByText("Tasks suspended")).toBeNull()
     resolve({
@@ -266,7 +266,7 @@ describe("task detail dismissal across surface lifecycles", () => {
         )
         flush()
       } else {
-        const status = screen.getByRole("button", { name: "Task status" })
+        const status = screen.getByRole("button", { name: /^Task status/ })
         status.focus()
         fireEvent.keyDown(status, { key: "ArrowDown" })
         flush()
@@ -443,6 +443,11 @@ describe("task detail dismissal across surface lifecycles", () => {
     await waitFor(() =>
       expect(screen.getByText("No tasks yet")).toBeInTheDocument()
     )
+    expect(
+      screen.getByText(
+        "Choose New task above, or ask Ditto in chat to run a coding, research, or multi-agent task."
+      )
+    ).toBeInTheDocument()
   })
 
   it.each([
@@ -502,7 +507,7 @@ describe("task detail dismissal across surface lifecycles", () => {
       } as unknown as AgentWorkflow,
     ]
     render(() => <AgentJobsList />)
-    const status = screen.getByRole("button", { name: "Task status" })
+    const status = screen.getByRole("button", { name: /^Task status/ })
     status.focus()
     fireEvent.keyDown(status, { key: "ArrowDown" })
     flush()
@@ -512,7 +517,7 @@ describe("task detail dismissal across surface lifecycles", () => {
     flush()
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Task status" })
+        screen.getByRole("button", { name: /^Task status/ })
       ).toHaveTextContent("Active")
     )
     flush()
@@ -525,7 +530,7 @@ describe("task detail dismissal across surface lifecycles", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
     flush()
     expect(
-      screen.getByRole("button", { name: "Task status" })
+      screen.getByRole("button", { name: /^Task status/ })
     ).toHaveTextContent("Active")
     flush()
     expect(
@@ -576,28 +581,28 @@ describe("task detail dismissal across surface lifecycles", () => {
     ))
     const toolbar = screen.getByRole("banner", { name: "Task toolbar" })
     flush()
-    expect(screen.queryByRole("button", { name: "New Task" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "New task" })).toBeNull()
     setWritable(true)
     flush()
     await waitFor(() =>
       expect(toolbar).toContainElement(
-        screen.getByRole("button", { name: "New Task" })
+        screen.getByRole("button", { name: "New task" })
       )
     )
-    await fireEvent.click(screen.getByRole("button", { name: "New Task" }))
+    await fireEvent.click(screen.getByRole("button", { name: "New task" }))
     flush()
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
 
     const job = screen.getByRole("button", { name: "Open job job-toolbar" })
-    screen.getByRole("button", { name: "New Task" }).focus()
+    screen.getByRole("button", { name: "New task" }).focus()
     setTarget(undefined)
     flush()
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "New Task" })).toHaveFocus()
+      expect(screen.getByRole("button", { name: "New task" })).toHaveFocus()
     )
     flush()
     expect(toolbar).not.toContainElement(
-      screen.getByRole("button", { name: "New Task" })
+      screen.getByRole("button", { name: "New task" })
     )
     flush()
     expect(screen.getByRole("button", { name: "Open job job-toolbar" })).toBe(
@@ -606,11 +611,11 @@ describe("task detail dismissal across surface lifecycles", () => {
     setTarget(toolbar)
     flush()
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "New Task" })).toHaveFocus()
+      expect(screen.getByRole("button", { name: "New task" })).toHaveFocus()
     )
     flush()
     expect(toolbar).toContainElement(
-      screen.getByRole("button", { name: "New Task" })
+      screen.getByRole("button", { name: "New task" })
     )
     flush()
     expect(screen.getByRole("button", { name: "Open job job-toolbar" })).toBe(
@@ -625,15 +630,15 @@ describe("task detail dismissal across surface lifecycles", () => {
       screen.getByRole("region", { name: "Workflow workflow-toolbar" })
     ).toBeInTheDocument()
     flush()
-    expect(screen.queryByRole("button", { name: "New Task" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "New task" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
     flush()
     expect(toolbar).toContainElement(
-      screen.getByRole("button", { name: "New Task" })
+      screen.getByRole("button", { name: "New task" })
     )
     setWritable(false)
     flush()
-    expect(screen.queryByRole("button", { name: "New Task" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "New task" })).toBeNull()
   })
 
   it("keeps an explicitly dismissed workflow closed after leaving and remounting Tasks", async () => {
@@ -660,7 +665,7 @@ describe("task detail dismissal across surface lifecycles", () => {
     ).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
     flush()
-    expect(screen.getByRole("button", { name: "New Task" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument()
     await leaveAndReturn()
     flush()
     expect(
@@ -689,7 +694,7 @@ describe("task detail dismissal across surface lifecycles", () => {
     flush()
     expect(screen.queryByRole("region", { name: "Job job-a" })).toBeNull()
     flush()
-    expect(screen.getByRole("button", { name: "New Task" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument()
     requestAgentTask({
       jobId: "job-a",
       userId: mocks.scope().uid,

@@ -1,6 +1,10 @@
 import { T } from "@/i18n"
-import { discordPause } from "../../desktop/discordPause"
-import { discordBlocked, discordHealth } from "./discord-health"
+import {
+  discordBlock,
+  discordBlocked,
+  discordPause,
+} from "../../desktop/discordPause"
+import { discordHealth } from "./discord-health"
 import {
   bridge,
   channels,
@@ -187,7 +191,7 @@ function formatLocalStatusDetail(
   rawDetail: string
 ): string {
   if (service === "discord" && discordBlocked(rawDetail)) {
-    return "Discord blocked this request (Cloudflare 40333). Wait before trying again. You can still check your account in the Discord app."
+    return discordBlock(rawDetail)
   }
   if (
     service === "discord" &&
@@ -1242,7 +1246,7 @@ function DiscordOrganizedDirectory(props: {
         >
           <section
             class="ditto-discord-section ditto-discord-section--dms"
-            aria-label="Discord Direct Messages"
+            aria-label="Discord direct messages"
             data-testid="discord-dm-section"
           >
             <div class="ditto-discord-section-head">
@@ -1523,7 +1527,7 @@ function DiscordOrganizedDirectory(props: {
           <Show when={directory().servers.length > 0}>
             <section
               class="ditto-discord-section ditto-discord-section--servers"
-              aria-label="Discord Servers"
+              aria-label="Discord servers"
               data-testid="discord-servers-section"
             >
               <div class="ditto-discord-section-head">
@@ -3002,6 +3006,8 @@ function LocalChatSurfaceInner(props: {
     }
   )
 
+  // Google's window hides itself once the chats load, so say that it worked.
+  let announceWebPairing = false
   const pollLogin = async (
     provider: LocalService,
     generation: number,
@@ -3018,6 +3024,12 @@ function LocalChatSurfaceInner(props: {
       ? connected.some((acct) => !previousAccountIds.has(acct.accountId))
       : Boolean(status?.connected)
     if (completed) {
+      if (announceWebPairing) {
+        announceWebPairing = false
+        toast.success(
+          "Google Messages is connected. Ditto keeps its window running in the background."
+        )
+      }
       clearTimeout(qrExpiryTimer)
       setBusy(false)
       setAddingAccount(false)
@@ -3100,6 +3112,7 @@ function LocalChatSurfaceInner(props: {
   createEffect(service, (provider) => {
     setShowAlternatives(false)
     setWebPairing(false)
+    announceWebPairing = false
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
     const generation = ++loginGeneration
@@ -3121,7 +3134,10 @@ function LocalChatSurfaceInner(props: {
       const status = channels()[provider]?.status
       if (status?.loginPending || status?.restoring) {
         const isAdd = Boolean(status.addAccountPending)
-        setWebPairing(String(status.pairingMethod) === "web")
+        const web = String(status.pairingMethod) === "web"
+        setWebPairing(web)
+        // Restoring a saved pairing at launch is not news.
+        announceWebPairing = web && status.loginPending === true
         setBusy(true)
         setAddingAccount(isAdd)
         void pollLogin(
@@ -3229,6 +3245,7 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(qrExpiryTimer)
     setShowAlternatives(false)
     setWebPairing(method === "web")
+    announceWebPairing = provider === "googlemessages" && method === "web"
     setBusy(true)
     setAddingAccount(addAccount)
     setQR("")
@@ -4743,7 +4760,9 @@ function LocalChatSurfaceInner(props: {
                     }
                   >
                     {supportsWebPairing()
-                      ? "Pair with Google"
+                      ? state()?.status?.unreadable
+                        ? "Open Google Messages"
+                        : "Pair with Google"
                       : busy()
                         ? "Waiting for sign-in…"
                         : needsGoogleVerification()

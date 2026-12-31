@@ -29,7 +29,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
-  useT: () => (text: string) => text,
+  useT: () => (text: string, vars?: Record<string, unknown>) =>
+    text.replace(/{{(\w+)}}/g, (all, key) => String(vars?.[key] ?? all)),
   T: (props: { children: JSX.Element }) => props.children,
   Var: (props: { children: JSX.Element }) => props.children,
   Plural: () => null,
@@ -185,26 +186,76 @@ describe("RecipeDetail apps a step lost", () => {
     expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
   })
 
+  // Write access is a `latest()` read. When it gated the request, a workflow
+  // link opened while the access list refetched crashed the page (DITTO-4313).
+  it("offers nothing on a read-only workflow without gating the catalog on write access", () => {
+    mocks.catalog = () => ["search_web"]
+    show({ steps: [step(["gmail_search"])] }, false)
+    expect(mocks.catalogEnabled()).toBe(true)
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
+  })
+
   it.each([
-    ["uses no app", { steps: [step(["search_web"])] }, true],
+    ["uses no app", { steps: [step(["search_web"])] }],
     [
       "belongs to someone else",
       { userId: "user-2", steps: [step(["gmail_search"])] },
-      true,
     ],
-    ["is read-only", { steps: [step(["gmail_search"])] }, false],
     [
       "is archived",
       { archivedAt: "2026-12-12T00:00:00Z", steps: [step(["gmail_search"])] },
-      true,
     ],
-  ] as const)(
-    "does not load the catalog when the workflow %s",
-    (_, over, writable) => {
-      mocks.catalog = () => ["search_web"]
-      show(over as unknown as Partial<Recipe>, writable)
-      expect(mocks.catalogEnabled()).toBe(false)
-      expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
-    }
-  )
+  ] as const)("does not load the catalog when the workflow %s", (_, over) => {
+    mocks.catalog = () => ["search_web"]
+    show(over as unknown as Partial<Recipe>)
+    expect(mocks.catalogEnabled()).toBe(false)
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
+  })
+})
+
+describe("RecipeDetail inputs a step lost", () => {
+  it("marks an input the workflow no longer has, and says so on the step", () => {
+    const goal = "Write about inputs.topic for inputs.team"
+    show({
+      inputSchema: [
+        { name: "team", type: "string", required: false, description: "" },
+      ],
+      steps: [{ ...step([]), goal }],
+    })
+    expect(screen.getByText("Topic (missing)")).toBeVisible()
+    expect(
+      screen.getByText("Mentions an input that no longer exists: Topic")
+    ).toBeVisible()
+    cleanup()
+
+    show({
+      inputSchema: ["team", "topic"].map((name) => ({
+        name,
+        type: "string" as const,
+        required: false,
+        description: "",
+      })),
+      steps: [{ ...step([]), goal }],
+    })
+    expect(screen.queryByText(/missing|no longer exists/)).toBeNull()
+  })
+
+  it("counts an input only the step's condition reads", () => {
+    show({
+      steps: [
+        {
+          ...step([]),
+          condition: {
+            key: "inputs.topic",
+            op: "exists",
+            value: "",
+            otherwise: "skip",
+          },
+        },
+      ],
+    })
+    expect(
+      screen.getByText("Mentions an input that no longer exists: Topic")
+    ).toBeVisible()
+  })
 })

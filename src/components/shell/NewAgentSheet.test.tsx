@@ -296,19 +296,44 @@ describe("NewAgentSheet", () => {
     expect(screen.getByTestId("v2-new-agent-submit")).not.toBeDisabled()
   })
 
-  it("does not offer a subject that is already seeded", async () => {
+  it("says a timed-out agent may still appear instead of that it failed", async () => {
+    mocks.createThread.mockRejectedValue(
+      new DOMException("signal timed out", "TimeoutError")
+    )
     render(() => <NewAgentSheet onClose={mocks.onClose} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Launch planning" }))
+    typeInto(screen.getByTestId("v2-new-agent-name"), "Slowpoke")
+    typeInto(screen.getByRole("textbox", { name: "Purpose" }), "Finds papers")
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
     flush()
 
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Launch planning" })
-      ).toBeDisabled()
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        expect.stringContaining("Creating Slowpoke is taking too long"),
+        expect.anything()
+      )
     )
-    expect(
-      screen.getByRole("button", { name: "Remove subject Launch planning" })
-    ).toBeInTheDocument()
+    expect(screen.getByTestId("v2-new-agent-submit")).not.toBeDisabled()
+  })
+
+  it("marks a seeded subject as selected and keeps focus on it", () => {
+    render(() => <NewAgentSheet onClose={mocks.onClose} />)
+
+    const subject = screen.getByRole("button", { name: "Launch planning" })
+    subject.focus()
+    fireEvent.click(subject)
+    flush()
+    expect(subject).toBeEnabled()
+    expect(subject).toHaveAttribute("aria-pressed", "true")
+    expect(document.activeElement).toBe(subject)
+
+    const remove = screen.getByRole("button", {
+      name: "Remove subject Launch planning",
+    })
+    remove.focus()
+    fireEvent.click(remove)
+    flush()
+    expect(subject).toHaveAttribute("aria-pressed", "false")
+    expect(document.activeElement).toBe(subject)
   })
 })

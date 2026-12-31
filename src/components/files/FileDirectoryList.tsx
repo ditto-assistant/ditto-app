@@ -7,10 +7,10 @@ import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import {
   FileDirectoryRow,
   fileKind,
-  formatFileSize,
   formatFileUpdatedAt,
   formatFileUsedAt,
 } from "@/components/files/FileDirectoryControls"
+import { knownFileSize } from "@/components/files/fileSize"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { fileFolder, fileIdentity } from "@/lib/filePreferences"
 import type { FileCategory } from "@/components/files/filesState"
@@ -18,6 +18,7 @@ import FileRowMenu from "@/components/files/FileRowMenu"
 import AppProjectMenu from "@/components/files/AppProjectMenu"
 import { msg, useT } from "@/i18n"
 import { isImageArtifact } from "@/lib/artifactTypes"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { artifactIcon } from "@/components/files/fileIcons"
 
 export { artifactIcon }
@@ -128,6 +129,8 @@ type FileDirectoryListProps = {
   variant: "main" | "sidebar"
   limit?: number
   onNavigate?: () => void
+  /** Takes focus when "Clear filters" is pressed, which removes that button. */
+  searchField?: () => HTMLInputElement | undefined
 }
 
 function categoryIcon(category: FileCategory): IconName {
@@ -194,7 +197,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
 
   const artifactDetail = (artifact: AgentArtifact): string =>
     directory.sort() === "size"
-      ? formatFileSize(artifact.sizeBytes)
+      ? knownFileSize(artifact.sizeBytes) || "—"
       : directory.category() === "recents"
         ? formatFileUsedAt(directory.recentAccessedAt(artifact), t)
         : formatFileUpdatedAt(artifact.updatedAt || artifact.createdAt, t)
@@ -216,7 +219,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
                   artifact().createdByName ||
                     directory.agentDisplayName(artifact().agentId),
                   fileKind(artifact()),
-                  formatFileSize(artifact().sizeBytes),
+                  knownFileSize(artifact().sizeBytes),
                 ]
                   .filter(Boolean)
                   .join(" · ")
@@ -241,6 +244,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
               <FileRowMenu
                 artifact={artifact()}
                 onOpen={() => openArtifact(artifact())}
+                folders={directory.knownFolders}
               />
             )
           }
@@ -335,7 +339,10 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
             <button
               type="button"
               class="file-empty-clear"
-              onClick={directory.clearFilters}
+              onClick={(event) => {
+                moveFocusFromPressed(event, { field: props.searchField?.() })
+                directory.clearFilters()
+              }}
             >
               Clear filters
             </button>

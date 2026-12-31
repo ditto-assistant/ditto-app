@@ -17,7 +17,11 @@ export const HARNESS_NAMES: Record<string, string> = {
   opencode: "OpenCode",
   pi: "Pi",
   antigravity: "Antigravity",
+  t3code: "T3 Code",
 }
+
+/** The T3 Code app running on the machine: it brings its own agents, models and tools. */
+export const T3_CODE_HARNESS = "t3code"
 
 export function harnessDisplayName(id: string): string {
   return HARNESS_NAMES[id] ?? id
@@ -155,7 +159,11 @@ export function chatLaunchableMachines(
         host.online &&
         host.sessionStart === true &&
         host.revoked !== true &&
-        startableHarnesses(host).length > 0
+        startableHarnesses(host).some(
+          (id) =>
+            harnessSupportsChat(id) ||
+            (host.inventory?.projects.length ?? 0) > 0
+        )
     )
     .sort((a, b) => hostLabel(a).localeCompare(hostLabel(b)))
 }
@@ -198,7 +206,10 @@ export function startableHarnesses(host: SessionHost): string[] {
  * Claude Code, Gemini, Grok, Codex first, then any other startable harness.
  */
 export function orderedByosHarnesses(host: SessionHost): string[] {
-  const startable = startableHarnesses(host)
+  const hasProject = (host.inventory?.projects.length ?? 0) > 0
+  const startable = startableHarnesses(host).filter(
+    (id) => harnessSupportsChat(id) || hasProject
+  )
   const rank = (id: string) => {
     const idx = BYOS_HARNESS_ORDER.indexOf(
       id as (typeof BYOS_HARNESS_ORDER)[number]
@@ -260,7 +271,7 @@ export function byosMachineDefaults(host: SessionHost): {
   return {
     harness,
     inference: harness ? byosDefaultRoute(host, harness) : "",
-    sessionMode: "chat",
+    sessionMode: harnessSupportsChat(harness) ? "chat" : "coding",
     project: host.inventory?.projects[0] ?? CHAT_SESSION_PROJECT,
   }
 }
@@ -272,6 +283,19 @@ export function byosMachineDefaults(host: SessionHost): {
  */
 export function machineNeedsEndpoint(host: SessionHost): boolean {
   return !host.inventory?.router?.endpoint?.trim()
+}
+
+/** Like `machineNeedsEndpoint`, for one harness: T3 Code never uses a Ditto endpoint. */
+export function launchNeedsEndpoint(
+  host: SessionHost,
+  harness: string
+): boolean {
+  return harness !== T3_CODE_HARNESS && machineNeedsEndpoint(host)
+}
+
+/** T3 Code sessions always run in a project, so they have no chat mode. */
+export function harnessSupportsChat(harness: string): boolean {
+  return harness !== T3_CODE_HARNESS
 }
 
 /** The inference routes a harness on this machine can run on. */

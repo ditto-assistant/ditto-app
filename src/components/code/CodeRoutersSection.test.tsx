@@ -91,10 +91,15 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
   },
 }))
 vi.mock("@/components/shell/ThreadRowMenu", () => ({
-  default: (props: { session: Session }) => (
+  default: (props: {
+    session: Session
+    isMain?: boolean
+    mainLabel?: string
+  }) => (
     <button
       type="button"
-      aria-label={`Chat actions for ${props.session.title}`}
+      data-main={String(!!props.isMain)}
+      aria-label={`Chat actions for ${props.mainLabel ?? props.session.title}`}
     >
       Actions
     </button>
@@ -272,6 +277,17 @@ describe("CodeRoutersSection", () => {
     expect(runBtn.textContent).toContain("Claude Code")
     expect(within(threadsRegion).queryByText("Old archived run")).toBeNull()
     expect(within(threadsRegion).queryByText("Ditto Code job")).toBeNull()
+
+    expect(
+      within(threadsRegion).getByRole("button", {
+        name: "Chat actions for Main thread",
+      })
+    ).toHaveAttribute("data-main", "true")
+    expect(
+      within(threadsRegion).getByRole("button", {
+        name: "Chat actions for Fix router retry backoff",
+      })
+    ).toHaveAttribute("data-main", "false")
 
     // Pagination button loads more threads.
     await fireEvent.click(

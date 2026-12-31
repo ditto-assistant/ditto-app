@@ -1,3 +1,6 @@
+// First: sets the order of the app's stylesheets.
+import "@/styles/appShellCascade"
+import { SharedAgentsSync } from "@/hooks/useAgentShares"
 import {
   createRouter,
   hashHistory,
@@ -16,6 +19,7 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
+import { isThreadWindow } from "@/desktop/threadWindow"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
 import AutoUpdateResumeGuard from "@/components/AutoUpdateResumeGuard"
 import AwayDigestController from "@/components/AwayDigestController"
@@ -24,7 +28,6 @@ import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
-import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
@@ -65,7 +68,6 @@ import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
-import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
@@ -83,6 +85,9 @@ import type { JSX } from "@solidjs/web"
 // Desktop-only; never downloaded unless the Electron bridge exposes it.
 const DesktopComputerController = lazy(
   () => import("@/desktop/DesktopComputerController")
+)
+const DesktopLauncherController = lazy(
+  () => import("@/desktop/DesktopLauncherController")
 )
 const DesktopLocalShell = lazy(() => import("@/desktop/DesktopLocalShell"))
 const DesktopMusicController = lazy(
@@ -168,7 +173,7 @@ const PersonalitySkeletonModal = () => {
   return (
     <Modal
       id={ModalId.personalityAssessments}
-      title={t(msg("Ditto's Personality"))}
+      title={t(msg("Ditto's personality"))}
       icon={<UserCheck class="h-5 w-5 text-purple-500" />}
     >
       <PersonalitySkeleton />
@@ -181,7 +186,7 @@ const ImageViewerSkeletonModal = () => {
   return (
     <Modal
       id={ModalId.imageViewer}
-      title={t(msg("Image Preview"))}
+      title={t(msg("Image preview"))}
       headerRightContent={
         <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
       }
@@ -224,16 +229,17 @@ const ArtifactsSkeletonModal = () => {
   )
 }
 
-/** Holds the frame of the agent, chat and task editors while they load. */
+/** Holds the frame of the editors and the subject viewer while they load. */
 const EditorSkeletonModal = (props: {
-  id: (typeof ModalId)["newThread" | "newAgent"]
+  id: (typeof ModalId)["newThread" | "newAgent" | "subjectViewer"]
+  size?: { width: number; height: number }
 }) => {
   const t = useT()
   return (
     <Modal
       id={props.id}
       title={t(msg("Loading…"))}
-      initialSize={{ width: 660, height: 720 }}
+      initialSize={props.size ?? { width: 660, height: 720 }}
     >
       <div class="flex h-full flex-col gap-4 p-4" aria-hidden="true">
         <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
@@ -261,7 +267,20 @@ const modalRegistry: ModalRegistry = {
     component: () => <MemoryNodeModal />,
   },
   [ModalId.subjectViewer]: {
-    component: () => <SubjectModal />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/modals/SubjectModal")}
+        fallback={
+          <EditorSkeletonModal
+            id={ModalId.subjectViewer}
+            size={{ width: 540, height: 620 }}
+          />
+        }
+        cacheKey="subject-modal"
+      >
+        {(SubjectModal) => <SubjectModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.personalityAssessments]: {
     component: () => (
@@ -369,6 +388,11 @@ const FullAppRouter = createRouter({
           <GraphParamProvider>
             <LiveActionBridge />
             <NativeConnectorOAuthController />
+            <Show when={window.dittoDesktop?.launcher && !isThreadWindow()}>
+              <Loading>
+                <DesktopLauncherController />
+              </Loading>
+            </Show>
             {props.children}
           </GraphParamProvider>
         </RouterErrorBoundary>
@@ -379,7 +403,7 @@ const FullAppRouter = createRouter({
                                     toggling modes never remounts the card. */
 
         {
-          path: ["/login", "/signup"],
+          path: ["/login", "/signup", "/auth/openai/callback"],
           component: () => (
             <Layout class="login-layout">
               <Loading fallback={<PageLoader />}>
@@ -845,6 +869,7 @@ const FullApp = () => {
     <Loading fallback={<AppSkeleton />}>
       <ImageViewerProvider>
         <SettingsSidebarProvider>
+          <SharedAgentsSync />
           <ThreadProvider>
             <ConversationProvider>
               <AIDataConsentProvider>
@@ -858,7 +883,6 @@ const FullApp = () => {
                             contentProvider={BookmarkProvider}
                           >
                             <SimulatorSnapshotController />
-                            <DesktopCommandController />
                             <WakeWordController />
                             <PlayInstallReferrerConsent />
                             <Show
@@ -1036,11 +1060,5 @@ function SimulatorSnapshotController() {
 
   onSettled(() => installSimulatorHooks(threads, queryClient, owner))
 
-  return null
-}
-
-function DesktopCommandController() {
-  const { setActiveThreadId } = useThreads()
-  onSettled(() => installDesktopCommandHandler({ setActiveThreadId }))
   return null
 }

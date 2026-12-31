@@ -223,7 +223,66 @@ describe("ChatAppsSection", () => {
     expect(list).toHaveAttribute("data-tile-style", "solid")
   })
 
-  it("lets users hide apps in edit mode, shows hidden count, and restores them individually or all at once", () => {
+  it.each([false, true])(
+    "follows keyboard edit controls without moving pointer focus (mobile %s)",
+    async (mobile) => {
+      render(() => (
+        <ContextMenuProvider>
+          <ChatAppsSection
+            mobile={mobile}
+            apps={() => [{ provider: "telegram", total: 4, unread: 0 }]}
+          />
+        </ContextMenuProvider>
+      ))
+      const toggle = () => screen.getByTestId("apps-edit-toggle")
+      const press = async (button: HTMLElement, detail = 0) => {
+        button.focus()
+        fireEvent.click(button, { detail })
+        flush()
+        await new Promise(requestAnimationFrame)
+      }
+      await press(toggle())
+      expect.soft(toggle()).toHaveFocus()
+      await press(screen.getByRole("button", { name: "Hide Telegram" }))
+      await press(toggle())
+      expect.soft(toggle()).toHaveFocus()
+      await press(toggle())
+      expect.soft(toggle()).toHaveFocus()
+      await press(toggle(), 1)
+      expect(toggle()).not.toHaveFocus()
+      await press(screen.getByRole("button", { name: "Manage" }))
+      expect.soft(toggle()).toHaveFocus()
+      await press(toggle())
+      await press(toggle(), 1)
+      expect(toggle()).not.toHaveFocus()
+    }
+  )
+
+  it.each([false, true])(
+    "returns focus after desktop Escape only from inside the editor (outside %s)",
+    async (outside) => {
+      render(() => (
+        <ContextMenuProvider>
+          <button type="button">Outside</button>
+          <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
+        </ContextMenuProvider>
+      ))
+      fireEvent.click(screen.getByTestId("apps-edit-toggle"), { detail: 1 })
+      flush()
+      const other = screen.getByRole("button", { name: "Outside" })
+      const source = outside
+        ? other
+        : screen.getByRole("button", { name: "Done" })
+      source.focus()
+      fireEvent.keyDown(source, { key: "Escape" })
+      flush()
+      await new Promise(requestAnimationFrame)
+      const edit = screen.getByRole("button", { name: "Edit apps" })
+      expect(outside ? other : edit).toHaveFocus()
+    }
+  )
+
+  it("lets users hide apps in edit mode, keeps the header free of a hidden count, and restores them individually or all at once", () => {
     render(() => (
       <ContextMenuProvider>
         <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
@@ -255,15 +314,14 @@ describe("ChatAppsSection", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Hide Discord" })).toBeNull()
 
-    // Exit edit mode: compact "2 hidden" pill stays visible in header.
+    // Exit edit mode: Edit apps is the only way back in, with no count beside it.
     fireEvent.click(screen.getByTestId("apps-edit-toggle"))
     flush()
     expect(screen.queryByTestId("apps-hidden-area")).toBeNull()
-    const hiddenPill = screen.getByTestId("apps-hidden-count")
-    expect(hiddenPill).toHaveTextContent("2 hidden")
+    expect(screen.queryByText(/\d+ hidden/)).toBeNull()
 
-    // Clicking the hidden pill re-enters edit mode so the user can restore.
-    fireEvent.click(hiddenPill)
+    // Edit apps re-enters edit mode so the user can restore.
+    fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Show Discord" }))
     flush()
@@ -314,9 +372,9 @@ describe("ChatAppsSection", () => {
     flush()
 
     expect(screen.queryByRole("button", { name: "Discord" })).toBeNull()
-    expect(screen.getByTestId("apps-hidden-count")).toHaveTextContent(
-      "1 hidden"
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
+    flush()
+    expect(screen.getByRole("button", { name: "Show Discord" })).toBeVisible()
   })
 
   it("marks active app on desktop and drills in on click, but marks none active on mobile", () => {
@@ -473,6 +531,34 @@ describe("ChatAppsSection", () => {
       "provider:slack",
       "agent:ai-claude",
     ])
+  })
+
+  it.each([
+    { key: "ArrowRight", ctrlKey: true },
+    { key: "ArrowLeft", metaKey: true },
+    { key: "ArrowUp", altKey: true },
+    { key: "ArrowDown", shiftKey: true },
+    { key: "ArrowRight", isComposing: true },
+    { key: "ArrowLeft", keyCode: 229 },
+  ])("leaves shortcuts and composition alone in edit mode (%o)", (init) => {
+    render(() => (
+      <ContextMenuProvider>
+        <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
+      </ContextMenuProvider>
+    ))
+    fireEvent.click(screen.getByTestId("apps-edit-toggle"))
+    flush()
+    const list = screen.getByRole("list", { name: "Apps" })
+    const tiles = () =>
+      [...list.querySelectorAll(".bot-app-tile")].map((el) =>
+        el.getAttribute("data-app-key")
+      )
+    const before = tiles()
+    const discord = screen.getByRole("button", { name: "Reorder Discord" })
+    const allowed = fireEvent.keyDown(discord, init)
+    flush()
+    expect(tiles()).toEqual(before)
+    expect(allowed).toBe(true)
   })
 
   it("supports keyboard reordering in edit mode and cancels in-flight drags on Escape", () => {

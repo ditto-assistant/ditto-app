@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make agent transfer cancellation more reliable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated cancellation attempts",
+          "description": "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly."
+        }
+      ]
+    }
+  ]
+}

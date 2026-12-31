@@ -44,6 +44,7 @@ const RENDERED_TYPES = new Set([
   "seed_memories",
   "token_usage",
   "compaction",
+  "user_message",
   // A system notification's card (DITTO-2784): drawn when the app knows its
   // kind, and always after a text part that carries the message.
   "ditto_card",

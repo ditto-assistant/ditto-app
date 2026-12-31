@@ -1,0 +1,609 @@
+/** What the launcher lists for its current state. Pure, so it is testable. */
+import {
+  LAUNCHER_SHORTCUTS,
+  type LauncherAgent,
+  type LauncherApp,
+  type LauncherChat,
+  type LauncherChatApp,
+  type LauncherChats,
+  type LauncherCommand,
+  type LauncherProfile,
+  type LauncherResult,
+  type LauncherSettings,
+  type LauncherUsage,
+  type ShellCommand,
+  type ShellRun,
+  type SpotlightConflict,
+} from "./model"
+import {
+  chatProblem,
+  type Destination,
+  destinationGroup,
+  namedChats,
+  pickerGroups,
+} from "./chats"
+import {
+  frequentApps,
+  habit,
+  matchScore,
+  NAMED_SCORE,
+  normalizeQuery,
+  orderAgents,
+  promptAgents,
+  rankAgents,
+  rankApps,
+  readsAsPrompt,
+  runKey,
+} from "./rank"
+import { calculate } from "./calculate"
+import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
+import {
+  chatAppId,
+  openChatGroup,
+  type OpenChats,
+  openChatTab,
+  type OpenChatTarget,
+} from "./openChatView"
+import {
+  linkGroup,
+  parseLink,
+  profileGroups,
+  profileHits,
+  profilesOf,
+  profilesTab,
+  type ProfileStep,
+} from "./profiles"
+
+export type RowAction =
+  | { type: "open-app"; id: string }
+  | { type: "run"; line: string; terminal: boolean }
+  | { type: "open-profile"; id: string; url: string | null }
+  | { type: "pick-profile"; appId: string }
+  | { type: "name-profile"; id: string; nickname: string }
+  | { type: "copy"; text: string }
+  | { type: "open-agent"; id: string }
+  | { type: "ask"; agentId: string | null }
+  | { type: "pick-app"; app: LauncherChatApp }
+  | { type: "pick-chat"; chat: LauncherChat }
+  /** Found by name in the main search: the message comes next. */
+  | { type: "write-chat"; chat: LauncherChat }
+  | { type: "send-chat"; chat: LauncherChat }
+  | { type: "write-open-chat"; app: LauncherApp }
+  /** From the picker, with the message already written. */
+  | { type: "pick-open-chat"; app: LauncherApp }
+  | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
+  | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
+  | { type: "command"; command: LauncherCommand }
+  | { type: "settings" }
+  | { type: "shortcut"; accelerator: string | null }
+  | { type: "keyboard-settings" }
+
+export type RowIcon =
+  | { type: "app"; id: string }
+  | { type: "face"; src: string }
+  | {
+      type: "glyph"
+      name:
+        | "chat"
+        | "mail"
+        | "file"
+        | "live"
+        | "settings"
+        | "keyboard"
+        | "ask"
+        | "check"
+        | "sum"
+        | "terminal"
+    }
+
+export interface Row {
+  /** Stable across redraws, so late results never move the selection. */
+  key: string
+  title: string
+  detail: string
+  icon: RowIcon
+  /** What kind of thing it is, on the right. */
+  kind: string
+  badge?: { text: string; urgent: boolean }
+  action: RowAction
+  /** Where Tab and Right arrow go from this row, instead of sending to a chat. */
+  tab?: { label: string; action: RowAction }
+}
+
+export interface Group {
+  label: string
+  rows: Row[]
+}
+
+export interface ViewInput {
+  text: string
+  /** Set when the person chose to write to an agent (Right arrow). */
+  asking: boolean
+  /** The settings page is showing. */
+  settingsOpen: boolean
+  files: readonly { name: string; size: number; type: string }[]
+  /** Set once Tab turned this into a message to a chat. */
+  to: Destination | null
+  chats: LauncherChats
+  /** What the app being written in lists, once it was read. */
+  openChats: OpenChats | null
+  apps: readonly LauncherApp[]
+  profiles: readonly LauncherProfile[]
+  /** Set while choosing or naming a browser profile. */
+  profileStep: ProfileStep | null
+  agents: readonly LauncherAgent[]
+  /** A signed-in Ditto window is telling the bar about its agents. */
+  connected: boolean
+  results: readonly LauncherResult[]
+  usage: LauncherUsage
+  settings: LauncherSettings
+  shortcutActive: boolean
+  spotlight: SpotlightConflict
+  commands: readonly ShellCommand[]
+  runs: Readonly<Record<string, ShellRun>>
+  now: number
+}
+
+export interface View {
+  mode: "search" | "prompt" | "settings" | "pick" | "chat" | "profiles"
+  groups: Group[]
+}
+
+const MATCHES = 8
+/** So a program with many commands leaves room for everything else. */
+const COMMAND_MATCHES = 4
+const DUE_SHOWN = 2
+
+const COMMANDS: {
+  command: LauncherCommand
+  title: string
+  icon: RowIcon
+}[] = [
+  {
+    command: "live",
+    title: "Start Live Mode",
+    icon: { type: "glyph", name: "live" },
+  },
+  {
+    command: "new-chat",
+    title: "New chat",
+    icon: { type: "glyph", name: "chat" },
+  },
+  {
+    command: "settings",
+    title: "Ditto Settings",
+    icon: { type: "glyph", name: "settings" },
+  },
+]
+
+const count = (value: number) => (value > 99 ? "99+" : String(value))
+
+function agentRow(agent: LauncherAgent, action: RowAction): Row {
+  const badge = agent.needsYou
+    ? {
+        text:
+          agent.needsYou > 1
+            ? `Needs you · ${count(agent.needsYou)}`
+            : "Needs you",
+        urgent: true,
+      }
+    : agent.unread
+      ? { text: count(agent.unread), urgent: false }
+      : undefined
+  return {
+    key: `${action.type}:${agent.id}`,
+    title: agent.name,
+    detail: agent.detail,
+    icon: agent.face
+      ? { type: "face", src: agent.face }
+      : { type: "glyph", name: "ask" },
+    kind: action.type === "ask" ? "" : "Agent",
+    badge,
+    action,
+  }
+}
+
+function appRow(app: LauncherApp, profiles: readonly LauncherProfile[]): Row {
+  const own = profilesOf(app.id, profiles).length
+  return {
+    key: `app:${app.id}`,
+    title: app.name,
+    detail: own ? `${own} profiles` : "",
+    icon: { type: "app", id: app.id },
+    kind: "App",
+    action: { type: "open-app", id: app.id },
+    tab: own ? profilesTab(app.id) : openChatTab(app),
+  }
+}
+
+function shellRow(command: ShellCommand, input: ViewInput): Row {
+  const { line, every, terminal } = command
+  const run = input.runs[line]
+  let detail = every === null ? "" : `Usually every ${rhythmText(every)}`
+  if (run?.phase === "running")
+    detail = isSignIn(line) ? "Waiting for you to sign in…" : "Running…"
+  else if (run?.phase === "done") detail = "Done"
+  else if (run) detail = ["Didn’t finish", run.said].filter(Boolean).join(": ")
+  return {
+    key: runKey(line),
+    title: line,
+    detail,
+    icon: { type: "glyph", name: "terminal" },
+    kind: "Command",
+    action: { type: "run", line, terminal },
+  }
+}
+
+/** Commands whose time has come. One in a chain isn't also listed alone. */
+function dueCommands(input: ViewInput): ShellCommand[] {
+  const due = input.commands.filter((command) => isDue(command, input.now))
+  const chained = new Set(
+    due.filter(({ parts }) => parts.length > 1).flatMap(({ parts }) => parts)
+  )
+  return due
+    .filter(({ line }) => !chained.has(line) && !input.runs[line])
+    .slice(0, DUE_SHOWN)
+}
+
+function rankCommands(input: ViewInput, query: string) {
+  return input.commands
+    .map((command) => {
+      const match = commandMatch(query, command)
+      return {
+        match,
+        score:
+          match +
+          habit(
+            input.usage,
+            runKey(command.line),
+            query,
+            input.now,
+            command.used
+          ) +
+          (isDue(command, input.now) ? 120 : 0) +
+          // Doing the whole errand comes just before doing half of it.
+          (command.parts.length > 1 ? 30 : 0),
+        row: shellRow(command, input),
+      }
+    })
+    .filter(({ match }) => match > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, COMMAND_MATCHES)
+}
+
+const commandRow = ({ command, title, icon }: (typeof COMMANDS)[number]) => ({
+  key: `command:${command}`,
+  title,
+  detail: "",
+  icon,
+  kind: "Ditto",
+  action: { type: "command", command } as const,
+})
+
+/** The first shortcut is chosen right here; everything after, in Ditto. */
+function settingsRow(settings: LauncherSettings): Row {
+  return settings.shortcut
+    ? {
+        key: "settings",
+        title: "Launcher Settings",
+        detail: "Shortcut and terminal commands",
+        icon: { type: "glyph", name: "settings" },
+        kind: "Ditto",
+        action: { type: "command", command: "launcher-settings" },
+      }
+    : {
+        key: "settings",
+        title: "Set a launcher shortcut",
+        detail: "Open this bar from any app",
+        icon: { type: "glyph", name: "keyboard" },
+        kind: "Ditto",
+        action: { type: "settings" },
+      }
+}
+
+const askGroup = (input: ViewInput): Group => {
+  const agents = promptAgents(input.agents, input.usage, input.now)
+  return {
+    label: "Send to",
+    rows: agents.length
+      ? agents.map((agent) =>
+          agentRow(agent, { type: "ask", agentId: agent.id })
+        )
+      : [
+          {
+            key: "ask:",
+            title: "Ask Ditto",
+            detail: "",
+            icon: { type: "glyph", name: "ask" },
+            kind: "",
+            action: { type: "ask", agentId: null },
+          },
+        ],
+  }
+}
+
+const resultGroup = (results: readonly LauncherResult[]): Group => ({
+  label: "In Ditto",
+  rows: results.map((result) => ({
+    key: `${result.kind}:${result.id}`,
+    title: result.title,
+    detail: result.detail,
+    icon: { type: "glyph", name: result.kind },
+    kind: result.kind === "chat" ? "Chat" : "File",
+    action: { type: "open-result", kind: result.kind, id: result.id },
+  })),
+})
+
+function settingsView(input: ViewInput): View {
+  const { shortcut } = input.settings
+  const conflict =
+    shortcut === "Command+Space" && input.spotlight === "command-space"
+  const rows: Row[] = LAUNCHER_SHORTCUTS.map((option) => {
+    const chosen = option.accelerator === shortcut
+    return {
+      key: `shortcut:${option.accelerator}`,
+      title: option.label,
+      detail: !chosen
+        ? ""
+        : !input.shortcutActive
+          ? "Another app is using it"
+          : conflict
+            ? "Spotlight still opens instead"
+            : "On",
+      icon: { type: "glyph", name: chosen ? "check" : "keyboard" },
+      kind: "",
+      action: { type: "shortcut", accelerator: option.accelerator },
+    }
+  })
+  if (shortcut)
+    rows.push({
+      key: "shortcut:",
+      title: "Turn off",
+      detail: "",
+      icon: { type: "glyph", name: "keyboard" },
+      kind: "",
+      action: { type: "shortcut", accelerator: null },
+    })
+  const groups: Group[] = [{ label: "Open the launcher with", rows }]
+  if (conflict)
+    groups.unshift({
+      label: "One more step",
+      rows: [
+        {
+          key: "keyboard-settings",
+          title: "Turn off Spotlight’s shortcut",
+          detail: "Keyboard Shortcuts › Spotlight › Show Spotlight search",
+          icon: { type: "glyph", name: "settings" },
+          kind: "",
+          action: { type: "keyboard-settings" },
+        },
+      ],
+    })
+  return { mode: "settings", groups }
+}
+
+/** Apps on this Mac that take a message in their own window. */
+function withOpenApps(groups: Group[], input: ViewInput): Group[] {
+  const query = normalizeQuery(input.text)
+  // One that is connected to Ditto is there already.
+  const connected = new Set(input.chats.apps.map(({ name }) => name))
+  const apps = input.apps.filter(
+    (app) => chatAppId(app) && !connected.has(app.name)
+  )
+  const hits = rankApps(apps, query, input.usage, input.now, 4)
+  const found = query
+    ? hits.map(({ item }) => item)
+    : [...new Set([...frequentApps(apps, input.usage, input.now, 4), ...apps])]
+  if (!found.length) return groups
+  const here: Group = {
+    label: "Apps on this Mac",
+    rows: found.slice(0, 4).map((app) => ({
+      ...appRow(app, []),
+      kind: "Choose a chat",
+      action: { type: "pick-open-chat", app },
+      tab: undefined,
+    })),
+  }
+  return (hits[0]?.match ?? 0) >= NAMED_SCORE
+    ? [here, ...groups]
+    : [...groups, here]
+}
+
+export function buildView(input: ViewInput): View {
+  if (input.settingsOpen) return settingsView(input)
+  const { apps, agents, profiles, usage, now, to } = input
+  if (input.profileStep)
+    return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
+  if (to?.step === "pick")
+    return {
+      mode: "pick",
+      groups: to.app
+        ? pickerGroups(to.app, input)
+        : withOpenApps(pickerGroups(null, input), input),
+    }
+  if (to?.step === "open-chat")
+    return {
+      mode: "chat",
+      groups: openChatGroup(to.app, input.text, input.files, input.openChats),
+    }
+  if (to) {
+    const problem = chatProblem(to.chat, input.text, input.files)
+    return {
+      mode: "chat",
+      groups: [destinationGroup(to.chat, problem, apps)],
+    }
+  }
+  const hasFiles = input.files.length > 0
+  const query = normalizeQuery(input.text)
+
+  if (!query && !input.asking && !hasFiles) {
+    // Fewer without agents, so the line about them shows without scrolling.
+    const shownApps = input.connected ? 8 : 4
+    const ran = (running: boolean) =>
+      input.commands
+        .filter(({ line }) => {
+          const run = input.runs[line]
+          return run && (run.phase === "running") === running
+        })
+        .map((command) => shellRow(command, input))
+    const groups: Group[] = [
+      {
+        label: "Commands",
+        rows: ran(false),
+      },
+      {
+        label: "Time to run",
+        rows: dueCommands(input).map((command) => shellRow(command, input)),
+      },
+      {
+        label: "Agents",
+        rows: orderAgents(agents, usage, now)
+          .slice(0, 6)
+          .map((agent) =>
+            agentRow(agent, { type: "open-agent", id: agent.id })
+          ),
+      },
+      // Not first, where Return without looking would start it again.
+      { label: "Running", rows: ran(true) },
+      {
+        label: "Apps",
+        rows: frequentApps(apps, usage, now, shownApps).map((app) =>
+          appRow(app, profiles)
+        ),
+      },
+      {
+        label: "Your agents",
+        rows: input.connected
+          ? []
+          : [
+              {
+                key: "connect",
+                title: "Open Ditto to See Your Agents",
+                detail: "Sign in there if it asks",
+                icon: { type: "glyph", name: "ask" },
+                kind: "Ditto",
+                action: { type: "command", command: "new-chat" },
+              },
+            ],
+      },
+      {
+        label: "Ditto",
+        rows: [...COMMANDS.map(commandRow), settingsRow(input.settings)],
+      },
+    ]
+    // Until there is a shortcut, choosing one is the thing to do here.
+    if (!input.settings.shortcut) {
+      groups.at(-1)!.rows.pop()
+      groups.unshift({ label: "Set up", rows: [settingsRow(input.settings)] })
+    }
+    return { mode: "search", groups: groups.filter((g) => g.rows.length > 0) }
+  }
+
+  const settings = settingsRow(input.settings)
+  // With a file attached, only what can take it is worth finding.
+  const found = rankApps(
+    hasFiles ? apps.filter(chatAppId) : apps,
+    query,
+    usage,
+    now,
+    MATCHES
+  )
+  const toWrite = found.map((hit) => {
+    const action = { type: "write-open-chat", app: hit.item } as const
+    const tab = { label: "Write", action }
+    return { ...hit, row: { ...appRow(hit.item, []), action, tab } }
+  })
+  const toFind = () => [
+    ...found.map((hit) => ({ ...hit, row: appRow(hit.item, profiles) })),
+    ...profileHits(query, found[0], input),
+    ...rankAgents(agents, query, usage, now, MATCHES).map((hit) => ({
+      ...hit,
+      row: agentRow(hit.item, { type: "open-agent", id: hit.item.id }),
+    })),
+    ...rankCommands(input, query),
+    ...[...COMMANDS.map(commandRow), settings].map((row) => {
+      const match = matchScore(query, row.title)
+      // An app or agent of the same name is what was meant.
+      return { row, match, score: match - 50 }
+    }),
+  ]
+  const scored = (hasFiles ? toWrite : toFind())
+    .filter((hit) => hit.match > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MATCHES)
+  const matches: Group = {
+    label: "Results",
+    rows: scored.map((hit) => hit.row),
+  }
+  const named = input.asking ? [] : namedChats(input)
+  const message: Group = { label: "Message", rows: named.map((hit) => hit.row) }
+  // Whichever was named better is what Enter opens. A tie stays with the app.
+  const byName =
+    (named[0]?.score ?? 0) > (scored[0]?.score ?? 0)
+      ? [message, matches]
+      : [matches, message]
+  const best = Math.max(0, ...[...scored, ...named].map((hit) => hit.match))
+  const ask = askGroup(input)
+
+  const answer = input.asking || hasFiles ? null : calculate(input.text)
+  if (answer) {
+    const result: Group = {
+      label: "Answer",
+      rows: [
+        {
+          key: "answer",
+          title: answer.shown,
+          detail: input.text.trim().replace(/\s*=$/, ""),
+          icon: { type: "glyph", name: "sum" },
+          kind: "",
+          action: { type: "copy", text: answer.value },
+        },
+      ],
+    }
+    return {
+      mode: "search",
+      groups: [result, matches, resultGroup(input.results), ask].filter(
+        (group) => group.rows.length > 0
+      ),
+    }
+  }
+  const link = input.asking || hasFiles ? null : parseLink(input.text)
+  if (link && profiles.length > 0)
+    return {
+      mode: "search",
+      groups: [
+        linkGroup(link, input),
+        matches,
+        resultGroup(input.results),
+        ask,
+      ].filter((group) => group.rows.length > 0),
+    }
+  if (input.asking || (hasFiles && !query) || readsAsPrompt(input.text, best)) {
+    const others = input.asking ? [] : byName
+    return {
+      mode: "prompt",
+      groups: [ask, ...others, resultGroup(input.results)].filter(
+        (group) => group.rows.length > 0
+      ),
+    }
+  }
+  const main = ask.rows[0]
+  return {
+    mode: "search",
+    groups: [
+      ...byName,
+      resultGroup(input.results),
+      {
+        label: "Ask",
+        rows: [
+          {
+            ...main,
+            title: `Ask ${main.title.replace(/^Ask /, "")}`,
+            detail: input.text.trim(),
+            badge: undefined,
+          },
+        ],
+      },
+    ].filter((group) => group.rows.length > 0),
+  }
+}

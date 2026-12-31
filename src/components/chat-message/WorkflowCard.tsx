@@ -1,3 +1,7 @@
+import {
+  attentionFor,
+  waitsForCreator,
+} from "@/components/workflows/workflowAttention"
 import { latestQueryData } from "@/lib/queryData"
 import { Loader2, Workflow } from "@/components/shell/AppIcons"
 import { useQueryClient } from "@tanstack/solid-query"
@@ -11,12 +15,20 @@ import {
   lazy,
   Loading,
   Show,
+  untrack,
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
-import { deleteAutomation } from "@/api/automations"
+import { type Automation, deleteAutomation } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
 import { ACTIVE_RUN_STATUSES } from "@/components/recipes/runPresentation"
+import { fmtShortDateTime } from "@/components/automations/automationsShared"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import {
+  isCompletedByLimit,
+  isOneTimeDone,
+  isOneTimeRunning,
+  scheduleRecheckDelay,
+} from "@/components/workflows/runBudget"
 import {
   ActionRow,
   cardBox,
@@ -109,7 +121,17 @@ export const WorkflowCard: Component<{
   // name, schedule and buttons follow edits made here through invalidation and
   // edits made elsewhere on mount or focus; a run it started polls by itself.
   const recipes = useRecipesList({ poll: () => false })
-  const automations = useAutomationsList({ poll: () => false })
+  const isOwnSchedule = (a: Automation) =>
+    a.id === props.card.automationId ||
+    (a.executionMode === "recipe" && a.recipeId === props.card.recipeId)
+  // A scheduled run changes the schedule with nobody pressing anything, so the
+  // card reads the list again when its own next run is due, and not before.
+  const automations = useAutomationsList({
+    poll: (list) => {
+      const own = untrack(() => list?.automations.find(isOwnSchedule))
+      return own ? scheduleRecheckDelay(own, Date.now()) : false
+    },
+  })
   const setEnabled = useSetAutomationEnabled()
   // Quiet: the card follows the run inline, so the hook's toast would repeat it.
   const runNow = useRunRecipeNow({ quiet: true })
@@ -206,6 +228,21 @@ export const WorkflowCard: Component<{
       if (absent) setProbingScope(scope)
     }
   )
+  // The live schedule when the active workspace lists it; otherwise the
+  // snapshot the backend drew the card with.
+  const schedule = createMemo(() => {
+    // Removed from this card a moment ago: the list may not have caught up.
+    const removed = removedSchedules()
+    return latestQueryData(automations)?.automations.find(
+      (a) => !removed.includes(a.id) && isOwnSchedule(a)
+    )
+  })
+  // Then only its creator can load, change or start the workflow: the card shows
+  // why it is paused and opens the page, nothing else.
+  const creatorInactive = () => {
+    const live = schedule()
+    return live !== undefined && waitsForCreator(live)
+  }
   // Absence from the active workspace's cached list is NOT proof of deletion:
   // the list can be stale or refetching right after Save/Import, or this card
   // can belong to another workspace. Only once the list has settled fresh
@@ -217,7 +254,8 @@ export const WorkflowCard: Component<{
       deletedHere() ||
       deletedBySession() ||
       confirmedDeletedScope() === scope ||
-      listed()
+      listed() ||
+      creatorInactive()
     )
       return undefined
     return probingScope() === scope || listSettledAbsent()
@@ -276,6 +314,7 @@ export const WorkflowCard: Component<{
       deletedHere() ||
       deletedBySession() ||
       (!listed() &&
+        !creatorInactive() &&
         (confirmedDeletedScope() === recipeScope() || verifiedNotFound()))
   )
   // The saved workflow as it is now; a rename or a new description since the
@@ -284,24 +323,30 @@ export const WorkflowCard: Component<{
   const name = () => saved()?.name || props.card.name
   const description = () =>
     saved() ? saved()!.description : props.card.description
-  // The live schedule when the active workspace lists it; otherwise the
-  // snapshot the backend drew the card with.
-  const schedule = createMemo(() => {
-    // Removed from this card a moment ago: the list may not have caught up.
-    const removed = removedSchedules()
-    return latestQueryData(automations)?.automations.find(
-      (a) =>
-        !removed.includes(a.id) &&
-        (a.id === props.card.automationId ||
-          (a.executionMode === "recipe" && a.recipeId === props.card.recipeId))
-    )
-  })
   // The schedule went but the workflow didn't: say so, and don't delete the
   // schedule a second time on the retry.
   const scheduleRemoved = () => removedSchedules().length > 0 && !schedule()
+  // Judged again on every read: a run that is never recorded runs out of time
+  // without the schedule changing.
+  const oneTimeRunning = createMemo(() => {
+    const live = schedule()
+    return (
+      !!live &&
+      isOneTimeRunning(
+        live,
+        Math.max(automations.dataUpdatedAt ?? 0, Date.now())
+      )
+    )
+  })
   const state = createMemo(() => {
     const live = schedule()
-    if (live) return live.enabled ? "active" : "paused"
+    if (live) {
+      if (live.enabled) return "active"
+      // Turned off by the server because it was done, not by a person.
+      if (isCompletedByLimit(live)) return "completed"
+      if (isOneTimeDone(live)) return "finished"
+      return oneTimeRunning() ? "active" : "paused"
+    }
     if (scheduleRemoved()) return "manual"
     return props.card.state
   })
@@ -318,9 +363,7 @@ export const WorkflowCard: Component<{
     if (!live) return props.card.schedule
     if (live.triggerType === "event") return t(msg("When an event arrives"))
     if (live.triggerType === "once")
-      return live.runAt
-        ? new Date(live.runAt).toLocaleString()
-        : props.card.schedule
+      return live.runAt ? fmtShortDateTime(live.runAt) : props.card.schedule
     return formatCron(live.cronExpr, live.timezone)
   })
 
@@ -461,6 +504,9 @@ export const WorkflowCard: Component<{
     }
   }
 
+  // A schedule that is done, or on its only run, has nothing left to pause.
+  const canToggle = () =>
+    !oneTimeRunning() && (state() === "active" || state() === "paused")
   const onToggle = () => {
     const id = automationId()
     if (!id) return
@@ -557,7 +603,18 @@ export const WorkflowCard: Component<{
                 <T>Active</T> · {when()}
               </Show>
               <Show when={state() === "paused"}>
-                <T>Paused</T> · <T>won't run until you resume it</T>
+                <Show
+                  when={!creatorInactive()}
+                  fallback={t(attentionFor(schedule()!)!.summary)}
+                >
+                  <T>Paused</T> · <T>won't run until you resume it</T>
+                </Show>
+              </Show>
+              <Show when={state() === "finished"}>
+                <T>Finished</T> · {when()}
+              </Show>
+              <Show when={state() === "completed"}>
+                <T>Completed</T> · {when()}
               </Show>
               <Show when={state() === "manual"}>
                 <Show
@@ -667,47 +724,53 @@ export const WorkflowCard: Component<{
                     it from here stays one click away. */}
                 <PrimaryAction
                   onClick={() =>
-                    openWorkflowTarget({
-                      recipeId: props.card.recipeId,
-                      runId: runId() || undefined,
-                    })
+                    openWorkflowTarget(
+                      creatorInactive()
+                        ? { automationId: schedule()!.id }
+                        : {
+                            recipeId: props.card.recipeId,
+                            runId: runId() || undefined,
+                          }
+                    )
                   }
                 >
                   <T>Open</T>
                 </PrimaryAction>
-                <SecondaryAction
-                  onClick={onRun}
-                  disabled={starting() || missingInputs()}
-                >
-                  <Show when={starting()} fallback={<T>Run now</T>}>
-                    <Loader2
-                      size={14}
-                      class="animate-spin motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />{" "}
-                    <T>Starting…</T>
-                  </Show>
-                </SecondaryAction>
-                <Show when={state() !== "manual" && automationId()}>
+                <Show when={!creatorInactive()}>
                   <SecondaryAction
-                    disabled={setEnabled.isPending}
-                    onClick={onToggle}
+                    onClick={onRun}
+                    disabled={starting() || missingInputs()}
                   >
-                    <Show when={state() === "paused"} fallback={<T>Pause</T>}>
-                      <T>Resume</T>
+                    <Show when={starting()} fallback={<T>Run now</T>}>
+                      <Loader2
+                        size={14}
+                        class="animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />{" "}
+                      <T>Starting…</T>
                     </Show>
                   </SecondaryAction>
+                  <Show when={canToggle() && automationId()}>
+                    <SecondaryAction
+                      disabled={setEnabled.isPending}
+                      onClick={onToggle}
+                    >
+                      <Show when={state() === "paused"} fallback={<T>Pause</T>}>
+                        <T>Resume</T>
+                      </Show>
+                    </SecondaryAction>
+                  </Show>
+                  {/* Edit and Delete happen here, over the chat: neither leaves
+                      the conversation. */}
+                  <Show when={canEdit()}>
+                    <SecondaryAction onClick={() => setEditing(true)}>
+                      <T>Edit</T>
+                    </SecondaryAction>
+                  </Show>
+                  <DeleteAction onClick={() => setConfirmingDelete(true)}>
+                    <T>Delete</T>
+                  </DeleteAction>
                 </Show>
-                {/* Edit and Delete happen here, over the chat: neither leaves
-                    the conversation. */}
-                <Show when={canEdit()}>
-                  <SecondaryAction onClick={() => setEditing(true)}>
-                    <T>Edit</T>
-                  </SecondaryAction>
-                </Show>
-                <DeleteAction onClick={() => setConfirmingDelete(true)}>
-                  <T>Delete</T>
-                </DeleteAction>
               </ActionRow>
             </Show>
 

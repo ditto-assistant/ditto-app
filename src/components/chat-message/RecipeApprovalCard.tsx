@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   AlertTriangle,
   CalendarClock,
@@ -115,6 +116,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { revealElement } from "@/lib/chat/scrollController"
 import { queryClient } from "@/lib/queryClient"
 import { queryData } from "@/lib/queryData"
+import { safeHttpUrl } from "@/lib/pluginSkills"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { useCardOutcome } from "./cardOutcome"
@@ -522,6 +524,7 @@ export const RecipeApprovalCard: Component<{
     if (isSuperseded()) return "superseded"
     return "pending"
   })
+  useWaiting(() => state() === "pending")
   const decisionPending = () =>
     state() === "applying" || state() === "dismissing"
   // Resume uses the stored approval, so original inputs/connections must not
@@ -1079,6 +1082,7 @@ export const RecipeApprovalCard: Component<{
   }
   const steps = createMemo(() => spec().steps ?? [])
   const implications = createMemo(() => props.proposal.implications ?? [])
+  const pageLinks = createMemo(() => props.proposal.pageLinks ?? [])
   // The fields iterate the base spec, which only changes when the template
   // does — not on every keystroke, which would re-create (and blur) them.
   const inputs = createMemo(() => baseSpec().inputSchema ?? [])
@@ -1086,7 +1090,7 @@ export const RecipeApprovalCard: Component<{
   // shape IS the information, and a numbered list cannot express it. A linear
   // proposal stays a numbered list, which reads better and costs less.
   const isGraph = createMemo(() => isGraphSpec(spec() as RecipeWriteSpec))
-  const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec))
+  const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec, t))
   const schedule = () => props.proposal.schedule
 
   // Tools the synthesizer proposes running WITHOUT asking each time. Gated tools
@@ -1400,7 +1404,13 @@ export const RecipeApprovalCard: Component<{
     flush()
     try {
       const key = saveKey()
-      const body = specToApply(edited)
+      // The card showed these pages, so saving it accepts them. An async card
+      // does not send them: the server reads its own sealed copy.
+      const accepted = pageLinks().map((page) => page.fingerprint)
+      const body = {
+        ...specToApply(edited),
+        ...(accepted.length > 0 ? { acceptedPageLinks: accepted } : {}),
+      }
       // An edit replaces a workflow that already exists, so there is nothing to
       // make idempotent by key — the PATCH is idempotent by target. A repeat
       // Apply just writes the same spec again.
@@ -2054,6 +2064,44 @@ export const RecipeApprovalCard: Component<{
               </div>
             </Show>
 
+            <Show when={pageLinks().length > 0}>
+              <div data-page-links class={cn("mt-3", insetBox)}>
+                <p class="text-sm font-medium text-foreground">
+                  <T>Private pages in this workflow</T>
+                </p>
+                <ul class="mt-1 space-y-0.5 text-sm">
+                  <For each={pageLinks()}>
+                    {(page) => (
+                      <li>
+                        <Show
+                          when={safeHttpUrl(page.url)}
+                          fallback={
+                            <span class="break-words">
+                              {page.title || t(msg("Someone else's page"))}
+                            </span>
+                          }
+                        >
+                          {(href) => (
+                            <a
+                              href={href()}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="break-words text-primary underline"
+                            >
+                              {page.title || t(msg("Someone else's page"))}
+                            </a>
+                          )}
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  <T>Anyone this workflow sends a link to can open the page.</T>
+                </p>
+              </div>
+            </Show>
+
             <Show when={implications().length > 0}>
               <div
                 data-implications
@@ -2079,6 +2127,7 @@ export const RecipeApprovalCard: Component<{
             >
               <WorkflowOwnershipFields
                 compact
+                notifyWhenUnset={isUpdate() ? "keep" : "matters"}
                 owner={displayedOwner()}
                 outputRouting={displayedRouting()}
                 onChangeOwner={setOwnerOverride}

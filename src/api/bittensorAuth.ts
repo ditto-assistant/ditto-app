@@ -1,4 +1,6 @@
+import type { User } from "firebase/auth"
 import { z } from "zod"
+import { passkeyProofHeaders } from "@/lib/confirmIdentity"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -118,13 +120,18 @@ export async function fetchBittensorSignInEnabled(): Promise<boolean> {
   return (await fetchBittensorStatus()).enabled
 }
 
-export function createBittensorChallenge(request: {
-  address: string
-  cryptoType: BittensorCryptoType
-  purpose: BittensorPurpose
-  /** base64url(sha256(verifier)); sign-in from the desktop app only. */
-  codeChallenge?: string
-}): Promise<BittensorChallenge> {
+export function createBittensorChallenge(
+  request: {
+    address: string
+    cryptoType: BittensorCryptoType
+    purpose: BittensorPurpose
+    /** base64url(sha256(verifier)); sign-in from the desktop app only. */
+    codeChallenge?: string
+  },
+  /** The account to act for; the active one when omitted. */
+  user?: User,
+  passkeyProof?: string
+): Promise<BittensorChallenge> {
   // Linking and vault challenges are bound to the signed-in account, so they
   // must carry its token: the function-form URL refuses to send without one.
   const url = forAccount(request.purpose)
@@ -133,6 +140,8 @@ export function createBittensorChallenge(request: {
   return fetchDittoAPIOrThrow(url, BittensorChallengeSchema, {
     method: "POST",
     body: request,
+    user,
+    headers: passkeyProofHeaders(passkeyProof),
   })
 }
 
@@ -151,7 +160,7 @@ export function verifyBittensorChallenge(
     signature: string
     deviceFingerprint?: string
   },
-  options: { purpose: BittensorPurpose } = { purpose: "sign-in" }
+  options: { purpose: BittensorPurpose; user?: User } = { purpose: "sign-in" }
 ): Promise<BittensorVerifyResult> {
   const url = forAccount(options.purpose)
     ? () => `${BASE}/verify`
@@ -159,6 +168,7 @@ export function verifyBittensorChallenge(
   return fetchDittoAPIOrThrow(url, BittensorVerifySchema, {
     method: "POST",
     body: request,
+    user: options.user,
   })
 }
 
@@ -210,11 +220,13 @@ export async function listBittensorIdentities(): Promise<BittensorIdentity[]> {
 }
 
 export async function unlinkBittensorIdentity(
-  identityID: string
+  identityID: string,
+  user?: User,
+  passkeyProof?: string
 ): Promise<void> {
   await fetchDittoAPIOrThrow(
     () => `${BASE}/identities/${encodeURIComponent(identityID)}`,
     z.unknown(),
-    { method: "DELETE" }
+    { method: "DELETE", user, headers: passkeyProofHeaders(passkeyProof) }
   )
 }

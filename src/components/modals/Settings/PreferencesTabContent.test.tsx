@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -18,10 +18,12 @@ vi.mock("./InstructionExtensionsSection", () => ({
 const mocks = vi.hoisted(() => ({
   locale: "en",
   reducedMotion: false,
-  enterKeyPending: false,
+  enterKeyPending: (): boolean => false,
+  remoteControlPending: (): boolean => false,
   promptAutocompleteAvailable: false,
   promptAutocompleteEnabled: true,
   promptAutocompleteReady: true,
+  promptAutocompleteTeeOnly: false,
   promptAutocompletePending: false,
   setPromptAutocomplete: vi.fn(),
   setInline: vi.fn(),
@@ -37,7 +39,7 @@ const mocks = vi.hoisted(() => ({
   setAppearanceState: undefined as
     | undefined
     | ((patch: Record<string, unknown>) => void),
-  setEnterKeyBehavior: vi.fn(),
+  savePreferences: vi.fn(),
   setLocale: vi.fn(),
   showConfirmationDialog: vi.fn(),
 }))
@@ -96,12 +98,16 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useEnterKeyBehavior", () => ({
-  useEnterKeyBehavior: () => ({
-    enterKeyBehavior: () => "send",
-    setEnterKeyBehavior: mocks.setEnterKeyBehavior,
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    isPending: false,
+    isSuccess: true,
+    data: { preferences: { enterKeyBehavior: "send" } },
+  }),
+  useUserPreferences: () => ({
+    mutate: mocks.savePreferences,
     get isPending() {
-      return mocks.enterKeyPending
+      return mocks.enterKeyPending()
     },
   }),
 }))
@@ -123,6 +129,7 @@ vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
   usePromptAutocompletePreference: () => ({
     enabled: () => mocks.promptAutocompleteEnabled,
     ready: () => mocks.promptAutocompleteReady,
+    teeOnly: () => mocks.promptAutocompleteTeeOnly,
     isPending: () => mocks.promptAutocompletePending,
     setEnabled: mocks.setPromptAutocomplete,
   }),
@@ -132,7 +139,7 @@ vi.mock("@/hooks/useRemoteControlDeliveryPreference", () => ({
   useRemoteControlDeliveryPreference: () => ({
     mode: () => mocks.remoteControlMode,
     ready: () => mocks.remoteControlReady,
-    isPending: () => false,
+    isPending: () => mocks.remoteControlPending(),
     setMode: mocks.setRemoteControlMode,
   }),
 }))
@@ -162,8 +169,10 @@ describe("PreferencesTabContent", () => {
     flush()
     mocks.locale = "en"
     mocks.reducedMotion = false
-    mocks.enterKeyPending = false
+    mocks.enterKeyPending = () => false
+    mocks.remoteControlPending = () => false
     mocks.promptAutocompleteAvailable = false
+    mocks.promptAutocompleteTeeOnly = false
     mocks.promptAutocompleteEnabled = true
     mocks.promptAutocompleteReady = true
     mocks.promptAutocompletePending = false
@@ -178,7 +187,9 @@ describe("PreferencesTabContent", () => {
     mocks.onTabChange.mockClear()
     mocks.setAppearance.mockClear()
     mocks.resetAppearance.mockClear()
-    mocks.setEnterKeyBehavior.mockClear()
+    mocks.savePreferences
+      .mockReset()
+      .mockResolvedValue({ preferences: { enterKeyBehavior: "newline" } })
     mocks.setLocale.mockClear()
     mocks.showConfirmationDialog.mockClear()
     mocks.resetAppearanceState?.()
@@ -186,6 +197,7 @@ describe("PreferencesTabContent", () => {
 
   afterEach(() => {
     cleanup()
+    localStorage.removeItem("ditto-enter-key-behavior")
   })
 
   it("hides prompt autocomplete before rollout access is granted", () => {
@@ -207,7 +219,9 @@ describe("PreferencesTabContent", () => {
       screen.getByText(/Suggestions use credits. Saved to your account/)
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Suggestions use credits. Saved on this device/)
+      screen.getByText(
+        /What you type is sent to AI providers while you type, before you press Send.* Saved on this device/
+      )
     ).toBeInTheDocument()
     const inline = screen.getByRole("switch", {
       name: "Finish my sentence",
@@ -219,6 +233,21 @@ describe("PreferencesTabContent", () => {
     await waitFor(() =>
       expect(mocks.setPromptAutocomplete).toHaveBeenCalledExactlyOnceWith(false)
     )
+  })
+
+  it("shows suggestions as off in TEE-only mode", () => {
+    mocks.promptAutocompleteAvailable = true
+    mocks.promptAutocompleteTeeOnly = true
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const toggle = screen.getByRole("switch", {
+      name: "Suggest my next message",
+    })
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByText(/Off while TEE-only mode is on/)).toBeVisible()
+    expect(
+      screen.queryByRole("switch", { name: "Finish my sentence" })
+    ).toBeNull()
   })
 
   it("disables autocomplete changes until the account preference is loaded", () => {
@@ -271,6 +300,22 @@ describe("PreferencesTabContent", () => {
     })
   })
 
+  it("says which picks aren't used because text would disappear", async () => {
+    mocks.setAppearanceState?.({
+      theme: "custom",
+      customPalette: { "--background": "#ffffff" },
+    })
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    expect(screen.queryByText(/isn't using them as picked/)).toBeNull()
+
+    await fireEvent.input(screen.getByLabelText("Text"), {
+      target: { value: "#fefefe" },
+    })
+    expect(screen.getByText(/isn't using them as picked: Text$/)).toBeVisible()
+    // The pick itself stays in the picker, ready for a background to suit it.
+    expect(screen.getByLabelText("Text")).toHaveValue("#fefefe")
+  })
+
   it("edits one palette colour at a time and shows defaults for invalid values", async () => {
     mocks.setAppearanceState?.({
       theme: "custom",
@@ -301,6 +346,10 @@ describe("PreferencesTabContent", () => {
     const system = themes.getByRole("radio", { name: /System/ })
     system.focus()
 
+    expect(
+      await fireEvent.keyDown(system, { key: "ArrowRight", altKey: true })
+    ).toBe(true)
+    expect(mocks.setAppearance).not.toHaveBeenCalled()
     await fireEvent.keyDown(system, { key: "ArrowRight" })
     expect(themes.getByRole("radio", { name: /Light/ })).toHaveFocus()
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({ theme: "light" })
@@ -376,6 +425,92 @@ describe("PreferencesTabContent", () => {
     ).toBeVisible()
   })
 
+  it("does not announce a completed Enter change during a save", () => {
+    mocks.enterKeyPending = () => true
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    expect(screen.getByRole("status")).not.toHaveTextContent(/changed/i)
+  })
+
+  it.each([
+    [
+      "Enter sends",
+      "Enter starts a line",
+      "enterKeyPending",
+      "savePreferences",
+    ],
+    [
+      "Send normally",
+      "Send now",
+      "remoteControlPending",
+      "setRemoteControlMode",
+    ],
+  ] as const)(
+    "keeps focus on %s group choices and blocks repeated saves while pending",
+    async (first, second, pendingKey, saveKey) => {
+      const [pending, setPending] = createSignal(false)
+      mocks[pendingKey] = pending
+      const save = Promise.withResolvers<void>()
+      mocks[saveKey].mockImplementation(() => {
+        setPending(true)
+        return save.promise
+      })
+      render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+      const initial = screen.getByRole("radio", { name: first })
+      const target = screen.getByRole("radio", { name: second })
+      initial.focus()
+      await fireEvent.keyDown(initial, { key: "ArrowRight" })
+      flush()
+      const status = screen.getByRole("status")
+      expect(status).toHaveAttribute("aria-live", "polite")
+      expect(status).toHaveTextContent("Saving…")
+      // Native disabled would blur the radio in a browser.
+      expect.soft(target).toBeEnabled()
+      expect.soft(target).toHaveAttribute("aria-disabled", "true")
+      expect.soft(target).toHaveFocus()
+      await fireEvent.keyDown(target, { key: "ArrowLeft" })
+      await fireEvent.click(initial)
+      expect.soft(mocks[saveKey]).toHaveBeenCalledOnce()
+      expect.soft(target).toHaveFocus()
+
+      // A user can Tab away before the response arrives.
+      const elsewhere = screen.getByLabelText("App language")
+      elsewhere.focus()
+      save.resolve()
+      await save.promise
+      setPending(false)
+      flush()
+      expect(status).not.toHaveTextContent("Saving…")
+      expect(elsewhere).toHaveFocus()
+      expect(target).not.toHaveAttribute("aria-disabled", "true")
+      await fireEvent.click(target)
+      expect(mocks[saveKey]).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it("keeps the confirmed Enter behavior after a rejected save", async () => {
+    const save = Promise.withResolvers<never>()
+    mocks.savePreferences.mockReturnValueOnce(save.promise)
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const group = within(
+      screen.getByRole("radiogroup", { name: "Enter key behavior" })
+    )
+    await fireEvent.click(
+      group.getByRole("radio", { name: "Enter starts a line" })
+    )
+    expect(mocks.savePreferences).toHaveBeenCalledOnce()
+    save.reject(new Error("offline"))
+    await expect(save.promise).rejects.toThrow("offline")
+    flush()
+    expect
+      .soft(screen.getByRole("status"))
+      .not.toHaveTextContent(/Enter key behavior changed/i)
+    expect.soft(localStorage.getItem("ditto-enter-key-behavior")).toBe("send")
+    expect(group.getByRole("radio", { name: "Enter sends" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+  })
+
   it("keeps language and Enter behavior as working controls", async () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
@@ -390,7 +525,10 @@ describe("PreferencesTabContent", () => {
     await fireEvent.click(
       enter.getByRole("radio", { name: "Enter starts a line" })
     )
-    expect(mocks.setEnterKeyBehavior).toHaveBeenCalledWith("newline")
+    expect(mocks.savePreferences).toHaveBeenCalledWith({
+      enterKeyBehavior: "newline",
+    })
+    expect(localStorage.getItem("ditto-enter-key-behavior")).toBe("newline")
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(
         "Enter key behavior changed on this device"

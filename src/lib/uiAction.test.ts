@@ -59,6 +59,10 @@ describe("uiAction", () => {
       appId: "discord",
       section: "own-bot",
     })
+    expect(settingsTabForUIActionTarget("apps.bittensor-discord")).toBe("apps")
+    expect(settingsAppForUIActionTarget("apps.bittensor-discord")).toEqual({
+      appId: "__bittensor_discord",
+    })
     expect(settingsAppForUIActionTarget("apps.github")).toBeNull()
   })
 })

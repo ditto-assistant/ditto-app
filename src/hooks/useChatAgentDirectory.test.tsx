@@ -81,6 +81,50 @@ afterEach(() => {
 })
 
 describe("agent directory and owned chats", () => {
+  it.each(["refresh", "continuation"])(
+    "retries a failed history %s at the correct cursor",
+    async (failure) => {
+      const more = failure === "continuation"
+      const first = page("first")
+      if (more) first.nextCursor = "next"
+      mocks.fetch.mockResolvedValueOnce(first)
+      let lane!: ReturnType<typeof useAppScopedThreads>
+      const Harness = () => {
+        lane = useAppScopedThreads({
+          provider: () => "",
+          agentId: () => "owner",
+          search: () => "",
+        })
+        return (
+          <span>
+            {lane
+              .sessions()
+              .map((chat) => chat.title)
+              .join(",")}
+          </span>
+        )
+      }
+      render(() => (
+        <QueryClientProvider client={client}>
+          <Harness />
+        </QueryClientProvider>
+      ))
+      await screen.findByText("first")
+      mocks.fetch.mockRejectedValueOnce(new Error("offline"))
+      if (more) await lane.fetchNextPage()
+      else await lane.refetch()
+      await waitFor(() => expect(lane.isError()).toBe(true))
+      expect(screen.getByText("first")).toBeInTheDocument()
+      expect(mocks.fetch).toHaveBeenCalledTimes(2)
+      mocks.fetch.mockResolvedValueOnce(page("fresh"))
+      await lane.fetchNextPage()
+      expect(mocks.fetch).toHaveBeenCalledTimes(3)
+      expect(mocks.fetch.mock.calls[2][0]).toBe(mocks.fetch.mock.calls[1][0])
+      await screen.findByText(more ? "first,fresh" : "fresh")
+      expect(lane.isError()).toBe(false)
+    }
+  )
+
   it("includes pinned chats and pages their independent cursor after recents are exhausted", async () => {
     const first = page("recent")
     first.pinned = {
@@ -175,6 +219,42 @@ describe("agent directory and owned chats", () => {
     expect(mocks.fetch.mock.lastCall?.[0]).not.toContain("provider=")
     expect(mocks.fetch.mock.lastCall?.[0]).toContain("q=Claude+Code")
     expect(screen.queryByText("first,older")).not.toBeInTheDocument()
+  })
+
+  it("retries a failed directory page from the same cursor and keeps loaded rows", async () => {
+    let lane!: ReturnType<typeof useChatAgentDirectory>
+    const Harness = () => {
+      lane = useChatAgentDirectory(
+        () => true,
+        () => ""
+      )
+      return (
+        <span>
+          {lane
+            .agents()
+            .map((agent) => agent.name)
+            .join(",")}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await screen.findByText("first")
+    mocks.fetch.mockRejectedValueOnce(new Error("offline"))
+    await lane.fetchNextPage()
+    await waitFor(() => expect(lane.isError()).toBe(true))
+    expect(screen.getByText("first")).toBeInTheDocument()
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
+    mocks.fetch.mockResolvedValueOnce(page("older"))
+    await lane.retry()
+    expect(mocks.fetch).toHaveBeenCalledTimes(3)
+    expect(mocks.fetch.mock.calls[2][0]).toBe(mocks.fetch.mock.calls[1][0])
+    expect(mocks.fetch.mock.calls[2][0]).toContain("agentCursor=next")
+    await screen.findByText("first,older")
+    expect(lane.isError()).toBe(false)
   })
 
   it("retains directory rows through reset, adopts empty, and clears on a Space change without suspending", async () => {

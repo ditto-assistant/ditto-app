@@ -35,6 +35,7 @@ import {
   simulatorCodeRouterEnabled,
 } from "../simulatorCodeRouter"
 import { resolveSimulatorProject } from "./agentsProjects"
+import { serviceSuffix } from "./deployedServiceName"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -171,20 +172,6 @@ function workflowPlan(goal: string): WorkflowPlan {
     },
     plannerCost: { inputTokens: 2_100, outputTokens: 640, costMillicents: 90 },
   }
-}
-
-/**
- * Stable twelve-hex service suffix, so the Unpublish path can parse it back.
- * Twelve hex digits is what the backend names its Cloud Run services with, and
- * the Live App view only accepts that shape (deployedAppFrameURL).
- */
-function serviceSuffix(projectDir: string): string {
-  let hash = 0x811c9dc5
-  for (const char of projectDir) {
-    hash ^= char.charCodeAt(0)
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  return hash.toString(16).padStart(12, "0")
 }
 
 const projectDirOf = (metadata: Record<string, unknown> | undefined) =>
@@ -537,7 +524,7 @@ export const agentJobRoutes: SimulatorRoute[] = [
     if (inProject.length === 0)
       return failure(404, "This project has no files to publish.")
     const serviceName = `ditto-app-${serviceSuffix(projectDir)}`
-    // A Cloud Run-shaped URL, or the Live App view treats it as forged
+    // A Cloud Run-shaped URL, or the Live app view treats it as forged
     // metadata and falls back to the inline preview (DITTO-400).
     const serviceUrl = `https://${serviceName}-uc.a.run.app`
     const updatedAt = nowISO()

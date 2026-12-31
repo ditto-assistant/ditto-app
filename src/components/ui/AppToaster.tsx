@@ -26,11 +26,13 @@ import {
   setNotificationPeekPaused,
 } from "@/components/notifications/notificationList"
 import {
+  ApprovalCardLink,
   NotificationActionLabel,
   NotificationApprovalActions,
   NotificationsPopover,
 } from "@/components/notifications/NotificationsPanel"
 import { NotificationPreview } from "@/components/notifications/NotificationPreview"
+import { NotificationApprovalCard } from "@/components/notifications/NotificationApprovalCard"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import {
   applyUpdate,
@@ -46,6 +48,7 @@ import {
   topDrawerHeaderBusy,
 } from "@/lib/topDrawer"
 import { msg, useT } from "@/i18n"
+import { replyNotificationText } from "@/components/notifications/replyNotificationText"
 import "@/components/shell/app.css"
 import type { JSX } from "@solidjs/web"
 
@@ -85,6 +88,8 @@ export function AppToaster(_props: {
     !updateHeld()
   const [hovered, setHovered] = createSignal(false)
   const [focused, setFocused] = createSignal(false)
+  // Touch has no hover, and a tap may not focus: an opened card stays.
+  const [reviewing, setReviewing] = createSignal(false)
   const hasInteractiveFeedback = () => {
     const entry = notificationPeek()
     return (
@@ -97,13 +102,14 @@ export function AppToaster(_props: {
     () => {
       setHovered(false)
       setFocused(false)
+      setReviewing(false)
     }
   )
   createEffect(
     () =>
       !visible() ||
       (notificationPeek()?.action === "apply_update" && updateApplying()) ||
-      (hasInteractiveFeedback() && (hovered() || focused())),
+      (hasInteractiveFeedback() && (hovered() || focused() || reviewing())),
     (paused) => {
       setNotificationPeekPaused(paused)
     }
@@ -140,7 +146,10 @@ export function AppToaster(_props: {
             }
             const title = () => {
               const current = entry()
-              return getNotificationContent(current.id)?.title ?? current.title
+              return (
+                getNotificationContent(current.id)?.title ??
+                replyNotificationText(current, current.title, t)
+              )
             }
             const description = () => {
               const current = entry()
@@ -149,7 +158,11 @@ export function AppToaster(_props: {
                   ? updateApplyError()
                   : undefined) ??
                 getNotificationContent(current.id)?.description ??
-                notificationPreviewText(current)
+                replyNotificationText(
+                  current,
+                  notificationPreviewText(current),
+                  t
+                )
               )
             }
             const hasDescription = () => {
@@ -182,7 +195,8 @@ export function AppToaster(_props: {
                 class={[
                   "top-drawer-peek",
                   {
-                    "has-actions": hasActions(),
+                    "is-approval": !!entry().approvalId,
+                    "has-actions": hasActions() && !entry().approvalId,
                     "has-dismiss": hasDismiss(),
                     "is-compact": isCompact(),
                   },
@@ -201,64 +215,85 @@ export function AppToaster(_props: {
                     setFocused(false)
                 }}
               >
-                <div
-                  class="top-drawer-feedback-copy"
-                  role={entry().severity === "critical" ? "alert" : "status"}
-                  aria-atomic="true"
-                >
-                  <div class="top-drawer-feedback-heading">
-                    <span class="top-drawer-feedback-icon" aria-hidden="true">
-                      <Show
-                        when={entry().feedback?.status === "loading"}
-                        fallback={
-                          <Show
-                            when={
-                              entry().feedback?.status === "error" ||
-                              entry().severity === "critical" ||
-                              entry().severity === "warning"
-                            }
-                            fallback={
-                              <Show
-                                when={entry().feedback?.status === "success"}
-                                fallback={<Info size={20} />}
-                              >
-                                <Check size={20} />
-                              </Show>
-                            }
-                          >
-                            <TriangleAlert size={20} />
-                          </Show>
-                        }
-                      >
-                        <LoaderCircle size={20} class="feedback-spinner" />
-                      </Show>
-                    </span>
-                    <strong class="top-drawer-feedback-title">{title()}</strong>
-                  </div>
-                  <Show when={hasDescription()}>
-                    {" "}
-                    <div class="top-drawer-feedback-description">
+                <Show when={entry().approvalId}>
+                  <span
+                    class="sr-only"
+                    role={entry().severity === "critical" ? "alert" : "status"}
+                    aria-atomic="true"
+                  >
+                    {title()}
+                    <Show when={hasDescription()}>
+                      {" "}
                       <NotificationPreview text={description()} />
+                    </Show>
+                  </span>
+                  <NotificationApprovalCard
+                    entry={entry()}
+                    time={t(msg("now"))}
+                    hideChevron
+                    onOpen={() => setReviewing(true)}
+                    link={<ApprovalCardLink entry={entry()} />}
+                    actions={
+                      <NotificationApprovalActions entry={entry()} peek />
+                    }
+                  />
+                </Show>
+                <Show when={!entry().approvalId}>
+                  <div
+                    class="top-drawer-feedback-copy"
+                    role={entry().severity === "critical" ? "alert" : "status"}
+                    aria-atomic="true"
+                  >
+                    <div class="top-drawer-feedback-heading">
+                      <span class="top-drawer-feedback-icon" aria-hidden="true">
+                        <Show
+                          when={entry().feedback?.status === "loading"}
+                          fallback={
+                            <Show
+                              when={
+                                entry().feedback?.status === "error" ||
+                                entry().severity === "critical" ||
+                                entry().severity === "warning"
+                              }
+                              fallback={
+                                <Show
+                                  when={entry().feedback?.status === "success"}
+                                  fallback={<Info size={20} />}
+                                >
+                                  <Check size={20} />
+                                </Show>
+                              }
+                            >
+                              <TriangleAlert size={20} />
+                            </Show>
+                          }
+                        >
+                          <LoaderCircle size={20} class="feedback-spinner" />
+                        </Show>
+                      </span>
+                      <strong class="top-drawer-feedback-title">
+                        {title()}
+                      </strong>
                     </div>
-                  </Show>
-                  <Show when={entry().feedback?.progress !== undefined}>
-                    <progress
-                      class="feedback-progress"
-                      aria-label={entry().title}
-                      max={100}
-                      value={entry().feedback?.progress}
-                    />
-                  </Show>
-                </div>
-                <Show when={hasActions()}>
+                    <Show when={hasDescription()}>
+                      {" "}
+                      <div class="top-drawer-feedback-description">
+                        <NotificationPreview text={description()} />
+                      </div>
+                    </Show>
+                    <Show when={entry().feedback?.progress !== undefined}>
+                      <progress
+                        class="feedback-progress"
+                        aria-label={entry().title}
+                        max={100}
+                        value={entry().feedback?.progress}
+                      />
+                    </Show>
+                  </div>
+                </Show>
+                <Show when={hasActions() && !entry().approvalId}>
                   <div class="top-drawer-feedback-actions">
-                    <For
-                      each={
-                        entry().approvalId
-                          ? undefined
-                          : entry().feedback?.actions
-                      }
-                    >
+                    <For each={entry().feedback?.actions}>
                       {(action) => (
                         <button
                           type="button"
@@ -291,9 +326,6 @@ export function AppToaster(_props: {
                         </button>
                       )}
                     </For>
-                    <Show when={entry().approvalId}>
-                      <NotificationApprovalActions entry={entry()} />
-                    </Show>
                     <Show when={entry().action === "apply_update"}>
                       <button
                         type="button"
@@ -345,7 +377,7 @@ export function AppToaster(_props: {
                       (entry().action === "apply_update" && updateApplying())
                     }
                     aria-label={t(msg("Dismiss: {{title}}"), {
-                      title: entry().title,
+                      title: replyNotificationText(entry(), entry().title, t),
                     })}
                     onClick={() => dismissNotificationPeek(entry().id)}
                   >

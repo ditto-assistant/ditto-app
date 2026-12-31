@@ -399,25 +399,12 @@
   white-space: nowrap;
 }
 
+/* A workflow is named by a person, so its name can be long: it wraps. */
 :is(.markdown-content, .artifact-markdown-preview)
-  .integration-mention::before {
-  content: "";
-  width: 0.45em;
-  height: 0.45em;
-  flex-shrink: 0;
-  border: 1.5px solid currentColor;
-  opacity: 0.6;
-}
-
-:is(.markdown-content, .artifact-markdown-preview)
-  .integration-mention-app::before {
-  transform: rotate(45deg);
-  border-radius: 1px;
-}
-
-:is(.markdown-content, .artifact-markdown-preview)
-  .integration-mention-mcp::before {
-  border-radius: 999px;
+  .integration-mention-workflow {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Basic text styles with improved readability */
@@ -693,7 +680,9 @@
   z-index: 0;
 }
 
-.image-container:has(.loaded)::before {
+/* The shimmer would cover the button that loads an outside image. */
+.image-container:has(.loaded)::before,
+.markdown-external-image-gate::before {
   display: none;
 }
 
@@ -1476,6 +1465,31 @@
   border-radius: 8px;
   background: var(--card);
   box-shadow: var(--shadow-surface);
+}
+
+/* More columns past an edge (watchTableEdges): fade it, so a table cut between
+   two columns doesn't look complete. */
+.markdown-content table:not(.markdown-table)[data-scroll-start],
+.markdown-content table:not(.markdown-table)[data-scroll-end] {
+  --table-fade-start: 0px;
+  --table-fade-end: 0px;
+  --table-fade: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--table-fade-start),
+    #000 calc(100% - var(--table-fade-end)),
+    transparent
+  );
+  -webkit-mask-image: var(--table-fade);
+  mask-image: var(--table-fade);
+}
+
+.markdown-content table:not(.markdown-table)[data-scroll-start] {
+  --table-fade-start: 2.5rem;
+}
+
+.markdown-content table:not(.markdown-table)[data-scroll-end] {
+  --table-fade-end: 2.5rem;
 }
 
 .markdown-content table:not(.markdown-table) thead {

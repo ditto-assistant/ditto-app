@@ -1,6 +1,5 @@
 import type {
   NodeControl,
-  RecipeStep,
   RecipeStepSpec,
   RecipeWriteSpec,
   StepCondition,
@@ -17,7 +16,7 @@ export type KeptStepLimits = Pick<
 >
 
 export const keptStepLimits = (
-  s: Pick<RecipeStep, keyof KeptStepLimits>
+  s: Pick<RecipeStepSpec, keyof KeptStepLimits>
 ): KeptStepLimits => ({
   timeoutSeconds: s.timeoutSeconds,
   maxToolCalls: s.maxToolCalls,

@@ -32,6 +32,7 @@ import {
   connectorAuthMethods,
   type ConnectorCredentials,
 } from "@/api/connectors"
+import { AccountReach, HistoryReach } from "@/components/apps/ConnectionReach"
 import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
@@ -44,6 +45,7 @@ import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
 import type { DisconnectOptions } from "./useChatApps"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
+import SlackHistoryImport from "./SlackHistoryImport"
 import {
   SettingsAppDialog,
   SettingsAppSection,
@@ -317,6 +319,10 @@ export const ChatAppDialog: Component<{
                 </T>
               }
             >
+              <AccountReach class="mb-3 text-xs" />
+              <Show when={app().connector || app().connection}>
+                <HistoryReach app={app().name} class="mb-3 text-xs" />
+              </Show>
               <Show when={billingAvailable() && !app().connection}>
                 <ConnectionBonusOffer app={app()} />
               </Show>
@@ -324,6 +330,7 @@ export const ChatAppDialog: Component<{
                 <ConnectPanel
                   app={app()}
                   canReconnect={billingAvailable()}
+                  onRefresh={props.onRefresh}
                   onCancel={() => props.onOpenChange(false)}
                   onConnect={props.onConnect}
                   onDisconnect={props.onDisconnect}
@@ -346,12 +353,19 @@ export const ChatAppDialog: Component<{
                       Manage BotFather bots separately from your personal
                       account.
                     </T>
-                  ) : (
+                  ) : app().bot === "slack" ? (
                     <T>
-                      Talk to Ditto from inside the app. It answers from your
-                      memories, and only when you address it.
+                      Talk to Ditto from inside the app. In direct messages it
+                      uses your memories, in channels the shared Spaces set for
+                      the workspace that you have access to. It answers only
+                      when you address it.
                     </T>
-                  )
+                  ) : app().bot === "discord" ? (
+                    <T>
+                      Talk to Ditto from inside the app. It answers from shared
+                      Spaces you have access to, and only when you address it.
+                    </T>
+                  ) : undefined
                 }
               >
                 <Show
@@ -501,6 +515,7 @@ const reauthorizesInPlace = (appId: string): boolean =>
 const ConnectPanel: Component<{
   app: ChatApp
   canReconnect: boolean
+  onRefresh: () => void
   onCancel: () => void
   onConnect: (
     provider: string,
@@ -553,6 +568,18 @@ const ConnectPanel: Component<{
                   )}
                 </Show>
               </p>
+            </Show>
+            <Show
+              when={
+                props.app.id === "slack" &&
+                props.canReconnect &&
+                conn().status === "active"
+              }
+            >
+              <SlackHistoryImport
+                connection={conn()}
+                onRefresh={props.onRefresh}
+              />
             </Show>
             <div class="flex flex-wrap justify-end gap-2">
               <Show when={props.app.id === "slack" && props.canReconnect}>

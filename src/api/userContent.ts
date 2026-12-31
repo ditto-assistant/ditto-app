@@ -1,15 +1,21 @@
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import { presignURLV2 } from "@/api/bucket"
+import { passkeyProofHeaders } from "@/lib/confirmIdentity"
 import { compressImage } from "@/lib/imageCompression"
 import {
   fetchPresignedUpload,
   fetchWithDittoHeaders,
   fetchWithDittoHeadersForUser,
 } from "@/lib/fetch"
-import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import {
+  fetchDittoAPI,
+  fetchDittoAPIOrThrow,
+  parseDittoErrorResponse,
+} from "@/lib/fetchDittoAPI"
 import { auth } from "@/lib/firebase"
 import { getEffectiveFileType } from "@/lib/utils"
+import type { Result } from "@/types/common"
 
 // Response schemas
 const UploadFileResponseSchema = z.object({
@@ -159,10 +165,7 @@ export async function uploadFile(
     }
 
     if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to upload file: HTTP ${response.status} - ${errorText}`
-      )
+      return parseDittoErrorResponse(response, await response.text())
     }
 
     const data = await response.json()
@@ -326,6 +329,8 @@ export async function deleteConversation(
 const DeleteAccountResponseSchema = z
   .object({
     id: z.string(),
+    // Set when the deletion waits before its first step (WaitingDeletion).
+    waitsUntil: z.string().nullish().catch(null),
   })
   .passthrough()
 type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>
@@ -334,26 +339,22 @@ type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>
  * Delete user account and all associated data.
  *
  * Backend handles Firebase auth deletion via the Admin SDK (no client-side
- * `deleteUser()` needed, and no recent-login requirement). Deletion is
+ * `deleteUser()` needed). It can ask for a confirmation first. Deletion is
  * scheduled asynchronously; the response body carries the privacy-request id
  * so callers can optionally poll for progress.
  */
-export async function deleteUserAccount(): Promise<
-  DeleteAccountResponse | Error
-> {
+export async function deleteUserAccount(
+  user?: User,
+  passkeyProof?: string
+): Promise<Result<DeleteAccountResponse>> {
   const result = await fetchDittoAPI(
     (userId) => `/api/v2/users/${userId}/account`,
     DeleteAccountResponseSchema,
-    { method: "DELETE" }
+    { method: "DELETE", user, headers: passkeyProofHeaders(passkeyProof) }
   )
-
-  if (result.err) {
-    return asError(result.err, "Failed to delete user account")
-  }
-  if (!result.ok) {
-    return new Error("Failed to delete user account")
-  }
-  return result.ok
+  if (!result.err && !result.ok)
+    return { err: new Error("Failed to delete user account") }
+  return result
 }
 
 /**

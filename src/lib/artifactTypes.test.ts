@@ -20,6 +20,7 @@ import {
   isHtmlWrappedArtifact,
   legacyHtmlFrameSandbox,
   OPAQUE_HTML_FRAME_SANDBOX,
+  safeExternalURL,
   uploadArtifactPlan,
 } from "./artifactTypes"
 
@@ -139,6 +140,15 @@ describe("artifactDisplayKind", () => {
     }
     expect(artifactDisplayKind(file, options)).toBe("video")
     expect(artifactSourceKind(file, options)).toBe("video")
+  })
+
+  it.each([
+    { metadata: { workbookFormat: "xlsx" }, path: "workbooks/1b2f.md" },
+    { path: "Budget.xlsx", fileType: "xlsx", artifactType: "attachment" },
+  ])("labels an Excel workbook as a spreadsheet: %j", (overrides) => {
+    expect(getArtifactKindLabel(artifact("sheet", overrides))).toBe(
+      "Spreadsheet"
+    )
   })
 
   it("routes editable Markdown artifacts to the Markdown viewer", () => {
@@ -655,5 +665,27 @@ describe("HTML frame sandboxes (DITTO-400)", () => {
     "https://ditto-app-xyz-uc.a.run.app",
   ])("refuses %s as a deployed app", (value) => {
     expect(deployedAppFrameURL(value)).toBe("")
+  })
+})
+
+describe("safeExternalURL", () => {
+  it.each(["https://github.com/acme/app", "http://localhost:3000/"])(
+    "keeps the web address %s",
+    (value) => {
+      expect(safeExternalURL(value)).toBe(value)
+    }
+  )
+
+  it.each([
+    "javascript:alert(1)",
+    " JavaScript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "blob:https://app.heyditto.ai/1",
+    "/settings",
+    "",
+    undefined,
+    { href: "https://example.com" },
+  ])("refuses %s", (value) => {
+    expect(safeExternalURL(value)).toBe("")
   })
 })

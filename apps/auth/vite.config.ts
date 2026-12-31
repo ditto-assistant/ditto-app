@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite"
 import solid from "@solidjs/vite-plugin"
 import { defineConfig, type Plugin } from "vite"
 import { solidTranslate } from "solid-translate/vite"
-import i18nConfig from "../../solid-translate.config.json"
+import i18nConfig from "../../solid-translate.config.json" with { type: "json" }
 
 const repoRoot = resolve(import.meta.dirname, "../..")
 const fontNames = [

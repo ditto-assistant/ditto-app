@@ -215,14 +215,24 @@ describe("renderComment provenance", () => {
   }
 
   it("names the roster source and the trimmed database", () => {
-    const text = renderComment({
+    const publicText = renderComment({
       ...base,
       rosterSource: "backroom",
       databaseMode: "trimmed",
     })
-    expect(text).toMatch(/edited in Backroom/)
-    expect(text).toMatch(/trimmed to allowlisted testers/)
-    expect(text).not.toContain("Add `[db:full]`")
+    expect(publicText).toMatch(/served by the preview backend/)
+    expect(publicText).toMatch(/trimmed to allowlisted testers\./)
+    expect(publicText).not.toMatch(/\bBackroom\b/)
+    expect(publicText).not.toContain("Add `[db:full]`")
+
+    const privateText = renderComment({
+      ...base,
+      scope: "be9",
+      rosterSource: "backroom",
+      databaseMode: "trimmed",
+    })
+    expect(privateText).toMatch(/edited in Backroom/)
+    expect(privateText).toMatch(/trimmed to allowlisted testers/)
   })
 
   it("explains ignored stale markers in the sticky comment", () => {

@@ -295,6 +295,14 @@ html .file-preview .artifact-markdown-preview.doc-page {
   white-space: pre-wrap;
   zoom: var(--doc-zoom);
 }
+/* The page is white in every app theme, so its checkboxes are too. The dark
+   page takes the app's own surface colors, and so the app's scheme. */
+.doc-page {
+  color-scheme: light;
+}
+.doc-dark-page .doc-page {
+  color-scheme: inherit;
+}
 .doc-page-break {
   position: relative;
   width: calc(100% + var(--doc-page-pad-x) + var(--doc-page-pad-x));
@@ -372,8 +380,20 @@ html .file-preview .doc-page :is(strong, b) {
 html .file-preview .doc-page p {
   margin: 0 0 12px;
 }
-html .file-preview .doc-page li > p {
+html .file-preview .doc-page li > p,
+html .file-preview .doc-page ul[data-type="taskList"] > li > div > p {
   margin: 0;
+}
+/* Margins don't collapse out of a task item, so nested lists would stack
+   theirs into a growing gap below the list. */
+html
+  .file-preview
+  .doc-page
+  ul[data-type="taskList"]
+  > li
+  > div
+  > :is(ul, ol):last-child {
+  margin-bottom: 0;
 }
 .doc-page a {
   color: #1967d2;
@@ -402,6 +422,14 @@ html .file-preview .doc-page li > p {
 }
 .doc-page code {
   font-family: "Courier New", monospace;
+}
+/* The file's own marks around front matter: shown, but not part of the text. */
+.doc-page pre[data-front-matter]::before,
+.doc-page pre[data-front-matter]::after {
+  content: "---";
+  display: block;
+  font-family: "Courier New", monospace;
+  opacity: 0.6;
 }
 html .file-preview .doc-page table {
   table-layout: fixed;
@@ -436,15 +464,17 @@ html .file-preview .doc-page th {
   padding-left: 0;
   list-style: none;
 }
-.doc-page li[data-type="taskItem"] {
+/* The live editor's items carry data-checked but no data-type, so reach them
+   through the list, which has data-type both here and in saved HTML. */
+.doc-page ul[data-type="taskList"] > li {
   display: flex;
   align-items: baseline;
   gap: 8px;
 }
-.doc-page li[data-type="taskItem"] > label {
+.doc-page ul[data-type="taskList"] > li > label {
   flex: none;
 }
-.doc-page li[data-type="taskItem"] > div {
+.doc-page ul[data-type="taskList"] > li > div {
   flex: 1;
   min-width: 0;
 }
@@ -811,4 +841,33 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   html .file-preview .artifact-markdown-preview.doc-page:focus-visible {
     outline-offset: -2px;
   }
+}
+
+/* An outside image shows this button until the person asks for it. */
+.doc-page [data-markdown-image] img[hidden] {
+  display: none;
+}
+.doc-page [data-external-image-gate] {
+  display: flex;
+  justify-content: center;
+  padding: 24px 16px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 8px;
+}
+.doc-page .document-external-image-button {
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: 12px/1.4 var(--font-sans, sans-serif);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.doc-page .document-external-image-button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.doc-page .document-external-image-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }

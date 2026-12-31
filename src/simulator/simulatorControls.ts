@@ -283,7 +283,7 @@ declare global {
        * OAuth popup completion.
        */
       refetchMCPSettings: () => Promise<void>
-      /** Clear the MCP key query so Setup Instructions exercise a cold load. */
+      /** Clear the MCP key query so Setup instructions exercise a cold load. */
       resetMCPKeys: () => Promise<void>
       /** Clear the MCP server query so the server controls exercise a cold load. */
       resetMCPServers: () => Promise<void>

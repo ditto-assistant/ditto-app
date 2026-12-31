@@ -1,13 +1,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
 const { once } = require("node:events");
 const { ComputerService } = require("../src/computer-service.cjs");
 
 async function fixture(
   t,
   permissions = true,
-  configError = false,
   onCall = (_request, result) => result,
 ) {
   const requests = [];
@@ -15,10 +17,25 @@ async function fixture(
   let config;
   let server;
   const terminated = [];
+  const lease = { taken: 0, released: 0 };
+  // Never the person's own Ditto data, which is the default.
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "computer-service-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const service = new ComputerService({
+    dataDir,
     // Fixture sessions must never launch the Mac input watcher.
     monitor: () => () => {},
-    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    install: async () => {
+      let held = true;
+      ++lease.taken;
+      return {
+        app: "/fixture/user-data/computer-use/current/Ditto Computer Use.app",
+        release() {
+          if (held) ++lease.released;
+          held = false;
+        },
+      };
+    },
     resolveTarget: ({ pid }) =>
       pid === 42
         ? { appName: "Calculator", appBundleId: "com.apple.calculator" }
@@ -38,27 +55,23 @@ async function fixture(
           buffer += chunk;
           if (!buffer.includes("\n")) return;
           const envelope = JSON.parse(buffer.split("\n")[0]);
-          assert.equal(envelope.auth_token, input.environment.CMUX_CUA_SOCKET_AUTH_TOKEN);
+          assert.equal(envelope.auth_token, input.environment.DITTO_CU_TOOL_TOKEN);
           const request = envelope.request;
           requests.push(request);
           let result = {};
           if (request.method === "list")
             result = {
-              profile: "native",
               tools: ["click", "get_window_state", "press_key", "set_config", "kill_app"].map(
                 (name) => ({
                   name,
-                  input_schema: { type: "object", properties: {} },
+                  inputSchema: { type: "object", properties: {} },
                   description: name,
-                  read_only: name === "get_window_state",
+                  annotations: { readOnlyHint: name === "get_window_state" },
                 }),
               ),
             };
           if (request.method === "permissions_status") {
-            assert.equal(
-              envelope.host_auth_token,
-              input.environment.CMUX_CUA_SOCKET_HOST_AUTH_TOKEN,
-            );
+            assert.equal(envelope.host_auth_token, input.environment.DITTO_CU_HOST_TOKEN);
             result = { accessibility: permissions, screen_recording: permissions };
           }
           if (request.method === "call")
@@ -77,15 +90,6 @@ async function fixture(
               content: [{ type: "text", text: "Key sent; inspect the display to verify." }],
               structuredContent: { effect: "unverifiable" },
             };
-          if (request.method === "call" && request.name === "set_config") {
-            assert.equal(
-              envelope.host_auth_token,
-              input.environment.CMUX_CUA_SOCKET_HOST_AUTH_TOKEN,
-            );
-            assert.equal(request.args.capture_scope, "desktop");
-            result = { content: [{ type: "text", text: "Desktop capture enabled." }] };
-            if (configError) result.isError = true;
-          }
           if (request.method === "call") result = await onCall(request, result);
           socket.write(JSON.stringify({ ok: true, result }) + "\n");
         });
@@ -99,7 +103,7 @@ async function fixture(
     await service.stop();
     if (server) await new Promise((resolve) => server.close(resolve));
   });
-  return { service, requests, terminated, config: () => config };
+  return { service, requests, terminated, lease, config: () => config };
 }
 
 test("setup runs independently with private authentication and cannot enable missing permissions", async (t) => {
@@ -107,12 +111,15 @@ test("setup runs independently with private authentication and cannot enable mis
   await assert.rejects(f.service.createSession(), /Enable Computer Use/);
   assert.equal(f.config(), undefined);
   await f.service.prepare();
-  assert.equal(f.config().app, "/fixture/user-data/computer-use/digest/Ditto Computer Use.app");
+  assert.equal(f.config().app, "/fixture/user-data/computer-use/current/Ditto Computer Use.app");
   assert.equal(f.service.paths.app, f.config().app);
-  assert.equal(f.config().environment.CMUX_CUA_EXTERNAL_PERMISSION_FLOW, "1");
+  assert.deepEqual(Object.keys(f.config().environment).sort(), [
+    "DITTO_CU_HOST_TOKEN",
+    "DITTO_CU_TOOL_TOKEN",
+  ]);
   assert.notEqual(
-    f.config().environment.CMUX_CUA_SOCKET_HOST_AUTH_TOKEN,
-    f.config().environment.CMUX_CUA_SOCKET_AUTH_TOKEN,
+    f.config().environment.DITTO_CU_HOST_TOKEN,
+    f.config().environment.DITTO_CU_TOOL_TOKEN,
   );
   await assert.rejects(f.service.enable(), /Allow Accessibility and Screen Recording/);
   assert.equal(f.service.enabled, false);
@@ -120,19 +127,6 @@ test("setup runs independently with private authentication and cannot enable mis
     f.requests.some((request) => request.method === "call"),
     false,
   );
-});
-
-test("failed desktop configuration revokes external readiness instead of enabling unusable tools", async (t) => {
-  const f = await fixture(t, true, true);
-  await assert.rejects(f.service.enable(), /could not enable desktop capture/);
-  assert.equal(f.service.enabled, false);
-  assert.deepEqual(
-    f.requests
-      .filter((request) => request.method === "set_external_permission_ready")
-      .map((request) => request.args.ready),
-    [true, false],
-  );
-  await assert.rejects(f.service.createSession(), /Enable Computer Use/);
 });
 
 test("MCP retains images, binds actions to a session, and revokes queued access on Stop", async (t) => {
@@ -149,7 +143,14 @@ test("MCP retains images, binds actions to a session, and revokes queued access 
   const catalog = await (await rpc("tools/list")).json();
   assert.deepEqual(
     catalog.result.tools.map((tool) => tool.name),
-    ["computer_click", "computer_get_window_state", "computer_press_key"],
+    [
+      "computer_get_window_state",
+      "computer_click",
+      "computer_double_click",
+      "computer_right_click",
+      "computer_press_key",
+      "computer_hotkey",
+    ],
   );
   const result = await (
     await rpc("tools/call", {
@@ -161,7 +162,6 @@ test("MCP retains images, binds actions to a session, and revokes queued access 
     { type: "image", mimeType: "image/png", data: "fixture-image" },
   ]);
   const call = f.requests.find((request) => request.name === "get_window_state");
-  assert.equal(call.session_id, session.id);
   assert.equal(call.args.session, session.id);
   await assert.rejects(session.call("computer_set_config", {}), /Unsupported/);
   const first = session.call("computer_click", {});
@@ -173,7 +173,6 @@ test("MCP retains images, binds actions to a session, and revokes queued access 
   await stopped;
   assert.deepEqual(f.terminated, [12345]);
   assert.equal(f.service.sessions.size, 0);
-  assert.equal(f.requests.filter((request) => request.name === "set_config").length, 1);
   assert.equal(f.requests.filter((request) => request.name === "get_window_state").length, 1);
 });
 
@@ -253,7 +252,7 @@ test("interleaved local and cloud snapshots cannot dispatch another session's el
   });
   let snapshots = 0;
   const clicked = [];
-  const f = await fixture(t, true, false, async (request, result) => {
+  const f = await fixture(t, true, async (request, result) => {
     if (request.name === "get_window_state") {
       snapshots++;
       if (snapshots === 2) {
@@ -268,7 +267,7 @@ test("interleaved local and cloud snapshots cannot dispatch another session's el
       };
     }
     if (request.name === "click") {
-      clicked.push({ snapshot: snapshots, session: request.session_id });
+      clicked.push({ snapshot: snapshots, session: request.args.session });
       return { content: [{ type: "text", text: "Clicked" }] };
     }
     return result;
@@ -300,9 +299,62 @@ test("interleaved local and cloud snapshots cannot dispatch another session's el
   assert.deepEqual(clicked[1], { snapshot: 3, session: local.id });
 });
 
+test("an element index becomes the token of this session's latest snapshot", async (t) => {
+  // By default the engine reports only a snapshot id; its rows are text.
+  const f = await fixture(t, true, (request, result) =>
+    request.name === "get_window_state"
+      ? { ...result, structuredContent: { pid: 42, window_id: 791, snapshot_id: "s00000009" } }
+      : { content: [], structuredContent: { effect: "confirmed" } },
+  );
+  await f.service.enable();
+  const session = await f.service.createSession();
+  const target = { pid: 42, window_id: 791 };
+  await session.call("computer_get_window_state", target);
+  const result = await session.call("computer_click", { ...target, element_index: 3 });
+  assert.equal(result.structuredContent.verified, true);
+  assert.deepEqual(f.requests.find((request) => request.name === "click").args, {
+    delivery_mode: "background",
+    pid: 42,
+    element_token: "s00000009:3",
+    session: session.id,
+  });
+  const other = await session.call("computer_click", { element_token: "s00000008:3" });
+  assert.match(other.content[0].text, /Stale element observation/);
+});
+
+test("a session cannot send input that would move the real mouse pointer", async (t) => {
+  const f = await fixture(t);
+  await f.service.enable();
+  const session = await f.service.createSession();
+  const target = { pid: 42, window_id: 791, x: 5, y: 5 };
+  for (const extra of [{ delivery_mode: "foreground" }, { scope: "desktop" }]) {
+    const result = await session.call("computer_click", { ...target, ...extra });
+    assert.equal(result.structuredContent.code, "real_pointer_protected");
+    await session.call("computer_get_window_state", target);
+  }
+  assert.equal(f.requests.some((request) => request.name === "click"), false);
+});
+
+test("a retired tool answers with what to use instead", async (t) => {
+  const f = await fixture(t);
+  await f.service.enable();
+  const session = await f.service.createSession();
+  for (const [name, args, advice] of [
+    ["computer_zoom", { window_id: 791, x1: 0, y1: 0, x2: 9, y2: 9 }, /max_image_dimension 0/],
+    ["computer_page", { action: "get_text" }, /computer_get_window_state/],
+    ["computer_click", { pid: 42, x: 1, y: 1, from_zoom: true }, /without from_zoom/],
+  ]) {
+    const result = await session.call(name, args);
+    assert.equal(result.structuredContent.code, "tool_retired");
+    assert.match(result.content[0].text, advice);
+  }
+  assert.equal(f.requests.some((request) => request.method === "call"), false);
+  await assert.rejects(session.call("computer_unknown", {}), /Unsupported/);
+});
+
 test("failed replacement snapshots and closed sessions do not leave usable element observations", async (t) => {
   let failSnapshot = false;
-  const f = await fixture(t, true, false, (request, result) =>
+  const f = await fixture(t, true, (request, result) =>
     request.name === "get_window_state" && failSnapshot ? { ...result, isError: true } : result,
   );
   await f.service.enable();
@@ -332,7 +384,10 @@ test("PID-, window-, and coordinate-targeted actions enforce local denied-app po
   const service = new ComputerService({
     monitor: () => () => {},
     dataDir,
-    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    install: async () => ({
+      app: "/fixture/user-data/computer-use/current/Ditto Computer Use.app",
+      release() {},
+    }),
     terminate: () => {
       for (const socket of connections) socket.destroy();
     },
@@ -351,13 +406,12 @@ test("PID-, window-, and coordinate-targeted actions enforce local denied-app po
           let result = {};
           if (request.method === "list") {
             result = {
-              profile: "native",
               tools: ["list_apps", "list_windows", "get_window_state", "click", "press_key", "set_config"].map(
                 (name) => ({
                   name,
-                  input_schema: { type: "object", properties: {} },
+                  inputSchema: { type: "object", properties: {} },
                   description: name,
-                  read_only: name === "list_apps" || name === "list_windows" || name === "get_window_state",
+                  annotations: { readOnlyHint: ["list_apps", "list_windows", "get_window_state"].includes(name) },
                 }),
               ),
             };
@@ -498,7 +552,10 @@ test("revalidates PID and window IDs before every action so PID/window reuse can
   const service = new ComputerService({
     monitor: () => () => {},
     dataDir,
-    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    install: async () => ({
+      app: "/fixture/user-data/computer-use/current/Ditto Computer Use.app",
+      release() {},
+    }),
     terminate: () => {
       for (const socket of connections) socket.destroy();
     },
@@ -517,12 +574,11 @@ test("revalidates PID and window IDs before every action so PID/window reuse can
           let result = {};
           if (request.method === "list") {
             result = {
-              profile: "native",
               tools: ["list_apps", "list_windows", "click", "set_config"].map((name) => ({
                 name,
-                input_schema: { type: "object", properties: {} },
+                inputSchema: { type: "object", properties: {} },
                 description: name,
-                read_only: name === "list_apps" || name === "list_windows",
+                annotations: { readOnlyHint: ["list_apps", "list_windows"].includes(name) },
               })),
             };
           } else if (request.method === "permissions_status") {
@@ -599,7 +655,7 @@ test("revalidates PID and window IDs before every action so PID/window reuse can
 });
 
 test("duplicate verified input waits for a matching observation, including reordered keys", async (t) => {
-  const f = await fixture(t, true, false, (req, result) =>
+  const f = await fixture(t, true, (req, result) =>
     req.name === "click" ? { isError: false } : result);
   await f.service.enable();
   const session = await f.service.createSession();
@@ -639,12 +695,49 @@ test("physical input cancels queued work and a fresh observation allows handback
   assert.equal(f.requests.filter((r) => r.name === "press_key").length, 1);
 });
 
+test("the drawn pointer stops as soon as the person takes over", async (t) => {
+  const f = await fixture(t);
+  let pulse;
+  f.service.monitor = (_, cb) => { pulse = cb; return () => {}; };
+  await f.service.enable();
+  const move = { name: "computer_move_cursor", annotations: { readOnlyHint: true } };
+  f.service.catalog = [...f.service.catalog, move];
+  const session = await f.service.createSession();
+  const target = { pid: 42, window_id: 791 };
+  const draw = (x) => session.call("computer_move_cursor", { x, y: 20 });
+  const drawn = () => f.requests.filter((r) => r.name === "hover").map((r) => r.args.x);
+  const refused = (result) => {
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Local control changed/);
+  };
+
+  assert.equal((await draw(1)).isError, false);
+  assert.deepEqual(drawn(), [1]);
+
+  // A move that was already waiting, and every later one.
+  const waiting = draw(2);
+  pulse();
+  refused(await waiting);
+  refused(await draw(3));
+  assert.deepEqual(drawn(), [1]);
+
+  // A fresh look hands control back.
+  await session.call("computer_get_window_state", target);
+  assert.equal((await draw(4)).isError, false);
+  assert.deepEqual(drawn(), [1, 4]);
+
+  // Input that arrives while the move is being checked.
+  f.service.resolveTarget = () => { pulse(); return null; };
+  refused(await draw(5));
+  assert.deepEqual(drawn(), [1, 4]);
+});
+
 test("pointing permits only validated markers and never dispatches input", async (t) => {
   const f = await fixture(t);
   await f.service.enable();
   f.service.catalog.push({ name: "computer_get_desktop_state", annotations: { readOnlyHint: true } });
   f.service.catalog.push({ name: "computer_highlight", annotations: { readOnlyHint: true } });
-  f.service.resolveTarget = () => ({ appName: "Calculator" });
+  f.service.resolveTarget = () => ({ appName: "Calculator", appBundleId: "com.apple.calculator" });
   const points = [];
   f.service.highlight = async (_, x, y) => { points.push([x, y]); return { kill() {} }; };
   const session = await f.service.createSession();
@@ -661,7 +754,7 @@ test("pointing permits only validated markers and never dispatches input", async
 });
 
 test("human takeover allows repeated taps and agent navigation stays repeatable", async (t) => {
-  const f = await fixture(t, true, false, () => ({ isError: false }));
+  const f = await fixture(t, true, () => ({ isError: false }));
   await f.service.enable();
   let owner = true;
   const session = await f.service.createSession({ canAct: (human) => human === owner });
@@ -693,6 +786,45 @@ test("voice approval cannot substitute for macOS permissions", async (t) => {
   const f = await fixture(t, false);
   await assert.rejects(f.service.prepareLiveCall(() => false), /stopped/);
   assert.equal(f.config(), undefined);
-  await assert.rejects(f.service.prepareLiveCall(() => true), /Allow Accessibility/);
+  await assert.rejects(f.service.prepareLiveCall(() => true), /Allow Accessibility and Screen/);
+  await assert.rejects(
+    f.service.prepareLiveCall(() => true, { screen: false }),
+    /Allow Accessibility for/,
+  );
   assert.equal(f.service.enabled, false);
+});
+
+test("holds the helper lease while it runs and drops it on stop, failure or a dead helper", async (t) => {
+  const f = await fixture(t);
+  await f.service.prepare();
+  assert.deepEqual(f.lease, { taken: 1, released: 0 });
+  await f.service.stop();
+  assert.deepEqual(f.lease, { taken: 1, released: 1 });
+
+  f.service.launch = async () => {
+    throw new Error("launch failed");
+  };
+  await assert.rejects(f.service.prepare(), /launch failed/);
+  assert.deepEqual(f.lease, { taken: 2, released: 2 });
+
+  const dead = await fixture(t);
+  await dead.service.prepare();
+  dead.service.runtime.pid = 2 ** 30; // No such process.
+  dead.service.request = async () => {
+    throw new Error("connection lost");
+  };
+  assert.equal((await dead.service.status()).running, false);
+  assert.deepEqual(dead.lease, { taken: 1, released: 1 });
+});
+
+test("drops the helper lease when Stop arrives during installation", async (t) => {
+  const f = await fixture(t);
+  const install = f.service.install;
+  let installed;
+  f.service.install = () => new Promise((resolve) => (installed = () => resolve(install())));
+  const starting = assert.rejects(f.service.prepare(), /was stopped/);
+  const stopping = f.service.stop();
+  installed();
+  await Promise.all([starting, stopping]);
+  assert.deepEqual(f.lease, { taken: 1, released: 1 });
 });

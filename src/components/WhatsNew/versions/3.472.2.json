@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place when resetting a shortcut",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after a shortcut reset",
+          "description": "After resetting a keyboard shortcut in Settings, focus now stays in place so you can continue navigating without losing your spot."
+        }
+      ]
+    }
+  ]
+}

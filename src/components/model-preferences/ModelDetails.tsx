@@ -1,5 +1,5 @@
 import { Component, Show } from "solid-js"
-import { CircleAlert, ShieldCheck } from "lucide-solid"
+import { Info, ShieldCheck } from "lucide-solid"
 import { ImageModel, LLMModel } from "@/api/services"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -11,13 +11,21 @@ import {
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
-import { modelDataPolicy, routedWithDittoPrivacy } from "./modelDataPolicy"
+import { isAutoModel } from "@/lib/autoModel"
+import {
+  AUTO_MAY_KEEP_PROMPTS_NOTE,
+  MAY_KEEP_PROMPTS_NOTE,
+  modelDataPolicy,
+  routedWithDittoPrivacy,
+} from "./modelDataPolicy"
 
 interface ModelDetailsProps {
   model: LLMModel | ImageModel | null
   isOpen: boolean
   onClose: () => void
   returnFocusTo?: HTMLElement | null
+  /** A blended answer goes to several providers: no model's data policy holds. */
+  fusionEnabled?: boolean
 }
 
 // Format description with proper capitalization
@@ -43,8 +51,13 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
       ? props.model
       : undefined
   const isLLMModel = () => !!llmModel()
+  // Auto's details come from one model, but it can answer with others. So nothing
+  // that holds for that model alone is shown, also when the details were saved by an
+  // earlier version of the app.
+  const isAuto = () => isAutoModel(llmModel()?.name)
   const dataPolicy = () => {
     const model = llmModel()
+    if (isAuto()) return "may-keep"
     return model ? modelDataPolicy(model) : "unknown"
   }
   const inputDescription = () => {
@@ -99,12 +112,16 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
             <DialogHeader class="text-left">
               <DialogTitle class="flex flex-wrap items-center gap-x-3 gap-y-1 pr-8">
                 <span class="text-xl">{model().displayName}</span>
-                <span class="text-sm font-normal text-muted-foreground">
-                  {model().provider}
-                </span>
+                <Show when={!isAuto()}>
+                  <span class="text-sm font-normal text-muted-foreground">
+                    {model().provider}
+                  </span>
+                </Show>
               </DialogTitle>
               <DialogDescription class="text-left leading-relaxed">
-                {formatDescription(model().description)}
+                {isAuto()
+                  ? t(msg("Ditto picks the model for each message"))
+                  : formatDescription(model().description)}
               </DialogDescription>
             </DialogHeader>
 
@@ -154,63 +171,90 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               </Show>
               {/* LLM-specific info */}
               <Show
-                when={isLLMModel() && "costPerMillionInputTokens" in model()}
+                when={
+                  isLLMModel() &&
+                  !props.fusionEnabled &&
+                  "costPerMillionInputTokens" in model()
+                }
               >
                 <div class="border-t border-border pt-5">
                   <h4 class="mb-2 text-sm font-medium">
-                    <T>Data Policy</T>
+                    <T>Data policy</T>
                   </h4>
                   <div class="space-y-2 text-sm">
                     <div class="flex items-center gap-2">
                       <Show
-                        when={
-                          dataPolicy() === "zero-retention" ||
-                          dataPolicy() === "no-training"
-                        }
+                        when={dataPolicy() === "zero-retention"}
                         fallback={
-                          <CircleAlert
-                            class="h-4 w-4 text-amber-500"
+                          <Info
+                            class="h-4 w-4 shrink-0 text-muted-foreground"
                             aria-hidden="true"
                           />
                         }
                       >
                         <ShieldCheck
-                          class="h-4 w-4 text-primary"
+                          class="h-4 w-4 shrink-0 text-primary"
                           aria-hidden="true"
                         />
                       </Show>
                       <span>
-                        {dataPolicy() === "zero-retention" ? (
-                          <T>Zero Data Retention</T>
-                        ) : dataPolicy() === "no-training" ? (
-                          <T>Not used for training</T>
-                        ) : dataPolicy() === "provider-terms" ? (
-                          <T>Provider may retain or train on prompts</T>
+                        {dataPolicy() === "tee" ? (
+                          <T>Runs in a Trusted Execution Environment</T>
+                        ) : dataPolicy() === "zero-retention" ? (
+                          <T>Zero data retention</T>
+                        ) : dataPolicy() === "may-keep" ? (
+                          t(msg("May keep prompts"))
                         ) : (
                           <T>Data policy unavailable</T>
                         )}
                       </span>
                     </div>
-                    <Show when={routedWithDittoPrivacy(model() as LLMModel)}>
+                    <Show when={dataPolicy() === "tee"}>
                       <p class="text-muted-foreground">
-                        {dataPolicy() === "zero-retention" ? (
-                          <T>
-                            Ditto sends this model only to providers that keep
-                            no copy of your prompts and don't train on them.
-                          </T>
-                        ) : (
-                          <T>
-                            Ditto sends this model only to providers that don't
-                            train on your prompts. They may keep prompts for a
-                            limited time, for example to monitor abuse.
-                          </T>
-                        )}{" "}
                         <T>
-                          With your own or your organization's provider key,
-                          that account's privacy settings apply instead.
+                          This is what the provider states. Ditto doesn't check
+                          it itself, and can't confirm whether prompts are kept.
                         </T>
                       </p>
                     </Show>
+                    <Show when={dataPolicy() === "may-keep"}>
+                      <p class="text-muted-foreground">
+                        {t(
+                          isAuto()
+                            ? AUTO_MAY_KEEP_PROMPTS_NOTE
+                            : MAY_KEEP_PROMPTS_NOTE
+                        )}
+                      </p>
+                    </Show>
+                    <Show
+                      when={
+                        dataPolicy() === "zero-retention" &&
+                        routedWithDittoPrivacy(model() as LLMModel)
+                      }
+                    >
+                      <p class="text-muted-foreground">
+                        <T>
+                          In chats and workflows, Ditto sends this model only to
+                          providers that keep no copy of your prompts and don't
+                          train on them. Ditto Code may also use providers that
+                          keep prompts to check for abuse.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show when={dataPolicy() !== "tee"}>
+                      <p class="text-muted-foreground">
+                        <T>
+                          With your own or your organization's provider key,
+                          that account's privacy settings apply to the answer.
+                        </T>
+                      </p>
+                    </Show>
+                    <p class="text-muted-foreground">
+                      <T>
+                        Other features, such as safety checks, search, and
+                        building memories, may use other providers.
+                      </T>
+                    </p>
                   </div>
                 </div>
               </Show>
@@ -218,6 +262,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               <Show
                 when={
                   isLLMModel() &&
+                  !isAuto() &&
                   "costPerMillionInputTokens" in model() &&
                   (model() as LLMModel).hasCatalogPricing !== false &&
                   ((model() as LLMModel).hasCatalogPricing === true ||
@@ -228,11 +273,11 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               >
                 <div class="border-t border-border pt-5">
                   <h4 class="text-sm font-medium mb-2">
-                    <T>Pricing Details</T>
+                    <T>Pricing details</T>
                   </h4>
                   <div class="grid grid-cols-2 gap-2 text-sm">
                     <div>
-                      <T>Input Cost:</T>
+                      <T>Input cost:</T>
                     </div>
                     <div>
                       <T>
@@ -246,7 +291,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                       </T>
                     </div>
                     <div>
-                      <T>Output Cost:</T>
+                      <T>Output cost:</T>
                     </div>
                     <div>
                       <T>
@@ -267,7 +312,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               <Show when={!isLLMModel()}>
                 <div class="border-t border-border pt-5">
                   <h4 class="text-sm font-medium mb-2">
-                    <T>Image Details</T>
+                    <T>Image details</T>
                   </h4>
                   <div class="grid grid-cols-2 gap-2 text-sm">
                     <div>
@@ -297,6 +342,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                 </div>
                 <Show
                   when={
+                    !isAuto() &&
                     model().openrouterName &&
                     model().openrouterName !== model().name
                   }
@@ -310,11 +356,15 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                     </dd>
                   </div>
                 </Show>
-                <Show when={formatReleaseDate(llmModel()?.releaseTimestamp)}>
+                <Show
+                  when={
+                    !isAuto() && formatReleaseDate(llmModel()?.releaseTimestamp)
+                  }
+                >
                   {(releaseDate) => (
                     <div>
                       <dt class="mb-1 font-medium">
-                        <T>Release Date</T>
+                        <T>Release date</T>
                       </dt>
                       <dd class="m-0 text-muted-foreground">{releaseDate()}</dd>
                     </div>

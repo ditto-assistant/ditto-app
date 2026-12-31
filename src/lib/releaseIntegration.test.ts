@@ -275,15 +275,17 @@ describe("semantic-release integration", () => {
     expect(notesPublisher).toContain("join(draft, `${release.version}.json`)")
   })
 
-  it("gates Android releases on the tag, not on the web deploy's result", () => {
-    // The release job can push a tag and the web build fail afterwards; that
-    // release still has to reach Play, so the gate job must run either way.
-    const gateJob = androidWorkflow.slice(
-      androidWorkflow.indexOf("  gate:"),
-      androidWorkflow.indexOf("runs-on:", androidWorkflow.indexOf("  gate:"))
+  it("ships Android's newest release a few times a day, not every release", () => {
+    // Play refuses uploads past a daily limit, which a release per merge
+    // exceeds. The newest release tag decides, not the web deploy's result.
+    const triggers = androidWorkflow.slice(
+      androidWorkflow.indexOf("\non:"),
+      androidWorkflow.indexOf("\npermissions:")
     )
-    expect(gateJob).toContain("github.event.workflow_run.head_branch == 'main'")
-    expect(gateJob).not.toContain("workflow_run.conclusion")
+    expect(triggers).toContain('- cron: "17 */6 * * *"')
+    expect(triggers).toContain("workflow_dispatch:")
+    expect(triggers).not.toMatch(/^ {2}(push|workflow_run):/m)
+    expect(androidWorkflow).toContain("git tag --merged HEAD --list 'v*'")
   })
 
   it("restores the Bun cache before installing in the Android build", () => {

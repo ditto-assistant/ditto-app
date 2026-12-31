@@ -1,16 +1,15 @@
 name: Android Release
 
-# Builds a signed Android App Bundle for each new semantic-release version and
-# promotes it to the Play internal testing track. Merges that cut no new tag
-# skip the build entirely (DITTO-843 CI cost pause); workflow_dispatch builds
-# any ref on demand, with publishing opt-in.
+# Every 6 hours, builds a signed Android App Bundle of the newest release and
+# uploads it to the Play internal testing track, if that release isn't there
+# yet. Not per release: Play limits how many uploads an app can save in a day,
+# and with a release per merge every later upload that day fails.
 #
-# Why workflow_run and not `on: push: tags` — the release job pushes tags with
-# the default GITHUB_TOKEN, and GitHub suppresses workflow triggers for
-# GITHUB_TOKEN-created events. A tag trigger would simply never fire. Chaining
-# off the merge workflow is the same pattern release-notes uses, and it runs
-# after the release job has pushed the tag. The version comes from that tag,
-# not package.json, which only catches up when the release-notes PR merges.
+# For an urgent release, run this workflow by hand with `publish` checked and
+# the ref left at main. workflow_dispatch also builds any other ref on demand.
+#
+# The version comes from the release tag, not package.json, which only catches
+# up when the release-notes PR merges.
 #
 # Required secrets (human setup — see docs/android-release.md, tracked in #2229):
 #   - ANDROID_KEYSTORE_BASE64 — the Play upload keystore, base64-encoded:
@@ -27,13 +26,12 @@ name: Android Release
 # rather than silently producing an unsigned bundle that Play would reject.
 
 on:
-  workflow_run:
-    workflows: ["Deploy to Firebase Hosting on merge"]
-    types: [completed]
+  schedule:
+    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       publish:
-        description: "Upload the build to the Play internal testing track"
+        description: "Upload to the Play internal testing track (with ref main: the newest release)"
         type: boolean
         default: false
       ref:
@@ -46,17 +44,9 @@ permissions:
 
 jobs:
   # Decides build/publish before anything is queued. Deliberately outside the
-  # concurrency group: GitHub keeps only one *pending* run per group, so if
-  # every deploy's run entered it, a no-op merge could replace (cancel) a
-  # waiting release build and that release would never reach Play.
-  # Runs whatever the deploy's conclusion: the release job can push a tag and
-  # the web build or Firebase deploy fail afterwards, and that release still
-  # belongs on Play. The tag check below is what decides whether there is
-  # anything to ship.
+  # concurrency group: GitHub keeps only one *pending* run per group, so a run
+  # with nothing to ship could replace (cancel) a waiting release build.
   gate:
-    if: >-
-      ${{ github.event_name == 'workflow_dispatch' ||
-          github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -70,11 +60,12 @@ jobs:
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           clean: true
-          # workflow_run checks out the workflow file's default-branch SHA, not
-          # necessarily the release commit semantic-release just pushed. Read
-          # current main and its full tag history so the gate below is accurate.
+          # The gate below needs the full tag history.
           ref: ${{ github.event.inputs.ref || 'main' }}
+          # Every commit and tag, but file contents only for the checked-out
+          # commit. A full clone also downloads thousands of branches' files (~30 s).
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
           # Dependencies install and run in this job; keep the write-scoped
           # token out of .git/config. Only the claim step uses it, from env.
@@ -86,8 +77,6 @@ jobs:
         id: gate
         env:
           EVENT_NAME: ${{ github.event_name }}
-          # The merge commit the deploy (and its release job) ran for.
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
           # Passed through env, never interpolated into the script: a dispatch
           # input is caller-controlled text.
           INPUT_REF: ${{ inputs.ref }}
@@ -95,14 +84,13 @@ jobs:
         run: |
           set -euo pipefail
           strict='^v[0-9]+\.[0-9]+\.[0-9]+$'
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            # Manual builds take the newest release tag reachable from the ref.
-            tag="$(git tag --merged HEAD --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
-          else
-            # The release job tags the merge commit it ran on, so this run
-            # ships exactly that release even if later ones exist already
-            # (each later release's own run ships it).
-            tag="$(git tag --points-at "$RELEASE_SHA" --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
+          # The newest release tag reachable from the ref: main's for scheduled
+          # runs.
+          tag="$(git tag --merged HEAD --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
+          # Ships a release, as opposed to building whatever a ref points at.
+          release=false
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] || { [ "$INPUT_PUBLISH" = true ] && [ "${INPUT_REF:-main}" = main ]; }; then
+            release=true
           fi
           version="${tag#v}"
           if [ -z "$version" ]; then
@@ -116,8 +104,8 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           # The exact commit the build job checks out: the release tag's
-          # commit for automatic runs, the dispatched ref's commit otherwise.
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ -n "$tag" ]; then
+          # commit when shipping one, the dispatched ref's commit otherwise.
+          if [ "$release" = true ] && [ -n "$tag" ]; then
             echo "sha=$(git rev-parse "$tag^{commit}")" >> "$GITHUB_OUTPUT"
           else
             echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -128,8 +116,7 @@ jobs:
             shipped=true
           fi
           # Play only moves forward: never publish below the newest version
-          # already shipped (e.g. a manual run of an old tag, or a delayed
-          # run for a release that a later one has overtaken).
+          # already shipped (e.g. a manual run of an old tag).
           newest_shipped="$(git tag --list 'android/v*' | sed 's#^android/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           if [ "$shipped" = false ] && [ -n "$newest_shipped" ] && \
              [ "$(printf '%s\n%s\n' "$version" "$newest_shipped" | sort -V | tail -n 1)" = "$newest_shipped" ]; then
@@ -137,7 +124,7 @@ jobs:
             echo "v$version is older than v$newest_shipped, which already shipped."
           fi
 
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ "$release" = false ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
             # Manual artifacts carry the commit so they can never be mistaken
             # for a release build of the same version.
@@ -158,14 +145,14 @@ jobs:
             exit 0
           fi
 
-          # Publish only when this merge produced a release, and only once per
-          # version: the android/v<version> marker tag makes that idempotent.
+          # Publish only once per version: the android/v<version> marker tag
+          # makes that idempotent.
           if [ -z "$tag" ]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "This merge cut no release; nothing to ship."
+            echo "There is no release to ship."
           elif [ "$shipped" = true ]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "v$version already shipped to Play; nothing to do."
+            echo "v$version was already sent to Play, or a newer release was; nothing to do."
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
             echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -185,8 +172,8 @@ jobs:
       cancel-in-progress: false
     # GitHub-hosted and ephemeral on purpose: the job decodes the Play upload
     # keystore, and a persistent self-hosted machine could keep it if the
-    # runner died before cleanup. Builds run only for new releases, so the
-    # hosted minutes stay small.
+    # runner died before cleanup. At most a few builds run a day, so the hosted
+    # minutes stay small.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -201,6 +188,7 @@ jobs:
           clean: true
           ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
           # Dependencies install and run in this job; keep the write-scoped
           # token out of .git/config. Only the claim step uses it, from env.

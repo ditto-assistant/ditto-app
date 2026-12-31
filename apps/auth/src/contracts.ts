@@ -85,6 +85,8 @@ export interface AuthDeviceContext {
   clientUnverified: boolean
   networkMismatch: boolean
   permissions: AuthDevicePermission[]
+  /** Basic permissions every sign-in gets that the CLI did not ask for by name. */
+  alsoGranted?: AuthDevicePermission[]
 }
 
 /**

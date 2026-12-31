@@ -88,7 +88,7 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * apps, for the "Publish a link" demo video (.ditto/videos/publish-a-link).
  *
  * `?scenario=personality-read` is Maya's account before Ditto has read her
- * personality: Insights → Personality starts empty, and Start Analysis runs a
+ * personality: Insights → Personality starts empty, and Start analysis runs a
  * short job that completes with Big Five, DISC and MBTI results (see
  * scenarios/personalityRead.ts).
  *
@@ -96,6 +96,10 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * for the Novelty Search Space demo: she subscribes to
  * @heydittoai/novelty-search and asks her Ditto about episode 100
  * (see scenarios/noveltySearch.ts).
+ *
+ * `?demo&scenario=chatgpt-import` is Maya's account for the ChatGPT export
+ * launch film: she imports four home chats and asks what color the hallway is
+ * (see scenarios/chatgptImport.ts).
  *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
@@ -127,6 +131,7 @@ export type SimulatorScenario =
   | "publish-a-link"
   | "personality-read"
   | "novelty-search"
+  | "chatgpt-import"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -154,6 +159,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "publish-a-link",
   "personality-read",
   "novelty-search",
+  "chatgpt-import",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

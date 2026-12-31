@@ -24,6 +24,7 @@ import {
   Models,
   Plug,
   ReceiptSettings,
+  Rocket,
   ShieldCheck,
   SkillsSettings,
   UsageSettings,
@@ -37,12 +38,16 @@ import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
-import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
+import {
+  isLauncherSettingsVisible,
+  isLocalComputerSettingsVisible,
+} from "@/lib/localComputerSettings"
 import { SETTINGS_TABS } from "@/lib/navigationSpaces"
 import type { JSX } from "@solidjs/web"
 
-// Shared searchable registry. Settings selects its pages with
-// visibleSettingsTabItems; QuickSearch may search the complete registry.
+// Shared searchable registry, including pages this person can't open. Settings
+// selects its pages with visibleSettingsTabItems; QuickSearch searches the ones
+// isSettingsNavItemVisible allows.
 // Three headings, like the settings of the apps people compare us with. The
 // order follows measured use (DITTO-2597): what everyone touches, then what
 // Ditto says, does and reaches, then everything a few people need.
@@ -176,6 +181,13 @@ export const settingsPages = (): SettingsPage[] => [
     tabs: ["local-computer"],
   },
   {
+    // Only where Ditto has a launcher bar: the Mac app.
+    label: msg("Launcher"),
+    icon: () => <Rocket size={16} />,
+    section: "Ditto",
+    tabs: ["launcher"],
+  },
+  {
     label: msg("Spaces & sharing"),
     icon: () => <Users size={16} />,
     section: "Ditto",
@@ -307,7 +319,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "keyboard",
     label: msg("Keyboard"),
-    pageTitle: msg("Keyboard Shortcuts"),
+    pageTitle: msg("Keyboard shortcuts"),
     get icon() {
       return <Keyboard size={16} />
     },
@@ -572,6 +584,24 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
+    id: "launcher" as const,
+    label: msg("Launcher"),
+    pageTitle: msg("Launcher"),
+    get icon() {
+      return <Rocket size={16} />
+    },
+    section: "Ditto" as const,
+    aliases: [
+      "launcher shortcut",
+      "command space",
+      "spotlight",
+      "raycast",
+      "terminal commands",
+      "ghostty",
+      "iterm",
+    ],
+  },
+  {
     id: "models",
     label: msg("Models"),
     get icon() {
@@ -677,7 +707,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "storage",
     label: msg("Private storage"),
-    pageTitle: msg("Private Storage"),
+    pageTitle: msg("Private storage"),
     get icon() {
       return <HardDrive size={16} />
     },
@@ -893,6 +923,26 @@ export const settingsNavItems = (): SettingsNavItem[] => [
 ]
 
 /**
+ * Whether this person can open the page here. A page that fails this lands on
+ * Account instead, so nothing may link to it (DITTO-4399).
+ */
+export const isSettingsNavItemVisible = (
+  item: Pick<SettingsNavItem, "id">,
+  featureOn: (flag: string) => boolean
+): boolean => {
+  // Spaces & sharing owns everyday memory sharing. Dedicated graph tooling is
+  // gated inside that page so a disabled developer feature never strands the
+  // Privacy → Manage sharing shortcut.
+  if (item.id === "groups") return true
+  if (item.id === "local-computer") {
+    return isLocalComputerSettingsVisible() || featureOn(FLAG_LOCAL_COMPUTERS)
+  }
+  if (item.id === "launcher") return isLauncherSettingsVisible()
+  const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
+  return !flags || flags.some(featureOn)
+}
+
+/**
  * `featureOn` is REQUIRED, and deliberately so.
  *
  * There used to be a default that read a passed-in query result's `.data`. Any
@@ -910,17 +960,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
 export const visibleSettingsNavItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] =>
-  settingsNavItems().filter((item) => {
-    // Spaces & sharing owns everyday memory sharing. Dedicated graph tooling is
-    // gated inside that page so a disabled developer feature never strands the
-    // Privacy → Manage sharing shortcut.
-    if (item.id === "groups") return true
-    if (item.id === "local-computer") {
-      return isLocalComputerSettingsVisible() || featureOn(FLAG_LOCAL_COMPUTERS)
-    }
-    const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
-    return !flags || flags.some(featureOn)
-  })
+  settingsNavItems().filter((item) => isSettingsNavItemVisible(item, featureOn))
 
 /**
  * The Settings navigation: one entry per page, in order, preserving every

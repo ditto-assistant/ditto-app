@@ -1,17 +1,22 @@
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutomationTools } from "@/hooks/useAutomations"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
 import type { Automation } from "@/api/automations"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   snapshot,
   untrack,
@@ -48,6 +53,11 @@ import {
 } from "@/components/automations/automationsShared"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { GoalText } from "@/components/workflows/GoalText"
+import {
+  humanizeInputName,
+  inputLabel,
+  unknownInputRefs,
+} from "@/components/workflows/workflowInputs"
 import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
@@ -73,7 +83,6 @@ import {
   stepToolNames,
   usesConnectableApp,
 } from "@/components/workflows/workflowConnections"
-import { inputLabel } from "@/components/workflows/workflowInputs"
 import { useStartGuide } from "@/components/workflows/startGuide"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
 import {
@@ -90,10 +99,15 @@ import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
+import { isOneTimeDone } from "@/components/workflows/runBudget"
+import { waitsForCreator } from "@/components/workflows/workflowAttention"
+import { WorkflowSchedules } from "@/components/workflows/WorkflowSchedules"
 import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
+import { deleteWorkflowText } from "@/components/workflows/deleteWorkflowText"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
 import { RecipeWarnings } from "./RecipeWarnings"
+import { CONDITION_OP_LABELS } from "./conditionText"
 import {
   RecipeCanvas,
   recipeToCanvasEdges,
@@ -119,8 +133,8 @@ function conditionSummary(
     not_exists: msg("missing"),
     gt: ">",
     lt: "<",
-    truthy: msg("is truthy"),
-    falsy: msg("is falsy"),
+    truthy: CONDITION_OP_LABELS.truthy,
+    falsy: CONDITION_OP_LABELS.falsy,
   }
   const op = t(glyphs[c.op] ?? c.op)
   const value = c.value ? ` "${c.value}"` : ""
@@ -149,13 +163,23 @@ export const RecipeDetail: Component<{
   onRefreshSchedules?: () => Promise<Automation[] | undefined>
   onBack: () => void
   onSelectRun: (runId: string) => void
+  // A schedule's own run, for one that never started a run of the workflow.
+  onSelectScheduleRun?: (automationId: string, runId: string) => void
+  // Asks first, then removes one of several schedules.
+  onRemoveSchedule?: (schedule: Automation) => void
   onDeleted: () => void
+  // The editor opened over this page, or closed back to it.
+  onPageChange?: () => void
   onArchived?: () => void
   writable?: boolean
 }> = (props) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [editing, setEditing] = createSignal(false)
+  // The page and its editor swap in place, so each starts at its top.
+  createEffect(editing, (_, previous) => {
+    if (previous !== undefined) props.onPageChange?.()
+  })
   const [showInputs, setShowInputs] = createSignal(false)
   // The full recipe the form edits — snapshotted at Edit-click time so the form
   // is NEVER seeded from the partial list row (which omits steps/edges/inputs);
@@ -186,13 +210,16 @@ export const RecipeDetail: Component<{
           .find((s) => s.kind === "agentic")
           ?.goal?.trim() ?? "")
       : ""
-  const runs = useRecipeRuns(() => props.recipe.id)
+  const runs = useRecipeRuns(() => props.recipe.id, { watch: true })
   const activeGraph = useActiveGraphState()
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
   const setArchived = useSetRecipeArchived()
   const preauthorize = usePreauthorizeRecipeStep()
-  const isWritable = () => props.writable ?? true
+  // It runs in the name of someone who isn't active: the server lets nobody
+  // else change or start it.
+  const waiting = () => (props.schedules ?? []).some(waitsForCreator)
+  const isWritable = () => (props.writable ?? true) && !waiting()
   const isArchived = () => Boolean(recipe().archivedAt)
 
   // An app can be disconnected after the workflow was saved. Runs then leave
@@ -201,17 +228,20 @@ export const RecipeDetail: Component<{
   // catalog says nothing about this workflow. The catalog is large, so it is
   // read only when a step names an app.
   const auth = useAuth()
-  const checksApps = createMemo(
+  // Write access must not decide the request. It is read with `latest()`, and
+  // a query mounted while the access list refetches (a cold load of a workflow
+  // link) then builds its options on that provisional read. Solid serves them
+  // as `undefined`, and the query crashes the page (DITTO-4313).
+  const readsApps = createMemo(
     () =>
       recipe().userId === auth.user()?.uid &&
-      isWritable() &&
       !isArchived() &&
       !isGuide() &&
       usesConnectableApp((recipe().steps ?? []).flatMap(stepToolNames))
   )
-  const toolCatalog = useAutomationTools(checksApps)
+  const toolCatalog = useAutomationTools(readsApps)
   const missingAppsFor = (step: Recipe["steps"][number]) => {
-    if (!checksApps()) return []
+    if (!readsApps() || !isWritable()) return []
     // An empty catalog is one that has not loaded, not a lost app. Reading the
     // last answer keeps a slow catalog refresh from holding up the page.
     const tools = latestQueryData(toolCatalog)?.tools ?? []
@@ -223,9 +253,22 @@ export const RecipeDetail: Component<{
       : []
   }
 
-  // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
-  // the whole surface while the first fetch is pending.
-  const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
+  // Guarded: an unguarded runs.data read in render scope would suspend the whole
+  // surface while the first fetch is pending. A later poll that is under way or
+  // failed leaves the last answer up.
+  const runsList = () => latestQueryData(runs)?.runs ?? []
+  // What the Status card sums up: when it changes, the card reads again.
+  const statusBasis = createMemo(() =>
+    // Not `isSuccess`: a poll that failed once must not lose the comparison.
+    latestQueryData(runs) && props.schedules
+      ? JSON.stringify([
+          runsList().map((r) => [r.id, r.status]),
+          props.schedules.map((s) => [s.id, s.updatedAt]),
+        ])
+      : undefined
+  )
+  const scheduleDone = () =>
+    !!props.schedules?.length && props.schedules.every(isOneTimeDone)
   // Known, not assumed: the list is also empty while it loads or has failed.
   const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
   // One list, newest first unless the person picks another order.
@@ -233,8 +276,26 @@ export const RecipeDetail: Component<{
   const sortedRuns = createMemo(() => sortRuns(runsList(), runOrder()))
 
   const inputParams = () => recipe().inputSchema ?? []
+  // Inputs a step still reads that the workflow no longer has: it runs, but
+  // gets nothing in their place.
+  const missingInputsFor = (s: Recipe["steps"][number]) =>
+    unknownInputRefs(
+      {
+        type:
+          s.kind === "script"
+            ? "script"
+            : s.kind === "agentic" || s.kind === "decision"
+              ? "agentic"
+              : "ask",
+        goal: s.goal,
+        script: s.script,
+        inputMapping: s.inputMapping,
+        condition: s.condition,
+      },
+      inputParams().map((p) => p.name)
+    ).map(humanizeInputName)
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
-  const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
+  const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe(), t))
   // The flow diagram earns its space only when the workflow branches, loops
   // or runs steps side by side; a straight line is fully told by the list.
   const branches = createMemo(() => {
@@ -251,7 +312,8 @@ export const RecipeDetail: Component<{
   // One Edit read at a time. A second click while the first is in flight must
   // not reopen the editor after the person has closed it.
   let editStarting = false
-  const startEdit = async () => {
+  // `scheduleId`: the one of several schedules to edit the workflow with.
+  const startEdit = async (scheduleId?: string) => {
     if (editStarting) return
     editStarting = true
     try {
@@ -269,20 +331,36 @@ export const RecipeDetail: Component<{
         ? await props.onRefreshSchedules()
         : props.schedules
       if (!schedules || props.recipe.id !== recipeId) return
+      const picked = schedules.find((s) => s.id === scheduleId)
+      // The one picked is gone: the refreshed list shows what is left.
+      if (scheduleId && !picked) {
+        toast.info(t(msg("This schedule was already removed.")))
+        return
+      }
       // A read that still finds several schedules says so beside Edit.
-      setAmbiguousFor(schedules.length > 1 ? recipeId : undefined)
-      if (schedules.length > 1) return
+      const ambiguous = !picked && schedules.length > 1
+      setAmbiguousFor(ambiguous ? recipeId : undefined)
+      if (ambiguous) return
       setEditSnapshot(loaded)
-      setEditSchedule(schedules[0])
+      setEditSchedule(picked ?? schedules[0])
       setEditing(true)
     } finally {
       editStarting = false
     }
   }
+  // Closing the editor removes the button that was pressed. Focus goes back to
+  // Edit, which mounts again with this page, instead of falling to <body>.
+  let editButton: HTMLButtonElement | undefined
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
   const stopEdit = () => {
     setEditing(false)
     setEditSnapshot(null)
     setEditSchedule(undefined)
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() => editButton, {
+      preventScroll: true,
+    })
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
@@ -305,6 +383,12 @@ export const RecipeDetail: Component<{
       .catch(() => undefined)
     setShowInputs(false)
   }
+
+  // Escape closes the editor as Cancel does, back to this page (DITTO-4480).
+  createEffect(editing, (open) => {
+    if (!open) return
+    return registerSettingsEscapeStep(() => runAfterSurfaceLeave(stopEdit))
+  })
 
   return (
     <Show
@@ -400,7 +484,7 @@ export const RecipeDetail: Component<{
               }
             >
               <Show
-                when={showInputs()}
+                when={showInputs() || waiting()}
                 fallback={
                   <Show
                     when={recipe()?.runsInChat}
@@ -427,16 +511,21 @@ export const RecipeDetail: Component<{
                   </Show>
                 }
               >
-                <SecondaryAction
-                  aria-expanded="true"
-                  onClick={() => setShowInputs(false)}
-                  disabled={runNow.isPending}
-                >
-                  <T>Run now</T>
-                </SecondaryAction>
+                <Show when={!waiting()}>
+                  <SecondaryAction
+                    aria-expanded="true"
+                    onClick={() => setShowInputs(false)}
+                    disabled={runNow.isPending}
+                  >
+                    <T>Run now</T>
+                  </SecondaryAction>
+                </Show>
               </Show>
               <Show when={isWritable()}>
                 <SecondaryAction
+                  ref={(el: HTMLButtonElement) => {
+                    editButton = el
+                  }}
                   // Disabled until the full recipe has loaded — editing a partial
                   // list row (no steps/edges) and saving would wipe the graph.
                   disabled={
@@ -530,9 +619,11 @@ export const RecipeDetail: Component<{
                   const id = props.recipe.id
                   showConfirmationDialog({
                     title: t(msg("Delete workflow")),
-                    content: t(msg('Delete workflow "{{name}}"?'), {
-                      name: props.recipe.name,
-                    }),
+                    content: deleteWorkflowText(
+                      t,
+                      props.recipe.name,
+                      props.schedules?.length ?? 0
+                    ),
                     confirmLabel: t(msg("Delete")),
                     variant: "destructive",
                     onConfirm: async () => {
@@ -590,8 +681,24 @@ export const RecipeDetail: Component<{
           <WorkflowStatusCard
             recipeId={props.recipe.id}
             onSelectRun={props.onSelectRun}
+            basis={statusBasis()}
+            scheduleDone={scheduleDone()}
           />
         </Show>
+
+        <WorkflowSchedules
+          schedules={props.schedules ?? []}
+          // Not `isWritable`: one schedule that waits for its creator leaves
+          // the others free to pause or remove. Edit opens the whole workflow,
+          // which does wait.
+          writable={(props.writable ?? true) && !isArchived()}
+          onSelectRun={props.onSelectRun}
+          onSelectScheduleRun={props.onSelectScheduleRun}
+          onEdit={
+            waiting() ? undefined : (schedule) => void startEdit(schedule.id)
+          }
+          onRemove={props.onRemoveSchedule}
+        />
 
         {/* Run-now inputs form (only when the recipe declares a signature) */}
         <Show when={showInputs() && !isArchived()}>
@@ -719,6 +826,16 @@ export const RecipeDetail: Component<{
                         />
                       </Show>
                     </p>
+                    <Show when={missingInputsFor(s).length}>
+                      <p class="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                        {t(
+                          msg(
+                            "Mentions an input that no longer exists: {{names}}"
+                          ),
+                          { names: missingInputsFor(s).join(", ") }
+                        )}
+                      </p>
+                    </Show>
                     {/* Keyed by app: a catalog refresh mid-connect must not
                         remount the button that is waiting on it. */}
                     <For
@@ -881,7 +998,7 @@ export const RecipeDetail: Component<{
                           </span>
                         </div>
                         <p class={cn("mt-1", helperText)}>
-                          {fmtCost(r().costMillicents)} ·{" "}
+                          {fmtCost(r().costMillicents, t)} ·{" "}
                           <T>
                             <Var>
                               {(

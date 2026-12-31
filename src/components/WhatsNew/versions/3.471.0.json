@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat scrolling smooth",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reduce work when opening a conversation",
+          "description": "Chat delays a layout read until it needs to position distant messages, reducing work as a conversation opens."
+        }
+      ]
+    }
+  ]
+}

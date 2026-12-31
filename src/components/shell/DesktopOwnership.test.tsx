@@ -2,6 +2,7 @@ vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
     available: () => false,
+    agentsAvailable: () => false,
     sectionOf: () => undefined,
     create: async () => null,
     rename: async () => {},
@@ -160,6 +161,19 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
   }),
 }))
 
+// The account menu's usage forecast loads only once the menu opens on a plan.
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQuery: () => ({ data: undefined, isSuccess: false, isPending: false }),
+}))
+
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    query: { data: undefined },
+    snapshot: () => undefined,
+  }),
+}))
+
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
     data: { balance: 2_500_000_000, firstName: "Alan" },
@@ -276,6 +290,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     mode: "personal" as const,
     ready: true,
   }),
+  activeGraphCanChat: (graph: { canWrite: boolean; canChat?: boolean }) =>
+    graph.canChat ?? graph.canWrite,
 }))
 
 vi.mock("@/hooks/useFriends", () => {
@@ -324,6 +340,11 @@ vi.mock("@/hooks/useHomeScreen", async () => {
     },
     fileSuggestionReviewRequest: () => null,
     filesMemoryView,
+    filesRouteState: () => ({
+      category: "recents",
+      artifactId: null,
+      ownerAgentId: null,
+    }),
     filesReturnSurface: () => mocks.filesReturnSurface,
     mainSurface: () => mocks.mainSurface,
     memoriesTab: () => "subjects",
@@ -497,6 +518,7 @@ vi.mock("../files/FilesDirectory", () => ({
     artifacts: () => mocks.fileArtifacts,
     folderArtifacts: () => [],
     projects: () => [],
+    folderTotal: () => ({ count: mocks.fileArtifacts.length, more: false }),
     appDomainsProject: () => null,
     categoryLabel: () => "Docs",
     categoryPending: () => mocks.categoryPending,
@@ -637,7 +659,7 @@ describe("V2 desktop content ownership", () => {
       screen.getByText(/Select a friend to view their profile/)
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add friend" })).toBeVisible()
-    expect(screen.getByRole("heading", { name: "All Friends" })).toBeVisible()
+    expect(screen.getByRole("heading", { name: "All friends" })).toBeVisible()
   })
 
   it("renders the selected folder's files in the desktop main pane", async () => {
@@ -785,17 +807,18 @@ describe("V2 desktop content ownership", () => {
       within(sidebar).queryByRole("searchbox", { name: "Search library" })
     ).not.toBeInTheDocument()
 
-    // New ▾ offers documents, spreadsheets, uploads and app connections.
-    // Kobalte opens on pointer down/up.
+    // New ▾ offers documents, spreadsheets, apps from a template, uploads and
+    // app connections. Kobalte opens on pointer down/up.
     const newTrigger = within(header).getByRole("button", { name: "New" })
     await fireEvent.pointerDown(newTrigger, { button: 0, pointerType: "mouse" })
     await fireEvent.pointerUp(newTrigger, { button: 0, pointerType: "mouse" })
     await fireEvent.click(newTrigger)
     const menu = await screen.findByRole("menu")
-    expect(within(menu).getAllByRole("menuitem")).toHaveLength(4)
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(5)
     for (const name of [
       "Document",
       "Spreadsheet",
+      "App from template",
       "Upload files",
       "Connect an app",
     ])
@@ -1127,9 +1150,13 @@ describe("V2 desktop content ownership", () => {
           level: 2,
         })
         expect(heading).toBeVisible()
+        // The shell header titles the page; the list names itself only once.
+        expect(
+          screen.getByRole("heading", { name: "Memories", level: 1 })
+        ).toHaveAttribute("data-header-page-title")
         expect(
           screen.getAllByRole("heading", { name: "Memories" })
-        ).toHaveLength(1)
+        ).toHaveLength(2)
         const header = heading.closest("header")!
         expect(
           within(header).getByRole("button", { name: "Back to Library" })

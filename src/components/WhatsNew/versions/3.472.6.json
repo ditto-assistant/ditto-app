@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your chat open when student search fails",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover from student search errors",
+          "description": "If opening a student chat from mobile search fails, your current conversation stays open and you’ll see an error so you can try again."
+        }
+      ]
+    }
+  ]
+}

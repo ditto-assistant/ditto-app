@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep lists in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See current items in your lists",
+          "description": "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries."
+        }
+      ]
+    }
+  ]
+}

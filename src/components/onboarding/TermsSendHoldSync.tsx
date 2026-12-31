@@ -88,6 +88,7 @@ export default function TermsSendHoldSync() {
       writeTermsConsentSnapshot(uid, "owed")
     }
     if (terms !== "error") return
+    if (untrack(() => tos.blocked)) return
     // Re-read with backoff while the read keeps failing; an answer stops it.
     let attempt = 0
     let timer: ReturnType<typeof setTimeout>
@@ -103,7 +104,19 @@ export default function TermsSendHoldSync() {
       }, delay)
     }
     schedule()
-    return () => clearTimeout(timer)
+    // Reconnected: read now rather than at the end of a long delay. The query
+    // client does not do it for a page that was opened offline.
+    const reconnected = () => {
+      clearTimeout(timer)
+      attempt = 0
+      retry()
+      schedule()
+    }
+    window.addEventListener("online", reconnected)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener("online", reconnected)
+    }
   })
   onCleanup(() => publishTermsSendHold(null))
   return null

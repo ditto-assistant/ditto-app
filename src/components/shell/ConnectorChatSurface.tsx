@@ -6,6 +6,7 @@ import {
   localSelection,
   resolveConversationAccountId,
 } from "@/desktop/local-chat-state"
+import PixelTyping from "@/components/pixel3d/PixelTyping"
 import {
   extractLocalMessageId,
   localError,
@@ -72,6 +73,7 @@ import {
   parseDiscordSessionDisplay,
 } from "@/lib/discordMedia"
 import "./DiscordDirectory.css"
+import type { ConnectorSendOrigin } from "@/api/connectorSendOrigins"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
@@ -120,6 +122,7 @@ import type {
 } from "@/lib/composerDrafts"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
 import ComposerFrame from "@/components/shell/ComposerFrame"
+import ConnectorSentBy from "@/components/shell/ConnectorSentBy"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -196,6 +199,7 @@ import {
   groupMeMessageParts,
 } from "@/lib/groupMeMessageParts"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { useConnectorSendOrigins } from "@/hooks/useConnectorSendOrigins"
 import {
   CONNECTOR_LONG_PRESS_MS,
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -2363,6 +2367,8 @@ const PlatformMessageRow: Component<{
   scopeKey: string
   localDiscord?: LocalDiscordAttachmentContext
   refreshDiscordUrl?: (url: string) => Promise<string | null>
+  /** What sent this message, when an agent or workflow did. */
+  sentBy?: ConnectorSendOrigin
 }> = (props) => {
   const t = useT()
   const item = () => props.item
@@ -3255,6 +3261,9 @@ const PlatformMessageRow: Component<{
             {connectorTimeLabel(item().sentAt)}
           </time>
         </Show>
+        <Show when={props.sentBy}>
+          {(origin) => <ConnectorSentBy origin={origin()} />}
+        </Show>
         {/* Inside the bubble column so the bar opens directly below the
             message (and its attachments), aligned with its bubble. */}
         <MessageActions
@@ -4033,6 +4042,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       onSendSuccess: onThreadSendSuccess,
     }
   )
+  const sentBy = useConnectorSendOrigins(
+    () => props.session,
+    () => thread.messages()
+  )
   // A receipt may arrive over realtime/refetch after the HTTP deadline. It
   // still confirms the captured operation; do not leave a delivered draft
   // inviting another retry, or consume edits made since that operation.
@@ -4643,6 +4656,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       | { kind: "private"; id: string; sentAt: Date; memory: Memory }
     >
   >([])
+  // The conversation whose loaded transcript `stableItems` holds. The rows are
+  // copied by the effect below, one pass after a switch or a load, so until
+  // this matches they are the previous conversation's rows, or none at all.
+  const [stableItemsSessionID, setStableItemsSessionID] = createSignal<
+    string | null
+  >(null)
   createEffect(
     () => {
       const next = buildConnectorChatItems(thread.messages()).map((item) => ({
@@ -4680,10 +4699,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         if (timeline[index - 1]?.kind === "private") item.continuation = false
         if (timeline[index + 1]?.kind === "private") item.endOfRun = true
       }
-      return structuredClone(snapshot(timeline))
+      return {
+        timeline: structuredClone(snapshot(timeline)),
+        sessionID: thread.isPending() ? null : props.session.id,
+      }
     },
-    (timeline) => {
+    ({ timeline, sessionID }) => {
       setStableItems(reconcile(timeline, "id"))
+      setStableItemsSessionID(sessionID)
     }
   )
   const items = () => stableItems
@@ -5288,7 +5311,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     () => ({
       sessionID: props.session.id,
       count: items().length,
-      loading: thread.isPending(),
+      // Rows that are not this conversation's yet count as loading. Reading
+      // them as settled dropped the remembered place on every return: they
+      // looked like an empty chat, or like one without the remembered row.
+      loading:
+        thread.isPending() || stableItemsSessionID() !== props.session.id,
     }),
     ({ sessionID, count, loading }) => {
       // A transcript reloading in place (a cache reset of this thread) refills
@@ -5347,7 +5374,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
 
-  const loadOlder = (): void => {
+  const loadOlder = (retried = false): void => {
     const el = scrollRef
     if (
       !el ||
@@ -5415,8 +5442,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           onRetry: () => {
             if (props.session.id !== anchor.sessionID) return
             olderLoadFailed = false
-            loadOlder()
+            loadOlder(true)
           },
+          // Scrolling loads these pages; only a pressed retry asks for one.
+          background: !retried,
         })
       })
       .finally(() => {
@@ -6770,6 +6799,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         item={item()}
                         platform={platform()}
                         compact={compactConversation()}
+                        sentBy={sentBy(item().message)}
                         parent={connectorReplyParent(
                           thread.messages(),
                           item().message.replyToMessageId
@@ -6860,11 +6890,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             data-testid="connector-typing"
             data-progress-kind={replyProgress()?.kind}
           >
-            <span class="connector-typing-dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
+            {/* Only Ditto is a Pixel: people and other bots keep the dots. */}
+            <Show
+              when={replyProgress()?.kind === "ditto"}
+              fallback={<TypingDots />}
+            >
+              <PixelTyping activity="writing">
+                <TypingDots />
+              </PixelTyping>
+            </Show>
             {label()}
           </p>
         )}
@@ -7323,7 +7357,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                   <DropdownMenuItem
                     class="composer-menu-item"
                     disabled={attachDisabledReason() !== ""}
-                    onClick={() => setRecording(true)}
+                    onSelect={() => setRecording(true)}
                     title={attachDisabledReason() || undefined}
                     data-testid="composer-record"
                   >
@@ -7469,3 +7503,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 }
 
 export default ConnectorChatSurface
+
+function TypingDots() {
+  return (
+    <span class="connector-typing-dots" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}

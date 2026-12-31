@@ -15,6 +15,7 @@ import {
 import { Subject } from "@/types/common"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { withMemoryGraph } from "@/lib/memoryGraph"
 
 interface UnifiedSearchState {
   isSearching: boolean
@@ -76,7 +77,8 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
   })
 
   const search = async (term: string) => {
-    if (!user()?.uid || !term.trim()) return
+    const uid = user()?.uid
+    if (!uid || !term.trim()) return
 
     // Capture the active graph alias ONCE so every downstream call in this
     // search scopes to the same KG, even if the user switches mid-flight.
@@ -200,13 +202,13 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       for (const memory of [...directMemories, ...subjectLinkedMemories]) {
         if (!seenIds.has(memory.id)) {
           seenIds.add(memory.id)
-          mergedMemories.push(memory)
+          mergedMemories.push(withMemoryGraph(memory, uid, kg))
         }
       }
 
       const hasError =
-        subjectsResult.status === "rejected" &&
-        memoriesResult.status === "rejected"
+        memoriesResult.status === "rejected" &&
+        (subjectsResult.status === "rejected" || !!subjectsResult.value.err)
 
       // A newer search superseded this one (e.g. graph switched mid-flight);
       // discard these results so the latest invocation's state wins.

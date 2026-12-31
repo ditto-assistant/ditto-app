@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose memory context more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell subjects and memories apart",
+          "description": "When adding context to a Ditto or agent, search results distinguish subjects from saved memories. Searches with no matches now clearly report that there are no results."
+        }
+      ]
+    }
+  ]
+}

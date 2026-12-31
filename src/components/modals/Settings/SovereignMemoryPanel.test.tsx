@@ -1,3 +1,4 @@
+import "@/test/webLocks"
 import "@/test/nodeWebCrypto"
 import "fake-indexeddb/auto"
 /// <reference lib="dom" />
@@ -210,7 +211,7 @@ describe("SovereignMemoryPanel confirmations", () => {
     await fireEvent.click(screen.getByTestId("sovereign-finish"))
     await waitFor(() =>
       expect(toastMock.success).toHaveBeenCalledWith(
-        "Sovereign Memory is on. Your devices now encrypt your memories."
+        "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you."
       )
     )
     // The enrolled panel took over: the card and its own message are gone.
@@ -218,7 +219,10 @@ describe("SovereignMemoryPanel confirmations", () => {
     expect(screen.queryByTestId("sovereign-setup")).toBeNull()
   })
 
-  it("confirms a restore with the number of memories decrypted", async () => {
+  it.each([
+    ["lost its keys", false],
+    ["holds an earlier setup that never finished", true],
+  ])("confirms a restore when this browser %s", async (_, leftover) => {
     const { code } = await enrollThisBrowser()
     // Another device wrote two memories; this browser then loses its keys.
     const writer = createMemoryDeviceStore()
@@ -238,7 +242,18 @@ describe("SovereignMemoryPanel confirmations", () => {
         kgId: `user_memories_${uid}`,
         ops: [{ id, value: { text: id } }],
       })
-    await createBrowserDeviceStore().wipe(uid)
+    const browser = createBrowserDeviceStore()
+    await browser.wipe(uid)
+    if (leftover) {
+      // Another root, and no mark, as a released app leaves it.
+      const vault = relayRef.current
+      relayRef.current = createMemoryRelay(uid)
+      await enrollThisBrowser()
+      relayRef.current = vault
+      const { confirmedDevice: _confirmed, ...state } =
+        await browser.loadState(uid)
+      await browser.saveState(uid, state)
+    }
     mount(() => <SovereignMemoryPanel />)
     await fireEvent.input(await screen.findByLabelText("Recovery code"), {
       target: { value: code },
@@ -276,7 +291,7 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     const phoneRow = rows.find(
       (row) => row.dataset.deviceId === phone.deviceId
     )!
-    expect(thisRow).toHaveTextContent("This device")
+    await waitFor(() => expect(thisRow).toHaveTextContent("This device"))
     expect(thisRow.querySelector("[data-testid=sovereign-revoke]")).toBeNull()
     expect(screen.getByTestId("sovereign-web-ephemeral")).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
@@ -347,12 +362,22 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
       legacyServerWrapPresent: false,
       mpcAvailable: false,
     })
-    cleanup()
-    mount(() => <SovereignMemoryPanel />)
-    expect(
-      await screen.findByTestId("sovereign-roster-error")
-    ).toBeInTheDocument()
-    expect(screen.queryAllByTestId("sovereign-roster-device")).toHaveLength(0)
+    // The same for a device an earlier app left without any mark.
+    const browser = createBrowserDeviceStore()
+    for (const marked of [true, false]) {
+      if (!marked) {
+        const { confirmedDevice: _confirmed, ...state } =
+          await browser.loadState(uid)
+        await browser.saveState(uid, state)
+      }
+      cleanup()
+      mount(() => <SovereignMemoryPanel />)
+      expect(
+        await screen.findByTestId("sovereign-roster-error")
+      ).toBeInTheDocument()
+      expect(screen.queryAllByTestId("sovereign-roster-device")).toHaveLength(0)
+      expect(screen.queryByLabelText("Recovery code")).toBeNull()
+    }
   })
 
   it("does not blame the signature check when the relay is unreachable", async () => {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Download and rename files more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save files from the Library row menu",
+          "description": "Downloading from a Library row now saves the file directly instead of opening its storage link. Imported text files download without an extra `.md` suffix, and renaming a `.txt` file without an extension keeps the `.txt` extension."
+        }
+      ]
+    }
+  ]
+}

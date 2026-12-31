@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make desktop labels easier to read",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use sentence case across desktop",
+          "description": "Desktop labels now use sentence case in the app catalog, browser and compute controls, and subscription options for clearer, more consistent wording."
+        }
+      ]
+    }
+  ]
+}

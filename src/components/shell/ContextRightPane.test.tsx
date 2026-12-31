@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   previewTarget: (() => null) as () => PreviewTarget,
   setPreviewTarget: (() => {}) as (value: PreviewTarget) => void,
   activeThreadId: null as string | null,
+  desktop: false,
 }))
 
 vi.mock("@/components/files/FilesDirectory", () => ({
@@ -65,12 +66,35 @@ vi.mock("@/components/files/FilePreview", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => mocks.activeThreadId }),
 }))
+vi.mock("@/hooks/useMediaQuery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useMediaQuery")>()),
+  useMediaQuery: () => () => mocks.desktop,
+}))
+vi.mock("@/components/agents/OwnerAccountNotice", () => ({
+  SharedAgentAccountNotice: () => <p role="note" />,
+}))
 vi.mock("./ChatMemorySavingToggle", () => ({ default: () => null }))
 vi.mock("./CloudComputerRow", () => ({ default: () => null }))
 vi.mock("./ThreadSubagents", () => ({ default: () => null }))
 vi.mock("./ChatSearchMedia", () => ({
   default: (props: { threadId: string }) => (
-    <section aria-label="Search this chat" data-thread={props.threadId} />
+    <>
+      <section aria-label="Search this chat" data-thread={props.threadId} />
+      <section aria-label="Conversation context">
+        <input aria-label="Retained context control" />
+        <button
+          onClick={() =>
+            mocks.setPreviewTarget({
+              artifactId: "conversation-file",
+              agentId: "main",
+              artifact: null,
+            })
+          }
+        >
+          Open conversation file
+        </button>
+      </section>
+    </>
   ),
 }))
 vi.mock("./ConversationContext", () => ({
@@ -78,22 +102,6 @@ vi.mock("./ConversationContext", () => ({
     <details>
       <summary>Memories used 1</summary>
     </details>
-  ),
-  default: () => (
-    <section aria-label="Conversation context">
-      <input aria-label="Retained context control" />
-      <button
-        onClick={() =>
-          mocks.setPreviewTarget({
-            artifactId: "conversation-file",
-            agentId: "main",
-            artifact: null,
-          })
-        }
-      >
-        Open conversation file
-      </button>
-    </section>
   ),
 }))
 vi.mock("./useActiveChatContact", () => ({
@@ -157,6 +165,7 @@ describe("ContextRightPane", () => {
     mocks.setPreviewTarget = (target) =>
       setPreview(target && { ...target, inChatDetails: true })
     mocks.contact = () => undefined
+    mocks.desktop = false
     mocks.showList.mockImplementation(() => {
       setPreview(null)
       setRightSidebarOpen(false)
@@ -197,6 +206,23 @@ describe("ContextRightPane", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("carries the owner's account note only where the message field is covered", () => {
+    mocks.desktop = true
+    render(() => <ContextRightPane />)
+    expect(screen.queryByRole("note")).toBeNull()
+    setRightSidebarFullscreen(true)
+    flush()
+    expect(screen.getByRole("note")).toBeInTheDocument()
+    setRightSidebarFullscreen(false)
+    flush()
+    expect(screen.queryByRole("note")).toBeNull()
+  })
+
+  it("carries the owner's account note on a phone", () => {
+    render(() => <ContextRightPane />)
+    expect(screen.getByRole("note")).toBeInTheDocument()
+  })
+
   it("expands and restores the library in place", async () => {
     render(() => <ContextRightPane headerDrawer />)
     const overview = screen.getByRole("region", {
@@ -213,6 +239,16 @@ describe("ContextRightPane", () => {
     expect(screen.getByRole("region", { name: "Chat details overview" })).toBe(
       overview
     )
+  })
+
+  it("offers no size control when it already fills the screen", () => {
+    render(() => <ContextRightPane headerDrawer fullScreen />)
+    expect(
+      screen.queryByRole("button", { name: "Expand chat details" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Close chat details" })
+    ).toBeVisible()
   })
 
   it("shows the chat overview with a Library preview still selected", async () => {

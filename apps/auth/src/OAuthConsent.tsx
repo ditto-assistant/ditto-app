@@ -17,6 +17,7 @@ import {
   skipsConsent,
   urlClientHosts,
 } from "@/lib/oauthConsent"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
 import { requestsSpending } from "@/lib/oauthSpendingConsent"
@@ -63,9 +64,10 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
   const agents = () => [
     {
       id: MAIN_AGENT_ID,
-      name:
-        data()?.agents.find((agent) => agent.id === MAIN_AGENT_ID)?.name ||
-        t(msg("Main Agent")),
+      name: mainAgentVisibleName(
+        data()?.agents.find((agent) => agent.id === MAIN_AGENT_ID)?.name,
+        t(msg("Ditto"))
+      ),
     },
     ...(data()?.agents ?? []).filter(
       (agent) => agent.id !== MAIN_AGENT_ID && isAttachableAgent(agent)
@@ -74,18 +76,14 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
 
   return (
     <Card class="mx-auto w-full max-w-lg" data-testid="auth-oauth-consent">
-      <CardHeader class="text-center">
-        <div class="mb-3 flex justify-center">
+      <CardHeader class="oauth-identity">
+        <div class="oauth-icon">
           <Show
             when={profile()?.iconUrl}
-            fallback={<ShieldCheck class="h-12 w-12 text-primary" />}
+            fallback={<ShieldCheck class="h-6 w-6 text-primary" />}
           >
             {(icon) => (
-              <img
-                src={icon()}
-                alt=""
-                class="h-16 w-16 rounded-2xl border border-border object-cover"
-              />
+              <img src={icon()} alt="" class="h-full w-full object-cover" />
             )}
           </Show>
         </div>
@@ -108,11 +106,6 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
             </Show>
           </h1>
         </CardTitle>
-        <p class="mt-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-          <T>
-            <Var>{appName()}</Var> is asking to access your Ditto account.
-          </T>
-        </p>
         <Show when={profile()?.ownerName}>
           <p class="text-xs text-muted-foreground">
             <T>
@@ -231,8 +224,11 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
             >
               <ConsentRequestFields page={props.page} />
               <Show when={listedScopes().length > 0}>
+                <h2 class="text-sm font-semibold">
+                  <T>Requested permissions</T>
+                </h2>
                 <ul
-                  class="space-y-3 rounded-lg border border-border p-3 text-sm"
+                  class="oauth-permissions text-sm"
                   aria-label={t(msg("Requested permissions"))}
                 >
                   <For each={listedScopes()}>
@@ -788,7 +784,7 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                 </p>
               </fieldset>
 
-              <div class="flex gap-3">
+              <div class="oauth-decisions flex gap-3">
                 <Button
                   type="submit"
                   class="min-h-11 flex-1"

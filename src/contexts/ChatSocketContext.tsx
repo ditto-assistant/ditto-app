@@ -38,6 +38,7 @@ import {
   onCleanup,
   useContext,
 } from "solid-js"
+import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
 import { toast } from "@/lib/toast"
 import { applyChatCardRealtimeEvent } from "@/lib/chatCardState"
 import {
@@ -75,9 +76,16 @@ import {
   isOutOfCreditsErrorCode,
   isProviderKeyFundsErrorCode,
   notifyError,
+  sendErrorFeedback,
   toUserFacingError,
 } from "@/lib/errors"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import {
+  requestSettings,
+  requestThread,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
 import { FLAG_COMPOSER_SINGLE_SEND_GUARD } from "@/api/features"
@@ -87,6 +95,7 @@ import { useCachedFeature } from "@/hooks/useFeatures"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
 import { useThreads } from "@/hooks/useThreads"
 import {
+  activeThreadChatTopic,
   activeThreadChatTopicForGraph,
   chatEventInvalidations,
   chatQueueKey,
@@ -100,6 +109,7 @@ import {
   invalidateConnectorQuery,
   isPairFinalizedEvent,
   isTerminalQueueMessage,
+  joinedTurnIDOf,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -111,6 +121,7 @@ import {
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
 import {
+  refreshAgentDirectoryAfterDeletes,
   refreshAgentDirectoryHeads,
   refreshSessionsKeepingDirectoryPages,
 } from "@/hooks/useChatAgentDirectory"
@@ -122,6 +133,12 @@ import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { wasUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
+import {
+  failedAgainAfterRetry,
+  isTurnStillFailed,
+  retryFailedTurn,
+} from "@/lib/retryFailedTurn"
+import { isWorkflowRunWake, workflowRunWakeError } from "@/lib/workflowRunWake"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
@@ -220,7 +237,8 @@ export function surfaceFailedMessageEvent(
   event: ChatSocketEvent,
   uid: string,
   failedMessageToasts: Set<string>,
-  t: TranslateFn
+  t: TranslateFn,
+  retryTurn?: (event: ChatSocketEvent) => Promise<void | false>
 ): void {
   if (!shouldToastFailedMessage(event, uid)) return
   const messageID = event.messageID || event.id || event.clientMessageID
@@ -228,11 +246,21 @@ export function surfaceFailedMessageEvent(
   const dedupKey = `${messageID}:${event.failedAt ?? ""}:${event.revision ?? 0}`
   if (failedMessageToasts.has(dedupKey)) return
   failedMessageToasts.add(dedupKey)
-  const failure = toUserFacingError(
-    { code: event.code ?? "generation_failed", ref: event.ref },
+  // Ditto's own turn about a workflow run: the person sent nothing, so there is
+  // no message to call unsent or to try again.
+  const workflowWake = isWorkflowRunWake(event)
+  const cause = toUserFacingError(
+    {
+      code: event.code ?? "generation_failed",
+      ref: event.ref,
+      spendLimitCompanyId: event.spendLimitCompanyId,
+    },
     t
   )
-  const title = t(msg("Message not sent"))
+  const failure = workflowWake
+    ? workflowRunWakeError(cause, event.code, t)
+    : cause
+  const title = workflowWake ? failure.title : t(msg("Message not sent"))
   const openBilling = () => {
     toggleNotificationsPopover(false)
     requestSettings("usage")
@@ -300,10 +328,60 @@ export function surfaceFailedMessageEvent(
     )
     return
   }
-  const primary =
-    failure.action && failure.action !== "retry" && failure.action !== "wait"
-      ? errorPrimaryAction(failure, t, { where: "Chat" })
-      : undefined
+  // The copy says to try again, so the notice has to offer it: the person may
+  // be in another chat, away from the failed card and its Retry button.
+  // A failure with its own fix (a plan, a key) keeps that fix below.
+  const retryIsTheFix =
+    !failure.action || failure.action === "retry" || failure.action === "wait"
+  if (
+    !workflowWake &&
+    retryTurn &&
+    event.retryable &&
+    failure.retryable &&
+    retryIsTheFix
+  ) {
+    const retryLabel = t(msg("Try again"))
+    const feedbackLabel = t(msg("Send feedback"))
+    const failedAt = new Date(event.failedAt ?? "")
+    const retry = () => retryTurn(event)
+    const sendFeedback = () => {
+      toggleNotificationsPopover(false)
+      sendErrorFeedback(failure, t, "Chat", failedAt)
+    }
+    const notice = failedAgainAfterRetry(event)
+      ? {
+          ...failure,
+          message: t(
+            msg(
+              "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved."
+            )
+          ),
+        }
+      : failure
+    // One entry, no separate toast: filing it already shows it. A second notice
+    // would still offer "Try again" after the first one was used.
+    fileErrorNotification(notice, {
+      where: "Chat",
+      occurrence: dedupKey,
+      actions: [
+        { id: "retry", label: retryLabel, role: "primary" },
+        ...(notice.reportable
+          ? [
+              {
+                id: "send_feedback",
+                label: feedbackLabel,
+                role: "secondary" as const,
+              },
+            ]
+          : []),
+      ],
+      runtime: { actions: { retry, send_feedback: sendFeedback } },
+    })
+    return
+  }
+  const primary = !retryIsTheFix
+    ? errorPrimaryAction(failure, t, { where: "Chat" })
+    : undefined
   toast.error(title, {
     description: failure.message,
     duration: 10_000,
@@ -663,11 +741,73 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       operation: t(msg("Something went wrong with the chat connection.")),
       where: "Chat connection",
       transient: true,
+      background: true,
     })
   }
 
   function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
-    surfaceFailedMessageEvent(event, uid, failedMessageToasts, t)
+    surfaceFailedMessageEvent(event, uid, failedMessageToasts, t, (failed) =>
+      retryFromNotice(failed, uid)
+    )
+  }
+
+  function openPersonalChat(threadID: string) {
+    runAfterSurfaceLeave(() => {
+      setActiveGraphAlias("main")
+      setMainSurface("chat")
+      requestThread({ graphId: "", sessionId: threadID })
+    })
+  }
+
+  /** "Try again" on a failure notice, for a turn in any chat. */
+  async function retryFromNotice(
+    event: ChatSocketEvent,
+    uid: string
+  ): Promise<void | false> {
+    const agentID = event.agentID || event.threadID || MAIN_SESSION_ID
+    const sessionID = agentID === MAIN_SESSION_ID ? null : agentID
+    const graphID = event.graphID ?? ""
+    if (!isTurnStillFailed(queryClient, event, graphID, agentID)) {
+      toast.info(t(msg("This message no longer needs a retry.")))
+      return
+    }
+    const client = currentClient
+    const isOpen = activeKgID() === "" && activeThreadId() === agentID
+    try {
+      if (
+        !(await sharedAgentNoteWasShown(
+          agentID,
+          () => event.graphID,
+          t,
+          isOpen ? undefined : () => openPersonalChat(agentID)
+        ))
+      )
+        return false
+      if (
+        currentUid !== uid ||
+        currentClient !== client ||
+        !isTurnStillFailed(queryClient, event, graphID, agentID)
+      )
+        return false
+      await retryFailedTurn({
+        event,
+        client: currentClient,
+        queryClient,
+        conversation,
+        topic: activeThreadChatTopic(graphID, uid, sessionID),
+        agentID,
+        sessionID,
+        graphID,
+      })
+      toast.success(t(msg("Message queued")))
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't retry this message")),
+        where: "Chat › failure notice",
+      })
+      // Keeps the notice, so its button still works.
+      return false
+    }
   }
 
   function teardownClient() {
@@ -708,6 +848,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       conversation.invalidateAllConversations()
     }
   )
+
+  // The socket says nothing about a deleted message, so the agent pane's
+  // latest messages are re-read here.
+  onCleanup(refreshAgentDirectoryAfterDeletes(queryClient))
 
   // ONE socket per authed app session: create on sign-in, close on sign-out.
   // Keyed on the uid VALUE (not the user object identity) so auth-token
@@ -928,6 +1072,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (snapshotPatches) {
           applyQueuePatches(snapshotPatches)
           for (const link of queueSnapshotCompletedPairs(event)) {
+            if (link.joinedTurnID) {
+              conversation.discardCommandMessage(
+                link.agentID,
+                link.graphID,
+                link.turnID
+              )
+              continue
+            }
             conversation.adoptQueuedTurnPair?.(
               link.agentID,
               link.graphID,
@@ -940,6 +1092,38 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         const messagePatches = planQueueMessage(event)
         if (messagePatches) {
           applyQueuePatches(messagePatches)
+        }
+
+        if (event.type === "message") {
+          const sessionID = event.agentID || event.threadID
+          const turnID = event.turnID || event.messageID || event.id
+          const joinedTurnID = joinedTurnIDOf(event)
+          if (joinedTurnID && sessionID && turnID) {
+            // This message was put into the reply of the turn that was running
+            // when it was sent. It has no reply of its own to settle here.
+            if (isTerminalQueueMessage(event)) {
+              conversation.discardCommandMessage(
+                sessionID,
+                event.graphID,
+                turnID
+              )
+            } else {
+              conversation.addRemoteUserMessage?.(
+                sessionID,
+                {
+                  id: turnID,
+                  clientMessageID: event.clientMessageID,
+                  content: event.content,
+                },
+                event.graphID,
+                { turnID: joinedTurnID }
+              )
+            }
+            return
+          }
+          // The reply it had joined ended without it: it runs by itself.
+          if (turnID && event.status !== "queued")
+            conversation.releaseJoinedMessage?.(turnID)
         }
 
         // A Code continuation starts with this exact durable queue row before
@@ -1080,6 +1264,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             conversation.isLocalEcho(sessionId, clientMessageID, graphID),
           activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
           wasStopRequested: wasTurnStopRequested,
+          t,
         })
         if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
           return
@@ -1095,6 +1280,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               turnKey
             )
             const adoptedTurnID = streamPlan.identity?.turnID
+            if (adoptedTurnID)
+              conversation.releaseJoinedMessage?.(adoptedTurnID)
             const adoptedLocal =
               singleSendGuardEnabled() && event.clientMessageID && adoptedTurnID
                 ? (conversation.adoptSendingCommandMessage?.(
@@ -1176,6 +1363,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               )
               announceStrongestModel(streamPlan.data, t)
             }
+          } else if (streamPlan.phase === "user-message") {
+            conversation.addRemoteUserMessage?.(
+              streamPlan.sessionId,
+              streamPlan.data,
+              streamPlan.graphId,
+              streamPlan.identity
+            )
           } else if (streamPlan.phase === "tool-call-progress") {
             conversation.addRemoteToolCallProgress(
               streamPlan.sessionId,

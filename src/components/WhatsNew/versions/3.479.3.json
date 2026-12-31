@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep group chats reliable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your group chat when you cancel starting a new chat",
+          "description": "If you cancel leaving a group chat to start a new one, the group chat now stays open."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep messages visible while replies finish",
+          "description": "When several replies are in progress, receiving one finished message no longer clears another reply that is still streaming."
+        },
+        {
+          "type": "improved",
+          "title": "Get one clear result when inviting people",
+          "description": "If some group chat invitations fail, Ditto now shows one message naming everyone the invite could not reach instead of a separate alert for each person."
+        }
+      ]
+    }
+  ]
+}

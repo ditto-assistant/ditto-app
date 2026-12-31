@@ -10,6 +10,8 @@ import {
 import type { FriendUser } from "@/api/friends"
 import { Input } from "@/components/ui/input"
 import { useUserSearch } from "@/hooks/useFriends"
+import { useT } from "@/i18n"
+import { peopleSearchLimitLine } from "@/lib/errors/limitRefusal"
 import { cn } from "@/lib/utils"
 
 /** A search hook compatible with useUserSearch: takes a term, returns results. */
@@ -19,6 +21,7 @@ type SuggestionSource = (term: Accessor<string>) => {
   isRefetchError: boolean
   isLoading: boolean
   isPending: boolean
+  error?: unknown
 }
 
 /**
@@ -36,6 +39,8 @@ export const UsernameAutocomplete: Component<{
   onSelect: (username: string) => void
   placeholder?: string
   "aria-label"?: string
+  "aria-invalid"?: "true"
+  "aria-describedby"?: string
   /** Optional submit-on-Enter (when the dropdown isn't capturing it). */
   onEnter?: () => void
   /**
@@ -45,6 +50,7 @@ export const UsernameAutocomplete: Component<{
   useSuggestions?: SuggestionSource
   class?: string
 }> = (props) => {
+  const t = useT()
   const [open, setOpen] = createSignal(false)
   const term = () => props.value.trim().replace(/^@/, "")
   // The source is fixed for the component's lifetime, so calling it once here is
@@ -57,6 +63,10 @@ export const UsernameAutocomplete: Component<{
   const results = createMemo<FriendUser[]>(() =>
     term().length >= 2 && !search.isPending ? (queryData(search) ?? []) : []
   )
+  const limitLine = () =>
+    open() && !search.isPending && results().length === 0
+      ? peopleSearchLimitLine(search.error, t)
+      : undefined
   const show = () =>
     open() && term().length >= MIN_CHARS && results().length > 0
 
@@ -66,6 +76,8 @@ export const UsernameAutocomplete: Component<{
         value={props.value}
         placeholder={props.placeholder}
         aria-label={props["aria-label"]}
+        aria-invalid={props["aria-invalid"]}
+        aria-describedby={props["aria-describedby"]}
         autocomplete="off"
         onInput={(e) => {
           props.onInput(e.currentTarget.value)
@@ -83,6 +95,16 @@ export const UsernameAutocomplete: Component<{
           }
         }}
       />
+      <Show when={limitLine()}>
+        {(line) => (
+          <p
+            role="status"
+            class="absolute z-50 mt-1 w-full rounded-md border border-border bg-popover px-3 py-2 text-sm text-muted-foreground shadow-md"
+          >
+            {line()}
+          </p>
+        )}
+      </Show>
       <Show when={show()}>
         <ul class="absolute z-50 mt-1 max-h-56 w-full overflow-auto rounded-md border border-border bg-popover py-1 shadow-md">
           <For each={results()}>

@@ -7,8 +7,10 @@ import {
   chatLaunchableMachines,
   defaultRoute,
   harnessDisplayName,
+  harnessSupportsChat,
   launchableMachines,
   launchCodingTasks,
+  launchNeedsEndpoint,
   machineDefaults,
   machineNeedsEndpoint,
   orderedByosHarnesses,
@@ -461,5 +463,40 @@ describe("BYOS chat launcher helpers", () => {
       sessionMode: "chat",
       project: "__ditto_chat__",
     })
+  })
+})
+
+describe("T3 Code", () => {
+  const t3 = {
+    id: "t3code",
+    installed: true,
+    startable: true,
+    signedIn: null,
+    inference: ["native"],
+  }
+
+  it("runs in a project, on its own route, with no Ditto endpoint", () => {
+    const mac = host({
+      inventory: { harnesses: [t3], projects: ["app"] },
+    })
+    expect(byosMachineDefaults(mac)).toEqual({
+      harness: "t3code",
+      inference: "native",
+      sessionMode: "coding",
+      project: "app",
+    })
+    expect(harnessDisplayName("t3code")).toBe("T3 Code")
+    expect(harnessSupportsChat("t3code")).toBe(false)
+    expect(harnessSupportsChat("codex")).toBe(true)
+    expect(launchNeedsEndpoint(mac, "t3code")).toBe(false)
+    expect(launchNeedsEndpoint(mac, "codex")).toBe(true)
+  })
+
+  it("is not offered on a computer without projects", () => {
+    const codex = { ...t3, id: "codex", signedIn: true }
+    const only = host({ inventory: { harnesses: [t3], projects: [] } })
+    expect(chatLaunchableMachines([only])).toEqual([])
+    const both = host({ inventory: { harnesses: [t3, codex], projects: [] } })
+    expect(orderedByosHarnesses(both)).toEqual(["codex"])
   })
 })

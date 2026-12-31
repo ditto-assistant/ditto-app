@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Workflow introductions on phones",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Make room for workflow intro text",
+          "description": "On narrow screens, workflow intro text stays readable because the controls move onto their own row when space is tight."
+        }
+      ]
+    }
+  ]
+}

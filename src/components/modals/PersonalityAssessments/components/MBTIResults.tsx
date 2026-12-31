@@ -93,7 +93,7 @@ const MBTIResults = (props: MBTIResultsProps) => {
         <div class="flex items-center gap-2">
           <User class="h-5 w-5 text-[var(--construction-purple-text)]" />
           <h2 class="text-xl font-semibold">
-            <T>MBTI Personality Results</T>
+            <T>MBTI personality results</T>
           </h2>
         </div>
       </div>
@@ -103,7 +103,7 @@ const MBTIResults = (props: MBTIResultsProps) => {
         <Card>
           <CardHeader>
             <CardTitle class="text-lg">
-              <T>Your Personality Type</T>
+              <T>Your personality type</T>
             </CardTitle>
           </CardHeader>
           <CardContent class="text-center space-y-4">
@@ -125,7 +125,7 @@ const MBTIResults = (props: MBTIResultsProps) => {
         <Card>
           <CardHeader>
             <CardTitle class="text-lg">
-              <T>Personality Dimensions</T>
+              <T>Personality dimensions</T>
             </CardTitle>
           </CardHeader>
           <CardContent class="space-y-6">

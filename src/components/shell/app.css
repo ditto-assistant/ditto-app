@@ -1148,230 +1148,6 @@ main#main-content:focus:not(:focus-visible) {
   color: var(--app-muted);
 }
 
-.workspace-menu {
-  display: flex;
-  flex-direction: column;
-  max-height: min(60vh, 420px);
-  min-width: min(280px, calc(100vw - 32px));
-  overflow: hidden;
-  padding: 6px;
-}
-
-.workspace-menu-list {
-  min-height: 0;
-  flex: 1 1 auto;
-  overflow-y: auto;
-}
-
-.workspace-menu-actions {
-  flex: 0 0 auto;
-  margin-top: 4px;
-  border-top: 1px solid var(--app-line);
-  padding-top: 4px;
-}
-
-.workspace-menu-group + .workspace-menu-group {
-  margin-top: 4px;
-  border-top: 1px solid var(--app-line);
-  padding-top: 4px;
-}
-
-.workspace-menu-label {
-  padding: 6px 10px 4px;
-  color: var(--app-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.workspace-menu-item {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  gap: 9px;
-  border-radius: 8px;
-  padding: 6px 10px;
-  color: var(--app-ink);
-  cursor: pointer;
-}
-
-.workspace-menu-item > .brand-icon {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  color: var(--app-muted);
-}
-
-.workspace-menu-text {
-  display: grid;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.workspace-menu-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.workspace-menu-text small {
-  overflow: hidden;
-  color: var(--app-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-}
-
-.workspace-menu-badge {
-  flex: 0 0 auto;
-  border-radius: var(--app-radius-pill);
-  padding: 2px 7px;
-  background: var(--app-raised);
-  color: var(--app-muted);
-  font-size: 10px;
-}
-
-.workspace-menu-check {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  color: var(--app-ink);
-}
-
-.workspace-menu-action {
-  display: flex;
-  min-height: 40px;
-  align-items: center;
-  gap: 9px;
-  border-radius: 8px;
-  padding: 6px 10px;
-  color: var(--app-ink);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.workspace-menu-action > .brand-icon {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  color: var(--app-muted);
-}
-
-/* The sheet header only exists on phones, where the menu fills the screen. */
-.workspace-menu-header {
-  display: none;
-}
-
-/* Phones: the space switcher opens as a full-screen sheet with roomy rows
-   instead of a cramped dropdown under the trigger. */
-@media (max-width: 719px) {
-  [data-popper-positioner]:has(> .workspace-menu) {
-    position: fixed !important;
-    inset: 0 !important;
-    z-index: 180 !important;
-    min-width: 0 !important;
-    transform: none !important;
-  }
-
-  .workspace-menu.workspace-menu {
-    width: 100vw;
-    max-width: none;
-    height: 100dvh;
-    max-height: none;
-    min-width: 0;
-    border: 0 !important;
-    border-radius: 0;
-    box-shadow: none !important;
-    padding: env(safe-area-inset-top, 0px) 12px
-      calc(12px + env(safe-area-inset-bottom, 0px));
-    animation: none;
-  }
-
-  .workspace-menu .workspace-menu-header {
-    display: flex;
-    flex: 0 0 auto;
-    min-height: 56px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 4px 4px 4px 12px;
-  }
-
-  .workspace-menu .workspace-menu-title {
-    color: var(--app-ink);
-    font-size: 20px;
-    font-weight: 680;
-  }
-
-  .workspace-menu .workspace-menu-close {
-    display: inline-flex;
-    width: 44px;
-    height: 44px;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: var(--app-radius-pill);
-    background: transparent;
-    color: var(--app-muted);
-    cursor: pointer;
-  }
-
-  .workspace-menu .workspace-menu-close:focus-visible {
-    outline: none;
-    box-shadow: var(--app-focus-ring);
-  }
-
-  .workspace-menu .workspace-menu-close > .brand-icon {
-    width: 20px;
-    height: 20px;
-  }
-
-  .workspace-menu .workspace-menu-list {
-    overscroll-behavior: contain;
-  }
-
-  .workspace-menu .workspace-menu-label {
-    padding: 14px 12px 6px;
-    font-size: 12px;
-  }
-
-  .workspace-menu .workspace-menu-item,
-  .workspace-menu .workspace-menu-action {
-    min-height: 56px;
-    gap: 14px;
-    border-radius: 12px;
-    padding-block: 10px;
-  }
-
-  .workspace-menu .workspace-menu-action {
-    padding-inline: 12px;
-    font-size: 16px;
-  }
-
-  .workspace-menu .workspace-menu-item > .brand-icon,
-  .workspace-menu .workspace-menu-action > .brand-icon {
-    width: 20px;
-    height: 20px;
-  }
-
-  .workspace-menu.workspace-menu .workspace-menu-name {
-    font-size: 16px;
-  }
-
-  .workspace-menu.workspace-menu .workspace-menu-text small {
-    font-size: 13px;
-  }
-
-  .workspace-menu .workspace-menu-actions {
-    margin-top: 8px;
-    padding-top: 8px;
-  }
-}
-
 /* The drawer stays inert until the later header-card rules establish its
    attached geometry. Sidebar selectors still use their compact dropdown. */
 :is(.header-memory-drawer, .header-notifications-drawer) {
@@ -1519,49 +1295,19 @@ main#main-content:focus:not(:focus-visible) {
 }
 
 .friend-selection-mark {
-  position: relative;
-  display: block;
-  width: 116px;
-  height: 72px;
-  margin-bottom: 8px;
-}
-
-.friend-selection-mark > span {
-  position: absolute;
-  top: 8px;
   display: grid;
   width: 56px;
   height: 56px;
+  margin-bottom: 8px;
   place-items: center;
-  border: 2px solid var(--app-surface);
   border-radius: 50%;
   background: var(--app-raised);
   color: var(--app-ink);
-  font-size: 12px;
-  font-weight: 760;
 }
 
-.friend-selection-mark > span:first-child {
-  left: 4px;
-}
-
-.friend-selection-mark > span:nth-child(2) {
-  right: 4px;
-}
-
-.friend-selection-mark > .friend-selection-icon {
-  z-index: 2;
-  top: 26px;
-  left: 38px;
-  width: 40px;
-  height: 40px;
-  background: var(--app-ink);
-  color: var(--app-surface);
-}
-
-.friend-selection-icon .brand-icon {
-  width: 21px;
-  height: 21px;
+.friend-selection-mark .brand-icon {
+  width: 24px;
+  height: 24px;
 }
 
 @media (max-height: 640px) and (orientation: landscape) {
@@ -3725,9 +3471,15 @@ button.search-result {
   font-size: 11px;
 }
 
-.gen-ui-field-error {
+/* Beats the help text rule above, which matches the error line too. */
+.gen-ui-field > .gen-ui-field-error {
   color: var(--app-danger, oklch(63% 0.2 25));
   font-weight: 600;
+}
+
+/* A tap moves focus to the whole question, which is not a control. */
+.gen-ui-field:focus {
+  outline: none;
 }
 
 /* An ungrouped run of fields must lay out exactly as it did before groups
@@ -4131,6 +3883,52 @@ button.search-result {
   height: 14px;
 }
 
+/* The link from an answer back to the card it answered. */
+.chat-message-card .gen-ui-provenance {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 5px 10px;
+  border: 1px solid var(--app-control-border);
+  border-radius: 999px;
+  background: var(--app-control-rest);
+  color: var(--app-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-message-card .gen-ui-provenance:hover {
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+.chat-message-card .gen-ui-provenance:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.gen-ui-provenance svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.gen-ui-provenance span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .chat-message-card .gen-ui-provenance {
+    min-height: 44px;
+  }
+}
+
 /* What the user already said, on the card itself. */
 .gen-ui-prior-answer {
   display: flex;
@@ -4323,6 +4121,13 @@ button.search-result {
 .notifications-view-all:focus-visible {
   outline: 2px solid currentcolor;
   outline-offset: 2px;
+}
+
+.notifications-footer {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  padding: 4px 16px 6px;
 }
 
 .notifications-list {
@@ -5661,6 +5466,11 @@ button.search-result {
   color: var(--app-chat-card-surface);
 }
 
+.gen-ui-item-mark[data-status="unselected"] {
+  border-color: var(--app-control-border);
+  background: transparent;
+}
+
 .gen-ui-item-mark .brand-icon {
   width: 16px;
   height: 16px;
@@ -5761,6 +5571,31 @@ button.search-result {
 }
 
 .gen-ui-action:focus-visible {
+  outline: 2px solid var(--app-chat-card-ink);
+  outline-offset: 2px;
+}
+
+.gen-ui-skip {
+  min-height: 44px;
+  justify-self: center;
+  align-self: center;
+  padding: 0 16px;
+  border-radius: var(--app-radius-pill);
+  color: var(--app-chat-card-muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.gen-ui-skip:not(:disabled):hover {
+  color: var(--app-chat-card-ink);
+}
+
+.gen-ui-skip:disabled {
+  cursor: default;
+  opacity: 0.54;
+}
+
+.gen-ui-skip:focus-visible {
   outline: 2px solid var(--app-chat-card-ink);
   outline-offset: 2px;
 }
@@ -6556,12 +6391,6 @@ button.search-result {
   gap: 2px;
 }
 
-.file-filter-agent-list {
-  max-height: 220px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 .file-filter-agent-group-label {
   padding: 10px 12px 4px;
   color: var(--app-text-tertiary);
@@ -6583,7 +6412,7 @@ button.search-result {
 }
 
 .file-filter-agent-option {
-  /* Keep hidden radios inside the nested list, not the outer menu's scroll area. */
+  /* Keep each hidden radio inside its row, so focusing it scrolls to the row. */
   position: relative;
 }
 
@@ -6983,7 +6812,20 @@ button.search-result {
   display: flex;
   min-height: 0;
   min-width: 0;
+  flex-direction: column;
   overflow-y: auto;
+}
+
+/* Content keeps its height and the pane scrolls. Only the empty state fills
+   the pane, so it stays centered. */
+.subject-detail-pane > :not(.desktop-owner-empty) {
+  flex: none;
+}
+
+/* Lines up with the subject title, which .memory-detail centers at 760px. */
+.subject-detail-pane > .memory-detail-back {
+  align-self: flex-start;
+  margin-left: max(16px, calc((100% - 760px) / 2 + 16px));
 }
 
 .memory-directory-controls {
@@ -9190,15 +9032,16 @@ button.search-result {
   padding-left: 34px;
 }
 
+/* Subjects are a short list, so the sheet scrolls and none are hidden. */
 .agent-options {
   display: flex;
-  max-height: 148px;
   flex-wrap: wrap;
   gap: 6px;
-  overflow-y: auto;
 }
 
 .agent-options.is-stacked {
+  max-height: 148px;
+  overflow-y: auto;
   flex-direction: column;
   flex-wrap: nowrap;
 }
@@ -9236,15 +9079,15 @@ button.search-result {
   color: var(--app-muted);
 }
 
-.agent-option:hover:not(:disabled),
+.agent-option:hover,
 .agent-option:focus-visible {
   background: var(--app-raised);
 }
 
 /* Already-seeded options stay visible so the list does not reflow on click. */
-.agent-option:disabled {
-  opacity: 0.42;
-  cursor: default;
+.agent-option[aria-pressed="true"] {
+  border-color: var(--app-ink);
+  background: var(--app-raised);
 }
 
 .agent-note {
@@ -11634,9 +11477,16 @@ html.dark .mobile-sidebar-wave {
   border-radius: inherit;
 }
 
-.settings-row-open:focus-visible {
-  outline: 2px solid var(--app-ink);
-  outline-offset: -3px;
+/* Drawn inside the row, because its card clips anything outside. Settings
+   replaces every button's outline with an outer ring, also !important, so
+   this has to outrank that rule or the row shows no focus at all. */
+.settings-row-open:focus-visible,
+.settings-panel-system
+  .settings-surface-scroll
+  .settings-row-open.settings-row-open:focus-visible {
+  outline: 2px solid var(--app-ink) !important;
+  outline-offset: -3px !important;
+  box-shadow: none !important;
 }
 
 .settings-row-open:disabled {
@@ -11658,6 +11508,16 @@ html.dark .mobile-sidebar-wave {
 
 .settings-action-row > .settings-row-meta > .settings-row-trailing {
   pointer-events: none;
+}
+
+.settings-row-chevron {
+  width: 8px;
+  height: 8px;
+  margin-inline: 4px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  color: var(--app-muted);
+  transform: rotate(45deg);
 }
 
 .settings-disclosure-content {
@@ -11844,7 +11704,8 @@ html.dark .mobile-sidebar-wave {
 
 @media (max-width: 1023px) {
   .settings-surface .settings-surface-scroll {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+    --settings-scroll-end-space: calc(96px + env(safe-area-inset-bottom));
+    padding-bottom: var(--settings-scroll-end-space) !important;
   }
 
   .settings-panel-system
@@ -17452,71 +17313,6 @@ html:is(.dark, :not(.dark))
   gap: 8px;
 }
 
-.workspace-menu-status {
-  display: grid;
-  grid-column: 1 / -1;
-  min-height: 76px;
-  align-content: center;
-  justify-items: start;
-  gap: 8px;
-  padding: 12px 10px;
-  color: var(--app-muted);
-  font-size: var(--app-font-control);
-}
-
-.workspace-menu-status p {
-  margin: 0;
-}
-
-.workspace-menu-retry {
-  min-width: 72px;
-  min-height: 44px;
-  border: 1px solid var(--app-line);
-  border-radius: var(--app-radius-control);
-  padding: 8px 14px;
-  background: var(--app-raised);
-  color: var(--app-ink);
-  font: inherit;
-  cursor: pointer;
-}
-
-.workspace-menu-retry:focus-visible {
-  outline: none;
-  box-shadow: var(--app-focus-ring);
-}
-
-.workspace-menu-retry:disabled {
-  cursor: progress;
-}
-
-.header-memory-drawer .workspace-menu-group {
-  min-width: 0;
-}
-
-.header-memory-drawer .workspace-menu-group + .workspace-menu-group {
-  margin-top: 0;
-  border-top: 1px solid var(--app-line);
-  padding-top: 8px;
-}
-
-.header-memory-drawer .workspace-menu-item {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-}
-
-.header-memory-drawer
-  .workspace-menu-item:is(:hover, :focus-visible, [aria-current="true"]) {
-  outline: 0;
-  background: var(--app-control-hover);
-}
-
-.header-memory-drawer .workspace-menu-item:focus-visible {
-  box-shadow: var(--app-focus-ring);
-}
-
 @media (min-width: 1024px) {
   .shell-header {
     width: min(calc(100% - 24px), var(--app-command-rail-max));
@@ -17576,11 +17372,6 @@ html:is(.dark, :not(.dark))
 
   .header-memory-drawer-body {
     grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  }
-
-  .header-memory-drawer .workspace-menu-group + .workspace-menu-group {
-    border-top: 0;
-    padding-top: 0;
   }
 }
 
@@ -19009,7 +18800,8 @@ html.dark
   outline-offset: 2px;
 }
 
-.personalization-settings .interface-segment:disabled {
+.personalization-settings .interface-segment:disabled,
+.personalization-settings .interface-segment[aria-disabled="true"] {
   cursor: wait;
   opacity: 0.58;
 }
@@ -20248,7 +20040,9 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 @media (max-width: 1023px) {
   html
     .product-shell
-    .chat-feed-container:has(.connector-composer)
+    .chat-feed-container:where(
+      :not(:has(> .chat-feed-surface-stack > .chat-card-stage))
+    ):has(.connector-composer)
     .mobile-command-region {
     border-top: 0;
     border-radius: 0;
@@ -21228,6 +21022,68 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   }
 }
 
+/* Live app bar above a deployed Ditto Code project's files (DITTO-818). */
+.live-app-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border-bottom: 1px solid var(--app-line);
+  padding: 8px 14px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font-size: 13px;
+}
+
+.live-app-label {
+  font-weight: 600;
+}
+
+.live-app-access {
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--app-ink) 8%, transparent);
+  font-size: 12px;
+}
+
+.live-app-access[data-access="space"] {
+  background: color-mix(in srgb, #059669 14%, transparent);
+}
+
+.live-app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.live-app-actions button {
+  min-height: 44px;
+  border: 1px solid color-mix(in oklab, var(--app-ink) 50%, transparent);
+  border-radius: var(--app-radius-control);
+  padding: 4px 12px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.live-app-actions button.is-primary {
+  border-color: var(--app-ink);
+  background: var(--app-ink);
+  color: var(--app-surface);
+}
+
+.live-app-actions button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.live-app-actions button:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+
 /* Standalone text actions need a visible boundary at rest, including outside
    Settings. Keep navigation rows, icon controls and menu items in their own
    interaction vocabulary. */
@@ -21316,6 +21172,21 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   :is(.top-drawer-peek, .top-drawer-history, .top-drawer-dialog) {
   border-top: 1px solid var(--app-line);
   border-radius: 20px !important;
+}
+/* Nothing sits above it there, so it keeps its own content clear of a status
+   bar. A border also moves the close button, which is placed from the top. */
+#v2-top-drawer-root[data-edge="window"]
+  :is(.top-drawer-peek, .top-drawer-dialog, .top-drawer-history) {
+  border-top: env(safe-area-inset-top, 0px) solid var(--app-surface) !important;
+}
+#v2-top-drawer-root[data-edge="window"] .top-drawer-history[data-docked] {
+  border-top: 0 !important;
+}
+/* From the window's edge the whole surface slides in, rather than fading in
+   place under the bar. */
+#v2-top-drawer-root[data-edge="window"]
+  :is(.top-drawer-peek, .top-drawer-dialog) {
+  animation: drawer-from-edge 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .top-drawer-peek {
   --app-feedback-heading-height: 44px;
@@ -21507,8 +21378,9 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 #v2-top-drawer-root .top-drawer-dialog {
   --app-feedback-heading-height: 44px;
   --app-feedback-close-space: 0px;
+  --app-dialog-bottom: 16px;
   gap: 10px;
-  padding: 6px var(--app-feedback-inset) 16px;
+  padding: 6px var(--app-feedback-inset) var(--app-dialog-bottom);
   font-size: var(--app-feedback-body-size);
   line-height: 1.5;
   animation: feedback-enter 150ms ease-out;
@@ -21579,6 +21451,36 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   gap: 4px 8px;
   min-width: 0;
 }
+/* Stays at the drawer's bottom edge while a tall body scrolls behind it. */
+#v2-top-drawer-root .top-drawer-dialog > [data-slot="dialog-pinned-actions"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: -10px calc(-1 * var(--app-feedback-inset)) 0;
+  padding: 10px var(--app-feedback-inset) var(--app-dialog-bottom);
+  background: var(--app-surface);
+}
+/* The actions carry the bottom padding; sticky can't reach into the dialog's. */
+#v2-top-drawer-root
+  .top-drawer-dialog:has(> [data-slot="dialog-pinned-actions"]) {
+  padding-bottom: 0;
+}
+/* Too little height to share: everything scrolls. */
+@media (max-height: 300px) {
+  #v2-top-drawer-root .top-drawer-dialog > [data-slot="dialog-pinned-actions"] {
+    position: static;
+  }
+}
+/* Keyboard focus must not land behind the pinned actions. */
+#v2-top-drawer-root
+  .top-drawer-dialog:has(> [data-slot="dialog-pinned-actions"])
+  > :not([data-slot="dialog-pinned-actions"])
+  :is(button, input) {
+  scroll-margin-bottom: 120px;
+}
 .feedback-dialog-error {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
@@ -21603,6 +21505,18 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 }
 .top-drawer-backdrop {
   background: rgb(0 0 0 / 0.12);
+}
+/* A form at 200% zoom, or above a phone's keyboard: use the composer's room, and
+   leave most of the height to the fields. */
+#v2-top-drawer-root[data-short="true"]
+  .top-drawer-dialog[data-modal-root][aria-modal="true"] {
+  max-height: var(--drawer-form-height) !important;
+}
+#v2-top-drawer-root[data-short="true"]
+  .top-drawer-dialog[data-modal-root]
+  .agent-editor
+  > [data-slot="dialog-footer"] {
+  padding-block: 8px !important;
 }
 /* Adapt to the measured drawer width, including the space taken by sidebars. */
 #v2-top-drawer-root[data-layout="wide"]
@@ -21753,6 +21667,14 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     transform: rotate(360deg);
   }
 }
+@keyframes drawer-from-edge {
+  from {
+    translate: 0 -100%;
+  }
+  to {
+    translate: 0 0;
+  }
+}
 @keyframes feedback-enter {
   from {
     opacity: 0;
@@ -21775,7 +21697,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     padding-block: 12px;
   }
   #v2-top-drawer-root .top-drawer-dialog {
-    padding-bottom: 14px;
+    --app-dialog-bottom: 14px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -21825,6 +21747,15 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 }
 .top-drawer-history .notification-actions {
   justify-content: center;
+}
+/* A sentence above the buttons lines up with them. */
+#v2-top-drawer-root .notification-actions-note {
+  text-align: center;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  .top-drawer-feedback-actions
+  .notification-actions-note {
+  text-align: end;
 }
 .notification-question .gen-ui-field > label,
 .notification-question .gen-ui-field-label {
@@ -21942,6 +21873,15 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   color: var(--app-ink);
   box-shadow: none;
   font-family: inherit;
+}
+/* A pressed toggle keeps its selected fill; the neutral rule above would make
+   it look like its neighbours. */
+#v2-top-drawer-root
+  .top-drawer-dialog
+  button[data-slot="button"][aria-pressed="true"] {
+  border-color: var(--app-ink);
+  background: var(--app-control-selected);
+  color: var(--app-control-selected-ink);
 }
 #v2-top-drawer-root
   .top-drawer-dialog

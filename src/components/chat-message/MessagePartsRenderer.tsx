@@ -13,6 +13,7 @@ import {
   PRConversationCard,
   RecipeApprovalCard,
   SeedMemoriesDisplay,
+  TokenUsageDisplay,
   ToolApprovalCard,
   TweetDraftCard,
   WorkflowRunReportCard,
@@ -20,6 +21,7 @@ import {
 } from "./feedCards"
 import { parsePRCard, type PRCard } from "@/api/prPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
+import { literalTags } from "@/lib/literalTags"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
@@ -106,7 +108,6 @@ import { msg, Plural, T, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
-import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
   formatBlockedSideEffectReason,
   parseBlockedSideEffectToolResult,
@@ -138,9 +139,11 @@ import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
   CHAT_GENERATED_IMAGE_OBJECT_CLASS,
+  CHAT_IMAGE_BUTTON_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
 import { ChatImageSlot } from "./ChatImageSlot"
+import { chatImageNames } from "./chatImageNames"
 import { ImageCarousel } from "./ImageCarousel"
 import { WordAttachmentCard } from "./WordAttachmentCard"
 import { MemoryResultCard } from "./MemoryResultCard"
@@ -377,6 +380,56 @@ const TOOL_META: Record<
     icon: Hash,
     activeLabel: msg("Getting Discord bot setup steps..."),
     doneLabel: msg("Got Discord bot setup steps"),
+  },
+  subnet_discord_setup: {
+    icon: Hash,
+    activeLabel: msg("Opening Bittensor Subnet Discord setup..."),
+    doneLabel: msg("Opened Bittensor Subnet Discord setup"),
+  },
+  subnet_discord_connect: {
+    icon: Hash,
+    activeLabel: msg("Generating Finney subnet Discord challenge..."),
+    doneLabel: msg("Generated Finney subnet Discord challenge"),
+  },
+  subnet_discord_confirm: {
+    icon: Hash,
+    activeLabel: msg("Verifying Finney remark for subnet Discord..."),
+    doneLabel: msg("Checked Finney remark for subnet Discord"),
+  },
+  subnet_discord_status: {
+    icon: Hash,
+    activeLabel: msg("Checking Bittensor subnet Discord status..."),
+    doneLabel: msg("Checked Bittensor subnet Discord status"),
+  },
+  subnet_discord_configure_webhook: {
+    icon: Hash,
+    activeLabel: msg("Updating subnet Discord webhook settings..."),
+    doneLabel: msg("Updated subnet Discord webhook settings"),
+  },
+  subnet_discord_disconnect: {
+    icon: Hash,
+    activeLabel: msg("Disconnecting subnet Discord gateway..."),
+    doneLabel: msg("Disconnected subnet Discord gateway"),
+  },
+  subnet_discord_list_channels: {
+    icon: Hash,
+    activeLabel: msg("Listing Bittensor Discord channels..."),
+    doneLabel: msg("Listed Bittensor Discord channels"),
+  },
+  subnet_discord_read: {
+    icon: Hash,
+    activeLabel: msg("Reading Bittensor Discord channel..."),
+    doneLabel: msg("Read Bittensor Discord channel"),
+  },
+  subnet_discord_post: {
+    icon: Hash,
+    activeLabel: msg("Posting to Bittensor subnet Discord..."),
+    doneLabel: msg("Posted to Bittensor subnet Discord"),
+  },
+  subnet_discord_create_thread: {
+    icon: Hash,
+    activeLabel: msg("Creating Bittensor Discord thread..."),
+    doneLabel: msg("Created Bittensor Discord thread"),
   },
   present_provider_key_card: {
     icon: KeyRound,
@@ -967,6 +1020,10 @@ interface MessagePartsRendererProps {
    * intentionally off for secondary views. Not a rollout flag: gen_ui is retired.
    */
   genUIEnabled?: boolean
+  /** Show text in angle brackets that isn't HTML ("<plan>") as written. */
+  keepsLiteralTags?: boolean
+  /** A person typed these parts in the message box (MarkdownRenderer). */
+  typed?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
   /**
@@ -994,6 +1051,8 @@ interface MessagePartsRendererProps {
    * card; memories, Details and cards stay unframed above it (compact only).
    */
   answerBubble?: boolean
+  /** Drawn in place of the saved answer; the header and footer stay. */
+  answer?: () => import("@solidjs/web").JSX.Element
   /** The reply's ⋯ menu owns pricing, so no billing row is drawn under it. */
   usageInMenu?: boolean
   /**
@@ -1072,6 +1131,33 @@ export function samePartContent(a: unknown, b: unknown): boolean {
       samePartContent(left[key], right[key])
   )
 }
+
+/** The call id of a tool result drawn as a card the person can act on. */
+const interactiveCardID = (part: ContentV2): string | undefined =>
+  part.type === "tool_result" &&
+  !!part.toolCallResponse?.id &&
+  (isNonBrowserGenerativeToolResult(part) ||
+    !!getInteractiveToolResultRecord(part.toolCallResponse.output))
+    ? part.toolCallResponse.id
+    : undefined
+
+/**
+ * Whether two parts are the same card, wherever each one was read from.
+ *
+ * The saved copy of a finished reply is never equal to the streamed one: the
+ * server adds each part's row id, and the feed adds where the part sits in the
+ * stored reply. None of that is drawn, and treating it as a change rebuilt
+ * every card as the reply finished, losing what had been typed into it
+ * (DITTO-2531). A card is its call and that call's result.
+ */
+const sameInteractiveCard = (a: ContentV2, b: ContentV2): boolean =>
+  !a.deferred &&
+  !b.deferred &&
+  !a.truncated &&
+  !b.truncated &&
+  interactiveCardID(a) !== undefined &&
+  interactiveCardID(a) === interactiveCardID(b) &&
+  samePartContent(a.toolCallResponse, b.toolCallResponse)
 
 type DisplayItem =
   | {
@@ -1501,7 +1587,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return [
           {
             key: `${props.keyPrefix}-image-action-${index}`,
-            title: metadata.title || t(msg("Image Generated")),
+            title: metadata.title || t(msg("Image generated")),
             artifactId,
             agentId:
               (artifactLink?.kind === "artifact"
@@ -1582,15 +1668,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Appending a token/detail, or refetching the turn into equal copies of
     // its parts, must not remount an already visible approval card and steal
     // focus from its fields. Reuse unchanged display records: unchanged means
-    // the same content (samePartContent), not the same object.
+    // the same content (samePartContent), not the same object. A card is also
+    // unchanged when only its place or its storage fields differ. Cards whose
+    // drawing depends on their place (connection offers) are left out.
     const retainDisplayIdentity = (next: DisplayItem[]): DisplayItem[] =>
       next.map((item) => {
         const old = previous?.find((candidate) =>
           item.type === "part"
             ? candidate.type === "part" &&
               candidate.key === item.key &&
-              candidate.index === item.index &&
-              samePartContent(candidate.part, item.part)
+              ((candidate.index === item.index &&
+                samePartContent(candidate.part, item.part)) ||
+                (!hasConnectionOffers(item.part) &&
+                  sameInteractiveCard(candidate.part, item.part)))
             : candidate.type === "activity" &&
               candidate.key === item.key &&
               candidate.items.length === item.items.length &&
@@ -1600,7 +1690,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   samePartContent(entry.part, item.items[index].part)
               )
         )
-        return old ?? item
+        if (!old) return item
+        // A kept card may have moved; its place still orders the reply.
+        if (old.type === "part" && item.type === "part") old.index = item.index
+        return old
       })
     const items: DisplayItem[] = []
     let activityParts: ActivityPartItem[] = []
@@ -1641,12 +1734,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // the stream that drew it (the conversation API returns seed memories as
     // a field, not a part), and an index key rebuilt every part after the
     // difference, including the whole rendered answer, as the reply finished.
+    // A card is keyed by its call: the feed leaves other results out of a
+    // saved reply, which moves the card's place among them.
+    const cardIDs = new Set<string>()
     const partKeys: string[] = []
     const kindCounts: Record<string, number> = {}
     nonImageParts().forEach((part, index) => {
       const ordinal = kindCounts[part.type] ?? 0
       kindCounts[part.type] = ordinal + 1
-      partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+      const cardID = interactiveCardID(part)
+      if (cardID && !cardIDs.has(cardID)) {
+        cardIDs.add(cardID)
+        partKeys[index] = `${props.keyPrefix}-card-${cardID}`
+      } else {
+        partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+      }
     })
 
     nonImageParts().forEach((part, index) => {
@@ -2014,6 +2116,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const key = answerBubbleKey()
     const at = key ? items.findIndex((item) => item.key === key) : -1
     if (at < 0 || at === items.length - 1) return items
+    // A message the person sent after that text stays after it.
+    if (
+      items
+        .slice(at)
+        .some(
+          (item) => item.type === "part" && item.part.type === "user_message"
+        )
+    )
+      return items
     return [...items.slice(0, at), ...items.slice(at + 1), items[at]]
   })
   const hasVisibleAnswerItem = createMemo(() =>
@@ -2024,6 +2135,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         (!item.part.deferred && !!item.part.content?.trim())
     )
   )
+  // The person has just added to the turn: what Ditto does about it goes under
+  // their message.
+  const awaitsReplyToJoined = createMemo(() => {
+    if (!props.hideToolDetails || !props.isMessageStreaming) return false
+    const last = answerItems().at(-1)
+    return last?.type === "part" && last.part.type === "user_message"
+  })
   const compactUsageItems = createMemo(() =>
     props.compactAssistant
       ? displayItems().filter(
@@ -2418,6 +2536,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     props.isMessageStreaming
       ? part.content
       : removeInlineGeneratedImageArtifactLinks(part.content)
+  const withLiteralTags = (text: string) =>
+    props.keepsLiteralTags ? literalTags(text) : text
 
   // The live browser a promoted tool result carries, when the browser is the
   // only reason it is in the answer. Login, question, approval and generative
@@ -2457,6 +2577,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     switch (part.type) {
       case "compaction":
         return null
+      // A message the person sent while this reply was being written.
+      case "user_message":
+        return (
+          <div
+            class="chat-joined-message"
+            role="group"
+            aria-label={t(msg("User message"))}
+            data-testid="joined-user-message"
+          >
+            <MarkdownRenderer linkPreviews typed>
+              {part.content}
+            </MarkdownRenderer>
+          </div>
+        )
       // A system notification's card (DITTO-2784). Only the chat apps card
       // of inbox-first setup (DITTO-2777) is drawn; any other kind is
       // skipped, and the text part before it carries the message.
@@ -2494,8 +2628,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             math
             streaming={props.isMessageStreaming}
             linkPreviews
+            typed={props.typed}
           >
-            {textPartSource(part)}
+            {withLiteralTags(textPartSource(part))}
           </MarkdownRenderer>
         )
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
@@ -3925,7 +4060,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                     <div class="flex-1 text-left">
                       <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                        <T>Fetched Memories</T>
+                        <T>Fetched memories</T>
                       </div>
                       <div class="text-xs text-muted-foreground">
                         <Plural
@@ -3993,7 +4128,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                     <div class="flex-1 text-left">
                       <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                        <T>Pages Read</T>
+                        <T>Pages read</T>
                       </div>
                       <div class="text-xs text-muted-foreground">
                         <Plural
@@ -4306,10 +4441,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       {isMCPTool
                         ? toolName
                         : isXML
-                          ? t(msg("Memory Search Results"))
+                          ? t(msg("Memory search results"))
                           : props.compactAssistant
                             ? t(msg("Tool result"))
-                            : t(msg("Research Results"))}
+                            : t(msg("Research results"))}
                     </span>
                   </div>
                   <Show
@@ -4551,15 +4686,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <div class="flex-1 min-w-0">
               <p class="text-sm font-medium">
                 {isMarkdownDocument ? (
-                  <T>Markdown File</T>
+                  <T>Markdown file</T>
                 ) : isCsvDocument ? (
-                  <T>CSV File</T>
+                  <T>CSV file</T>
                 ) : isJSONDocument ? (
-                  <T>JSON File</T>
+                  <T>JSON file</T>
                 ) : subtitle ? (
                   subtitle
                 ) : (
-                  <T>PDF Document</T>
+                  <T>PDF document</T>
                 )}
               </p>
               <p class="text-xs text-muted-foreground truncate">
@@ -4606,27 +4741,28 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       <Show
         when={androidRenderingStability()}
         fallback={
-          <img
-            src={image.content}
-            alt={
-              image.alt ||
-              t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
-            }
-            loading="lazy"
-            class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-            draggable={false}
+          <button
+            type="button"
+            class={CHAT_IMAGE_BUTTON_CLASS}
+            aria-label={chatImageNames([image], t)[0]?.openLabel}
             onClick={(e) => {
               e.stopPropagation()
               openImagePart(image)
             }}
-          />
+          >
+            <img
+              src={image.content}
+              alt={chatImageNames([image], t)[0]?.alt}
+              loading="lazy"
+              class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+              draggable={false}
+            />
+          </button>
         }
       >
         <ChatImageSlot
           image={image}
-          alt={
-            image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
-          }
+          alt={chatImageNames([image], t)[0]?.alt ?? ""}
           kgID={imageRecoveryKgID()}
           agentId={imageRecoveryAgentId()}
           onImageClick={openImagePart}
@@ -5311,14 +5447,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               when={props.liveProgress}
               fallback={
                 <div
-                  class="chat-typing-dots not-prose"
-                  data-testid="chat-typing-dots"
+                  class="chat-typing-label not-prose"
+                  data-testid="chat-typing-label"
                   role="status"
                   aria-label={t(msg("Ditto is replying"))}
                 >
-                  <span />
-                  <span />
-                  <span />
+                  {t(msg("Thinking..."))}
                 </div>
               }
             >
@@ -5338,7 +5472,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             >
               <ImageCarousel
                 images={imageParts()}
-                keyPrefix={props.keyPrefix}
                 kgID={imageRecoveryKgID()}
                 agentId={imageRecoveryAgentId()}
                 onImageClick={openImagePart}
@@ -5347,8 +5480,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
+          <Show when={props.answer}>{(answer) => answer()()}</Show>
           <SendProgress>
-            <For each={answerItems()} keyed={(item) => item.key}>
+            <For
+              each={props.answer ? [] : answerItems()}
+              keyed={(item) => item.key}
+            >
               {(item) => {
                 const activity = () => {
                   const value = item()
@@ -5388,7 +5525,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 const textSource = () => {
                   const value = item()
                   return value.type === "part"
-                    ? textPartSource(value.part) + feedTextTail(value.part)
+                    ? withLiteralTags(
+                        textPartSource(value.part) + feedTextTail(value.part)
+                      )
                     : ""
                 }
                 const truncatedPart = () => {
@@ -5408,6 +5547,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           math
                           streaming={props.isMessageStreaming}
                           linkPreviews
+                          typed={props.typed}
                           class={
                             item().key === answerBubbleKey()
                               ? "chat-answer-bubble"
@@ -5454,7 +5594,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               hasVisibleAnswerItem() &&
               imageParts().length === 0 &&
               (props.liveProgress?.resumedAfterContent ||
-                hasStreamingIntermediateText())
+                hasStreamingIntermediateText() ||
+                awaitsReplyToJoined())
                 ? props.liveProgress
                 : undefined
             }
@@ -5465,6 +5606,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 ariaLabel={t(msg("Ditto is replying"))}
               />
             )}
+          </Show>
+          <Show when={awaitsReplyToJoined() && !props.liveProgress}>
+            <div
+              class="chat-typing-label not-prose"
+              data-testid="chat-typing-label"
+              role="status"
+              aria-label={t(msg("Ditto is replying"))}
+            >
+              {t(msg("Thinking..."))}
+            </div>
           </Show>
           <Show when={viewFallback()}>
             {(fallback) => (

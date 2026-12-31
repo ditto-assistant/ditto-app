@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest"
 import {
   buildDocumentAssistantPrompt,
   canAutoApplyDocumentProposal,
+  DOCUMENT_ASSISTANT_SYSTEM_PROMPT,
   type DocumentAssistantContext,
   type DocumentAssistantSubmission,
   documentInstructionAllowsFormatting,
+  MAX_EDIT_OPERATIONS,
   parseDocumentAssistantResponse,
 } from "./documentAssistant"
 
@@ -137,4 +139,80 @@ describe("assistant bounded document validation", () => {
       )
     ).toThrow(/response_invalid/)
   })
+  it.each([
+    '{"type":"answer","message":"Ready"}',
+    '```json\n{"type":"answer","message":"Ready"}\n```',
+    'Small is 180/500 = 0.36 {per litre}.\n\n{"type":"answer","message":"Ready"}',
+    'Here it is:\n```json\n{ "type": "answer", "message": "Ready" }\n```',
+    '{"message":"Ready","type":"answer"}',
+    '{per litre} is cheaper. {"type":"answer","message":"Ready"}',
+  ])("finds the JSON object in %j", (text) => {
+    const snapshot = { blocks: [] } as unknown as Parameters<
+      typeof parseDocumentAssistantResponse
+    >[1]
+    expect(parseDocumentAssistantResponse(text, snapshot)).toMatchObject({
+      type: "answer",
+      message: "Ready",
+    })
+  })
+  it.each([
+    [MAX_EDIT_OPERATIONS, undefined],
+    [MAX_EDIT_OPERATIONS + 1, /too_many_changes/],
+  ])("takes %i changes at once or none", (count, refusal) => {
+    const edit = () =>
+      parseDocumentAssistantResponse(
+        JSON.stringify({
+          type: "proposals",
+          message: "The first part",
+          requiresReview: true,
+          variants: [
+            {
+              id: "one",
+              title: "Edit",
+              summary: "Edit",
+              operations: Array.from({ length: count }, () => ({
+                type: "replace_text",
+                blockId: "one",
+                before: "A",
+                after: "B",
+              })),
+            },
+          ],
+        }),
+        {
+          blocks: [{ id: "one" }],
+        } as unknown as DocumentAssistantContext["snapshot"]
+      )
+    if (refusal) expect(edit).toThrow(refusal)
+    else
+      expect(edit()).toMatchObject({
+        variants: [{ operations: { length: count } }],
+      })
+  })
+  it("tells the model the same limit", () => {
+    expect(DOCUMENT_ASSISTANT_SYSTEM_PROMPT).toContain(
+      `at most ${MAX_EDIT_OPERATIONS} operations`
+    )
+    expect(DOCUMENT_ASSISTANT_SYSTEM_PROMPT.match(/64/g)).toHaveLength(1)
+  })
+  it("reads long runs of spaces quickly", () => {
+    const start = performance.now()
+    expect(() =>
+      parseDocumentAssistantResponse(`{"${" ".repeat(200_000)}x`, {
+        blocks: [],
+      } as unknown as DocumentAssistantContext["snapshot"])
+    ).toThrow(/response_incomplete/)
+    // Tens of seconds with a pattern that starts over at every space.
+    expect(performance.now() - start).toBeLessThan(2_000)
+  })
+  it.each(["", "No JSON here.", 'Sure. {"type":"answer","message":"Rea'])(
+    "still refuses %j",
+    (text) => {
+      expect(() =>
+        parseDocumentAssistantResponse(text, {
+          blocks: [],
+        } as unknown as DocumentAssistantContext["snapshot"])
+      ).toThrow(/response_incomplete/)
+    }
+  )
 })

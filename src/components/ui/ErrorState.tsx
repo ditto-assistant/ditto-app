@@ -11,7 +11,8 @@ export interface ErrorStateProps {
   iconBgClass?: string
   title: string
   message: string
-  onRetry?: () => void
+  onRetry?: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void
+  retryRef?: (button: HTMLButtonElement) => void
   retryLabel?: string
   class?: string
 }
@@ -34,8 +35,8 @@ const ErrorState: Component<ErrorStateProps> = (props) => (
     <h3 class="text-lg font-semibold text-foreground mb-2">{props.title}</h3>
     <p class="text-muted-foreground mb-4">{props.message}</p>
     <Show when={props.onRetry}>
-      <Button onClick={props.onRetry} variant="outline">
-        {props.retryLabel || <T>Try Again</T>}
+      <Button ref={props.retryRef} onClick={props.onRetry} variant="outline">
+        {props.retryLabel || <T>Try again</T>}
       </Button>
     </Show>
   </div>

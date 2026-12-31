@@ -19,7 +19,7 @@ import type { MessageContext } from "@/types/messageContext"
 import type { QueryClient, QueryKey } from "@tanstack/solid-query"
 import {
   getSharedAgentForThread,
-  isSharedAgentsLoading,
+  isSharedOwnerPending,
 } from "@/api/agentShares"
 import type {
   MentionChain,
@@ -46,6 +46,8 @@ import {
   parseWorkflowSuggestionEvent,
   type WorkflowSuggestionEvent,
 } from "@/api/workflowSuggestions"
+import { msg, type TranslateFn } from "@/i18n"
+import { toUserFacingError } from "@/lib/errors/userFacingError"
 
 /** Session id used for the default ("main") thread, matching useThreads. */
 export const MAIN_SESSION_ID = "main"
@@ -120,10 +122,7 @@ export function activeThreadChatTopicForGraph(
   if (
     !graph.kgID &&
     !graph.threadOwnerUID &&
-    activeThreadId &&
-    activeThreadId !== MAIN_SESSION_ID &&
-    !getSharedAgentForThread(activeThreadId) &&
-    isSharedAgentsLoading()
+    isSharedOwnerPending(activeThreadId)
   ) {
     return null
   }
@@ -723,6 +722,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "chat.emote",
   "chat.progress",
   "chat.usage",
+  "chat.user_message",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -815,6 +815,7 @@ export type StreamEventPlan =
         | "model-routing"
         | "chat-emote"
         | "chat-progress"
+        | "user-message"
       data: unknown
     } & StreamIdentityPlan)
   | ({
@@ -866,6 +867,8 @@ export interface StreamPlanScope {
    * requester can tell the two apart.
    */
   wasStopRequested?: (turnID: string | undefined) => boolean
+  /** Puts a failure's reason in the reader's language. English when absent. */
+  t?: TranslateFn
 }
 
 function sessionIDFromPayload(event: ChatSocketEvent): string {
@@ -1026,7 +1029,47 @@ export function isStoppedStreamTerminal(
   return !!wasStopRequested?.(event.turnID || event.messageID || undefined)
 }
 
-export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
+/**
+ * Failures whose cause and fix the failed-message card and its notice already
+ * explain (`toUserFacingError`). The reply says the same thing: without this
+ * they read as a generic failure that blames the model or the provider
+ * (DITTO-2829).
+ */
+const SHARED_COPY_FAILURE_CODES = new Set([
+  "wallet_funds_reserved",
+  "response_not_saved",
+  "invalid_prompt",
+  "provider_content_filtered",
+  "model_privacy_unavailable",
+  "model_region_unavailable",
+  "fallback_attachment_unsupported",
+  "tee_inference_unavailable",
+  "space_archived",
+  "workspace_access_revoked",
+  "space_limit_reached",
+  "resource_limit_reached",
+  "saved_workflow_limit_reached",
+  "active_workflow_limit_reached",
+  "workflow_capacity_unavailable",
+])
+
+export function streamErrorDisplayMessage(
+  event: ChatSocketEvent,
+  t: TranslateFn = (key) => key
+): string {
+  if (event.code && SHARED_COPY_FAILURE_CODES.has(event.code)) {
+    const failure = { code: event.code }
+    const { title, message } = toUserFacingError(failure, t)
+    // Read from the English, which is the same in every language.
+    const saysSaved = /message is saved/i.test(
+      toUserFacingError(failure).message
+    )
+    return [
+      `**${title}.**`,
+      message,
+      ...(saysSaved ? [] : [t(msg("Your message is saved."))]),
+    ].join(" ")
+  }
   switch (event.code) {
     case "turn_interrupted":
       return "**Ditto was interrupted before finishing.** Your message is saved. Try again to finish the response."
@@ -1053,7 +1096,7 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     case "course_coach_billing_refused":
       return "**This course's coach billing changed.** Send your message again."
     case "resource_spend_limit_reached":
-      return "**Monthly spending limit reached.** An owner or admin can raise it in Settings → Usage."
+      return "**Monthly spending limit reached.** Only the owner who funds the organization can raise it, in the Admin console on the web."
     case "wallet_funds_exhausted":
     case "payment_required":
     case "resource_funds_exhausted":
@@ -1114,6 +1157,7 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     normalizedError.includes("google-ai") ||
     normalizedError.includes("gemini")
   const isProviderLimitError =
+    event.code === "provider_rate_limited" ||
     /\b429\b/.test(normalizedError) ||
     normalizedError.includes("too many requests") ||
     normalizedError.includes("resource exhausted") ||
@@ -1191,7 +1235,7 @@ export function planStreamEvent(
       ...(isStoppedStreamTerminal(event, scope.wasStopRequested)
         ? { errorMessage: STOPPED_REPLY_MESSAGE }
         : event.type === "stream.error"
-          ? { errorMessage: streamErrorDisplayMessage(event) }
+          ? { errorMessage: streamErrorDisplayMessage(event, scope.t) }
           : {}),
       ...identity,
     }
@@ -1248,7 +1292,9 @@ export function planStreamEvent(
                         ? "chat-emote"
                         : event.type === "chat.progress"
                           ? "chat-progress"
-                          : null
+                          : event.type === "chat.user_message"
+                            ? "user-message"
+                            : null
   if (dataPhase) {
     return {
       kind: "stream",
@@ -1376,6 +1422,20 @@ function mergeQueueIdentity(
     messageID: next.messageID || previous.messageID,
     clientMessageID: next.clientMessageID || previous.clientMessageID,
   }
+}
+
+/**
+ * The turn a queue row's message joined, or "". Such a message was sent while
+ * that turn was running and is shown inside its reply, so the row is not a
+ * waiting message and never gets a reply of its own. The backend clears the
+ * mark when the row has to run by itself after all.
+ */
+export function joinedTurnIDOf(row: ChatSocketEvent): string {
+  // A failed message is not part of any reply. It keeps its row, with Retry.
+  if (row.status === "failed") return ""
+  const turnID = (row.metadata as { joinedTurnID?: unknown } | null | undefined)
+    ?.joinedTurnID
+  return typeof turnID === "string" ? turnID : ""
 }
 
 function queueRowUpdatedAt(row: ChatSocketEvent): number {
@@ -1573,7 +1633,7 @@ export function applyQueueMessages(
   const deduped = reconcileQueueSnapshot(
     state?.items ?? [],
     dedupeQueueMessages(items)
-  )
+  ).filter((row) => !joinedTurnIDOf(row))
   return {
     agentID,
     agentTitle: firstAgentTitle(deduped) || state?.agentTitle || "",
@@ -1646,6 +1706,8 @@ export interface QueueCompletedPairLink {
   agentID: string
   turnID: string
   pairID: string
+  /** Set when the message was answered inside this other turn's reply. */
+  joinedTurnID?: string
 }
 
 /**
@@ -1674,7 +1736,9 @@ export function queueSnapshotCompletedPairs(
       typeof pairID === "string" &&
       pairID
     ) {
+      const joinedTurnID = joinedTurnIDOf(row)
       links.push({
+        ...(joinedTurnID ? { joinedTurnID } : {}),
         graphID: row.graphID || event.graphID,
         agentID: row.agentID || agentID,
         turnID,
@@ -1726,6 +1790,7 @@ export function planQueueSnapshot(
  * - failed           → KEEP the row so its saved prompt, failure detail, and
  *   retry action survive both live updates and reloads.
  * - completed/canceled → REMOVE the row (it left the actionable queue state).
+ * - joined a running turn → REMOVE the row (that turn's reply shows it).
  * Recomputes counts. Also an initializer when `state` is undefined.
  */
 export function applyQueueMessageEvent(
@@ -1742,7 +1807,9 @@ export function applyQueueMessageEvent(
   )
   const index = matches[0] ?? -1
   const shouldRemove =
-    message.status === "completed" || message.status === "canceled"
+    message.status === "completed" ||
+    message.status === "canceled" ||
+    !!joinedTurnIDOf(message)
   // A stream.error precedes the durable queue-row transition and may carry a
   // raw provider error. Keep the last queued/running row until the sanitized
   // `message { status: failed }` frame arrives rather than exposing that raw

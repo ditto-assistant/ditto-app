@@ -3,6 +3,7 @@ import { getEffectiveFileType } from "@/lib/utils"
 import {
   documentContentTypeFor,
   routeAttachmentFiles,
+  supportedDocumentFormats,
 } from "./attachmentRouting"
 
 describe("YouTube subtitle attachments", () => {
@@ -36,4 +37,42 @@ describe("YouTube subtitle attachments", () => {
       expect(documentContentTypeFor(file, "")).toBe(expected)
     }
   )
+})
+
+// DITTO-4120: the rejection message named fewer types than Ditto accepts.
+describe("supportedDocumentFormats", () => {
+  const samples: Record<string, File> = {
+    PDF: new File(["x"], "a.pdf", { type: "application/pdf" }),
+    Markdown: new File(["x"], "a.md", { type: "text/markdown" }),
+    TXT: new File(["x"], "a.txt", { type: "text/plain" }),
+    CSV: new File(["x"], "a.csv", { type: "text/csv" }),
+    DOCX: new File(["x"], "a.docx"),
+    JSON: new File(["{}"], "a.json", { type: "application/json" }),
+    SRT: new File(["x"], "a.srt"),
+    VTT: new File(["x"], "a.vtt"),
+  }
+  it.each([
+    [{ docxEnabled: false }],
+    [{ docxEnabled: true }],
+    [{ docxEnabled: false, jsonInspected: true }],
+    [{ docxEnabled: false, subtitlesEnabled: true }],
+    [{ docxEnabled: true, jsonInspected: true, subtitlesEnabled: true }],
+  ])("names exactly the documents that attach with %o", (enabled) => {
+    const attaches = Object.entries(samples)
+      .filter(
+        ([, file]) =>
+          routeAttachmentFiles(
+            [file],
+            {
+              supportsImageInput: true,
+              supportsFileInput: true,
+              supportsAudioInput: true,
+              ...enabled,
+            },
+            vi.fn()
+          ).documents.length === 1
+      )
+      .map(([format]) => format)
+    expect(supportedDocumentFormats(enabled)).toEqual(attaches)
+  })
 })

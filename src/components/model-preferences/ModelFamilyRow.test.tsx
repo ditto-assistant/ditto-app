@@ -10,6 +10,7 @@ import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { groupIntoFamilies } from "@/lib/model-families"
+import { ModelDetails } from "./ModelDetails"
 import { getBestAccessibleFlavor, ModelFamilyRow } from "./ModelFamilyRow"
 
 const { getModelIcon } = vi.hoisted(() => ({
@@ -91,6 +92,79 @@ describe("ModelFamilyRow", () => {
       "ditto/auto"
     )
   })
+
+  it.each([true, false])(
+    "shows no privacy badge while Fusion is on (retention flag %s)",
+    (zeroDataRetentionSupported) => {
+      const row = { ...model("Some Model", 1, 6), zeroDataRetentionSupported }
+      render(() => (
+        <ModelFamilyRow
+          {...rowProps}
+          fusionEnabled
+          family={groupIntoFamilies([row])[0]}
+        />
+      ))
+      flush()
+      expect(screen.queryByText("No data retention")).toBeNull()
+      expect(screen.queryByText("May keep prompts")).toBeNull()
+    }
+  )
+
+  const RUNS_IN_TEE = "Runs in a Trusted Execution Environment"
+  const CATALOGS = [
+    "openrouter",
+    "openai",
+    "anthropic",
+    "gm",
+    "chutes",
+    "engy",
+    "instant",
+    "google-ai",
+  ] as const
+  const FLAGS = [true, false, undefined] as const
+  // provider, retention flag, tee, privacy badge, headline in the details
+  it.each([
+    ...CATALOGS.flatMap((id) =>
+      FLAGS.map((flag) => [id, flag, true, "TEE", RUNS_IN_TEE] as const)
+    ),
+    ...([false, undefined] as const).flatMap((tee) => [
+      ...CATALOGS.flatMap((id) => [
+        [id, true, tee, "No data retention", "Zero data retention"] as const,
+        [id, false, tee, "May keep prompts", "May keep prompts"] as const,
+        [id, undefined, tee, null, "Data policy unavailable"] as const,
+      ]),
+    ]),
+  ])(
+    "%s with retention flag %s and TEE %s shows %s beside %s",
+    (catalogProvider, zeroDataRetentionSupported, tee, badge, headline) => {
+      const row: LLMModel = {
+        ...model("Some Model", 1, 6),
+        name: `${catalogProvider}/some-model` as LLMModel["name"],
+        openrouterName: undefined,
+        catalogProvider,
+        zeroDataRetentionSupported,
+        tee,
+      }
+      render(() => (
+        <>
+          <ModelFamilyRow {...rowProps} family={groupIntoFamilies([row])[0]} />
+          <ModelDetails model={row} isOpen onClose={() => undefined} />
+        </>
+      ))
+      flush()
+      expect(
+        document.querySelector(".model-family-privacy")?.textContent ?? null
+      ).toBe(badge)
+      const details = within(screen.getByRole("dialog"))
+      const headlines = [
+        RUNS_IN_TEE,
+        "Zero data retention",
+        "May keep prompts",
+        "Data policy unavailable",
+      ].filter((text) => details.queryByText(text))
+      expect(headlines).toEqual([headline])
+    }
+  )
 
   it.each([false, true])(
     "uses the displayed variant for the main action with Fusion %s",

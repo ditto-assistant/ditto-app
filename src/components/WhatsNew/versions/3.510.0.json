@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Take action from your away summary",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review waiting replies and requests in a list",
+          "description": "The “While you were away” summary now gives each item that needs your attention its own row, with the message or request and a Reply or Review action. Completed work appears below, making it easier to focus on what still needs you."
+        }
+      ]
+    }
+  ]
+}

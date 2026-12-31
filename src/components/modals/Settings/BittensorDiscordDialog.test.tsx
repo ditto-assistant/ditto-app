@@ -689,4 +689,67 @@ describe("BittensorDiscordDialog", () => {
       screen.getByRole("button", { name: /Generate Finney challenge/i })
     ).toBeTruthy()
   })
+
+  it("stops automatic finality polling on non-retryable confirmation errors", async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.startChallenge.mockResolvedValue({
+        ok: {
+          connection: {
+            id: "conn-118",
+            netuid: 118,
+            status: "pending_challenge",
+            agentId: "main",
+            mentionRoleName: "SN118 Agent",
+          },
+          challengeId: "ch-118",
+          netuid: 118,
+          remark: "discord-gateway:register:118:deadbeef",
+          expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(),
+          ttlSeconds: 840,
+          signingCommands: {
+            netuid: 118,
+            remark: "discord-gateway:register:118:deadbeef",
+            ownerColdkeyBtcli: "btcli tx remark",
+            ownerProxyNote: "ProxyType::Owner excludes System.remark",
+            ownerProxyPython: "python",
+            ownerProxyBtcli: "btcli",
+            hardwareLedgerBtcli: "btcli --ledger",
+            hardwareExtensionBtcli: "btcli --signer extension",
+            pythonSdkDirect: "python",
+          },
+        },
+        err: null,
+      })
+
+      mocks.confirmConnection.mockResolvedValue({
+        ok: null,
+        err: {
+          status: 403,
+          code: "subnet_discord_gateway_forbidden",
+          message: "Remark signer is not the subnet owner",
+        },
+      })
+
+      renderDialog()
+      await vi.advanceTimersByTimeAsync(10)
+      await fireEvent.click(
+        screen.getByRole("button", { name: /Generate Finney challenge/i })
+      )
+      await vi.advanceTimersByTimeAsync(10)
+      await fireEvent.click(
+        screen.getByRole("button", {
+          name: /I submitted the remark — verify & connect/i,
+        })
+      )
+      await vi.advanceTimersByTimeAsync(10)
+      expect(mocks.confirmConnection).toHaveBeenCalledTimes(1)
+
+      // Non-retryable 403 must stop automatic 4s polling.
+      await vi.advanceTimersByTimeAsync(12_000)
+      expect(mocks.confirmConnection).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

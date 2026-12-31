@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in Favorites",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep focus when removing a favorite",
+          "description": "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes."
+        }
+      ]
+    }
+  ]
+}

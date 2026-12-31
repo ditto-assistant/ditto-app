@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/toast"
 
 type EmailState = {
@@ -153,18 +154,23 @@ vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings: vi.fn() }))
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: vi.fn(),
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
 
-function renderSection(onViewPlans?: (open: () => void) => void) {
+function renderSection(leave?: (open: () => void) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentEmailSection agentId="main" onViewPlans={onViewPlans} />
+      <form aria-label="Edit agent">
+        <AgentEmailSection agentId="main" leave={leave} />
+      </form>
     </QueryClientProvider>
   ))
 }
@@ -183,6 +189,29 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe("AgentEmailSection", () => {
+  it("does not let mailbox or test email fields submit or invalidate Edit agent", async () => {
+    renderSection()
+    const editor = screen.getByRole("form", {
+      name: "Edit agent",
+    }) as HTMLFormElement
+    const mailbox = await screen.findByLabelText("Mailbox name")
+    expect.soft(mailbox).toHaveProperty("form", null)
+    fireEvent.click(screen.getByTestId("agent-email-create-btn"))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send test email" })
+    )
+    const recipient = (await screen.findByLabelText(
+      "Recipient"
+    )) as HTMLInputElement
+    fireEvent.input(recipient, { target: { value: "unfinished@" } })
+    flush()
+    expect(recipient.validity.typeMismatch).toBe(true)
+    expect.soft(editor.checkValidity()).toBe(true)
+    expect.soft(recipient.form).toBeNull()
+    expect(screen.getByLabelText("Subject")).toHaveProperty("form", null)
+    expect(requests.some(({ url }) => url.endsWith("/send"))).toBe(false)
+  })
+
   it("renders nothing when agent_email feature flag is unavailable", async () => {
     state.available = false
     renderSection()
@@ -208,7 +237,21 @@ describe("AgentEmailSection", () => {
         "research@peyton.agents.heyditto.ai"
       )
     )
-    expect(toast.success).toHaveBeenCalled()
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Created research@peyton.agents.heyditto.ai"
+    )
+
+    // Notifications wait until Edit agent has closed (DITTO-5049).
+    const copy = screen.getByTestId("agent-email-copy-btn")
+    fireEvent.click(copy)
+    await waitFor(() => expect(copy).toHaveTextContent("Copied"))
+    vi.mocked(copyTextToClipboard).mockResolvedValueOnce(false)
+    fireEvent.click(copy)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't copy email address"
+    )
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it("disables creation when the plan limit is reached and avoids upgrade-to-Pro copy on Pro", async () => {

@@ -2,7 +2,7 @@ import { ChevronDown } from "@/components/shell/AppIcons"
 import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
-import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
 import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { bittensorProviderLabel } from "@/lib/bittensorProviders"
@@ -12,6 +12,7 @@ import { BlockedSideEffectsPill } from "./BlockedSideEffectsPill"
 import { ExcludedToolsPill } from "./ExcludedToolsPill"
 import { MemoryComputationPill } from "./MemoryComputationPill"
 import { RoutedToolGroupsInspector } from "./RoutedToolGroupsInspector"
+import { usageCostLabel } from "./usageCostLabel"
 
 interface TokenUsageDisplayProps {
   usage: TokenUsage
@@ -19,23 +20,12 @@ interface TokenUsageDisplayProps {
   detailsOnly?: boolean
 }
 
-/**
- * The one-line price of a reply: its cost, or why there is none to show.
- * Shared by the inline line and the reply's ⋯ menu.
- */
-export function usageCostLabel(usage: TokenUsage, t: TranslateFn): string {
-  if (usage.byok) return t(msg("Billed by your provider"))
-  if (usage.coveredByDitto)
-    return t(msg("{{cost}} covered by Ditto"), {
-      cost: formatMessageCost(usage.coveredCostCredits),
-    })
-  if (!usage.billed) return t(msg("No Ditto charge"))
-  if (!usage.costAvailable) return t(msg("Cost unavailable"))
-  return formatMessageCost(usage.costCredits)
-}
-
 const exactCountFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
+})
+
+const rateFormatter = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 1,
 })
 
 const modelSpend = (nanoUsd: number) =>
@@ -690,6 +680,30 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   : costLabel()}
               </span>
             </DetailRow>
+            {/* Without this, a one-word reply in a long chat costs more than
+                the long reply before it for no visible reason. */}
+            <Show when={props.usage.longPrompt}>
+              {(longPrompt) => (
+                <div
+                  class="text-muted-foreground/60"
+                  data-testid="token-usage-long-prompt"
+                >
+                  {t(
+                    msg(
+                      "Long chats cost more: from {{tokens}} input tokens in one model call, this model charges {{times}}× its usual input rate."
+                    ),
+                    {
+                      tokens: exactCountFormatter.format(
+                        longPrompt().thresholdTokens
+                      ),
+                      times: rateFormatter.format(
+                        longPrompt().inputRateMultiplier
+                      ),
+                    }
+                  )}
+                </div>
+              )}
+            </Show>
             <Show when={props.usage.coveredByDitto}>
               <DetailRow label={t(msg("You paid"))} tone="covered">
                 <T>$0 · Covered by Ditto</T>

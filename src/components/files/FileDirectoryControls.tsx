@@ -13,13 +13,14 @@ import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import {
   FILE_SORT_OPTIONS,
   FILE_SOURCE_FILTERS,
-  type FileSort,
 } from "@/components/files/filesState"
 import { LIBRARY_TYPE_FILTERS } from "@/components/files/libraryModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 export type {
   FileCategory,
@@ -74,17 +75,6 @@ export function formatFileUsedAt(value: number, t: TranslateFn): string {
   })
 }
 
-export function formatFileSize(sizeBytes: number): string {
-  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return "0 KB"
-  const units = ["B", "KB", "MB", "GB"] as const
-  const unitIndex = Math.min(
-    Math.floor(Math.log(sizeBytes) / Math.log(1024)),
-    units.length - 1
-  )
-  const value = sizeBytes / 1024 ** unitIndex
-  return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`
-}
-
 export function FileFilterMenu(props: {
   class?: string
   /** Where the menu opens; the Library's header menu drops down from the right. */
@@ -94,6 +84,21 @@ export function FileFilterMenu(props: {
   const directory = useFilesDirectory()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const agentRadioName = `${createUniqueId()}-file-agent`
+  // Clear disappears on activation. Keep keyboard users in this section
+  // before the popover can reset focus to the top of the panel.
+  const leaveClear = (
+    event: MouseEvent & { currentTarget: HTMLButtonElement }
+  ) => {
+    const button = event.currentTarget
+    if (button !== document.activeElement) return
+    moveFocusFromPressed(event, {
+      control: button
+        .closest("section")
+        ?.querySelector<HTMLElement>(
+          'button[aria-pressed], input[type="radio"]'
+        ),
+    })
+  }
   const sourceLabel = () =>
     FILE_SOURCE_FILTERS.find((source) => source.id === directory.sourceFilter())
       ?.label ?? t(msg("All files"))
@@ -180,8 +185,33 @@ export function FileFilterMenu(props: {
       directory.sourceFilter() === source ? "all" : source
     )
   }
-  const selectSort = (sort: FileSort): void => {
-    directory.selectSort(sort)
+  const handleSortKeyDown = (
+    event: KeyboardEvent & { currentTarget: HTMLButtonElement },
+    index: number
+  ): void => {
+    if (
+      isComposingKey(event) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
+    const count = FILE_SORT_OPTIONS.length
+    let next: number
+    if (event.key === "ArrowDown" || event.key === "ArrowRight")
+      next = (index + 1) % count
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft")
+      next = (index + count - 1) % count
+    else if (event.key === "Home") next = 0
+    else if (event.key === "End") next = count - 1
+    else return
+
+    event.preventDefault()
+    directory.selectSort(FILE_SORT_OPTIONS[next].id)
+    event.currentTarget.parentElement
+      ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+      [next]?.focus()
   }
 
   return (
@@ -226,12 +256,14 @@ export function FileFilterMenu(props: {
               <Show when={directory.typeFilter().size > 0}>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(event) => {
+                    leaveClear(event)
                     for (const type of [...directory.typeFilter()])
                       directory.toggleTypeFilter(type)
                   }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("File type"))}</span>
                 </button>
               </Show>
             </header>
@@ -265,9 +297,13 @@ export function FileFilterMenu(props: {
               <Show when={directory.sourceFilter() !== "all"}>
                 <button
                   type="button"
-                  onClick={() => directory.selectSourceFilter("all")}
+                  onClick={(event) => {
+                    leaveClear(event)
+                    directory.selectSourceFilter("all")
+                  }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("Source"))}</span>
                 </button>
               </Show>
             </header>
@@ -293,6 +329,42 @@ export function FileFilterMenu(props: {
           </section>
 
           <section
+            class="file-filter-section is-sort"
+            aria-label={t(msg("Sort by"))}
+          >
+            <header>
+              <strong>{t(msg("Sort by"))}</strong>
+            </header>
+            <div
+              class="file-filter-sort-list"
+              role="radiogroup"
+              aria-label={t(msg("Sort files"))}
+            >
+              <For each={FILE_SORT_OPTIONS}>
+                {(option, index) => (
+                  <button
+                    type="button"
+                    role="radio"
+                    class={{
+                      "is-selected": directory.sort() === option.id,
+                    }}
+                    aria-checked={
+                      directory.sort() === option.id ? "true" : "false"
+                    }
+                    tabindex={directory.sort() === option.id ? 0 : -1}
+                    onKeyDown={(event) => handleSortKeyDown(event, index())}
+                    onClick={() => directory.selectSort(option.id)}
+                  >
+                    <span>{option.label}</span>
+                    <BrandIcon name="check" />
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+
+          {/* Last, because the roster can be any length and the menu scrolls. */}
+          <section
             class="file-filter-section is-agent"
             aria-label={t(msg("Agent"))}
           >
@@ -301,9 +373,13 @@ export function FileFilterMenu(props: {
               <Show when={directory.agentFilter() !== null}>
                 <button
                   type="button"
-                  onClick={() => directory.selectAgentFilter(null)}
+                  onClick={(event) => {
+                    leaveClear(event)
+                    directory.selectAgentFilter(null)
+                  }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("Agent"))}</span>
                 </button>
               </Show>
             </header>
@@ -312,15 +388,16 @@ export function FileFilterMenu(props: {
               role="radiogroup"
               aria-label={t(msg("Filter files by agent"))}
             >
-              <For each={agentGroups()}>
+              {/* Keep group controls mounted when filtering rebuilds the roster. */}
+              <For keyed={false} each={agentGroups()}>
                 {(group) => (
-                  <Show when={group.choices.length > 0}>
+                  <Show when={group().choices.length > 0}>
                     <Show when={showAgentGroupLabels()}>
                       <div class="file-filter-agent-group-label">
-                        {group.label}
+                        {group().label}
                       </div>
                     </Show>
-                    <For keyed={false} each={group.choices}>
+                    <For keyed={false} each={group().choices}>
                       {(agent) => {
                         const index = () =>
                           agentChoices().findIndex(
@@ -340,6 +417,9 @@ export function FileFilterMenu(props: {
                               type="radio"
                               name={agentRadioName}
                               checked={directory.agentFilter() === agent().id}
+                              tabindex={
+                                directory.agentFilter() === agent().id ? 0 : -1
+                              }
                               onChange={() => selectAgent(agent().id)}
                               onKeyDown={(event) =>
                                 handleAgentKeyDown(event, index())
@@ -352,39 +432,6 @@ export function FileFilterMenu(props: {
                       }}
                     </For>
                   </Show>
-                )}
-              </For>
-            </div>
-          </section>
-
-          <section
-            class="file-filter-section is-sort"
-            aria-label={t(msg("Sort by"))}
-          >
-            <header>
-              <strong>{t(msg("Sort by"))}</strong>
-            </header>
-            <div
-              class="file-filter-sort-list"
-              role="radiogroup"
-              aria-label={t(msg("Sort files"))}
-            >
-              <For each={FILE_SORT_OPTIONS}>
-                {(option) => (
-                  <button
-                    type="button"
-                    role="radio"
-                    class={{
-                      "is-selected": directory.sort() === option.id,
-                    }}
-                    aria-checked={
-                      directory.sort() === option.id ? "true" : "false"
-                    }
-                    onClick={() => selectSort(option.id)}
-                  >
-                    <span>{option.label}</span>
-                    <BrandIcon name="check" />
-                  </button>
                 )}
               </For>
             </div>
@@ -412,7 +459,10 @@ export function FileStarIcon(props: { filled?: boolean }) {
   )
 }
 
-export function FileLibraryToolbar() {
+export function FileLibraryToolbar(props: {
+  /** Takes focus when "Clear filters" is pressed, which removes that button. */
+  searchField?: () => HTMLInputElement | undefined
+}) {
   const directory = useFilesDirectory()
   const sortLabel = () =>
     FILE_SORT_OPTIONS.find((item) => item.id === directory.sort())?.label ??
@@ -525,7 +575,10 @@ export function FileLibraryToolbar() {
           <button
             type="button"
             class="file-toolbar-clear"
-            onClick={directory.clearFilters}
+            onClick={(event) => {
+              moveFocusFromPressed(event, { field: props.searchField?.() })
+              directory.clearFilters()
+            }}
           >
             Clear filters
           </button>

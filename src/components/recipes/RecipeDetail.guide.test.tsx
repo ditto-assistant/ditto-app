@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import {
   fireEvent,
   render,
@@ -35,6 +36,10 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationTools: () => ({ isSuccess: false, isRefetchError: false }),
+}))
+// Its own tests are in RecipeDetail.schedules.test.tsx.
+vi.mock("@/components/workflows/WorkflowSchedules", () => ({
+  WorkflowSchedules: () => null,
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
@@ -157,6 +162,41 @@ const show = (
   ))
 const section = (title: string) =>
   screen.getByText(title).closest("section") as HTMLElement
+
+// DITTO-4315: Cancel and Save go away with the editor.
+it("puts focus back on Edit when the editor closes", async () => {
+  mocks.detail = loaded("Ask where they want to go.")
+  show()
+  const edit = screen.getByRole("button", { name: "Edit" })
+  edit.focus()
+  fireEvent.click(edit)
+  await screen.findByTestId("workflow-editor")
+  expect(document.activeElement).toBe(document.body)
+
+  ;(mocks.editorProps as { onDone: () => void }).onDone()
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Edit" })
+    )
+  )
+})
+
+it("closes the editor on Escape, back to the workflow's page (DITTO-4480)", async () => {
+  mocks.detail = loaded("Ask where they want to go.")
+  show()
+  expect(runSettingsEscapeStep()).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+  await screen.findByTestId("workflow-editor")
+
+  expect(runSettingsEscapeStep()).toBe(true)
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Edit" })
+    )
+  )
+  expect(screen.queryByTestId("workflow-editor")).toBeNull()
+  expect(runSettingsEscapeStep()).toBe(false)
+})
 
 describe("a guide's page", () => {
   beforeEach(() => {

@@ -137,7 +137,11 @@ export function handleMockChatSidebar(
   if (itemMatch) {
     const itemId = decodeURIComponent(itemMatch[1] ?? "")
     if (method === "GET" && !itemMatch[2]) {
-      const item = scopedSessions(userId, kgID).find((s) => s.id === itemId)
+      // The backend serves one chat by id whatever list it is in; only a
+      // deleted one is not found.
+      const item = simulatorSessionsForGraph(kgID).find(
+        (s) => s.id === itemId && s.status !== "deleted" && chatAppEnabled(s)
+      )
       return item
         ? {
             handled: true,
@@ -609,7 +613,10 @@ function toSidebarItem(userId: string, kgID: string, session: Session) {
     unreadMessages: state.unreadMessages,
     readToken: readTokenFor(userId, kgID, session, state),
     ...(session.type === "external" && session.metadata?.provider
-      ? { memorySaving: session.memorySaving ?? true }
+      ? {
+          memorySaving: session.memorySaving ?? true,
+          notificationChannel: session.notificationChannel ?? false,
+        }
       : {}),
   }
 }
@@ -660,7 +667,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
         (profile ? agentNameFor(profile) : id),
       mainThreadId: row?.mainThreadId ?? mainThread?.id ?? id,
       kgId: kgID,
-      status: "active",
+      status: row?.status ?? "active",
       pinned: row?.pinned ?? savedCustom?.pinned ?? !!mainThread?.pinned,
       // A standalone agent still owns its (unloaded) main thread.
       threadCount: Math.max(threads.length, 1),

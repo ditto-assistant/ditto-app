@@ -269,4 +269,36 @@ describe("ComputerSettingsDialog P2 tabs (Settings / Grants / Activity)", () => 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(await screen.findByText("Observe in Safari")).toBeTruthy()
   })
+
+  it("shows a failed change in the window until the tab changes", async () => {
+    mockFetch.mockImplementation(
+      async (_url: unknown, _schema: unknown, opts?: { method?: string }) => {
+        if (opts?.method && opts.method !== "GET") {
+          throw new TypeError("Failed to fetch")
+        }
+        return { grants: [], actions: [] }
+      }
+    )
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <ComputerSettingsDialog
+          computer={sampleMac}
+          open={true}
+          onOpenChange={() => {}}
+        />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(
+      await screen.findByRole("switch", { name: "Strict approval mode" })
+    )
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't update approval mode")
+    expect(alert).toHaveTextContent("Check your connection and try again.")
+
+    await fireEvent.click(screen.getByTestId("computer-tab-grants"))
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
 })

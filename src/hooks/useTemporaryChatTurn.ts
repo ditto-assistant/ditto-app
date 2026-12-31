@@ -183,7 +183,14 @@ function uploadPart(
   upload: TemporaryUpload,
   kind: "image" | "file"
 ): PromptV2Content {
-  if (kind === "image") return { type: "image", content: upload.url }
+  if (kind === "image")
+    return {
+      type: "image",
+      content: upload.url,
+      ...(upload.originalFilename && {
+        originalFilename: upload.originalFilename,
+      }),
+    }
   return {
     type: upload.contentType as PromptContentType,
     content: upload.url,

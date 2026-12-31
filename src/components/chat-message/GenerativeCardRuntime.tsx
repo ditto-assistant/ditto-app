@@ -14,6 +14,7 @@ import {
   RecipeRunProposalCard,
   SettingsProposalCard,
   SkillImportCard,
+  SubnetDiscordSetupCard,
   UIActionCard,
   ViewCard,
   WorkflowActionProposalCard,
@@ -24,6 +25,10 @@ import {
   WorkflowTemplateListCard,
 } from "./feedCards"
 import { DiscordBotSetupCardSchema } from "./discordBotSetupCardProtocol"
+import {
+  SUBNET_DISCORD_SETUP_TOOL,
+  SubnetDiscordSetupCardSchema,
+} from "./subnetDiscordSetupCardProtocol"
 import {
   PRESENT_PROVIDER_KEY_CARD_TOOL,
   ProviderKeyCardSchema,
@@ -39,7 +44,7 @@ import type { ContentV2 } from "@/types/memory"
 import { ChevronRight } from "@/components/shell/AppIcons"
 import { removeNotification } from "@/components/notifications/notificationList"
 import { reviveGenUICard } from "@/components/shell/genUIDeckIndex"
-import { genUIAnswerFor } from "@/lib/genUIAnswers"
+import { genUIAnswerFor, isGenUISkip } from "@/lib/genUIAnswers"
 import { UIActionSchema } from "@/lib/uiAction"
 import {
   findStructuredOutputRecord,
@@ -167,7 +172,6 @@ const CARD_ADAPTERS = [
   defineCardAdapter("gen_ui", GenUICardTransportSchema, (value, context) => (
     <GenUICard
       value={value}
-      showHeader={context.placement !== "deck"}
       conversationThreadID={context.conversationThreadID}
       pageQuestions={
         context.placement === "chat" || context.placement === "deck"
@@ -233,6 +237,15 @@ const CARD_ADAPTERS = [
     DiscordBotSetupCardSchema,
     (card) => <DiscordBotSetupCard author={card.author} />,
     (_, context) => context.originToolName === "discord_bot_setup"
+  ),
+  // Origin-verified inline setup card for Bittensor Subnet Discord Gateway.
+  defineCardAdapter(
+    "subnet_discord_setup",
+    SubnetDiscordSetupCardSchema,
+    (card) => (
+      <SubnetDiscordSetupCard netuid={card.netuid} author={card.author} />
+    ),
+    (_, context) => context.originToolName === SUBNET_DISCORD_SETUP_TOOL
   ),
   // A provider's API key goes in this card's masked field (DITTO-2731), so it
   // is drawn only for present_provider_key_card's own result.
@@ -820,6 +833,11 @@ export function renderGenerativeCard(
   )
     return null
   if (
+    match.kind === "subnet_discord_setup" &&
+    context.originToolName !== SUBNET_DISCORD_SETUP_TOOL
+  )
+    return null
+  if (
     match.kind === "provider_key_card" &&
     context.originToolName !== PRESENT_PROVIDER_KEY_CARD_TOOL
   )
@@ -903,7 +921,14 @@ export function renderGenerativeCard(
           <Show when={answer()} fallback={<span>{counts.join(" · ")}</span>}>
             {(prior) => (
               <span class="gen-ui-minimized-answer">
-                You answered{prior().label ? `: ${prior().label}` : ""}
+                <Show
+                  when={isGenUISkip(prior())}
+                  fallback={
+                    <>You answered{prior().label ? `: ${prior().label}` : ""}</>
+                  }
+                >
+                  <T>You skipped this</T>
+                </Show>
               </span>
             )}
           </Show>

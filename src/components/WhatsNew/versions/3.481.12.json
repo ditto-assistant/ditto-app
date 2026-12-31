@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay connected to live calls",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reconnect to a call that is still running",
+          "description": "If your connection drops during a live call, Ditto keeps trying to reconnect for up to five minutes so you can get back to the conversation."
+        }
+      ]
+    }
+  ]
+}

@@ -9,13 +9,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CameraCaptureError } from "@/lib/cameraErrors"
 import { activeChatEmote, resetChatEmotes } from "@/lib/chatEmote"
 import {
+  LIVE_QUIET_CALL_GRACE_MS,
+  LIVE_QUIET_CALL_MS,
+} from "@/lib/liveQuietCall"
+import {
   setComputerLiveAvailable,
   setDesktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
 import {
   LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS,
+  LIVE_MODE_HEARTBEAT_INTERVAL_MS,
+  LIVE_MODE_HEARTBEAT_TIMEOUT_MS,
   LIVE_MODE_MAX_RECONNECT_DELAY_MS,
+  LIVE_MODE_MAX_RESUME_DELAY_MS,
   LIVE_MODE_MIN_RECONNECT_DELAY_MS,
+  LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS,
+  LIVE_MODE_RESUME_WINDOW_MS,
   type LiveClientMessage,
   LiveModeProvider,
   liveModeReconnectDelayMs,
@@ -85,6 +94,7 @@ const mocks = vi.hoisted(() => ({
   ensureAIDataConsent: vi.fn(async () => true),
   track: vi.fn(),
   isNative: false,
+  isDesktop: false,
   openNativeAppSettings: vi.fn(async () => true),
 }))
 
@@ -145,6 +155,7 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
+  isDesktopApp: () => mocks.isDesktop,
   isNativeIOSPlatform: () => false,
   isNativeAndroidPlatform: () => false,
   getPlatformString: () => "web",
@@ -180,7 +191,10 @@ class MockWebSocket {
     this.readyState = MockWebSocket.CLOSED
   })
 
-  constructor(public readonly url: string) {
+  constructor(
+    public readonly url: string,
+    public readonly protocols: string[] = []
+  ) {
     webSockets.push(this)
   }
 }
@@ -289,6 +303,7 @@ beforeEach(() => {
   mocks.ensureAIDataConsent.mockResolvedValue(true)
   mocks.track.mockReset()
   mocks.isNative = false
+  mocks.isDesktop = false
   mocks.openNativeAppSettings.mockReset()
   mocks.openNativeAppSettings.mockResolvedValue(true)
   Object.values(toast).forEach((method) => vi.mocked(method).mockClear())
@@ -1481,7 +1496,11 @@ describe("LiveModeProvider websocket setup", () => {
     const url = new URL(webSockets[0].url)
 
     flush()
-    expect(url.searchParams.get("token")).toBe("test-token")
+    expect(url.searchParams.has("token")).toBe(false)
+    expect(webSockets[0].protocols).toEqual([
+      "ditto-realtime.v1",
+      "firebase-token.test-token",
+    ])
 
     flush()
     expect(url.searchParams.get("session_id")).toBe("thread-42")
@@ -1535,6 +1554,22 @@ describe("LiveModeProvider websocket setup", () => {
     expect(liveMode().isActive()).toBe(false)
   })
 
+  it("gives Desktop app-level guidance when microphone access is denied", async () => {
+    mocks.isDesktop = true
+    mocks.audio.startCapture.mockRejectedValue(
+      new DOMException("Denied", "NotAllowedError")
+    )
+    const liveMode = renderLiveModeProvider()
+    await liveMode().startLiveMode()
+    flush()
+    expect(webSockets).toHaveLength(0)
+    expect(liveMode().isActive()).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith("Microphone permission needed", {
+      description:
+        "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.",
+    })
+  })
+
   it("offers native Settings recovery when microphone access is denied", async () => {
     mocks.isNative = true
     mocks.audio.startCapture.mockRejectedValue(
@@ -1552,7 +1587,7 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(toast.error).toHaveBeenCalledWith(
-      "Microphone Permission Needed",
+      "Microphone permission needed",
       expect.objectContaining({
         description:
           "Microphone access is disabled for Ditto. Open Settings to grant microphone permission.",
@@ -1562,7 +1597,7 @@ describe("LiveModeProvider websocket setup", () => {
 
     const permissionToast = vi
       .mocked(toast.error)
-      .mock.calls.find(([title]) => title === "Microphone Permission Needed")
+      .mock.calls.find(([title]) => title === "Microphone permission needed")
     const options = permissionToast?.[1] as
       | { action?: { onClick?: () => void } }
       | undefined
@@ -1605,6 +1640,114 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(liveMode().state()).toBe("speaking")
+  })
+
+  describe("a call nobody is on (DITTO-3196)", () => {
+    const asked = () =>
+      vi
+        .mocked(toast.info)
+        .mock.calls.filter(([title]) => title === "Still there?")
+    const ended = (socket: MockWebSocket) =>
+      socket.send.mock.calls.some(
+        ([data]) => data === JSON.stringify({ type: "stop_session" })
+      )
+
+    beforeEach(() => {
+      vi.mocked(toast.info).mockClear()
+      vi.mocked(toast.dismiss).mockClear()
+    })
+    afterEach(() => vi.useRealTimers())
+
+    async function quietCall(kind: "live" | "meeting" = "live") {
+      const live = renderLiveModeProvider()
+      await (kind === "live"
+        ? live().startLiveMode()
+        : live().startMeetingMode())
+      vi.useFakeTimers()
+      const socket = openSocket()
+      return { live, socket }
+    }
+    const pass = (ms: number) => {
+      vi.advanceTimersByTime(ms)
+      flush()
+    }
+
+    it.each(["live", "meeting"] as const)(
+      "asks after ten silent minutes of a %s call, then hangs up",
+      async (kind) => {
+        const { live, socket } = await quietCall(kind)
+        pass(LIVE_QUIET_CALL_MS - 1)
+        expect(asked()).toHaveLength(0)
+        pass(1)
+        expect(asked()).toHaveLength(1)
+        expect(live().isActive()).toBe(true)
+
+        pass(LIVE_QUIET_CALL_GRACE_MS)
+        expect(ended(socket)).toBe(true)
+        expect(live().isActive()).toBe(false)
+        expect(toast.dismiss).toHaveBeenCalledWith("live-quiet-call")
+        expect(toast.info).toHaveBeenLastCalledWith(
+          "Call ended because it was quiet",
+          expect.objectContaining({ duration: Infinity })
+        )
+      }
+    )
+
+    it("keeps the call when someone speaks, types or taps the button", async () => {
+      const { live, socket } = await quietCall()
+      const answers = [
+        () => mocks.audio.startCapture.mock.lastCall![0].onActivityStart(),
+        () => live().sendText("Still here"),
+        () => asked().at(-1)![1]!.action!.onClick!({} as MouseEvent),
+        () =>
+          receiveMessage(socket, {
+            type: "transcript",
+            role: "user",
+            text: "Hello",
+          }),
+      ]
+      for (const [index, answer] of answers.entries()) {
+        pass(LIVE_QUIET_CALL_MS)
+        expect(asked()).toHaveLength(index + 1)
+        answer()
+        flush()
+        expect(toast.dismiss).toHaveBeenCalledTimes(index + 1)
+        pass(LIVE_QUIET_CALL_MS - 1)
+        expect(live().isActive()).toBe(true)
+        expect(asked()).toHaveLength(index + 1)
+        answer()
+      }
+    })
+
+    it("counts one long stretch of speech, but not silence from an open mic", async () => {
+      await quietCall()
+      const capture = mocks.audio.startCapture.mock.lastCall![0]
+      capture.onActivityStart()
+      for (let minute = 0; minute < 30; minute++) {
+        pass(60_000)
+        capture.onAudioChunk("speech")
+      }
+      capture.onActivityEnd()
+      expect(asked()).toHaveLength(0)
+      for (let minute = 0; minute < 10; minute++) {
+        pass(60_000)
+        capture.onAudioChunk("silence")
+      }
+      expect(asked()).toHaveLength(1)
+    })
+
+    it("never asks during a conversation, or after the call is over", async () => {
+      const { live, socket } = await quietCall()
+      for (let minute = 0; minute < 30; minute += 9) {
+        pass(9 * 60_000)
+        receiveMessage(socket, { type: "audio", data: "reply" })
+      }
+      expect(asked()).toHaveLength(0)
+      live().stopLiveMode()
+      flush()
+      pass(LIVE_QUIET_CALL_MS * 2)
+      expect(asked()).toHaveLength(0)
+    })
   })
 
   it("starts a passive meeting session with silent rolling notes", async () => {
@@ -2951,27 +3094,22 @@ describe("LiveModeProvider websocket setup", () => {
     }
   })
 
-  it("stops after five failed reconnect dials and ignores foreground retry triggers", async () => {
+  it("stops after five failed dials when a call never started", async () => {
     vi.useFakeTimers()
 
     try {
       const liveMode = renderLiveModeProvider()
       await liveMode().startLiveMode()
-
-      closeSocket(openSocket(), 1006)
+      closeSocket(webSockets[0], 1006)
 
       for (let attempt = 0; attempt < 5; attempt += 1) {
-        await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+        // The fifth try waits at most 4 seconds, well inside the dial timeout.
+        await vi.advanceTimersByTimeAsync(4_000)
         flush()
-
-        const socket = webSockets.at(-1)!
-
-        flush()
+        expect(webSockets).toHaveLength(attempt + 2)
         expect(liveMode().isActive()).toBe(true)
-
-        flush()
         expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
-        closeSocket(socket, 1006)
+        closeSocket(webSockets.at(-1)!, 1006)
       }
 
       window.dispatchEvent(new Event("online"))
@@ -2984,6 +3122,182 @@ describe("LiveModeProvider websocket setup", () => {
       expect(liveMode().isActive()).toBe(false)
       expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
       expect(notifyError).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  /** Fails every dial for a while, the way a phone does without signal. */
+  async function loseSignalFor(ms: number): Promise<void> {
+    const until = Date.now() + ms
+    while (Date.now() < until) {
+      const dials = webSockets.length
+      await vi.advanceTimersByTimeAsync(1000)
+      flush()
+      if (webSockets.length > dials) closeSocket(webSockets.at(-1)!, 1006)
+    }
+  }
+
+  it("brings a running call back after four minutes without signal", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      closeSocket(openSocket(), 1006)
+
+      await loseSignalFor(4 * 60_000)
+      expect(live().state()).toBe("reconnecting")
+      expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+      expect(notifyError).not.toHaveBeenCalled()
+
+      const dials = webSockets.length
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RESUME_DELAY_MS)
+      flush()
+      expect(webSockets).toHaveLength(dials + 1)
+      expect(webSockets.at(-1)!.url).toContain("resume_token=resume-token-1")
+      openSocket(dials, true)
+      expect(live().state()).toBe("listening")
+
+      // The next loss gets the whole window again.
+      closeSocket(webSockets.at(-1)!, 1006)
+      await loseSignalFor(4 * 60_000)
+      expect(live().state()).toBe("reconnecting")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("ends a running call once the server no longer holds it", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      closeSocket(openSocket(), 1006)
+      await loseSignalFor(
+        LIVE_MODE_RESUME_WINDOW_MS + 2 * LIVE_MODE_MAX_RESUME_DELAY_MS
+      )
+      expect(live().state()).toBe("idle")
+      expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
+      expect(notifyError).toHaveBeenCalledOnce()
+
+      const dials = webSockets.length
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+      expect(webSockets).toHaveLength(dials)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("dials again when a reconnect hangs without answering", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      closeSocket(openSocket(), 1006)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+      expect(webSockets).toHaveLength(2)
+
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS)
+      flush()
+      expect(webSockets[1].close).toHaveBeenCalledOnce()
+      expect(live().state()).toBe("reconnecting")
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RESUME_DELAY_MS)
+      flush()
+      expect(webSockets).toHaveLength(3)
+      openSocket(2, true)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS)
+      flush()
+      expect(webSockets).toHaveLength(3)
+      expect(live().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  function startHeartbeatSocket(): MockWebSocket {
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    receiveMessage(socket, {
+      type: "session_started",
+      sessionId: "live-session-1",
+      resumeToken: "resume-token-1",
+      resumed: false,
+      heartbeat: true,
+    })
+    return socket
+  }
+
+  function pings(socket: MockWebSocket): number {
+    return socket.send.mock.calls.filter(
+      ([frame]) => JSON.parse(frame as string).type === "ping"
+    ).length
+  }
+
+  it("reconnects when the server stops answering on an open socket", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = startHeartbeatSocket()
+
+      // Answered pings keep a silent call on its connection.
+      for (let tick = 0; tick < 12; tick += 1) {
+        await vi.advanceTimersByTimeAsync(LIVE_MODE_HEARTBEAT_INTERVAL_MS)
+        receiveMessage(socket, { type: "pong" })
+      }
+      expect(pings(socket)).toBe(12)
+      expect(webSockets).toHaveLength(1)
+
+      await vi.advanceTimersByTimeAsync(
+        LIVE_MODE_HEARTBEAT_TIMEOUT_MS + 2 * LIVE_MODE_HEARTBEAT_INTERVAL_MS
+      )
+      flush()
+      expect(socket.close).toHaveBeenCalledOnce()
+      expect(webSockets).toHaveLength(2)
+      expect(webSockets[1].url).toContain("resume_token=resume-token-1")
+      expect(live().isActive()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("asks again after the page slept instead of dropping the call", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = startHeartbeatSocket()
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_HEARTBEAT_INTERVAL_MS)
+      expect(pings(socket)).toBe(1)
+
+      vi.setSystemTime(Date.now() + 60_000)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_HEARTBEAT_INTERVAL_MS)
+      flush()
+      expect(pings(socket)).toBe(2)
+      expect(webSockets).toHaveLength(1)
+      expect(live().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not ping a server that does not answer pings", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSocket()
+      await vi.advanceTimersByTimeAsync(5 * LIVE_MODE_HEARTBEAT_TIMEOUT_MS)
+      expect(pings(socket)).toBe(0)
+      expect(webSockets).toHaveLength(1)
     } finally {
       vi.useRealTimers()
     }
@@ -3350,12 +3664,13 @@ describe("LiveModeProvider websocket setup", () => {
     })
   })
 
-  it("counts foreground dials and resets the retry budget only on session admission", async () => {
+  it("counts foreground dials while a call has not started yet", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
-    closeSocket(openSocket(), 1006)
+    closeSocket(webSockets[0], 1006)
     // Visibility/online retries can skip backoff, but never the dial limit.
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      expect(live().isActive()).toBe(true)
       window.dispatchEvent(new Event("online"))
       await Promise.resolve()
       flush()
@@ -3364,16 +3679,9 @@ describe("LiveModeProvider websocket setup", () => {
       socket.onopen?.()
       closeSocket(socket, 1006)
     }
-    window.dispatchEvent(new Event("online"))
-    await Promise.resolve()
-    flush()
-    closeSocket(openSocket(5, true), 1006)
-    window.dispatchEvent(new Event("online"))
-    await Promise.resolve()
-    flush()
-    expect(webSockets).toHaveLength(7)
-    expect(live().isActive()).toBe(true)
-    expect(notifyError).not.toHaveBeenCalled()
+    expect(webSockets).toHaveLength(6)
+    expect(live().isActive()).toBe(false)
+    expect(notifyError).toHaveBeenCalledOnce()
   })
 
   it("retries a normal close when no terminal session message was received", async () => {
@@ -3474,9 +3782,7 @@ describe("LiveModeProvider websocket setup", () => {
       expect(webSockets).toHaveLength(2)
 
       flush()
-      expect(new URL(webSockets[1].url).searchParams.get("token")).toBe(
-        "fresh-token"
-      )
+      expect(webSockets[1].protocols).toContain("firebase-token.fresh-token")
 
       flush()
       expect(mocks.getToken).toHaveBeenCalledTimes(2)
@@ -4365,6 +4671,29 @@ describe("LiveModeProvider websocket setup", () => {
 })
 
 describe("Live camera connection safety", () => {
+  it("keeps Desktop calls connected without offering camera capture", async () => {
+    mocks.isDesktop = true
+    const live = renderLiveModeProvider()()
+    await live.startLiveMode()
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "session_started" }),
+    } as MessageEvent)
+    flush()
+
+    expect(live.isActive()).toBe(true)
+    expect(live.cameraAvailable()).toBe(false)
+    await live.toggleCamera()
+    await live.selectCamera("fixture-camera")
+    await live.flipCamera()
+    expect(mocks.camera.startCamera).not.toHaveBeenCalled()
+    expect(mocks.camera.selectCamera).not.toHaveBeenCalled()
+    expect(mocks.camera.flipCamera).not.toHaveBeenCalled()
+    expect(live.state()).toBe("listening")
+  })
+
   it("reports a rejected camera acquisition once", async () => {
     const live = renderLiveModeProvider()()
     await live.startLiveMode()
@@ -4406,7 +4735,7 @@ describe("Live camera connection safety", () => {
     mocks.camera.flipCamera.mockRejectedValueOnce(
       new CameraCaptureError({
         reason: "unknown",
-        title: "Camera Switch Unavailable",
+        title: "Camera switch unavailable",
         message:
           "This browser can't reliably switch cameras. Camera sharing is still on.",
         canOpenSettings: false,
@@ -4415,7 +4744,7 @@ describe("Live camera connection safety", () => {
     await live.flipCamera()
 
     flush()
-    expect(toast.error).toHaveBeenCalledWith("Camera Switch Unavailable", {
+    expect(toast.error).toHaveBeenCalledWith("Camera switch unavailable", {
       description: expect.stringContaining("Camera sharing is still on"),
     })
 

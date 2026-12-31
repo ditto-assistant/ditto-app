@@ -29,7 +29,11 @@ async function signIn(firebaseSignIn) {
       body: JSON.stringify({ token }),
     })
     if (res.status !== 204) {
-      throw new Error("session request failed: " + res.status)
+      throw Object.assign(
+        new Error("session request failed: " + res.status),
+        // This host answers a fresh sign-in with 403 only for a blocked account.
+        res.status === 403 ? { code: "account_blocked" } : {}
+      )
     }
     const redirect = JSON.parse(
       document.getElementById("sign-in-redirect").textContent
@@ -46,7 +50,11 @@ async function signIn(firebaseSignIn) {
     }
   } catch (err) {
     console.error("sign-in failed", err)
-    errorLine.textContent = "Sign-in failed. Please try again."
+    errorLine.textContent = ["auth/user-disabled", "account_blocked"].includes(
+      err?.code
+    )
+      ? "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
+      : "Sign-in failed. Please try again."
     errorLine.hidden = false
   }
 }

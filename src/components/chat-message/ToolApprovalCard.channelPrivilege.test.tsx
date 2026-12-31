@@ -243,7 +243,7 @@ describe("ToolApprovalCard with a lookalike privilege envelope", () => {
         toolName: "propose_channel_privilege_change",
       },
     })
-    const term = await screen.findByText("To", { selector: "dt" })
+    const [term] = await screen.findAllByText("To", { selector: "dt" })
     expect(term.nextElementSibling?.textContent).toContain("alice@example.com")
     expect(screen.queryByText("Change to", { selector: "dt" })).toBeNull()
   })
@@ -279,6 +279,10 @@ describe("ToolApprovalCard for a send on an app with a sending permission", () =
       approvalId: "appr-send-1",
       spec: { approvalId: "appr-send-1", toolName: "telegram_send_message" },
     })
+    // The sent card starts collapsed; its details carry the reason.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show details/i })
+    )
     expect(
       await screen.findByText(/sending permission is Ask every time/)
     ).toBeInTheDocument()

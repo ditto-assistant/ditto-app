@@ -7,12 +7,14 @@
  */
 
 import "./simulator-global.css"
+import { SharedAgentsSync } from "@/hooks/useAgentShares"
 import { createRouter, memoryHistory } from "@solidjs/router"
 import { UserCheck } from "lucide-solid"
 import { Component, getOwner, lazy, Loading, onSettled } from "solid-js"
 import { AppToaster } from "@/components/ui/AppToaster"
 import { Portal } from "@solidjs/web"
 import LiveMode from "@/components/LiveMode"
+import { LiveModeDock } from "@/components/live/LiveModeDock"
 import { AppTranslationProvider } from "@/i18n"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -93,7 +95,7 @@ const modalRegistry: ModalRegistry = {
         fallback={
           <Modal
             id={ModalId.personalityAssessments}
-            title="Ditto's Personality"
+            title="Ditto's personality"
             icon={<UserCheck class="h-5 w-5 text-purple-500" />}
           >
             <PersonalitySkeleton />
@@ -140,6 +142,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                     <FontSizeProvider>
                       <ConfirmationDialogProvider>
                         <SettingsSidebarProvider>
+                          <SharedAgentsSync />
                           <ThreadProvider>
                             <ConversationProvider>
                               <ChatSocketProvider>
@@ -176,6 +179,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                     </ReadAloudProvider>
                                   </ComposeProvider>
                                   <LiveMode />
+                                  <LiveModeDock />
                                 </LiveModeProvider>
                               </ChatSocketProvider>
                             </ConversationProvider>

@@ -9,9 +9,11 @@ import {
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RecipeRehearsal, RehearsalStep } from "@/api/recipeRehearsals"
+import type { OutlineBlock } from "@/api/recipes"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { WorkflowEditor } from "./WorkflowEditor"
+import { hasBlockingSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import type { JSX } from "@solidjs/web"
 
 const rh = vi.hoisted(() => ({
@@ -20,6 +22,7 @@ const rh = vi.hoisted(() => ({
   track: vi.fn(),
   autosave: vi.fn(),
   reducedMotion: false,
+  outline: [] as OutlineBlock[],
   ctl: null as null | {
     settle: (phase: RehearsalPhase, result?: RecipeRehearsal) => void
   },
@@ -71,6 +74,9 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => false,
   useReducedMotion: () => () => rh.reducedMotion,
 }))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ requestConfirmation: vi.fn() }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
@@ -85,6 +91,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+  useArtifactOwnerAgents: () => ({ isSuccess: true, data: [] }),
+}))
+vi.mock("@/hooks/useDraftCredits", () => ({
+  LOW_DRAFT_CREDITS: 300_000_000,
+  useDraftCredits: () => () => undefined,
 }))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -95,6 +106,7 @@ vi.mock("@/api/recipes", async (importOriginal) => ({
     rh.autosave(...args)
     return Promise.resolve({ ok: { id: "draft-1" } })
   },
+  outlineRecipe: () => Promise.resolve({ ok: rh.outline }),
   updateRecipe: (...args: unknown[]) => {
     rh.autosave(...args)
     return Promise.resolve({ ok: { id: "draft-1" } })
@@ -103,6 +115,7 @@ vi.mock("@/api/recipes", async (importOriginal) => ({
   synthesizeRecipeFromThread: vi.fn(),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: false, data: undefined }),
   useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
 }))
@@ -141,6 +154,7 @@ beforeEach(() => {
   rh.autosave.mockReset()
   rh.ctl = null
   rh.reducedMotion = false
+  rh.outline = []
   setTestFlags(WORKFLOW_FLAGS_ON)
   flush()
 })
@@ -149,12 +163,30 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+const compareOutline: OutlineBlock[] = [
+  {
+    id: "compare",
+    kind: "think",
+    step: "Compare plans",
+    stepNo: 2,
+    field: "",
+    detail: "",
+    parts: [{ text: "Compare the plans", slot: "" }],
+    children: [],
+  },
+]
+
 const source = { sessionId: "chat-1", pairIds: ["pair-1"] }
 
-function renderDraft(fromChat = true, providers?: string[] | null) {
+function renderDraft(
+  fromChat = true,
+  providers?: string[] | null,
+  existing?: { recipeId: string }
+) {
   render(() => (
     <WorkflowEditor
       fromChat={fromChat}
+      existing={existing}
       seedName="Vector DB pricing"
       seedInputs={[
         {
@@ -270,7 +302,8 @@ const fixedSpec = (firstStep: Record<string, unknown> = {}) => ({
 // status and a summary (its own steps only when the backend sends them).
 const withFix = (
   firstStep?: Record<string, unknown>,
-  firstTrySteps: RehearsalStep[] = []
+  firstTrySteps: RehearsalStep[] = [],
+  firstTryOver: Partial<NonNullable<RecipeRehearsal["firstTry"]>> = {}
 ) =>
   settled({
     status: "passed",
@@ -287,6 +320,9 @@ const withFix = (
       status: "partial",
       summary: "Only found 1 of 4 providers",
       steps: firstTrySteps,
+      held: [],
+      limits: [],
+      ...firstTryOver,
     },
     repairedSpec: fixedSpec(firstStep),
   })
@@ -782,6 +818,78 @@ describe("a fix Ditto has is an offer", () => {
     expect(tries[1]).toContain("A table of 4 plans")
   })
 
+  // QA-130: the line read "The trial returned only OK" while the step said
+  // "Last try: QA & Testing Notes…", which was the fix's try.
+  it("puts the first try's results in the outline until the fix is taken", async () => {
+    rh.outline = compareOutline
+    renderDraft()
+    const line = () => screen.queryByTestId("workflow-outline-result")
+    await screen.findByText("Compare the plans", {}, { timeout: 3_000 })
+    startTry()
+    const answer = (text: string) =>
+      tried({ name: "Compare plans", facts: [{ key: "", text }] })
+    rh.ctl!.settle("done", {
+      ...withFix(undefined, [answer("OK")]),
+      steps: [
+        tried({ name: "Find and read pricing pages" }),
+        answer("Memory report"),
+      ],
+    })
+    flush()
+    await waitFor(() => expect(line()).toHaveTextContent("Last try: OK"))
+    fireEvent.click(screen.getByRole("button", { name: "Use fix" }))
+    flush()
+    await waitFor(
+      () => expect(line()).toHaveTextContent("Last try: Memory report"),
+      { timeout: 3_000 }
+    )
+  })
+
+  // An older backend sends no steps for the first try: nothing is said,
+  // rather than the fix's result.
+  it("says nothing in the outline when the first try's steps are unknown", async () => {
+    rh.outline = compareOutline
+    renderDraft()
+    await screen.findByText("Compare the plans", {}, { timeout: 3_000 })
+    startTry()
+    rh.ctl!.settle("done", {
+      ...withFix(),
+      steps: [
+        tried({ name: "Compare plans", facts: [{ key: "", text: "Report" }] }),
+      ],
+    })
+    flush()
+    await screen.findByRole("button", { name: "Use fix" })
+    expect(screen.queryByTestId("workflow-outline-result")).toBeNull()
+  })
+
+  it("says what the first try held back and couldn't cover, not the fix's try", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle("done", {
+      ...withFix(undefined, [tried({})], {
+        limits: ["The first try's limit."],
+      }),
+      limits: ["The fix's limit."],
+      held: [
+        {
+          step: "Compare plans",
+          tool: "slack__send_message",
+          effect: "send",
+          note: "",
+        },
+      ],
+    })
+    flush()
+    expect(await screen.findByText("The first try's limit.")).toBeVisible()
+    expect(screen.queryByText("The fix's limit.")).toBeNull()
+    expect(screen.queryByText(/Didn't actually/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Use fix" }))
+    flush()
+    expect(await screen.findByText("The fix's limit.")).toBeVisible()
+    expect(screen.getByText(/Didn't actually/)).toBeVisible()
+  })
+
   it("keeps the first try behind the disclosure once the fix is taken", async () => {
     renderDraft()
     startTry()
@@ -856,6 +964,28 @@ describe("a fix Ditto has is an offer", () => {
     })
     // None of it started another try.
     expect(rh.start).toHaveBeenCalledTimes(1)
+  })
+
+  it("counts as a change to an existing workflow until it is undone", async () => {
+    renderDraft(false, undefined, { recipeId: "r-1" })
+    startTry()
+    const fix = withFix()
+    // A branch, so the fix opens in the graph editor.
+    const repairedSpec = {
+      ...fix.repairedSpec!,
+      edges: [{ from: "gathered", to: "comparison", kind: "seq" }],
+    } as typeof fix.repairedSpec
+    rh.ctl!.settle("done", { ...fix, repairedSpec })
+    flush()
+    const useFix = await screen.findByRole("button", { name: "Use fix" })
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
+    fireEvent.click(useFix)
+    flush()
+    expect(screen.getByText("Graph editor")).toBeInTheDocument()
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
   })
 
   it("is not offered once the draft has been edited", async () => {

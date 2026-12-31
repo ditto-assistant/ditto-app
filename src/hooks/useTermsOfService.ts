@@ -1,3 +1,4 @@
+import { isAccountExistsError } from "@/lib/errors/accountExistsRefusal"
 import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
@@ -7,6 +8,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { writeTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
 import { createSignal, onCleanup } from "solid-js"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { Result } from "@/types/common"
 import {
   hasAcceptedCurrentTOS,
@@ -82,6 +84,7 @@ interface UseTermsOfServiceResult {
   tosLoading: boolean
   statusLoading: boolean
   error: string | null
+  blocked: boolean
   acceptTOS: (
     tosId: number,
     ageAcknowledged: boolean,
@@ -188,6 +191,8 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       })
     } catch (error) {
       console.error(`Error accepting TOS: ${error}`)
+      // Trying again cannot help, so the caller has to say what does.
+      if (isAccountExistsError(error)) throw error
       return false
     }
   }
@@ -258,6 +263,13 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     },
     get error() {
       return tosQuery.error?.message || statusQuery.error?.message || null
+    },
+    /** The read failed because the account is blocked: reading again can't help. */
+    get blocked() {
+      return (
+        isBlockedAccountError(tosQuery.error) ||
+        isBlockedAccountError(statusQuery.error)
+      )
     },
     acceptTOS: handleAcceptTOS,
   }

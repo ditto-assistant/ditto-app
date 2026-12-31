@@ -76,6 +76,23 @@ afterEach(() => {
 })
 
 describe("ModelComparison", () => {
+  it("leaves out the retention row while Fusion is on", () => {
+    render(() => (
+      <ModelComparison
+        models={[model({ zeroDataRetentionSupported: true })]}
+        open
+        fusionEnabled
+        onOpenChange={() => undefined}
+        onRemove={() => undefined}
+      />
+    ))
+    flush()
+    expect(screen.getByRole("rowheader", { name: "Tool use" })).toBeVisible()
+    expect(
+      screen.queryByRole("rowheader", { name: "Zero data retention" })
+    ).toBeNull()
+  })
+
   it("compares the exact variants with explicit USD-per-million units and keeps free distinct from unavailable", async () => {
     renderComparison([
       model(),

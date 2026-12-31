@@ -33,7 +33,7 @@ import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
-import { isComposingKey } from "@/lib/sendEdit"
+import { isComposingKey } from "@/lib/isComposingKey"
 import {
   deriveTweetCardStatus,
   formatMediaSize,

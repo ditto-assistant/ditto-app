@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow logic intact when rearranging steps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Preserve conditions and loops when moving steps",
+          "description": "Sideways moves in the graph editor now keep existing conditions and loops intact. If a move would put a condition before the result it needs, Ditto explains why the step can’t move; you can also move a step beside the one immediately after it."
+        }
+      ]
+    }
+  ]
+}

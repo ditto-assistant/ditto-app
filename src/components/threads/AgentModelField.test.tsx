@@ -3,10 +3,14 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentModel } from "@/api/agentModel"
 import { AgentModelField } from "@/components/threads/AgentModelField"
+import { requestSettings } from "@/hooks/useHomeScreen"
+import { createTopDrawerDialogSlot } from "@/lib/topDrawer"
 
 const requests: { url: string; method: string; body: unknown }[] = []
 let stored = ""
 let unavailable = false
+let accountModel = "anthropic/claude-opus-5.5"
+let loadFailed = false
 let teeOnlyEnabled = false
 let currentAgentId = "agent-1"
 let mockAgents = [
@@ -23,9 +27,8 @@ let mockAgents = [
 function view(): AgentModel {
   const agentModel = stored
   return {
-    model:
-      agentModel && !unavailable ? agentModel : "anthropic/claude-opus-5.5",
-    accountModel: "anthropic/claude-opus-5.5",
+    model: agentModel && !unavailable ? agentModel : accountModel,
+    accountModel,
     agentModel,
     source: agentModel && !unavailable ? "agent" : "account",
     agentModelUnavailable: !!agentModel && unavailable,
@@ -43,7 +46,7 @@ function respond(url: string, init: RequestInit = {}) {
   }
   return Promise.resolve(
     new Response(JSON.stringify(view()), {
-      status: 200,
+      status: loadFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     })
   )
@@ -69,17 +72,52 @@ vi.mock("@/hooks/useModelPreferences", () => ({
     refetch: vi.fn(),
   }),
 }))
+let plan: { billingModel: string; manualModels: boolean } | undefined
+let planFailed = false
+let ownKeys: { provider: string }[] = []
+let catalogEmpty = false
+const refetchPlan = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () =>
+      plan && {
+        billingModel: plan.billingModel,
+        status: "active",
+        features: { manualModels: plan.manualModels },
+      },
+    query: { isError: planFailed, refetch: refetchPlan },
+  }),
+}))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useSavedKeys: () => () =>
+    ownKeys.map((key) => ({
+      ...key,
+      label: "",
+      enabled: true,
+      configured: true,
+    })),
+  useUserKeyStorage: () => ({ isError: false, refetch: vi.fn() }),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings: vi.fn() }))
 vi.mock("@/hooks/useModelsSync", () => ({
   useModelsSync: () => ({
-    allModels: () => [
-      { name: "anthropic/claude-opus-5.5", displayName: "Claude Opus 5.5" },
-      { name: "openai/gpt-6", displayName: "GPT-6" },
-      {
-        name: "gm/deepseek-v3.2-tee",
-        displayName: "DeepSeek V3.2 TEE",
-        tee: true,
-      },
-    ],
+    isLoading: () => false,
+    isError: () => false,
+    allModels: () =>
+      catalogEmpty
+        ? []
+        : [
+            {
+              name: "anthropic/claude-opus-5.5",
+              displayName: "Claude Opus 5.5",
+            },
+            { name: "openai/gpt-6", displayName: "GPT-6" },
+            {
+              name: "gm/deepseek-v3.2-tee",
+              displayName: "DeepSeek V3.2 TEE",
+              tee: true,
+            },
+          ],
   }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
@@ -92,6 +130,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
+  useMoveChatAgent: () => ({ mutate: vi.fn(), isPending: false }),
   CHAT_AGENTS_QUERY_KEY: "chatAgents",
   useChatAgents: () => ({
     isSuccess: true,
@@ -107,11 +146,13 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
   ModelPicker: (props: {
     defaultLabel?: string
     teeOnly?: boolean
+    savedValue?: string
     onSelect: (name: string) => void
   }) => (
     <div
       data-testid="mock-model-picker"
       data-tee-only={String(!!props.teeOnly)}
+      data-saved-value={props.savedValue}
     >
       <span>{props.defaultLabel}</span>
       <button type="button" onClick={() => props.onSelect("openai/gpt-6")}>
@@ -127,19 +168,26 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
   ),
 }))
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
-  AutoModelControl: () => <div />,
+  AutoModelControl: (props: { level?: string; lockedToAuto?: boolean }) => (
+    <div
+      data-testid="mock-auto"
+      data-level={props.level ?? "off"}
+      data-locked={String(!!props.lockedToAuto)}
+    />
+  ),
 }))
-vi.mock("@/components/agents/MoveAgentDialog", () => ({
-  default: () => <div role="dialog">Move agent</div>,
+vi.mock("@/hooks/useThreads", () => ({ useThreads: vi.fn() }))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: vi.fn(),
 }))
 
-function renderField() {
+function renderField(leave?: (open: () => void) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentModelField threadId="agent-1" kgId="" />
+      <AgentModelField threadId="agent-1" kgId="" leave={leave} />
     </QueryClientProvider>
   ))
 }
@@ -149,8 +197,14 @@ describe("AgentModelField", () => {
     requests.length = 0
     stored = ""
     unavailable = false
+    loadFailed = false
     teeOnlyEnabled = false
     currentAgentId = "agent-1"
+    accountModel = "anthropic/claude-opus-5.5"
+    plan = { billingModel: "legacy", manualModels: true }
+    planFailed = false
+    ownKeys = []
+    catalogEmpty = false
   })
   afterEach(() => vi.clearAllMocks())
 
@@ -172,8 +226,104 @@ describe("AgentModelField", () => {
       url: expect.stringContaining("/api/v5/chat-threads/agent-1/model?kg="),
       method: "GET",
     })
-    fireEvent.click(screen.getByRole("button", { name: "Move…" }))
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Move agent")
+  })
+
+  it.each(["", "openai/gpt-6"])(
+    "tells the picker which model the agent runs on (own model: '%s')",
+    async (own) => {
+      stored = own
+      renderField()
+      fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+      expect(await screen.findByTestId("mock-model-picker")).toHaveAttribute(
+        "data-saved-value",
+        own || "anthropic/claude-opus-5.5"
+      )
+    }
+  )
+
+  it("keeps keyboard focus on Retry after failure and Change after recovery", async () => {
+    loadFailed = true
+    renderField()
+    const retry = await screen.findByRole("button", { name: "Retry" })
+    retry.focus()
+    fireEvent.click(retry, { detail: 0 })
+    await waitFor(() => expect(retry).not.toBeInTheDocument())
+    const again = await screen.findByRole("button", { name: "Retry" })
+    await waitFor(() => expect(again).toHaveFocus())
+    loadFailed = false
+    fireEvent.click(again, { detail: 0 })
+    const change = await screen.findByRole("button", { name: "Change" })
+    await waitFor(() => expect(change).toHaveFocus())
+  })
+
+  it.each(["pointer", "moved"])(
+    "does not take focus after a model retry (%s)",
+    async (mode) => {
+      loadFailed = true
+      renderField()
+      render(() => <input aria-label="Other field" />)
+      const other = screen.getByLabelText("Other field")
+      const retry = await screen.findByRole("button", { name: "Retry" })
+      loadFailed = false
+      retry.focus()
+      fireEvent.click(retry, { detail: mode === "pointer" ? 1 : 0 })
+      if (mode === "moved") other.focus()
+      const change = await screen.findByRole("button", { name: "Change" })
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      expect(change).not.toHaveFocus()
+      if (mode === "moved") expect(other).toHaveFocus()
+    }
+  )
+
+  it("opens Move above the editor and returns its drawer slot on cancel", async () => {
+    const editor = createTopDrawerDialogSlot()
+    editor.request()
+    try {
+      renderField()
+      fireEvent.click(await screen.findByRole("button", { name: "Move…" }))
+      expect(
+        await screen.findByRole("dialog", { name: /Move Researcher/ })
+      ).toBeVisible()
+      expect(editor.isActive()).toBe(false)
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(editor.isActive()).toBe(true))
+    } finally {
+      editor.release()
+    }
+  })
+
+  it.each(["select", "reselect", "reset"])(
+    "returns keyboard focus to Change after %s",
+    async (action) => {
+      if (action !== "select") stored = "openai/gpt-6"
+      renderField()
+      const change = await screen.findByRole("button", { name: "Change" })
+      if (action !== "reset") fireEvent.click(change)
+      const control = await screen.findByRole("button", {
+        name: action === "reset" ? "Use account default" : "Pick GPT-6",
+      })
+      control.focus()
+      fireEvent.click(control)
+      await waitFor(() => {
+        expect(control).not.toBeInTheDocument()
+        expect(change).toHaveFocus()
+      })
+    }
+  )
+
+  it("preserves focus moved elsewhere before the model save finishes", async () => {
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    const pick = await screen.findByRole("button", { name: "Pick GPT-6" })
+    const move = screen.getByRole("button", { name: "Move…" })
+    pick.focus()
+    fireEvent.click(pick)
+    move.focus()
+    await waitFor(() => expect(pick).not.toBeInTheDocument())
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(move).toHaveFocus()
   })
 
   it("sets an override for this agent and clears it back to the account default", async () => {
@@ -263,5 +413,62 @@ describe("AgentModelField", () => {
     renderField()
     expect(await screen.findByTestId("agent-space-row")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Move…" })).toBeNull()
+  })
+
+  it("says why there is no model list on a limited plan (DITTO-4932)", async () => {
+    accountModel = "ditto/auto"
+    plan = { billingModel: "flexible_credits", manualModels: false }
+    catalogEmpty = true
+    const leave = vi.fn()
+    renderField(leave)
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    expect(
+      await screen.findByTestId("agent-model-plan-limit")
+    ).toHaveTextContent("Your plan uses Auto to choose the model.")
+    expect(screen.queryByTestId("mock-model-picker")).toBeNull()
+    // The row says the agent runs on Auto, so the switch is on too.
+    expect(screen.getByTestId("mock-auto")).toHaveAttribute(
+      "data-level",
+      "quick"
+    )
+    expect(screen.getByTestId("mock-auto")).toHaveAttribute(
+      "data-locked",
+      "true"
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+    expect(requestSettings).not.toHaveBeenCalled()
+    leave.mock.calls[0][0]()
+    expect(requestSettings).toHaveBeenCalledWith("usage")
+  })
+
+  it("keeps the list for a limited plan whose own key runs models", async () => {
+    plan = { billingModel: "flexible_credits", manualModels: false }
+    ownKeys = [{ provider: "openrouter" }]
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    expect(await screen.findByTestId("mock-model-picker")).toBeInTheDocument()
+    expect(screen.queryByTestId("agent-model-plan-limit")).toBeNull()
+  })
+
+  it("doesn't ask for a key the person already has when it runs nothing here", async () => {
+    plan = { billingModel: "flexible_credits", manualModels: false }
+    ownKeys = [{ provider: "gm" }]
+    catalogEmpty = true
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    expect(
+      await screen.findByTestId("agent-model-plan-limit")
+    ).toHaveTextContent("Your provider keys don't run any model in this list.")
+  })
+
+  it("offers Retry when the plan can't be checked", async () => {
+    plan = undefined
+    planFailed = true
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }))
+    expect(screen.queryByTestId("mock-model-picker")).toBeNull()
+    expect(refetchPlan).toHaveBeenCalledOnce()
   })
 })

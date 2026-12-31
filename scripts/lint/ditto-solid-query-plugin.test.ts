@@ -877,6 +877,240 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
   ],
 })
 
+tester.run("no-loading-disabled-button", rule("no-loading-disabled-button"), {
+  valid: [
+    {
+      filename: "src/components/chat-message/MemoryResultCard.tsx",
+      code: `<button type="button" aria-disabled={isMemoryLoading() ? "true" : undefined} aria-busy={isMemoryLoading() ? "true" : undefined}>Open</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<Button disabled={isMemoryLoading()}>Open</Button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!title.trim()}>Save</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!document.saved()}>Open</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!canSubmit()}>Save</button>`,
+    },
+    {
+      filename: "src/desktop/chat-sync.tsx",
+      code: `<button type="button" disabled={isLoading()}>Sync</button>`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/components/chat-message/MemoryResultCard.tsx",
+      code: `<button type="button" disabled={isMemoryLoading()}>Open</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/PastSubjectSurface.tsx",
+      code: `<button type="button" disabled={isMemoryLoading(memory().pairId)}>View</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={busy()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isSaving()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isSubmitting()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isMemoryLoading()}>Open</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={status === "PENDING"}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+  ],
+})
+
+tester.run("no-raw-error-message", rule("no-raw-error-message"), {
+  valid: [
+    {
+      filename: "src/hooks/useMCPServers.ts",
+      code: `notifyError(error, t, { operation: t(msg("Failed to create MCP server")) })`,
+    },
+    {
+      filename: "src/hooks/useRecipes.ts",
+      code: `toast.error(t(msg("Server name is required")))`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/hooks/PastMCPServers.ts",
+      code: `toast.error(error.message || t(msg("Failed to create MCP server")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastAppStore.ts",
+      code: `toast.error(e.message || t(msg("Failed to create Space")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastChatAgents.ts",
+      code: `toast.error(err instanceof Error ? err.message : t(msg("Accept failed")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastKnowledgeGraphs.ts",
+      code: `toast.error(getErrorMessage(error))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastMemoryDeletion.ts",
+      code: `toast.error(result.message, { id: toastId })`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastComputedMessage.ts",
+      code: `toast.error(caught["message"])`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+  ],
+})
+
+tester.run("no-inline-composing-key", rule("no-inline-composing-key"), {
+  valid: [
+    {
+      filename: "src/components/agents/PixelAvatarPicker.tsx",
+      code: `import { isComposingKey } from "@/lib/isComposingKey"
+        if (isComposingKey(event)) return`,
+    },
+    {
+      filename: "src/lib/isComposingKey.ts",
+      code: `export const isComposingKey = (event: KeyboardEvent) =>
+        event.isComposing || event.keyCode === 229`,
+    },
+    {
+      filename: "src/components/apps/CatalogCategoryPicker.test.tsx",
+      code: `for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        fireEvent.keyDown(search, { key: "Enter", ...ime })
+      }
+      expect(event.keyCode === 229).toBe(true)`,
+    },
+    {
+      filename: "src/components/SendMessage.tsx",
+      code: `if (event.isComposing) return`,
+    },
+  ],
+  invalid: [
+    {
+      // PR #6588 Pixel avatar
+      filename: "src/components/agents/PixelAvatarPicker.tsx",
+      code: `if (event.isComposing || event.keyCode === 229) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      // PR #6346 sidebar section names
+      filename: "src/components/shell/BotSidebar.tsx",
+      code: `if (event.isComposing || event.keyCode === 229) {
+        return
+      }`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      // PR #6334 workflow title
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `if (e.isComposing || e.keyCode === 229) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      // PR #6327 file rename
+      filename: "src/components/files/FilePreview.tsx",
+      code: `if (event.isComposing || event.keyCode === 229) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      // PR #6227 category navigation
+      filename: "src/components/apps/CatalogCategoryPicker.tsx",
+      code: `if (event.isComposing || event.keyCode === 229) {
+        event.preventDefault()
+        return
+      }`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      // PR #6418 memories subject drafts
+      filename: "src/components/SubjectSurface.tsx",
+      code: `if (e.isComposing || e.keyCode === 229) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      // PR #6425 todos
+      filename: "src/screens/Todos.tsx",
+      code: `if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.keyCode === 229
+      )
+        return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      // PR #6338 modal Escape
+      filename: "src/lib/modal-accessibility.ts",
+      code: `if (event.isComposing || event.keyCode === 229) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      // PR #6342 settings Escape
+      filename: "src/lib/fieldOwnsEscape.ts",
+      code: `if (event.isComposing || event.keyCode === 229) return true`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      filename: "src/components/agents/CustomizeAgentModal.tsx",
+      code: `if (event.key !== "Enter" || event.isComposing) return
+        if (event.keyCode === 229 || event.shiftKey) event.preventDefault()`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      filename: "src/components/threads/NewThreadModal.tsx",
+      code: `if (event.keyCode !== 229 && !event.shiftKey) void handleSave()`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      filename: "src/components/agents/PixelAvatarPicker.tsx",
+      code: `if (event["keyCode"] === 229) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      filename: "src/components/agents/PixelAvatarPicker.tsx",
+      code: `if (event.keyCode === 0xe5) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `function isComposingKey(event) {
+        return event.isComposing || event.keyCode === 229
+      }`,
+      errors: [
+        { messageId: "inlineComposingKey" },
+        { messageId: "inlineComposingKey" },
+      ],
+    },
+  ],
+})
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]

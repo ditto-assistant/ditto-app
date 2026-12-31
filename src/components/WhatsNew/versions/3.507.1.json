@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable skill imports",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your edits when an import finishes",
+          "description": "Skill import errors clear when you retry or change the import. If you edit a skill while an import is in progress, its late response no longer replaces your newer changes."
+        }
+      ]
+    }
+  ]
+}

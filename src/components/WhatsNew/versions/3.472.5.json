@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find students in mobile search",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Match student results to the sidebar",
+          "description": "Mobile home search now shows the same agents as your sidebar in student spaces, so you can find the conversations available to you."
+        }
+      ]
+    }
+  ]
+}

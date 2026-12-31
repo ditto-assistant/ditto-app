@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find terminal commands faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get command suggestions in the launcher",
+          "description": "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved."
+        }
+      ]
+    }
+  ]
+}

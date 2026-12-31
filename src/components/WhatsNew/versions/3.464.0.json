@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Simpler email sign-up",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sign up with your email address",
+          "description": "Email sign-up now asks only for your email address. If your account needs a name, you can add it during onboarding."
+        }
+      ]
+    }
+  ]
+}

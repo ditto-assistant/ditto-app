@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose the right transfer recipient",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh recipients when you change your search",
+          "description": "Changing your search in the agent transfer dialog now clears the previously selected recipient, so you can confirm the person shown by your latest results."
+        }
+      ]
+    }
+  ]
+}

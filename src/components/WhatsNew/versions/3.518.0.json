@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow drafts safe across tabs",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep edits when another tab creates a workflow",
+          "description": "If another tab creates a workflow from the same draft, Ditto stops saving the draft, keeps your typed changes, and offers to open the created workflow."
+        }
+      ]
+    },
+    {
+      "title": "Use Computer Use on Mac",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep computer actions focused on one window",
+          "description": "Computer Use now works with a selected window without moving your Mac’s pointer. If an action fails, Ditto can refocus the window before continuing."
+        }
+      ]
+    }
+  ]
+}

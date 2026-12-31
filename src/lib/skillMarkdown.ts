@@ -2,13 +2,17 @@ import type { AgentSkill } from "@/api/agentSkills"
 import type { Recipe } from "@/api/recipes"
 import { downloadBlob } from "@/lib/artifactDownloads"
 
+/** The server's rule for skill names: lowercase words joined by hyphens. */
+export const isSkillName = (name: string) =>
+  name.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)
+
 /** YAML's JSON-compatible scalars keep names/descriptions from injecting keys. */
 export function skillMarkdown(skill: AgentSkill): string {
   if (skill.name.length > 64)
     throw new Error(
       "Shorten the skill name to 64 characters before downloading."
     )
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name))
+  if (!isSkillName(skill.name))
     throw new Error(
       "Choose a lowercase skill name joined by hyphens before downloading."
     )

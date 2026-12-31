@@ -13,11 +13,7 @@
  * attachment.
  */
 
-import {
-  DOCX_CONTENT_TYPE,
-  validateDocxFileAsync,
-  validateDocxFilename,
-} from "@/lib/docx"
+import { DOCX_CONTENT_TYPE, validateDocxFilename } from "@/lib/docxFile"
 import { getErrorMessage } from "@/types/errors"
 import {
   isAudioFile,
@@ -26,6 +22,7 @@ import {
   isImageFile,
   isMarkdownFile,
   isPDFFile,
+  isPlainTextFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
 
@@ -41,6 +38,17 @@ export type UploadedDocumentContentType =
 
 const isNativeJSON = (file: File) =>
   file.type === "application/json" && /[.]json$/i.test(file.name)
+
+/**
+ * Plain text is sent as Markdown, which every account can attach and the model
+ * reads word for word. The server takes `text/plain` only behind a flag. The
+ * file keeps its own name.
+ */
+const plainTextAsMarkdown = (file: File) =>
+  new File([file], file.name, {
+    type: "text/markdown",
+    lastModified: file.lastModified,
+  })
 
 function subtitleType(file: File) {
   const mime = file.type.split(";")[0]?.trim().toLowerCase()
@@ -114,6 +122,25 @@ export type AttachmentRoutingCapabilities = {
   subtitlesEnabled?: boolean
 }
 
+/** The document formats `routeAttachmentFiles` accepts for this account, for
+ *  telling someone what to pick instead. Format names are not translated. */
+export function supportedDocumentFormats(
+  capabilities: Pick<
+    AttachmentRoutingCapabilities,
+    "docxEnabled" | "jsonInspected" | "subtitlesEnabled"
+  >
+): string[] {
+  return [
+    "PDF",
+    "Markdown",
+    "TXT",
+    "CSV",
+    ...(capabilities.docxEnabled ? ["DOCX"] : []),
+    ...(capabilities.jsonInspected ? ["JSON"] : []),
+    ...(capabilities.subtitlesEnabled ? ["SRT", "VTT"] : []),
+  ]
+}
+
 /**
  * Routes picked files into lanes by their ACTUAL type.
  *
@@ -148,8 +175,12 @@ export function routeAttachmentFiles(
     subtitlesDisabledCount: 0,
   }
 
-  for (const file of files) {
-    if (!validateFileSizeCallback(file)) continue
+  for (const picked of files) {
+    if (!validateFileSizeCallback(picked)) continue
+    const file =
+      isPlainTextFile(picked) && !subtitleType(picked)
+        ? plainTextAsMarkdown(picked)
+        : picked
 
     const wordFormatError = validateDocxFilename(file)
     if (wordFormatError) {
@@ -220,14 +251,26 @@ export async function validateDocxDocuments(
   documents: File[],
   onFileError: (message: string) => void
 ): Promise<File[]> {
+  // The parser is only needed once someone attaches a Word document. Failing to
+  // load it says nothing about the files, so it gets its own message.
+  const docx = await import("@/lib/docx").catch((error: unknown) => {
+    console.warn("[attachments] Word document check unavailable", error)
+    return null
+  })
   const valid: File[] = []
   for (const file of documents) {
     if (!isDocxFile(file)) {
       valid.push(file)
       continue
     }
+    if (!docx) {
+      onFileError(
+        `Couldn't check ${file.name}. Check your connection and attach it again.`
+      )
+      continue
+    }
     try {
-      await validateDocxFileAsync(file)
+      await docx.validateDocxFileAsync(file)
       valid.push(file)
     } catch (error) {
       onFileError(getErrorMessage(error))

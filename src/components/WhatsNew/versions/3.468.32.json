@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read clearer activity updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recognize notifications from Ditto",
+          "description": "Workflow reports and alerts in chat are now labeled as notifications from Ditto, and activity previews show text without raw Markdown."
+        }
+      ]
+    }
+  ]
+}

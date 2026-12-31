@@ -5,7 +5,7 @@ import { formatCron } from "@/components/automations/cronFormat"
 import { msg, type TranslateFn } from "@/i18n"
 import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { recipeSchedules } from "./recipeSchedules"
-import { isCompletedByLimit } from "./runBudget"
+import { isCompletedByLimit, isOneTimeDone } from "./runBudget"
 import { attentionFor } from "./workflowAttention"
 import type { WorkflowTarget } from "./workflowNavigation"
 import {
@@ -156,6 +156,9 @@ function resolveWorkflowState(
     const attention = attentionFor(schedule)
     if (attention) {
       return { label: t(attention.chip), tone: attention.tone }
+    }
+    if (isOneTimeDone(schedule)) {
+      return { label: t(msg("Finished")), tone: "completed" }
     }
     if (!schedule.enabled) {
       return { label: t(msg("Paused")), tone: "paused" }

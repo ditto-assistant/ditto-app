@@ -139,9 +139,13 @@ vi.mock("./MessagePartsRenderer", () => ({
     answerBubble?: boolean
     agentId?: string
     liveProgress?: { summary: string; step?: number; total?: number }
+    keepsLiteralTags?: boolean
+    typed?: boolean
   }) => (
     <div
       data-testid="message-parts"
+      data-keeps-literal-tags={String(!!props.keepsLiteralTags)}
+      data-typed={String(!!props.typed)}
       data-agent-id={props.agentId ?? ""}
       data-streaming={String(!!props.isMessageStreaming)}
       data-hide-tool-details={String(!!props.hideToolDetails)}
@@ -467,7 +471,7 @@ describe("ChatMessage", () => {
       />
     ))
 
-    expect(screen.getByAltText("User Avatar")).toHaveAttribute(
+    expect(screen.getByAltText("User avatar")).toHaveAttribute(
       "src",
       "https://example.com/profile.png"
     )
@@ -488,6 +492,51 @@ describe("ChatMessage", () => {
     const banner = screen.getByTestId("agent-memory-banner")
     expect(banner).toHaveTextContent("Saved to memory by claude-code")
     expect(banner.closest(".chat-message-row")).toHaveClass("is-agent-memory")
+  })
+
+  it("never shows an agent-saved memory as the viewer's own message (DITTO-4349)", () => {
+    render(() => (
+      <ChatMessage
+        content="A file was shared with you."
+        timestamp={new Date("2026-12-14T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="notification"
+        userAvatarSrc="https://example.com/profile.png"
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByAltText("User avatar")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("img", { name: "User message" })
+    ).not.toBeInTheDocument()
+    const mark = screen.getByRole("img", {
+      name: "Notification from Ditto",
+    })
+    const row = mark.closest(".chat-message-row")
+    expect(row).toHaveClass("items-start")
+    expect(row).not.toHaveClass("items-end")
+  })
+
+  it("keeps text in angle brackets in a workflow's report (DITTO-5067)", () => {
+    const text = "**Digest — Completed**\n\nTitle: R&D <plan>"
+    const draw = (source?: string) =>
+      render(() => (
+        <ChatMessage
+          inputParts={[{ type: "text", content: text }]}
+          timestamp={new Date("2026-12-31T12:00:00Z")}
+          isUser
+          isAgentSaved={source === "notification"}
+          source={source}
+          menuProps={{ id: "message-1" }}
+        />
+      ))
+        .container.querySelector("[data-testid='message-parts']")
+        ?.getAttribute("data-keeps-literal-tags")
+    expect(draw("notification")).toBe("true")
+    // Only Ditto's own notices: other messages are drawn as before.
+    expect(draw()).toBe("false")
   })
 
   it("uses recorded MCP branding without a rollout flag", () => {
@@ -889,6 +938,7 @@ describe("ChatMessage", () => {
     screen.getByTestId("delete-button").click()
     expect(confirmMemoryDeletionMock).toHaveBeenCalledWith("message-shared", {
       kgID: "app_company_owner",
+      kind: "message",
     })
 
     screen.getByTestId("edit-button").click()
@@ -1024,6 +1074,7 @@ describe("gen UI provenance chip", () => {
     expect(chip).not.toBeNull()
     expect(chip?.textContent).toContain("Review the launch checklist")
     expect(chip?.textContent).toContain("Hold")
+    expect(chip).toHaveAttribute("title", "Open Review the launch checklist")
   })
 
   it("labels an echo without display copy from history, else generically", () => {
@@ -1247,40 +1298,6 @@ describe("compact conversation metadata", () => {
     ).not.toBe(0)
   })
 
-  it.each([
-    [32_000, true, true],
-    [31_999, true, false],
-    [80_000, false, false],
-  ] as const)(
-    "shows a cost hint for %i input tokens, latest=%s",
-    (inputTokens, latest, visible) => {
-      render(() => (
-        <ChatMessage
-          outputParts={[
-            { type: "text", content: "Here are the results." },
-            {
-              type: "token_usage",
-              content: JSON.stringify({
-                inputTokens,
-                outputTokens: 50,
-                model: "test",
-                agentTurns: 3,
-                costCredits: 100,
-                billed: true,
-                costAvailable: true,
-              }),
-            },
-          ]}
-          timestamp={new Date()}
-          isUser={false}
-          isLatestMessagePair={latest}
-          menuProps={{ id: "search-answer" }}
-        />
-      ))
-      expect(!!screen.queryByText(/Long chats can cost more/)).toBe(visible)
-    }
-  )
-
   it("shows remembered sources without an inline verification pill", () => {
     render(() => (
       <ChatMessage
@@ -1392,6 +1409,29 @@ describe("compact conversation metadata", () => {
       )
     }
   )
+})
+
+describe("text from the message box", () => {
+  it.each([
+    ["a person's message", {}, "true"],
+    ["an agent's message", { messageOrigin: "mcp" }, "false"],
+    ["a saved memory", { isAgentSaved: true }, "false"],
+    ["Ditto's notice", { source: "notification" }, "false"],
+  ])("%s", (_, extra, typed) => {
+    render(() => (
+      <ChatMessage
+        isUser
+        inputParts={[{ type: "text", content: "2*3*4" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "typed-message" }}
+        {...extra}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-typed",
+      typed
+    )
+  })
 })
 
 describe("MCP message delivery provenance", () => {

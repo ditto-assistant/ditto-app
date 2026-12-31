@@ -428,9 +428,9 @@ it("stops POST /complete polling when the OAuth popup is abandoned and across fu
   fireEvent.click(screen.getByRole("button", { name: "Connect Airtable" }))
   await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
 
-  // Abandon the popup without finishing sign-in.
+  // Abandon the popup without finishing sign-in. One short check confirms it.
   popup.closed = true
-  await vi.advanceTimersByTimeAsync(300)
+  await vi.advanceTimersByTimeAsync(3_600)
   mocks.complete.mockClear()
 
   await vi.advanceTimersByTimeAsync(15_000)
@@ -449,4 +449,75 @@ it("stops POST /complete polling when the OAuth popup is abandoned and across fu
   window.dispatchEvent(new Event("focus"))
   await vi.advanceTimersByTimeAsync(15_000)
   expect(mocks.complete).not.toHaveBeenCalled()
+})
+
+it("lets the person try again after closing the sign-in window (DITTO-2982)", async () => {
+  mount()
+  fireEvent.click(screen.getByRole("button", { name: "Connect Airtable" }))
+  await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
+  // The server keeps reporting the abandoned attempt for minutes.
+  mocks.list.mockResolvedValue({
+    ok: {
+      apps: [
+        {
+          ...catalogApp("connecting"),
+          connections: [
+            { id: "ca-airtable-1", status: "INITIATED", alias: "" },
+          ],
+        },
+      ],
+      total: 1,
+      categories: [],
+    },
+  })
+  await client.refetchQueries({ queryKey: ["composio-apps"] })
+  await screen.findByRole("group", { name: "Airtable: Connecting" })
+
+  popup.closed = true
+  await vi.advanceTimersByTimeAsync(3_600)
+  const retry = await screen.findByRole("button", { name: "Connect Airtable" })
+  expect(retry).toHaveTextContent("Not finished")
+
+  popup.closed = false
+  fireEvent.click(retry)
+  await waitFor(() => expect(mocks.connect).toHaveBeenCalledTimes(2))
+})
+
+it("offers Reconnect for a saved account whose reconnect this browser is not following (DITTO-4062)", async () => {
+  const pending = (label: string) => ({
+    ok: {
+      apps: [
+        {
+          ...catalogApp("connecting"),
+          connections: [
+            { id: "ca-saved", status: "INITIATED", alias: "", label },
+          ],
+        },
+      ],
+      total: 1,
+      categories: [],
+    },
+  })
+  mocks.list.mockResolvedValue(pending("Work"))
+  mocks.reconnect.mockResolvedValue({
+    ok: {
+      redirectUrl: "https://provider.example/authorize",
+      connectedAccountId: "ca-saved",
+    },
+  })
+  mount()
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reconnect Airtable" })
+  )
+  await waitFor(() => expect(mocks.reconnect).toHaveBeenCalled())
+  expect(JSON.stringify(mocks.reconnect.mock.calls[0])).toContain("ca-saved")
+  expect(mocks.connect).not.toHaveBeenCalled()
+
+  // An unfinished first sign-in still reads Connecting.
+  cleanup()
+  localStorage.clear()
+  client.clear()
+  mocks.list.mockResolvedValue(pending(""))
+  mount()
+  await screen.findByRole("group", { name: "Airtable: Connecting" })
 })

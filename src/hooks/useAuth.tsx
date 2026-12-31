@@ -1,6 +1,10 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
+import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  isBlockedAccountError,
+} from "@/lib/blockedAccount"
 import { toast } from "@/lib/toast"
 import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
@@ -78,14 +82,11 @@ import {
   clearAllTermsConsentSnapshots,
   clearTermsConsentSnapshot,
 } from "@/lib/tosConsentSnapshot"
-import {
-  initRevenueCatPurchases,
-  logOutRevenueCatPurchases,
-} from "../lib/revenueCatPurchases"
 import { msg, useT } from "@/i18n"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { markDeviceSignedIn } from "@/lib/desktopInstantStart"
 import { onCredentialRevoked } from "@/lib/sessionRevocation"
+import { onRestoredProfileChanged } from "@/lib/instantAuthRestore"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { userQueryKey } from "./useUser"
@@ -97,6 +98,9 @@ import {
   clearSubjectUnlock,
   syncSubjectUnlockAccount,
 } from "@/lib/subjectUnlock"
+
+/** Native store billing. The web app never needs it, so it loads on use. */
+const revenueCatPurchases = () => import("../lib/revenueCatPurchases")
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -507,11 +511,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
   )
 
   createEffect(user, (currentUser) => {
-    if (!currentUser) return
+    if (!currentUser || !Capacitor.isNativePlatform()) return
 
-    initRevenueCatPurchases(currentUser.uid, currentUser.email).catch((err) => {
-      console.warn("[RevenueCat] Unable to initialize purchases", err)
-    })
+    revenueCatPurchases()
+      .then(({ initRevenueCatPurchases }) =>
+        initRevenueCatPurchases(currentUser.uid, currentUser.email)
+      )
+      .catch((err) => {
+        console.warn("[RevenueCat] Unable to initialize purchases", err)
+      })
   })
 
   const resetAccountScopedState = (
@@ -556,9 +564,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const logOutNativePurchases = async (action: string) => {
     if (!Capacitor.isNativePlatform()) return
 
-    await logOutRevenueCatPurchases().catch((err) => {
-      console.warn(`[RevenueCat] Unable to log out ${action}`, err)
-    })
+    await revenueCatPurchases()
+      .then(({ logOutRevenueCatPurchases }) => logOutRevenueCatPurchases())
+      .catch((err) => {
+        console.warn(`[RevenueCat] Unable to log out ${action}`, err)
+      })
   }
 
   const unregisterNativeNotifications = async (action: string) => {
@@ -713,7 +723,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
     await unregisterNativeNotifications("during sign out")
     if (Capacitor.isNativePlatform()) {
-      await logOutRevenueCatPurchases()
+      await logOutNativePurchases("during sign out")
       await resetNativeAuthSession("during sign out")
     }
 
@@ -821,7 +831,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
    * can no longer reach. Firebase already revokes the session — the app's job
    * is to stop pretending otherwise.
    */
-  const handleRevokedCredential = (uid: string) => {
+  const handleRevokedCredential = (uid: string, error?: unknown) => {
     const accountID = listAccountSessions().find(
       (account) => account.uid === uid
     )?.id
@@ -829,7 +839,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
     if (!accountID && !isActiveUser) return
     toast.error(
       t(
-        msg("You were signed out. Your password was changed on another device.")
+        isBlockedAccountError(error)
+          ? BLOCKED_ACCOUNT_MESSAGE
+          : msg(
+              "You were signed out. Your password was changed on another device."
+            )
       )
     )
     void (accountID ? removeAccount(accountID) : signOut())
@@ -865,6 +879,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     setUser(current, { force: true })
   }
+
+  onCleanup(
+    onRestoredProfileChanged((changed) => {
+      if (changed === getActiveAuth()) refreshUser()
+    })
+  )
 
   const value: AuthContextType = {
     user,

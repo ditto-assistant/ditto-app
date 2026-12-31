@@ -387,13 +387,35 @@ describe("InlineRunStatus", () => {
       expect(screen.getByRole("button", { name: /Open run/ })).toBeVisible()
     })
 
+    it("offers Add credits when the account can't pay for the run", () => {
+      const reason =
+        "You're out of credits. Add credits, then run the workflow again."
+      mocks.run = failed({
+        errorMessage: "insufficient_balance: insufficient balance: empty",
+        failureCode: "insufficient_balance",
+        failureReason: reason,
+        stepRuns: [],
+      })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      expect(line()).toBe(reason)
+      expect(screen.getByRole("link", { name: "Add credits" })).toHaveAttribute(
+        "href",
+        "/settings/usage"
+      )
+      expect(container.textContent).not.toContain("insufficient")
+    })
+
     it("offers no reconnect for any other failure", () => {
       mocks.run = failed({
         failureCode: "output_format",
         failureReason: REASON,
       })
       render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
-      expect(screen.queryByRole("link", { name: /Reconnect/ })).toBeNull()
+      expect(
+        screen.queryByRole("link", { name: /Reconnect|Add credits/ })
+      ).toBeNull()
     })
 
     it("says only that it didn't finish when nothing else is known", () => {

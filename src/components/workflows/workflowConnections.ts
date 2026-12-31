@@ -1,3 +1,4 @@
+import { NO_TOOLS } from "@/api/automations"
 import type { TemplateRequirement } from "@/api/workflowTemplates"
 import { scriptToolCalls, toolApp } from "@/components/recipes/stepDescription"
 
@@ -64,7 +65,9 @@ export function stepToolNames(step: {
 }): string[] {
   return [
     ...new Set([
-      ...(step.allowedTools ?? []),
+      ...(step.allowedTools?.includes(NO_TOOLS)
+        ? []
+        : (step.allowedTools ?? [])),
       ...(step.autoApproveTools ?? []),
       ...(step.script ? scriptToolCalls(step.script) : []),
     ]),

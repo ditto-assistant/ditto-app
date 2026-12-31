@@ -118,9 +118,16 @@ export function isCardHydrated(
 function recordHydratedCard(uid: string, state: ChatCardState): void {
   if (!uid || !state.cardKey) return
   const key = scopedKey(uid, state.cardKey)
-  const isNewKey = !hydratedCardMap.has(key)
+  const previous = hydratedCardMap.get(key)
+  const isNewKey = !previous
   hydratedCardMap.delete(key)
-  hydratedCardMap.set(key, state)
+  // An update may leave out where the card is. It doesn't move.
+  hydratedCardMap.set(key, {
+    ...state,
+    graphId: state.graphId ?? previous?.graphId,
+    sessionId: state.sessionId ?? previous?.sessionId,
+    pairId: state.pairId ?? previous?.pairId,
+  })
   while (hydratedCardMap.size > MAX_HYDRATED_CARDS) {
     const oldestKey = hydratedCardMap.keys().next().value
     if (oldestKey === undefined) break
@@ -372,6 +379,7 @@ function patchCardStateIntoQueryCaches(
         registerGenUIAnswer(state.cardId, {
           label: state.answer.actionLabel ?? "",
           response: state.answer.response,
+          actionId: state.answer.actionId,
         })
         clearGenUIDraft(state.cardId)
       }
@@ -644,16 +652,25 @@ export function syncToolApprovalCardState(
  *
  * Preserves any newer realtime state already mirrored via WebSocket so a
  * late-resolving history fetch never reverts a decided card back to pending.
+ *
+ * A history page doesn't repeat which chat its cards are in, so the caller says
+ * which one it read.
  */
 export function hydrateChatCardStates(
   queryClient: QueryClient,
   uid: string,
-  cardStates: Readonly<Record<string, ChatCardState>> | undefined
+  cardStates: Readonly<Record<string, ChatCardState>> | undefined,
+  thread?: { graphId: string; sessionId: string }
 ): void {
   if (!uid || !cardStates) return
   for (const state of Object.values(cardStates)) {
     if (!state?.cardKey || !state.cardId) continue
-    patchCardStateIntoQueryCaches(queryClient, uid, state)
+    const known = hydratedCardMap.get(scopedKey(uid, state.cardKey))
+    patchCardStateIntoQueryCaches(queryClient, uid, {
+      ...state,
+      graphId: state.graphId ?? known?.graphId ?? thread?.graphId,
+      sessionId: state.sessionId ?? known?.sessionId ?? thread?.sessionId,
+    })
   }
 }
 

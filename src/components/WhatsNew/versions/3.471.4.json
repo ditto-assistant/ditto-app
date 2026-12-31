@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reconnect Google services more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which Google service needs attention",
+          "description": "When a Google connection needs review, Ditto names the affected service and lets you reconnect just that service, without reconnecting the whole Google Workspace bundle."
+        }
+      ]
+    }
+  ]
+}

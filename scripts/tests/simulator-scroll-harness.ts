@@ -936,7 +936,12 @@ async function readLatestTurnLayout(page: Page): Promise<LatestTurnLayout> {
     const pairRect = pair.getBoundingClientRect()
     const rowRect = row.getBoundingClientRect()
     return {
-      promptTop: rowRect.top - viewRect.top,
+      // From the top of the readable area: a clear header covers the strip
+      // the feed declares as its scroll padding.
+      promptTop:
+        rowRect.top -
+        viewRect.top -
+        (parseFloat(getComputedStyle(scrollView).scrollPaddingTop) || 0),
       turnTop: pairRect.top - viewRect.top,
       turnHeight: pairRect.height,
       turnMinHeight: parseFloat(getComputedStyle(pair).minHeight) || 0,
@@ -1258,8 +1263,12 @@ interface ConnectorScrollFrame {
   top: number
   height: number
   client: number
+  /** Scroller's width: a details pane beside the chat narrows it. */
+  width: number
   /** Scroller's top edge in the viewport: a header drawer pushes it down. */
   edge: number
+  /** Viewport top of the row being read since the last mark, if any. */
+  reading: number | null
   rows: number
   /** Height of the active header drawer, or -1 when none is open. */
   drawer: number
@@ -1282,6 +1291,8 @@ interface ConnectorScrollRecord {
   truncated: boolean
   /** performance.now() at start; every `t` is relative to it. */
   origin: number
+  /** The row at the scroller's top edge at the last mark. */
+  readingRow?: HTMLElement
 }
 
 /**
@@ -1372,7 +1383,11 @@ async function startConnectorScrollRecorder(page: Page) {
           top: Math.round(el.scrollTop),
           height: el.scrollHeight,
           client: el.clientHeight,
+          width: el.clientWidth,
           edge: Math.round(el.getBoundingClientRect().top),
+          reading: record.readingRow
+            ? Math.round(record.readingRow.getBoundingClientRect().top)
+            : null,
           rows: el.querySelectorAll("[data-message-id]").length,
           drawer: drawer
             ? Math.round(drawer.getBoundingClientRect().height)
@@ -1415,6 +1430,10 @@ async function markConnectorScrollRecorder(page: Page, label: string) {
       const record = w.__connectorScrollRecord
       if (!record) return
       const el = document.querySelector<HTMLElement>(scroller)
+      const edge = el?.getBoundingClientRect().top ?? 0
+      record.readingRow = [
+        ...(el?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []),
+      ].find((row) => row.getBoundingClientRect().bottom > edge)
       record.marks.push({
         t: Math.round(performance.now() - record.origin),
         label,
@@ -1440,6 +1459,8 @@ async function stopConnectorScrollRecorder(page: Page) {
     w.__connectorScrollRecorderStop = undefined
     const record = w.__connectorScrollRecord
     w.__connectorScrollRecord = undefined
+    // A live row can't leave the page.
+    if (record) record.readingRow = undefined
     return record ?? null
   })
   if (!record) return null
@@ -1448,7 +1469,9 @@ async function stopConnectorScrollRecorder(page: Page) {
       frame.top,
       frame.height,
       frame.client,
+      frame.width,
       frame.edge,
+      frame.reading,
       frame.rows,
       frame.drawer,
       frame.clearance,
@@ -1473,8 +1496,9 @@ async function stopConnectorScrollRecorder(page: Page) {
 }
 
 /**
- * Waits (bounded) until a recorded frame shows the open drawer's clearance
- * applied below the header, then a few more painted frames. The drawer can be
+ * Waits (bounded) until a recorded frame shows the open drawer making room:
+ * its clearance applied below the header or, for a pane beside the chat, a
+ * narrower scroller. Then a few more painted frames. The drawer can be
  * visible for a frame before its clearance shrinks the scroller, so a single
  * read taken as soon as it is visible may predate the resize under test.
  * Returns whether the clearance frame was seen.
@@ -1497,7 +1521,12 @@ async function waitForConnectorDrawerClearance(page: Page): Promise<boolean> {
               (frame) =>
                 (!click || frame.t >= click.t) &&
                 frame.drawer > 0 &&
-                frame.clearance > 0
+                // Full-screen details cover the chat without resizing it.
+                (frame.clearance > 0 ||
+                  frame.width < record.frames[0].width ||
+                  !!document.querySelector(
+                    ".header-context-drawer[data-active='true'][data-fill-screen]"
+                  ))
             )
             if (settled) after = 5
           } else if (--after <= 0) {
@@ -1819,7 +1848,8 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
     trace: boolean
     tools: number
     dist: number
-    top: number
+    /** Viewport top of the row being read, once one is chosen. */
+    row: number | null
   }
   const framesSince = (since: number) =>
     page.evaluate(
@@ -1833,9 +1863,9 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
 
   await page.locator('[data-message-id="sim-long-40"]').waitFor()
   // The feed is column-reverse: native scrollTop 0 is the latest message,
-  // negative is scrolled up. `dist` and `top` below are therefore measured
-  // as distance from the latest message and from the oldest loaded row (the
-  // same normalisation readScroll uses), not as normal-flow scrollTop maths.
+  // negative is scrolled up. `dist` below is therefore the distance from the
+  // latest message. `row` is where the row being read is on screen: older
+  // history loading above a reader changes every offset but not that.
   await page.evaluate(() => {
     const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
     view.scrollTop = 0
@@ -1875,12 +1905,10 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
           Math.max(0, view.scrollHeight - view.clientHeight),
           Math.max(0, -view.scrollTop)
         ),
-        top:
-          Math.max(0, view.scrollHeight - view.clientHeight) -
-          Math.min(
-            Math.max(0, view.scrollHeight - view.clientHeight),
-            Math.max(0, -view.scrollTop)
-          ),
+        row:
+          view
+            .querySelector("[data-router-follow-row]")
+            ?.getBoundingClientRect().top ?? null,
       })
     }
     const loop = () => {
@@ -1922,14 +1950,26 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   await page.mouse.wheel(0, -500)
   await page.waitForTimeout(400)
   const readerSince = await now()
-  const readerTop = (await readScroll(page)).scrollTop
+  const readerTop = await page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    const edge = view.getBoundingClientRect().top
+    const row = [
+      ...view.querySelectorAll<HTMLElement>(".message-pair[data-message-id]"),
+    ].find((pair) => pair.getBoundingClientRect().bottom > edge)
+    if (!row) throw new Error("no row is on screen to read")
+    row.setAttribute("data-router-follow-row", "")
+    return row.getBoundingClientRect().top
+  })
   for (let i = 0; i < 4; i++) await toolRound()
   await page.waitForTimeout(200)
-  const reading = await framesSince(readerSince)
-  const moved = reading.filter((frame) => Math.abs(frame.top - readerTop) > 2)
+  // Frames painted before the row was chosen have nothing to compare.
+  const reading = (await framesSince(readerSince)).filter(
+    (frame) => frame.row !== null
+  )
+  const moved = reading.filter((frame) => Math.abs(frame.row! - readerTop) > 2)
   if (moved.length > 0) {
     throw new Error(
-      `a reader who scrolled up by hand was moved: ${Math.round(readerTop)} -> ${Math.round(moved[0].top)}`
+      `a reader who scrolled up by hand was moved: ${Math.round(readerTop)} -> ${Math.round(moved[0].row!)}`
     )
   }
   if (reading.length === 0)
@@ -1965,7 +2005,7 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   await page.waitForTimeout(400)
   await toolRound()
   await page.waitForTimeout(300)
-  const secondReaderTop = (await readScroll(page)).scrollTop
+  const secondReaderDist = (await readScroll(page)).distanceFromBottom
   await page.mouse.wheel(0, 100_000)
   await page.waitForTimeout(400)
   const returnedSince = await now()
@@ -1978,7 +2018,7 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   const pulledBack = returned.filter((frame) => frame.dist > 40)
   if (pulledBack.length > 0)
     throw new Error(
-      `a reader back at the bottom was pulled back up in ${pulledBack.length} painted frame(s): top ${Math.round(pulledBack[0].top)}, ${Math.round(pulledBack[0].dist)}px above the run (scrolled up to ${Math.round(secondReaderTop)})`
+      `a reader back at the bottom was pulled back up in ${pulledBack.length} painted frame(s): ${Math.round(pulledBack[0].dist)}px above the run (they had been ${Math.round(secondReaderDist)}px above it)`
     )
 
   // 4. The finished turn keeps its trace and every tool row.
@@ -3492,9 +3532,6 @@ async function main() {
               const stage = header.closest(".shell-stage")!
               const stageBox = stage.getBoundingClientRect()
               const edge = getComputedStyle(stage, "::before")
-              const shell = stage.closest(".product-shell")!
-              const shellStyle = getComputedStyle(shell)
-              const outerCorner = getComputedStyle(shell, "::after")
               const composerLayer = field.closest(
                 ".primary-compose-shell, .chat-compose-boundary"
               )
@@ -3558,20 +3595,9 @@ async function main() {
                 opaqueCover:
                   headerStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
                   backingStyle?.backgroundColor === headerStyle.backgroundColor,
-                outerCorner: {
-                  radius: Number.parseFloat(
-                    shellStyle.getPropertyValue("--app-shell-corner-radius")
-                  ),
-                  sidebarRadius: Number.parseFloat(
-                    getComputedStyle(sidebar).borderBottomRightRadius
-                  ),
-                  width: Number.parseFloat(outerCorner.width),
-                  height: Number.parseFloat(outerCorner.height),
-                  gridColumnStart: outerCorner.gridColumnStart,
-                  gridColumnEnd: outerCorner.gridColumnEnd,
-                  right: Number.parseFloat(outerCorner.right),
-                  bottom: Number.parseFloat(outerCorner.bottom),
-                },
+                sidebarCornerRadius: Number.parseFloat(
+                  getComputedStyle(sidebar).borderBottomRightRadius
+                ),
                 edge: {
                   position: edge.position,
                   left: Number.parseFloat(edge.left),
@@ -3703,24 +3729,14 @@ async function main() {
                 original.toggle.y + original.toggle.height / 2
               )
             const edge = original.edge
-            const corner = original.outerCorner
-            const cornerExtent = corner.radius + 1
             if (
-              !Number.isFinite(corner.radius) ||
-              corner.radius <= 0 ||
-              corner.sidebarRadius !== corner.radius ||
-              corner.width !== cornerExtent ||
-              corner.height !== cornerExtent ||
-              corner.gridColumnStart !== "1" ||
-              corner.gridColumnEnd !== "2" ||
-              corner.right !== -1 ||
-              corner.bottom !== 0 ||
+              original.sidebarCornerRadius !== 0 ||
               edge.position !== "absolute" ||
               edge.left !== 0 ||
               edge.top !== 0 ||
-              edge.bottom !== cornerExtent ||
+              edge.bottom !== 0 ||
               edge.width !== 1 ||
-              Math.abs(edge.height + cornerExtent - edge.stageHeight) > 1 ||
+              Math.abs(edge.height - edge.stageHeight) > 1 ||
               edge.color === "rgba(0, 0, 0, 0)" ||
               !edge.matchesHeaderStroke ||
               edge.composerZIndex === null ||
@@ -3730,7 +3746,7 @@ async function main() {
               edge.pointerEvents !== "none"
             )
               throw new Error(
-                `desktop stage edge does not meet its rounded outer corner: ${JSON.stringify({ edge, corner })}`
+                `desktop stage edge does not run straight to the bottom: ${JSON.stringify({ edge, corner: original.sidebarCornerRadius })}`
               )
             await toggleAtSamePosition()
             await expand.waitFor({ state: "visible" })
@@ -4180,7 +4196,7 @@ async function main() {
       },
       {
         // The organize menu is gone (DITTO-1753). The panel header's
-        // launcher is the chat pane's one menu: it opens over an open chat
+        // launcher opens its tools inside the pane, beside an open chat
         // without replacing it, Escape returns focus to it, and an item
         // navigates (Archive here) while the chat shell stays mounted.
         id: "v2-desktop-chats-sidebar-menu",
@@ -4200,21 +4216,22 @@ async function main() {
             .getByRole("button", { name: /^Tools/ })
           await trigger.waitFor({ state: "visible", timeout: 15_000 })
           await trigger.click()
+          const tools = sidebar.getByRole("group", { name: "Tools" })
           const items = ["Library", "Archive"]
           for (const name of items)
-            await page
-              .getByRole("menuitem", { name, exact: true })
+            await tools
+              .getByRole("button", { name, exact: true })
               .waitFor({ state: "visible" })
           // Customize is a part of Settings, not a launcher place (DITTO-2472).
           if (
-            await page
-              .getByRole("menuitem", { name: "Customize", exact: true })
+            await tools
+              .getByRole("button", { name: "Customize", exact: true })
               .count()
           )
             throw new Error("The launcher still offers Customize")
           await page.keyboard.press("Escape")
-          await page
-            .getByRole("menuitem", { name: "Library", exact: true })
+          await tools
+            .getByRole("button", { name: "Library", exact: true })
             .waitFor({ state: "detached" })
           if (
             !(await trigger.evaluate((node) => node === document.activeElement))
@@ -4227,8 +4244,8 @@ async function main() {
           )
             throw new Error("Opening the launcher changed the open chat")
           await trigger.click()
-          await page
-            .getByRole("menuitem", { name: "Archive", exact: true })
+          await tools
+            .getByRole("button", { name: "Archive", exact: true })
             .click()
           await page
             .locator('[data-main-surface="archived"]')
@@ -5717,12 +5734,26 @@ async function main() {
             const sortHeader = menu?.querySelector<HTMLElement>(
               ".file-filter-section.is-sort > header"
             )
-            if (!menu || !sortHeader) return null
+            const agents = menu?.querySelectorAll<HTMLElement>(
+              ".file-filter-agent-list label"
+            )
+            const lastAgent = agents?.[agents.length - 1]
+            if (!menu || !sortHeader || !lastAgent) return null
 
             const menuRect = menu.getBoundingClientRect()
+            // Scroll only the menu: a nested scroller would keep the last
+            // agent out of sight, with no sign that there are more.
             menu.scrollTop = menu.scrollHeight
+            const lastAgentRect = lastAgent.getBoundingClientRect()
+            const listRect = lastAgent
+              .closest(".file-filter-agent-list")!
+              .getBoundingClientRect()
+            sortHeader.scrollIntoView({ block: "nearest" })
             const sortRect = sortHeader.getBoundingClientRect()
             return {
+              lastAgentReachable:
+                lastAgentRect.bottom <=
+                Math.min(menuRect.bottom, listRect.bottom) + 1,
               fitsViewport:
                 menuRect.top >= 0 && menuRect.bottom <= window.innerHeight,
               sortReachable:
@@ -5733,6 +5764,11 @@ async function main() {
           })
           if (!menuLayout?.fitsViewport) {
             throw new Error("The Files filter menu overflows the viewport")
+          }
+          if (!menuLayout.lastAgentReachable) {
+            throw new Error(
+              "The last agent in the Files filter is not reachable"
+            )
           }
           if (!menuLayout.sortReachable) {
             throw new Error("The Files Sort controls are not reachable")
@@ -7144,6 +7180,13 @@ async function main() {
               const b = element.getBoundingClientRect()
               return {
                 presentation: element.getAttribute("data-presentation"),
+                fillsScreen: element.hasAttribute("data-fill-screen"),
+                uncovered: Math.max(
+                  Math.abs(b.left),
+                  Math.abs(b.top),
+                  Math.abs(innerWidth - b.right),
+                  Math.abs(innerHeight - b.bottom)
+                ),
                 leftDelta: Math.abs(a.left - b.left),
                 rightDelta: Math.abs(a.right - b.right),
                 width: b.width,
@@ -7155,8 +7198,8 @@ async function main() {
                   .length,
               }
             })
-            // Desktop: a pane down the right edge under the bar. Narrower:
-            // the sheet attached to the bar's lower edge.
+            // Desktop: a pane down the right edge under the bar. Phones:
+            // the whole screen.
             const side = geometry.presentation === "side"
             if (side !== viewport.width >= 1024)
               throw new Error(
@@ -7169,9 +7212,11 @@ async function main() {
                   Math.abs(geometry.seam - 6) > 1 ||
                   geometry.bottomGap < 0 ||
                   geometry.bottomGap > 24
-                : geometry.leftDelta > 2 ||
-                  geometry.rightDelta > 2 ||
-                  Math.abs(geometry.seam + 6) > 1) ||
+                : geometry.fillsScreen
+                  ? geometry.uncovered > 1
+                  : geometry.leftDelta > 2 ||
+                    geometry.rightDelta > 2 ||
+                    Math.abs(geometry.seam + 6) > 1) ||
               geometry.layout !== "context" ||
               geometry.role !== "region" ||
               geometry.paneCount !== 1
@@ -7193,15 +7238,23 @@ async function main() {
             await assertStable("escape")
 
             await openDetails()
-            await trigger.click()
+            // The bar is covered on a phone, so its own button closes it.
+            if (geometry.fillsScreen)
+              await drawer
+                .getByRole("button", {
+                  name: "Close chat details",
+                  exact: true,
+                })
+                .click()
+            else await trigger.click()
             await drawer.waitFor({ state: "detached" })
             await assertStable("toggle-closed")
             await openDetails()
             await assertStable("toggle-reopened")
 
-            for (const [name, selector] of [
-              ["notifications", ".card-indicator-toggle"],
-            ] as const) {
+            for (const [name, selector] of geometry.fillsScreen
+              ? []
+              : ([["notifications", ".card-indicator-toggle"]] as const)) {
               await header.locator(selector).click()
               await page.waitForFunction(
                 (layout) =>
@@ -7305,6 +7358,10 @@ async function main() {
               )!
               return {
                 side: pane.getAttribute("data-presentation") === "side",
+                fillsScreen: pane.hasAttribute("data-fill-screen"),
+                paneTop: pane.getBoundingClientRect().top,
+                bottomGap:
+                  window.innerHeight - pane.getBoundingClientRect().bottom,
                 stageWidth: stage.getBoundingClientRect().width,
                 headerWidth: header.getBoundingClientRect().width,
                 paneWidth: pane.getBoundingClientRect().width,
@@ -7322,17 +7379,21 @@ async function main() {
                 viewportWidth: window.innerWidth,
               }
             })
-            // Desktop details is a pane at the right edge; narrower widths
-            // keep the sheet attached across the bar.
+            // Desktop details is a pane at the right edge; phones give it the
+            // whole screen.
             if (
               (geometry.side
                 ? geometry.paneWidth > 401 ||
                   Math.abs(geometry.headerRight - geometry.paneRight - 12) >
                     2 ||
                   Math.abs(geometry.headerSeam - 6) > 1
-                : Math.abs(geometry.paneWidth - geometry.headerWidth) > 2 ||
-                  Math.abs(geometry.paneLeft - geometry.headerLeft) > 2 ||
-                  Math.abs(geometry.headerSeam + 6) > 1) ||
+                : geometry.fillsScreen
+                  ? Math.abs(geometry.paneWidth - geometry.viewportWidth) > 1 ||
+                    Math.abs(geometry.paneTop) > 1 ||
+                    Math.abs(geometry.bottomGap) > 1
+                  : Math.abs(geometry.paneWidth - geometry.headerWidth) > 2 ||
+                    Math.abs(geometry.paneLeft - geometry.headerLeft) > 2 ||
+                    Math.abs(geometry.headerSeam + 6) > 1) ||
               !geometry.attachedToHeader ||
               geometry.stageScrollWidth > geometry.stageClientWidth + 2 ||
               geometry.pageScrollWidth > geometry.viewportWidth + 2
@@ -7627,13 +7688,13 @@ async function main() {
             .locator(".widescreen-sidebar-view-header")
             .getByRole("button", { name: /^Agent Tasks/ })
             .click()
-          await page.getByRole("button", { name: "New Task" }).click()
-          await page.getByRole("dialog", { name: "New Task" }).waitFor({
+          await page.getByRole("button", { name: "New task" }).click()
+          await page.getByRole("dialog", { name: "New task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Cancel" }).click()
-          await page.getByRole("dialog", { name: "New Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -8472,7 +8533,9 @@ async function main() {
                   }
                 })
                 const visibleMatchingTitles = Array.from(
-                  document.querySelectorAll<HTMLElement>("h1, h2")
+                  document.querySelectorAll<HTMLElement>(
+                    'h1, h2, [role="heading"]'
+                  )
                 ).filter((element) => {
                   const style = getComputedStyle(element)
                   const box = element.getBoundingClientRect()
@@ -8579,8 +8642,11 @@ async function main() {
               )
             }
 
-            // Chat details, opened from the chat's name, is the sheet that
-            // hangs from the bar and reserves its height above the history.
+            // Chat details, opened from the chat's name, covers a phone's
+            // screen and must leave the history behind it where it was.
+            // Tablets have room for it beside the chat: the narrower history
+            // rewraps, so scrollTop must change to keep the same row in place.
+            const besideChat = viewport.id === "tablet"
             const scrollBeforeMemory = Number(metrics.scrollTop)
             await markConnectorScrollRecorder(page, "click")
             await page.locator(".shell-header .header-title-pill").click()
@@ -8593,7 +8659,10 @@ async function main() {
               .locator(".connector-chat-scroll")
               .evaluate((element) => element.scrollTop)
             await markConnectorScrollRecorder(page, "drawer-visible")
-            if (Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2) {
+            if (
+              !besideChat &&
+              Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2
+            ) {
               // Evidence only: let the drawer finish opening so the record
               // shows whether the move continued. The verdict is already fixed.
               await page.waitForTimeout(400)
@@ -8609,10 +8678,23 @@ async function main() {
             const clickMark = trace?.marks.find(
               (mark) => mark.label === "click"
             )
-            const movedFrames = (trace?.changedFrames ?? []).filter(
+            const afterClick = (trace?.changedFrames ?? []).filter(
+              (frame) => !clickMark || frame.t >= clickMark.t
+            )
+            const readingBefore = trace?.changedFrames.findLast(
               (frame) =>
-                (!clickMark || frame.t >= clickMark.t) &&
-                Math.abs(frame.top - scrollBeforeMemory) > 2
+                frame.reading !== null && (!clickMark || frame.t <= clickMark.t)
+            )?.reading
+            if (besideChat && typeof readingBefore !== "number") {
+              throw new Error(
+                `${connector.provider} had no row to follow: ${JSON.stringify(trace)}`
+              )
+            }
+            const movedFrames = afterClick.filter((frame) =>
+              besideChat
+                ? frame.reading === null ||
+                  Math.abs(frame.reading - readingBefore!) > 2
+                : Math.abs(frame.top - scrollBeforeMemory) > 2
             )
             // No verdict without coverage: a drawer whose clearance never
             // painted, or a truncated record, did not observe the resize.
@@ -8901,78 +8983,35 @@ async function main() {
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
           const beforeHeaderDrawer = await readScroll(page)
 
-          // Notifications is the drawer that still hangs from the bar: the bar
-          // turns back into the sheet while it is open.
+          // Notifications open as the same full-height column as Chat details,
+          // and the chat makes room beside it.
           await page.locator(".shell-header .card-indicator-toggle").click()
           await page
-            .locator('.shell-header[data-header-drawer-layout="notifications"]')
+            .locator(
+              '.shell-header[data-header-drawer-layout="notifications-docked"]'
+            )
             .waitFor({ state: "attached", timeout: 15_000 })
-          // Notifications render in the top-drawer layer, not inside the bar.
           await page
             .locator('.header-notifications-drawer[data-active="true"]')
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
-            const header = document.querySelector(".shell-header")
-            const drawer = document.querySelector(
-              ".header-notifications-drawer"
+            const main = document.querySelector("#main-content")
+            const panel = document.querySelector(".header-notifications-drawer")
+            if (!main || !panel) return false
+            const mainBox = main.getBoundingClientRect()
+            const panelBox = panel.getBoundingClientRect()
+            return (
+              Math.abs(mainBox.right - panelBox.left) <= 1 &&
+              Math.abs(panelBox.right - innerWidth) <= 1 &&
+              panelBox.top === 0 &&
+              Math.abs(panelBox.bottom - innerHeight) <= 1
             )
-            if (!header || !drawer) return false
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = drawer.getBoundingClientRect()
-            return Math.abs(headerBox.bottom - drawerBox.top - 6) <= 1
           })
-
-          const headerMetrics = await page.evaluate(() => {
-            const header = document.querySelector(".shell-header")
-            const drawer = document.querySelector(
-              ".header-notifications-drawer"
-            )
-            if (!header || !drawer) {
-              throw new Error("header notifications drawer is incomplete")
-            }
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = drawer.getBoundingClientRect()
-            const headerStyle = getComputedStyle(header)
-            const drawerStyle = getComputedStyle(drawer)
-            return {
-              headerWidth: headerBox.width,
-              drawerWidth: drawerBox.width,
-              seamOverlap: headerBox.bottom - drawerBox.top,
-              drawerTopBorder: Number.parseFloat(drawerStyle.borderTopWidth),
-              sameBackground:
-                headerStyle.backgroundColor === drawerStyle.backgroundColor,
-              headerDrawerLayout: header.getAttribute(
-                "data-header-drawer-layout"
-              ),
-            }
-          })
-
-          if (
-            Math.abs(headerMetrics.headerWidth - headerMetrics.drawerWidth) > 2
-          ) {
-            throw new Error(
-              `notifications drawer does not match the header width: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (
-            Math.abs(headerMetrics.seamOverlap - 6) > 1 ||
-            headerMetrics.drawerTopBorder !== 0
-          ) {
-            throw new Error(
-              `notifications drawer is not attached to the header edge: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (!headerMetrics.sameBackground) {
-            throw new Error(
-              `notifications escaped the header sheet: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (headerMetrics.headerDrawerLayout !== "notifications") {
-            throw new Error("Notifications did not own the header")
-          }
 
           const duringHeaderDrawer = await readScroll(page)
-          assertScrollTopStable(beforeHeaderDrawer, duringHeaderDrawer, 2)
+          // Messages wrap again in the narrower chat, so the reader's place is
+          // the message they were on, not the scroll offset.
+          assertAnchorPreserved(beforeHeaderDrawer, duringHeaderDrawer, 2)
           await page.keyboard.press("Escape")
           await page
             .locator('.shell-header[data-header-drawer-layout="idle"]')
@@ -9094,8 +9133,6 @@ async function main() {
           await textarea.fill("")
 
           return {
-            header: `${headerMetrics.headerWidth}×drawer ${headerMetrics.drawerWidth}`,
-            headerSeam: headerMetrics.seamOverlap,
             composer: `${composerMetrics.formWidth}×drawer ${composerMetrics.deckHeight}`,
             composerSeam: composerMetrics.seamOverlap,
             headerScrollDelta: Math.abs(
@@ -10665,11 +10702,6 @@ async function main() {
               probe.mainContentAtError = document.getElementById("main-content")
             }
 
-            // Heal the endpoint so the retry succeeds.
-            window.__dittoSimulator!.clearEndpointOverrides()
-            localStorage.removeItem("ditto-simulator-endpoint-overrides")
-            sessionStorage.setItem("ditto-cold-load-healed", "1")
-
             return {
               hasProbe: !!probe,
               hasMainContent: !!probe?.mainContentAtError,
@@ -10697,10 +10729,29 @@ async function main() {
             )
           }
 
-          await page
+          const retry = page
             .locator("#main-content")
-            .getByRole("button", { name: "Try Again" })
-            .click()
+            .getByRole("button", { name: "Try again" })
+          const originalRetry = await retry.elementHandle()
+          await retry.press("Enter")
+          await originalRetry.waitForElementState("hidden", { timeout: 45_000 })
+          await retry.waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(600)
+          if (
+            !(await retry.evaluate(
+              (button) => button === document.activeElement
+            ))
+          ) {
+            throw new Error("Keyboard retry lost focus after another failure")
+          }
+
+          await page.evaluate(() => {
+            // Heal the endpoint so the retry succeeds.
+            window.__dittoSimulator!.clearEndpointOverrides()
+            localStorage.removeItem("ditto-simulator-endpoint-overrides")
+            sessionStorage.setItem("ditto-cold-load-healed", "1")
+          })
+          await retry.press("Enter")
 
           await page.locator('[data-message-id="sim-main-1"]').waitFor({
             state: "attached",
@@ -10710,6 +10761,9 @@ async function main() {
           await page.waitForTimeout(600)
 
           const after = await page.evaluate(() => ({
+            mainFocused:
+              document.activeElement ===
+              document.getElementById("main-content"),
             sameMainContentElement:
               window.__dittoColdLoadProbe!.mainContentAtError ===
               document.getElementById("main-content"),
@@ -10722,6 +10776,9 @@ async function main() {
             throw new Error(
               `#main-content remounted across error -> retry -> success (removals=${after.mainContentRemovals}, sameElement=${after.sameMainContentElement})`
             )
+          }
+          if (!after.mainFocused) {
+            throw new Error("Keyboard retry lost focus after loading messages")
           }
           if (after.renderedMessages === 0) {
             throw new Error("no messages rendered after retry succeeded")
@@ -10982,11 +11039,18 @@ async function main() {
               const rows = el.querySelectorAll("[data-message-id]")
               const viewportTop = el.getBoundingClientRect().top
               let firstVisible: string | null = null
+              const tops: Record<string, number> = {}
               for (const row of rows) {
-                if (row.getBoundingClientRect().bottom > viewportTop + 1) {
-                  firstVisible = row.getAttribute("data-message-id")
-                  break
-                }
+                // Older private exchanges are not loaded again on return, so
+                // the place is judged by the conversation's own messages.
+                if (row.closest('[data-testid="connector-private-pair"]'))
+                  continue
+                const id = row.getAttribute("data-message-id")
+                if (!id) continue
+                const rect = row.getBoundingClientRect()
+                tops[id] = Math.round(rect.top - viewportTop)
+                if (!firstVisible && rect.bottom > viewportTop + 1)
+                  firstVisible = id
               }
               return {
                 scrollTop: Math.round(el.scrollTop),
@@ -10995,6 +11059,7 @@ async function main() {
                   max > 0 ? Number((el.scrollTop / max).toFixed(3)) : null,
                 rows: rows.length,
                 firstVisible,
+                tops,
               }
             }, SCROLLER)
           const park = async () =>
@@ -11028,14 +11093,23 @@ async function main() {
           }
           const anchorRow = reading.firstVisible
 
+          // The message being read must be where it was on screen. `before` is
+          // read after each park: a reopened chat holds fewer private rows,
+          // so the same fraction is a different message.
           const expectSamePlace = (
             label: string,
+            before: Awaited<ReturnType<typeof readConnector>>,
             after: Awaited<ReturnType<typeof readConnector>>
           ) => {
+            if (!before?.firstVisible)
+              throw new Error(`${label}: no message was being read`)
             if (!after) throw new Error(`${label}: connector scroller missing`)
-            if (after.firstVisible !== anchorRow) {
+            const row = before.firstVisible
+            const from = before.tops[row]
+            const to = after.tops[row]
+            if (to === undefined || Math.abs(to - from) > 4) {
               throw new Error(
-                `${label}: reader moved off ${anchorRow} to ${after.firstVisible} (fraction ${after.fraction})`
+                `${label}: ${row} moved from ${from}px to ${to}px, now reading ${after.firstVisible} (fraction ${after.fraction})`
               )
             }
           }
@@ -11045,23 +11119,25 @@ async function main() {
           await page.waitForTimeout(1000)
           await openConnector()
           const afterRemount = await readConnector()
-          expectSamePlace("after remount", afterRemount)
+          expectSamePlace("after remount", reading, afterRemount)
 
           // 2. Cache reset: the transcript query is cleared and repopulated.
           await park()
           await page.waitForTimeout(300)
+          const beforeReset = await readConnector()
           await page.evaluate(
             (id) => window.__dittoSimulator!.resetConnectorMessages(id),
             TELEGRAM
           )
           await page.waitForTimeout(800)
           const afterReset = await readConnector()
-          expectSamePlace("after cache reset", afterReset)
+          expectSamePlace("after cache reset", beforeReset, afterReset)
 
           // 3. A scroll reset the reader never asked for. The guard must put
           // them back, and they must not be stranded at the top on ANY frame.
           await park()
           await page.waitForTimeout(300)
+          const beforeSilentReset = await readConnector()
           const frames = await page.evaluate(
             ({ sel, count }) =>
               new Promise<
@@ -11093,7 +11169,11 @@ async function main() {
             { sel: SCROLLER, count: 60 }
           )
           const afterSilentReset = await readConnector()
-          expectSamePlace("after unconsented scroll reset", afterSilentReset)
+          expectSamePlace(
+            "after unconsented scroll reset",
+            beforeSilentReset,
+            afterSilentReset
+          )
           const stranded = frames.filter(
             (f) => f.rows > 0 && f.maxScroll > 200 && f.scrollTop <= 2
           )

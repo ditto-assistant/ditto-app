@@ -22,6 +22,7 @@ import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
+import { countLines } from "@/lib/countLines"
 import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import type { User } from "firebase/auth"
 /**
@@ -65,7 +66,11 @@ import {
   simulatorAgentAccountList,
   simulatorAgentAccountThreads,
 } from "./routes/agentsAccounts"
-import { simulatorAutomationList } from "./routes/agentsAutomations"
+import { simulatorTemplateProjects } from "./routes/agentsAppTemplates"
+import {
+  removeSimulatorRecipeAutomations,
+  simulatorAutomationList,
+} from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
 import {
@@ -130,7 +135,9 @@ import {
   deleteSimulatorConnectorMessage,
   deleteSimulatorConversation,
   editSimulatorConnectorMessage,
+  findSimulatorSession,
   listSimulatorConnectorMessages,
+  listSimulatorConnectorSendOrigins,
   listSimulatorConversations,
   listSimulatorMutedThreads,
   listSimulatorSessions,
@@ -140,7 +147,9 @@ import {
   muteSimulatorThread,
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
+  searchSimulatorSubjects,
   setSimulatorCardFields,
+  setSimulatorNotificationChannel,
   setSimulatorSessionMemorySaving,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
@@ -209,6 +218,7 @@ import {
   demoChatGPTImported,
   demoChatGPTImportInsight,
 } from "./demoChatGPTImport"
+import { simulatorAwayMail } from "./awayMail"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 import { SIMULATOR_UID_HEADER } from "./simulatorAccounts"
 
@@ -326,8 +336,6 @@ This note belongs in the launch tracker once a partner asks for workspace memory
 > Decision log ${section}: keep broad access opt-in, explainable, and tied to a specific customer job.`
 }).join("\n\n")}`
 
-const lineCount = (content: string) => content.split(/\r?\n/).length
-
 /**
  * The agent ids of two REAL connector threads from the chat fixtures. Files
  * used to be seeded against an invented `sim-agent-telegram` that owns no
@@ -376,7 +384,7 @@ const makeArtifact = (
   revision: 1,
   editable: true,
   sizeBytes: new TextEncoder().encode(content).length,
-  totalLines: lineCount(content),
+  totalLines: countLines(content),
   createdAt: simulatorTimestamp,
   updatedAt: simulatorTimestamp,
   ...overrides,
@@ -460,6 +468,28 @@ const defaultSimulatorArtifacts: SimulatorArtifact[] = [
     }
   ),
   makeArtifact(
+    "sim-generated-image",
+    "generated-images/memory-map-sketch.png",
+    "Generated memory map sketch",
+    "",
+    {
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
+      artifactType: "image_generation",
+      fileType: "png",
+      contentType: "image/png",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: 0,
+      downloadURL: "/assets/simulator/memory-map-sketch.png",
+      fileURL: "/assets/simulator/memory-map-sketch.png",
+      previewURL: "/assets/simulator/memory-map-sketch.png",
+      originalFilename: "memory-map-sketch.png",
+      sourcePairID: "sim-generated-image-qa-1",
+      metadata: { source: "simulator", kind: "generated" },
+    }
+  ),
+  makeArtifact(
     "sim-telegram-image",
     "telegram/generated/memory-map.png",
     "Telegram memory map",
@@ -533,7 +563,7 @@ const defaultSimulatorArtifacts: SimulatorArtifact[] = [
           entrypoint: "index.html",
           // Unpublish reads the service name off the URL the way it reads a
           // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal), and
-          // the Live App view only accepts a Cloud Run-shaped URL
+          // the Live app view only accepts a Cloud Run-shaped URL
           // (deployedAppFrameURL), so keep this one real-shaped.
           serviceUrl: "https://ditto-app-5c1a9e27d04b-uc.a.run.app",
         },
@@ -1053,6 +1083,22 @@ let simulatorGroupChatCounter = 0
 let simulatorGroupMessageCounter = 0
 const simulatorGroupChats: SimulatorGroupChatSummary[] = []
 const simulatorGroupMessages = new Map<string, SimulatorGroupChatMessage[]>()
+// clientRequestId -> the first create's chat and opener, so a retried create
+// returns that answer again.
+const simulatorGroupChatRequests = new Map<
+  string,
+  { chatId: string; openingMessageId: string }
+>()
+
+/** The creator by any handle an invite may use: uid, @username or email. */
+const isSimulatorCreatorRef = (ref: string) => {
+  const clean = ref.trim().replace(/^@/, "").toLowerCase()
+  return (
+    clean === SIMULATOR_USER_ID.toLowerCase() ||
+    clean === simulatorUser.username.toLowerCase() ||
+    clean === SIMULATOR_EMAIL.toLowerCase()
+  )
+}
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({
@@ -2423,6 +2469,7 @@ type SimulatorConnection = {
   displayName: string
   status: string
   needsReconnect?: boolean
+  isCatchingUp?: boolean
   graphId: string
   agentId: string
   messageCount: number
@@ -3123,7 +3170,15 @@ const handleSimulatorRequest = (
   const agentSettings = handleMockAgentSettings(path, options)
   if (agentSettings) return agentSettings
   const recipe = handleMockRecipes(path, options)
-  if (recipe) return recipe
+  if (recipe) {
+    const deletedId =
+      method === "DELETE" && recipe.status === 200
+        ? /\/recipes\/([^/?]+)$/.exec(path)?.[1]
+        : undefined
+    if (deletedId)
+      removeSimulatorRecipeAutomations(decodeURIComponent(deletedId))
+    return recipe
+  }
 
   const sidebar = handleMockChatSidebar(path, {
     method,
@@ -3671,6 +3726,7 @@ const handleSimulatorRequest = (
             task: "Review launch milestones",
             project: "Example " + id.slice(-1),
           },
+          createdAt: new Date(Date.now() - 50 * 60_000).toISOString(),
           expiresAt: new Date(Date.now() + 3600000).toISOString(),
         },
       }
@@ -4716,19 +4772,42 @@ const handleSimulatorRequest = (
         title?: string
         spaceKgId?: string
         kgId?: string
-        agents?: Array<{ agent?: string; spaceKgId?: string; role?: string }>
+        agents?: Array<{ agent?: string; spaceKgId?: string }>
         humans?: Array<{
           ref?: string
           uid?: string
           email?: string
           username?: string
         }>
+        leadAgent?: string
         openingMessage?: string
+        clientRequestId?: string
         turnPolicy?: {
           mode?: "addressed_or_lead" | "lead_only" | "all_on_human"
           maxAgentHops?: number
           maxRepliesPerTurn?: number
           allowAgentToAgent?: boolean
+        }
+      }
+      const requestId = (body.clientRequestId ?? "").trim()
+      const firstCreate = requestId
+        ? simulatorGroupChatRequests.get(requestId)
+        : undefined
+      const retried = firstCreate
+        ? simulatorGroupChats.find((gc) => gc.id === firstCreate.chatId)
+        : undefined
+      if (firstCreate && retried) {
+        // Same answer as the first attempt: no second chat, no second opener.
+        return {
+          handled: true,
+          status: 201,
+          body: {
+            groupChat: retried,
+            openingMessage:
+              simulatorGroupMessages
+                .get(retried.id)
+                ?.find((m) => m.id === firstCreate.openingMessageId) ?? null,
+          },
         }
       }
       const resolvedSpaceKgId = (body.spaceKgId ?? body.kgId ?? "").trim()
@@ -4752,11 +4831,26 @@ const handleSimulatorRequest = (
       for (const h of body.humans ?? []) {
         const ref = (h.ref ?? h.uid ?? h.email ?? h.username ?? "").trim()
         if (!ref) continue
+        // The creator is already a participant, whichever handle names them.
+        if (
+          [ref, h.uid, h.email, h.username].some(
+            (r) => r && isSimulatorCreatorRef(r)
+          )
+        )
+          continue
         const clean = ref.replace(/^@/, "")
+        const participantId = h.uid?.trim() || `sim-user-${clean}`
+        if (
+          participants.some(
+            (p) =>
+              p.participantType === "human" && p.participantId === participantId
+          )
+        )
+          continue
         participants.push({
           id: `${id}:human:${clean}`,
           participantType: "human",
-          participantId: h.uid?.trim() || `sim-user-${clean}`,
+          participantId,
           agentUserId: "",
           agentKgId: "",
           role: "member",
@@ -4767,16 +4861,30 @@ const handleSimulatorRequest = (
           createdAt: now,
         })
       }
-      ;(body.agents ?? []).forEach((a, idx) => {
+      const agentIds = (body.agents ?? [])
+        .map((a) => (a.agent ?? "").trim())
+        .filter(Boolean)
+      // The requested lead when it is one of the agents, else the first agent.
+      const requestedLead = (body.leadAgent ?? "").trim()
+      const leadId = agentIds.includes(requestedLead)
+        ? requestedLead
+        : agentIds[0]
+      ;(body.agents ?? []).forEach((a) => {
         const agentId = (a.agent ?? "").trim()
         if (!agentId) return
+        if (
+          participants.some(
+            (p) => p.participantType === "agent" && p.participantId === agentId
+          )
+        )
+          return
         participants.push({
           id: `${id}:agent:${agentId}`,
           participantType: "agent",
           participantId: agentId,
           agentUserId: SIMULATOR_USER_ID,
           agentKgId: (a.spaceKgId ?? "").trim() || resolvedSpaceKgId,
-          role: a.role || (idx === 0 ? "lead" : "member"),
+          role: agentId === leadId ? "lead" : "member",
           name: agentId,
           username: "",
           email: "",
@@ -4830,6 +4938,12 @@ const handleSimulatorRequest = (
       }
       simulatorGroupChats.unshift(groupChat)
       simulatorGroupMessages.set(id, messages)
+      if (requestId) {
+        simulatorGroupChatRequests.set(requestId, {
+          chatId: id,
+          openingMessageId: openingMessage?.id ?? "",
+        })
+      }
       return {
         handled: true,
         status: 201,
@@ -4871,6 +4985,20 @@ const handleSimulatorRequest = (
             body: { error: "Message content is required." },
           }
         }
+        const clientMessageId = (body.clientMessageId ?? "").trim()
+        const duplicate = clientMessageId
+          ? list.find(
+              (m) =>
+                m.authorType === "human" &&
+                m.authorUid === SIMULATOR_USER_ID &&
+                m.clientMessageId === clientMessageId
+            )
+          : undefined
+        if (duplicate) {
+          // A retry of a message that already landed: the backend answers 200
+          // with the stored message and does not run the turn again.
+          return { handled: true, status: 200, body: { message: duplicate } }
+        }
         const now = new Date().toISOString()
         const msgId = `sim-gm-${++simulatorGroupMessageCounter}`
         const humanMsg: SimulatorGroupChatMessage = {
@@ -4889,7 +5017,7 @@ const handleSimulatorRequest = (
           hop: 0,
           mentionedAgentIds: body.mentionedAgentIds ?? [],
           status: "sent",
-          clientMessageId: body.clientMessageId ?? "",
+          clientMessageId,
           createdAt: now,
         }
         list.push(humanMsg)
@@ -5377,6 +5505,26 @@ const handleSimulatorRequest = (
     )
     return { handled: true, status: 200, body: { synced, connection } }
   }
+  const historyImportMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connections\/([^/?]+)\/backfill$/
+  )
+  if (method === "POST" && historyImportMatch) {
+    const id = decodeURIComponent(historyImportMatch[1])
+    const existing = simulatorConnections.find((entry) => entry.id === id)
+    if (!existing) return { handled: true, status: 404, body: {} }
+    const connection: SimulatorConnection = { ...existing, isCatchingUp: true }
+    simulatorConnections = simulatorConnections.map((entry) =>
+      entry.id === id ? connection : entry
+    )
+    // Finishes on its own so the finished state can be exercised too.
+    setTimeout(() => {
+      simulatorConnections = simulatorConnections.map((entry) =>
+        entry.id === id ? { ...entry, isCatchingUp: false } : entry
+      )
+    }, 15_000)
+    const started = !existing.isCatchingUp
+    return { handled: true, status: 200, body: { started, connection } }
+  }
   // --- Connector-thread per-message rows (native 1:1 connector chat) ---
   if (
     method === "GET" &&
@@ -5415,6 +5563,28 @@ const handleSimulatorRequest = (
         providerSynced: true,
       },
     }
+  }
+  const notificationChannelMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/notification-channel$/
+  )
+  if (method === "PUT" && notificationChannelMatch) {
+    const sessionId = decodeURIComponent(notificationChannelMatch[1])
+    const body = (
+      typeof options.body === "string" ? JSON.parse(options.body) : options.body
+    ) as { enabled?: unknown }
+    const enabled = body?.enabled === true
+    return setSimulatorNotificationChannel(sessionId, enabled)
+      ? {
+          handled: true,
+          status: 200,
+          body: { sessionId, notificationChannel: enabled },
+          delayMs: 250,
+        }
+      : {
+          handled: true,
+          status: 404,
+          body: { error: "Connected chat not found" },
+        }
   }
   const connectorMemorySavingMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/memory-saving$/
@@ -5465,6 +5635,12 @@ const handleSimulatorRequest = (
       },
       delayMs: 250,
     }
+  }
+  if (
+    method === "DELETE" &&
+    /\/api\/v5\/users\/[^/]+\/search-history(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { deleted: 0 } }
   }
   const mutedThreadsAuditMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/muted-threads\/audit(?:\?|$)/
@@ -5695,6 +5871,40 @@ const handleSimulatorRequest = (
         body.beforeId ?? "",
         body.refresh ?? false
       ),
+    }
+  }
+  const connectorSendOriginsMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/send-origins(?:\?|$)/
+  )
+  if (method === "GET" && connectorSendOriginsMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorConnectorSendOrigins(
+        decodeURIComponent(connectorSendOriginsMatch[1])
+      ),
+    }
+  }
+  // A drafted reply to the newest message. Theo's asks for something only the
+  // person can decide; other chats answer without a draft.
+  const draftReplyMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/draft-reply$/
+  )
+  if (method === "POST" && draftReplyMatch) {
+    const sessionId = decodeURIComponent(draftReplyMatch[1])
+    const drafts: Record<string, { draft: string; needsDecision?: boolean }> = {
+      "external:whatsapp-away-1": { draft: "Yes, 10 works. See you then." },
+      "external:telegram-away-2": {
+        // Long enough to wrap to many lines, so the box has to grow for it.
+        draft:
+          "Still deciding, I'll tell you by tonight. It is between the lake house and the hotel by the station. The lake house has more room and a proper kitchen, but the hotel is easier for anyone who comes by train. Do you know how many people are staying both nights? If it is more than twelve I will go with the lake house and sort out a shuttle from the station.",
+        needsDecision: true,
+      },
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: drafts[sessionId] ?? { draft: "" },
     }
   }
   const connectorThreadMessagesMatch = path.match(
@@ -6021,7 +6231,14 @@ const handleSimulatorRequest = (
             {
               target: "ditto-primary",
               providerId: "hippius",
-              label: "Ditto storage",
+              label: "Ditto (hippius)",
+              required: true,
+              available: true,
+            },
+            {
+              target: "ditto-secondary",
+              providerId: "backblaze",
+              label: "Ditto (backblaze)",
               required: true,
               available: true,
             },
@@ -6506,6 +6723,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: getSimulatorComputersList(threadId, kgId),
+    }
+  }
+
+  if (method === "GET" && /^\/api\/v5\/computers\/price(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { minHourMicroUsd: 0, maxHourMicroUsd: 0 },
     }
   }
 
@@ -8233,6 +8458,16 @@ const handleSimulatorRequest = (
       body: updated ?? { error: "Session not found" },
     }
   }
+  if (sessionMutationMatch?.[1] && method === "GET") {
+    const found = findSimulatorSession(
+      decodeURIComponent(sessionMutationMatch[1])
+    )
+    return {
+      handled: true,
+      status: found ? 200 : 404,
+      body: found ?? { error: "Session not found" },
+    }
+  }
   if (sessionMutationMatch && method === "GET") {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     return {
@@ -8291,7 +8526,7 @@ const handleSimulatorRequest = (
   }
 
   const deleteConversationMatch = path.match(
-    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)$/
+    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)(?:\?|$)/
   )
   if (method === "DELETE" && deleteConversationMatch) {
     const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")
@@ -8351,9 +8586,14 @@ const handleSimulatorRequest = (
     const results =
       query.length < 2
         ? []
-        : simulatorSearchSubjects.filter((subject) =>
-            subject.subjectText.toLowerCase().includes(query)
-          )
+        : [
+            ...simulatorSearchSubjects.filter((subject) =>
+              subject.subjectText.toLowerCase().includes(query)
+            ),
+            ...(demoMemoryPersonaActive()
+              ? []
+              : searchSimulatorSubjects(query)),
+          ]
     return {
       handled: true,
       status: 200,
@@ -8620,17 +8860,26 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path.startsWith("/api/v5/home/away-mail")) {
+    const answer = simulatorAwayMail(path, options.body)
+    return { handled: true, status: answer.status, body: answer.body }
+  }
+
   // Ditto speaks first (DITTO-2887). Off unless ?awayDigest is set; it must
   // never reach a real backend from a harness.
   if (path === "/api/v5/home/away-digest" && method === "POST") {
     const event = ((options.body ?? {}) as { event?: string }).event
     const mode = simulatorAwayDigestMode()
     if (event === "choice" && (mode === "speak" || mode === "empty")) {
-      const { choice, index } = options.body as {
+      const { choice, index, target } = options.body as {
         choice: string
         index?: number
+        target?: "email"
       }
-      sessionStorage.setItem("sim-away-" + (index ?? "summary"), choice)
+      sessionStorage.setItem(
+        "sim-away-" + (target ? target + "-" : "") + (index ?? "summary"),
+        choice
+      )
       return { handled: true, status: 200, body: { state: "saved" } }
     }
     if (event === "seen") return { handled: true, status: 204 }
@@ -8786,11 +9035,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        projects: [...byDir.values()].filter(
-          (p) =>
-            (p.fileCount as number) >= 2 ||
-            managedRepositories.has(p.projectDir as string)
-        ),
+        projects: [
+          ...simulatorTemplateProjects.values(),
+          ...[...byDir.values()].filter(
+            (p) =>
+              (p.fileCount as number) >= 2 ||
+              managedRepositories.has(p.projectDir as string)
+          ),
+        ],
       },
     }
   }
@@ -8886,9 +9138,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        projects: [...byDir.values()].filter(
-          (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
-        ),
+        projects: [
+          ...[...simulatorTemplateProjects.values()].filter(
+            (p) => p.agentId === projectsAgentId
+          ),
+          ...[...byDir.values()].filter(
+            (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
+          ),
+        ],
       },
     }
   }
@@ -8908,9 +9165,37 @@ const handleSimulatorRequest = (
         userMessage?: string
         assistantMessage?: string
         metadata?: Record<string, unknown>
+        keepBoth?: boolean
       }
       const content = body.content ?? ""
       const isBookmark = body.artifactType === "bookmark"
+      // The server refuses a taken path, or numbers the name with keepBoth.
+      const isTaken = (candidate?: string): boolean =>
+        simulatorArtifacts.some(
+          (artifact) =>
+            artifact.agentId === artifactsAgentId && artifact.path === candidate
+        )
+      if (!isBookmark && body.path && isTaken(body.path)) {
+        if (!body.keepBoth) {
+          return {
+            handled: true,
+            status: 409,
+            body: {
+              status: 409,
+              code: "artifact_path_taken",
+              message:
+                "A file with this name already exists. Choose another name.",
+            },
+          }
+        }
+        const { path: takenPath, title = takenPath } = body
+        for (let number = 2; isTaken(body.path); number += 1) {
+          body.title = title.replace(/(\.[^.]+)?$/, ` (${number})$1`)
+          body.path = takenPath.startsWith(title)
+            ? body.title + takenPath.slice(title.length)
+            : takenPath.replace(/(\.[^.]+)?$/, ` (${number})$1`)
+        }
+      }
       const artifact = makeArtifact(
         `sim-artifact-${Date.now()}`,
         body.path ||
@@ -8927,7 +9212,7 @@ const handleSimulatorRequest = (
             ? "application/vnd.ditto.bookmark+json"
             : "text/markdown; charset=utf-8",
           editable: !isBookmark,
-          totalLines: isBookmark ? 0 : lineCount(content),
+          totalLines: isBookmark ? 0 : countLines(content),
           sizeBytes: isBookmark ? 0 : new TextEncoder().encode(content).length,
           metadata: {
             ...(body.metadata ?? { source: "simulator" }),
@@ -9337,7 +9622,7 @@ const handleSimulatorRequest = (
         content: nextContent,
         revision: artifact.revision + 1,
         sizeBytes: new TextEncoder().encode(nextContent).length,
-        totalLines: lineCount(nextContent),
+        totalLines: countLines(nextContent),
         updatedAt: new Date().toISOString(),
       }
       simulatorArtifacts = simulatorArtifacts.map((item) =>
@@ -9893,8 +10178,16 @@ export function parseDittoErrorResponse(
 
   const parsed = tryParseJSON(trimmedText)
   if (isBackendErrorPayload(parsed)) {
-    if (parsed.status === 402) return ErrorPaymentRequired
-    return new DittoBackendError(parsed, { bodyText: trimmedText })
+    // As in the real client: a 402 that names its action is not "out of credits".
+    if (parsed.status === 402 && !parsed.action && !parsed.ref) {
+      return ErrorPaymentRequired
+    }
+    return new DittoBackendError(parsed, {
+      bodyText: trimmedText,
+      referenceId: parsed.ref,
+      userMessage:
+        parsed.status === 402 ? ErrorPaymentRequired.message : undefined,
+    })
   }
 
   if (response.status === 402) {

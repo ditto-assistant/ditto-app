@@ -97,7 +97,7 @@ export function NewAgentModal() {
   return (
     <Modal
       id={ModalId.newAgent}
-      title={t(msg("New Task"))}
+      title={t(msg("New task"))}
       initialSize={{ width: 640, height: 720 }}
       fixedCentered={isWidescreen()}
       onRequestClose={close}

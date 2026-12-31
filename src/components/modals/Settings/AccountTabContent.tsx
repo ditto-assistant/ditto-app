@@ -1,3 +1,4 @@
+import { isComposingKey } from "@/lib/isComposingKey"
 import { queryData } from "@/lib/queryData"
 import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
@@ -24,12 +25,14 @@ import {
   createSignal,
   createUniqueId,
   deep,
+  flush,
   For,
   onSettled,
   Show,
   snapshot,
 } from "solid-js"
 import { createStore } from "solid-js"
+import { normalizeHandleInput } from "@/lib/normalizeHandleInput"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import {
@@ -37,12 +40,7 @@ import {
   AI_DATA_CONSENT_VERSION,
 } from "@/api/aiDataConsent"
 import { normalizeUserHandle, type ProfileLink, User } from "@/api/getUser"
-import {
-  HANDLE_MAX_LENGTH,
-  handleFromInput,
-  setDittoHandle,
-  validateDittoHandle,
-} from "@/api/handle"
+import { setDittoHandle, validateDittoHandle } from "@/api/handle"
 import {
   deleteProfileAvatar,
   updateProfileDetails,
@@ -76,12 +74,13 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { isNativeIOSPlatform } from "@/lib/platform"
 import { handleRefusalMessage, notifyError } from "@/lib/errors"
+import { DITTO_HANDLE_FIELD_ID } from "@/lib/settingsDeepLinks"
 import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
 // Backend limit per name part (pkg/services/userapi/name.go,
-// maxUserNamePartRunes). maxlength counts UTF-16 units, which never lets more
-// than this many code points through.
+// maxUserNamePartRunes). Allow two UTF-16 units per code point in the
+// inputs, then enforce the code point limit before saving.
 const MAX_NAME_PART_LENGTH = 255
 const namePartTooLong = (value: string) =>
   [...value.trim()].length > MAX_NAME_PART_LENGTH
@@ -93,13 +92,13 @@ const APPLE_STANDARD_EULA_URL =
 
 const emptyProfileLink = (): ProfileLink => ({ title: "", url: "" })
 
+const trimProfileLink = (link: ProfileLink) => ({
+  title: link.title.trim(),
+  url: link.url.trim(),
+})
+
 const cleanProfileLinks = (links: ProfileLink[]) =>
-  links
-    .map((link) => ({
-      title: link.title.trim(),
-      url: link.url.trim(),
-    }))
-    .filter((link) => link.title || link.url)
+  links.map(trimProfileLink).filter((link) => link.title || link.url)
 
 const isHTTPURL = (value: string) => {
   try {
@@ -114,11 +113,17 @@ const profileLinksEqual = (left: ProfileLink[], right: ProfileLink[]) =>
   JSON.stringify(cleanProfileLinks(left)) ===
   JSON.stringify(cleanProfileLinks(right))
 
+const profileName = (user: User) =>
+  [user.firstName, user.lastName].filter(Boolean).join(" ").trim()
+
+// Match useProfileNameSync: only backfill when the first name is missing.
+// A saved first name with no last name is already a complete profile.
 const displayFirstName = (user: User, displayName: string | null | undefined) =>
-  user.firstName || firstNameFromDisplayName(displayName)
+  user.firstName?.trim() || firstNameFromDisplayName(displayName)
 
 const displayLastName = (user: User, displayName: string | null | undefined) =>
-  user.lastName || lastNameFromDisplayName(displayName)
+  user.lastName?.trim() ||
+  (user.firstName?.trim() ? "" : lastNameFromDisplayName(displayName))
 
 const userHandle = (user: User) => user.handle || user.username || ""
 
@@ -263,11 +268,14 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const lastNameId = createUniqueId()
   const firstNameHintId = createUniqueId()
   const lastNameHintId = createUniqueId()
+  const [firstNameMissing, setFirstNameMissing] = createSignal(false)
+  let descriptionInput: HTMLTextAreaElement | undefined
+  let guardDescriptionRepeat = false
   let firstNameInput: HTMLInputElement | undefined
   let lastNameInput: HTMLInputElement | undefined
   onSettled(() => {
     if (props.autoFocus === false) return
-    firstNameInput?.focus({ preventScroll: true })
+    firstNameInput?.focus({ preventScroll: !props.embedded })
     props.onAutoFocused?.()
   })
   const [pending, setPending] = createSignal(false)
@@ -344,6 +352,39 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
+  const linkErrorId = createUniqueId()
+  const [validateLinks, setValidateLinks] = createSignal(false)
+  const linkError = createMemo(() => {
+    // Keep the displayed row numbers. Completely blank rows are omitted on save.
+    for (const [index, row] of profileForm.profileLinks.entries()) {
+      const { title, url } = trimProfileLink(row)
+      if (!!title !== !!url) {
+        return { index, field: title ? "url" : "title", incomplete: true }
+      }
+      if (url && !isHTTPURL(url)) {
+        return { index, field: "url", incomplete: false }
+      }
+    }
+  })
+  const invalidLinkField = (index: number, field: "title" | "url") => {
+    const error = linkError()
+    return validateLinks() && error?.index === index && error.field === field
+      ? "true"
+      : undefined
+  }
+
+  let addLinkButton: HTMLButtonElement | undefined
+  let linkList: HTMLDivElement | undefined
+  const focusLinkAfterEdit = (event: MouseEvent, index: number) => {
+    // Only keyboard activations should move into a field and open a keyboard.
+    if (event.detail !== 0) return
+    flush()
+    const titles =
+      linkList?.querySelectorAll<HTMLInputElement>("[data-link-title]")
+    const target = titles?.[Math.min(index, titles.length - 1)] ?? addLinkButton
+    target?.focus()
+  }
+
   const updateCachedUser = (patch: Partial<User>) => {
     queryClient.setQueryData<User>(userQueryKey(props.user.uid), (current) =>
       normalizeUserHandle({
@@ -369,6 +410,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     const profileDescription = profileForm.profileDescription
 
     if (!firstName) {
+      setFirstNameMissing(true)
+      flush()
+      firstNameInput?.focus()
       toast.error(t(msg("First name is required")))
       return
     }
@@ -387,19 +431,20 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       return
     }
     if (descriptionTooLong()) {
+      guardDescriptionRepeat = document.activeElement !== descriptionInput
+      descriptionInput?.focus()
       toast.error(t(msg("Profile description is too long")))
       return
     }
-    const incompleteLink = profileLinks.find((link) => !link.title || !link.url)
-    if (incompleteLink) {
-      toast.error(t(msg("Each profile link needs a title and URL")))
+    if (linkError()) {
+      setValidateLinks(true)
+      flush()
+      linkList
+        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.focus()
       return
     }
-    const invalidLink = profileLinks.find((link) => !isHTTPURL(link.url))
-    if (invalidLink) {
-      toast.error(t(msg("Profile links must use http or https URLs")))
-      return
-    }
+    setValidateLinks(false)
 
     const {
       name: nameChanged,
@@ -440,8 +485,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           // A refused handle is the person's to fix, so say why next to the
           // field. Anything else is a fault: toast it with a reference.
           const refusal = handleRefusalMessage(error, t)
-          if (refusal) setHandleError(refusal)
-          else
+          if (refusal) {
+            if (profileForm.handle.trim() === handle) setHandleError(refusal)
+          } else
             notifyError(error, t, {
               operation: t(msg("Couldn't update your handle")),
               where: "Settings › Profile",
@@ -465,6 +511,10 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
         }
         updateCachedUser({ profileDescription, profileLinks })
       }
+      // Publish the saved baseline before checking for edits made in flight.
+      // Closing the standalone editor would discard those newer changes.
+      flush()
+      if (canSave()) return
       toast.success(
         nameChanged || handleChanged || profileDetailsChanged
           ? t(msg("Profile updated"))
@@ -485,6 +535,24 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   return (
     <form
       onSubmit={saveProfile}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" || isComposingKey(event)) return
+        // Validation can move a held submit key into the description. A
+        // fresh press in the textarea should still repeat native line breaks.
+        if (!event.repeat) {
+          guardDescriptionRepeat = false
+          return
+        }
+        if (
+          !(event.target instanceof HTMLTextAreaElement) ||
+          (event.target === descriptionInput && guardDescriptionRepeat)
+        ) {
+          event.preventDefault()
+        }
+      }}
+      onKeyUp={(event) => {
+        if (event.key === "Enter") guardDescriptionRepeat = false
+      }}
       class={["space-y-5", { "studio-profile-form": !!props.embedded }]}
     >
       <div class="flex min-w-0 flex-wrap items-center gap-3">
@@ -515,23 +583,31 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             placeholder={t(msg("First name"))}
             value={profileForm.firstName}
             required
-            maxlength={MAX_NAME_PART_LENGTH}
+            maxlength={MAX_NAME_PART_LENGTH * 2}
             aria-invalid={
-              namePartTooLong(profileForm.firstName) ? "true" : undefined
+              firstNameMissing() || namePartTooLong(profileForm.firstName)
+                ? "true"
+                : undefined
             }
             aria-describedby={
-              nameLimitShown(profileForm.firstName)
+              firstNameMissing() || nameLimitShown(profileForm.firstName)
                 ? firstNameHintId
                 : undefined
             }
             class="h-9"
             onInput={(event) => {
               const value = event.currentTarget.value
+              if (value.trim()) setFirstNameMissing(false)
               setProfileForm((form) => {
                 form.firstName = value
               })
             }}
           />
+          <Show when={firstNameMissing()}>
+            <p id={firstNameHintId} class="text-xs text-destructive">
+              <T>First name is required</T>
+            </p>
+          </Show>
           <NameLimitHint id={firstNameHintId} value={profileForm.firstName} />
         </div>
         <div class="space-y-2">
@@ -547,7 +623,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             autocomplete="family-name"
             placeholder={t(msg("Last name"))}
             value={profileForm.lastName}
-            maxlength={MAX_NAME_PART_LENGTH}
+            maxlength={MAX_NAME_PART_LENGTH * 2}
             aria-invalid={
               namePartTooLong(profileForm.lastName) ? "true" : undefined
             }
@@ -586,19 +662,17 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               ref={(element) => {
                 handleInput = element
               }}
+              id={DITTO_HANDLE_FIELD_ID}
               value={profileForm.handle}
               onInput={(event) => {
                 // Drop a typed "@" here so it never counts against the cap.
-                const value = handleFromInput(event.currentTarget.value)
-                if (value !== event.currentTarget.value)
-                  event.currentTarget.value = value
+                const value = normalizeHandleInput(event.currentTarget)
                 setProfileForm((form) => {
                   form.handle = value
                 })
                 setHandleError("")
               }}
               class="h-10 pl-7 font-mono"
-              maxlength={HANDLE_MAX_LENGTH}
               aria-invalid={handleMessage() ? "true" : undefined}
               aria-describedby={handleMessage() ? handleErrorId : undefined}
               autocapitalize="none"
@@ -651,9 +725,13 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             </span>
           </div>
           <Textarea
+            ref={(element) => {
+              descriptionInput = element
+            }}
             id="profile-description"
             value={profileForm.profileDescription}
-            maxlength={MAX_PROFILE_DESCRIPTION_LENGTH + 20}
+            // maxlength counts UTF-16 units. Each code point can occupy two.
+            maxlength={(MAX_PROFILE_DESCRIPTION_LENGTH + 20) * 2}
             rows={3}
             aria-invalid={descriptionTooLong() ? "true" : undefined}
             aria-describedby={descriptionCountId}
@@ -676,23 +754,40 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               type="button"
               variant="ghost"
               size="sm"
+              ref={(element) => {
+                addLinkButton = element
+              }}
               disabled={!canAddLink()}
-              onClick={() =>
+              onClick={(event) => {
+                const index = profileForm.profileLinks.length
                 setProfileForm((form) => {
                   form.profileLinks.push(emptyProfileLink())
                 })
-              }
+                focusLinkAfterEdit(event, index)
+              }}
             >
               <Plus class="h-4 w-4" />
               <T>Add</T>
             </Button>
           </div>
-          <div class="space-y-2">
+          <div
+            class="space-y-2"
+            ref={(element) => {
+              linkList = element
+            }}
+          >
             <For each={profileForm.profileLinks}>
               {(link, index) => (
                 <div class="grid gap-2 rounded-md border bg-background/60 p-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto]">
                   <Input
+                    data-link-title=""
                     value={link.title}
+                    aria-invalid={invalidLinkField(index(), "title")}
+                    aria-describedby={
+                      invalidLinkField(index(), "title")
+                        ? linkErrorId
+                        : undefined
+                    }
                     placeholder={t(msg("Title"))}
                     aria-label={t(msg("Link {{n}} title"), { n: index() + 1 })}
                     maxlength={80}
@@ -706,6 +801,10 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                   />
                   <Input
                     value={link.url}
+                    aria-invalid={invalidLinkField(index(), "url")}
+                    aria-describedby={
+                      invalidLinkField(index(), "url") ? linkErrorId : undefined
+                    }
                     placeholder="https://example.com"
                     aria-label={t(msg("Link {{n}} URL"), { n: index() + 1 })}
                     inputmode="url"
@@ -725,14 +824,29 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     aria-label={t(msg("Remove link {{n}}"), {
                       n: index() + 1,
                     })}
-                    onClick={() =>
+                    onClick={(event) => {
+                      const i = index()
                       setProfileForm((form) => {
-                        form.profileLinks.splice(index(), 1)
+                        form.profileLinks.splice(i, 1)
                       })
-                    }
+                      focusLinkAfterEdit(event, i)
+                    }}
                   >
                     <X class="h-4 w-4" />
                   </Button>
+                  <Show
+                    when={validateLinks() && linkError()?.index === index()}
+                  >
+                    <p
+                      id={linkErrorId}
+                      role="alert"
+                      class="col-span-full text-xs text-destructive"
+                    >
+                      {linkError()?.incomplete
+                        ? t(msg("Each profile link needs a title and URL"))
+                        : t(msg("Profile links must use http or https URLs"))}
+                    </p>
+                  </Show>
                 </div>
               )}
             </For>
@@ -752,7 +866,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             fallback={
               <>
                 <Save class="h-4 w-4" />
-                <T>Save Profile</T>
+                <T>Save profile</T>
               </>
             }
           >
@@ -1046,10 +1160,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const showNativeIOSLegalLinks = isNativeIOSPlatform()
   const displayName = () => {
     const profile = user()
-    if (profile?.firstName && profile.lastName) {
-      return `${profile.firstName} ${profile.lastName}`
-    }
-    return authUser()?.displayName || t(msg("No name"))
+    return (
+      (profile && profileName(profile)) ||
+      authUser()?.displayName ||
+      t(msg("No name"))
+    )
   }
   const accountLabel = (account: {
     displayName: string | null
@@ -1163,7 +1278,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
               onClick={props.onLogout}
             >
               <LogOut class="h-4 w-4" />
-              <T>Log Out</T>
+              <T>Log out</T>
             </Button>
           }
         />

@@ -103,7 +103,7 @@ describe("DesktopLocalShell", () => {
     // Clicking a Ditto Cloud feature shows the inline prompt with single Sign in with Ditto button.
     await fireEvent.click(getByTestId("cloud-gate-workflows"))
     const inlinePrompt = getByTestId("cloud-feature-inline-prompt")
-    expect(inlinePrompt.textContent).toContain("Cloud Workflows")
+    expect(inlinePrompt.textContent).toContain("Cloud workflows")
     expect(inlinePrompt.textContent).toContain("Sign in with Ditto")
 
     // Native T3 Code CLI panel appears when t3Detected is true and dispatches tasks.
@@ -136,6 +136,9 @@ describe("DesktopLocalShell", () => {
         })
     )
     const localChatCancel = vi.fn().mockResolvedValue({ ok: true, value: true })
+    const localChatSetExcerpts = vi
+      .fn()
+      .mockResolvedValue({ ok: true, value: ["cli:claude"] })
     ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
       platform: "electron",
       auth: {
@@ -196,6 +199,7 @@ describe("DesktopLocalShell", () => {
         }),
         localChatSend,
         localChatCancel,
+        localChatSetExcerpts,
         memoryStatus: vi.fn().mockResolvedValue({
           ok: true,
           value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
@@ -226,6 +230,16 @@ describe("DesktopLocalShell", () => {
       expect(getByRole("button", { name: "Session B" })).toBeTruthy()
     })
 
+    await fireEvent.click(getByRole("switch", { name: "Local excerpts" }))
+    await waitFor(() =>
+      expect(localChatSetExcerpts).toHaveBeenCalledWith("local", {
+        engineId: "cli:claude",
+        allowed: true,
+      })
+    )
+    await waitFor(() =>
+      expect(getByText(/up to 4 excerpts from files/)).toBeTruthy()
+    )
     const textarea = getByPlaceholderText("Ask Ditto anything locally…")
     await fireEvent.input(textarea, { target: { value: "Hello" } })
     await fireEvent.click(getByLabelText("Send message"))
@@ -233,6 +247,9 @@ describe("DesktopLocalShell", () => {
     await waitFor(() => {
       expect(localChatSend).toHaveBeenCalledTimes(1)
     })
+
+    // The main process applies the choice, so the request does not carry one.
+    expect(JSON.stringify(localChatSend.mock.calls[0])).not.toContain("xcerpts")
 
     // Thinking indicator shows for the sending session before the first delta.
     expect(queryByLabelText("Ditto is thinking")).toBeTruthy()

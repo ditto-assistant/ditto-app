@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open workflow links reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Load workflow pages without errors",
+          "description": "Workflow links now open reliably, including when your access is still refreshing."
+        }
+      ]
+    }
+  ]
+}

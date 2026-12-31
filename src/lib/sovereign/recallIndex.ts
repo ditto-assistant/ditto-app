@@ -49,7 +49,8 @@ const chunks = (text: string) =>
 /** A quarter of the Float32 size, so a large account fits on a phone. */
 function quantize(vector: Float32Array): QuantizedVector {
   let peak = 0
-  for (const value of vector) peak = Math.max(peak, Math.abs(value))
+  for (let i = 0; i < vector.length; i++)
+    peak = Math.max(peak, Math.abs(vector[i]!))
   const scale = peak / 127
   const data = new Int8Array(vector.length)
   if (scale)
@@ -81,6 +82,8 @@ const yieldNow = () => scheduler?.yield?.() ?? nextTask()
 export function createRecallIndex(store?: VectorStore) {
   const terms = new Map<string, number>()
   const entries = new Map<string, Entry>()
+  /** Words the model has split before. Like `terms`, gone when this is. */
+  const seen = new Map<string, number[]>()
   const intern = (text: string) => {
     const ids: number[] = []
     for (const term of localTerms(text)) {
@@ -181,7 +184,7 @@ export function createRecallIndex(store?: VectorStore) {
           entry.passages.push({
             item: { id, text },
             terms: intern(text),
-            vector: vectors?.[i] ?? quantize(embed(text)),
+            vector: vectors?.[i] ?? quantize(embed(text, seen)),
           })
         }
         if (!vectors) unsaved += texts.length

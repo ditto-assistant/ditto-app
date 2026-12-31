@@ -1,3 +1,4 @@
+import "@/test/webLocks"
 import "@/test/nodeWebCrypto"
 import "fake-indexeddb/auto"
 /// <reference lib="dom" />

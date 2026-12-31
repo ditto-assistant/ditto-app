@@ -30,6 +30,21 @@ describe("MobileAgentMenu", () => {
     return { trigger, onHistory, onMemory, onOpen }
   }
 
+  it.each(["Enter", " "])(
+    "ignores held %j after notifications but accepts a fresh press",
+    async (key) => {
+      const { trigger, onOpen } = setup()
+      trigger.focus()
+      await fireEvent.keyDown(trigger, { key, repeat: true })
+      flush()
+      expect(onOpen).not.toHaveBeenCalled()
+      expect(screen.queryByRole("menu")).toBeNull()
+      await fireEvent.keyDown(trigger, { key })
+      flush()
+      expect(await screen.findByRole("menu")).toBeVisible()
+    }
+  )
+
   it("keeps unread status discoverable and hands history off after the menu closes", async () => {
     const { trigger, onHistory, onOpen } = setup()
     await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })

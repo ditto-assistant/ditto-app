@@ -63,6 +63,7 @@ import {
   resumeAgentJob,
   sendAgentJobMessage,
 } from "@/api/agentJobs"
+import { createAgentShare, deleteAgentShare } from "@/api/agentShares"
 import {
   approveAgentWorkflow,
   cancelAgentWorkflow,
@@ -585,6 +586,13 @@ describe("chat agent routes", () => {
     ).toBeTruthy()
   })
 
+  it("sends the share target as an object to the agent shares endpoint", async () => {
+    const agent = "sim-chat-agent-ops"
+    const { share } = await createAgentShare(agent, " @fixture ")
+    expect(share?.username).toBe("fixture")
+    if (share) await deleteAgentShare(agent, share.id)
+  })
+
   it("offers, reads and cancels an outgoing transfer", async () => {
     expect((await getAgentTransfer("sim-chat-agent-ops")).err).toBeTruthy()
     const offer = (
@@ -672,7 +680,7 @@ describe("files and app routes", () => {
     const seeded = (await projects()).find(
       (project) => project.projectDir === "sim-chat-agent"
     )
-    // The Live App view refuses anything but a Cloud Run-shaped URL
+    // The Live app view refuses anything but a Cloud Run-shaped URL
     // (DITTO-400); a seed it refuses leaves the simulator without that view.
     expect(deployedAppFrameURL(seeded?.serviceURL)).not.toBe("")
     // ArtifactsModal's Unpublish reads the Cloud Run service name off the URL.
@@ -734,7 +742,11 @@ describe("approval cards and small surfaces", () => {
     const proposal = (await getComposioActionProposal(uid, "prop-1")).ok!
     expect(proposal.status).toBe("pending")
     expect(
-      (await approveComposioActionProposal(uid, "prop-1")).ok?.status
+      (
+        await approveComposioActionProposal(uid, "prop-1", {
+          shownMark: undefined,
+        })
+      ).ok?.status
     ).toBe("approved")
     expect((await getComposioActionProposal(uid, "prop-1")).ok?.status).toBe(
       "approved"
@@ -754,9 +766,9 @@ describe("approval cards and small surfaces", () => {
       text: "hello",
     })
     expect((await confirmBrowserAction("token-1")).success).toBe(true)
-    await expect(approveToolApproval("approval-1")).rejects.toSatisfy(
-      (error) => statusOf(error) === 404
-    )
+    await expect(
+      approveToolApproval("approval-1", { shownMark: undefined })
+    ).rejects.toSatisfy((error) => statusOf(error) === 404)
     await expect(rejectToolApproval("approval-1")).rejects.toBeTruthy()
     await expect(
       executeChatCommandREST({

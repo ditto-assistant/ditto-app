@@ -1,5 +1,6 @@
 import { createRoot, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import { ACCEPT_TERMS_DEADLINE_MS, useAcceptTerms } from "./useAcceptTerms"
 
 const mocks = vi.hoisted(() => ({
@@ -89,6 +90,22 @@ describe("useAcceptTerms", () => {
     expect(terms.saveError()).not.toMatch(/Failed to fetch/)
     expect(terms.saveError()).toMatch(/try again/i)
     expect(mocks.toastError).toHaveBeenCalled()
+    dispose()
+  })
+
+  // DITTO-4588: trying again or checking a VPN would never help here.
+  it("names the earlier sign-in method when the account exists already", async () => {
+    mocks.acceptTOS.mockRejectedValue(
+      new DittoHTTPError(409, "conflict", {
+        payload: { code: "account_exists_other_sign_in" },
+      })
+    )
+    const { terms, dispose } = mount()
+
+    await expect(terms.accept()).resolves.toBe(false)
+    expect(terms.saveError()).toMatch(/already exists/)
+    expect(terms.saveError()).toMatch(/method you used before/)
+    expect(terms.saveError()).not.toMatch(/VPN/)
     dispose()
   })
 

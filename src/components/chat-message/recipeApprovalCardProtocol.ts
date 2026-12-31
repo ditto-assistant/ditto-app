@@ -78,6 +78,20 @@ export const RecipeApprovalProposalSchema = z.object({
   // The tools the steps may call that a run parks for approval, classified by
   // the backend. Absent on proposals from an older backend.
   approvalTools: z.array(z.string()).nullable().optional(),
+  // The private pages the workflow links to, found by the server. Saving the
+  // card approves these. A page that is not the person's own has no title.
+  pageLinks: z
+    .array(
+      z.object({
+        title: z.string().default(""),
+        // Any text: the card links only http(s) and shows the rest as text, so
+        // a page can never be approved without being shown.
+        url: z.string().default(""),
+        fingerprint: z.string(),
+      })
+    )
+    .nullish()
+    .catch(undefined),
   // Stamped into the stored card when it is applied, so chat history (and the
   // assistant) know which workflow and schedule it created.
   appliedRecipeId: z.string().nullable().optional(),

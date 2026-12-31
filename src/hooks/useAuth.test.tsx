@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
@@ -673,6 +674,31 @@ describe("AuthProvider signOut", () => {
     localStorage.clear()
     vi.clearAllMocks()
   })
+
+  it.each([
+    { platform: "native", isNativePlatform: true, calls: 1 },
+    { platform: "web", isNativePlatform: false, calls: 0 },
+  ])(
+    "sets up store billing $calls times on $platform",
+    async ({ isNativePlatform, calls }) => {
+      capacitorMocks.isNativePlatform = isNativePlatform
+      firebaseMocks.state.emittedUser = {
+        uid: "store-user",
+        email: "pat@example.com",
+      }
+      render(() => (
+        <AuthProvider>
+          <SignOutButton />
+        </AuthProvider>
+      ))
+      flush()
+      await vi.dynamicImportSettled()
+
+      expect(revenueCatMocks.initRevenueCatPurchases).toHaveBeenCalledTimes(
+        calls
+      )
+    }
+  )
 
   it("clears logout storage while preserving the selected dev API endpoint", async () => {
     localStorage.setItem("hasSeenTOS", "true")

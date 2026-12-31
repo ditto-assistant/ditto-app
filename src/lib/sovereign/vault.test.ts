@@ -1,6 +1,7 @@
 import "@/test/nodeWebCrypto"
 import { beforeAll, describe, expect, it } from "vitest"
 import type { Keybag } from "@/api/sovereignMemory"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import {
   createMemoryDeviceStore,
   createMemoryRelay,
@@ -10,6 +11,7 @@ import {
   generateKemKey,
   generateRecoveryCode,
   generateSigningKey,
+  sha256,
 } from "./crypto"
 import {
   buildRosterEntry,
@@ -27,6 +29,7 @@ import {
   pushMemories,
   restoreFromRecovery,
   revokeDeviceAndRotate,
+  rotationMessage,
   shredNamespace,
   unlockRoot,
 } from "./vault"
@@ -106,6 +109,247 @@ const push = (
   })
 
 describe("enrollment", () => {
+  const answer = (status: number, code: string) =>
+    new DittoBackendError({ status, message: code, code })
+
+  const enroll = (
+    relay: ReturnType<typeof createMemoryRelay>,
+    store: ReturnType<typeof createMemoryDeviceStore>,
+    recoveryCode = generateRecoveryCode()
+  ) =>
+    enrollSovereignVault({
+      uid,
+      transport: relay.transport,
+      store,
+      platform: "desktop",
+      kgId: kg,
+      recoveryCode,
+    })
+  const pending = async (store: ReturnType<typeof createMemoryDeviceStore>) =>
+    (await store.loadState(uid)).pendingJoin
+  const failures: [string, Error][] = [
+    ["the relay refuses", answer(428, "sovereign_recent_sign_in_required")],
+    ["the session ended", new DittoHTTPError(401, "HTTP 401")],
+    ["a proxy gave up", new DittoHTTPError(499, "HTTP 499")],
+    ["the connection broke", new Error("network")],
+  ]
+
+  /** As a released app leaves it: without any mark. */
+  const unmark = async (store: ReturnType<typeof createMemoryDeviceStore>) => {
+    const {
+      pendingJoin: _pending,
+      confirmedDevice: _confirmed,
+      ...state
+    } = await store.loadState(uid)
+    await store.saveState(uid, state)
+  }
+
+  it.each(
+    failures.flatMap(([name, error]) => [
+      [name, error, true] as const,
+      [name, error, false] as const,
+    ])
+  )("can join the owner's vault after %s (%#)", async (_, error, marked) => {
+    const relay = createMemoryRelay(uid)
+    const laptop = createMemoryDeviceStore()
+    const tablet = createMemoryDeviceStore()
+    relay.state.failBefore.enroll = error
+    await expect(enroll(relay, tablet)).rejects.toThrow()
+    expect(await pending(tablet)).toBe((await tablet.loadDevice(uid))!.deviceId)
+    if (!marked) await unmark(tablet)
+    const code = generateRecoveryCode()
+    await enroll(relay, laptop, code)
+    expect(await pending(laptop)).toBeUndefined()
+    await restoreFromRecovery({
+      uid,
+      code,
+      transport: relay.transport,
+      store: tablet,
+      platform: "desktop",
+      kgIds: [kg],
+    })
+    await push(relay, laptop, "hello", "from the laptop")
+    await pullAndMerge({ uid, transport: relay.transport, store: tablet })
+    expect((await tablet.readMemories(uid)).map((m) => m.id)).toEqual(["hello"])
+  })
+
+  it.each(failures)("can set up again after %s", async (_, error) => {
+    const relay = createMemoryRelay(uid)
+    const laptop = createMemoryDeviceStore()
+    relay.state.failBefore.enroll = error
+    await expect(enroll(relay, laptop)).rejects.toThrow()
+    const { deviceId } = await enroll(relay, laptop)
+    expect((await laptop.loadDevice(uid))!.deviceId).toBe(deviceId)
+    expect((await laptop.loadState(uid)).confirmedDevice).toBe(deviceId)
+  })
+
+  /** Fails at the given write, as when the tab closes there. */
+  const closesAt = (
+    store: ReturnType<typeof createMemoryDeviceStore>,
+    write: "saveDevice" | "writeMemories" | "saveState"
+  ) => {
+    const closed = async () => {
+      throw new Error("tab closed")
+    }
+    return { ...store, [write]: closed }
+  }
+
+  it.each(
+    (["saveDevice", "writeMemories", "saveState"] as const).flatMap((write) => [
+      [write, true] as const,
+      [write, false] as const,
+    ])
+  )(
+    "can still join the owner's vault when the tab closes at %s (marked: %s)",
+    async (write, marked) => {
+      const relay = createMemoryRelay(uid)
+      const laptop = createMemoryDeviceStore()
+      const tablet = createMemoryDeviceStore()
+      relay.state.failBefore.enroll = new Error("network")
+      await expect(enroll(relay, tablet)).rejects.toThrow()
+      if (!marked) await unmark(tablet)
+      const code = generateRecoveryCode()
+      await enroll(relay, laptop, code)
+      await push(relay, laptop, "hello", "from the laptop")
+      const restore = (store: typeof tablet) =>
+        restoreFromRecovery({
+          uid,
+          code,
+          transport: relay.transport,
+          store,
+          platform: "desktop",
+          kgIds: [kg],
+        })
+      const real = relay.transport.appendRoster
+      let asked = 0
+      relay.transport.appendRoster = async (entry) => {
+        asked++
+        return real(entry)
+      }
+      await expect(restore(closesAt(tablet, write))).rejects.toThrow()
+      expect(asked).toBe(0)
+      const left = (await tablet.loadDevice(uid))!
+      expect((await tablet.loadState(uid)).confirmedDevice).toBeUndefined()
+      await restore(tablet)
+      const now = (await tablet.loadDevice(uid))!.deviceId
+      if (write !== "saveDevice") expect(now).toBe(left.deviceId)
+      expect((await tablet.loadState(uid)).confirmedDevice).toBe(now)
+      expect((await tablet.readMemories(uid)).map((m) => m.id)).toEqual([
+        "hello",
+      ])
+    }
+  )
+
+  it("is not confirmed when the vault refuses the device", async () => {
+    const { relay, code } = await enrolled()
+    const tablet = createMemoryDeviceStore()
+    relay.state.failBefore.appendRoster = answer(
+      409,
+      "sovereign_roster_rejected"
+    )
+    await expect(
+      restoreFromRecovery({
+        uid,
+        code,
+        transport: relay.transport,
+        store: tablet,
+        platform: "desktop",
+        kgIds: [kg],
+      })
+    ).rejects.toThrow()
+    const state = await tablet.loadState(uid)
+    expect(state.confirmedDevice).toBeUndefined()
+    expect(state.pendingJoin).toBe((await tablet.loadDevice(uid))!.deviceId)
+  })
+
+  it("can set up again when the tab closes while replacing a setup", async () => {
+    const relay = createMemoryRelay(uid)
+    const laptop = createMemoryDeviceStore()
+    relay.state.failBefore.enroll = new Error("network")
+    await expect(enroll(relay, laptop)).rejects.toThrow()
+    await expect(enroll(relay, closesAt(laptop, "saveDevice"))).rejects.toThrow(
+      "tab closed"
+    )
+    const { deviceId } = await enroll(relay, laptop)
+    expect((await laptop.loadState(uid)).confirmedDevice).toBe(deviceId)
+  })
+
+  // An empty vault looks like a setup that failed, except for the mark.
+  it.each([
+    ["confirmed at setup", false, "already_enrolled_here"],
+    ["made by an earlier app", true, "earlier_setup_here"],
+    ["made by an earlier app and used since", true, "already_enrolled_here"],
+  ])(
+    "keeps an empty vault %s, whatever the server says",
+    async (name, earlier, code) => {
+      const { relay, laptop } = await enrolled()
+      if (earlier) await unmark(laptop)
+      if (name.endsWith("since"))
+        await pullAndMerge({ uid, transport: relay.transport, store: laptop })
+      const device = (await laptop.loadDevice(uid))!.deviceId
+      const { status } = relay.transport
+      relay.transport.status = async () => ({
+        ...(await status()),
+        enrolled: false,
+      })
+      await expect(enroll(relay, laptop)).rejects.toMatchObject({ code })
+      expect((await laptop.loadDevice(uid))!.deviceId).toBe(device)
+    }
+  )
+
+  it.each(failures)(
+    "never replaces the key of a vault that was made although %s",
+    async (_, error) => {
+      const relay = createMemoryRelay(uid)
+      const laptop = createMemoryDeviceStore()
+      relay.state.failAfter.enroll = error
+      await expect(enroll(relay, laptop)).rejects.toThrow()
+      const real = (await laptop.loadDevice(uid))!.deviceId
+      // Trying again, also while the server can't be asked, changes nothing.
+      relay.state.failBefore.status = new Error("offline")
+      await expect(enroll(relay, laptop)).rejects.toThrow("offline")
+      await expect(enroll(relay, laptop)).rejects.toMatchObject({
+        code: "already_enrolled_here",
+      })
+      expect((await laptop.loadDevice(uid))!.deviceId).toBe(real)
+      // The vault works, and the device is confirmed with the next exchange.
+      await pullAndMerge({ uid, transport: relay.transport, store: laptop })
+      expect(await pending(laptop)).toBeUndefined()
+      await push(relay, laptop, "after", "still works")
+    }
+  )
+
+  it("keeps a real vault even if the server says that there is none", async () => {
+    const { relay, laptop, code } = await enrolled()
+    await push(relay, laptop, "kept", "a memory")
+    const device = (await laptop.loadDevice(uid))!.deviceId
+    const { status } = relay.transport
+    relay.transport.status = async () => ({
+      ...(await status()),
+      enrolled: false,
+    })
+    await expect(enroll(relay, laptop)).rejects.toMatchObject({
+      code: "already_enrolled_here",
+    })
+    // Nor does a vault with another root take its place.
+    const other = createMemoryRelay(uid)
+    const otherCode = generateRecoveryCode()
+    await enroll(other, createMemoryDeviceStore(), otherCode)
+    await expect(
+      restoreFromRecovery({
+        uid,
+        code: otherCode,
+        transport: other.transport,
+        store: laptop,
+        platform: "desktop",
+        kgIds: [kg],
+      })
+    ).rejects.toMatchObject({ code: "keybag_mismatch" })
+    expect((await laptop.loadDevice(uid))!.deviceId).toBe(device)
+    expect(await laptop.readMemories(uid)).toHaveLength(1)
+    expect(code).not.toBe(otherCode)
+  })
+
   it("opts into sovereign mode, checks the receipt and sends no secret", async () => {
     const prf = randomBytes(32)
     const { relay, code, result } = await enrolled({ passkey: prf })
@@ -397,7 +641,10 @@ describe("full roundtrip", () => {
         platform: "web",
       })
     ).rejects.toThrow("quota")
-    expect(await store.loadDevice(uid)).toBeNull()
+    // The keys stay, marked as unconfirmed, for the next try.
+    const state = await store.loadState(uid)
+    expect(state.pendingJoin).toBe((await store.loadDevice(uid))!.deviceId)
+    expect(state.confirmedDevice).toBeUndefined()
     expect(relay.state.roster).toHaveLength(1)
   })
 
@@ -502,6 +749,12 @@ describe("revoke device and rotate epoch", () => {
       targetDeviceId: phoneId,
     })
     const [ns, epoch] = Object.entries(rotated)[0]!
+    // The REVOKE entry does not cover the new keys, so the request is signed.
+    const sent = relay.state.wire
+      .map((body) => JSON.parse(body))
+      .find((body) => body.newEpoch)
+    expect(sent.revoke.deviceId).toBe(phoneId)
+    expect(fromB64(sent.signature)).toHaveLength(64)
     expect(epoch).toBe(2)
     const keybag = await relay.transport.keybag()
     const roster = await verifyRoster(
@@ -646,6 +899,35 @@ describe("revoke device and rotate epoch", () => {
       uid
     )
     expect(roster.devices.get(phoneId)?.status).toBe("active")
+  })
+
+  // The server reads the same bytes: relay_pg_test.go in the backend's
+  // pkg/services/sovereignsync has this hash.
+  it("signs a rotation over the keys, the epoch and the owner", async () => {
+    const filled = (byte: number, size: number) =>
+      toB64(new Uint8Array(size).fill(byte))
+    const message = rotationMessage("user-1", {
+      deviceId: "dev_" + "ab".repeat(16),
+      namespaceId: filled(7, 32),
+      newEpoch: 3,
+      purgeOldEnvelopes: false,
+      keybags: [
+        {
+          targetDeviceId: "dev_" + "cd".repeat(16),
+          hpkeEnc: filled(1, 32),
+          hpkeCt: filled(2, 48),
+          recoveryWrappedEk: filled(3, 60),
+        },
+        {
+          targetDeviceId: "dev_" + "ef".repeat(16),
+          hpkeEnc: filled(4, 32),
+          hpkeCt: filled(5, 48),
+        },
+      ],
+    })
+    expect(toHex(await sha256(message))).toBe(
+      "7d2dc6c5b4b16d03e797931079aa719ac7f8239202e1dae969f4440093fcd7f4"
+    )
   })
 
   it("resumes a revocation whose rotation committed but whose answer was lost", async () => {

@@ -87,6 +87,8 @@ interface Timing {
   failError?: string
   /** Optional retryable flag when failStream is true (default: true). */
   failRetryable?: boolean
+  /** Optional organization whose spending limit refused the turn. */
+  failSpendLimitCompanyId?: string
 }
 
 /** What the backend's queue worker emits when a running turn is cancelled. */
@@ -111,6 +113,12 @@ interface SimTurn {
   claimed: boolean
   /** Queue position: submit order. A retry keeps it (re-queued in place). */
   order: number
+  /** This app shows a message inside the running reply. */
+  joinable?: boolean
+  /** The messages waiting behind this turn that can join it now. */
+  takeWaiting?: () => SimTurn[]
+  /** Ends the rows of the messages that joined this turn, when it is canceled. */
+  cancelJoined?: () => void
 }
 
 const isLiveTurn = (turn: SimTurn) =>
@@ -494,10 +502,26 @@ function agentChatStreams(timing: Timing) {
               retried: false,
               claimed: false,
               order: nextTurnOrder++,
+              joinable:
+                (
+                  baseMetadata?.requestContext as
+                    | { showsJoinedMessages?: boolean }
+                    | undefined
+                )?.showsJoinedMessages === true,
+              takeWaiting: () => {
+                const waiting = [...turns.values()].filter(
+                  (other) =>
+                    other !== turn &&
+                    other.threadID === threadID &&
+                    isLiveTurn(other) &&
+                    !other.claimed
+                )
+                return waiting.every((other) => other.joinable) ? waiting : []
+              },
             }
             turns.set(turnID, turn)
             const startWhenFree = () => {
-              if (turn.canceled) return
+              if (turn.canceled || turn.finished) return
               if (!mayStartTurn(turns, turn)) {
                 ctx.clock.after(timing.chunkMs, startWhenFree, "queued turn")
                 return
@@ -728,6 +752,9 @@ function reply(
                   timing.failError ??
                   "Ditto couldn't generate a response. Your message is saved and can be retried.",
                 retryable: timing.failRetryable ?? true,
+                ...(timing.failSpendLimitCompanyId
+                  ? { spendLimitCompanyId: timing.failSpendLimitCompanyId }
+                  : {}),
                 createdAt: ctx.clock.iso(),
                 // Live failure toasts check failedAt against wall-clock Date.now().
                 failedAt: new Date().toISOString(),
@@ -745,6 +772,60 @@ function reply(
       // records the pair under its own thread only when the turn completes,
       // so a refetch after that finds the steps and one mid-turn does not.
       const toolOutput: ContentV2[] = []
+      // As the backend does, a message sent mid-reply joins the reply after the
+      // tool result that is running when it arrives: a `chat.user_message`
+      // frame, and a queue row that names the turn it joined.
+      const joined: SimTurn[] = []
+      const joinedRow = (row: SimTurn, status: string, pairID = "") => {
+        const message = {
+          type: "message",
+          id: row.messageID,
+          messageID: row.messageID,
+          turnID: row.messageID,
+          threadID,
+          graphID: "",
+          role: "user",
+          status,
+          content: row.content,
+          authorUID: SIMULATOR_USER_ID,
+          metadata: {
+            joinedTurnID: turnID,
+            ...(pairID ? { resultPairID: pairID } : {}),
+          },
+          createdAt: ctx.clock.iso(),
+        }
+        ctx.streams.publish(userTopic(SIMULATOR_USER_ID), message)
+        ctx.streams.publish(topic, message)
+      }
+      const joinWaiting = (toolCallID: string, seq: number) => {
+        let at =
+          toolOutput.findIndex(
+            (part) => part.toolCallResponse?.id === toolCallID
+          ) + 1
+        for (const row of turn?.takeWaiting?.() ?? []) {
+          row.finished = true
+          joined.push(row)
+          if (turn)
+            turn.cancelJoined = () => {
+              for (const each of joined) joinedRow(each, "canceled")
+            }
+          toolOutput.splice(at++, 0, {
+            type: "user_message",
+            messageId: row.messageID,
+            content: row.content,
+          })
+          ctx.streams.publish(topic, {
+            type: "chat.user_message",
+            streamID,
+            turnID,
+            threadID,
+            graphID: "",
+            seq: seq + joined.length,
+            data: { id: row.messageID, content: row.content },
+          })
+          joinedRow(row, "queued")
+        }
+      }
       const toolFrames: Array<{ type: string; data: Record<string, unknown> }> =
         []
       // "sim:connector-panel" replays FB-135's production turn: a catalog
@@ -794,16 +875,19 @@ function reply(
           timing.chunkMs * (i + 1),
           () => {
             if (!live()) return
-            if (turn) turn.seq = i + 2
+            const seq = i + 2 + joined.length
+            if (turn) turn.seq = seq
             ctx.streams.publish(topic, {
               type: toolFrame.type,
               streamID,
               turnID,
               threadID,
               graphID: "",
-              seq: i + 2,
+              seq,
               data: toolFrame.data,
             })
+            if (toolFrame.type === "tool.result")
+              joinWaiting(String(toolFrame.data.id), i + 2)
           },
           `${toolFrame.type} ${i + 1}`
         )
@@ -814,14 +898,14 @@ function reply(
           timing.chunkMs * (offset + i + 1),
           () => {
             if (!live()) return
-            if (turn) turn.seq = offset + i + 2
+            if (turn) turn.seq = offset + i + 2 + joined.length
             ctx.streams.publish(topic, {
               type: "chat.content",
               streamID,
               turnID,
               threadID,
               graphID: "",
-              seq: offset + i + 2,
+              seq: offset + i + 2 + joined.length,
               content: scripted ? word : (i ? " " : "") + word,
             })
             if (timing.dropAfterChunk && i + 1 === timing.dropAfterChunk) {
@@ -859,7 +943,7 @@ function reply(
               threadID,
               graphID: "",
               // After the last chunk (seq offset + words.length + 1).
-              seq: offset + words.length + 2,
+              seq: offset + words.length + 2 + joined.length,
               data: { pairID: pair.id },
             })
             pairID = pair.id
@@ -872,13 +956,14 @@ function reply(
             )
             pairID = messageID
           }
+          for (const row of joined) joinedRow(row, "completed", pairID)
           ctx.streams.publish(topic, {
             type: "stream.done",
             streamID,
             turnID,
             threadID,
             graphID: "",
-            seq: offset + words.length + (scripted ? 3 : 2),
+            seq: offset + words.length + (scripted ? 3 : 2) + joined.length,
             messageID,
             // The backend's stream.done carries the persisted pair id.
             ...(pairID ? { data: { pairID } } : {}),
@@ -949,13 +1034,14 @@ function cancelTurn(
     socket.send({
       type: "command.nack",
       commandID,
-      error: "turn is missing or no longer editable",
+      error: "turn is missing or no longer cancelable",
       code: "turn_not_editable",
       retryable: false,
     })
     return
   }
   turn.canceled = true
+  turn.cancelJoined?.()
   const running = turn.started
   const message = (status: string) => ({
     type: "message",
@@ -1582,6 +1668,21 @@ export const agentChatVariants: AgentChatVariant[] = [
       failCode: "wallet_funds_exhausted",
       failError: "You're out of credits. Add credits to keep going.",
       failRetryable: false,
+    },
+  },
+  {
+    name: "agent-chat-spend-limit",
+    label: "Organization spending limit",
+    description:
+      "Every first attempt fails with resource_spend_limit_reached for one organization; the card links to that organization's limits in the Admin console, and Retry then streams normally.",
+    timing: {
+      startMs: 120,
+      chunkMs: 40,
+      dropAfterChunk: 0,
+      failStream: true,
+      failCode: "resource_spend_limit_reached",
+      failError: "You've reached your monthly spending limit.",
+      failSpendLimitCompanyId: "sim-company",
     },
   },
   {

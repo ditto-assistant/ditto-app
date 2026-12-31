@@ -248,8 +248,8 @@ describe("approval card collapse behavior", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^approve$/i })).toBeEnabled()
     )
-    expect(screen.getByText("Daily Standup")).toBeInTheDocument()
-    expect(screen.getByText("Conference Room B")).toBeInTheDocument()
+    expect(screen.getAllByText("Daily Standup")[0]).toBeInTheDocument()
+    expect(screen.getAllByText("Conference Room B")[0]).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /^approve$/i }))
     flush()
@@ -276,9 +276,9 @@ describe("approval card collapse behavior", () => {
     const detailsPanel = root?.querySelector("[data-approval-details]")
     expect(detailsPanel?.id).toBeTruthy()
     expect(toggle).toHaveAttribute("aria-controls", detailsPanel?.id ?? "")
-    expect(screen.getByText("Daily Standup")).toBeInTheDocument()
-    expect(screen.getByText("Conference Room B")).toBeInTheDocument()
-    expect(screen.getByText("Review exact arguments")).toBeInTheDocument()
+    expect(screen.getAllByText("Daily Standup")[0]).toBeInTheDocument()
+    expect(screen.getAllByText("Conference Room B")[0]).toBeInTheDocument()
+    expect(screen.getByText("Review details")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /hide details/i }))
     flush()
@@ -318,7 +318,7 @@ describe("approval card collapse behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: /show details/i }))
     flush()
 
-    expect(screen.getByText("Conference Room B")).toBeInTheDocument()
+    expect(screen.getAllByText("Conference Room B")[0]).toBeInTheDocument()
   })
 
   it("mounts already-decided ToolApprovalCard collapsed", async () => {
@@ -354,7 +354,7 @@ describe("approval card collapse behavior", () => {
       ).toBeInTheDocument()
     )
     expect(container.querySelector("[data-approval-collapsed]")).toBeNull()
-    expect(screen.getByText("Conference Room B")).toBeInTheDocument()
+    expect(screen.getAllByText("Conference Room B")[0]).toBeInTheDocument()
   })
 
   it("collapses EmailSendApproval on confirmed send and rejection, and expands to show body", async () => {
@@ -458,7 +458,9 @@ describe("approval card collapse behavior", () => {
       <ComposioActionApprovalCard proposal={proposal} />
     ))
 
-    await screen.findByRole("button", { name: /reject/i })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /reject/i })).toBeEnabled()
+    )
     expect(screen.getByText(/pg-999/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /reject/i }))
@@ -524,7 +526,9 @@ describe("approval card collapse behavior", () => {
       <ComposioActionApprovalCard proposal={proposal} />
     ))
 
-    await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^approve$/i })).toBeEnabled()
+    )
     fireEvent.click(screen.getByRole("button", { name: /^approve$/i }))
     flush()
 
@@ -761,13 +765,14 @@ describe("approval card collapse behavior", () => {
     ).toBeInTheDocument()
   })
 
-  it("renders a resolved card collapsed to a single-line summary by default and expands details and Always approve on tap", () => {
+  it("renders a resolved card collapsed to a single-line summary by default and keeps the Always approve footer visible", () => {
     const [expanded, setExpanded] = createSignal(false)
     const { container } = render(() => (
       <DecidedApprovalShell
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
         icon={<span>check</span>}
+        dataToolApproval="approval-1"
         title="Let users skip ask_user questions"
         outcome="Sent to the Ditto team FB-162"
         footer={
@@ -784,6 +789,8 @@ describe("approval card collapse behavior", () => {
 
     const card = container.querySelector('[data-approval-collapsed="true"]')
     expect(card).not.toBeNull()
+    // A jump to this approval has nothing more to wait for.
+    expect(card).toHaveAttribute("data-tool-approval-settled")
 
     expect(
       screen.getByText("Let users skip ask_user questions")
@@ -795,10 +802,9 @@ describe("approval card collapse behavior", () => {
     const toggle = screen.getByRole("button", { name: /show details/i })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(container.querySelector("[data-approval-details]")).toBeNull()
-    expect(container.querySelector("[data-approval-footer]")).toBeNull()
     expect(
-      screen.queryByText("Always approve Submit feedback for Feature request?")
-    ).toBeNull()
+      screen.getByRole("button", { name: "Always approve" })
+    ).toBeInTheDocument()
 
     fireEvent.click(toggle)
     flush()
@@ -823,6 +829,6 @@ describe("approval card collapse behavior", () => {
 
     expect(card).toHaveAttribute("data-approval-collapsed", "true")
     expect(container.querySelector("[data-approval-details]")).toBeNull()
-    expect(container.querySelector("[data-approval-footer]")).toBeNull()
+    expect(container.querySelector("[data-approval-footer]")).not.toBeNull()
   })
 })

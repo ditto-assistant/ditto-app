@@ -6,6 +6,7 @@ import { buildErrorFeedbackPrompt, requestErrorFeedback } from "./errorFeedback"
 import { fileErrorNotification } from "./errorInbox"
 import {
   formatErrorDetails,
+  isSpendLimitErrorCode,
   toUserFacingError,
   type UserErrorAction,
   type UserFacingError,
@@ -14,6 +15,8 @@ import {
 export type NotifyErrorOptions = {
   /** What failed, in the user's words; becomes the toast title. */
   operation?: string
+  /** The person only asked something (see UserFacingErrorOptions). */
+  readOnly?: boolean
   /** Where it happened, for the report ("Settings › Account"). */
   where?: string
   /** Offered as the action when the error is retryable. */
@@ -25,6 +28,12 @@ export type NotifyErrorOptions = {
    * unread count, or `/api/v5/notifications/errors` (DITTO-3586).
    */
   transient?: boolean
+  /**
+   * Nobody pressed anything: a socket frame, an effect or a scroll raised it.
+   * The same failure is then shown once, not each time it repeats. Leave it
+   * unset for something the person did, which must always get an answer.
+   */
+  background?: boolean
 }
 
 export function errorActionLabel(
@@ -71,7 +80,10 @@ export function notifyError(
   t: TranslateFn,
   options: NotifyErrorOptions = {}
 ): UserFacingError {
-  const ue = toUserFacingError(error, t, { operation: options.operation })
+  const ue = toUserFacingError(error, t, {
+    operation: options.operation,
+    readOnly: options.readOnly,
+  })
   console.warn("[notifyError]", ue.referenceId ?? "", ue.technical)
 
   const primary = errorPrimaryAction(ue, t, options)
@@ -86,6 +98,7 @@ export function notifyError(
     where: options.where,
     id: options.id,
     retention: options.transient ? "transient" : "history",
+    showAgain: !options.background,
     actions: [
       ...(primary
         ? [{ id: "primary", label: primary.label, role: "primary" as const }]
@@ -118,7 +131,11 @@ export function errorPrimaryAction(
     return { label: t(msg("Try again")), onClick: options.onRetry }
   }
   const handler = errorActionHandler(ue.action)
-  const label = ue.action ? errorActionLabel(ue.action, t) : undefined
+  const label = isSpendLimitErrorCode(ue.code)
+    ? t(msg("Review spending limits"))
+    : ue.action
+      ? errorActionLabel(ue.action, t)
+      : undefined
   if (handler && label && ue.action !== "retry") {
     return { label, onClick: () => handler(ue) }
   }

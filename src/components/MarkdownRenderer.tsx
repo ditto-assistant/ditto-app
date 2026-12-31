@@ -20,9 +20,10 @@ import {
   type PlacedBlock,
   spliceTableRows,
 } from "@/lib/markdownBlocks"
+import { watchTableEdges } from "@/lib/scrollEdges"
 import { toast } from "@/lib/toast"
 import {
-  extractExternalImageHost,
+  externalImageLabel,
   isFirstPartyAutoLoadImageSrc,
 } from "@/lib/trustedImageUrl"
 import { msg, useT } from "@/i18n"
@@ -45,8 +46,10 @@ import {
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
+import { TypedTextTokenizer } from "@/lib/typedMarkdown"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
+import { useWorkflowMentionName } from "@/hooks/useWorkflowMentionName"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import { LinkPreviewCard } from "@/components/chat-message/LinkPreviewCard"
@@ -55,8 +58,6 @@ import {
   buildCompactLinkFallback,
   isCustomLinkLabel,
   isPreviewableLinkUrl,
-  isSafePreviewMediaUrl,
-  parentDomainFaviconUrl,
 } from "@/lib/linkPreview"
 import "./MarkdownRenderer.css"
 
@@ -629,6 +630,39 @@ function MarkdownMemoryMention(props: {
   return null
 }
 
+/** Names rendered workflow mentions in place; renders nothing itself. */
+function MarkdownWorkflowMention(props: {
+  mentionId: string
+  container: () => HTMLDivElement | undefined
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
+}) {
+  const name = useWorkflowMentionName(() => props.mentionId)
+  createEffect(
+    () => ({
+      blocks: props.blocks,
+      display: resolveContextMentionDisplay(
+        "workflow",
+        props.mentionId,
+        name()
+      ),
+      container: props.container(),
+    }),
+    ({ display, container }) => {
+      container
+        ?.querySelectorAll<HTMLElement>("[data-workflow-mention]")
+        .forEach((chip) => {
+          if (chip.dataset.workflowMention !== display.id) return
+          const text = chip.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = display.label
+          chip.setAttribute("aria-label", display.accessibleLabel)
+          chip.title = display.accessibleLabel
+        })
+    }
+  )
+  return null
+}
+
 // marked v18 removed its cleanUrl step, so hrefs reach the renderer verbatim —
 // without a scheme check, `[open](javascript:...)` becomes a live link (and the
 // same for data:, vbscript:, and any other script-capable scheme). Allowlist
@@ -674,7 +708,7 @@ const withDittoLinksDisabled = <T,>(run: () => T): T => {
 }
 
 // Scoped toggle mirroring `withDittoLinksDisabled` so chat messages render
-// public HTTP(S) links as favicon links inline in prose (with a preview on
+// public HTTP(S) links with an icon inline in prose (with a preview on
 // hover or long press) and a link alone in its paragraph as a full preview
 // card, while non-chat surfaces render the exact plain anchor HTML as before.
 let linkPreviewsEnabled = false
@@ -816,6 +850,10 @@ marked.use({
         if (display.href) {
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
         }
+        // MarkdownWorkflowMention gives it the workflow's real name: the token
+        // only holds a simplified one.
+        if (kind === "workflow")
+          return `<span class="context-mention integration-mention integration-mention-workflow" data-workflow-mention="${escapeHtmlAttribute(id)}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></span>`
         const classKind = kind === "mcp_server" ? "mcp" : kind
         return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
       }
@@ -854,29 +892,27 @@ marked.use({
           const placeholderText = escapeHtml(fallback.title || fallback.domain)
           return `<span class="chat-link-preview-slot" data-link-preview-url="${escapedHref}"${labelAttr}><a class="chat-link-preview-placeholder" href="${escapedHref}" target="_blank" rel="noopener noreferrer">${placeholderText}</a></span>`
         }
-        // In prose: the site's favicon and the link text, underlined. The
-        // preview (with Copy) opens on hover, focus or long press. A bare URL
-        // reads as its domain; the full URL is in the preview.
-        const parentFavicon = parentDomainFaviconUrl(href)
-        const favicon = isSafePreviewMediaUrl(fallback.faviconUrl)
-          ? `<img class="chat-inline-link-favicon" src="${escapeHtmlAttribute(fallback.faviconUrl!)}"${parentFavicon ? ` data-fallback-src="${escapeHtmlAttribute(parentFavicon)}"` : ""} alt="" aria-hidden="true" loading="lazy" referrerpolicy="no-referrer" />`
-          : ""
+        // In prose: a globe and the link text, underlined. The preview (with
+        // Copy) opens on hover, focus or long press. A bare URL reads as its
+        // domain; the full URL is in the preview. The globe is drawn by our
+        // own CSS, so showing a reply loads nothing.
+        const icon = `<span class="chat-inline-link-icon" aria-hidden="true"></span>`
         const label = customLabel
           ? renderLinkText(text)
           : escapeHtml(fallback.domain || href)
         const ariaLabel = customLabel
           ? ""
           : ` aria-label="${escapeHtmlAttribute(href)}"`
-        // The favicon stays on the line of the label's first word.
+        // The icon stays on the line of the label's first word.
         const firstSpace = label.indexOf(" ")
         // A label with inline markup is left whole so it can still wrap.
         const plainLabel = !label.includes("<")
         const glued =
-          favicon && plainLabel && firstSpace > 0
-            ? `<span class="chat-inline-link-lead">${favicon}${label.slice(0, firstSpace)}</span>${label.slice(firstSpace)}`
-            : favicon && plainLabel
-              ? `<span class="chat-inline-link-lead">${favicon}${label}</span>`
-              : `${favicon}${label}`
+          plainLabel && firstSpace > 0
+            ? `<span class="chat-inline-link-lead">${icon}${label.slice(0, firstSpace)}</span>${label.slice(firstSpace)}`
+            : plainLabel
+              ? `<span class="chat-inline-link-lead">${icon}${label}</span>`
+              : `${icon}${label}`
         return `<a class="chat-inline-link" href="${escapedHref}" target="_blank" rel="noopener noreferrer" data-inline-link-url="${escapedHref}"${labelAttr}${ariaLabel}><span class="chat-inline-link-label">${glued}</span></a>`
       }
       // Regular links - open in new tab
@@ -904,10 +940,7 @@ marked.use({
       // Defer third-party remote images behind click-to-load (P2-5 / DITTO-3914)
       // so prompt-injected markdown images cannot exfiltrate data on render.
       if (!isFirstPartyAutoLoadImageSrc(href ?? "")) {
-        const escapedHost = escapeHtml(extractExternalImageHost(href ?? ""))
-        const label = escapedAlt
-          ? `Load external image "${escapedAlt}" (${escapedHost})`
-          : `Load external image (${escapedHost})`
+        const label = escapeHtml(externalImageLabel(href ?? "", text))
         return `<div class="image-container markdown-external-image-gate"><button type="button" class="markdown-load-external-image inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/60" data-external-image-src="${escapedHref}" data-external-image-alt="${escapedAlt}"${escapedTitle}>${label}</button></div>`
       }
       // The `loaded` class is added by a delegated listener, not an inline
@@ -989,7 +1022,8 @@ export const renderMarkdownBlocks = (
   math = false,
   streaming = false,
   disableDittoLinks = false,
-  linkPreviews = false
+  linkPreviews = false,
+  typed = false
 ) => {
   const run = () => {
     const preprocessed = decorateContextMentionsForMarkdown(
@@ -997,7 +1031,9 @@ export const renderMarkdownBlocks = (
     )
     const { blocks: tokens, lexInline } = lexBlocks(
       preprocessed,
-      marked.defaults
+      typed
+        ? { ...marked.defaults, tokenizer: new TypedTextTokenizer() }
+        : marked.defaults
     )
     const links = Object.keys(tokens.links ?? {}).length
       ? JSON.stringify(tokens.links)
@@ -1018,7 +1054,7 @@ export const renderMarkdownBlocks = (
           growing = index
           break
         }
-    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}`
+    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}${typed ? "\u0000typed" : ""}`
     // The growing table with the rows it gained since it was last rendered.
     const renderTable = (table: Tokens.Table, index: number) => {
       const at = streamingTables.findIndex(
@@ -1152,12 +1188,15 @@ function MarkdownBlocks(props: {
   ) as HTMLDivElement
   // load does not bubble, so listen in the capture phase.
   element.addEventListener("load", markLoadedMarkdownImage, true)
+  const tableEdges = watchTableEdges(element)
+  onCleanup(tableEdges.stop)
   props.ref(element)
   let placed: PlacedBlock[] = []
   createRenderEffect(
     () => props.blocks,
     (next) => {
       placed = patchMarkdownBlocks(element, placed, next)
+      tableEdges.sync()
     }
   )
   return element
@@ -1180,11 +1219,16 @@ interface MarkdownRendererProps {
    */
   disableDittoLinks?: boolean
   /**
-   * Chat links: public HTTP(S) links render as favicon links in prose, with a
+   * Chat links: public HTTP(S) links render with an icon in prose, with a
    * preview card (and Copy) on hover, focus or long press, and a link alone in
    * its paragraph renders as the full preview card.
    */
   linkPreviews?: boolean
+  /**
+   * A person typed this in the message box: show the characters the box
+   * showed ("2*3*4", "__init__.py") instead of reading them as styling.
+   */
+  typed?: boolean
 }
 
 interface LinkPreviewSlot {
@@ -1257,7 +1301,8 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
       !!props.math,
       !!props.streaming,
       !!props.disableDittoLinks,
-      !!props.linkPreviews
+      !!props.linkPreviews,
+      !!props.typed
     )
   })
   let contentElement: HTMLDivElement | undefined
@@ -1380,6 +1425,10 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   const memoryMentionIds = mentionIds(
     "data-memory-share-id",
     (node) => node.dataset.memoryShareId!
+  )
+  const workflowMentionIds = mentionIds(
+    "data-workflow-mention",
+    (node) => node.dataset.workflowMention!
   )
   const fileMentionIds = mentionIds(
     "data-context-file-id",
@@ -1572,6 +1621,15 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
           {(shareId) => (
             <MarkdownMemoryMention
               shareId={shareId}
+              container={() => contentElement}
+              blocks={blocks()}
+            />
+          )}
+        </For>
+        <For each={workflowMentionIds()}>
+          {(mentionId) => (
+            <MarkdownWorkflowMention
+              mentionId={mentionId}
               container={() => contentElement}
               blocks={blocks()}
             />

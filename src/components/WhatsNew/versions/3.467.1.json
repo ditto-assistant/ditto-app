@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand workflow costs and credits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See workflow costs in credits",
+          "description": "Workflow and automation run costs now use credits, matching the balance shown in the app. Drafting also tells you when it charges credits, and your balance refreshes after a draft or run."
+        }
+      ]
+    }
+  ]
+}

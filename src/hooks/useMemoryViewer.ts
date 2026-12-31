@@ -10,6 +10,7 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { msg, useT } from "@/i18n"
+import { withMemoryGraph } from "@/lib/memoryGraph"
 
 /**
  * Hook for viewing memories by fetching and opening them in the memory node viewer.
@@ -86,10 +87,14 @@ export function useMemoryViewer(onRecalled?: (source?: string) => void) {
       draft[loadingKey] = true
     })
     try {
-      const memoryResult =
+      const memoryResult = withMemoryGraph(
         kind === "source"
           ? await fetchMemoryBySourcePairID(pairID)
-          : await fetchMemoryByPairID(pairID, kg)
+          : await fetchMemoryByPairID(pairID, kg),
+        uid,
+        // A source read is not scoped to a graph, so only the server knows.
+        kind === "source" ? undefined : kg
+      )
       if (getActiveAuth().currentUser?.uid !== uid) return
       // A source lookup has no graph parameter, but a pending viewer belongs
       // to the Space that requested it. Never open its contents in another.

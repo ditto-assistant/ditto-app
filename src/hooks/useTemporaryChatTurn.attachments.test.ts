@@ -137,6 +137,7 @@ describe("useTemporaryChatTurn attachments", () => {
     expect(input).toContainEqual({
       type: "image",
       content: "https://content/user-1/attachments/temporary/zebra.png?sig",
+      originalFilename: "zebra.png",
     })
     expect(input).toContainEqual({
       type: "text/markdown",

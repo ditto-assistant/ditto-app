@@ -209,6 +209,10 @@ const mount = () =>
     </TranslationProvider>
   ))
 
+/** The page shows one row; everything but the switch opens in a drawer. */
+const openDetails = () =>
+  fireEvent.click(screen.getByTestId("desktop-session-start-open"))
+
 describe("DesktopSessionStart", () => {
   afterEach(() => {
     cleanup()
@@ -226,6 +230,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     const orgId = "00000000-1111-4222-8333-123456789012"
     const workflowId = "11111111-2222-4333-8444-555555555555"
     fireEvent.click(await screen.findByText("Organization workflow access"))
@@ -261,15 +266,16 @@ describe("DesktopSessionStart", () => {
   it("is off by default and names this computer", async () => {
     const { api } = setupBridge(makeStatus())
     mount()
+    const toggle = screen.getByRole("switch", {
+      name: "Let mobile and web start remote chat & coding sessions here",
+    }) as HTMLInputElement
+    openDetails()
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-session-start-connection").textContent
       ).toBe("Off")
     )
     expect(api.status).toHaveBeenCalledWith("u-1")
-    const toggle = screen.getByRole("switch", {
-      name: "Let mobile and web start remote chat & coding sessions here",
-    }) as HTMLInputElement
     expect(toggle.checked).toBe(false)
     expect(
       screen.getByTestId("desktop-session-start-machine").textContent
@@ -287,6 +293,7 @@ describe("DesktopSessionStart", () => {
       expect((toggle as HTMLInputElement).disabled).toBe(false)
     )
     fireEvent.click(toggle)
+    openDetails()
     await waitFor(() =>
       expect(api.setEnabled).toHaveBeenCalledWith("u-1", true)
     )
@@ -316,8 +323,8 @@ describe("DesktopSessionStart", () => {
       "Claude CodeDitto Router, CLIProxy (models: 1), Own sign-in (models: 2)Signed in · Ready",
       "CodexDitto RouterNot signed in",
       "CursorDitto can't start it yet",
-      "PiNot installed",
     ])
+    expect(screen.getByText("Not installed: Pi")).toBeInTheDocument()
   })
 
   it("explains a missing endpoint, project folder and connection", async () => {
@@ -334,6 +341,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-session-start-endpoint").textContent
@@ -342,7 +350,7 @@ describe("DesktopSessionStart", () => {
     expect(
       screen.getByTestId("desktop-session-start-projects").textContent
     ).toContain(
-      "None yet. Chat sessions work now; add a project folder here or choose one under Local project & coding engine for coding sessions."
+      "None yet. Chat sessions work now; add a project folder here or choose one under Projects and coding tools for coding sessions."
     )
     expect(
       screen.getByTestId("desktop-session-start-cliproxy").textContent
@@ -357,6 +365,7 @@ describe("DesktopSessionStart", () => {
   it("asks for a Desktop update when the bundled CLI is too old", async () => {
     setupBridge(makeStatus({ enabled: true, inventoryState: "outdated" }))
     mount()
+    openDetails()
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-session-start-connection").textContent
@@ -376,6 +385,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     const stop = await screen.findByRole("button", {
       name: "Stop Claude Code session",
     })
@@ -419,6 +429,7 @@ describe("DesktopSessionStart", () => {
     )
     api.stop.mockResolvedValueOnce({ ok: true, value: { stopped: false } })
     mount()
+    openDetails()
     fireEvent.click(
       await screen.findByRole("button", { name: "Stop Claude Code session" })
     )
@@ -440,7 +451,6 @@ describe("DesktopSessionStart", () => {
   it("caps what Ditto-started sessions may do, asking first by default", async () => {
     const { api } = setupBridge(makeStatus())
     mount()
-    await screen.findByTestId("desktop-session-start-connection")
     expect(screen.queryByTestId("desktop-session-start-permission")).toBeNull()
 
     const toggle = await screen.findByRole("switch", {
@@ -450,6 +460,7 @@ describe("DesktopSessionStart", () => {
       expect((toggle as HTMLInputElement).disabled).toBe(false)
     )
     fireEvent.click(toggle)
+    openDetails()
     const select = (await screen.findByRole("combobox", {
       name: "What sessions started by Ditto may do without asking",
     })) as HTMLSelectElement
@@ -472,6 +483,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-session-start-session").textContent
@@ -495,6 +507,7 @@ describe("DesktopSessionStart", () => {
       code: "session-start-failed",
     } as never)
     mount()
+    openDetails()
     const select = (await screen.findByRole("combobox", {
       name: "What sessions started by Ditto may do without asking",
     })) as HTMLSelectElement
@@ -530,6 +543,7 @@ describe("DesktopSessionStart", () => {
         }) as never
     )
     mount()
+    openDetails()
     fireEvent.click(
       await screen.findByRole("button", { name: "Stop Claude Code session" })
     )
@@ -574,6 +588,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     const rows = within(
       await screen.findByTestId("desktop-session-start-harnesses")
     ).getAllByRole("listitem")
@@ -608,6 +623,7 @@ describe("DesktopSessionStart", () => {
       }),
     })
     mount()
+    openDetails()
 
     const addButton = await screen.findByTestId(
       "desktop-session-start-add-project"
@@ -659,6 +675,7 @@ describe("DesktopSessionStart", () => {
       .mockResolvedValueOnce({ ok: false, code: "cancelled" } as never)
       .mockResolvedValueOnce({ ok: false, code: "limit-reached" } as never)
     mount()
+    openDetails()
 
     const addButton = (await screen.findByTestId(
       "desktop-session-start-add-project"
@@ -698,6 +715,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
 
     expect(await screen.findByText("Not signed in")).toBeInTheDocument()
     expect(screen.queryByText("Ready via CLIProxy")).toBeNull()

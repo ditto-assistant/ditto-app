@@ -28,7 +28,7 @@ const RegionBlocked: Component = () => {
           {/* Title */}
           <div class="space-y-2">
             <h1 class="text-3xl font-bold text-foreground">
-              <T>Ditto is Not Available in Your Region</T>
+              <T>Ditto is not available in your region</T>
             </h1>
             <p class="text-lg text-muted-foreground max-w-md">
               <T>

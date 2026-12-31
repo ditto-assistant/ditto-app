@@ -7,8 +7,10 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkflowStatus } from "@/api/recipes"
+import { DittoHTTPError } from "@/types/errors"
 import { WorkflowStatusCard } from "./WorkflowStatusCard"
 
 const mocks = vi.hoisted(() => ({
@@ -133,6 +135,37 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("WorkflowStatusCard", () => {
+  it.each([
+    ["main", "Main Agent", "Ditto"],
+    ["main:app_team_u1", "Main Ditto", "Ditto"],
+    ["main", "Charles", "Charles"],
+    ["agent-triage", "Triage Agent", "Triage Agent"],
+    ["agent-triage", "", "agent-triage"],
+  ])("names owner %s (%s) as %s", async (agentId, name, label) => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      owner: { ...sampleStatus.owner, agentId, name },
+      routing: {
+        ...sampleStatus.routing,
+        destination: {
+          ...sampleStatus.routing.destination,
+          kind: "owner_thread",
+          label: name,
+        },
+      },
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard recipeId="rec-1" />
+      </QueryClientProvider>
+    ))
+    expect(
+      (await screen.findByTestId("workflow-status-owner-link")).textContent
+    ).toBe(label)
+    // The owner link and "delivers to its chat" use the same name.
+    expect(screen.getAllByText(label)).toHaveLength(2)
+  })
+
   it("renders owner, routing, woke last run, pending approvals, and recent failures via real QueryClient", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -169,5 +202,106 @@ describe("WorkflowStatusCard", () => {
     // Recent failure Inspect opens run detail.
     fireEvent.click(screen.getByRole("button", { name: "Inspect" }))
     expect(onSelectRun).toHaveBeenCalledWith("run-98")
+  })
+
+  it.each([
+    [1, "1 failed run"],
+    [2, "2 consecutive failures"],
+  ])("says %s failures in a row as %s", async (count, label) => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      health: { ...sampleStatus.health, consecutiveFailures: count },
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard recipeId="rec-1" />
+      </QueryClientProvider>
+    ))
+    expect(await screen.findByText(label)).toBeTruthy()
+  })
+
+  it("numbers steps from one in recent failures and the error in the badge", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      health: {
+        ...sampleStatus.health,
+        attention: "paused_failures",
+        attentionDetail: "step 1 (Send) failed: refused",
+      },
+      recentFailures: [
+        {
+          ...sampleStatus.recentFailures[0],
+          errorMessage: "step 0 (Step 1) failed: boom",
+        },
+      ],
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard recipeId="rec-1" />
+      </QueryClientProvider>
+    ))
+    expect(
+      await screen.findByText("step 2 (Send) failed: refused")
+    ).toBeTruthy()
+    expect(screen.getByText(/· step 1 \(Step 1\) failed: boom/)).toBeTruthy()
+  })
+
+  it("reads again when the page's runs or schedules change, keeping the last answer if that fails", async () => {
+    const scheduled = {
+      ...sampleStatus,
+      lastRun: null,
+      pendingApprovals: [],
+      scheduleState: "active",
+    }
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue(scheduled)
+    const client = new QueryClient()
+    const [basis, setBasis] = createSignal<string | undefined>(undefined)
+    render(() => (
+      <QueryClientProvider client={client}>
+        <WorkflowStatusCard recipeId="rec-1" basis={basis()} scheduleDone />
+      </QueryClientProvider>
+    ))
+    expect(await screen.findByText("Not run yet")).toBeTruthy()
+    // The page's own first answers are not a change.
+    setBasis("no runs")
+    flush()
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      scheduleState: "paused",
+      nextRunAt: null,
+    })
+    setBasis("one run")
+    flush()
+    expect(await screen.findByText("Finished")).toBeTruthy()
+    expect(screen.queryByText("Not run yet")).toBeNull()
+
+    mocks.fetchDittoAPIOrThrow.mockRejectedValue(
+      // One the query does not retry, so the test needn't wait for that.
+      new DittoHTTPError(401, "signed out")
+    )
+    setBasis("two runs")
+    flush()
+    await waitFor(() =>
+      expect(client.getQueryCache().getAll()[0].state.status).toBe("error")
+    )
+    flush()
+    expect(screen.getByText("Finished")).toBeTruthy()
+  })
+
+  it("says a schedule that reached its limit is completed", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      scheduleState: "completed_by_limit",
+      nextRunAt: null,
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard recipeId="rec-1" />
+      </QueryClientProvider>
+    ))
+    expect(await screen.findByText("Completed")).toBeTruthy()
+    expect(screen.queryByText("Runs on demand")).toBeNull()
   })
 })

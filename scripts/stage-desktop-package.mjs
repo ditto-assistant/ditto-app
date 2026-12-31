@@ -40,6 +40,16 @@ if (
   )
 if (
   process.platform === "darwin" &&
+  readFileSync(
+    "desktop/runtime/native/bin/Ditto Computer Use.app/Contents/Info.plist",
+    "utf8"
+  ).includes("ai.heyditto.computer-use.dev")
+)
+  throw new Error(
+    "This is the Computer Use build for local testing. Run bun run desktop:build:computer before packaging."
+  )
+if (
+  process.platform === "darwin" &&
   !existsSync(
     "desktop/runtime/native/bin/Ditto Browser.app/Contents/MacOS/DittoBrowser"
   )
@@ -131,7 +141,13 @@ copy("build", join(app, "dist-renderer"), {
     )
   },
 })
-copy("public/icons", join(app, "public/icons"))
+copy("public/icons", join(app, "public/icons"), {
+  // iOS launch images.
+  filter: (source) =>
+    !/^splash(\/|$)/.test(
+      relative("public/icons", source).replaceAll("\\", "/")
+    ),
+})
 copy("desktop/runtime", join(app, "desktop/runtime"), {
   filter: (source) =>
     !/^(tests|vendor|native-src)(\/|$)/.test(
@@ -170,7 +186,7 @@ for (const service of ["discord", "telegram"]) {
       ),
   })
 }
-// Computer Use: the cmux-cua engine's MIT notice also ships inside its app.
+// Computer Use: the cua-driver engine's MIT notice also ships inside its app.
 copy(
   "desktop/runtime/native-src/computer-use/ENGINE-LICENSE",
   join(resources, "licenses", "computer-use", "ENGINE-LICENSE")
@@ -313,7 +329,14 @@ config.files = [
   ...(Array.isArray(config.files) ? config.files : []),
   { from: "node_modules", to: "node_modules", filter: ["**/*"] },
 ]
-config.asarUnpack = ["node_modules/**"]
+// The ASAR is one compressed entry in the update ZIP, so any change to the app
+// downloads all of it again. Keep models, fonts and images beside it: they
+// rarely change, and an update then reuses the installed copy's bytes. Code
+// stays inside.
+config.asarUnpack = [
+  "node_modules/**",
+  "dist-renderer/**/*.{safetensors,onnx,wasm,woff,woff2,ttf,jpg,png,mp3}",
+]
 config.extraResources = [
   { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },
   { from: join(resources, "licenses"), to: "channel-sidecars/licenses" },
@@ -380,9 +403,15 @@ if (release) {
     config.mac.notarize = notarizing
     // The DMG is the file people download, and Gatekeeper assesses it before
     // the app inside (DITTO-2435). Sign it with the same Developer ID here;
-    // it is notarized and stapled after electron-builder finishes. Stapling
-    // rewrites the DMG, so skip its blockmap, which nothing ships or reads.
+    // the hook notarizes and staples it while the ZIP is still compressing.
+    // Stapling rewrites the DMG, so skip its blockmap, which nothing ships or
+    // reads.
     config.dmg = { ...config.dmg, sign: true, writeUpdateInfo: false }
+    if (notarizing)
+      config.artifactBuildCompleted = join(
+        root,
+        "scripts/desktop/notarize-built-dmg.cjs"
+      )
   }
   if (isWin) {
     const winArch = process.arch === "arm64" ? "arm64" : "x64"
@@ -496,17 +525,23 @@ const result = spawnSync(
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)
 if (isMac && release && signing && notarizing) {
-  // electron-builder notarized the app only; notarize and staple the DMG too.
+  // Never hand over a DMG the hook above did not notarize and staple.
   const dmg = join(
     root,
     config.directories.output,
     `Ditto-${packageData.version}-mac-arm64.dmg`
   )
-  const notarized = spawnSync(
-    process.execPath,
-    [join(root, "scripts/desktop/notarize-dmg.mjs"), dmg],
-    { cwd: root, stdio: "inherit", env }
+  const stapled = spawnSync(
+    "/bin/bash",
+    [
+      join(root, "scripts/desktop/apple-online-check.sh"),
+      "xcrun",
+      "stapler",
+      "validate",
+      dmg,
+    ],
+    { cwd: root, stdio: "inherit" }
   )
-  if (notarized.error) throw new Error("Could not run DMG notarization")
-  process.exitCode = notarized.status ?? 1
+  if (stapled.error) throw new Error("Could not check the DMG's ticket")
+  process.exitCode = stapled.status ?? 1
 }

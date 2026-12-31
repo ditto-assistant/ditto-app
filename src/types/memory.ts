@@ -60,6 +60,8 @@ export interface ContentV2 {
   // (set by the backend on read), so the app can open it as an editable artifact
   // instead of a download-only file.
   artifactId?: string
+  /** On a `user_message` part: the turn id the message had on its own. */
+  messageId?: string
   // image-specific properties
   alt?: string
   // reasoning-specific properties
@@ -123,6 +125,9 @@ export type MemoryTemporalState =
 export interface Memory {
   id: string
   timestamp: Date
+  // The graph this memory is in; "" is the person's main graph. Absent when
+  // the read didn't say.
+  kgID?: string
   // Client-only: the reply failed after part of it streamed. The partial
   // answer stays where the reader saw it, with a Retry, until the server's
   // copy of the conversation replaces it.

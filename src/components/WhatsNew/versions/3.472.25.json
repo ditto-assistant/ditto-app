@@ -1,0 +1,84 @@
+{
+  "sections": [
+    {
+      "title": "Stay oriented when something goes wrong",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover when the server is unavailable",
+          "description": "Ditto now waits for the server to be healthy before retrying failed reads, helping the app recover when a connection drops. The message box stays available offline, and Ditto lets you know when you lose your connection."
+        },
+        {
+          "type": "improved",
+          "title": "See clearer explanations when an action fails",
+          "description": "Failed chat replies and account actions now show a more useful reason near where the problem happened, so you can better understand what needs attention."
+        },
+        {
+          "type": "improved",
+          "title": "Keep working after a checkout",
+          "description": "Your updated balance now appears when you return from checkout, without needing to reload Ditto."
+        }
+      ]
+    },
+    {
+      "title": "More control over workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep workflow drafts when you leave",
+          "description": "Ditto now makes clear that leaving a new workflow saves a draft, so you can come back to it later."
+        },
+        {
+          "type": "improved",
+          "title": "Choose which tools a workflow can use",
+          "description": "A selected tool can now run as expected, and choosing no tools clears the step's tool access instead of leaving previous selections in place."
+        }
+      ]
+    },
+    {
+      "title": "A more comfortable experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep custom color palettes readable",
+          "description": "Ditto adjusts text and interface colors to maintain readability with custom palettes, including in the first frame as the app opens."
+        },
+        {
+          "type": "improved",
+          "title": "Find settings you can access",
+          "description": "Quick Search now leaves out settings pages that you do not have permission to open."
+        },
+        {
+          "type": "improved",
+          "title": "Close the current view before leaving Settings",
+          "description": "Pressing Escape closes an open detail view first, making it easier to return to the Settings list."
+        },
+        {
+          "type": "improved",
+          "title": "Read code and JSON files in Library",
+          "description": "Line breaks in code and JSON previews are now preserved, making those files easier to read."
+        }
+      ]
+    },
+    {
+      "title": "More dependable connections and calls",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Ditto open if you cancel reconnect sign-in",
+          "description": "Canceling sign-in while you reconnect no longer closes Ditto, and the reconnect notice stays unread while you finish setup."
+        },
+        {
+          "type": "fixed",
+          "title": "End calls when nobody is there",
+          "description": "Ditto now ends a live call when nobody is there, instead of continuing to use your balance."
+        },
+        {
+          "type": "improved",
+          "title": "Understand when agent creation takes longer",
+          "description": "If creating an agent times out, Ditto explains what happened and avoids asking you to repeat an action that may already have succeeded."
+        }
+      ]
+    }
+  ]
+}

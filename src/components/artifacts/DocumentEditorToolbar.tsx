@@ -6,6 +6,7 @@ import {
   AlignRight,
   Bold,
   ChevronDown,
+  Grid2x2X,
   Italic,
   Keyboard,
   Link as LinkIcon,
@@ -23,6 +24,7 @@ import {
   Undo2,
 } from "lucide-solid"
 import {
+  type Component,
   createMemo,
   createSignal,
   createUniqueId,
@@ -47,9 +49,20 @@ import {
 } from "@/components/ui/popover"
 import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { documentToolbarState, type ToggleState } from "./documentToolbarState"
-import { setDocumentEditorLineHeight } from "./documentEditorEngine"
+import {
+  insertDocumentEditorTable,
+  setDocumentEditorLineHeight,
+} from "./documentEditorEngine"
+import {
+  DeleteColumnIcon,
+  DeleteRowIcon,
+  InsertColumnRightIcon,
+  InsertRowBelowIcon,
+} from "./documentTableIcons"
 import { editorFontFamilyCSS } from "./markdownEditorFormatting"
+import { typedLinkHref } from "./typedLinkHref"
 import DocumentToolbarScrollbar from "./DocumentToolbarScrollbar"
 import "./DocumentEditorToolbar.css"
 import type { JSX } from "@solidjs/web"
@@ -118,8 +131,10 @@ export default function DocumentEditorToolbar(
   let linkTrigger: HTMLButtonElement | undefined
   let linkInput: HTMLInputElement | undefined
   let linkSelection: { from: number; to: number } | undefined
+  let linkContent: HTMLElement | undefined
+  let linkReturnFocus: HTMLElement | undefined
   let originalLinkText = ""
-  let linkApplied = false
+  let originalLinkURL = ""
   let commandCount = 0
 
   onSettled(() => {
@@ -159,16 +174,21 @@ export default function DocumentEditorToolbar(
         !instance?.isEditable ||
         event.isComposing ||
         !(event.metaKey || event.ctrlKey) ||
+        event.shiftKey ||
+        event.altKey ||
         event.key.toLowerCase() !== "k" ||
         !(event.target instanceof Node) ||
         !instance.view.dom.contains(event.target)
       )
         return
       event.preventDefault()
+      // The app's Search listens on the document for the same keys.
+      event.stopPropagation()
       openLink(true, linkTrigger)
     }
-    document.addEventListener("keydown", handleLinkShortcut)
-    return () => document.removeEventListener("keydown", handleLinkShortcut)
+    document.addEventListener("keydown", handleLinkShortcut, true)
+    return () =>
+      document.removeEventListener("keydown", handleLinkShortcut, true)
   })
 
   // Tiptap state is not a Solid store. Every read subscribes to transactions
@@ -231,15 +251,16 @@ export default function DocumentEditorToolbar(
 
   function Tool(tool: {
     label: string
-    icon: typeof Bold
+    icon: Component<{ size?: number; "aria-hidden"?: "true" }>
     onClick: () => void
     disabled?: boolean
+    destructive?: boolean
     pressed?: ToggleState
   }) {
     return (
       <button
         type="button"
-        class="doc-tool"
+        class={["doc-tool", { "is-destructive": !!tool.destructive }]}
         aria-label={tool.label}
         title={tool.label}
         aria-pressed={
@@ -300,9 +321,25 @@ export default function DocumentEditorToolbar(
     )
   }
 
+  // Closes the link box without a change and goes back to where it was opened
+  // from, unless the person has already moved somewhere else.
+  const closeLink = () => {
+    const target = linkReturnFocus
+    linkReturnFocus = undefined
+    setLinkOpen(false)
+    if (
+      !target?.isConnected ||
+      !isFocusDropped((active) => !!linkContent?.contains(active))
+    )
+      return
+    const view = props.editor()?.view
+    // The editor puts its own selection back; a plain focus() would not.
+    if (view?.dom.contains(target)) view.focus()
+    else target.focus({ preventScroll: true })
+  }
   const openLink = (open: boolean, anchor?: HTMLElement) => {
     if (!open) {
-      setLinkOpen(false)
+      closeLink()
       return
     }
     const instance = props.editor()
@@ -325,24 +362,33 @@ export default function DocumentEditorToolbar(
     linkSelection = { from, to }
     originalLinkText = instance.state.doc.textBetween(from, to, " ")
     setLinkText(originalLinkText)
-    setLinkURL(String(instance.getAttributes("link").href || ""))
+    originalLinkURL = String(instance.getAttributes("link").href || "")
+    setLinkURL(originalLinkURL)
     setEditingLink(existing)
     setLinkError(false)
-    linkApplied = false
+    linkReturnFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : undefined
     setLinkOpen(true)
   }
   const applyLink = () => {
     const instance = props.editor()
-    const href = linkURL().trim()
-    if (!href || !isSafeLinkHref(href)) {
+    const typed = linkURL().trim()
+    // Changing only the text of a link keeps its address as it was.
+    const href =
+      typed && typed === originalLinkURL && isSafeLinkHref(typed)
+        ? typed
+        : typedLinkHref(typed)
+    if (!href) {
       setLinkError(true)
       linkInput?.focus({ preventScroll: true })
       return
     }
     if (!instance || !linkSelection || disabled()) return
-    const text = linkText().trim() || href
+    const text = linkText().trim() || typed
     const selection = linkSelection
-    linkApplied = true
+    linkReturnFocus = undefined
     setLinkOpen(false)
     run((chain) => {
       const selected = chain.setTextSelection(selection)
@@ -543,12 +589,8 @@ export default function DocumentEditorToolbar(
             <PopoverContent
               class="doc-link-popover"
               aria-label={t(msg("Insert or edit link"))}
-              onOpenAutoFocus={(event) => {
-                event.preventDefault()
-                linkInput?.focus({ preventScroll: true })
-              }}
-              onCloseAutoFocus={(event) => {
-                if (linkApplied) event.preventDefault()
+              ref={(element: HTMLElement) => {
+                linkContent = element
               }}
             >
               <form
@@ -570,6 +612,11 @@ export default function DocumentEditorToolbar(
                   <input
                     ref={(element) => {
                       linkInput = element
+                      // A non-modal popover never moves focus into itself, so
+                      // typing would replace the text selected in the page.
+                      queueMicrotask(() =>
+                        element.focus({ preventScroll: true })
+                      )
                     }}
                     id={`${fieldId}-url`}
                     type="text"
@@ -599,7 +646,7 @@ export default function DocumentEditorToolbar(
                       onClick={() => {
                         if (!linkSelection) return
                         const selection = linkSelection
-                        linkApplied = true
+                        linkReturnFocus = undefined
                         setLinkOpen(false)
                         run((chain) =>
                           chain.setTextSelection(selection).unsetLink()
@@ -609,7 +656,7 @@ export default function DocumentEditorToolbar(
                       {t(msg("Remove link"))}
                     </button>
                   </Show>
-                  <button type="button" onClick={() => setLinkOpen(false)}>
+                  <button type="button" onClick={closeLink}>
                     {t(msg("Cancel"))}
                   </button>
                   <button type="submit">{t(msg("Apply"))}</button>
@@ -710,11 +757,12 @@ export default function DocumentEditorToolbar(
         <Tool
           label={t(msg("Insert table"))}
           icon={Table2}
-          onClick={() =>
-            run((chain) =>
-              chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-            )
-          }
+          onClick={() => {
+            const instance = props.editor()
+            if (!instance || disabled()) return
+            commandCount += 1
+            insertDocumentEditorTable(instance)
+          }}
         />
         <Tool
           label={t(msg("Quote"))}
@@ -730,31 +778,34 @@ export default function DocumentEditorToolbar(
         <Show when={active("table")}>
           <Tool
             label={t(msg("Insert row below"))}
-            icon={Plus}
+            icon={InsertRowBelowIcon}
             disabled={!can((instance) => instance.can().addRowAfter())}
             onClick={() => run((chain) => chain.addRowAfter())}
           />
           <Tool
             label={t(msg("Insert column right"))}
-            icon={Plus}
+            icon={InsertColumnRightIcon}
             disabled={!can((instance) => instance.can().addColumnAfter())}
             onClick={() => run((chain) => chain.addColumnAfter())}
           />
           <Tool
             label={t(msg("Delete row"))}
-            icon={Minus}
+            icon={DeleteRowIcon}
+            destructive
             disabled={!can((instance) => instance.can().deleteRow())}
             onClick={() => run((chain) => chain.deleteRow())}
           />
           <Tool
             label={t(msg("Delete column"))}
-            icon={Minus}
+            icon={DeleteColumnIcon}
+            destructive
             disabled={!can((instance) => instance.can().deleteColumn())}
             onClick={() => run((chain) => chain.deleteColumn())}
           />
           <Tool
             label={t(msg("Delete table"))}
-            icon={Table2}
+            icon={Grid2x2X}
+            destructive
             disabled={!can((instance) => instance.can().deleteTable())}
             onClick={() => run((chain) => chain.deleteTable())}
           />

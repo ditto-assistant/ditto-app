@@ -1,7 +1,7 @@
 {
   "repository": "pingdotgg/t3code",
   "branch": "main",
-  "revision": "4486ca2462680419078d820f6ca87bab9561d630",
+  "revision": "7b7b325cdf75798a66681e62e63d7e6c6c064c6d",
   "license": "MIT (c) 2026 T3 Tools Inc., see src/lib/t3code/LICENSE",
   "ports": [
     {

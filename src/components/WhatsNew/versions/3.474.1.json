@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your Google Messages connection",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reconnect without losing your pairing",
+          "description": "A slow or changed Google Messages page no longer makes Ditto mistake your account for signed out or remove its saved pairing. Connect now opens the saved window, and Ditto lets you know when pairing finishes."
+        }
+      ]
+    }
+  ]
+}

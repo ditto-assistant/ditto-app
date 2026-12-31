@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your to-do updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve drafts when collapsing details",
+          "description": "Unsent comments and edits on a to-do now stay in place when you collapse its details, so you can pick up where you left off when you reopen it."
+        }
+      ]
+    }
+  ]
+}

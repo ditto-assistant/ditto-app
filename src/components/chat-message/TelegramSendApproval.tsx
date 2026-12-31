@@ -20,10 +20,10 @@ import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import {
   chatTooLong,
   containsDiscordMassMention,
-  isComposingKey,
   sendBytes,
   sendLength,
   withoutDiscordEmails,
@@ -191,6 +191,11 @@ export const TelegramSendApproval: Component<{
   decisionError: Accessor<string>
   /** The server refused this send for good (a new draft is needed). */
   refused?: Accessor<boolean>
+  /** What the server would send now is not on the screen, so neither Send nor
+   * Save draft goes out. */
+  blocked?: Accessor<boolean>
+  /** The server closed the request before anything was sent. */
+  closedNotRun?: Accessor<boolean>
   onSend: () => void
   onDiscard: () => void
   onReload: () => void
@@ -305,6 +310,7 @@ export const TelegramSendApproval: Component<{
     props.state() === "pending" &&
     !invalidPreview() &&
     !props.refused?.() &&
+    !props.blocked?.() &&
     !empty() &&
     !tooLong() &&
     !massMention() &&
@@ -445,6 +451,7 @@ export const TelegramSendApproval: Component<{
       case "expired":
         return t(msg("Expired"))
       case "failed":
+        if (props.closedNotRun?.()) return t(msg("Closed"))
         if (delivery()?.status === "failed") return t(msg("Not delivered"))
         // The footer says to check the chat: a failed row carries no
         // receipt proving nothing went out.
@@ -1215,12 +1222,14 @@ export const TelegramSendApproval: Component<{
                             })
                         : props.state() === "expired"
                           ? t(msg("This draft expired. Nothing was sent."))
-                          : t(
-                              msg(
-                                "Couldn't confirm this message was sent. Check {{app}} before sending it again."
-                              ),
-                              { app: app() }
-                            )}
+                          : props.closedNotRun?.()
+                            ? t(msg("Closed. Nothing was run."))
+                            : t(
+                                msg(
+                                  "Couldn't confirm this message was sent. Check {{app}} before sending it again."
+                                ),
+                                { app: app() }
+                              )}
                   </>
                 }
               >

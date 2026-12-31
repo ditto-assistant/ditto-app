@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  ChatAgentMoveResultSchema,
   ChatAgentSchema,
   ChatAgentThreadSchema,
   ChatAgentThreadsResponseSchema,
@@ -18,6 +19,7 @@ import {
   simulatorConversationsBySession,
   simulatorSessions,
 } from "./mockChatState"
+import { restoreSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import { handleMockChatAgents } from "./mockChatAgents"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
@@ -41,7 +43,65 @@ afterEach(() => {
   }
 })
 
+describe("shared agent scenario", () => {
+  it("answers only for its own agent and leaves the messages alone", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) =>
+        key === "ditto:sim:shared-agent" ? "owner" : null,
+      setItem: () => {},
+      removeItem: () => {},
+    })
+    const peer = "/api/v5/peer/agents"
+    expect(
+      handleMockChatAgents(`${peer}/avery/agent_main`)?.body
+    ).toMatchObject({ agent: { owner_account_answers: true } })
+    expect(handleMockChatAgents(`${peer}/avery/agent_main/messages`)).toBeNull()
+    expect(handleMockChatAgents(`${peer}/robin/agent_main`)).toBeNull()
+  })
+})
+
 describe("simulator agent and chat mutations", () => {
+  it("keeps legacy avatar fields through an outfit change and reload", () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    })
+    const id = "sim-created-agent-paper"
+    const legacy = { body: 2, tint: 1, headwear: 6, eyewear: 0, extra: 0 }
+    const row = {
+      id,
+      kind: "chat" as const,
+      name: "Ops",
+      mainThreadId: id,
+      pinned: false,
+      metadata: { avatar: { ...legacy, unrelated: "ignore" } },
+    }
+    simulatorChatAgentRows.push(row)
+    const result = handleMockChatAgents(`/api/v5/chat-agents/${id}`, {
+      method: "PATCH",
+      body: { avatar: { outfit: "tie" } },
+    })
+    const expected = { ...legacy, outfit: "tie" }
+    expect(result?.status).toBe(200)
+    expect(row.metadata.avatar).toEqual(expected)
+    const restored = { ...row, metadata: { avatar: {} } }
+    restoreSimulatorAgentCustomizations([restored])
+    expect(restored.metadata.avatar).toEqual(expected)
+  })
+
+  it("returns the new status when an agent is archived and restored", () => {
+    const path = "/api/v5/chat-agents/sim-chat-agent"
+    for (const status of ["archived", "active"]) {
+      const patched = handleMockChatAgents(path, {
+        method: "PATCH",
+        body: { status },
+      })
+      expect(patched?.body).toMatchObject({ status })
+    }
+  })
+
   it("keeps Launch's legacy agent, main chat and artifact namespace consistent", async () => {
     const directory = ChatSidebarListSchema.parse(
       handleMockChatSidebar(`${sidebar}?view=agents&agentLimit=50`)?.body
@@ -600,5 +660,40 @@ describe("simulator agent thread filtering", () => {
       )?.body
     )
     expect(mcpOnly.items.map((row) => row.id)).toEqual(["sim-thread-mcp"])
+  })
+})
+
+describe("simulator agent merge", () => {
+  it("hands the source's chats to the target and removes the source", () => {
+    const create = (name: string) =>
+      ChatAgentSchema.parse(
+        handleMockChatAgents("/api/v5/chat-agents", {
+          method: "POST",
+          body: { name },
+        })?.body
+      )
+    const target = create("Merge target")
+    const source = create("Merge source")
+    const merge = (sourceAgentIds: string[]) =>
+      handleMockChatAgents(`/api/v5/chat-agents/${target.id}/merge`, {
+        method: "POST",
+        body: { sourceAgentIds },
+      })
+    expect(merge([target.id])?.status).toBe(400)
+    expect(merge(["no-such-agent"])?.status).toBe(404)
+
+    const merged = merge([source.id])
+    expect(merged?.status).toBe(200)
+    expect(ChatAgentMoveResultSchema.parse(merged?.body).moved.threads).toBe(1)
+    const threads = (id: string) =>
+      handleMockChatAgents(
+        `/api/v5/chat-agents/${id}/threads?status=all&thread_kind=normal&limit=500`
+      )
+    expect(threads(source.id)?.status).toBe(404)
+    expect(
+      ChatAgentThreadsResponseSchema.parse(threads(target.id)?.body).items.map(
+        (row) => row.id
+      )
+    ).toEqual([source.mainThreadId])
   })
 })

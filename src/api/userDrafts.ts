@@ -1,8 +1,8 @@
 import { z } from "zod"
 import {
   getSharedAgentForThread,
-  isSharedAgentsLoading,
-  waitForSharedAgentsRegistry,
+  isSharedOwnerPending,
+  waitForSharedOwner,
 } from "@/api/agentShares"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 
@@ -129,13 +129,8 @@ export async function saveAgentDraft(
   metadata: AgentDraftMetadata | undefined,
   expectedUserID: string
 ) {
-  if (
-    kgID === "" &&
-    agentID !== "main" &&
-    !getSharedAgentForThread(agentID) &&
-    isSharedAgentsLoading()
-  ) {
-    await waitForSharedAgentsRegistry()
+  if (kgID === "" && isSharedOwnerPending(agentID)) {
+    await waitForSharedOwner(agentID)
   }
   return fetchDittoAPI(agentDraftPath(agentID, kgID), AgentDraftSchema, {
     method: "PATCH",
@@ -153,13 +148,8 @@ export async function deleteAgentDraft(
   kgID: string | null,
   expectedUserID: string
 ) {
-  if (
-    kgID === "" &&
-    agentID !== "main" &&
-    !getSharedAgentForThread(agentID) &&
-    isSharedAgentsLoading()
-  ) {
-    await waitForSharedAgentsRegistry()
+  if (kgID === "" && isSharedOwnerPending(agentID)) {
+    await waitForSharedOwner(agentID)
   }
   return fetchDittoAPI(agentDraftPath(agentID, kgID), z.void(), {
     method: "DELETE",

@@ -47,9 +47,11 @@ import {
   CreateSessionParams,
   isSearchCardSession,
   Session,
+  type SessionList,
   SessionSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
+import { toast } from "@/lib/toast"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getActiveAuth } from "@/lib/firebase"
@@ -61,13 +63,29 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
+  applyUpdatedChatAgentToCache,
+  CHAT_AGENTS_QUERY_KEY,
+} from "@/hooks/useChatAgents"
+import {
   clearAgentDirectoryUnread,
   markAgentDirectoryChatRead,
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import { createdSessionIdFor } from "@/lib/optimisticAgentId"
+import { CreationRefusedError, settleCreation } from "@/lib/settleCreation"
+import {
+  confirmOwnThread,
+  getSharedAgentForThread,
+  isSharedOwnerPending,
+} from "@/api/agentShares"
+import { requestDeadline } from "@/lib/requestDeadline"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
-import { sessionAgentId } from "@/components/threads/agentFolders"
+import {
+  sessionAgentId,
+  synthesizeAgentMainThread,
+} from "@/components/threads/agentFolders"
+import { sharedChatAgent } from "@/components/threads/sharedChatAgent"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { noteUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -86,6 +104,14 @@ const PINNED_PAGE_SIZE = 10
 const UNREAD_PAGE_SIZE = 50
 const IGNORED_LANE_SIZE = 1
 const MAIN_SESSION_ID = "main"
+/**
+ * Creating a chat answers in well under a second. The new agent is already on
+ * screen by then, looking real, so a request stuck in transit must end: the
+ * browser alone can wait minutes on a dead connection (DITTO-4373).
+ */
+const CREATE_THREAD_TIMEOUT_MS = 30_000
+const FIND_CREATED_THREAD_TIMEOUT_MS = 8_000
+const SAVE_DESCRIPTION_TIMEOUT_MS = 15_000
 const SELECTED_METADATA_MAX_ATTEMPTS = 3
 const RECONCILE_RETRY_DELAY_MS = 3_000
 const RECONCILE_MAX_RETRIES = 2
@@ -115,6 +141,15 @@ const selectedSessionKey = (kgID: string, uid: string, id: string) =>
   ["sessions", kgID, uid, "selected", id] as const
 const searchSessionsKey = (kgID: string, uid: string, q: string) =>
   ["sessions", kgID, uid, "search", q] as const
+/**
+ * The Archive page's list. It is not under the `["sessions", kgID, uid]` prefix
+ * the sidebar lanes share, so writes here must refresh it by name (DITTO-4242).
+ * `useDittoQuery` appends the uid to the base key.
+ */
+export const archivedSessionsBaseKey = (kgID: string | undefined) =>
+  ["sessions", "archived", kgID] as const
+const archivedSessionsKey = (kgID: string, uid: string) =>
+  [...archivedSessionsBaseKey(kgID), uid] as const
 type SidebarSearchPageParam = {
   cursor?: string
   pinnedCursor?: string
@@ -635,6 +670,11 @@ export function ThreadProvider(props: {
         !!principal?.uid &&
         activeKgID() !== undefined &&
         !isOptimisticAgentId(selectedSessionId()) &&
+        // A chat shared with this account is in its owner's directory, so this
+        // one has no item for it. The shared list decides who may open it.
+        !(
+          activeKgID() === "" && getSharedAgentForThread(selectedSessionId())
+        ) &&
         (props.directoryOnly || !loadedLaneSessionById(selectedSessionId())),
       staleTime: 5 * 60 * 1000,
       gcTime: 30 * 60 * 1000,
@@ -686,6 +726,13 @@ export function ThreadProvider(props: {
     () => {
       const id = activeThreadId()
       if (!id || selectedQuery.status !== "error") return undefined
+      // Not in this directory, but the shared list can still have it: stay until
+      // that is known.
+      if (
+        activeKgID() === "" &&
+        (getSharedAgentForThread(id) || isSharedOwnerPending(id))
+      )
+        return undefined
       const error = selectedQuery.error
       return hasErrorStatus(error, 404) || hasErrorStatus(error, 403)
         ? { id, error }
@@ -716,6 +763,40 @@ export function ThreadProvider(props: {
     }
   )
 
+  // A shared chat opened by a link has no row in this account's lanes. Its name
+  // comes from the shared list, for as long as it is open and shared.
+  const openShared = createMemo(
+    () => {
+      const id = activeThreadId()
+      const shared = getSharedAgentForThread(id)
+      return shared && shared.mainThreadId === id ? shared : undefined
+    },
+    { equals: (a, b) => a?.id === b?.id && a?.name === b?.name }
+  )
+  function openSharedAgent(kgID: string): ChatAgent[] {
+    const shared = kgID === "" ? openShared() : undefined
+    return shared ? [sharedChatAgent(shared)] : []
+  }
+
+  // A chat in this account's directory never waits for the shared list.
+  createEffect(
+    () => {
+      const id = activeThreadId()
+      const uid = user()?.uid
+      if (!id || !uid || activeKgID() !== "") return undefined
+      void selectedQuery.dataUpdatedAt
+      void recentQuery.dataUpdatedAt
+      void pinnedQuery.dataUpdatedAt
+      return loadedLaneSessionById(id) ||
+        queryClient.getQueryData(selectedSessionKey("", uid, id))
+        ? { id, uid }
+        : undefined
+    },
+    (own) => {
+      if (own) confirmOwnThread(own.id)
+    }
+  )
+
   onCleanup(
     registerGraphScopedStateReset(() => {
       graphScopeVersion += 1
@@ -743,22 +824,49 @@ export function ThreadProvider(props: {
     if (!uid) throw new Error("Not authenticated")
     const kgID = activeKgID()
     if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-    const res = await fetchWithDittoHeaders(sessionEndpoint(uid, kgID), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: params.title || "",
-        thoughtTrainItems: params.thoughtTrainItems || [],
-        ...(params.metadata ? { metadata: params.metadata } : {}),
-        ...(params.clientRequestID
-          ? { clientRequestID: params.clientRequestID }
-          : {}),
-        allowedTools: params.allowedTools || [],
-        ...(params.welcome ? { welcome: true } : {}),
-      }),
+    const signal = requestDeadline(CREATE_THREAD_TIMEOUT_MS)
+    const request = async () => {
+      const res = await fetchWithDittoHeaders(sessionEndpoint(uid, kgID), {
+        method: "POST",
+        signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: params.title || "",
+          thoughtTrainItems: params.thoughtTrainItems || [],
+          ...(params.metadata ? { metadata: params.metadata } : {}),
+          ...(params.clientRequestID
+            ? { clientRequestID: params.clientRequestID }
+            : {}),
+          allowedTools: params.allowedTools || [],
+          ...(params.welcome ? { welcome: true } : {}),
+        }),
+      })
+      // A gateway can answer 5xx after the chat was made; a 4xx never does.
+      if (!res.ok)
+        throw res.status >= 400 && res.status < 500
+          ? new CreationRefusedError("Failed to create thread")
+          : new Error("Failed to create thread")
+      return SessionSchema.parse(await res.json())
+    }
+    const answer = request().catch((error: unknown) => {
+      // A lost or broken answer doesn't mean the chat wasn't made: show it if
+      // it was.
+      queryClient.invalidateQueries({
+        queryKey: recentSessionsKey(kgID, uid),
+        exact: true,
+      })
+      void refreshAgentDirectoryHeads(queryClient)
+      if (!signal?.aborted) throw error
+      // Some browsers reject with a plain AbortError instead of the reason.
+      throw signal.reason
     })
-    if (!res.ok) throw new Error("Failed to create thread")
-    const data: unknown = await res.json()
+    const { clientRequestID } = params
+    const session = await (clientRequestID
+      ? settleCreation(answer, () =>
+          findCreatedThread(uid, kgID, clientRequestID)
+        )
+      : answer)
+    await saveNewThreadDescription(uid, kgID, session, params.metadata)
     // A brand-new agent is unpinned and has no unread counts yet, so only the
     // recent lane, authoritative counts, and page 1 of the agent directory need
     // refreshing (avoiding redundant pinned/unread refetches and multi-page
@@ -772,10 +880,68 @@ export function ThreadProvider(props: {
       exact: true,
     })
     void refreshAgentDirectoryHeads(queryClient)
-    const session = SessionSchema.parse(data)
-    if (user()?.uid === uid && activeKgID() === kgID)
+    if (user()?.uid === uid && activeKgID() === kgID) {
       registerThreadMetadata(session)
+      if (!kgID) confirmOwnThread(session.id)
+    }
     return session
+  }
+
+  /**
+   * The chat this create request made, or undefined if it isn't there (yet).
+   * Throws when the server couldn't say.
+   */
+  const findCreatedThread = async (
+    uid: string,
+    kgID: string,
+    clientRequestID: string
+  ): Promise<Session | undefined> => {
+    // Another account is signed in now; it can't read this one's chats.
+    if (user()?.uid !== uid) return undefined
+    const res = await fetchWithDittoHeaders(
+      sessionEndpoint(uid, kgID, createdSessionIdFor(clientRequestID)),
+      { signal: requestDeadline(FIND_CREATED_THREAD_TIMEOUT_MS) }
+    )
+    if (res.status === 404) return undefined
+    if (!res.ok) throw new Error("Failed to look for the created thread")
+    return SessionSchema.parse(await res.json())
+  }
+
+  /**
+   * Creating a thread uses its description for the greeting only and does not
+   * store it, so save it the way Edit agent does (DITTO-4168). The agent exists
+   * by now: a failure here is reported, never thrown, or the caller would drop
+   * an agent that was created.
+   */
+  const saveNewThreadDescription = async (
+    uid: string,
+    kgID: string,
+    session: Session,
+    requested: CreateSessionParams["metadata"]
+  ) => {
+    const description = requested?.description
+    if (typeof description !== "string" || !description.trim()) return
+    if (session.metadata?.description === description) return
+    if (user()?.uid !== uid) return
+    // PATCH replaces the metadata, so keep what creation stored in it.
+    const metadata = { ...session.metadata, description }
+    const saved = await fetchWithDittoHeaders(
+      sessionEndpoint(uid, kgID, session.id),
+      {
+        method: "PATCH",
+        signal: requestDeadline(SAVE_DESCRIPTION_TIMEOUT_MS),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ metadata }),
+      }
+    ).then(
+      (res) => res.ok,
+      () => false
+    )
+    if (saved) session.metadata = metadata
+    else if (user()?.uid === uid)
+      toast.error(
+        t(msg("The description wasn't saved. Add it again from Edit agent."))
+      )
   }
 
   const applyThreadTitle = (sessionId: string, title: string) => {
@@ -1034,6 +1200,7 @@ export function ThreadProvider(props: {
       // Directory-only mode has no active global lane to refetch. Publish
       // successful edits to every loaded copy, including registered rows.
       patchSidebarSession(sessionId, patch)
+      patchAgentFromMainThread(kgID, uid, sessionId, params)
       if (patch.status !== undefined && patch.status !== "active") {
         pruneRegisteredSession(sessionId, kgID, uid)
       }
@@ -1057,6 +1224,12 @@ export function ThreadProvider(props: {
           queryKey: ["sessions", kgID, uid],
           refetchType: inScope() ? "active" : "none",
         })
+        if (params.status !== undefined) {
+          refreshArchivedSessions(kgID, uid, {
+            removedId: params.status === "archived" ? undefined : sessionId,
+            refetchType: inScope() ? "active" : "none",
+          })
+        }
       }
     }
   }
@@ -1148,6 +1321,55 @@ export function ThreadProvider(props: {
     return cachedDirectoryStateFor(kgID, uid, session).agent
   }
 
+  /**
+   * An agent takes its name and description from its main thread, so saving
+   * them on that thread renames the agent too. The sidebar draws the cached
+   * agent, not the thread, and re-reading a long directory page by page can be
+   * slow or fail: carry the saved values over now (DITTO-4104).
+   */
+  function patchAgentFromMainThread(
+    kgID: string,
+    uid: string,
+    sessionId: string,
+    params: UpdateSessionParams
+  ) {
+    // The server keeps the agent's name when the thread's title is blank.
+    const name = params.title?.trim() ? params.title : undefined
+    const description = params.metadata?.description
+    if (name === undefined && description === undefined) return
+    const cached = [
+      ...queryClient
+        .getQueriesData<InfiniteData<ChatSidebarList>>({
+          queryKey: ["sessions", kgID, uid, "agent-directory"],
+        })
+        .flatMap(
+          ([, data]) => data?.pages.flatMap((page) => page.agents) ?? []
+        ),
+      ...queryClient
+        .getQueriesData<{ agents: ChatAgent[] }>({
+          queryKey: [CHAT_AGENTS_QUERY_KEY],
+        })
+        .flatMap(([, data]) => data?.agents ?? []),
+    ]
+    const agent = cached.find(
+      (candidate) =>
+        candidate.mainThreadId === sessionId && (candidate.kgId || "") === kgID
+    )
+    if (!agent) return
+    applyUpdatedChatAgentToCache(
+      queryClient,
+      {
+        ...agent,
+        ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined
+          ? { metadata: { ...agent.metadata, description } }
+          : {}),
+      },
+      uid
+    )
+    queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
+  }
+
   function agentUnreadSignature(agent: ChatAgent): string {
     return JSON.stringify([agent.unreadChats ?? 0, agent.unreadMessages ?? 0])
   }
@@ -1220,6 +1442,7 @@ export function ThreadProvider(props: {
       ...loadedLaneSessions(kgID, uid),
       ...(!props.directoryOnly ? selectedItems : []),
       ...registeredSessions(),
+      ...openSharedAgent(kgID).map(synthesizeAgentMainThread),
     ])
   }
 
@@ -1245,6 +1468,7 @@ export function ThreadProvider(props: {
       ...(unread?.pages.flatMap((page) => page.agents) ?? []),
       ...(selected?.agents ?? []),
       ...registeredAgents(),
+      ...openSharedAgent(kgID),
     ])
   }
 
@@ -2165,6 +2389,31 @@ export function ThreadProvider(props: {
   const threadActivityAt = (sessionID: string): string | undefined =>
     cachedSessionById(sessionID)?.lastActivityAt
 
+  /**
+   * Refresh the Archive page's list after a write changed what belongs in it.
+   * `removedId` leaves the loaded list at once, so a failed or slow refetch
+   * cannot keep offering a row that is already gone.
+   */
+  const refreshArchivedSessions = (
+    kgID: string,
+    uid: string,
+    options: { removedId?: string; refetchType?: "active" | "none" } = {}
+  ) => {
+    const queryKey = archivedSessionsKey(kgID, uid)
+    const { removedId, refetchType = "active" } = options
+    if (removedId !== undefined) {
+      queryClient.setQueryData<SessionList>(queryKey, (old) =>
+        old?.items.some((session) => session.id === removedId)
+          ? {
+              ...old,
+              items: old.items.filter((session) => session.id !== removedId),
+            }
+          : undefined
+      )
+    }
+    queryClient.invalidateQueries({ queryKey, exact: true, refetchType })
+  }
+
   const deleteThread = async (sessionId: string): Promise<void> => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
@@ -2186,6 +2435,7 @@ export function ThreadProvider(props: {
       setActiveThreadIdSignal(null) // back to main thread
     }
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    refreshArchivedSessions(kgID, uid, { removedId: sessionId })
     // Drop only the deleted thread's feed; every other thread's cache is still
     // valid and refetching all of them made the next few switches cold.
     queryClient.removeQueries({
@@ -2242,9 +2492,18 @@ export function ThreadProvider(props: {
     session: Session,
     agents: readonly ChatAgent[] = []
   ) => {
-    setRegisteredSessions((previous) => dedupeSessions([session, ...previous]))
+    // Keep a new agent beside its placeholder here: dedupeSessions/dedupeAgents
+    // would drop it, and the placeholder is unregistered next. Readers dedupe.
+    setRegisteredSessions((previous) => [
+      session,
+      ...previous.filter(({ id }) => id !== session.id),
+    ])
     if (agents.length > 0) {
-      setRegisteredAgents((previous) => dedupeAgents([...agents, ...previous]))
+      const added = new Set(agents.map(({ id }) => id))
+      setRegisteredAgents((previous) => [
+        ...agents,
+        ...previous.filter(({ id }) => !added.has(id)),
+      ])
     }
   }
 

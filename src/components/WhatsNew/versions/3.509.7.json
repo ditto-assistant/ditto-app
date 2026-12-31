@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep project changes while saving",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Protect project selections during a save",
+          "description": "Changes you make to project selections are no longer lost when an earlier save finishes. Closing the Projects dialog also won't close another dialog you opened while the save was in progress."
+        }
+      ]
+    }
+  ]
+}

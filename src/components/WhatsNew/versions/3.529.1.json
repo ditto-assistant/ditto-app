@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the parent epic menu compact",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Long to-do titles no longer stretch the menu",
+          "description": "The parent epic menu now stays a consistent width, and Ditto truncates long to-do titles with an ellipsis."
+        }
+      ]
+    }
+  ]
+}

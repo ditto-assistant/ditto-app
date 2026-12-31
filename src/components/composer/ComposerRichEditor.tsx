@@ -3,6 +3,7 @@ import { Paragraph } from "@tiptap/extension-paragraph"
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands"
 import { Fragment, type Node as ProseMirrorNode, Slice } from "@tiptap/pm/model"
 import { NodeSelection, TextSelection } from "@tiptap/pm/state"
+import { pictureRepeatsText } from "@/lib/clipboardFiles"
 import { isDesktopApp } from "@/lib/platform"
 import StarterKit from "@tiptap/starter-kit"
 import {
@@ -63,6 +64,7 @@ import {
 import type { ComposerContextMention } from "@/lib/contextMentions"
 import { findMemoryLinks } from "@/lib/memoryLinks"
 import { cn } from "@/lib/utils"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const SURROUND_CLOSE: Record<string, string> = {
   "(": ")",
@@ -440,6 +442,18 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
     return true
   }
 
+  const splitLine = (instance: Editor, inList: boolean) => {
+    if (inList && splitOrLiftListItem(instance, collapseShownMarkdownSource)) {
+      return true
+    }
+    return instance
+      .chain()
+      .command(collapseShownMarkdownSource)
+      .command(({ state, dispatch }) => splitBlockKeepMarks(state, dispatch))
+      .scrollIntoView()
+      .run()
+  }
+
   onSettled(() => {
     if (!hostEl || disposed) return
 
@@ -452,15 +466,22 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
       enablePasteRules: false,
       editorProps: {
         handleKeyDown: (view, event) => {
-          if (event.isComposing || event.keyCode === 229) {
+          if (isComposingKey(event)) {
             return false
           }
 
           const currentProps = readProps()
 
-          // When the @ mention / skill picker is open, delegate navigation/selection/Esc to SendMessage first.
+          // Shift+Enter still belongs to the editor's normal line splitting.
+          const lineBreak =
+            event.key === "Enter" &&
+            event.shiftKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey
           if (
             currentProps.mentionActive &&
+            !lineBreak &&
             ["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"].includes(
               event.key
             )
@@ -583,20 +604,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
             if (wantsNewline) {
               event.preventDefault()
               event.stopPropagation()
-              if (
-                inList &&
-                splitOrLiftListItem(instance, collapseShownMarkdownSource)
-              ) {
-                return true
-              }
-              return instance
-                .chain()
-                .command(collapseShownMarkdownSource)
-                .command(({ state, dispatch }) =>
-                  splitBlockKeepMarks(state, dispatch)
-                )
-                .scrollIntoView()
-                .run()
+              return splitLine(instance, inList)
             }
 
             // Plain Enter in send mode: collapse revealed markers before SendMessage reads `.value` & submits.
@@ -681,10 +689,11 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
             return true
           }
           if (
-            (clipboard.files && clipboard.files.length > 0) ||
-            Array.from(clipboard.items ?? []).some(
-              (item) => item.kind === "file"
-            )
+            ((clipboard.files && clipboard.files.length > 0) ||
+              Array.from(clipboard.items ?? []).some(
+                (item) => item.kind === "file"
+              )) &&
+            !pictureRepeatsText(clipboard)
           ) {
             return delegate()
           }
@@ -788,6 +797,23 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
       selectionEnd: {
         configurable: true,
         get: () => readSelectionOffsets().end,
+      },
+      insertLineBreak: {
+        configurable: true,
+        value: () => {
+          const { view } = instance
+          if (!view.editable || view.composing) return
+          if (selectionInOneCodeBlock(view.state)) {
+            newlineInCode(view.state, (tr) =>
+              view.dispatch(tr.scrollIntoView())
+            )
+            return
+          }
+          splitLine(
+            instance,
+            listItemTypeAt(view.state.selection.$from) !== null
+          )
+        },
       },
       setSelectionRange: {
         configurable: true,

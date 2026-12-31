@@ -76,6 +76,11 @@ const setBrowserMinimized = (next: boolean) => {
   browserAutoExpanded = false
   setBrowserMinimizedSignal(next)
 }
+/**
+ * Whether the person is driving the live computer, or watching Ditto drive it.
+ * Watching keeps stray clicks out of Ditto's work.
+ */
+const [browserUserControl, setBrowserUserControl] = createSignal(false)
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
@@ -249,10 +254,10 @@ const [filesMemoryView, setFilesMemoryView] =
   createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
 
-const requestNewChatRaw = () => {
-  clearActiveGroupChat()
-  setMainSurface("new-chat")
-}
+// setMainSurface clears the active group chat once the leave is allowed. A
+// clear here would run first and lose the group chat when a guarded leave is
+// cancelled.
+const requestNewChatRaw = () => setMainSurface("new-chat")
 const requestMainAgentRaw = () => {
   clearActiveGroupChat()
   setMainSurface("chat")
@@ -309,7 +314,11 @@ const requestLocalComputerLiveView = (target: RequestedLocalComputer) => {
   setBrowserMinimizedSignal(false)
   setBrowserOpen(true)
 }
-const requestBrowser = (session?: BrowserSession) => {
+const requestBrowser = (
+  session?: BrowserSession,
+  options: { control?: boolean } = {}
+) => {
+  setBrowserUserControl(options.control === true)
   setRequestedLocalComputer(undefined)
   applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
@@ -326,6 +335,7 @@ const closeBrowser = () => {
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
   setRequestedLocalComputer(undefined)
+  setBrowserUserControl(false)
   setBrowserAutoOpenSuppressed(true)
 }
 /** Open the live browser/computer desktop for an agent-driven tool call. */
@@ -333,6 +343,10 @@ const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
   const alreadyOpen = browserOpen()
   const typing = isUserActivelyTyping()
+  // Control belongs to the session it was taken on, not to the next one.
+  if (session?.id !== requestedBrowserSession()?.id) {
+    setBrowserUserControl(false)
+  }
   applyRequestedBrowserSession(session, true)
   if (!isUserPresent()) {
     // Nobody is watching: show that the agent is on the computer without
@@ -514,7 +528,11 @@ const requestThreadView = (): void => {
  * window.location.assign() would reload the app and still not open the thread.
  */
 export interface RequestedThread {
-  question?: { uid: string; runId: string; stepRunId: string; pairId: string }
+  /** The card to show: a workflow's question or an approval. */
+  question?: { uid: string; pairId: string } & (
+    | { runId: string; stepRunId: string; approvalId?: undefined }
+    | { approvalId: string; runId?: undefined; stepRunId?: undefined }
+  )
   graphId: string
   sessionId: string
 }
@@ -615,6 +633,7 @@ export type SettingsSurfaceTab =
   | "archived"
   | "ditto-code"
   | "local-computer"
+  | "launcher"
   | "models"
   | "voice"
   | "storage"
@@ -655,6 +674,7 @@ export const normalizeSettingsSurfaceTab = (
     case "archived":
     case "ditto-code":
     case "local-computer":
+    case "launcher":
     case "models":
     case "voice":
     case "storage":
@@ -808,7 +828,12 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
 }
 
 // --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
-export type MemoriesTab = "map" | "subjects" | "insights" | "facts"
+export type MemoriesTab =
+  | "map"
+  | "subjects"
+  | "insights"
+  | "facts"
+  | "decisions"
 
 const normalizeMemoriesTab = (
   value: string | null | undefined
@@ -816,7 +841,8 @@ const normalizeMemoriesTab = (
   value === "map" ||
   value === "subjects" ||
   value === "insights" ||
-  value === "facts"
+  value === "facts" ||
+  value === "decisions"
     ? value
     : null
 
@@ -888,6 +914,8 @@ export {
   browserOpen,
   browserMinimized,
   setBrowserMinimized,
+  browserUserControl,
+  setBrowserUserControl,
   requestedBrowserSession,
   consumeRequestedBrowserSessionFresh,
   clearRequestedBrowserSession,

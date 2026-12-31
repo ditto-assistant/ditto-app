@@ -167,7 +167,7 @@
   }
 }
 
-/* --- 2. Setup Instructions (Providers) ----------------------------------- */
+/* --- 2. Setup instructions (Providers) ----------------------------------- */
 
 .mcp-setup-body {
   display: grid;
@@ -620,6 +620,87 @@
   .mcp-inline-copy-btn {
     min-height: 44px;
     padding: 6px 12px;
+  }
+
+  /* When expanded on phones, move "Create key" / "Cancel" below the
+     description so the Manage API keys copy keeps full width beside the
+     disclosure indicator. */
+  .mcp-keys-disclosure.is-open > .settings-action-row,
+  .settings-panel-system
+    .mcp-keys-disclosure.is-open
+    > .settings-action-row[data-has-icon="true"] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 12px;
+    row-gap: 10px;
+  }
+
+  .mcp-keys-disclosure.is-open > .settings-action-row > .settings-row-icon,
+  .settings-panel-system
+    .mcp-keys-disclosure.is-open
+    > .settings-action-row[data-has-icon="true"]
+    > .settings-row-icon {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 2px;
+  }
+
+  .mcp-keys-disclosure.is-open > .settings-action-row > .settings-row-copy,
+  .settings-panel-system
+    .mcp-keys-disclosure.is-open
+    > .settings-action-row[data-has-icon="true"]
+    > .settings-row-copy {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .mcp-keys-disclosure.is-open > .settings-action-row > .settings-row-meta,
+  .settings-panel-system
+    .mcp-keys-disclosure.is-open
+    > .settings-action-row[data-has-icon="true"]
+    > .settings-row-meta {
+    display: contents;
+  }
+
+  .mcp-keys-disclosure.is-open
+    > .settings-action-row
+    > .settings-row-meta
+    > .settings-row-trailing,
+  .settings-panel-system
+    .mcp-keys-disclosure.is-open
+    > .settings-action-row[data-has-icon="true"]
+    > .settings-row-meta
+    > .settings-row-trailing {
+    position: relative;
+    z-index: 2;
+    grid-column: 3;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 6px;
+    pointer-events: none;
+  }
+
+  .mcp-keys-disclosure.is-open
+    > .settings-action-row
+    > .settings-row-meta
+    > .settings-row-action,
+  .settings-panel-system
+    .mcp-keys-disclosure.is-open
+    > .settings-action-row[data-has-icon="true"]
+    > .settings-row-meta
+    > .settings-row-action {
+    position: relative;
+    z-index: 2;
+    grid-column: 2 / -1;
+    grid-row: 2;
+    width: auto;
+    max-width: none;
+    margin-left: 0;
+    justify-content: flex-start;
+    pointer-events: auto;
   }
 }
 

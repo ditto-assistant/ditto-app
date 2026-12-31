@@ -97,12 +97,14 @@ describe("shared Settings navigation", () => {
       "Models",
       "On this computer",
       "Workflows",
+      "Email sequences",
       "Connectors",
+      "Email sequences",
       "General",
     ])
       expect(screen.getByRole("tab", { name })).toBeInTheDocument()
     // One entry per page, not per tab.
-    expect(screen.getAllByRole("tab")).toHaveLength(14)
+    expect(screen.getAllByRole("tab")).toHaveLength(15)
     expect(screen.queryByRole("tab", { name: "Ditto Code" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Agents" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Appearance" })).toBeNull()
@@ -135,6 +137,10 @@ describe("shared Settings navigation", () => {
 
     // Arrow keys move from the active tab's page, not from a missing entry.
     general.focus()
+    expect(
+      await fireEvent.keyDown(general, { key: "ArrowDown", altKey: true })
+    ).toBe(true)
+    expect(general).toHaveFocus()
     await fireEvent.keyDown(general, { key: "ArrowDown" })
     flush()
     expect(select).toHaveBeenLastCalledWith("general")

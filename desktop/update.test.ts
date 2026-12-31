@@ -764,6 +764,8 @@ describe("desktop updater wiring", () => {
     expect(instance.setFeedURL).toHaveBeenCalledWith({
       provider: "generic",
       url: base,
+      // GitHub refuses several ranges in one request.
+      useMultipleRangeRequest: false,
     })
     expect(await api.handle("download", sender)).toMatchObject({
       kind: "ready",

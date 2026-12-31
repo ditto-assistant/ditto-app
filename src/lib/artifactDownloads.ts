@@ -1,5 +1,10 @@
+import { parseDittoLink } from "@/lib/ditto-links"
 import { isNativePlatform } from "@/lib/platform"
 import { toast } from "@/lib/toast"
+import {
+  extractExternalImageHost,
+  isFirstPartyAutoLoadImageSrc,
+} from "@/lib/trustedImageUrl"
 
 const PAGE_WIDTH = 612
 const PAGE_HEIGHT = 792
@@ -47,6 +52,8 @@ type MarkdownToPdfOptions = {
   resolveImageURL?: (
     src: string
   ) => Promise<string | undefined> | string | undefined
+  /** The person agreed to load images from other websites. */
+  includeExternalImages?: boolean
 }
 
 // Path separators, Windows-reserved punctuation and ASCII control characters
@@ -120,22 +127,26 @@ export const downloadBlob = (blob: Blob, filename: string) => {
 
 const decodeMarkdownEntities = (value: string) =>
   value
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    // Last, so "&amp;lt;" reads "&lt;" and is not decoded a second time.
+    .replace(/&amp;/g, "&")
 
+// Tags are removed before entities are decoded: "&lt;b&gt;" is text the author
+// escaped, not a tag. The result is drawn as PDF text and never parsed as HTML.
 const markdownLineToText = (line: string) =>
-  decodeMarkdownEntities(line)
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/~~(.*?)~~/g, "$1")
-    .replace(/<[^>]+>/g, "")
-    .trim()
+  decodeMarkdownEntities(
+    line
+      .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/(\*\*|__)(.*?)\1/g, "$2")
+      .replace(/(\*|_)(.*?)\1/g, "$2")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/~~(.*?)~~/g, "$1")
+      .replace(/<[^>]+>/g, "")
+  ).trim()
 
 const wrapText = (text: string, maxChars: number) => {
   if (!text) return [""]
@@ -524,13 +535,19 @@ const defaultLoadImage = async (src: string): Promise<PdfImageAsset | null> => {
   if (/^data:image\//i.test(src)) return toJpegImageAsset(src)
   if (typeof fetch === "undefined") return null
   try {
-    const response = await fetch(src)
+    const response = await fetch(src, { referrerPolicy: "no-referrer" })
     if (!response.ok) return null
     return toJpegImageAsset(await response.blob())
   } catch {
     return null
   }
 }
+
+// An image written into the document itself (data:) loads nothing.
+const isExternalImage = (src: string) =>
+  !/^data:image\//i.test(src) &&
+  !parseDittoLink(src) &&
+  !isFirstPartyAutoLoadImageSrc(src)
 
 const resolveImageLines = async (
   lines: PdfLine[],
@@ -539,6 +556,7 @@ const resolveImageLines = async (
   await Promise.all(
     lines.map(async (line) => {
       if (line.type !== "image") return
+      if (!options.includeExternalImages && isExternalImage(line.src)) return
       const resolvedSrc =
         (await options.resolveImageURL?.(line.src)) ?? line.src
       const image = await (options.loadImage ?? defaultLoadImage)(resolvedSrc)
@@ -811,6 +829,18 @@ const pdfStringToBytes = (pdf: string) => {
   return bytes
 }
 
+/** Other websites that a PDF of this document would load images from. */
+export const externalImageHosts = (markdown: string): string[] => [
+  ...new Set(
+    markdownToPdfLines(markdown).flatMap((line) =>
+      line.type === "image" && isExternalImage(line.src)
+        ? [extractExternalImageHost(line.src)]
+        : []
+    )
+  ),
+]
+
+/** Images from other websites are left out unless the person agreed to them. */
 export const markdownToPdfBlob = async (
   markdown: string,
   _title?: string,

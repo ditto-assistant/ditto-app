@@ -60,6 +60,11 @@ export interface PromptRequestContext {
   platform: string
   androidStreamingModeration: string
   timezoneOffset: number
+  /**
+   * This app can show a message inside the running reply (`chat.user_message`),
+   * so the backend may put one sent mid-reply there.
+   */
+  showsJoinedMessages: true
 }
 
 export function getPromptRequestContext(
@@ -75,6 +80,7 @@ export function getPromptRequestContext(
         ? ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
         : "",
     timezoneOffset: getUserTimezoneOffset(),
+    showsJoinedMessages: true,
   }
 }
 
@@ -161,6 +167,15 @@ export interface TokenUsage {
   excludedToolGroups?: string[]
   blockedSideEffects?: BlockedSideEffect[]
   memoryComputation?: MemoryComputationSummary
+  /**
+   * Set when a model call in the turn was long enough to pay the model's
+   * long-prompt rate: from `thresholdTokens` of input, input costs
+   * `inputRateMultiplier` times the usual rate.
+   */
+  longPrompt?: {
+    thresholdTokens: number
+    inputRateMultiplier: number
+  }
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number

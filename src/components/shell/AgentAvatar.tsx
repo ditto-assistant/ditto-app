@@ -2,22 +2,43 @@ import { createSignal, Show } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
-import {
-  centeredMarkSize,
-  createOnScreen,
-  storedPaperLook,
-} from "./PaperAvatar"
+import type { PixelWish } from "@/components/pixel3d/studio"
+import { centeredMarkSize, createOnScreen } from "./avatarMark"
 import PixelAvatar, {
   PIXEL_PALETTES,
   pixelLookFor,
+  restingPixel,
   storedPixelLook,
 } from "./PixelAvatar"
+import { storedPaperLook } from "./storedPaperLook"
 
 /** A stable 0–359 hue per agent id, so a bot keeps its colour everywhere. */
 export function agentHue(id: string): number {
   let hash = 0
   for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0
   return Math.abs(hash) % 360
+}
+
+function agentPixelLook(agent: ChatAgent) {
+  const description = agent.metadata.description
+  return pixelLookFor({
+    id: agent.id,
+    kind: agent.kind,
+    name: agent.name,
+    description: typeof description === "string" ? description : "",
+    paperLook: storedPaperLook(agent.metadata.avatar),
+    pixelLook: storedPixelLook(agent.metadata.avatar),
+  })
+}
+
+/** The colour an agent's Pixel wears, for surfaces about that agent. */
+export function agentAccent(agent: ChatAgent): string {
+  return PIXEL_PALETTES[agentPixelLook(agent).color].accent
+}
+
+/** An agent's small Pixel at rest, to draw outside the app (the launcher). */
+export function agentPixelWish(agent: ChatAgent, size: number): PixelWish {
+  return restingPixel(agentPixelLook(agent), agent.id, size)
 }
 
 /**
@@ -35,25 +56,19 @@ export default function AgentAvatar(props: {
   active?: boolean
   /** Optional live emotive mood (e.g. from the active Jev emote stream). */
   mood?: ChatEmoteMood
+  /** On the home screen or in the left pane, among other agents. */
+  listed?: boolean
 }) {
   const logoKey = () => {
     const value = props.agent.metadata.logoKey
     return typeof value === "string" ? value : ""
   }
+  const isPixel = () => !logoKey()
+  const pixelLook = () => agentPixelLook(props.agent)
   const description = () => {
     const value = props.agent.metadata.description
     return typeof value === "string" ? value : ""
   }
-  const isPixel = () => !logoKey()
-  const pixelLook = () =>
-    pixelLookFor({
-      id: props.agent.id,
-      kind: props.agent.kind,
-      name: props.agent.name,
-      description: description(),
-      paperLook: storedPaperLook(props.agent.metadata.avatar),
-      pixelLook: storedPixelLook(props.agent.metadata.avatar),
-    })
   const accentColor = () => PIXEL_PALETTES[pixelLook().color].accent
 
   // PixelAvatar pauses itself; an external connector mark that rocks needs its
@@ -99,6 +114,7 @@ export default function AgentAvatar(props: {
             working={props.working}
             active={props.active}
             mood={props.mood}
+            listed={props.listed}
           />
         }
       >

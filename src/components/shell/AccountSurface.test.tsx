@@ -18,6 +18,7 @@ import { TranslationProvider } from "solid-translate"
 import { createMemo, createSignal, flush, Loading } from "solid-js"
 import { SettingsSurfaceContent } from "@/components/modals/Settings/Settings"
 import { preloadSettingsPage } from "@/components/modals/Settings/settingsPages"
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import AccountSurface from "./AccountSurface"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 
@@ -461,7 +462,7 @@ describe("AccountSurface", () => {
         screen.queryByRole("textbox", { name: "First name" })
       ).not.toBeInTheDocument()
       await fireEvent.click(
-        screen.getByRole("button", { name: "Back to Account" })
+        screen.getByRole("button", { name: "Back to account" })
       )
       expect(
         screen.queryByTestId("account-settings-hub")
@@ -471,6 +472,33 @@ describe("AccountSurface", () => {
           screen.getByRole("button", { name: "Account settings" })
         ).toHaveFocus()
       )
+    }
+  )
+
+  it.each([true, false])(
+    "backs out of Account settings on Escape before leaving Settings (desktop=%s)",
+    async (desktop) => {
+      mocks.isDesktop = desktop
+      const { unmount } = renderAccountLanding()
+      expect(runSettingsEscapeStep()).toBe(false)
+      const openDetail = () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Account settings" })
+        )
+      await openDetail()
+      expect(screen.getByTestId("account-settings-hub")).toBeVisible()
+      expect(runSettingsEscapeStep()).toBe(true)
+      flush()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Account settings" })
+        ).toHaveFocus()
+      )
+      expect(runSettingsEscapeStep()).toBe(false)
+
+      await openDetail()
+      unmount()
+      expect(runSettingsEscapeStep()).toBe(false)
     }
   )
 
@@ -547,9 +575,9 @@ describe("AccountSurface", () => {
 
     expect(screen.getByText("Storage settings")).toBeInTheDocument()
     expect(
-      screen.queryByRole("heading", { name: "Private Storage" })
+      screen.queryByRole("heading", { name: "Private storage" })
     ).toBeNull()
-    expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Back to account" })).toBeNull()
   })
 
   it("shows an unavailable plan after an initial profile request settles without data", () => {
@@ -920,7 +948,7 @@ describe("AccountSurface", () => {
       screen.queryByRole("button", { name: "Back to Settings" })
     ).toBeNull()
     expect(
-      screen.queryByRole("heading", { name: "Private Storage" })
+      screen.queryByRole("heading", { name: "Private storage" })
     ).toBeNull()
     expect(
       screen.queryByRole("button", { name: "Open settings navigation" })
@@ -1272,6 +1300,38 @@ describe("AccountSurface", () => {
     expect(screen.getByText("Manage plan")).toBeInTheDocument()
   })
 
+  it.each([
+    {
+      planKey: "free",
+      planName: "Free",
+      label: "Compare Pay as you go, Plus and Pro",
+    },
+    { planKey: "payg", planName: "Flex", label: "Pay as you go" },
+  ])("names the $planKey plan Pay as you go", ({ label, ...plan }) => {
+    mocks.settingsTab = "general"
+    mocks.billing = {
+      status: "active",
+      billingModel: "flexible_credits",
+      ...plan,
+    }
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <AccountSurface settingsSurface={<div>Account settings</div>} />
+      </ShellNavigationContext>
+    ))
+
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(/\bFree\b/)).toBeNull()
+    expect(screen.queryByText(/Flex/)).toBeNull()
+  })
+
   it("switches between saved Ditto accounts from the visible Account page", async () => {
     mocks.settingsTab = "general"
 
@@ -1308,8 +1368,18 @@ describe("AccountSurface", () => {
     })
     expect(workAccount).toHaveFocus()
 
+    const checkEnter = (button: HTMLElement) => {
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(button, held)).toBe(false)
+      expect(fireEvent.keyDown(button, { ...held, keyCode: 229 })).toBe(true)
+      fireEvent.keyUp(button, { key: "Enter" })
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+      fireEvent.keyUp(button, { key: "Enter" })
+    }
+    checkEnter(workAccount)
     await fireEvent.keyDown(accountMenu, { key: "ArrowDown" })
     expect(addAccount).toHaveFocus()
+    checkEnter(addAccount)
     await fireEvent.keyDown(accountMenu, { key: "ArrowUp" })
     expect(workAccount).toHaveFocus()
 
@@ -1317,6 +1387,7 @@ describe("AccountSurface", () => {
     await Promise.resolve()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(trigger).toHaveFocus()
+    checkEnter(trigger)
 
     await fireEvent.click(trigger)
     workAccount = screen.getByRole("menuitem", {
@@ -1360,6 +1431,37 @@ describe("AccountSurface", () => {
     )
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     consoleError.mockRestore()
+  })
+
+  it("reports a late switch failure after the account chooser closes", async () => {
+    const pending = Promise.withResolvers<void>()
+    mocks.switchAccount.mockReturnValueOnce(pending.promise)
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      renderAccountLanding()
+      const trigger = screen.getByRole("button", { name: /switch account/i })
+      await fireEvent.click(trigger)
+      await fireEvent.click(
+        screen.getByRole("menuitem", { name: /switch to work account/i })
+      )
+      await fireEvent.click(trigger)
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+      const next = screen.getByRole("button", { name: "Account settings" })
+      next.focus()
+      pending.reject(new Error("offline"))
+      await Promise.resolve()
+      flush()
+      expect(screen.queryByRole("alert")).toHaveTextContent(
+        "Couldn’t switch accounts. Please try again."
+      )
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(next).toHaveFocus()
+      await fireEvent.click(trigger)
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(screen.getByRole("menu")).toBeVisible()
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 
   it("keeps all account actions disabled while a switch is pending", async () => {

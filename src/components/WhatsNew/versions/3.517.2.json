@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflows with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Restore removed steps and understand blocked moves",
+          "description": "You can undo removing a workflow step. The editor now explains why it cannot move a step."
+        }
+      ]
+    }
+  ]
+}

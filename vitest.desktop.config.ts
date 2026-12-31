@@ -7,6 +7,7 @@ export default defineConfig({
       "desktop/*.test.ts",
       "desktop/agentTraces/**/*.test.ts",
       "desktop/identity/**/*.test.ts",
+      "desktop/launcher/**/*.test.ts",
       "desktop/transport/**/*.test.ts",
     ],
     // Avoid competing filesystem fixtures on Windows runners.

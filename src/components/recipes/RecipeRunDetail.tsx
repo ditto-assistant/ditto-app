@@ -23,7 +23,6 @@ import {
 } from "lucide-solid"
 import {
   Component,
-  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -52,6 +51,7 @@ import {
 } from "@/components/workflows/outlineResults"
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { literalTags } from "@/lib/literalTags"
 import { NextStepsList } from "./NextSteps"
 import Spinner from "@/components/ui/Spinner"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -80,6 +80,8 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import { AddCreditsAction } from "@/components/workflows/AddCreditsAction"
+import { AccountReach } from "@/components/apps/ConnectionReach"
 import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
@@ -95,6 +97,7 @@ import {
 } from "./RecipeCanvas"
 import {
   ACTIVE_RUN_STATUSES,
+  addCreditsFixes,
   elapsedMs,
   emptyRunTone,
   findNextSteps,
@@ -119,6 +122,7 @@ import {
   triggerLabel,
   upcomingSteps,
 } from "./runPresentation"
+import { useRunClock } from "./runClock"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -181,7 +185,13 @@ export const RecipeRunDetail: Component<{
       : undefined
   }
   const resolve = useResolveRecipeAction()
-  const [resolvingId, setResolvingId] = createSignal<string | null>(null)
+  const [resolving, setResolving] = createSignal<{
+    actionId: string
+    stepRunId: string
+    toolName: string
+    mode: "apply" | "always" | "reject"
+    count: number
+  } | null>(null)
   const answer = useAnswerRecipeRun()
 
   const run = () => queryData(detail)
@@ -226,25 +236,17 @@ export const RecipeRunDetail: Component<{
     const s = status()
     return !!s && ACTIVE_RUN_STATUSES.has(s)
   }
-  // Polling refreshes the run every few seconds; this local 1s tick only keeps
-  // the elapsed clock honest between polls, and stops once the run settles.
-  const [now, setNow] = createSignal(Date.now())
-  createEffect(isActive, (active) => {
-    if (!active) return
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  })
+  const now = useRunClock(() => props.runId, detail, isActive)
   const runElapsed = () => {
     const r = run()
     if (!r) return null
     // A settled run with no finish time has no honest duration.
     if (!isActive() && !r.finishedAt) return null
-    return elapsedMs(
-      r.startedAt ?? r.createdAt,
-      isActive() ? null : r.finishedAt,
-      now()
-    )
+    // Not startedAt: the backend moves it forward on every resume and every
+    // minute of work, as proof the run is alive.
+    if (!isActive()) return elapsedMs(r.createdAt, r.finishedAt)
+    const at = now()
+    return at == null ? null : elapsedMs(r.createdAt, null, at)
   }
 
   const trigger = () => props.trigger ?? run()?.trigger
@@ -335,7 +337,7 @@ export const RecipeRunDetail: Component<{
     showFlow() ? recipeToCanvasNodes(recipeData()!, t) : []
   )
   const canvasEdges = createMemo(() =>
-    showFlow() ? recipeToCanvasEdges(recipeData()!) : []
+    showFlow() ? recipeToCanvasEdges(recipeData()!, t) : []
   )
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")
@@ -348,19 +350,43 @@ export const RecipeRunDetail: Component<{
   // in the same run starts clean.
   const question = createMemo(() => pendingQuestion(run()))
 
+  // How many pending calls share this one's tool on the same step: "Always
+  // allow" answers them all, which is the difference between one click and
+  // twelve.
+  const sameTool = (a: RecipeProposedAction) =>
+    pending().filter(
+      (p) => p.toolName === a.toolName && p.stepRunId === a.stepRunId
+    ).length
+
   const act = (a: RecipeProposedAction, apply: boolean, always = false) => {
-    setResolvingId(a.id)
+    if (resolving()) return
+    const mode = !apply ? "reject" : always ? "always" : "apply"
+    const count = always ? sameTool(a) : 1
+    setResolving({
+      actionId: a.id,
+      stepRunId: a.stepRunId,
+      toolName: a.toolName,
+      mode,
+      count,
+    })
     resolve
       .mutate({ actionId: a.id, apply, always, runId: props.runId })
       .catch(() => {})
       .finally(() => {
-        setResolvingId(null)
+        setResolving(null)
       })
   }
-  // How many pending calls share this one's tool: "Always allow" answers them
-  // all, which is the difference between one click and twelve.
-  const sameTool = (a: RecipeProposedAction) =>
-    pending().filter((p) => p.toolName === a.toolName).length
+
+  const isActionResolving = (a: RecipeProposedAction) => {
+    const r = resolving()
+    if (!r) return false
+    if (r.actionId === a.id) return true
+    return (
+      r.mode === "always" &&
+      r.toolName === a.toolName &&
+      r.stepRunId === a.stepRunId
+    )
+  }
 
   return (
     <div class={viewStack}>
@@ -488,14 +514,47 @@ export const RecipeRunDetail: Component<{
                     this step use that tool without asking again.
                   </T>
                 </p>
+                <Show when={resolving()}>
+                  {(active) => (
+                    <Show
+                      when={active().mode === "always" && active().count > 1}
+                    >
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        class="mt-3 flex items-center gap-2 rounded-lg border border-border bg-background/80 px-3 py-2 text-sm text-foreground"
+                      >
+                        <LoaderCircle
+                          size={15}
+                          aria-hidden="true"
+                          class="shrink-0 text-muted-foreground motion-safe:animate-spin"
+                        />
+                        <span>
+                          <T>Applying…</T>
+                          {" · "}
+                          {toolLabel(active().toolName, t)} ({active().count})
+                        </span>
+                      </div>
+                    </Show>
+                  )}
+                </Show>
                 <div class="mt-3 flex flex-col gap-3">
                   <For each={pending()}>
                     {(a) => {
                       const context = createUniqueId()
                       const step = () =>
                         steps().find((s) => s.id === a.stepRunId)?.name
+                      const busy = () => isActionResolving(a)
+                      const isDirect = () => resolving()?.actionId === a.id
+                      const mode = () => resolving()?.mode
                       return (
-                        <div class="rounded-lg border border-border bg-background p-3">
+                        <div
+                          class={cn(
+                            "rounded-lg border border-border bg-background p-3 transition-opacity",
+                            busy() && !isDirect() && "opacity-70"
+                          )}
+                          aria-busy={busy() ? "true" : undefined}
+                        >
                           <div id={context}>
                             <p class={itemTitle}>
                               {toolLabel(a.toolName, t)}
@@ -511,9 +570,19 @@ export const RecipeRunDetail: Component<{
                             <PrimaryAction
                               aria-describedby={context}
                               onClick={() => act(a, true)}
-                              disabled={resolvingId() === a.id}
+                              disabled={!!resolving()}
                             >
-                              <T>Apply</T>
+                              <Show
+                                when={isDirect() && mode() === "apply"}
+                                fallback={<T>Apply</T>}
+                              >
+                                <LoaderCircle
+                                  size={14}
+                                  aria-hidden="true"
+                                  class="shrink-0 motion-safe:animate-spin"
+                                />
+                                <T>Applying…</T>
+                              </Show>
                             </PrimaryAction>
                             {/* Approve, and stop asking: pre-authorizes this tool
                               on the step and clears its other parked calls.
@@ -523,7 +592,7 @@ export const RecipeRunDetail: Component<{
                             <SecondaryAction
                               aria-describedby={context}
                               onClick={() => act(a, true, true)}
-                              disabled={resolvingId() === a.id}
+                              disabled={!!resolving()}
                               title={t(
                                 msg(
                                   "Approve this, and let this step use {{tool}} without asking from now on"
@@ -532,21 +601,48 @@ export const RecipeRunDetail: Component<{
                               )}
                             >
                               <Show
-                                when={sameTool(a) > 1}
-                                fallback={<T>Always allow</T>}
+                                when={busy() && mode() === "always"}
+                                fallback={
+                                  <Show
+                                    when={sameTool(a) > 1}
+                                    fallback={<T>Always allow</T>}
+                                  >
+                                    <T>
+                                      Always allow (
+                                      <Var>{String(sameTool(a))}</Var>)
+                                    </T>
+                                  </Show>
+                                }
                               >
-                                <T>
-                                  Always allow (<Var>{String(sameTool(a))}</Var>
-                                  )
-                                </T>
+                                <LoaderCircle
+                                  size={14}
+                                  aria-hidden="true"
+                                  class="shrink-0 motion-safe:animate-spin"
+                                />
+                                <Show
+                                  when={isDirect()}
+                                  fallback={<T>Applying…</T>}
+                                >
+                                  <T>Allowing…</T>
+                                </Show>
                               </Show>
                             </SecondaryAction>
                             <SecondaryAction
                               aria-describedby={context}
                               onClick={() => act(a, false)}
-                              disabled={resolvingId() === a.id}
+                              disabled={!!resolving()}
                             >
-                              <T>Reject</T>
+                              <Show
+                                when={isDirect() && mode() === "reject"}
+                                fallback={<T>Reject</T>}
+                              >
+                                <LoaderCircle
+                                  size={14}
+                                  aria-hidden="true"
+                                  class="shrink-0 motion-safe:animate-spin"
+                                />
+                                <T>Rejecting…</T>
+                              </Show>
                             </SecondaryAction>
                           </ActionRow>
                         </div>
@@ -724,7 +820,9 @@ export const RecipeRunDetail: Component<{
                         class="mt-2 text-sm [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0"
                         data-run-decision-answer
                       >
-                        <MarkdownRenderer>{answer()}</MarkdownRenderer>
+                        <MarkdownRenderer>
+                          {literalTags(answer())}
+                        </MarkdownRenderer>
                       </div>
                     )}
                   </Show>
@@ -799,6 +897,41 @@ export const RecipeRunDetail: Component<{
               )}
             </Show>
 
+            {/* What it comes down to, before the whole result. */}
+            <Show when={r().status === "completed" ? r().brief : undefined}>
+              {(brief) => (
+                <section
+                  aria-label={t(msg("In short"))}
+                  data-run-brief
+                  class="space-y-3"
+                >
+                  <p class="text-lg font-medium leading-snug break-words">
+                    {brief().headline}
+                  </p>
+                  <Show when={brief().changes.length > 0}>
+                    <div>
+                      <h3 class={cn(sectionHeading, "mb-1.5")}>
+                        <T>Changed since the last run</T>
+                      </h3>
+                      <ul class="list-disc space-y-1 pl-5 text-sm">
+                        <For each={brief().changes}>
+                          {(change) => <li class="break-words">{change}</li>}
+                        </For>
+                      </ul>
+                    </div>
+                  </Show>
+                  <Show when={brief().next}>
+                    <p class="text-sm break-words">
+                      <span class="font-medium">
+                        <T>Next step:</T>
+                      </span>{" "}
+                      {brief().next}
+                    </p>
+                  </Show>
+                </section>
+              )}
+            </Show>
+
             {/* The result, first. */}
             <Show when={r().status === "completed" && !foundNothing(r())}>
               <section aria-labelledby="run-result-heading">
@@ -829,7 +962,7 @@ export const RecipeRunDetail: Component<{
                       {(fs) => (
                         <div class="text-base leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
                           <MarkdownRenderer>
-                            {outputToMarkdown(fs().output)}
+                            {literalTags(outputToMarkdown(fs().output))}
                           </MarkdownRenderer>
                         </div>
                       )}
@@ -888,58 +1021,95 @@ export const RecipeRunDetail: Component<{
                     <Show
                       when={f().reason}
                       fallback={
-                        <T>
-                          Check that step's instructions and tools in the
-                          workflow, then run it again. The error details say
-                          exactly what went wrong.
-                        </T>
+                        <Show
+                          when={f().codeStep}
+                          fallback={
+                            <T>
+                              Check that step's instructions and tools in the
+                              workflow, then run it again. The error details say
+                              exactly what went wrong.
+                            </T>
+                          }
+                        >
+                          <T>
+                            Check that step's code in the workflow, then run it
+                            again. The error details say exactly what went
+                            wrong.
+                          </T>
+                        </Show>
                       }
                     >
                       {f().reason}
                     </Show>
                   </p>
                   <Show
-                    when={runAgainFixes(f())}
+                    when={addCreditsFixes(f())}
                     fallback={
                       <Show
-                        when={reconnectTarget(f())}
+                        when={runAgainFixes(f())}
                         fallback={
-                          <Show when={props.onBack}>
-                            <ActionRow class="mt-3">
-                              <PrimaryAction onClick={() => props.onBack?.()}>
-                                <T>Open workflow</T>
-                              </PrimaryAction>
-                            </ActionRow>
+                          <Show
+                            when={reconnectTarget(f())}
+                            fallback={
+                              <Show when={props.onBack}>
+                                <ActionRow class="mt-3">
+                                  <PrimaryAction
+                                    onClick={() => props.onBack?.()}
+                                  >
+                                    <T>Open workflow</T>
+                                  </PrimaryAction>
+                                </ActionRow>
+                              </Show>
+                            }
+                          >
+                            {(target) => (
+                              // Nothing in the workflow needs fixing: the app's
+                              // connection does.
+                              <>
+                                <ActionRow class="mt-3">
+                                  <ReconnectAppAction
+                                    target={target()}
+                                    primary
+                                  />
+                                  <Show when={props.onBack}>
+                                    <SecondaryAction
+                                      onClick={() => props.onBack?.()}
+                                    >
+                                      <T>Open workflow</T>
+                                    </SecondaryAction>
+                                  </Show>
+                                </ActionRow>
+                                <AccountReach class="mt-3" />
+                              </>
+                            )}
                           </Show>
                         }
                       >
-                        {(target) => (
-                          // Nothing in the workflow needs fixing: the app's
-                          // connection does.
-                          <ActionRow class="mt-3">
-                            <ReconnectAppAction target={target()} primary />
-                            <Show when={props.onBack}>
-                              <SecondaryAction onClick={() => props.onBack?.()}>
-                                <T>Open workflow</T>
-                              </SecondaryAction>
-                            </Show>
-                          </ActionRow>
-                        )}
+                        <ActionRow class="mt-3">
+                          <PrimaryAction
+                            onClick={runAgain}
+                            disabled={rerun.isPending}
+                          >
+                            <T>Run again</T>
+                          </PrimaryAction>
+                          <Show when={props.onBack}>
+                            <SecondaryAction onClick={() => props.onBack?.()}>
+                              <T>Open workflow</T>
+                            </SecondaryAction>
+                          </Show>
+                        </ActionRow>
                       </Show>
                     }
                   >
+                    {/* The workflow is fine: the account can't pay for it. */}
                     <ActionRow class="mt-3">
-                      <PrimaryAction
+                      <AddCreditsAction primary />
+                      <SecondaryAction
                         onClick={runAgain}
                         disabled={rerun.isPending}
                       >
                         <T>Run again</T>
-                      </PrimaryAction>
-                      <Show when={props.onBack}>
-                        <SecondaryAction onClick={() => props.onBack?.()}>
-                          <T>Open workflow</T>
-                        </SecondaryAction>
-                      </Show>
+                      </SecondaryAction>
                     </ActionRow>
                   </Show>
                   <Show when={f().detail}>
@@ -1010,7 +1180,7 @@ export const RecipeRunDetail: Component<{
                       <StepRow
                         step={sr}
                         events={eventsByStep().get(sr.id) ?? []}
-                        now={now()}
+                        now={now() ?? 0}
                         isResult={finalStep()?.id === sr.id}
                       />
                     )}
@@ -1058,7 +1228,7 @@ export const RecipeRunDetail: Component<{
                 <div class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                   <Metric
                     label={t(msg("Cost"))}
-                    value={fmtCost(r().costMillicents)}
+                    value={fmtCost(r().costMillicents, t)}
                   />
                   <Metric
                     label={t(msg("Input tokens"))}
@@ -1557,7 +1727,7 @@ const StepRow: Component<{
         <div id={bodyId} class="px-4 pb-4 sm:pl-[3.25rem]">
           <Show when={markdown()}>
             <div class="max-h-96 overflow-auto rounded-lg border border-border bg-background p-3 text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
-              <MarkdownRenderer>{markdown()}</MarkdownRenderer>
+              <MarkdownRenderer>{literalTags(markdown())}</MarkdownRenderer>
             </div>
           </Show>
         </div>
@@ -1587,7 +1757,7 @@ const StepTechnical: Component<{
         <StatusBadge status={s().status} />
       </div>
       <div class="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
-        <span>{fmtCost(s().costMillicents)}</span>
+        <span>{fmtCost(s().costMillicents, t)}</span>
         <span>
           <T>
             <Var>{s().inputTokens.toLocaleString()}</Var> in

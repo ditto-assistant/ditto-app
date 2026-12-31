@@ -166,7 +166,9 @@ export function formatCron(cron: string, timezone?: string): string {
     case "daily":
       return `Daily at ${time12(b.hour, b.minute)}${tz}`
     case "weekly": {
-      const days = weeklyDays(b.days.length ? b.days : [1])
+      // No day picked yet: there is no schedule to describe.
+      if (!b.days.length) return `${(cron || "").trim()}${tz}`
+      const days = weeklyDays(b.days)
       const lead =
         days === "every day"
           ? "Every day"

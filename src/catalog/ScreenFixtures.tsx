@@ -237,6 +237,7 @@ function AssistantFixture(props: { variations?: boolean }) {
       onApply={noop}
       onDiscard={noop}
       onUndo={noop}
+      onReturnInstruction={noop}
       onStop={noop}
       onClose={noop}
     />
@@ -407,6 +408,7 @@ function ProjectFixture() {
       projects={{
         projects: () => [project],
         available: () => true,
+        isError: () => false,
         byId: () => new Map([[project.id, project]]),
         applyProject: noop,
         refetch: noop,
@@ -826,7 +828,7 @@ export default function ScreenFixtures(props: { id: string }) {
             writable={false}
             onBack={noop}
             onSelectRun={noop}
-            onDeleted={noop}
+            onDelete={noop}
           />
         </Panel>
       </Match>

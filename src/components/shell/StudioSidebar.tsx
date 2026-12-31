@@ -4,6 +4,7 @@ import { getUsageForecast } from "@/api/usageForecast"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { queryData } from "@/lib/queryData"
 import { planForecast } from "./planForecast"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import {
   createEffect,
@@ -19,6 +20,11 @@ import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { DesktopUpdateButton } from "@/desktop/DesktopUpdateButton"
 import { AppMark, BrandIcon } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
+import {
+  notificationsPopoverOpen,
+  toggleNotificationsPopover,
+  unreadNotificationCount,
+} from "@/components/notifications/notificationList"
 import { useProfileIdentity } from "./ProfileMenu"
 import {
   SidebarAccountSwitcher,
@@ -48,6 +54,7 @@ import {
 } from "@/desktop/liveLauncherState"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
+import { resourcePlanDisplayName } from "@/lib/planTierNames"
 import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -58,6 +65,13 @@ import { sidebarDrill } from "./agentPane"
 import Launcher from "./Launcher"
 import StudioRail from "./StudioRail"
 import { SidebarSpaceSwitcher } from "./WorkspaceStrip"
+import {
+  createInlineMenus,
+  foldInlineMenu,
+  type InlineMenu,
+  inlineMenuContent,
+  keepFocusOutside,
+} from "./inlineMenu"
 import "./StudioSidebar.css"
 import "./MobileHome.css"
 
@@ -152,6 +166,9 @@ export default function StudioSidebar(props: {
           </div>
         </Show>
         <div class="mobile-home__actions">
+          <Show when={chrome.shows("notifications")}>
+            <MobileHomeBell />
+          </Show>
           <Launcher
             mobileHome
             showApps={onAgentsList() && !isStudent()}
@@ -242,6 +259,15 @@ export default function StudioSidebar(props: {
             class="mobile-home__search"
             aria-haspopup="dialog"
             aria-expanded={searchOpen() ? "true" : "false"}
+            onKeyDown={(event) => {
+              // Cancel can return focus here before Enter is released.
+              if (
+                event.key === "Enter" &&
+                event.repeat &&
+                !isComposingKey(event)
+              )
+                event.preventDefault()
+            }}
             onClick={() => setSearchOpen(true)}
           >
             <BrandIcon name="search" aria-hidden="true" />
@@ -258,6 +284,39 @@ export default function StudioSidebar(props: {
         />
       </Show>
     </div>
+  )
+}
+
+/** Home covers the chat bar and its bell, so home needs one of its own. */
+function MobileHomeBell() {
+  const t = useT()
+  const unread = () => unreadNotificationCount()
+  return (
+    <button
+      type="button"
+      class="studio-icon-button mobile-home__bell"
+      aria-haspopup="dialog"
+      aria-expanded={notificationsPopoverOpen() ? "true" : "false"}
+      aria-controls="header-notifications-drawer"
+      aria-label={
+        unread() > 0
+          ? t(msg("Notifications, {{count}} unread"), { count: unread() })
+          : t(msg("Notifications"))
+      }
+      onKeyDown={(event) => {
+        // Closing with Enter returns focus here before the key is released.
+        if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+          event.preventDefault()
+      }}
+      onClick={() => toggleNotificationsPopover()}
+    >
+      <BrandIcon name="bell" />
+      <Show when={unread() > 0}>
+        <span class="mobile-home__bell-count" aria-hidden="true">
+          {unread() > 99 ? "99+" : unread()}
+        </span>
+      </Show>
+    </button>
   )
 }
 
@@ -280,6 +339,10 @@ function StudioDesktopSidebar(props: {
   const activeGraph = useActiveGraphState()
   const isStudent = () => activeGraphIsStudent(activeGraph())
   const courseShowing = useCourseHomeShowing()
+  // Tools open in the slot under the header.
+  const [headHost, setHeadHost] = createSignal<HTMLElement>()
+  const [accountHost, setAccountHost] = createSignal<HTMLElement>()
+  const inlineMenu = createInlineMenus<"tools" | "account">()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
@@ -343,12 +406,29 @@ function StudioDesktopSidebar(props: {
             class="studio-icon-button studio-panel-search"
             aria-label={t(msg("Search"))}
             title={`${t(msg("Search Ditto"))} ${shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}`}
+            onKeyDown={(event) => {
+              // Closing Search can return focus before Enter is released.
+              if (
+                event.key === "Enter" &&
+                event.repeat &&
+                !isComposingKey(event)
+              )
+                event.preventDefault()
+            }}
             onClick={() => navigation.openQuickSearch()}
           >
             <BrandIcon name="search" />
           </button>
-          <Launcher onNavigate={props.onNavigate} />
+          <Launcher
+            inline={inlineMenu("tools", headHost)}
+            onNavigate={props.onNavigate}
+          />
         </header>
+        {/* Tools open here, above Ditto, and move the pane down. */}
+        <div
+          ref={[setHeadHost, keepFocusOutside, foldInlineMenu()]}
+          class="studio-inline-menu-host"
+        />
         <Show
           when={
             isStudent() &&
@@ -451,6 +531,16 @@ function StudioDesktopSidebar(props: {
           </div>
         </div>
         <footer class="studio-panel-foot studio-pane-foot">
+          {/* The account menu opens here, above the account, and the agents
+              give it the room. */}
+          <div
+            ref={[
+              setAccountHost,
+              keepFocusOutside,
+              foldInlineMenu({ pushUp: true }),
+            ]}
+            class="studio-inline-menu-host is-above"
+          />
           <Show when={chrome.shows("settings") && !isStudent()}>
             <ConnectAppsCard onNavigate={props.onNavigate} />
           </Show>
@@ -460,7 +550,10 @@ function StudioDesktopSidebar(props: {
                 <div class="studio-account-placeholder" aria-hidden="true" />
               }
             >
-              <StudioAccount onNavigate={props.onNavigate} />
+              <StudioAccount
+                inline={inlineMenu("account", accountHost)}
+                onNavigate={props.onNavigate}
+              />
             </Loading>
             <DesktopUpdateButton />
           </div>
@@ -472,11 +565,7 @@ function StudioDesktopSidebar(props: {
           studentKgID={activeGraph().kgID}
           space={
             chrome.shows("workspace") ? (
-              <SidebarSpaceSwitcher
-                iconOnly
-                placement="right-start"
-                onNavigate={props.onNavigate}
-              />
+              <SidebarSpaceSwitcher iconOnly onNavigate={props.onNavigate} />
             ) : undefined
           }
           account={
@@ -616,6 +705,9 @@ function StudioAccount(props: {
   collapsed?: boolean
   /** The phone home's header: just the avatar, its menu dropping down. */
   compact?: boolean
+  /** Opens the menu inside this element, in the page's flow, as Tools does,
+      instead of floating it over the pane. */
+  inline?: InlineMenu
   onNavigate?: () => void
 }) {
   // Settings stays shut during conversational onboarding (DITTO-2778).
@@ -638,11 +730,15 @@ function StudioAccount(props: {
       ? current
       : undefined
   }
+  const planName = () => {
+    const current = plan()
+    return current && resourcePlanDisplayName(current, t)
+  }
   const allowance = () => plan()?.flexibleAllowance
   const subtitle = () => {
     const amount = credits()
     if (!amount) return identity.detail()
-    const name = plan()?.planName
+    const name = planName()
     return name ? [name, amount].join(" · ") : amount
   }
   const surfaces = useSurfaceCoordinator()
@@ -651,7 +747,12 @@ function StudioAccount(props: {
   useRecordActiveAccountProfile()
   // Controlled so a switch can keep the menu open until the new account is
   // active, then close it.
-  const [menuOpen, setMenuOpen] = createSignal(false)
+  const [floatingOpen, setFloatingOpen] = createSignal(false)
+  const menuOpen = () => props.inline?.open() ?? floatingOpen()
+  const setMenuOpen = (open: boolean) => {
+    if (props.inline) props.inline.setOpen(open)
+    else setFloatingOpen(open)
+  }
   const [avatarFailed, setAvatarFailed] = createSignal(false)
   createEffect(identity.avatarURL, () => {
     setAvatarFailed(false)
@@ -746,8 +847,11 @@ function StudioAccount(props: {
         class={
           props.compact
             ? "floating-menu portal-scope studio-account-menu is-mobile-home-menu"
-            : "floating-menu portal-scope studio-account-menu"
+            : props.inline
+              ? "studio-account-menu studio-inline-menu"
+              : "floating-menu portal-scope studio-account-menu"
         }
+        {...inlineMenuContent(props.inline)}
         onCloseAutoFocus={(event: Event) => {
           if (!focusingComposer) return
           focusingComposer = false
@@ -771,8 +875,9 @@ function StudioAccount(props: {
           }}
           onClose={() => setMenuOpen(false)}
           onNavigate={props.onNavigate}
+          // Inside the pane the account's own row is right below.
+          hideOnlyAccount={!!props.inline}
         >
-          <DropdownMenuSeparator />
           <Show when={chrome.shows("settings")}>
             <DropdownMenuItem
               onSelect={() => go(() => surfaces.openSettings("usage"))}
@@ -780,7 +885,7 @@ function StudioAccount(props: {
               <Gauge size={16} aria-hidden="true" />
               <span class="studio-account-copy">
                 <span class="flex flex-wrap items-center justify-between gap-x-2">
-                  <span>{plan()?.planName || t(msg("Balance"))}</span>{" "}
+                  <span>{planName() || t(msg("Balance"))}</span>{" "}
                   <span class="text-muted-foreground">
                     {allowance()
                       ? t(msg("{{amount}} top-up"), {

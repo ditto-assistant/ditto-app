@@ -97,6 +97,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
+  refreshAgentDirectoryAfterDeletes: () => () => {},
   refreshAgentDirectoryHeads: vi.fn(async () => {}),
 }))
 

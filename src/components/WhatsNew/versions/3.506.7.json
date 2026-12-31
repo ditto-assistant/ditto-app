@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer workflow approvals",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Track workflow approval responses",
+          "description": "Workflow approval actions now show an “Applying…” status and update in place while Ditto processes your response. Ditto disables pending action buttons during processing to help prevent duplicate submissions."
+        }
+      ]
+    }
+  ]
+}

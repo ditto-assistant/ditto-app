@@ -4,16 +4,18 @@ import {
   commentTodo,
   createTodo,
   deleteTodo,
+  deleteTodoComment,
+  editTodoComment,
   removeTodoLink,
+  TodoDetailSchema,
   TodoHistorySchema,
   TodoListSchema,
   todoPageSize,
   type TodoPatch,
-  TodoSchema,
   updateTodo,
 } from "@/api/todos"
 import { msg, useT } from "@/i18n"
-import { notifyError } from "@/lib/errors"
+import { notifyError, todoLinkRefusal } from "@/lib/errors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 // To-do caches are memory-only. Every page and direct issue lookup includes its Space.
@@ -35,7 +37,9 @@ export function useTodos(graph: string, offset: () => number, issue: string) {
 
 function useTodoMutation<V>(
   run: (vars: V) => Promise<unknown>,
-  operation: string
+  operation: string,
+  /** Failures the caller shows itself, next to the field that caused them. */
+  shownInline?: (error: Error) => boolean
 ) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -44,6 +48,7 @@ function useTodoMutation<V>(
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: [...TODOS_KEY] }),
     onError: (error: Error) => {
+      if (shownInline?.(error)) return
       notifyError(error, t, { operation: t(operation), where: "todos" })
     },
   }))
@@ -64,17 +69,24 @@ export function useUpdateTodo() {
   )
 }
 
-export function useDeleteTodo() {
-  return useTodoMutation(
-    (vars: { id: string }) => deleteTodo(vars.id),
-    msg("Couldn't delete the to-do")
-  )
+/**
+ * `onDeleted` runs before the to-dos are refetched, so a page showing only the
+ * deleted one can leave instead of looking it up again and finding nothing.
+ */
+export function useDeleteTodo(onDeleted?: () => void) {
+  return useTodoMutation(async (vars: { id: string }) => {
+    await deleteTodo(vars.id)
+    onDeleted?.()
+  }, msg("Couldn't delete the to-do"))
 }
 
+/** A refused link is the caller's to explain on the field (todoLinkRefusal). */
 export function useAddTodoLink() {
+  const t = useT()
   return useTodoMutation(
     (vars: { id: string; url: string }) => addTodoLink(vars.id, vars.url),
-    msg("Couldn't add the link")
+    msg("Couldn't add the link"),
+    (error) => todoLinkRefusal(error, t) !== undefined
   )
 }
 
@@ -105,10 +117,31 @@ export function useCommentTodo() {
   )
 }
 
+export function useEditTodoComment() {
+  return useTodoMutation(
+    (vars: {
+      id: string
+      commentId: string
+      body: string
+      expectedUserID?: string
+    }) =>
+      editTodoComment(vars.id, vars.commentId, vars.body, vars.expectedUserID),
+    msg("Couldn't save the comment")
+  )
+}
+
+export function useDeleteTodoComment() {
+  return useTodoMutation(
+    (vars: { id: string; commentId: string; expectedUserID?: string }) =>
+      deleteTodoComment(vars.id, vars.commentId, vars.expectedUserID),
+    msg("Couldn't delete the comment")
+  )
+}
+
 export function useTodoIssue(graph: string, issue: string) {
   return useDittoQuery({
     queryKey: [...TODOS_KEY, "issue", graph, issue],
-    schema: TodoSchema,
+    schema: TodoDetailSchema,
     enabled: !!issue,
     url: `/api/v5/todos/${encodeURIComponent(issue)}?graph=${encodeURIComponent(graph)}`,
     staleTime: 0,

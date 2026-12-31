@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open links on older iPhones",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use links in chat on iOS 15 and 16",
+          "description": "Links in chat now open correctly on older iPhones, including devices running iOS 15 and 16."
+        }
+      ]
+    }
+  ]
+}

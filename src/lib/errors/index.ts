@@ -2,8 +2,10 @@ export {
   toUserFacingError,
   getErrorReference,
   formatErrorDetails,
+  isWorkflowAlreadyCreated,
   workflowInvalidReason,
   handleRefusalMessage,
+  isConnectionError,
   isExpectedConnectorConflict,
   isOrgFundingErrorCode,
   isOutOfCreditsErrorCode,
@@ -20,6 +22,7 @@ export {
   errorActionLabel,
   errorPrimaryAction,
 } from "./notifyError"
+export { todoLinkRefusal } from "./todoLinkRefusal"
 export { fileErrorNotification, userFacingErrorFromEntry } from "./errorInbox"
 export {
   requestErrorFeedback,

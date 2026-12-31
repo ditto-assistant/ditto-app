@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share memories by repository",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose which repository memories to share",
+          "description": "Space admins can select repositories on the Decisions page and share links to memories tagged with those repositories. Each memory is shared individually; memories that may contain a secret can’t be selected, and memories with files start unchecked."
+        }
+      ]
+    }
+  ]
+}

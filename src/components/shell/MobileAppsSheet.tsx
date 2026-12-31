@@ -1,12 +1,9 @@
-import { lazy, Loading, onSettled, Show } from "solid-js"
+import { onSettled, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { msg, T, useT } from "@/i18n"
 import ChatAppsSection from "./ChatAppsSection"
 import type { useAgentPaneDirectory } from "./agentPane"
-const DesktopSubscriptionLauncher = lazy(
-  () => import("./DesktopSubscriptionLauncher")
-)
 
 export default function MobileAppsSheet(props: {
   pane: ReturnType<typeof useAgentPaneDirectory>
@@ -17,12 +14,13 @@ export default function MobileAppsSheet(props: {
 }) {
   const t = useT()
   let sheet: HTMLDivElement | undefined
+  let exitEditing: (() => void) | undefined
   onSettled(() => {
     if (sheet)
       return activateModalFocusTrap({
         modalElement: sheet,
         initialFocusTarget: sheet,
-        onClose: props.close,
+        onClose: () => (exitEditing ?? props.close)(),
       })
   })
   return (
@@ -47,6 +45,9 @@ export default function MobileAppsSheet(props: {
         </button>
         <ChatAppsSection
           mobile
+          registerEditEscape={(exit) => {
+            exitEditing = exit
+          }}
           apps={props.pane.apps}
           aiApps={props.pane.aiApps}
           onConnect={props.onConnect}
@@ -59,9 +60,6 @@ export default function MobileAppsSheet(props: {
             props.close()
           }}
         />
-        <Loading fallback={null}>
-          <DesktopSubscriptionLauncher mobile onNavigate={props.onNavigate} />
-        </Loading>
         <Show
           when={
             props.onConnect &&

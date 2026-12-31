@@ -52,6 +52,16 @@ describe("merge error copy", () => {
     ],
     [
       409,
+      "space_merge_private_chats",
+      "Private chats keep this Space from being merged",
+    ],
+    [
+      409,
+      "account_merge_private_chats",
+      "Private chats keep a Space from moving",
+    ],
+    [
+      409,
       "account_merge_encryption_unsupported",
       "A Space you chose can't take part in the merge",
     ],
@@ -76,10 +86,51 @@ describe("merge error copy", () => {
       "Ditto is still saving this account's latest memories",
     ],
     [409, "account_merge_finishing", "A merge is still finishing"],
+    [429, "account_merge_too_many", "Too many merges today"],
+    [
+      409,
+      "account_merge_encrypted_target_sovereign",
+      "Encrypted Spaces can't move to that account",
+    ],
     [
       500,
       "account_merge_status_unavailable",
       "The merge went through, but its status couldn't be loaded",
+    ],
+    [
+      409,
+      "account_merge_confirm_private_chats",
+      "Confirm that your private chats are deleted",
+    ],
+    [
+      409,
+      "graph_transfer_private_chats",
+      "Private chats keep this Space from being handed over",
+    ],
+    [
+      409,
+      "graph_transfer_stored_files",
+      "This Space can't be handed over right now",
+    ],
+    [
+      409,
+      "agent_transfer_stored_files",
+      "This agent can't be handed over right now",
+    ],
+    [
+      409,
+      "company_merge_private_chats",
+      "Private chats keep this organization from being merged",
+    ],
+    [
+      409,
+      "agent_move_private_memories",
+      "Private chats keep this agent from being moved",
+    ],
+    [
+      409,
+      "agent_merge_too_many_skills",
+      "These agents have too many skills to merge",
     ],
   ])("%s %s reads as %s", (status, code, title) => {
     const ue = toUserFacingError(backend(status, code))
@@ -96,11 +147,21 @@ describe("merge error copy", () => {
     "space_merge_encrypted_shared",
     "space_merge_encryption_unavailable",
     "account_merge_encrypted_target_vault",
+    "account_merge_encrypted_target_sovereign",
     "account_merge_encrypted_target_shared",
     "account_merge_encryption_unavailable",
     "space_merge_team_encrypted",
     "space_merge_encryption_unsupported",
     "account_merge_encryption_unsupported",
+    "space_merge_private_chats",
+    "account_merge_private_chats",
+    "account_merge_confirm_private_chats",
+    "graph_transfer_private_chats",
+    "graph_transfer_stored_files",
+    "agent_transfer_stored_files",
+    "company_merge_private_chats",
+    "agent_move_private_memories",
+    "agent_merge_too_many_skills",
   ])("%s never asks to turn encryption off", (code) => {
     const ue = toUserFacingError(backend(409, code))
     expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toMatch(
@@ -123,7 +184,19 @@ describe("merge error copy", () => {
 
   // A team's key never moves, and an older kind of encryption never becomes
   // mergeable: retrying would only be refused again.
-  it.each(["space_merge_team_encrypted", "space_merge_encryption_unsupported"])(
+  it.each([
+    "space_merge_team_encrypted",
+    "space_merge_encryption_unsupported",
+    "space_merge_private_chats",
+    "account_merge_private_chats",
+    "account_merge_confirm_private_chats",
+    "graph_transfer_private_chats",
+    "graph_transfer_stored_files",
+    "agent_transfer_stored_files",
+    "company_merge_private_chats",
+    "agent_move_private_memories",
+    "agent_merge_too_many_skills",
+  ])(
     "%s offers no retry, even when the backend says it may be retried",
     (code) => {
       const ue = toUserFacingError(

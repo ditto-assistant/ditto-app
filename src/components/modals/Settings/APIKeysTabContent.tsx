@@ -69,13 +69,13 @@ function keyStatusLabel(status?: KeyStorageStatus) {
 
 function providerHelpText(provider: KeyStorageProvider) {
   if (provider.category !== "search") return null
-  if (provider.id === "desearch") {
+  if (provider.id === "parallel") {
     return msg(
-      "Ditto includes a generous free daily Desearch allowance for Web, X, and TikTok search. Add your own Desearch key to keep searching after the daily allowance."
+      "Ditto already includes web search. Chat doesn't use your own Parallel key at the moment."
     )
   }
   return msg(
-    "This search provider is only used when you bring your own key. Desearch remains the default Ditto-managed search provider."
+    "Ditto already includes web search and uses several providers for it. With your own key, chat uses your account first and can still fall back to Ditto's providers."
   )
 }
 
@@ -552,15 +552,14 @@ const APIKeysTabContent: Component<{
       title={
         <span class="flex items-center gap-2">
           <KeyRound class="h-4 w-4 text-muted-foreground" />
-          <T>API Keys</T>
+          <T>API keys</T>
         </span>
       }
       description={
         activeCategory() === "search" ? (
           <T>
-            Desearch powers Ditto-managed Web, X, and TikTok search with a free
-            daily allowance. Add search keys for more quota or alternate
-            providers.
+            Ditto includes Web and X search and uses several search providers.
+            Add search keys to use your own provider accounts.
           </T>
         ) : (
           <T>
@@ -738,7 +737,7 @@ const APIKeysTabContent: Component<{
                         for="provider-api-key-input"
                         class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground"
                       >
-                        <T>API Key</T>
+                        <T>API key</T>
                       </label>
                       <div class="flex flex-col gap-2 sm:flex-row sm:items-start">
                         <Input

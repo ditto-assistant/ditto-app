@@ -18,6 +18,8 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { isComposingKey } from "@/lib/isComposingKey"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   FACT_ENTITY_SELF,
@@ -113,6 +115,11 @@ interface FactGroup {
   past: MemoryFactPast[]
 }
 
+// Focus may move between the trigger and editor while Enter is still held.
+function preventRepeatEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault()
+}
+
 /**
  * About you: what Ditto knows about the person right now, grouped by topic.
  * Each fact says when they said it and links to the memory it came from; they
@@ -146,9 +153,11 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
       setSyncing(false)
     }
   }
+  let addButton: HTMLButtonElement | undefined
   const [adding, setAdding] = createSignal(false)
   const [editingId, setEditingId] = createSignal<string | null>(null)
-  const [busyId, setBusyId] = createSignal<string | null>(null)
+  // All rows share one editor. A pending save must not close a newer edit.
+  const [rowBusy, setRowBusy] = createSignal(false)
 
   const groups = createMemo<FactGroup[]>(() => {
     const list = facts.list()
@@ -184,7 +193,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
   }
 
   const remove = async (fact: MemoryFact) => {
-    setBusyId(fact.id)
+    setRowBusy(true)
     try {
       const removalId = await facts.remove(fact.id)
       track("memories", { action: "fact_remove" })
@@ -210,26 +219,26 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't remove that")) })
     } finally {
-      setBusyId(null)
+      setRowBusy(false)
     }
   }
 
-  const correct = async (fact: MemoryFact, value: string) => {
-    const next = value.trim()
-    if (!next || next === fact.value) {
-      setEditingId(null)
-      return
-    }
-    setBusyId(fact.id)
+  const correct = async (
+    fact: MemoryFact,
+    next: string,
+    onSaved: () => void
+  ) => {
+    setRowBusy(true)
     try {
       const input = { topic: fact.topic, entity: fact.entity, value: next }
       if (facts.sovereign()) await facts.save(input, fact.id)
       else await facts.save(input)
+      onSaved()
       track("memories", { action: "fact_correct" })
       setEditingId(null)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't save that")) })
-      setBusyId(null)
+      setRowBusy(false)
       return
     }
     try {
@@ -252,7 +261,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
         ),
       })
     } finally {
-      setBusyId(null)
+      setRowBusy(false)
     }
   }
 
@@ -328,6 +337,10 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                 <Button
                   size="sm"
                   class="shrink-0"
+                  ref={(el) => {
+                    addButton = el
+                  }}
+                  onKeyDown={preventRepeatEnter}
                   onClick={() => setAdding(true)}
                 >
                   <Plus />
@@ -353,7 +366,10 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
             <Show when={adding()}>
               <AddFactForm
                 topics={topics()}
-                onCancel={() => setAdding(false)}
+                onCancel={() => {
+                  setAdding(false)
+                  scheduleRestoreFocusIfDropped(() => addButton)
+                }}
                 onSave={async (input) => {
                   try {
                     await facts.save(input)
@@ -438,14 +454,16 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                           <FactRow
                             fact={fact}
                             editing={editingId() === fact.id}
-                            busy={busyId() === fact.id}
+                            busy={rowBusy()}
                             openingSource={
                               !!fact.sourceMemoryId &&
                               memoryViewer.isLoading(fact.sourceMemoryId)
                             }
                             onEdit={() => setEditingId(fact.id)}
                             onCancelEdit={() => setEditingId(null)}
-                            onSave={(value) => void correct(fact, value)}
+                            onSave={(value, onSaved) =>
+                              void correct(fact, value, onSaved)
+                            }
                             onRemove={() => void remove(fact)}
                             onViewSource={() => {
                               // The id is the memory's own, in the
@@ -481,12 +499,22 @@ const FactRow: Component<{
   openingSource: boolean
   onEdit: () => void
   onCancelEdit: () => void
-  onSave: (value: string) => void
+  onSave: (value: string, onSaved: () => void) => void
   onRemove: () => void
   onViewSource: () => void
 }> = (props) => {
   const t = useT()
-  const [draft, setDraft] = createSignal("")
+  let correctButton: HTMLButtonElement | undefined
+  // Keep edits with this fact while another row has the shared editor.
+  // The keyed scope and fact rows discard drafts on lock or replacement.
+  const [edit, setEdit] = createSignal<string | undefined>(undefined)
+  const draft = () => edit() ?? props.fact.value
+  const resetDraft = () => setEdit(undefined)
+  const cancelEdit = () => {
+    resetDraft()
+    props.onCancelEdit()
+    scheduleRestoreFocusIfDropped(() => correctButton)
+  }
   const about = () => entityLabel(props.fact.entity, props.fact.value)
   const described = () =>
     about() ? `${about()}: ${props.fact.value}` : props.fact.value
@@ -549,12 +577,13 @@ const FactRow: Component<{
               variant="ghost"
               size="icon"
               disabled={props.busy}
+              ref={(el) => {
+                correctButton = el
+              }}
               aria-label={t(msg("Correct: {{fact}}"), { fact: described() })}
               title={t(msg("Correct"))}
-              onClick={() => {
-                setDraft(props.fact.value)
-                props.onEdit()
-              }}
+              onKeyDown={preventRepeatEnter}
+              onClick={props.onEdit}
             >
               <Pencil />
             </Button>
@@ -575,7 +604,10 @@ const FactRow: Component<{
           class="flex w-full items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault()
-            props.onSave(draft())
+            if (props.busy) return
+            const next = draft().trim()
+            if (!next || next === props.fact.value) cancelEdit()
+            else props.onSave(next, resetDraft)
           }}
         >
           <Show when={about()}>
@@ -592,11 +624,14 @@ const FactRow: Component<{
               })
             }
             value={draft()}
+            readonly={props.busy}
             maxlength={200}
             aria-label={t(msg("Corrected value"))}
-            onInput={(event) => setDraft(event.currentTarget.value)}
+            onInput={(event) => setEdit(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") props.onCancelEdit()
+              if (isComposingKey(event)) return
+              preventRepeatEnter(event)
+              if (!props.busy && event.key === "Escape") cancelEdit()
             }}
           />
           <Button
@@ -615,7 +650,7 @@ const FactRow: Component<{
             disabled={props.busy}
             aria-label={t(msg("Cancel"))}
             title={t(msg("Cancel"))}
-            onClick={props.onCancelEdit}
+            onClick={cancelEdit}
           >
             <X />
           </Button>
@@ -659,6 +694,7 @@ const AddFactForm: Component<{
           <select
             class="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             value={topic()}
+            disabled={saving()}
             onChange={(event) => setTopic(event.currentTarget.value)}
           >
             <For each={props.topics}>
@@ -672,6 +708,7 @@ const AddFactForm: Component<{
           <T>Who or what it's about</T>
           <Input
             value={entity()}
+            readonly={saving()}
             maxlength={60}
             placeholder={t(msg("Me (or: my daughter, my dog, coffee)"))}
             onInput={(event) => setEntity(event.currentTarget.value)}
@@ -683,6 +720,7 @@ const AddFactForm: Component<{
         <Input
           ref={(el) => queueMicrotask(() => el.focus())}
           value={value()}
+          readonly={saving()}
           maxlength={200}
           placeholder={t(msg("For example: Denver"))}
           onInput={(event) => setValue(event.currentTarget.value)}

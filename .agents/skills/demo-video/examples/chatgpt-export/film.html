@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>What color is this wall?</title>
+    <link rel="stylesheet" href="/brand/themes.css" />
+    <link rel="stylesheet" href="/engine/film.css" />
+    <style>
+      /* Ditto Display 3.1 and the website palette, from brand-kit d7e90b7
+         (type/Web Fonts and marketing/website.json). */
+      @font-face { font-family: "Ditto Display 3.1"; src: url("/kit/fonts/DittoDisplay31-Regular.woff2") format("woff2"); font-weight: 400; }
+      @font-face { font-family: "Ditto Display 3.1"; src: url("/kit/fonts/DittoDisplay31-Medium.woff2") format("woff2"); font-weight: 600; }
+      @font-face { font-family: "Ditto Display 3.1"; src: url("/kit/fonts/DittoDisplay31-Bold.woff2") format("woff2"); font-weight: 800; }
+      #film { font-family: "Ditto Display 3.1", sans-serif; --film-cursor: #0c3551; }
+      [data-scene][data-ditto-mode="dark"] { --ditto-canvas: #001128; --ditto-ink: #e5eff0; --ditto-muted: #b9cbd7; }
+      [data-scene][data-ditto-mode="light"] { --ditto-canvas: #e5eff0; --ditto-ink: #001128; --ditto-muted: #06223d; }
+      /* The story's colour: the hallway wall. */
+      [data-scene].wall { --ditto-canvas: #93b08f; }
+      .center { left: 0; right: 0; text-align: center; }
+      .scuff { position: absolute; left: 0; top: 0; }
+      .history { position: absolute; left: 1020px; top: 90px; width: 760px; height: 1100px; rotate: 3deg; overflow: hidden; border-radius: 32px; background: #f9f9f9; }
+      .history img { display: block; width: 760px; }
+    </style>
+  </head>
+  <body>
+    <main id="film">
+      <section class="wall" data-scene="hook" data-beats="8" data-ditto-theme="tide" data-ditto-mode="light">
+        <svg class="scuff" width="1920" height="1080" fill="none" stroke="#3c4a3d" stroke-linecap="round" aria-hidden="true">
+          <path d="M210 790c120-34 260-52 430-46" stroke-width="16" opacity=".5" />
+          <path d="M250 822c110-28 210-38 330-34" stroke-width="9" opacity=".38" />
+          <path d="M300 762c90-22 200-30 290-26" stroke-width="5" opacity=".3" />
+        </svg>
+        <h1 style="left: 120px; top: 270px; font-size: 144px" data-at="-0.4">What color<br />is this wall?</h1>
+        <div data-lift="texts" data-width="820" data-tilt="-2" data-at="-0.8" data-then="texts-asked@1.65" style="left: 1000px; top: 270px"></div>
+        <i data-event="message" data-at="1.65"></i>
+      </section>
+
+      <section data-scene="buried" data-beats="8" data-in="push" data-ditto-theme="tide" data-ditto-mode="dark">
+        <h1 style="left: 120px; top: 330px">You asked<br />ChatGPT two<br />years ago.</h1>
+        <div class="history" data-rise data-at="0.2">
+          <img data-pan="0,-2700" data-at="0.5" data-dur="3.4" src="/work/lifts/history.png" alt="" />
+        </div>
+      </section>
+
+      <section data-scene="pick" data-beats="8" data-in="wipe" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 style="left: 120px; top: 330px">Pick the<br />chats to<br />keep.</h1>
+        <div data-lift="pick" data-width="730" data-tilt="1" data-at="0.25" data-type="0.9,1.6" style="left: 1010px; top: 48px"></div>
+        <i data-cursor="pick.upload" data-name="Maya"></i>
+      </section>
+
+      <section data-scene="review" data-beats="7" data-in="iris" data-ditto-theme="tide" data-ditto-mode="dark">
+        <h1 style="left: 120px; top: 330px">See it<br />before you<br />save it.</h1>
+        <div data-lift="review" data-width="860" data-tilt="-1.5" data-at="0.25" style="left: 930px; top: 54px"></div>
+        <i data-cursor="review.commit" data-name="Maya"></i>
+      </section>
+
+      <section data-scene="ask" data-beats="6" data-in="iris" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 class="center" style="top: 190px; font-size: 168px">Then just ask.</h1>
+        <div data-lift="composer" data-width="1560" data-type="0.4,1.6" data-at="0.2" style="left: 180px; top: 530px"></div>
+        <i data-cursor="composer.send" data-name="Maya"></i>
+      </section>
+
+      <section class="wall" data-scene="answer" data-beats="6" data-in="iris" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 style="left: 120px; top: 330px; font-size: 156px">Quiet Fern.<br />Eggshell.</h1>
+        <div data-lift="answer" data-width="820" data-pad="48" data-tilt="2" data-at="0.3" style="left: 980px; top: 210px"></div>
+        <div data-lift="memory" data-width="820" data-tilt="-1.5" data-at="0.8" style="left: 980px; top: 640px"></div>
+        <i data-event="answer" data-at="0.4"></i>
+        <i data-cursor="memory.pill" data-name="Maya"></i>
+      </section>
+
+      <section data-scene="source" data-beats="9" data-in="iris" data-ditto-theme="tide" data-ditto-mode="dark">
+        <h1 style="left: 120px; top: 330px">And here’s<br />the chat.</h1>
+        <div data-lift="source" data-width="800" data-pad="20" data-tilt="-1.5" data-at="0.3" style="left: 980px; top: 60px"></div>
+        <i data-event="success" data-at="0.4"></i>
+      </section>
+
+      <section data-scene="end" data-beats="8" data-in="fade" data-ditto-theme="tide" data-ditto-mode="light">
+        <img data-rise data-at="0.1" src="/kit/HEYDITTO.svg" alt="HEYDITTO" style="position: absolute; left: 410px; top: 370px; width: 1100px" />
+        <p class="center" data-rise data-at="0.5" style="top: 630px; font-size: 60px; font-weight: 600; color: var(--ditto-ink)">Make a free account at heyditto.ai</p>
+      </section>
+    </main>
+  </body>
+</html>

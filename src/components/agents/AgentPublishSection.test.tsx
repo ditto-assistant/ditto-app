@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 
@@ -90,18 +91,25 @@ vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings: vi.fn() }))
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: vi.fn(),
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
 
-function renderSection() {
+function renderSection(
+  props: Partial<Parameters<typeof AgentPublishSection>[0]> = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentPublishSection agentId="main" />
+      <form aria-label="Edit agent">
+        <AgentPublishSection agentId="main" {...props} />
+      </form>
     </QueryClientProvider>
   ))
 }
@@ -121,6 +129,16 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe("AgentPublishSection", () => {
+  it("keeps publishing fields outside the editor's submission and validation", async () => {
+    renderSection()
+    const section = await screen.findByTestId("agent-publish-section")
+    const fields = section.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement
+    >("input, textarea")
+    expect(fields).toHaveLength(4)
+    for (const field of fields) expect(field.form).toBeNull()
+  })
+
   it("renders nothing when publishing isn't available", async () => {
     available = false
     renderSection()
@@ -158,6 +176,35 @@ describe("AgentPublishSection", () => {
       "Enter a whole number of credits."
     )
     expect(screen.queryByText("Talk link")).toBeNull()
+  })
+
+  it("selects the preset that matches the current fee", async () => {
+    stored.public_fee_credits = 0
+    renderSection()
+    const fee = await screen.findByLabelText("Fee per message (credits)")
+    const selected = () =>
+      ["$0.00", "$0.01", "$0.10", "$1.00"].filter(
+        (name) =>
+          screen.getByRole("button", { name }).getAttribute("aria-pressed") ===
+          "true"
+      )
+    expect(selected()).toEqual(["$0.00"])
+
+    fireEvent.click(screen.getByRole("button", { name: "$0.01" }))
+    flush()
+    expect(fee).toHaveValue("10000000")
+    expect(selected()).toEqual(["$0.01"])
+
+    // The typed amount moves the selection, and other amounts clear it.
+    fireEvent.input(fee, { target: { value: "100,000,000" } })
+    flush()
+    expect(selected()).toEqual(["$0.10"])
+    for (const value of ["2000000", "1.5", ""]) {
+      fireEvent.input(fee, { target: { value } })
+      flush()
+      expect(selected()).toEqual([])
+    }
+    expect(requests.every((r) => r.method === "GET")).toBe(true)
   })
 
   it("saves a partial update and shows both links once public", async () => {
@@ -202,6 +249,14 @@ describe("AgentPublishSection", () => {
         public_fee_credits: 2_000_000,
       })
     )
+    // In the window: notifications wait until it has closed (DITTO-5049).
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Publish settings saved"
+    )
+    const copyLink = screen.getByRole("button", { name: "Copy talk link" })
+    fireEvent.click(copyLink)
+    await waitFor(() => expect(copyLink).toHaveTextContent("Copied"))
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it("publishes the profile and selected fee together, then unpublishes even with invalid edits", async () => {
@@ -242,6 +297,9 @@ describe("AgentPublishSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }))
     await waitFor(() => expect(screen.queryByText("Talk link")).toBeNull())
     expect(requests.at(-1)?.body).toEqual({ public: false })
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This agent is private again"
+    )
   })
 
   it("marks the field a peer_publish_invalid points at", async () => {
@@ -297,5 +355,42 @@ describe("AgentPublishSection", () => {
       )
     ).toBeInTheDocument()
     expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it("leaves the editor to claim a handle (DITTO-4931)", async () => {
+    const leave = vi.fn()
+    renderSection({ leave })
+    await screen.findByTestId("agent-publish-section")
+    refuse = { status: 409, body: { code: "peer_publish_needs_username" } }
+    fireEvent.click(screen.getByRole("button", { name: "Publish agent" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Claim a handle" })
+    )
+    expect(leave).toHaveBeenCalledOnce()
+    expect(requestSettings).not.toHaveBeenCalled()
+    leave.mock.calls[0][0]()
+    expect(requestSettings).toHaveBeenCalledWith("general")
+  })
+
+  it("reports unsaved edits only for what the person typed", async () => {
+    stored.public = true
+    let unsaved = false
+    renderSection({
+      onUnsavedChange: (next) => {
+        unsaved = next
+      },
+    })
+    const name = await screen.findByLabelText("Public name")
+    // Unpublishing clears the saved name while the field keeps it.
+    fireEvent.click(screen.getByRole("button", { name: "Unpublish" }))
+    await screen.findByRole("button", { name: "Publish agent" })
+    expect(name).toHaveValue("Travel agent")
+    expect(unsaved).toBe(false)
+
+    fireEvent.input(name, { target: { value: "Trips" } })
+    flush()
+    expect(unsaved).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Publish agent" }))
+    await waitFor(() => expect(unsaved).toBe(false))
   })
 })

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A smoother sidebar and connector review",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep section drafts and clarify recent chats",
+          "description": "The sidebar keeps section drafts intact and labels recent agent chats more accurately."
+        },
+        {
+          "type": "improved",
+          "title": "Return to connector search after keyboard dismissal",
+          "description": "If a connector review closes after its opener disappears, focus returns to search when you dismiss it with the keyboard, without unexpectedly opening the on-screen keyboard after a tap."
+        }
+      ]
+    }
+  ]
+}

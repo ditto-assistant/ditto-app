@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See 3D avatars in the launcher",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep agent avatars consistent",
+          "description": "The Ditto Desktop launcher now shows your agents’ 3D avatars, matching the characters you see elsewhere in the app. Ditto now uses the updated look instead of paper-style avatars."
+        }
+      ]
+    }
+  ]
+}

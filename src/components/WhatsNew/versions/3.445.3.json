@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get started with partner Spaces",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open your Space after partner setup",
+          "description": "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh."
+        }
+      ]
+    }
+  ]
+}

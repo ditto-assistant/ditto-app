@@ -31,6 +31,16 @@ describe("resource credit usage", () => {
     mocks.weeklyLimitsEnabled = false
   })
 
+  it.each([
+    ["free", "Free"],
+    ["payg", "Flex"],
+  ])("names the %s plan Pay as you go, not %s", (planKey, planName) => {
+    mocks.snapshot = resourcesFixture({ planKey, planName })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Pay as you go")).toBeTruthy()
+    expect(screen.queryByText(planName)).toBeNull()
+  })
+
   it.each(["free", "deposit", "subscription"] as const)(
     "shows existing credits without requiring usage consent or a budget for %s",
     (purchaseType) => {
@@ -203,6 +213,20 @@ describe("resource credit usage", () => {
     expect(
       screen.getByRole("progressbar", { name: "Published sites" })
     ).toHaveAttribute("max", "2")
+  })
+
+  // DITTO-4146: this row read "agent_email".
+  it("never shows a resource's internal key", () => {
+    mocks.snapshot = resourcesFixture({
+      capacities: [
+        { resource: "agent_email", limit: 1, used: 0, reserved: 0 },
+        { resource: "some_new_thing", limit: 1, used: 0, reserved: 0 },
+      ],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Agent email")).toBeTruthy()
+    expect(screen.getByText("Some new thing")).toBeTruthy()
+    expect(screen.queryByText(/agent_email|some_new_thing/)).toBeNull()
   })
 
   it("shows spaces as unlimited, with no progress toward a cap", () => {

@@ -63,16 +63,29 @@ export function PrivateRecall(props: {
       <h3 class="text-base font-semibold">
         <T>Sovereign Memory</T>
       </h3>
+      <Show when={enabled() !== undefined}>
+        <p
+          class="text-sm text-muted-foreground"
+          data-testid="private-copy-leaves-out"
+        >
+          <T>
+            For now, the copy in your vault holds text only. It leaves out
+            dates, files, images, tool results, your agents' own chats and chats
+            synced from connected apps. Ditto's servers still have those.
+          </T>
+        </p>
+      </Show>
       <Show when={enabled() === false}>
         <p class="text-sm text-muted-foreground">
           <T>
             Copy your Personal Space conversations and current facts into
             Sovereign Memory. This device will encrypt them, sync them and check
-            the downloaded copy. Originals stay in the cloud. Shared Spaces are
-            unchanged. Ditto sends your message, up to six recent exchanges and
-            up to five relevant excerpts to a zero data retention model
-            automatically. Your first search downloads a 30 MB model. Keep your
-            recovery method safe. Ditto cannot recover your encrypted memories.
+            the downloaded copy. Originals stay on Ditto's servers, where Ditto
+            can still read them. Shared Spaces are unchanged. Ditto sends your
+            message, up to six recent exchanges and up to five relevant excerpts
+            to a zero data retention model automatically. Your first search
+            downloads a 30 MB model. Keep your recovery method safe. Ditto
+            cannot recover your encrypted memories.
           </T>
         </p>
         <Button
@@ -98,8 +111,10 @@ export function PrivateRecall(props: {
         <p>
           <T>
             Sovereign Memory is on. Message Ditto as usual. Your unlocked device
-            finds relevant memories automatically, in every conversation. New
-            memories saved by connected apps are copied when you open a chat.
+            finds relevant memories automatically, in every conversation.
+            Connected apps still save to Ditto's servers. Those memories are
+            copied here when you open a chat. The cloud originals are not
+            deleted.
           </T>
         </p>
         <div class="flex items-start justify-between gap-4">

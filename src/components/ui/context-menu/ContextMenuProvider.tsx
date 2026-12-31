@@ -15,6 +15,8 @@ import { Check, ChevronRight } from "@/components/shell/AppIcons"
 import { INLINE_ACTION_CONFIRM_TIMEOUT_MS } from "@/hooks/useInlineActionConfirm"
 import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { isComposingKey } from "@/lib/isComposingKey"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
 import { shouldAllowNativeContextMenu } from "./guard"
 import { clampContextMenuPosition } from "./position"
@@ -35,6 +37,8 @@ type OpenMenuState = {
   ariaLabel?: string
   returnFocusTo: HTMLElement | null
   anchorElement: HTMLElement | null
+  /** What the menu was opened on; it moves when a scroller around it does. */
+  origin: Element | null
   toggleOnAnchorClick: boolean
 }
 
@@ -307,8 +311,13 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     setMenu(null)
     setActiveKey(null)
     setExpandedSubmenus(EMPTY_SUBMENU_SET)
-    if (options?.restoreFocus && current.returnFocusTo?.isConnected) {
+    if (!options?.restoreFocus) return
+    if (current.returnFocusTo?.isConnected) {
       current.returnFocusTo.focus({ preventScroll: true })
+    } else {
+      // The opener is gone. The menu leaves the page only on the next flush, so
+      // let go of focus now: a chosen action can then see it needs a new home.
+      menuRef?.blur()
     }
   }
 
@@ -316,7 +325,10 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     point: ContextMenuPoint,
     rawEntries: readonly ContextMenuEntry[],
     options: ContextMenuOpenOptions | undefined,
-    toggleOnAnchorClick: boolean
+    toggleOnAnchorClick: boolean,
+    origin: Element | null = options?.anchorElement ??
+      options?.returnFocusTo ??
+      null
   ) => {
     const entries = normalizeContextMenuEntries(rawEntries)
     if (!hasActionableEntry(entries)) {
@@ -341,6 +353,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       ariaLabel: options?.ariaLabel,
       returnFocusTo: fallbackFocus,
       anchorElement: options?.anchorElement ?? null,
+      origin,
       toggleOnAnchorClick,
     })
   }
@@ -375,7 +388,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
             ? options.returnFocusTo
             : trigger,
       },
-      false
+      false,
+      event.target instanceof Element ? event.target : trigger
     )
     return true
   }
@@ -411,7 +425,11 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     return true
   }
 
-  const activateItem = (entry: ContextMenuItemEntry, key: string) => {
+  const activateItem = (
+    entry: ContextMenuItemEntry,
+    key: string,
+    keyboard: boolean
+  ) => {
     if (entry.disabled) return
     const confirmConfig = resolveConfirmConfig(entry)
     if (confirmConfig && armedKey() !== key) {
@@ -436,9 +454,12 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     clearArmed({ reclamp: false })
     close({ restoreFocus: true })
     try {
+      if (keyboard) entry.beforeKeyboardSelect?.()
       void Promise.resolve(entry.onSelect()).catch((error) => {
         console.error("Context menu action failed:", error)
       })
+      if (keyboard && entry.keyboardFocusTarget)
+        scheduleRestoreFocusIfDropped(entry.keyboardFocusTarget)
     } catch (error) {
       console.error("Context menu action failed:", error)
     }
@@ -481,6 +502,9 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       if (!current) return
 
       const measured = measureAndClamp(current.point)
+      // Take focus now: on a slow page the next frame can be hundreds of
+      // milliseconds away, and arrow keys pressed before it would be lost.
+      menuRef?.focus({ preventScroll: true })
       const frame = requestAnimationFrame(() => {
         if (!measured) measureAndClamp(current.point)
         menuRef?.focus({ preventScroll: true })
@@ -559,6 +583,16 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         if (event.target instanceof Node && menuRef?.contains(event.target)) {
           return
         }
+        // A scroller elsewhere leaves the menu's own place alone. The chat
+        // scrolls many times a second while a reply streams, and that must not
+        // close a menu opened in the sidebar.
+        if (
+          current.origin?.isConnected &&
+          event.target instanceof Node &&
+          !event.target.contains(current.origin)
+        ) {
+          return
+        }
         close({ restoreFocus: true })
       }
 
@@ -587,6 +621,17 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   )
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    const activation = event.key === "Enter" || event.key === " "
+    if (
+      isComposingKey(event) ||
+      (activation &&
+        (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey))
+    ) {
+      // A focused item can also receive a native click from the browser.
+      if (activation && event.target instanceof HTMLButtonElement)
+        event.preventDefault()
+      return
+    }
     const current = menu()
     if (!current) return
     const targets = focusableTargets()
@@ -620,7 +665,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       return
     }
     if (event.key === "Tab") {
-      close({ restoreFocus: false })
+      // Let native traversal continue from the opener instead of the portal.
+      close({ restoreFocus: menuRef?.contains(document.activeElement) })
       return
     }
     if (targets.length === 0) return
@@ -693,14 +739,16 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       selectKeyWithKeyboard(targets[targets.length - 1]!.key)
       return
     }
-    if (event.key === "Enter" || event.key === " ") {
+    if (activation) {
       event.preventDefault()
+      // A held key must not both arm and confirm a destructive action.
+      if (event.repeat) return
       const target = currentTarget ?? targets[0]
       if (!target) return
       if (target.kind === "submenu") {
         toggleSubmenu(target.entry.id)
       } else if (!target.entry.disabled) {
-        activateItem(target.entry, target.key)
+        activateItem(target.entry, target.key, true)
       }
       return
     }
@@ -774,12 +822,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           "ditto-context-menu__item",
           isNested && "ditto-context-menu__item--nested"
         )}
-        onPointerEnter={() => {
-          if (!entry.disabled) {
-            if (armedKey() !== null && armedKey() !== key) clearArmed()
-            if (activeKey() !== key) setActiveKey(key)
-          }
-        }}
+        // Not pointerenter: that also fires when the menu opens or scrolls under
+        // a resting mouse, which would move the keyboard's starting point.
         onPointerMove={() => {
           if (!entry.disabled) {
             if (armedKey() !== null && armedKey() !== key) clearArmed()
@@ -789,7 +833,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          activateItem(entry, key)
+          activateItem(entry, key, event.detail === 0)
         }}
       >
         <Show when={entry.icon}>
@@ -905,11 +949,6 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                           data-context-menu-index={index()}
                           data-active={activeKey() === key ? "true" : undefined}
                           class="ditto-context-menu__item ditto-context-menu__submenu-trigger"
-                          onPointerEnter={() => {
-                            if (!entry.disabled && activeKey() !== key) {
-                              setActiveKey(key)
-                            }
-                          }}
                           onPointerMove={() => {
                             if (!entry.disabled && activeKey() !== key) {
                               setActiveKey(key)
@@ -918,7 +957,9 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                           onClick={(event) => {
                             event.preventDefault()
                             event.stopPropagation()
-                            if (!entry.disabled) toggleSubmenu(entry.id)
+                            if (entry.disabled) return
+                            setActiveKey(key)
+                            toggleSubmenu(entry.id)
                           }}
                         >
                           <Show when={entry.icon}>

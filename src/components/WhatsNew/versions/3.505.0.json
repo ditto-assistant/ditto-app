@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Choose what Slack can read",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Set the Spaces Slack can use for answers",
+          "description": "New Slack installations use your team's central Space by default. Ditto asks before the bot can read additional Spaces shared with your team, and existing installations keep their current choice."
+        }
+      ]
+    },
+    {
+      "title": "Know how connected apps share answers",
+      "features": [
+        {
+          "type": "new",
+          "title": "See who can access an app's answers",
+          "description": "When connecting an app in a shared Space, see which account Ditto uses, who can read its answers, and where Ditto saves chat history. Ditto asks before you share an MCP connection with a Space."
+        }
+      ]
+    }
+  ]
+}

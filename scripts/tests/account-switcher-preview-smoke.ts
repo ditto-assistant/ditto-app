@@ -41,6 +41,7 @@ import {
   previewTestUID,
   prScope,
   resolveRoster,
+  routineAccounts,
 } from "../preview-test-accounts"
 import { passOnboardingIfShown } from "./onboardingFlow"
 
@@ -83,12 +84,14 @@ const report = () => {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n")
 }
 
-const handles = new Set(roster.accounts.map((account) => account.handle))
+const handles = new Set(
+  routineAccounts(roster.accounts).map((account) => account.handle)
+)
 if (!handles.has("hero") || !handles.has("friend")) {
   checks.push({
     check: "roster",
     status: "skipped",
-    detail: "needs both `hero` and `friend` preview accounts",
+    detail: "needs both `hero` and `friend` preview accounts, neither fresh",
   })
   report()
   process.exit(0)

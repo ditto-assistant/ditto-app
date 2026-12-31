@@ -1,17 +1,16 @@
 import { Accessor, createSignal, onCleanup } from "solid-js"
 import { transcribeAudio } from "@/api/transcription"
 import {
-  isTranscriptionEmptyError,
   LOW_CONFIDENCE_RECORDING_WARNING,
-  NO_SPEECH_ERROR,
+  transcriptionFailureMessage,
 } from "@/lib/dictation/transcriptionErrors"
+import { useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   classifyMicrophoneError,
   type MicrophoneErrorInfo,
 } from "@/lib/microphoneErrors"
-import { isNativePlatform } from "@/lib/platform"
-import { getErrorMessage } from "@/types/errors"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 
 export type VoicePhase =
   | { state: "idle" }
@@ -35,6 +34,7 @@ export interface UseVoiceRecorderReturn {
 const EMPTY_FREQUENCY_DATA = new Uint8Array(0)
 
 export function useVoiceRecorder(): UseVoiceRecorderReturn {
+  const t = useT()
   const [phase, setPhase] = createSignal<VoicePhase>({ state: "idle" })
   const [error, setError] = createSignal<string | null>(null)
   const [permissionError, setPermissionError] =
@@ -125,6 +125,8 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
       console.error("Failed to start recording:", err)
       const microphoneError = classifyMicrophoneError(err, {
         isNative: isNativePlatform(),
+        isDesktop: isDesktopApp(),
+        t,
       })
       setError(microphoneError.message)
       setPermissionError(
@@ -202,11 +204,7 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
     const result = await transcribeAudio(audioFile)
 
     if (result.err) {
-      setError(
-        isTranscriptionEmptyError(result.err)
-          ? NO_SPEECH_ERROR
-          : `Transcription failed. Your audio has been saved. ${getErrorMessage(result.err)}`
-      )
+      setError(transcriptionFailureMessage(result.err, t))
       setPhase({ state: "post-recording", audioFile })
       return null
     }

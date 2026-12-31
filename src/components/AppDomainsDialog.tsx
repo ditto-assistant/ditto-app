@@ -30,6 +30,10 @@ import { ViewPlansButton } from "@/components/billing/ViewPlansButton"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -38,10 +42,8 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT, Var } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
-import { notifyError } from "@/lib/errors"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { queryData } from "@/lib/queryData"
-import { toast } from "@/lib/toast"
 
 interface AppDomainsDialogProps {
   open: boolean
@@ -203,6 +205,10 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     }
   )
 
+  const result = createDialogFailure(
+    () => props.open && props.target && appDomainTargetKey(props.target)
+  )
+
   const refresh = () => {
     const target = props.target
     if (target) {
@@ -215,15 +221,16 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const run = async (
     key: string,
     operation: string,
-    work: () => Promise<unknown>
+    work: (done: (title: string) => void) => Promise<unknown>
   ) => {
     if (busy()) return
     setBusy(key)
+    const report = result.begin()
     try {
-      await work()
+      await work(report.done)
       refresh()
     } catch (err) {
-      notifyError(err, t, { operation, where: "App domains" })
+      report(err, { operation, where: "App domains" })
     } finally {
       setBusy(null)
     }
@@ -304,17 +311,21 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     const target = props.target
     const subdomain = parsedPlatform()
     if (!target || !subdomain || platformAtLimit()) return
-    void run("add-platform", t(msg("Couldn't claim the address")), async () => {
-      const added = await addAppDomain(target, { subdomain })
-      setPlatformInput("")
-      toast.success(
-        added.status === "active"
-          ? t(msg("{{host}} is live"), { host: added.hostname })
-          : t(msg("Claimed {{host}}. It will be live shortly."), {
-              host: added.hostname,
-            })
-      )
-    })
+    void run(
+      "add-platform",
+      t(msg("Couldn't claim the address")),
+      async (done) => {
+        const added = await addAppDomain(target, { subdomain })
+        setPlatformInput("")
+        done(
+          added.status === "active"
+            ? t(msg("{{host}} is live"), { host: added.hostname })
+            : t(msg("Claimed {{host}}. It will be live shortly."), {
+                host: added.hostname,
+              })
+        )
+      }
+    )
   }
 
   const addCustom = (event: SubmitEvent) => {
@@ -330,13 +341,13 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
       return
     }
     const acceptExtraCharge = customNeedsExtraCharge()
-    void run("add-custom", t(msg("Couldn't add the domain")), async () => {
+    void run("add-custom", t(msg("Couldn't add the domain")), async (done) => {
       const added = await addAppDomain(target, {
         hostname,
         acceptExtraCharge,
       })
       setCustomInput("")
-      toast.success(
+      done(
         added.dnsSetup?.provider === "cloudflare"
           ? t(
               msg(
@@ -357,10 +368,10 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     void run(
       `check:${domainId}`,
       t(msg("Couldn't check the domain")),
-      async () => {
+      async (done) => {
         const updated = await checkAppDomain(target, domainId)
         if (updated.status === "active") {
-          toast.success(t(msg("{{host}} is live"), { host: updated.hostname }))
+          done(t(msg("{{host}} is live"), { host: updated.hostname }))
         }
       }
     )
@@ -384,28 +395,26 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     void run(
       `cf:${domain.id}`,
       t(msg("Couldn't configure DNS in Cloudflare")),
-      async () => {
+      async (done) => {
         try {
-          const result = await applyCloudflareDomainDNS(
+          const applied = await applyCloudflareDomainDNS(
             target,
             domain.id,
             token
           )
           setCfFormOpenFor(null)
-          if (result.domain.status === "active") {
-            toast.success(
-              t(msg("{{host}} is live"), { host: result.domain.hostname })
-            )
-          } else if (result.domain.status === "provisioning") {
-            toast.success(
+          if (applied.domain.status === "active") {
+            done(t(msg("{{host}} is live"), { host: applied.domain.hostname }))
+          } else if (applied.domain.status === "provisioning") {
+            done(
               t(
                 msg(
                   "Cloudflare DNS records added and verified — issuing HTTPS certificate."
                 )
               )
             )
-          } else if (result.appliedRecords === 0) {
-            toast.success(
+          } else if (applied.appliedRecords === 0) {
+            done(
               t(
                 msg(
                   "Cloudflare DNS records are already in place. Click Check again in a moment once DNS propagates."
@@ -413,7 +422,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
               )
             )
           } else {
-            toast.success(
+            done(
               t(
                 msg(
                   "Cloudflare DNS records added. Click Check again in a moment once DNS propagates."
@@ -448,16 +457,6 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     )
   }
 
-  const copy = async (value: string) => {
-    if (await copyTextToClipboard(value)) {
-      toast.success(t(msg("Copied")))
-    } else {
-      toast.error(
-        t(msg("Couldn't copy. Select the text and copy it manually."))
-      )
-    }
-  }
-
   return (
     <Dialog
       open={props.open}
@@ -476,6 +475,12 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
               <Var>{props.projectName}</Var>, or connect a domain you own.
             </T>
           </DialogDescription>
+          <p class="text-sm text-muted-foreground">
+            <T>
+              Ditto doesn't show visitors your name or handle here. They see
+              only what you put on the page.
+            </T>
+          </p>
         </DialogHeader>
 
         <div
@@ -760,6 +765,8 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
           </form>
         </Show>
 
+        <DialogFailure failure={result.current()} />
+
         <Show
           when={!domainsQuery.isError}
           fallback={
@@ -914,9 +921,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                           each={domain().records}
                           keyed={(record) => `${record.type}:${record.name}`}
                         >
-                          {(record) => (
-                            <RecordRow record={record()} onCopy={copy} />
-                          )}
+                          {(record) => <RecordRow record={record()} />}
                         </For>
                         <p class="text-xs text-muted-foreground">
                           <T>
@@ -1104,10 +1109,7 @@ function StatusBadge(props: { status: AppDomain["status"] }) {
   )
 }
 
-function RecordRow(props: {
-  record: AppDomainRecord
-  onCopy: (value: string) => void
-}) {
+function RecordRow(props: { record: AppDomainRecord }) {
   const t = useT()
   return (
     <div class="rounded-md bg-muted/40 p-2 text-xs">
@@ -1127,18 +1129,12 @@ function RecordRow(props: {
           <T>Name</T>
         </dt>
         <dd class="min-w-0 break-all font-mono">{props.record.name}</dd>
-        <CopyButton
-          label={t(msg("Copy name"))}
-          onClick={() => props.onCopy(props.record.name)}
-        />
+        <CopyButton label={t(msg("Copy name"))} value={props.record.name} />
         <dt class="text-muted-foreground">
           <T>Value</T>
         </dt>
         <dd class="min-w-0 break-all font-mono">{props.record.value}</dd>
-        <CopyButton
-          label={t(msg("Copy value"))}
-          onClick={() => props.onCopy(props.record.value)}
-        />
+        <CopyButton label={t(msg("Copy value"))} value={props.record.value} />
       </dl>
       <Show when={props.record.note}>
         {(note) => <p class="mt-1 text-muted-foreground">{note()}</p>}
@@ -1147,15 +1143,33 @@ function RecordRow(props: {
   )
 }
 
-function CopyButton(props: { label: string; onClick: () => void }) {
+function CopyButton(props: { label: string; value: string }) {
+  const t = useT()
+  const feedback = createCopyFeedback()
   return (
-    <button
-      type="button"
-      class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2"
-      aria-label={props.label}
-      onClick={() => props.onClick()}
-    >
-      <Copy class="h-3.5 w-3.5" />
-    </button>
+    <>
+      <button
+        type="button"
+        class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2"
+        aria-label={props.label}
+        title={props.label}
+        onClick={() => void feedback.copy(props.value)}
+      >
+        <Show
+          when={feedback.copied(props.value)}
+          fallback={<Copy class="h-3.5 w-3.5" />}
+        >
+          <Check class="h-3.5 w-3.5 text-[var(--status-positive)]" />
+        </Show>
+        <span class="sr-only" role="status">
+          {feedback.copied(props.value) ? t(msg("Copied")) : ""}
+        </span>
+      </button>
+      <Show when={feedback.outcome(props.value) === "failed"}>
+        <p role="alert" class="col-span-3 text-destructive">
+          {t(msg("Couldn't copy. Select the text and copy it manually."))}
+        </p>
+      </Show>
+    </>
   )
 }

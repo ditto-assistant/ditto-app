@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   setErrorActionHandlers,
@@ -45,6 +45,68 @@ describe("OlderHistoryErrorRow", () => {
     fireEvent.click(retryButton)
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
+
+  it.each(["success", "retry", "pointer", "moved"])(
+    "keeps keyboard focus in the feed when retry removes its button (%s)",
+    async (mode) => {
+      const error = toUserFacingError(new Error("offline"))
+      const { getByTestId, getByRole } = render(() => (
+        <main id="main-content" tabindex={-1}>
+          <OlderHistoryErrorRow
+            error={error}
+            onRetry={async () => mode !== "success"}
+          />
+          <input />
+        </main>
+      ))
+      const main = getByRole("main")
+      const input = getByRole("textbox")
+      const button = getByTestId("older-history-retry")
+      button.focus()
+      fireEvent.click(button, { detail: mode === "pointer" ? 1 : 0 })
+      const replacement = button.cloneNode(true) as HTMLElement
+      button.replaceWith(replacement)
+      if (mode === "moved") input.focus()
+      await Promise.resolve()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      if (mode === "pointer") {
+        expect(main).not.toHaveFocus()
+        expect(replacement).not.toHaveFocus()
+      } else if (mode === "moved") expect(input).toHaveFocus()
+      else if (mode === "retry")
+        await waitFor(() => expect(replacement).toHaveFocus())
+      else expect(main).toHaveFocus()
+    }
+  )
+
+  it.each([true, false])(
+    "keeps focus on a deferred retry until the request runs (failed %s)",
+    async (failed) => {
+      const error = toUserFacingError(new Error("offline"))
+      let resume!: (failed: boolean) => void
+      const request = new Promise<boolean>((resolve) => {
+        resume = resolve
+      })
+      const { getByTestId, getByRole } = render(() => (
+        <main id="main-content" tabindex={-1}>
+          <OlderHistoryErrorRow error={error} onRetry={() => request} />
+        </main>
+      ))
+      const button = getByTestId("older-history-retry")
+      button.focus()
+      fireEvent.click(button, { detail: 0 })
+      await Promise.resolve()
+      expect(button).toHaveFocus()
+      const replacement = button.cloneNode(true) as HTMLElement
+      button.replaceWith(replacement)
+      resume(failed)
+      await waitFor(() =>
+        expect(failed ? replacement : getByRole("main")).toHaveFocus()
+      )
+    }
+  )
 
   it("disables the retry button while retrying", () => {
     const onRetry = vi.fn()

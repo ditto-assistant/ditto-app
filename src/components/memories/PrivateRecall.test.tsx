@@ -1,5 +1,5 @@
 import { ApprovalRequired, DesktopPaused } from "@/lib/sovereign/pairedRecall"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -10,6 +10,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest"
 import { PrivateRecall } from "./PrivateRecall"
 import { SovereignConversation } from "./PrivateChat"
+import { DittoBackendError } from "@/types/errors"
 vi.mock("@/hooks/useSovereignMemory", () => ({
   sovereignPlatform: () => "desktop",
 }))
@@ -39,6 +40,19 @@ it("shows activation status without a separate question form", async () => {
   flush()
   await screen.findByText(/Message Ditto as usual/)
   expect(screen.queryByRole("textbox")).toBeNull()
+})
+it("says what the copy leaves out before and after turning it on", async () => {
+  for (const on of [false, true]) {
+    render(() => (
+      <PrivateRecall session={{ ...fixture(), read: async () => on }} />
+    ))
+    flush()
+    const text = (await screen.findByTestId("private-copy-leaves-out"))
+      .textContent
+    for (const part of ["dates", "files", "images", "Ditto's servers"])
+      expect(text).toContain(part)
+    cleanup()
+  }
 })
 it("leaves server ordering off until the owner turns it on", async () => {
   const session = fixture()
@@ -149,3 +163,48 @@ it("shows the answer before it is saved, and keeps it if saving fails", async ()
   await screen.findByText(/Chat paused/)
   expect(screen.getByText("Texas")).toBeTruthy()
 })
+it.each(["private_answer_unavailable", "sovereign_model_not_zdr"])(
+  "says when no provider can answer (%s), without blaming the device",
+  async (code) => {
+    const session = fixture()
+    const [current, setCurrent] = createSignal(session)
+    const refuse = (value: string) =>
+      session.ask.mockRejectedValueOnce(
+        new DittoBackendError({ status: 503, message: value, code: value })
+      )
+    render(() => <SovereignConversation session={current()} lock={vi.fn()} />)
+    flush()
+    await screen.findByText("Austin")
+    const paste = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, "clipboardData", {
+      value: {
+        files: [],
+        getData: (type: string) => (type === "text/plain" ? "What state?" : ""),
+      },
+    })
+    screen.getByTestId("chat-composer-textarea").dispatchEvent(paste)
+    flush()
+    refuse(code)
+    fireEvent.click(screen.getByText("Send"))
+    await screen.findByText(/Private chat can’t answer right now/)
+    expect(screen.queryByText(/Chat paused/)).toBeNull()
+    // Another failure is the device's again.
+    refuse("internal")
+    fireEvent.click(screen.getByText("Send"))
+    await screen.findByText(/Chat paused/)
+    expect(screen.queryByText(/Private chat can’t answer right now/)).toBeNull()
+    // The provider fails, answers, and then the history cannot be read.
+    refuse(code)
+    fireEvent.click(screen.getByText("Send"))
+    await screen.findByText(/Private chat can’t answer right now/)
+    fireEvent.click(screen.getByText("Send"))
+    await screen.findByText("Texas")
+    expect(screen.queryByRole("alert")).toBeNull()
+    const broken = fixture()
+    broken.history.mockRejectedValue(new Error("offline"))
+    setCurrent(broken)
+    flush()
+    await screen.findByText(/Chat paused/)
+    expect(screen.queryByText(/Private chat can’t answer right now/)).toBeNull()
+  }
+)

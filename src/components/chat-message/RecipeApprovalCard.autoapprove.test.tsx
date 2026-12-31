@@ -195,6 +195,82 @@ describe("RecipeApprovalCard with the autoApprove contract", () => {
     expect(screen.getByText("Sends email to your team.")).toBeInTheDocument()
   })
 
+  it("names each private page and sends exactly those with the save", async () => {
+    mocks.mutate.mockResolvedValue({ id: "r1" })
+    const { container } = render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={proposal({
+            pageLinks: [
+              {
+                title: "Launch plan",
+                url: "https://share.example.com/s/ONE",
+                fingerprint: "print-one",
+              },
+              {
+                title: "",
+                url: "https://share.example.com/s/TWO",
+                fingerprint: "print-two",
+              },
+            ],
+          })}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(screen.getByRole("link", { name: "Launch plan" })).toHaveAttribute(
+      "href",
+      "https://share.example.com/s/ONE"
+    )
+    expect(
+      screen.getByRole("link", { name: "Someone else's page" })
+    ).toBeInTheDocument()
+    expect(container.querySelector("[data-page-links]")).not.toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalled())
+    expect(mocks.mutate.mock.calls[0][0]).toMatchObject({
+      acceptedPageLinks: ["print-one", "print-two"],
+    })
+  })
+
+  it("shows a page with an unsafe address as text, never as a link", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={proposal({
+            pageLinks: [
+              {
+                title: "Odd page",
+                url: "javascript:alert(1)",
+                fingerprint: "print-odd",
+              },
+            ],
+          })}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(screen.getByText("Odd page")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Odd page" })).toBeNull()
+  })
+
+  it("says nothing about pages when the workflow links to none", async () => {
+    mocks.mutate.mockResolvedValue({ id: "r1" })
+    const { container } = render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={proposal()} idempotencyKey="c1" />
+      ))
+    )
+    expect(container.querySelector("[data-page-links]")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalled())
+    expect(mocks.mutate.mock.calls[0][0]).not.toHaveProperty(
+      "acceptedPageLinks"
+    )
+  })
+
   it("creates quietly (the card itself becomes the workflow) and keeps the card in place", async () => {
     mocks.mutate.mockResolvedValue({ id: "r1" })
     const { container } = render(

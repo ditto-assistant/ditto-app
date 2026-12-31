@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Performance",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get to your first screen sooner",
+          "description": "Ditto now does less work before showing the first screen when you open the app, making startup quicker."
+        }
+      ]
+    }
+  ]
+}

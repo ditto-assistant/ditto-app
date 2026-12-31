@@ -1,4 +1,6 @@
 name: Desktop Release
+# A waiting run reads newer versions from these titles; see the superseded job.
+run-name: ${{ inputs.signed && !inputs.prerelease && !inputs.verify_only && !inputs.signed_update_qa && inputs.platform != 'windows' && format('Desktop Release v{0}', inputs.release_version) || 'Desktop Release' }}
 
 # Builds the macOS desktop app (Apple silicon DMG + ZIP) from the same immutable
 # package snapshot the local smokes use, signs, notarizes and staples both the
@@ -71,8 +73,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Merges can arrive faster than builds finish, and installed apps only move to
+  # the latest version. When a newer stable release is already waiting, skip this
+  # one so the newest reaches people after at most one other build. If the check
+  # itself fails, the build runs.
+  superseded:
+    if: ${{ inputs.signed && !inputs.prerelease && !inputs.verify_only && !inputs.signed_update_qa && inputs.platform == 'macos' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      by: ${{ steps.check.outputs.by }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/desktop-release-superseded.mjs
+          sparse-checkout-cone-mode: false
+      - name: Look for a newer release in the queue
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-release.yml/runs?per_page=100" > "$RUNNER_TEMP/runs.json"
+          by="$(node scripts/desktop-release-superseded.mjs "$VERSION" "$GITHUB_RUN_ID" "$RUNNER_TEMP/runs.json")"
+          echo "by=$by" >> "$GITHUB_OUTPUT"
+          if [ -n "$by" ]; then
+            echo "Skipped $VERSION: $by is already waiting and contains it." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   build:
-    if: ${{ !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') }}
+    needs: superseded
+    # Runs when the check was skipped or failed; only a newer release skips it.
+    if: ${{ !cancelled() && needs.superseded.outputs.by == '' && !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') }}
     runs-on: macos-15
     timeout-minutes: 75
     outputs:
@@ -212,6 +249,8 @@ jobs:
 
       - name: Build, sign and notarize
         env:
+          # Compile the Go helpers on every core; local builds default to two.
+          GOMAXPROCS: "3"
           DITTO_DESKTOP_REQUIRE_SIGNING: ${{ inputs.signed && 'true' || 'false' }}
           DITTO_DESKTOP_REQUIRE_VMP_SIGNING: ${{ inputs.signed && vars.CASTLABS_EVS_REQUIRED == 'true' && 'true' || 'false' }}
           CASTLABS_EVS_ACCOUNT_NAME: ${{ inputs.signed && secrets.CASTLABS_EVS_ACCOUNT_NAME || '' }}
@@ -250,6 +289,8 @@ jobs:
           cd release/desktop
           dmg="$(ls Ditto-*-mac-arm64.dmg)"
           hdiutil verify "$dmg"
+          # Installed apps read this to download only the parts that changed.
+          test -s "Ditto-$VERSION-mac-arm64.zip.blockmap"
           app="mac-arm64/Ditto.app"
           ats="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsArbitraryLoads' "$app/Contents/Info.plist")"
           [ "$ats" = false ] || { echo "::error::Desktop app allows arbitrary network loads"; exit 1; }
@@ -306,6 +347,7 @@ jobs:
           path: |
             release/desktop/Ditto-*-mac-arm64.dmg
             release/desktop/Ditto-*-mac-arm64.zip
+            release/desktop/Ditto-*-mac-arm64.zip.blockmap
             release/desktop/SHA256SUMS.txt
             release/desktop/latest-mac.yml
           compression-level: 0 # DMG, ZIP and NSIS are already compressed
@@ -340,7 +382,7 @@ jobs:
           # The tag is created on the host repo's main when the draft is published.
           flags=(--draft --target main --title "Ditto $VERSION" --notes-file "$notes")
           [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
-          assets=(release/desktop/Ditto-*-mac-arm64.dmg release/desktop/Ditto-*-mac-arm64.zip release/desktop/SHA256SUMS.txt)
+          assets=(release/desktop/Ditto-*-mac-arm64.dmg release/desktop/Ditto-*-mac-arm64.zip release/desktop/Ditto-*-mac-arm64.zip.blockmap release/desktop/SHA256SUMS.txt)
           if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
             assets+=(release/desktop/latest-mac.yml)
           fi

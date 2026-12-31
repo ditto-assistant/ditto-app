@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto"
+import { createHash, createHmac } from "node:crypto"
 import { readFileSync } from "node:fs"
 import {
   ENCRYPTED_AGENT_SCENARIO,
@@ -963,6 +963,17 @@ export function deriveAccounts(
 }
 
 /**
+ * The accounts an automated check may sign in as. Signing in accepts the Terms
+ * for a `fresh` account, and the PR comment has already promised people that
+ * account for first-run testing (DITTO-2942).
+ */
+export function routineAccounts<T extends Pick<AccountSpec, "fixtureState">>(
+  accounts: readonly T[]
+): T[] {
+  return accounts.filter((account) => account.fixtureState !== "fresh")
+}
+
+/**
  * The body of `POST /api/v2/users/{uid}/preview-test-account` for one account.
  * `memories` is present only when the roster asks for them: the backend embeds
  * every new seeded pair, so an account without it costs no embedding work.
@@ -1053,6 +1064,14 @@ export function backroomPreviewLoginsLink(scope: string): string {
 }
 const STATE_PREFIX = "<!-- preview-test-accounts-state "
 
+export function hashAPIURL(apiURL: string): string {
+  return createHash("sha256").update(apiURL).digest("hex").slice(0, 16)
+}
+
+export type StoredProvisionOutcome = Omit<ProvisionOutcome, "email"> & {
+  email?: string
+}
+
 export interface CommentState {
   pr: number
   uids: string[]
@@ -1060,21 +1079,24 @@ export interface CommentState {
   backendBranch?: string
   backendSHA?: string
   apiURL?: string
-  outcomes?: ProvisionOutcome[]
+  apiHash?: string
+  outcomes?: StoredProvisionOutcome[]
 }
 
 export function encodeCommentState(state: CommentState): string {
   return STATE_PREFIX + JSON.stringify(state) + " -->"
 }
 
-function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
+function validProvisionOutcome(
+  value: unknown
+): value is StoredProvisionOutcome {
   if (typeof value !== "object" || value === null) return false
-  const outcome = value as ProvisionOutcome
+  const outcome = value as StoredProvisionOutcome
   const nonnegativeInteger = (n: unknown) =>
     typeof n === "number" && Number.isSafeInteger(n) && n >= 0
   return (
     typeof outcome.handle === "string" &&
-    typeof outcome.email === "string" &&
+    (outcome.email === undefined || typeof outcome.email === "string") &&
     typeof outcome.uid === "string" &&
     ["free", "spark", "strong", "hero", "legend"].includes(outcome.planTier) &&
     ["ready", "failed", "unsupported"].includes(outcome.status) &&
@@ -1126,6 +1148,7 @@ export function decodeCommentState(comment: string): CommentState | null {
         ? { backendSHA: rec.backendSHA }
         : {}),
       ...(typeof rec.apiURL === "string" ? { apiURL: rec.apiURL } : {}),
+      ...(typeof rec.apiHash === "string" ? { apiHash: rec.apiHash } : {}),
       ...(Array.isArray(rec.outcomes)
         ? {
             outcomes: rec.outcomes.filter(validProvisionOutcome),
@@ -1148,13 +1171,18 @@ export function reusablePreviewOutcomes(
     accounts: readonly DerivedAccount[]
   }
 ): Map<string, ProvisionOutcome> {
+  const apiMatches =
+    state !== null &&
+    (state.apiURL === expected.apiURL ||
+      (state.apiURL === undefined &&
+        state.apiHash === hashAPIURL(expected.apiURL)))
   if (
     !state ||
     !expected.backendSHA ||
     state.pr !== expected.pr ||
     state.scope !== expected.scope ||
     state.backendSHA !== expected.backendSHA ||
-    state.apiURL !== expected.apiURL
+    !apiMatches
   ) {
     return new Map()
   }
@@ -1170,7 +1198,7 @@ export function reusablePreviewOutcomes(
           !outcome.memoriesUnavailable &&
           outcome.status === "ready" &&
           account !== undefined &&
-          outcome.email === account.email &&
+          (outcome.email === undefined || outcome.email === account.email) &&
           outcome.uid === account.uid &&
           outcome.planTier === account.planTier &&
           outcome.fixtureState === (account.fixtureState ?? "ready") &&
@@ -1183,7 +1211,16 @@ export function reusablePreviewOutcomes(
           sameFeatures(outcome.connections, account.connections)
         )
       })
-      .map((outcome) => [outcome.handle, outcome])
+      .map((outcome) => {
+        const account = accounts.get(outcome.handle)!
+        return [
+          outcome.handle,
+          {
+            ...outcome,
+            email: outcome.email ?? account.email,
+          },
+        ]
+      })
   )
 }
 
@@ -1224,7 +1261,7 @@ export function publicProvisionFailure(error: unknown): string {
     [
       FEATURES_UNKNOWN,
       "unknown key(s) ",
-      " — check the key in Backroom → Feature access",
+      " — check that the feature flag key exists",
     ],
     [
       FEATURES_NOT_GRANTED,
@@ -1302,15 +1339,25 @@ export interface CommentInput {
   /** `trimmed` or `full`, when the workflow knows which database the preview got. */
   databaseMode?: string
   prTitle?: string
+  /**
+   * Whether the rendered text lands on a public surface (such as ditto-app PR
+   * comments or GitHub Actions step summaries). Defaults to true for app
+   * previews (`pr<N>`) and omits preview URLs, test account emails, and
+   * internal tooling references.
+   */
+  publicRepo?: boolean
 }
 
 function rosterSourceNote(
   source: RosterSource | undefined,
-  scope: string
+  scope: string,
+  publicRepo: boolean
 ): string | null {
   switch (source) {
     case "backroom":
-      return "Roster: the preview backend's roster, edited in Backroom → Preview accounts."
+      return publicRepo
+        ? "Roster: served by the preview backend."
+        : "Roster: the preview backend's roster, edited in Backroom → Preview accounts."
     case "repo":
       if (isBackroomPreviewScope(scope))
         return "Roster: the staff roster `scripts/preview-test-accounts.backroom.json` (Backroom-only previews always use it)."
@@ -1322,7 +1369,10 @@ function rosterSourceNote(
   }
 }
 
-function databaseModeNote(mode: string | undefined): string | null {
+function databaseModeNote(
+  mode: string | undefined,
+  publicRepo: boolean
+): string | null {
   if (!mode) return null
   if (mode === "full-fallback")
     return "Database: full production clone from a legacy coordinator fallback — not a trimmed preview. Reinstall the trusted coordinator and recreate this preview before QA."
@@ -1332,10 +1382,10 @@ function databaseModeNote(mode: string | undefined): string | null {
     return "Database: synthetic tester data with no imported production records."
   if (mode !== "trimmed")
     return "Database: unknown coordinator provenance (" + mode + ")."
-  return (
-    "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
-    "Backroom-listed accounts keep their data."
-  )
+  return publicRepo
+    ? "Database: trimmed to allowlisted testers."
+    : "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
+        "Backroom-listed accounts keep their data."
 }
 
 /**
@@ -1359,8 +1409,9 @@ function sharedLaneNote(apiURL: string): string | null {
   )
 }
 
-/** Sticky PR comment body listing every credential the agent needs to log in. */
+/** Sticky PR comment body for preview test accounts. */
 export function renderComment(input: CommentInput): string {
+  const isPublic = input.publicRepo ?? isAppPreviewScope(input.scope)
   const backroom = input.outcomes.some((o) => o.backroomRole !== undefined)
   const org = input.outcomes.some((o) => o.orgRole !== undefined)
   const flags = input.outcomes.some((o) => o.features?.length)
@@ -1383,9 +1434,8 @@ export function renderComment(input: CommentInput): string {
     return (
       "| `" +
       o.handle +
-      "` | `" +
-      o.email +
       "` | " +
+      (isPublic ? "" : "`" + o.email + "` | ") +
       o.planTier +
       " | " +
       formatTokens(o.balance) +
@@ -1427,74 +1477,128 @@ export function renderComment(input: CommentInput): string {
   const ready = input.outcomes.filter((o) => o.status === "ready").length
   const laneNote = sharedLaneNote(input.apiURL)
   const provenance = [
-    databaseModeNote(input.databaseMode),
+    databaseModeNote(input.databaseMode, isPublic),
     ignoredDatabaseMarkerNote(input.prTitle ?? ""),
-    rosterSourceNote(input.rosterSource, input.scope),
+    rosterSourceNote(input.rosterSource, input.scope, isPublic),
   ].filter((line): line is string => line !== null)
-  const lines = [
-    COMMENT_MARKER,
-    encodeCommentState({
-      pr: input.pr,
-      scope: input.scope,
-      uids: input.outcomes.map((o) => o.uid),
-      backendBranch: input.backendBranch,
-      backendSHA: input.backendSHA,
-      apiURL: input.apiURL,
-      // Persist only reusable success state. Failure diagnostics stay in the
-      // visible table and are retried on the next run; omitting them also keeps
-      // arbitrary backend error text out of the hidden HTML comment.
-      outcomes: input.outcomes.filter((outcome) => outcome.status === "ready"),
-    }),
-    "## Preview test accounts",
-    "",
-    ready +
-      " of " +
-      input.outcomes.length +
-      " accounts ready on `" +
-      input.backendBranch +
-      "` at " +
-      input.apiURL +
-      ".",
-    "",
-    "Sign in at " +
-      (input.loginURL ?? (input.previewURL || "the frontend") + "/login") +
-      " with any email below. Every account shares one password.",
-    "",
-    "**Password:** staff only, from Backroom → [Preview logins](" +
-      backroomPreviewLoginsLink(input.scope) +
-      ") or the Backroom MCP tool `get_preview_login` with `" +
-      input.scope +
-      "`. It is never posted on GitHub.",
-    "",
-    ...(input.loginURL && /[?&]apiBase=/.test(input.loginURL)
-      ? [
-          "Open that exact link: the `?apiBase=` query must be present on the " +
-            "first load. The app then remembers this backend in that browser's " +
-            "localStorage for the staging frontend until you open it with " +
-            "`?apiBase=prod` (or another backend) again.",
-          "",
-        ]
-      : []),
-    "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
-      (backroom ? " Backroom |" : "") +
-      (org ? " Org |" : "") +
-      (flags ? " Flags |" : "") +
-      (apps ? " Simulated apps |" : "") +
-      " Status |",
-    "| --- | --- | --- | --- | --- | --- |" +
-      (backroom ? " --- |" : "") +
-      (org ? " --- |" : "") +
-      (flags ? " --- |" : "") +
-      (apps ? " --- |" : "") +
-      " --- |",
-    ...rows,
-    "",
-    ...(laneNote ? [laneNote, ""] : []),
-    ...provenance.flatMap((line) => [line, ""]),
-    "These accounts only work on ephemeral previews; production rejects the `@" +
-      PREVIEW_TEST_EMAIL_DOMAIN +
-      "` domain. " +
-      'Edit the default roster in Backroom, or override it for this PR with a `<!-- preview-accounts {"accounts":[...]} -->` block in the PR body (or `<!-- preview-accounts none -->`), then retrigger the preview by editing the PR title.',
-  ]
+  const readyOutcomes: StoredProvisionOutcome[] = input.outcomes
+    .filter((outcome) => outcome.status === "ready")
+    .map((outcome) => {
+      if (!isPublic) return outcome
+      const { email: _omitted, ...rest } = outcome
+      return rest
+    })
+  const state: CommentState = {
+    pr: input.pr,
+    scope: input.scope,
+    uids: input.outcomes.map((o) => o.uid),
+    backendBranch: input.backendBranch,
+    backendSHA: input.backendSHA,
+    ...(isPublic
+      ? { apiHash: hashAPIURL(input.apiURL) }
+      : { apiURL: input.apiURL }),
+    // Persist only reusable success state. Failure diagnostics stay in the
+    // visible table and are retried on the next run; omitting them also keeps
+    // arbitrary backend error text out of the hidden HTML comment.
+    outcomes: readyOutcomes,
+  }
+  const roleHeader = isPublic ? " Staff role |" : " Backroom |"
+  const tableHeader =
+    "| Handle |" +
+    (isPublic ? "" : " Email |") +
+    " Plan | Balance | Memories | Consent / onboarding |" +
+    (backroom ? roleHeader : "") +
+    (org ? " Org |" : "") +
+    (flags ? " Flags |" : "") +
+    (apps ? " Simulated apps |" : "") +
+    " Status |"
+  const tableDivider =
+    "| --- |" +
+    (isPublic ? "" : " --- |") +
+    " --- | --- | --- | --- |" +
+    (backroom ? " --- |" : "") +
+    (org ? " --- |" : "") +
+    (flags ? " --- |" : "") +
+    (apps ? " --- |" : "") +
+    " --- |"
+  const lines = isPublic
+    ? [
+        COMMENT_MARKER,
+        encodeCommentState(state),
+        "## Preview test accounts",
+        "",
+        ready +
+          " of " +
+          input.outcomes.length +
+          " accounts ready on `" +
+          input.backendBranch +
+          "`.",
+        "",
+        "Preview URLs and sign-in credentials are omitted from public PR comments. Maintainers can retrieve them from internal preview tooling (scope `" +
+          input.scope +
+          "`).",
+        "",
+        tableHeader,
+        tableDivider,
+        ...rows,
+        "",
+        ...(laneNote ? [laneNote, ""] : []),
+        ...provenance.flatMap((line) => [line, ""]),
+        "These accounts only work on ephemeral previews. " +
+          'Override the roster for this PR with a `<!-- preview-accounts {"accounts":[...]} -->` block in the PR body (or `<!-- preview-accounts none -->`), then retrigger the preview by editing the PR title.',
+      ]
+    : [
+        COMMENT_MARKER,
+        encodeCommentState(state),
+        "## Preview test accounts",
+        "",
+        ready +
+          " of " +
+          input.outcomes.length +
+          " accounts ready on `" +
+          input.backendBranch +
+          "` at " +
+          input.apiURL +
+          ".",
+        "",
+        "Sign in at " +
+          (input.loginURL ?? (input.previewURL || "the frontend") + "/login") +
+          " with any email below. Every account shares one password.",
+        "",
+        "**Password:** staff only, from Backroom → [Preview logins](" +
+          backroomPreviewLoginsLink(input.scope) +
+          ") or the Backroom MCP tool `get_preview_login` with `" +
+          input.scope +
+          "`. It is never posted on GitHub.",
+        "",
+        ...(input.loginURL && /[?&]apiBase=/.test(input.loginURL)
+          ? [
+              "Open that exact link: the `?apiBase=` query must be present on the " +
+                "first load. The app then remembers this backend in that browser's " +
+                "localStorage for the staging frontend until you open it with " +
+                "`?apiBase=prod` (or another backend) again.",
+              "",
+            ]
+          : []),
+        tableHeader,
+        tableDivider,
+        ...rows,
+        "",
+        ...(laneNote ? [laneNote, ""] : []),
+        ...provenance.flatMap((line) => [line, ""]),
+        "These accounts only work on ephemeral previews; production rejects the `@" +
+          PREVIEW_TEST_EMAIL_DOMAIN +
+          "` domain. " +
+          'Edit the default roster in Backroom, or override it for this PR with a `<!-- preview-accounts {"accounts":[...]} -->` block in the PR body (or `<!-- preview-accounts none -->`), then retrigger the preview by editing the PR title.',
+      ]
   return lines.join("\n")
+}
+
+/** Public-safe step summary text with no hidden state, preview URLs, or emails. */
+export function renderPublicStepSummary(input: CommentInput): string {
+  return renderComment({ ...input, publicRepo: true })
+    .split("\n")
+    .filter((line) => !line.startsWith("<!-- preview-test-accounts"))
+    .join("\n")
+    .trimStart()
 }

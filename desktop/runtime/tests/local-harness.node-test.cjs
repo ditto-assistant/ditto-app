@@ -1027,3 +1027,24 @@ test(
     assert.equal(run.usage.totalTokens, 16)
   }
 )
+
+test("coding chats an older version copied into the engine are not returned", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-harness-removed-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const dbPath = path.join(dir, "ditto-harness.sqlite")
+  fs.writeFileSync(dbPath, "")
+  const adapter = new LocalHarness({ dbPath })
+  const found = [
+    { id: "1", summary: "synthetic removed chat", source: "local-codex" },
+    { id: "2", summary: "synthetic removed chat", source: "local-cursor" },
+    { id: "3", summary: "synthetic kept note", source: "desktop-local" },
+  ]
+  adapter.ensureOpen = async () => ({
+    searchMemories: async () => found,
+    searchCompositeMemories: async () => ({ memories: found }),
+  })
+  for (const useComposite of [true, false]) {
+    const { results } = await adapter.searchMemories({ query: "synthetic", limit: 3, useComposite })
+    assert.deepEqual(results.map(({ id }) => id), ["3"])
+  }
+})

@@ -4,12 +4,19 @@ import {
   Archive,
   ArrowRightLeft,
   BellOff,
+  BellRing,
   EyeOff,
+  GitMerge,
+  Move,
+  Send,
   Volume2,
 } from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
-import { setConnectorThreadMemorySaving } from "@/api/connectors"
+import {
+  setConnectorThreadMemorySaving,
+  setConnectorThreadNotificationChannel,
+} from "@/api/connectors"
 import { FLAG_FOLD_THREADS, FLAG_THREAD_MUTE } from "@/api/features"
 import {
   listMutedThreads,
@@ -20,13 +27,18 @@ import {
 import { mutedThreadsQueryKey } from "@/hooks/useThreadMutes"
 import { type Session, SessionSchema } from "@/api/sessions"
 import {
+  openMergeAgentModal,
+  openTransferAgentModal,
+} from "@/components/agents/agentActionModalState"
+import {
   canMoveChatAgent,
   canWriteAgentSourceSpace,
+  normalizeKg,
 } from "@/components/agents/agentMoveMerge"
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
 import { BrandIcon } from "@/components/shell/Brand"
-import { APP_LABELS } from "@/components/shell/agentPane"
+import { APP_LABELS, sidebarDrill } from "@/components/shell/agentPane"
 import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
@@ -44,6 +56,11 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { countRepeatedNames } from "@/lib/attachmentRemoval"
+import {
+  isFocusDropped,
+  restoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -108,6 +125,7 @@ export function useSidebarContextMenus() {
   }
 
   let editRequest: AbortController | undefined
+  let stopAgentMoveFocus: (() => void) | undefined
   let disposed = false
 
   const cancelEditAgent = () => {
@@ -116,6 +134,7 @@ export function useSidebarContextMenus() {
   }
   onCleanup(() => {
     disposed = true
+    stopAgentMoveFocus?.()
     cancelEditAgent()
   })
 
@@ -285,6 +304,49 @@ export function useSidebarContextMenus() {
       }
       notifyError(error, t, {
         operation: t(msg("Could not change memory saving for this chat")),
+      })
+    }
+  }
+
+  const notificationChannelSeq = new Map<string, number>()
+
+  const toggleNotificationChannel = async (session: Session) => {
+    const deps = getDeps()
+    const principal = deps.auth.user()
+    const scope = deps.threads.captureThreadWriteScope()
+    if (!principal || !scope || !isConnectedChatSession(session)) return
+    const previous = session.notificationChannel ?? false
+    const seq = (notificationChannelSeq.get(session.id) ?? 0) + 1
+    notificationChannelSeq.set(session.id, seq)
+    scope.patch(session.id, { notificationChannel: !previous })
+    try {
+      const result = await setConnectorThreadNotificationChannel(
+        session.id,
+        !previous,
+        principal
+      )
+      if (result.err) throw result.err
+      if (notificationChannelSeq.get(session.id) !== seq) return
+      const marked = result.ok.notificationChannel
+      scope.patch(session.id, { notificationChannel: marked })
+      toast.success(
+        marked
+          ? t(
+              msg(
+                "Marked as a notification channel. Your summaries list it as updates."
+              )
+            )
+          : t(msg("No longer a notification channel."))
+      )
+      void deps.queryClient.invalidateQueries({
+        queryKey: ["sessions", scope.kgID, scope.uid],
+      })
+    } catch (error) {
+      if (notificationChannelSeq.get(session.id) === seq) {
+        scope.patch(session.id, { notificationChannel: previous })
+      }
+      notifyError(error, t, {
+        operation: t(msg("Could not change this notification channel")),
       })
     }
   }
@@ -552,7 +614,9 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     agent: ChatAgent,
     options?: {
+      displayName?: string
       onTogglePin?: () => void
+      onReorderPins?: () => void
       onShowHistory?: () => void
       onHide?: () => void
       onArchive?: () => void
@@ -567,6 +631,78 @@ export function useSidebarContextMenus() {
     }
   ) => {
     const deps = getDeps()
+    const trigger =
+      "currentTarget" in event ? event.currentTarget : event.returnFocusTo
+    const origin = trigger instanceof Element ? trigger : null
+    const pane = origin?.closest(".bot-sidebar")
+    const uid = deps.auth.user()?.uid
+    const graph = deps.activeKgID()
+    const watchAgentMoveFocus = (selector: string) => {
+      stopAgentMoveFocus?.()
+      const onMenu = origin?.matches(".agent-row-menu")
+      const button = onMenu
+        ? origin?.closest(".bot-row")?.querySelector("[data-agent-thread]")
+        : origin
+      const thread = button?.getAttribute("data-agent-thread")
+      if (
+        !origin ||
+        !thread ||
+        !pane ||
+        disposed ||
+        (document.activeElement !== origin && !isFocusDropped())
+      )
+        return
+      // Directory updates can replace the button several frames after dispatch.
+      // Follow only this move, until the next interaction or a failed/slow save.
+      const deadline = performance.now() + 5000
+      const controller = new AbortController()
+      const config = { capture: true, signal: controller.signal }
+      let frame = 0
+      const stop = () => {
+        controller.abort()
+        cancelAnimationFrame(frame)
+        stopAgentMoveFocus = undefined
+      }
+      const watch = () => {
+        if (
+          performance.now() > deadline ||
+          !pane.isConnected ||
+          pane.closest("[hidden], [inert]") ||
+          deps.auth.user()?.uid !== uid ||
+          deps.activeKgID() !== graph ||
+          (document.activeElement !== origin && !isFocusDropped())
+        )
+          return stop()
+        if (!origin.isConnected) {
+          const row = Array.from(
+            pane.querySelectorAll<HTMLButtonElement>(selector)
+          ).find((item) => item.dataset.agentThread === thread)
+          const target = onMenu
+            ? row
+                ?.closest(".bot-row")
+                ?.querySelector<HTMLButtonElement>(".agent-row-menu")
+            : row
+          if (target) {
+            stop()
+            if (!target.closest("[hidden], [inert]"))
+              restoreFocusIfDropped(target)
+            return
+          }
+        }
+        frame = requestAnimationFrame(watch)
+      }
+      stopAgentMoveFocus = stop
+      document.addEventListener("keydown", stop, config)
+      document.addEventListener("pointerdown", stop, config)
+      document.addEventListener("focusin", stop, config)
+      frame = requestAnimationFrame(watch)
+    }
+    const watchSectionFocus = () => watchAgentMoveFocus(".bot-row__open")
+    // Expanding the panel removes the rail. Keep its own persistent host
+    // so keyboard selection can find the newly visible history there.
+    const railHost = origin
+      ?.closest(".studio-rail")
+      ?.closest(".studio-sidebar.is-paned")
     const canCustomize = options?.canCustomize ?? true
     const canWriteAgentSpace = () =>
       canWriteAgentSourceSpace(
@@ -580,6 +716,7 @@ export function useSidebarContextMenus() {
     const name = isMain
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name || t(msg("Agent"))
+    const displayName = options?.displayName || name
     const isPixelAgent = !(
       typeof agent.metadata.logoKey === "string" &&
       agent.metadata.logoKey.length > 0
@@ -614,28 +751,92 @@ export function useSidebarContextMenus() {
 
     const canMoveSpace =
       canCustomize && canMoveChatAgent(agent) && canWriteAgentSpace()
+    // Write access can be revoked while the menu is open, so Move, Merge and
+    // Transfer check it again on click.
+    const confirmStillWritable = () => {
+      if (canWriteAgentSpace()) return true
+      toast.error(t(msg("You no longer have permission to move this agent.")))
+      return false
+    }
     const openMoveSpace = () => {
-      if (!canWriteAgentSpace()) {
-        toast.error(t(msg("You no longer have permission to move this agent.")))
-        return
-      }
+      if (!confirmStillWritable()) return
       openMoveAgentModal(agent, agent.kgId ?? deps.activeKgID() ?? "", {
+        displayName: options?.displayName,
         onMoved: options?.onMoved ?? options?.onNavigate,
       })
     }
 
+    // Merge and Transfer follow Move's rules: never the Main Agent, a template
+    // or a read-only Space. Merge targets and the dialog's search come from
+    // the active Space, so Merge is offered only for agents that live in it.
+    const agentKgID = agent.kgId ?? deps.activeKgID() ?? ""
+    const inActiveSpace =
+      normalizeKg(agentKgID) === normalizeKg(deps.activeKgID())
+    const lifecycleEntries: ContextMenuEntry[] = canMoveSpace
+      ? [
+          ...(inActiveSpace
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "merge-agent",
+                  label: t(msg("Merge into another agent…")),
+                  icon: () => <GitMerge class="h-4 w-4" />,
+                  onSelect: () => {
+                    if (!confirmStillWritable()) return
+                    openMergeAgentModal(agent, agentKgID, {
+                      onMerged: options?.onMoved ?? options?.onNavigate,
+                    })
+                  },
+                },
+              ]
+            : []),
+          {
+            kind: "item" as const,
+            id: "transfer-agent",
+            label: t(msg("Transfer to another account…")),
+            icon: () => <Send class="h-4 w-4" />,
+            onSelect: () => {
+              if (!confirmStillWritable()) return
+              openTransferAgentModal(agent, agentKgID, options?.displayName)
+            },
+          },
+        ]
+      : []
+
+    // A section can have the same name as an action in this submenu.
+    const destinations = options?.onMoveSection ? (options.sections ?? []) : []
+    const actions = new Set<string>()
+    if (options?.onNewSection) actions.add(t(msg("New section")))
+    if (options?.sectionId) actions.add(t(msg("Unassigned")))
+    if (canMoveSpace) actions.add(t(msg("Another Space…")))
+    const labels = countRepeatedNames(
+      destinations.map(({ name }) =>
+        actions.has(name) ? t(msg("Move to {{name}}"), { name }) : name
+      )
+    )
+    const usedLabels = new Set(actions)
     const sectionItems: ContextMenuSubmenuChildEntry[] = [
-      ...(options?.onMoveSection
-        ? (options.sections ?? [])
-            .filter((section) => section.id !== options.sectionId)
-            .map((section) => ({
-              kind: "item" as const,
-              id: `move-section-${section.id}`,
-              label: section.name,
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onMoveSection?.(section.id),
-            }))
-        : []),
+      ...destinations.flatMap((section, index) => {
+        const { name, n, total } = labels[index]!
+        let label =
+          total > 1
+            ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
+            : name
+        // A literal section name may itself match a numbered label.
+        while (usedLabels.has(label))
+          label = t(msg("Move to {{name}}"), { name: label })
+        usedLabels.add(label)
+        // Reserve the current section's label so numbering matches the sidebar.
+        if (section.id === options?.sectionId) return []
+        return {
+          kind: "item" as const,
+          id: `move-section-${section.id}`,
+          label,
+          icon: () => <BrandIcon name="folder" />,
+          beforeKeyboardSelect: watchSectionFocus,
+          onSelect: () => options?.onMoveSection?.(section.id),
+        }
+      }),
       ...(options?.sectionId && options?.onMoveSection
         ? [
             {
@@ -643,6 +844,7 @@ export function useSidebarContextMenus() {
               id: "move-section-unassigned",
               label: t(msg("Unassigned")),
               icon: () => <BrandIcon name="folder" />,
+              beforeKeyboardSelect: watchSectionFocus,
               onSelect: () => options.onMoveSection?.(null),
             },
           ]
@@ -700,7 +902,7 @@ export function useSidebarContextMenus() {
     const entries: ContextMenuEntry[] = [
       {
         kind: "header",
-        label: name,
+        label: displayName,
         subtitle,
       },
       ...(hasUnread
@@ -740,6 +942,21 @@ export function useSidebarContextMenus() {
               label: agent.pinned ? t(msg("Unpin")) : t(msg("Pin")),
               icon: () => <BrandIcon name="pin" />,
               onSelect: options.onTogglePin,
+              beforeKeyboardSelect: () =>
+                watchAgentMoveFocus(
+                  agent.pinned ? ".bot-row__open" : ".home-pin"
+                ),
+            },
+          ]
+        : []),
+      ...(options?.onReorderPins
+        ? [
+            {
+              kind: "item" as const,
+              id: "reorder-pins",
+              label: t(msg("Reorder pins")),
+              icon: () => <Move size={14} />,
+              onSelect: options.onReorderPins,
             },
           ]
         : []),
@@ -751,6 +968,20 @@ export function useSidebarContextMenus() {
               label: t(msg("All chats")),
               icon: () => <BrandIcon name="clock" />,
               onSelect: () => options.onShowHistory?.(),
+              keyboardFocusTarget: () => {
+                const sidebar = pane ?? railHost?.querySelector(".bot-sidebar")
+                const current = sidebarDrill()
+                if (
+                  !sidebar?.isConnected ||
+                  sidebar.closest("[hidden], [inert]") ||
+                  current?.kind !== "agent" ||
+                  current.agent.id !== agent.id
+                )
+                  return
+                return sidebar.querySelector<HTMLButtonElement>(
+                  ".bot-threads__back"
+                )
+              },
             },
           ]
         : []),
@@ -774,7 +1005,10 @@ export function useSidebarContextMenus() {
               label: t(msg("Customize")),
               icon: () => <BrandIcon name="customize" />,
               onSelect: () =>
-                openCustomizeAgentModal(agent, { focusField: "avatar" }),
+                openCustomizeAgentModal(agent, {
+                  focusField: "avatar",
+                  displayName: displayName !== name ? displayName : undefined,
+                }),
             },
           ]
         : canCustomize && (agent.kind === "main" || agent.kind === "chat")
@@ -785,7 +1019,10 @@ export function useSidebarContextMenus() {
                 label: t(msg("Rename")),
                 icon: () => <BrandIcon name="edit" />,
                 onSelect: () =>
-                  openCustomizeAgentModal(agent, { focusField: "name" }),
+                  openCustomizeAgentModal(agent, {
+                    focusField: "name",
+                    displayName: displayName !== name ? displayName : undefined,
+                  }),
               },
             ]
           : []),
@@ -797,6 +1034,7 @@ export function useSidebarContextMenus() {
         onSelect: () => editAgent(agent, name),
       },
       ...moveEntries,
+      ...lifecycleEntries,
       ...(!isMain && deps.threadMuteEnabled()
         ? [
             {
@@ -859,8 +1097,8 @@ export function useSidebarContextMenus() {
 
     openEntries(event, entries, {
       ariaLabel: isMain
-        ? t(msg("Actions for {{name}}"), { name })
-        : t(msg("Agent actions for {{name}}"), { name }),
+        ? t(msg("Actions for {{name}}"), { name: displayName })
+        : t(msg("Agent actions for {{name}}"), { name: displayName }),
     })
   }
 
@@ -868,13 +1106,17 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     session: Session,
     options?: {
+      beforeArchive?: () => () => void
+      beforeUnpin?: () => void
       isMain?: boolean
+      displayTitle?: string
       onOpen?: () => void
       onNavigate?: () => void
     }
   ) => {
     const deps = getDeps()
-    const title = session.title?.trim() || t(msg("Chat"))
+    const title =
+      options?.displayTitle || session.title?.trim() || t(msg("Chat"))
     const isMain = options?.isMain ?? isMainThread(session)
     const unread = deps.threads.isThreadUnread(session)
     const connected = isConnectedChatSession(session)
@@ -890,6 +1132,7 @@ export function useSidebarContextMenus() {
       const errorToastId = `thread-pin-error-${session.id}`
       toast.dismiss?.(errorToastId)
       try {
+        if (!pinned) options?.beforeUnpin?.()
         const req = deps.threads.updateThread(session.id, { pinned })
         guard.trackRequest()
         await req
@@ -913,6 +1156,7 @@ export function useSidebarContextMenus() {
     const archiveThread = async () => {
       if (archivingThreadIds.has(session.id)) return
       archivingThreadIds.add(session.id)
+      const onUndo = options?.beforeArchive?.()
       const wasPinned = Boolean(session.pinned)
       try {
         await deps.threads.updateThread(session.id, {
@@ -927,6 +1171,7 @@ export function useSidebarContextMenus() {
           action: {
             label: t(msg("Undo")),
             onClick: () => {
+              onUndo?.()
               void deps.threads
                 .updateThread(session.id, {
                   status: "active",
@@ -944,87 +1189,8 @@ export function useSidebarContextMenus() {
       }
     }
 
-    const entries: ContextMenuEntry[] = [
-      {
-        kind: "header",
-        label: title,
-      },
-      ...(unread
-        ? [
-            {
-              kind: "item" as const,
-              id: "mark-read",
-              label: t(msg("Mark as read")),
-              icon: () => <BrandIcon name="check" />,
-              onSelect: async () => {
-                try {
-                  const ok = await deps.threads.markSidebarThreadRead(session)
-                  if (ok) toast.success(t(msg("Marked as read")))
-                } catch (error) {
-                  notifyError(error, t, {
-                    operation: t(msg("Could not mark chat as read")),
-                  })
-                }
-              },
-            },
-          ]
-        : []),
-      ...(options?.onOpen
-        ? [
-            {
-              kind: "item" as const,
-              id: "open-thread",
-              label: t(msg("Open chat")),
-              icon: () => <BrandIcon name="chat" />,
-              onSelect: () => options.onOpen?.(),
-            },
-          ]
-        : []),
-      ...(canPopOutThread(session.id)
-        ? [
-            {
-              kind: "item" as const,
-              id: "open-thread-window",
-              label: t(msg("Open in new window")),
-              icon: () => <AppWindow size={15} />,
-              onSelect: () => popOutThread(session.id),
-            },
-          ]
-        : []),
-      {
-        kind: "item",
-        id: "toggle-pin",
-        label: session.pinned ? t(msg("Unpin")) : t(msg("Pin")),
-        icon: () => <BrandIcon name="pin" />,
-        onSelect: togglePinned,
-      },
-      ...(!isMain && !connected
-        ? [
-            {
-              kind: "item" as const,
-              id: "rename-thread",
-              label: t(msg("Rename")),
-              icon: () => <BrandIcon name="edit" />,
-              onSelect: () => {
-                deps.threads.setEditingSession(session)
-                deps.modal.createOpenHandler(ModalId.newThread)()
-              },
-            },
-          ]
-        : []),
-      ...(connected
-        ? [
-            {
-              kind: "item" as const,
-              id: "toggle-memory-saving",
-              label: t(msg("Save to Ditto memories")),
-              icon: () => <BrandIcon name="memory-settings" />,
-              checked: session.memorySaving ?? true,
-              onSelect: () => toggleMemorySaving(session),
-            },
-          ]
-        : []),
-      ...((connected ||
+    const muteEntries: ContextMenuSubmenuChildEntry[] =
+      (connected ||
         (session.type === "chat" &&
           session.id !== "main" &&
           !session.id.startsWith("main:"))) &&
@@ -1123,7 +1289,106 @@ export function useSidebarContextMenus() {
               },
             ]
           })()
+        : []
+
+    const entries: ContextMenuEntry[] = [
+      {
+        kind: "header",
+        label: title,
+      },
+      ...(unread
+        ? [
+            {
+              kind: "item" as const,
+              id: "mark-read",
+              label: t(msg("Mark as read")),
+              icon: () => <BrandIcon name="check" />,
+              onSelect: async () => {
+                try {
+                  const ok = await deps.threads.markSidebarThreadRead(session)
+                  if (ok) toast.success(t(msg("Marked as read")))
+                } catch (error) {
+                  notifyError(error, t, {
+                    operation: t(msg("Could not mark chat as read")),
+                  })
+                }
+              },
+            },
+          ]
         : []),
+      ...(options?.onOpen
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-thread",
+              label: t(msg("Open chat")),
+              icon: () => <BrandIcon name="chat" />,
+              onSelect: () => options.onOpen?.(),
+            },
+          ]
+        : []),
+      ...(canPopOutThread(session.id)
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-thread-window",
+              label: t(msg("Open in new window")),
+              icon: () => <AppWindow size={15} />,
+              onSelect: () => popOutThread(session.id),
+            },
+          ]
+        : []),
+      {
+        kind: "item",
+        id: "toggle-pin",
+        label: session.pinned ? t(msg("Unpin")) : t(msg("Pin")),
+        icon: () => <BrandIcon name="pin" />,
+        onSelect: togglePinned,
+      },
+      ...(!isMain && !connected
+        ? [
+            {
+              kind: "item" as const,
+              id: "rename-thread",
+              label: t(msg("Rename")),
+              icon: () => <BrandIcon name="edit" />,
+              onSelect: () => {
+                deps.threads.setEditingSession(session)
+                deps.modal.createOpenHandler(ModalId.newThread)()
+              },
+            },
+          ]
+        : []),
+      // One entry for a connected chat, so the menu stays short.
+      ...(connected
+        ? [
+            {
+              kind: "submenu" as const,
+              id: "memory-and-notifications",
+              label: t(msg("Memory and notifications")),
+              icon: () => <BrandIcon name="memory-settings" />,
+              items: [
+                {
+                  kind: "item" as const,
+                  id: "toggle-memory-saving",
+                  label: t(msg("Save to Ditto memories")),
+                  icon: () => <BrandIcon name="memory-settings" />,
+                  checked: session.memorySaving ?? true,
+                  onSelect: () => toggleMemorySaving(session),
+                },
+                {
+                  kind: "item" as const,
+                  id: "toggle-notification-channel",
+                  label: t(msg("Notification channel")),
+                  icon: () => <BellRing size={15} />,
+                  checked: session.notificationChannel ?? false,
+                  onSelect: () => toggleNotificationChannel(session),
+                },
+                ...muteEntries,
+              ],
+            },
+          ]
+        : muteEntries),
       {
         kind: "item",
         id: "copy-link",

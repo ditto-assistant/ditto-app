@@ -1,3 +1,4 @@
+import { hasShortcutModifier } from "./settingsKeyboard"
 import { useQueryClient } from "@tanstack/solid-query"
 import { ChevronDown } from "lucide-solid"
 import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
@@ -129,6 +130,7 @@ export function SettingsSectionSelector(props: {
       close(true)
       return
     }
+    if (hasShortcutModifier(event)) return
     if (!open() || event.target === trigger) return
     const rows = options()
     const current = rows.indexOf(document.activeElement as HTMLButtonElement)
@@ -145,13 +147,7 @@ export function SettingsSectionSelector(props: {
     if (next !== null) {
       event.preventDefault()
       focusSettingsNavigationItem(menu, rows[next])
-    } else if (
-      event.key.length === 1 &&
-      !event.altKey &&
-      !event.metaKey &&
-      !event.ctrlKey &&
-      event.key !== " "
-    ) {
+    } else if (event.key.length === 1 && event.key !== " ") {
       event.preventDefault()
       typeahead += event.key.toLocaleLowerCase()
       clearTimeout(typeaheadTimer)
@@ -217,6 +213,7 @@ export function SettingsSectionSelector(props: {
         onKeyDown={(event) => {
           if (
             !open() &&
+            !hasShortcutModifier(event) &&
             ["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)
           ) {
             event.preventDefault()

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother sidebar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep moved agents from reopening",
+          "description": "Moving an agent no longer lets a held Enter key reopen it in its new sidebar position."
+        }
+      ]
+    }
+  ]
+}

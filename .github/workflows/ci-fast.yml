@@ -22,7 +22,10 @@ jobs:
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Every commit and tag, but file contents only for the checked-out
+          # commit. A full clone also downloads thousands of branches' files (~30 s).
           fetch-depth: 0
+          filter: blob:none
           clean: true
           persist-credentials: false
 
@@ -57,8 +60,8 @@ jobs:
             -e '^(desktop/entitlements\.(mac|sidecar)\.plist|desktop/installer/.*|electron-builder\.yml)$' \
             -e '^(package\.json|bun\.lock|public/icons/desktop/(icon\.icns|source\.png))$' \
             -e '^public/assets/brand-kit/.*' \
-            -e '^scripts/(stage-desktop-package\.mjs|desktop-publish-verified\.sh|generate-desktop-(dmg-assets|icons)\.mjs)$' \
-            -e '^scripts/desktop/(notarize-dmg\.mjs|verify-dmg\.sh|sign-mac\.(cjs|test\.mjs)|verify-signatures\.(sh|test\.mjs))$' \
+            -e '^scripts/(stage-desktop-package\.mjs|desktop-publish-verified\.sh|desktop-release-superseded\.mjs|generate-desktop-(dmg-assets|icons)\.mjs)$' \
+            -e '^scripts/desktop/(notarize-dmg\.mjs|verify-dmg\.sh|notarize-built-dmg\.cjs|build-lanes\.mjs|release-speed\.test\.mjs|sign-mac\.(cjs|test\.mjs)|verify-signatures\.(sh|test\.mjs))$' \
             -e '^scripts/tests/desktop-(release-[^/]+|dmg-assets\.test)\.mjs$' <<< "$changed_files"; then
             echo "desktop_release=true" >> "$GITHUB_OUTPUT"
           fi
@@ -90,6 +93,10 @@ jobs:
       - name: Lint (oxlint)
         if: ${{ steps.changed.outputs.js == 'true' }}
         run: bun run lint
+
+      - name: Reject new untranslated strings
+        if: ${{ steps.changed.outputs.js == 'true' }}
+        run: bun run i18n:ratchet
 
       - name: Typecheck (tsgo)
         if: ${{ steps.changed.outputs.js == 'true' }}

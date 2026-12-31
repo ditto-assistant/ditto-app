@@ -335,7 +335,7 @@ describe("InlineVoiceRecorder", () => {
     expect(order).toEqual(["detach", "deliver", "discard"])
   })
 
-  it("starts the microphone on Try Again after a failed recovery", async () => {
+  it("starts the microphone on Try again after a failed recovery", async () => {
     const onRecoveryEnded = vi.fn()
     mockDictation.restore.mockResolvedValueOnce(null)
     dictationStatusSignal[1]("error")
@@ -773,7 +773,7 @@ describe("InlineVoiceRecorder", () => {
       "Microphone access is disabled for Ditto. Open Settings to grant microphone permission."
     mockPermissionError = {
       reason: "denied",
-      title: "Microphone Permission Needed",
+      title: "Microphone permission needed",
       message: mockRecorderError,
       canOpenSettings: true,
     }

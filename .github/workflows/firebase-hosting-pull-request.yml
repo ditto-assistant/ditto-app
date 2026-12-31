@@ -56,7 +56,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
+          # Every commit and tag, but file contents only for the checked-out
+          # commit. A full clone also downloads thousands of branches' files (~30 s).
           fetch-depth: 0
+          filter: blob:none
           clean: true
           persist-credentials: false
 
@@ -319,10 +322,10 @@ jobs:
       - uses: omniaura/firebase-action-hosting-deploy@669b2fdca5cbb93da69aefedf2f49818d7cf8fce # v1.1.2
         id: firebase_deploy
         with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           projectId: ditto-app-dev
           entryPoint: .preview-control
+          disableComment: "true"
 
       # Register this PR's ephemeral web.app domain with Firebase Auth so
       # Google OAuth (signInWithPopup) works on the preview. Incremental
@@ -365,50 +368,23 @@ jobs:
           PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
-      # The raw Firebase origin is not an allowed browser origin for an
-      # isolated backend. Point the check and the deploy action's sticky comment
-      # at the canonical origin previewctl just linked, so clicking "Preview"
-      # does not produce a signed-in shell whose API calls are blocked by CORS.
-      - name: Point branch preview links at the canonical app origin
-        if: steps.backend_alias.outputs.kind == 'branch'
+      # Publish a clean Deploy Preview status check without exposing ephemeral
+      # preview URLs in public PR comments or check runs.
+      - name: Publish Deploy Preview status check
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
-        env:
-          FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
-          CANONICAL_PREVIEW_URL: https://pr-${{ github.event.pull_request.number }}-app.heyditto.ai
         with:
           script: |
-            const raw = process.env.FIREBASE_PREVIEW_URL;
-            const canonical = process.env.CANONICAL_PREVIEW_URL;
-            const checks = await github.rest.checks.listForRef({
+            await github.rest.checks.create({
               ...context.repo,
-              ref: context.payload.pull_request.head.sha,
-              per_page: 100,
+              name: 'Deploy Preview',
+              head_sha: context.payload.pull_request.head.sha,
+              status: 'completed',
+              conclusion: 'success',
+              output: {
+                title: 'Preview deployed',
+                summary: 'Preview build deployed.',
+              },
             });
-            for (const check of checks.data.check_runs.filter(
-              item => item.name === 'Deploy Preview' && item.app?.slug === 'github-actions'
-            )) {
-              await github.rest.checks.update({
-                ...context.repo,
-                check_run_id: check.id,
-                details_url: canonical,
-              });
-            }
-            const comments = await github.paginate(
-              github.rest.issues.listComments,
-              { ...context.repo, issue_number: context.issue.number, per_page: 100 }
-            );
-            for (const comment of comments.filter(item =>
-              [41898282, 109253809].includes(item.user?.id) && item.body?.startsWith('Visit the preview URL for this PR')
-            )) {
-              const body = comment.body.split(raw).join(canonical);
-              if (body !== comment.body) {
-                await github.rest.issues.updateComment({
-                  ...context.repo,
-                  comment_id: comment.id,
-                  body,
-                });
-              }
-            }
 
       # Deterministic QA logins so agents can sign in to the preview without a
       # human OAuth step on opted-in backends. Firebase users are per-PR

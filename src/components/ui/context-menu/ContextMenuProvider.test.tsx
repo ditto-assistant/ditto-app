@@ -277,6 +277,18 @@ describe("ContextMenuProvider", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
     expect(document.activeElement).toBe(target)
 
+    // Native Tab traversal starts at the opener before the portal unmounts.
+    for (const shiftKey of [false, true]) {
+      fireEvent.contextMenu(target, { clientX: 80, clientY: 90 })
+      flush()
+      const tabMenu = screen.getByRole("menu")
+      tabMenu.focus()
+      expect(fireEvent.keyDown(tabMenu, { key: "Tab", shiftKey })).toBe(true)
+      expect(document.activeElement).toBe(target)
+      flush()
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    }
+
     // Reopen and dismiss on outside pointerdown; focus restores to trigger button.
     fireEvent.contextMenu(target, { clientX: 80, clientY: 90 })
     flush()
@@ -319,6 +331,12 @@ describe("ContextMenuProvider", () => {
               event.currentTarget,
               [
                 {
+                  kind: "item",
+                  id: "new-chat",
+                  label: "New chat",
+                  onSelect: vi.fn(),
+                },
+                {
                   kind: "submenu",
                   id: "move-to",
                   label: "Move to…",
@@ -358,8 +376,8 @@ describe("ContextMenuProvider", () => {
     expect(menuEl).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
 
-    // ArrowDown highlights submenu trigger, ArrowRight expands it and moves highlight to "Work".
-    fireEvent.keyDown(menuEl, { key: "ArrowDown" })
+    // End highlights submenu trigger, ArrowRight expands it and moves highlight to "Work".
+    fireEvent.keyDown(menuEl, { key: "End" })
     flush()
     fireEvent.keyDown(menuEl, { key: "ArrowRight" })
     flush()
@@ -387,8 +405,25 @@ describe("ContextMenuProvider", () => {
       "true"
     )
 
-    // Clicking the submenu trigger expands it, and clicking "Work" runs the callback and closes.
-    fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+    // A stationary pointer clicks the trigger without a new pointermove after keyboard navigation.
+    const move = screen.getByRole("menuitem", { name: "Move to…" })
+    fireEvent.pointerMove(move)
+    fireEvent.keyDown(menuEl, { key: "ArrowRight" })
+    flush()
+    expect(screen.getByRole("menuitem", { name: "Work" })).toHaveAttribute(
+      "data-active",
+      "true"
+    )
+    fireEvent.click(move)
+    flush()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+    expect(menuEl).toHaveAttribute("aria-activedescendant", move.id)
+    fireEvent.keyDown(menuEl, { key: "Enter" })
+    flush()
+    expect(move).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(move)
+    flush()
+    fireEvent.click(move)
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "Work" }))
     flush()
@@ -446,6 +481,72 @@ describe("ContextMenuProvider", () => {
     flush()
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
+
+  it.each(["Enter", " "])(
+    "requires a fresh, unmodified %j press to confirm deletion",
+    (key) => {
+      const onDelete = vi.fn()
+      function Harness() {
+        const menu = useContextMenu()
+        return (
+          <button
+            type="button"
+            onContextMenu={(event) =>
+              menu.openFromEvent(event, [
+                {
+                  kind: "item",
+                  id: "delete",
+                  label: "Delete",
+                  confirm: { label: "Confirm delete?" },
+                  onSelect: onDelete,
+                },
+              ])
+            }
+          >
+            Row
+          </button>
+        )
+      }
+      render(() => (
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <Harness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      ))
+      flush()
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Row" }))
+      flush()
+      const menu = screen.getByRole("menu")
+      fireEvent.keyDown(menu, { key })
+      flush()
+      for (const init of [
+        { isComposing: true },
+        { keyCode: 229 },
+        { ctrlKey: true },
+        { altKey: true },
+        { metaKey: true },
+        { shiftKey: true },
+      ]) {
+        expect(fireEvent.keyDown(menu, { key, ...init })).toBe(true)
+        const button = screen.getByRole("menuitem", { name: "Confirm delete?" })
+        expect(fireEvent.keyDown(button, { key, ...init })).toBe(false)
+        flush()
+        expect(onDelete).not.toHaveBeenCalled()
+      }
+      expect(fireEvent.keyDown(menu, { key, repeat: true })).toBe(false)
+      flush()
+      expect(onDelete).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole("menuitem", { name: "Confirm delete?" })
+      ).toBeVisible()
+      fireEvent.keyUp(menu, { key })
+      fireEvent.keyDown(menu, { key })
+      flush()
+      expect(onDelete).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    }
+  )
 
   it("supports inline two-step confirmation with timeout, Escape disarm, and second-click execution", async () => {
     vi.useFakeTimers()
@@ -577,7 +678,7 @@ describe("ContextMenuProvider", () => {
       expect(
         screen.getByRole("menuitem", { name: "Confirm delete?" })
       ).toHaveAttribute("data-confirming", "true")
-      fireEvent.pointerEnter(screen.getByRole("menuitem", { name: "Copy" }))
+      fireEvent.pointerMove(screen.getByRole("menuitem", { name: "Copy" }))
       flush()
       expect(
         screen.getByRole("menuitem", { name: "Delete" })
@@ -607,4 +708,138 @@ describe("ContextMenuProvider", () => {
       vi.useRealTimers()
     }
   })
+
+  describe("first arrow key after opening", () => {
+    function renderAnchoredMenu() {
+      function Harness() {
+        const menu = useContextMenu()
+        return (
+          <button
+            type="button"
+            onClick={(event) =>
+              menu.openFromAnchor(event.currentTarget, [
+                { kind: "item", id: "copy", label: "Copy", onSelect() {} },
+                { kind: "item", id: "mute", label: "Mute", onSelect() {} },
+                {
+                  kind: "item",
+                  id: "archive",
+                  label: "Archive",
+                  onSelect() {},
+                },
+              ])
+            }
+          >
+            Actions
+          </button>
+        )
+      }
+      render(() => (
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <Harness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      ))
+      flush()
+      const trigger = screen.getByRole("button", { name: "Actions" })
+      trigger.focus()
+      fireEvent.click(trigger)
+      flush()
+    }
+
+    // Keys go to whatever has focus, as they do in a browser.
+    const pressArrowUp = () => {
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" })
+      flush()
+    }
+
+    it("reaches the menu before the next animation frame", () => {
+      const raf = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation(() => 1)
+      try {
+        renderAnchoredMenu()
+        pressArrowUp()
+        expect(
+          screen.getByRole("menuitem", { name: "Archive" })
+        ).toHaveAttribute("data-active", "true")
+      } finally {
+        raf.mockRestore()
+      }
+    })
+
+    it("starts from the end when the menu opened under a resting mouse", () => {
+      renderAnchoredMenu()
+      const muteItem = screen.getByRole("menuitem", { name: "Mute" })
+      fireEvent.pointerEnter(muteItem)
+      flush()
+      expect(muteItem).not.toHaveAttribute("data-active")
+
+      pressArrowUp()
+      expect(screen.getByRole("menuitem", { name: "Archive" })).toHaveAttribute(
+        "data-active",
+        "true"
+      )
+
+      fireEvent.pointerMove(muteItem)
+      flush()
+      expect(muteItem).toHaveAttribute("data-active", "true")
+    })
+  })
+})
+
+describe("scrolling while a menu is open", () => {
+  afterEach(cleanup)
+
+  function Trigger() {
+    const contextMenu = useContextMenu()
+    const entries: ContextMenuEntry[] = [
+      { kind: "item", id: "a", label: "All chats", onSelect: () => {} },
+    ]
+    return (
+      <>
+        <div data-testid="chat">A reply is streaming here</div>
+        <div data-testid="sidebar">
+          <button
+            type="button"
+            onContextMenu={(event) => contextMenu.openFromEvent(event, entries)}
+            onClick={(event) =>
+              contextMenu.openFromAnchor(event.currentTarget, entries)
+            }
+          >
+            Research agent
+          </button>
+        </div>
+      </>
+    )
+  }
+
+  it.each(["contextmenu", "click"] as const)(
+    "stays open while another area scrolls, and closes when its own does (%s)",
+    async (open) => {
+      render(() => (
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <Trigger />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      ))
+      flush()
+      const trigger = screen.getByRole("button", { name: "Research agent" })
+      if (open === "click") fireEvent.click(trigger)
+      else fireEvent.contextMenu(trigger)
+      flush()
+      await screen.findByRole("menuitem", { name: "All chats" })
+
+      fireEvent.scroll(screen.getByTestId("chat"))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "All chats" })
+      ).toBeInTheDocument()
+
+      fireEvent.scroll(screen.getByTestId("sidebar"))
+      flush()
+      expect(screen.queryByRole("menuitem", { name: "All chats" })).toBeNull()
+    }
+  )
 })

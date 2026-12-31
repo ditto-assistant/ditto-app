@@ -1,4 +1,6 @@
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
+import { useNavigate } from "@solidjs/router"
 import { FileText, Loader2 } from "lucide-solid"
 import {
   Bot,
@@ -21,6 +23,14 @@ import {
   Show,
 } from "solid-js"
 import { createHotkeys } from "@/lib/hotkeys"
+import { AppIcon } from "@/components/apps/AppIcon"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
+import { useConnectedAppSearch } from "@/hooks/useConnectedAppSearch"
+import {
+  type ConnectedAppResult,
+  searchConnectedApps,
+} from "@/lib/connectedAppSearch"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -34,13 +44,18 @@ import {
   requestThreadView,
 } from "@/hooks/useHomeScreen"
 import {
+  isSettingsNavItemVisible,
+  settingsHeadingForTab,
   type SettingsNavItem,
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
 import type { Capability } from "@/capabilities/schema"
 import { parseCapabilityDeepLink } from "@/capabilities/deepLink"
+import { useCachedFeatureLookup } from "@/hooks/useFeatures"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { cn } from "@/lib/utils"
@@ -62,7 +77,13 @@ import {
 } from "@/components/shell/ExternalChatAvatar"
 import type { Subject } from "@/types/common"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
-import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import {
+  requestArtifactWorkspaceMode,
+  useArtifactViewer,
+} from "@/hooks/useArtifactViewer"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { parsePathToView } from "@/lib/viewRoutes"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { memorySearchDisplay } from "@/lib/memory-display"
 import { useAutomationsList } from "@/hooks/useAutomations"
@@ -73,6 +94,7 @@ import {
   searchWorkflowRows,
   type WorkflowSearchResult,
 } from "@/components/workflows/workflowSearch"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 // The capability manifest (about 90 KB) is only read once someone searches, so
 // it loads when the panel opens, not with the app (DITTO-2802).
@@ -97,6 +119,7 @@ const loadCapabilitySearch = (): Promise<CapabilitySearch> =>
 // (the new-chat center tap) passes sections={["agents", "settings"]}.
 export type QuickSearchSection =
   | "agents"
+  | "apps"
   | "workflows"
   | "settings"
   | "subjects"
@@ -104,6 +127,7 @@ export type QuickSearchSection =
   | "files"
 const ALL_SECTIONS: QuickSearchSection[] = [
   "agents",
+  "apps",
   "workflows",
   "settings",
   "subjects",
@@ -164,6 +188,11 @@ type QuickSearchNavigationResult =
     }
   | {
       key: string
+      type: "app"
+      app: ConnectedAppResult
+    }
+  | {
+      key: string
       type: "settings"
       setting: SettingsNavItem
     }
@@ -212,6 +241,7 @@ const CHIP_BASE =
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const t = useT()
+  const navigate = useNavigate()
   const isSurface = () => props.presentation === "surface"
   const isHeader = () => props.presentation === "header"
   const isDialog = () => !isSurface() && !isHeader()
@@ -224,6 +254,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
+  const surfaces = useSurfaceCoordinator()
+  const modal = useModal()
   const {
     activeThreadId,
     setActiveThreadId,
@@ -313,6 +345,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     query: fileQuery,
     pageSize: () => 5,
   })
+  const filesFailed = () =>
+    filesEnabled() && fileQuery() === inputValue().trim() && fileSearch.isError
   const fileResults = displayed(() =>
     !presentedOpen() ||
     !hasSection("files") ||
@@ -348,13 +382,21 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     const settled = serverThreadSearch.settledQuery?.()?.toLowerCase()
     return settled === undefined || settled === term
   }
+  const threadSearchEnabled = () =>
+    presentedOpen() &&
+    hasSection("agents") &&
+    !!normalizedThreadTerm() &&
+    (serverThreadSearch.isEnabled?.() ?? true)
   const threadsLoading = displayed(
     () =>
-      presentedOpen() &&
-      hasSection("agents") &&
-      !!normalizedThreadTerm() &&
-      (serverThreadSearch.isEnabled?.() ?? true) &&
+      threadSearchEnabled() &&
       (!serverThreadsCurrent() || serverThreadSearch.isPending())
+  )
+  const threadsFailed = displayed(
+    () =>
+      threadSearchEnabled() &&
+      serverThreadsCurrent() &&
+      serverThreadSearch.isError()
   )
 
   const threadResults = displayed(() => {
@@ -366,13 +408,16 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     const mainThread: QuickSearchThreadResult = {
       id: null,
-      title: t(msg("Main Agent")),
+      title: mainAgentVisibleName(
+        sidebarAgents().find((agent) => isMainAgentID(agent.id))?.name,
+        t(msg("Ditto"))
+      ),
       type: "chat",
       updatedAt: "",
       description: t(msg("All conversations")),
     }
 
-    // Order: Main Agent first, then the user's pinned agents, then the rest by
+    // Order: the main agent first, then the user's pinned agents, then the rest by
     // recency (newest first). Within each group we sort by recency. The render
     // inserts "Pinned"/"Recent" section labels at the group boundaries.
     const byRecency = (
@@ -510,12 +555,32 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     for (const list of failedWorkflowLists()) void list.refetch()
   }
 
+  const featureOn = useCachedFeatureLookup()
+  // Connected apps by name (DITTO-3540). Like workflows, the lists load only
+  // once a term is typed and the names are matched here.
+  const connectedApps = useConnectedAppSearch(
+    () => props.isOpen && hasSection("apps") && !!inputValue().trim()
+  )
+  const appResults = displayed(() =>
+    presentedOpen() && hasSection("apps") && inputValue().trim()
+      ? searchConnectedApps(connectedApps.apps(), inputValue())
+      : []
+  )
+  const visibleAppResults = createMemo(() => appResults().slice(0, 5))
+  const appsLoading = displayed(
+    () => presentedOpen() && connectedApps.isLoading()
+  )
+  const appsFailed = displayed(
+    () => presentedOpen() && !appsLoading() && connectedApps.isError()
+  )
+
   const settingsResults = displayed(() => {
     if (!hasSection("settings")) return []
     const term = inputValue().trim().toLowerCase()
     if (!term) return [] // settings only surface once you type
 
     return settingsNavItems()
+      .filter((item) => isSettingsNavItemVisible(item, featureOn))
       .map((item, index) => ({
         item,
         index,
@@ -572,13 +637,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   )
 
   // Settings is always synchronous and local, so keeping it ahead of debounced
-  // server sections (Agents, Workflows, Files) stops async arrivals from
+  // server sections (Apps, Agents, Workflows, Files) stops async arrivals from
   // shifting Settings rows down or hijacking Enter.
   const navigationResults = createMemo<QuickSearchNavigationResult[]>(() => [
     ...visibleSettingsResults().map((setting) => ({
       key: getSettingsResultKey(setting),
       type: "settings" as const,
       setting,
+    })),
+    ...visibleAppResults().map((app) => ({
+      key: app.key,
+      type: "app" as const,
+      app,
     })),
     ...visibleThreadResults().map((thread) => ({
       key: getThreadResultKey(thread),
@@ -682,7 +752,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     (panel) => {
       if (!panel) return
       const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== "Escape" || event.isComposing) return
+        if (event.key !== "Escape" || isComposingKey(event)) return
         event.preventDefault()
         event.stopPropagation()
         dismiss()
@@ -853,6 +923,14 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     openWorkflowTarget(workflow.target)
   }
 
+  const handleAppClick = (app: ConnectedAppResult) => {
+    track("quick_search", { action: "app_click" })
+    props.onClose()
+    if ("connectorId" in app.target)
+      requestConnectorManager({ connectorId: app.target.connectorId })
+    else navigate(app.target.path)
+  }
+
   const handleSettingsClick = (setting: SettingsNavItem) => {
     track("quick_search", { action: "settings_click", context: setting.id })
     props.onClose()
@@ -872,10 +950,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         return
       }
     }
+    if (target?.type === "view") {
+      surfaces.applyView(parsePathToView(target.path), { announce: true })
+      return
+    }
+    // Saved messages have no page of their own; they open over the app.
+    if (feature.id === "action.bookmarks") {
+      requestArtifactWorkspaceMode("bookmarks")
+      modal.createOpenHandler(ModalId.artifacts, "bookmarks")()
+      return
+    }
 
     // Otherwise it's something Ditto does in chat (image gen, web search, code
-    // tasks…) — prefill an example so the user can just hit send and try it.
+    // tasks…) — go to the chat if another page is open, and prefill an example
+    // so the user can just hit send and try it.
     // Only when the composer is empty, so we never clobber an in-progress draft.
+    const surface = surfaces.surface()
+    if (!["chat", "new-chat", "temporary"].includes(surface))
+      requestThreadView()
     const example = feature.exampleQueries[0]
     if (example && !message().trim()) setMessage(example)
     focusMainInput({ allowStealFromEditable: true })
@@ -898,7 +990,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     !unifiedSearch.isSearching &&
     !threadsLoading() &&
     !filesLoading() &&
-    !workflowsLoading()
+    !workflowsLoading() &&
+    !appsLoading()
 
   const isSelectedResult = (key: string) =>
     navigationResults()[selectedResultIndex()]?.key === key
@@ -940,6 +1033,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       return
     }
 
+    if (selectedResult.type === "app") {
+      handleAppClick(selectedResult.app)
+      return
+    }
+
     if (selectedResult.type === "settings") {
       handleSettingsClick(selectedResult.setting)
       return
@@ -963,7 +1061,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
 
   const prepareSearchHotkeyEvent = (event: KeyboardEvent) => {
-    if (event.isComposing) return
+    if (isComposingKey(event)) return
     event.preventDefault()
     event.stopPropagation()
     return true
@@ -989,6 +1087,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         hotkey: "Enter",
         callback: (event: KeyboardEvent) => {
           if (!prepareSearchHotkeyEvent(event)) return
+          // Retry and pagination can return focus here while Enter is held.
+          if (event.repeat) return
           activateSelectedResult()
         },
       },
@@ -1138,7 +1238,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 <button
                   type="button"
                   class={cn(ROW_BASE, "border-dashed", ACCENTS.red.rowHover)}
-                  onClick={enableMemoryContentSearch}
+                  onClick={(event) => {
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    enableMemoryContentSearch()
+                  }}
                   aria-label={t(msg("Search memories"))}
                 >
                   <span
@@ -1163,8 +1267,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               when={
                 inputValue().trim() &&
                 resultsSettled() &&
-                !(filesEnabled() && fileSearch.isError) &&
+                !threadsFailed() &&
+                !filesFailed() &&
                 !workflowsFailed() &&
+                !appsFailed() &&
                 !hasResults()
               }
             >
@@ -1182,7 +1288,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 >
                   {t(
                     msg(
-                      "No chats, workflows, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
+                      "No chats, workflows, apps, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
                     )
                   )}
                 </Show>
@@ -1256,7 +1362,135 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               </div>
             </Show>
 
+            {/* Connected apps */}
+            <Show when={appsLoading()}>
+              <p class="px-4 py-3 text-xs text-muted-foreground" role="status">
+                <T>Searching connected apps…</T>
+              </p>
+            </Show>
+            <Show when={appsFailed()}>
+              <div class="px-4 py-3 text-xs text-muted-foreground">
+                <T>Couldn't search connected apps.</T>{" "}
+                <button
+                  type="button"
+                  class="underline min-h-11"
+                  onClick={(event) => {
+                    // Retrying removes this button as soon as the request starts.
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    connectedApps.retry()
+                  }}
+                >
+                  <T>Retry apps</T>
+                </button>
+              </div>
+            </Show>
+            <Show when={visibleAppResults().length > 0}>
+              <section
+                class="px-3 pt-3 pb-1"
+                aria-label={t(msg("Connected apps"))}
+              >
+                <div
+                  id={resultHeadingId("app")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.gold.header)}
+                >
+                  <T>
+                    Connected apps (<Var>{appResults().length}</Var>)
+                  </T>
+                </div>
+                <div
+                  id={resultListId("app")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("app")}
+                  class="space-y-0.5"
+                >
+                  <For each={visibleAppResults()} keyed={(app) => app.key}>
+                    {(app) => {
+                      const selected = () => isSelectedResult(app().key)
+                      return (
+                        <button
+                          type="button"
+                          id={app().key}
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleAppClick(app())}
+                          onMouseMove={() => selectResultByKey(app().key)}
+                          class={cn(
+                            ROW_BASE,
+                            selected()
+                              ? ACCENTS.gold.rowSelected
+                              : ACCENTS.gold.rowHover
+                          )}
+                        >
+                          <Show
+                            when={app().logoKey}
+                            fallback={
+                              <AppIcon
+                                url={app().iconUrl}
+                                alt=""
+                                fallbackLabel={app().name}
+                                loading="eager"
+                                class="h-6 w-6"
+                              />
+                            }
+                          >
+                            {(logoKey) => (
+                              <span
+                                class={cn(CHIP_BASE, ACCENTS.gold.chip)}
+                                aria-hidden="true"
+                              >
+                                <ConnectorLogo logoKey={logoKey()} size={20} />
+                              </span>
+                            )}
+                          </Show>
+                          <div class="flex-1 min-w-0">
+                            <div
+                              class={cn(
+                                "text-sm truncate",
+                                selected()
+                                  ? ACCENTS.gold.titleSelected
+                                  : "text-foreground"
+                              )}
+                            >
+                              {app().name}
+                            </div>
+                            <div class="quick-search-result-detail text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
+                              {app().needsAttention
+                                ? t(msg("Needs attention"))
+                                : app().description}
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </section>
+            </Show>
+
             {/* Agents */}
+            <Show when={threadsFailed()}>
+              <div class="px-4 py-3 text-xs text-muted-foreground">
+                <span role="alert">
+                  <T>Could not search this Space. Try again.</T>
+                </span>{" "}
+                <button
+                  type="button"
+                  class="underline min-h-11"
+                  {...busyControlAttrs(serverThreadSearch.isFetching())}
+                  onClick={(event) => {
+                    if (serverThreadSearch.isFetching()) return
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    void serverThreadSearch.refetch()
+                  }}
+                >
+                  <T>Retry</T>
+                </button>
+              </div>
+            </Show>
             <Show when={visibleThreadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div
@@ -1404,13 +1638,22 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                   </For>
                 </div>
                 <Show
-                  when={inputValue().trim() && serverThreadSearch.hasNextPage()}
+                  when={
+                    threadSearchEnabled() &&
+                    serverThreadsCurrent() &&
+                    serverThreadSearch.hasNextPage()
+                  }
                 >
                   <button
                     type="button"
-                    class="mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-60"
-                    disabled={serverThreadSearch.isFetching()}
-                    onClick={() => void serverThreadSearch.fetchNextPage()}
+                    class="mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted aria-disabled:opacity-60"
+                    {...busyControlAttrs(serverThreadSearch.isFetching())}
+                    onClick={(event) => {
+                      if (serverThreadSearch.isFetching()) return
+                      if (document.activeElement === event.currentTarget)
+                        moveFocusFromPressed(event, { field: inputRef() })
+                      void serverThreadSearch.fetchNextPage()
+                    }}
                   >
                     {serverThreadSearch.isFetching() ? (
                       <T>Loading more agents...</T>
@@ -1656,17 +1899,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 <T>Searching files…</T>
               </p>
             </Show>
-            <Show
-              when={
-                filesEnabled() && fileSearch.isError && !fileResults().length
-              }
-            >
+            <Show when={filesFailed() && !fileResults().length}>
               <div class="px-4 py-3 text-xs text-muted-foreground">
                 <T>Files could not be searched.</T>{" "}
                 <button
                   type="button"
                   class="underline min-h-11"
-                  onClick={() => void fileSearch.refetch()}
+                  onClick={(event) => {
+                    // Retrying removes this button as soon as the request starts.
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    void fileSearch.refetch()
+                  }}
                 >
                   <T>Retry files</T>
                 </button>
@@ -2002,7 +2246,13 @@ function settingsMatchRank(
   term: string,
   t: ReturnType<typeof useT>
 ): number {
+  // The general tab is called Profile, but its Settings page is Account.
+  // Match the visible heading ahead of “Merge or delete account”.
+  const heading =
+    item.id === "general" ? settingsHeadingForTab(item.id) : undefined
   const primaryFields = [
+    heading,
+    heading ? t(heading) : undefined,
     item.label,
     t(item.label),
     item.pageTitle,

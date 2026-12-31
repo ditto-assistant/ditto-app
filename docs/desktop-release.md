@@ -91,7 +91,8 @@ bun run desktop:dist   # Apple silicon DMG + ZIP (release/desktop)
 
 `desktop:build` builds the Vite web renderer (`bun run desktop:build:renderer`),
 the Electron main/preload bundles, and the native desktop helpers (Go 1.25 or
-newer, because the channel helpers pin `GOTOOLCHAIN=local`). Both commands
+newer, because the channel helpers pin `GOTOOLCHAIN=local`). The Go helpers
+compile alongside the rest (`scripts/desktop/build-lanes.mjs`). Both commands
 package from an immutable snapshot (`scripts/stage-desktop-package.mjs`),
 staging `build/` into `dist-renderer/` (excluding web-only PWA service worker
 scripts and iOS splash screens) without the web app's `node_modules`.
@@ -122,8 +123,13 @@ stable designated requirement when copied outside the app bundle (TCC
 persistence for `Ditto Computer Use.app`, or user-triggered `/Applications`
 install for `Ditto Browser.app`; DITTO-3255, DITTO-3617).
 
+Only code gets its own signature: `sign-mac.cjs` skips fonts, images, models
+and other data under `Resources`, which the enclosing bundle's signature already
+seals by hash.
+
 The DMG is signed, notarized and stapled as well as the app inside it
-(`scripts/desktop/notarize-dmg.mjs`). The DMG uses LZFSE compression (`ULFO`),
+(`scripts/desktop/notarize-dmg.mjs`, started by `notarize-built-dmg.cjs` while
+the update ZIP is still compressing). The DMG uses LZFSE compression (`ULFO`),
 a badged macOS volume icon (`public/icons/desktop/icon.icns`, generated with
 macOS HIG squircle geometry via `bun run generate:desktop-icons`), and a Retina
 `660×400` (`1320×800` `@2x`) Tide Light brand-kit background generated from
@@ -149,7 +155,12 @@ keep `prerelease=true`.
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
    true. Stable and prerelease builds share a queue because they can target the
    same draft tag. GitHub can hold up to 100 pending dispatches per group and
-   runs the builds one at a time.
+   runs the builds one at a time. When a signed stable Mac run reaches the
+   front and a newer stable version is already waiting, it skips its build
+   (`scripts/desktop-release-superseded.mjs`), because the newer release
+   contains it. If the newer build then fails, dispatch it again or let the next
+   release carry the changes. Prereleases, dry runs and `platform=all` runs are
+   never skipped.
 2. The workflow builds, signs, notarizes, staples and verifies the app and the
    DMG that contains it. It then runs the packaged default-deny smoke and creates a **draft** release named
    `desktop-v<version>-<sha>` on the public
@@ -208,7 +219,11 @@ Signed Apple-silicon macOS builds (`Ditto-<version>-mac-arm64.zip` + `latest-mac
 and signed Windows x64 builds (`Ditto-<version>-win-x64.exe` + `latest.yml`, via
 `NsisUpdater`) check the public repository's latest stable release and require a
 strictly newer version and the exact platform asset and metadata. Ditto asks before
-downloading; a verified update is staged for the next normal quit and reopen,
+downloading. Once one update has been downloaded with its
+`Ditto-<version>-mac-arm64.zip.blockmap`, later ones fetch only the changed parts
+of the ZIP and rebuild the rest from the cached copy; anything unexpected falls
+back to the full ZIP, and the SHA-512 and signature checks are the same either
+way. A verified update is staged for the next normal quit and reopen,
 without interrupting work. Staging, dev, Intel macOS, Linux, web and mobile builds
 do not use this feed. A build that predates the updater cannot update itself and
 needs one manual upgrade.
@@ -262,7 +277,7 @@ Add these repository secrets to ditto-app:
   - `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
 - **Windows** (configure either Azure Trusted Signing or PFX; consider placing signing secrets in a protected GitHub `environment` restricted to `main` and release tags before adding production Windows certificates):
   - Before enabling Azure, restrict the GitHub environment `windows-signing` to the protected `main` branch. Trust only `repo:ditto-assistant/ditto-app:environment:windows-signing` with audience `api://AzureADTokenExchange`. Grant the signing role only at the validated certificate profile. The separate `windows-build` environment must have no Azure grants.
-  - Dispatch on main with ref main or its exact dispatch SHA. Use verification-only mode before publishing. The pinned app-builder-lib patch lets TrustedSigning use the Azure CLI session from azure/login. Remove that hunk when upgrading to a builder that delegates authentication validation to TrustedSigning.
+  - Dispatch on main with ref main or its exact dispatch SHA. Use verification-only mode before publishing. electron-builder 26.18.0 delegates TrustedSigning authentication to the TrustedSigning module, so the previous app-builder-lib Azure CLI patch is no longer registered.
   - Azure Artifact Signing uses repository variables `WIN_AZURE_TENANT_ID`, `WIN_AZURE_CLIENT_ID`, `WIN_AZURE_SUBSCRIPTION_ID` and `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME` (variables)
   - PFX: `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (secrets) and `WIN_PUBLISHER_NAME`, optional `WIN_TIMESTAMP_URL` (variables)
 - **Shared**:

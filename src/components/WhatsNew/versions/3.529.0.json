@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Message from the Ditto Desktop launcher",
+      "features": [
+        {
+          "type": "new",
+          "title": "Send messages and pictures to your open chats",
+          "description": "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message."
+        },
+        {
+          "type": "improved",
+          "title": "Choose the right profile and conversation",
+          "description": "Pick a Chrome profile and choose from the chats or projects listed by a supported AI app. Ditto keeps your chosen conversation selected even if the app reorders its list."
+        },
+        {
+          "type": "improved",
+          "title": "Get help enabling Accessibility",
+          "description": "If sending needs Accessibility permission, a setup card stays with System Settings while you enable it, then brings the launcher back so you can continue."
+        }
+      ]
+    }
+  ]
+}

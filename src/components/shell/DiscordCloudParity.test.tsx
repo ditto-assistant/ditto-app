@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -13,6 +13,8 @@ import {
   discordServerOrderStorageKey,
   resetDiscordServerOrderForTests,
 } from "@/desktop/discord-server-order"
+import { ContextMenuProvider } from "@/components/ui/context-menu"
+import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
 import ConnectorChatSurface from "./ConnectorChatSurface"
 import { CloudDiscordPane } from "./CloudDiscordDirectory"
 
@@ -518,10 +520,9 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
       }),
     ]
 
-    const onBack = vi.fn()
     const onNavigate = vi.fn()
     const { container } = render(() => (
-      <CloudDiscordPane mobile onBack={onBack} onNavigate={onNavigate} />
+      <CloudDiscordPane mobile onNavigate={onNavigate} />
     ))
 
     expect(screen.getByTestId("cloud-discord-sync-bar").textContent).toContain(
@@ -600,7 +601,7 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     setScopedSessionsSig([acct1Channel, acct2Channel, botSession])
 
     const { container, unmount } = render(() => (
-      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+      <CloudDiscordPane mobile onNavigate={vi.fn()} />
     ))
 
     // Status bar mirrors Desktop's multi-account summary and All (N) chip.
@@ -763,7 +764,7 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     ])
 
     const { container, unmount } = render(() => (
-      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+      <CloudDiscordPane mobile onNavigate={vi.fn()} />
     ))
 
     // DM list caps at 6 initially with a Show more DMs (2 more) toggle.
@@ -813,10 +814,119 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     unmount()
   })
 
+  describe("moving servers and pinned channels", () => {
+    const channel = (guild: string, id: string) =>
+      makeDiscordSession({
+        id: `external:discord-${id}`,
+        title: `${id} · Server ${guild}`,
+        metadata: {
+          threadKind: "channel",
+          desktopAccountId: "acct-1",
+          desktopChannelId: id,
+          guildId: `guild-${guild}`,
+          guildName: `Server ${guild}`,
+          categoryId: `cat-${guild}`,
+          categoryName: "General",
+        },
+      })
+    const renderPane = (mobile: boolean) => {
+      window.localStorage.setItem(
+        discordPinnedStorageKey("user-1"),
+        JSON.stringify({
+          version: 1,
+          servers: { "acct-1::guild-a": ["a1", "a2"] },
+          updatedAtMs: Date.now(),
+          pendingSync: false,
+        })
+      )
+      setScopedSessionsSig([
+        channel("a", "a1"),
+        channel("a", "a2"),
+        channel("b", "b1"),
+      ])
+      return render(() => (
+        <ContextMenuProvider>
+          <CloudDiscordPane mobile={mobile} onNavigate={vi.fn()} />
+        </ContextMenuProvider>
+      ))
+    }
+    const headers = (root: HTMLElement) => [
+      ...root.querySelectorAll<HTMLElement>(".ditto-discord-server-header"),
+    ]
+    const pins = (root: HTMLElement) => [
+      ...root.querySelectorAll<HTMLElement>("[data-pinned-channel-id]"),
+    ]
+    const touch = (type: string) =>
+      Object.defineProperties(
+        new Event(type, { bubbles: true, cancelable: true }),
+        {
+          pointerId: { value: 1 },
+          pointerType: { value: "touch" },
+          isPrimary: { value: true },
+          clientX: { value: 40 },
+          clientY: { value: 40 },
+        }
+      )
+    const hold = (el: HTMLElement) => {
+      el.dispatchEvent(touch("pointerdown"))
+      vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+      flush()
+    }
+
+    it.each([
+      ["desktop", false, "true"],
+      ["mobile", true, "false"],
+    ])("on %s sets draggable to the right value", (_, mobile, draggable) => {
+      const { container, unmount } = renderPane(mobile)
+      expect(headers(container)).toHaveLength(2)
+      expect(pins(container)).toHaveLength(2)
+      for (const el of [...headers(container), ...pins(container)])
+        expect(el).toHaveAttribute("draggable", draggable)
+      setScopedSessionsSig([])
+      unmount()
+    })
+
+    it("moves both from the press and hold menu on mobile", () => {
+      vi.useFakeTimers()
+      try {
+        const { container, unmount } = renderPane(true)
+        const [first] = headers(container)
+        const firstName = first.textContent
+        const expanded = first.getAttribute("aria-expanded")
+        hold(first)
+        const down = screen.getByRole("menuitem", { name: "Move down" })
+        first.dispatchEvent(touch("pointerup"))
+        // Lifting the finger must not also expand or collapse the server.
+        fireEvent.click(first)
+        flush()
+        expect(first).toHaveAttribute("aria-expanded", expanded)
+        fireEvent.click(down)
+        flush()
+        expect(headers(container)[1].textContent).toBe(firstName)
+
+        vi.advanceTimersByTime(1000)
+        const row = pins(container)[0].querySelector<HTMLElement>(
+          ".ditto-discord-row-btn"
+        )!
+        hold(row)
+        fireEvent.click(screen.getByRole("menuitem", { name: "Move down" }))
+        flush()
+        expect(pins(container).map((el) => el.dataset.pinnedChannelId)).toEqual(
+          ["a2", "a1"]
+        )
+        expect(mocks.openThread).not.toHaveBeenCalled()
+        setScopedSessionsSig([])
+        unmount()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   it("shows an error state with Retry action when loading the Discord directory fails", () => {
     setScopedErrorSig(true)
     const { container, unmount } = render(() => (
-      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+      <CloudDiscordPane mobile onNavigate={vi.fn()} />
     ))
     expect(container.textContent).toContain("Couldn’t load Discord chats.")
     const retryBtn = screen.getByTestId("discord-directory-retry")

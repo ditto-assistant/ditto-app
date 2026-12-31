@@ -1,16 +1,20 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { ContentV2Schema } from "@/api/memories"
+import { MessageContextSchema } from "@/types/messageContext"
 
 // Schema for single memory response from GET /api/v2/users/{user_id}/conversations/{pair_id}
 const SingleMemorySchema = z.object({
   id: z.string(),
   timestamp: z.coerce.date(),
+  // The graph the memory is in.
+  kgID: z.string().optional(),
   // Where this memory came from (e.g. an MCP `source` like a CI run, agent, or
   // app). The backend already returns these; the FE schema was dropping them.
   source: z.string().optional(),
   sourceContext: z.string().optional(),
   agentSaved: z.boolean().optional(),
+  messageContext: MessageContextSchema.optional().catch(undefined),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
   seedMemories: z

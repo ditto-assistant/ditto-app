@@ -1,9 +1,10 @@
-import { Component, createMemo, For, Show, untrack } from "solid-js"
+import { Component, createMemo, For, onSettled, Show, untrack } from "solid-js"
 import { CirclePause } from "lucide-solid"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "@/components/recipes/NextSteps"
 import {
   ACTIVE_RUN_STATUSES,
+  addCreditsFixes,
   emptyRunTone,
   findNextSteps,
   findSavedFiles,
@@ -23,6 +24,8 @@ import {
   FileText,
   Loader2,
 } from "@/components/shell/AppIcons"
+import { literalTags } from "@/lib/literalTags"
+import { watchBottomEdge } from "@/lib/scrollEdges"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
   foundNothing,
@@ -35,6 +38,7 @@ import {
   useRecipeRunDetail,
   useRecipeRuns,
 } from "@/hooks/useRecipes"
+import { AddCreditsAction } from "./AddCreditsAction"
 import { ReconnectAppAction } from "./ReconnectAppAction"
 import { RunUnavailable } from "./RunUnavailable"
 import { RunQuestionForm } from "./RunQuestionForm"
@@ -108,8 +112,14 @@ export const InlineRunStatus: Component<{
   const result = createMemo(() => {
     const step = selectResultStep(steps(), saved().length > 0)
     // An ask step is already shown as a receipt, never as markdown.
-    const md = step && step.kind !== "ask" ? outputToMarkdown(step.output) : ""
-    return md.length > PREVIEW_CHARS ? md.slice(0, PREVIEW_CHARS) + "…" : md
+    // Tags are read before the cut, which may drop the end of one.
+    const md =
+      step && step.kind !== "ask"
+        ? literalTags(outputToMarkdown(step.output))
+        : ""
+    return md.length > PREVIEW_CHARS
+      ? md.slice(0, PREVIEW_CHARS).replace(/&(?:l|lt)?$/, "") + "…"
+      : md
   })
   const open = () =>
     openWorkflowTarget({ recipeId: props.recipeId, runId: props.runId })
@@ -196,6 +206,10 @@ export const InlineRunStatus: Component<{
   const reconnect = () => {
     const f = failure()
     return f && reconnectTarget(f)
+  }
+  const needsCredits = () => {
+    const f = failure()
+    return !!f && addCreditsFixes(f)
   }
 
   // A run this account can't read (deleted, another account's, or failing to
@@ -400,6 +414,9 @@ export const InlineRunStatus: Component<{
             <Show when={reconnect()}>
               {(target) => <ReconnectAppAction target={target()} />}
             </Show>
+            <Show when={needsCredits()}>
+              <AddCreditsAction />
+            </Show>
             <Show when={empty() && !quietEmpty()}>
               <SecondaryAction onClick={fix}>
                 <T>Fix it</T>
@@ -452,9 +469,7 @@ export const InlineRunStatus: Component<{
             result()
           }
         >
-          <div class="mt-2 max-h-72 overflow-y-auto text-sm">
-            <MarkdownRenderer>{result()}</MarkdownRenderer>
-          </div>
+          <ResultPreview>{result()}</ResultPreview>
         </Show>
         <Show when={!earlierQuestion()}>
           <Show when={saved().length > 0}>
@@ -463,6 +478,27 @@ export const InlineRunStatus: Component<{
           <NextStepsList steps={nextSteps()} inChat />
         </Show>
       </Show>
+    </div>
+  )
+}
+
+// A long result scrolls inside the card. Its cut edge fades while there is
+// more below: the scrollbar hides until used.
+const ResultPreview: Component<{ children: string }> = (props) => {
+  let scroller: HTMLDivElement | undefined
+  let content: HTMLDivElement | undefined
+  onSettled(() => {
+    if (scroller && content) return watchBottomEdge(scroller, content)
+  })
+  return (
+    <div
+      ref={(el) => (scroller = el)}
+      class="mt-2 max-h-72 overflow-y-auto text-sm data-scroll-end:mask-b-from-[calc(100%-2.5rem)]"
+      data-testid="run-result-preview"
+    >
+      <div ref={(el) => (content = el)}>
+        <MarkdownRenderer>{props.children}</MarkdownRenderer>
+      </div>
     </div>
   )
 }

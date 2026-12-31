@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother Todo editing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Todo editors open while composing",
+          "description": "Comment and link editors now stay open while you type with an input method, so composing text won’t close the editor prematurely."
+        }
+      ]
+    }
+  ]
+}

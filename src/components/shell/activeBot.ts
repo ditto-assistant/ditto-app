@@ -1,4 +1,6 @@
 import type { ChatAgent } from "@/api/chatAgents"
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import type { Session } from "@/api/sessions"
 
 /**
@@ -36,4 +38,25 @@ export function activeBotFor(
 /** True when the thread is the bot's own main chat, not one of its others. */
 export function isBotMainThread(agent: ChatAgent, threadId: string): boolean {
   return threadId === (agent.mainThreadId || agent.id)
+}
+
+/** Use the sidebar suffix only for namesakes in the current Space. */
+export function distinctBotLabel(
+  agentId: string,
+  agents: readonly ChatAgent[],
+  kgID: string,
+  dittoLabel: string
+): string | undefined {
+  const scoped = agents.filter(
+    (agent) => (agent.kgId || "") === kgID && agent.kind !== "connector"
+  )
+  const selected = scoped.find((agent) => agent.id === agentId)
+  if (!selected) return
+  const labels = agentDisplayLabels(scoped, (agent) =>
+    agent.kind === "main"
+      ? mainAgentVisibleName(agent.name, dittoLabel)
+      : agent.name
+  )
+  const label = labels.get(agentId)
+  return label !== selected.name ? label : undefined
 }

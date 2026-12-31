@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent skills",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep new skill folder drafts safe",
+          "description": "Closing Skills now asks before discarding files you've added to a new folder. The Markdown file picker also fits within the dialog on phones."
+        }
+      ]
+    }
+  ]
+}

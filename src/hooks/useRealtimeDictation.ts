@@ -37,15 +37,17 @@ import { loadRecordingPcm } from "@/lib/dictation/recordingStore"
 import {
   isTranscriptionEmptyError,
   LOW_CONFIDENCE_WARNING,
-  NO_SPEECH_ERROR,
+  transcriptionFailureMessage,
 } from "@/lib/dictation/transcriptionErrors"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   classifyMicrophoneError,
   type MicrophoneErrorInfo,
 } from "@/lib/microphoneErrors"
-import { isNativePlatform } from "@/lib/platform"
-import { getErrorMessage } from "@/types/errors"
+import { useT } from "@/i18n"
+import { DAILY_LIMIT_CODE } from "@/lib/errors/limitRefusal"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
+import { getErrorCode } from "@/types/errors"
 
 export type RealtimeDictationStatus =
   | "idle"
@@ -144,6 +146,7 @@ const FALLBACK_TRUNCATION_WARNING =
 export function useRealtimeDictation(
   options: UseRealtimeDictationOptions = {}
 ): UseRealtimeDictationReturn {
+  const t = useT()
   const maxFallbackSamples = options.maxFallbackSamples ?? MAX_FALLBACK_SAMPLES
   const maxPreSessionChunks =
     options.maxPreSessionChunks ?? DEFAULT_MAX_PRE_SESSION_CHUNKS
@@ -222,7 +225,7 @@ export function useRealtimeDictation(
   }
 
   // The session path transcribes the whole recording server-side. "No words"
-  // is an answer; any other failure (missing chunks, 5xx, network) falls back
+  // and a reached limit are answers; any other failure (missing chunks, 5xx, network) falls back
   // to the WAV the client holds, and later retries go straight to the WAV.
   const batchTranscribe = async (
     audioFile: File,
@@ -240,7 +243,12 @@ export function useRealtimeDictation(
       // Superseded (cancelled, restarted): the caller discards the result,
       // so do not touch shared state or upload the WAV for nothing.
       if (seq !== sessionSeq) return { result, usedSession: true }
-      if (!result.err || isTranscriptionEmptyError(result.err)) {
+      if (
+        !result.err ||
+        isTranscriptionEmptyError(result.err) ||
+        // The WAV counts towards the same limit.
+        getErrorCode(result.err) === DAILY_LIMIT_CODE
+      ) {
         return { result, usedSession: true }
       }
       if (!(result.err instanceof DictationChunksMissingError)) {
@@ -426,6 +434,8 @@ export function useRealtimeDictation(
       console.error("Failed to start dictation microphone:", err)
       const microphoneError = classifyMicrophoneError(err, {
         isNative: isNativePlatform(),
+        isDesktop: isDesktopApp(),
+        t,
       })
       setError(microphoneError.message)
       setPermissionError(
@@ -662,11 +672,7 @@ export function useRealtimeDictation(
       // stays visible and can still be kept.
       setLowConfidence(transcriptRef !== base)
       setFallbackAudioFile(audioFile)
-      setError(
-        isTranscriptionEmptyError(result.err)
-          ? NO_SPEECH_ERROR
-          : `Transcription failed. Your audio has been saved. ${getErrorMessage(result.err)}`
-      )
+      setError(transcriptionFailureMessage(result.err, t))
       updateStatus("post-recording")
       return null
     }

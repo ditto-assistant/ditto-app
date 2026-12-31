@@ -3,6 +3,7 @@ import {
   Accessor,
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   flush,
   Setter,
@@ -53,7 +54,9 @@ import {
   type MessageReplyDraft,
   replyDraftFromDraftMeta,
   replyDraftToDraftMeta,
+  unavailableReplyDraft,
 } from "@/lib/messageReply"
+import { isMessagePendingDelete } from "@/lib/pendingMessageDeletes"
 import { cancelPendingModalFocusRestore } from "@/lib/modal-accessibility"
 import type { JSX } from "@solidjs/web"
 
@@ -97,6 +100,15 @@ interface ComposerSnapshot {
   replyingTo: MessageReplyDraft | null
 }
 type AttachmentDraft = Pick<ComposerSnapshot, "images" | "documents" | "audios">
+/** What a sent edit carried. */
+type SentEdit = AttachmentDraft & Pick<ComposerSnapshot, "message">
+/** An unsent edit kept with its chat while another chat is open. */
+interface HeldMessageEdit extends AttachmentDraft {
+  edit: MessageEditDraft
+  message: string
+  /** The ordinary draft behind the edit. Its files are in attachmentDrafts. */
+  before: Pick<ComposerSnapshot, "message" | "replyingTo">
+}
 interface AttachmentScope {
   key: string
   temporary: boolean
@@ -139,7 +151,18 @@ interface ComposeContextType {
     kgID?: string
   ) => void
   cancelMessageEdit: () => void
-  finishMessageEdit: () => void
+  /**
+   * Ends an edit whose original message is gone, wherever the person is now.
+   * Returns a function that puts the draft set aside for the edit back in the
+   * box, or null when there is none. Call it once the sent text is cleared.
+   * Whatever was added since `sent` stays, without a second copy of `sent`.
+   */
+  finishMessageEdit: (
+    edit: MessageEditDraft,
+    sent: SentEdit
+  ) => (() => void) | null
+  /** Whether this edit is still open in its chat, holding exactly this text. */
+  keepsMessageEdit: (edit: MessageEditDraft, text: string) => boolean
   replyingTo: Accessor<MessageReplyDraft | null>
   setReplyingTo: (target: MessageReplyDraft | null) => void
   beginMessageReply: (target: MessageReplyDraft) => void
@@ -305,13 +328,28 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [audios, setAudios] = createSignal<File[]>([])
   const [editingMessage, setEditingMessage] =
     createSignal<MessageEditDraft | null>(null)
-  const [replyingTo, setReplyingToSignal] =
+  const [replyTarget, setReplyingToSignal] =
     createSignal<MessageReplyDraft | null>(null)
+  // A message deleted here can no longer be replied to. Checked on every read,
+  // so it also covers targets that were out of sight when the message went:
+  // another chat's draft, or the draft waiting behind an edit.
+  const replyingTo = createMemo(() => {
+    const target = replyTarget()
+    return target &&
+      target.available !== false &&
+      isMessagePendingDelete(target.pairID)
+      ? unavailableReplyDraft(target)
+      : target
+  })
   let composerBeforeEdit: ComposerSnapshot | null = null
   // Files stay in memory, scoped like text. Never persist their bytes/URLs or
   // carry them across account lifecycles. Temporary drafts are discarded on
   // departure, while saved chat drafts survive navigation and layout remounts.
   const attachmentDrafts = new Map<string, AttachmentDraft>()
+  // Unsent edits of chats that are not open, under the same keys and rules.
+  const heldEdits = new Map<string, HeldMessageEdit>()
+  // Files still being checked when their edit was sent join the next draft.
+  const sentEdits = new WeakSet<MessageEditDraft>()
   let previousAttachmentScope: AttachmentScope | null = null
   let attachmentScopeEpoch = 0
   let nextValidationToken = 0
@@ -389,8 +427,14 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   ) => {
     for (const key of [...attachmentDrafts.keys()])
       moveAttachmentDraft(key, createdAgentKey(key))
-    if (previous)
-      moveAttachmentDraft(previous.key, currentAttachmentKey(previous, current))
+    if (!previous) return
+    const renamed = currentAttachmentKey(previous, current)
+    moveAttachmentDraft(previous.key, renamed)
+    const held = heldEdits.get(previous.key)
+    if (held && renamed !== previous.key) {
+      heldEdits.delete(previous.key)
+      heldEdits.set(renamed, held)
+    }
   }
 
   // Scope transitions AND draft hydration live in ONE effect, deliberately.
@@ -438,7 +482,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         previousNewThreadResetSeq !== resetSeq &&
         isExplicitNewThread
       previousNewThreadResetSeq = resetSeq
-      if (accountChanged) attachmentDrafts.clear()
+      if (accountChanged) {
+        attachmentDrafts.clear()
+        heldEdits.clear()
+      }
+      let returningEdit: HeldMessageEdit | undefined
       if (
         accountChanged ||
         (previousAttachmentScope &&
@@ -449,16 +497,29 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           !accountChanged &&
           previousAttachmentScope &&
           !previousAttachmentScope.temporary
-        )
+        ) {
+          const edit = editingMessage()
+          if (edit && composerBeforeEdit)
+            heldEdits.set(previousAttachmentScope.key, {
+              edit,
+              message: localMessage(),
+              ...readAttachments(),
+              before: composerBeforeEdit,
+            })
           rememberAttachments(
             previousAttachmentScope.key,
             composerBeforeEdit ?? readAttachments()
           )
+        }
         followRenamedAttachmentScopes(previousAttachmentScope, attachments)
+        if (!attachments.temporary) {
+          returningEdit = heldEdits.get(attachments.key)
+          heldEdits.delete(attachments.key)
+        }
         applyAttachments(
           attachments.temporary
             ? undefined
-            : attachmentDrafts.get(attachments.key)
+            : (returningEdit ?? attachmentDrafts.get(attachments.key))
         )
         if (composerBeforeEdit && !scopeChanged && !accountChanged) {
           setLocalMessage(composerBeforeEdit.message)
@@ -517,8 +578,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       }
       if (scopeChanged) {
         // An edit belongs to the thread where it started. Do not carry the edit
-        // text or its cancel snapshot into another thread. Its original files
-        // were retained under the departing attachment scope above.
+        // text or its cancel snapshot into another thread. Both were kept for
+        // the departing chat above, and come back with it below.
         setEditingMessage(null)
         setReplyingToSignal(null)
         composerBeforeEdit = null
@@ -528,6 +589,22 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         // Re-apply for the scope we just switched to even if its resolved draft
         // is byte-identical to the one last applied for the previous scope.
         lastAppliedHydration = null
+      }
+      if (returningEdit) {
+        const files = attachmentDrafts.get(attachments.key)
+        composerBeforeEdit = {
+          // The text only leaves the box when the draft scope changes.
+          ...(scopeChanged
+            ? returningEdit.before
+            : { message: localMessage(), replyingTo: replyingTo() }),
+          images: files?.images ?? [],
+          documents: files?.documents ?? [],
+          audios: files?.audios ?? [],
+        }
+        setEditingMessage(returningEdit.edit)
+        setReplyingToSignal(null)
+        setLocalMessage(returningEdit.message)
+        setUserHasTyped(true)
       }
       previousDraftScope = draftScope
       previousAccountScope = accountScope
@@ -562,7 +639,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           !accountChanged &&
           !scopeChanged &&
           (userHasTyped() || suppressedClearedDraft)
-        const editing = !accountChanged && !scopeChanged && editingMessage()
+        const editing =
+          !accountChanged &&
+          (returningEdit?.edit ?? (!scopeChanged && editingMessage()))
         if (
           initialHydration &&
           (resolved.prompt || restoredReply || message || typed || editing)
@@ -581,6 +660,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
               promptStorage.agentId()
             )
           : ""
+        if (forwarded && editing && composerBeforeEdit) {
+          // The edit keeps the box; the forward waits in the draft behind it.
+          const behind = composerBeforeEdit.message
+          composerBeforeEdit.message = behind
+            ? `${behind.trimEnd()}\n\n${forwarded}`
+            : forwarded
+          persistDraft(
+            composerBeforeEdit.message,
+            composerBeforeEdit.replyingTo
+          )
+        }
         if (typed || editing) {
           // If the user started typing or picked a reply before the server
           // draft GET finished hydrating the same target, apply the server's
@@ -647,15 +737,23 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     const scope = attachmentScope()
     const account = previousAccountScope
     const epoch = attachmentScopeEpoch
-    const edit = editingMessage()
+    const selectedForEdit = editingMessage()
     return (files: readonly File[]) => {
       flush()
+      const edit =
+        selectedForEdit && sentEdits.has(selectedForEdit)
+          ? null
+          : selectedForEdit
       if (files.length === 0 || account !== previousAccountScope) return
       const key = currentAttachmentKey(scope)
       const active = previousAttachmentScope?.key === key
       // Temporary departures end the file intent, even if that chat reopens.
       if (scope.temporary && (!active || epoch !== attachmentScopeEpoch)) return
-      if (edit && (!active || editingMessage() !== edit)) return
+      if (edit && (!active || editingMessage() !== edit)) {
+        for (const held of heldEdits.values())
+          if (held.edit === edit) held.documents = [...held.documents, ...files]
+        return
+      }
       // Selecting a file before beginning an edit belongs to the ordinary
       // draft behind it, not to the message now being edited.
       if (active && !edit && composerBeforeEdit) {
@@ -730,8 +828,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
     setLocalMessage(msg)
     // Edit text is transactional UI state, not the thread's ordinary draft.
-    // Keeping it out of draft storage lets Cancel restore the previous draft
-    // and prevents an abandoned edit from resurfacing after a thread switch.
+    // Keeping it out of draft storage lets Cancel, or sending the edit, restore
+    // the previous draft. heldEdits keeps it while another chat is open.
     if (!editingMessage()) {
       persistDraft(msg)
     }
@@ -859,9 +957,76 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     persistDraft(snapshot.message, snapshot.replyingTo)
   }
 
-  const finishMessageEdit = () => {
+  const finishMessageEdit = (edit: MessageEditDraft, sent: SentEdit) => {
+    flush()
+    sentEdits.add(edit)
+    const unsentFiles = (draft: AttachmentDraft): AttachmentDraft => ({
+      images: draft.images.filter((file) => !sent.images.includes(file)),
+      documents: draft.documents.filter(
+        (file) => !sent.documents.includes(file)
+      ),
+      audios: draft.audios.filter((file) => !sent.audios.includes(file)),
+    })
+    if (editingMessage() !== edit) {
+      // Another chat is open. The edit's own chat already has its draft saved.
+      for (const [key, held] of heldEdits) {
+        if (held.edit !== edit) continue
+        heldEdits.delete(key)
+        const files = attachmentDrafts.get(key)
+        const added = unsentFiles(held)
+        rememberAttachments(key, {
+          images: [...(files?.images ?? []), ...added.images],
+          documents: [...(files?.documents ?? []), ...added.documents],
+          audios: [...(files?.audios ?? []), ...added.audios],
+        })
+      }
+      return null
+    }
+    const before = composerBeforeEdit
     setEditingMessage(null)
     composerBeforeEdit = null
+    if (
+      !before ||
+      !(
+        before.message ||
+        before.replyingTo ||
+        before.images.length ||
+        before.documents.length ||
+        before.audios.length
+      )
+    )
+      return null
+    return () => {
+      flush()
+      // Anything in the box now was added while the edit was being sent.
+      const box = localMessage()
+      const typed = (
+        sent.message && box.startsWith(sent.message)
+          ? box.slice(sent.message.length)
+          : box
+      ).trimStart()
+      const added = unsentFiles(readAttachments())
+      const message =
+        before.message && typed
+          ? `${before.message.trimEnd()}\n\n${typed}`
+          : before.message || typed
+      const reply = replyingTo() ?? before.replyingTo
+      setLocalMessage(message)
+      setImages([...before.images, ...added.images])
+      setDocuments([...before.documents, ...added.documents])
+      setAudios([...before.audios, ...added.audios])
+      setReplyingToSignal(reply)
+      setUserHasTyped(true)
+      persistDraft(message, reply)
+    }
+  }
+
+  const keepsMessageEdit = (edit: MessageEditDraft, text: string) => {
+    flush()
+    if (editingMessage() === edit) return localMessage() === text
+    return [...heldEdits.values()].some(
+      (held) => held.edit === edit && held.message === text
+    )
   }
 
   // Store submit callback
@@ -1290,6 +1455,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         beginMessageEdit,
         cancelMessageEdit,
         finishMessageEdit,
+        keepsMessageEdit,
         replyingTo,
         setReplyingTo,
         beginMessageReply,

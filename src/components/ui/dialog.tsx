@@ -51,7 +51,15 @@ export const DrawerDialogContext = createContext<{
 } | null>(null)
 
 function Dialog(
-  props: ComponentProps<typeof DialogRoot> & { drawerPriority?: boolean }
+  props: ComponentProps<typeof DialogRoot> & {
+    drawerPriority?: boolean
+    /**
+     * The control that asked for this dialog, for a caller that opens it later.
+     * By then the control's menu may have closed and dropped focus, so there is
+     * nothing left to capture at open.
+     */
+    returnFocusTo?: () => HTMLElement | null | undefined
+  }
 ) {
   // Use stable subpath exports rather than Kobalte's compound namespace (in
   // Kobalte 0.13 loading AlertDialog mutated the shared root function).
@@ -64,6 +72,7 @@ function Dialog(
     "defaultOpen",
     "onOpenChange",
     "drawerPriority",
+    "returnFocusTo",
     "forceMount"
   )
   const [uncontrolledOpen, setUncontrolledOpen] = createSignal(
@@ -75,12 +84,16 @@ function Dialog(
   const slot = createTopDrawerDialogSlot()
   const [hasPresented, setHasPresented] = createSignal(false)
   let unmounted = false
+  const resolveOpener = () => {
+    const requester = untrack(() => local.returnFocusTo?.())
+    return requester?.isConnected ? requester : captureDialogOpener()
+  }
   let capturedOpener: HTMLElement | null = untrack(requestedOpen)
-    ? captureDialogOpener()
+    ? resolveOpener()
     : null
   createEffect(requestedOpen, (open, previous) => {
     if (open && previous === false) {
-      capturedOpener = captureDialogOpener()
+      capturedOpener = resolveOpener()
     }
   })
   onCleanup(() => {
@@ -316,6 +329,14 @@ function DialogHeader(props: ComponentProps<"div">) {
   )
 }
 
+/**
+ * Holds a dialog's result text and its footer, and keeps both in view when the
+ * rest is taller than the dialog. A direct child of `DialogContent`.
+ */
+function DialogPinnedActions(props: { children?: JSX.Element }) {
+  return <div data-slot="dialog-pinned-actions">{props.children}</div>
+}
+
 function DialogFooter(props: ComponentProps<"div">) {
   const local = props
   const rest = omit(props, "class")
@@ -368,6 +389,7 @@ export {
   DialogFooter,
   DialogHeader,
   DialogOverlay,
+  DialogPinnedActions,
   DialogPortal,
   DialogTitle,
   DialogTrigger,

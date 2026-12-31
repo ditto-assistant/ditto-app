@@ -8,7 +8,11 @@ import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
  */
 const RETRY_REPLY_EVENT = "ditto:retry-reply"
 
-export type RetryReplyRequest = { prompt: string }
+export type RetryReplyRequest = {
+  prompt: string
+  /** Called when the resend draws its own row. */
+  onSending?: () => void
+}
 
 type Detail = RetryReplyRequest & {
   handled: boolean
@@ -38,7 +42,11 @@ export function onRetryReplyRequest(
       .then(() => handler(detail))
       .then(detail.complete)
       .catch(() => {
-        detail.complete({ status: "failed", reason: "Could not reach Ditto." })
+        // Not "failed": the composer reports those itself, and a throw is silent.
+        detail.complete({
+          status: "unavailable",
+          reason: "Could not reach Ditto.",
+        })
       })
   }
   window.addEventListener(RETRY_REPLY_EVENT, listener)

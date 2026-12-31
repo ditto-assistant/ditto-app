@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow workflow run times",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep elapsed time accurate",
+          "description": "A workflow run’s elapsed time now follows the latest time confirmed by the server, so it won’t keep counting after the run ends. Recent runs also refresh more often for a more timely duration."
+        }
+      ]
+    }
+  ]
+}

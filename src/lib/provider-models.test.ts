@@ -80,7 +80,7 @@ describe("provider model helpers", () => {
     expect(model.costPerMillionOutputTokens).toBe(15)
   })
 
-  it("treats Chutes provider catalog models as TEE-backed ZDR", () => {
+  it("maps Chutes provider catalog models", () => {
     const model = providerModelToLLMModel(
       {
         id: "chutes/Qwen/Qwen3-32B-TEE",
@@ -98,10 +98,9 @@ describe("provider model helpers", () => {
     expect(model.characterClass).toBe("chutes")
     expect(model.displayName).toBe("Qwen3 32B TEE")
     expect(model.modelFamilyDisplayName).toBe("Qwen3 32B TEE")
-    expect(model.zeroDataRetentionSupported).toBe(true)
   })
 
-  it("maps Engy provider catalog models as ZDR", () => {
+  it("maps Engy provider catalog models", () => {
     const model = providerModelToLLMModel(
       {
         id: "engy/glm-5.2",
@@ -129,6 +128,36 @@ describe("provider model helpers", () => {
     expect(model.costPerMillionInputTokens).toBeCloseTo(0.68)
     expect(model.costPerMillionOutputTokens).toBeCloseTo(1.5)
   })
+
+  it.each([
+    "openai",
+    "anthropic",
+    "chutes",
+    "engy",
+    "instant",
+    "google-ai",
+  ] as const)(
+    "shows the backend's data policy for %s models, whatever it is",
+    (provider) => {
+      for (const answer of [true, false, undefined]) {
+        const model = providerModelToLLMModel(
+          {
+            id: `${provider}/some-model`,
+            canonicalSlug: "some-model",
+            name: "Some model",
+            inputModalities: ["text"],
+            supportedParameters: ["tools"],
+            pricing: {},
+            free: false,
+            recommended: false,
+            zeroDataRetentionSupported: answer,
+          },
+          provider
+        )
+        expect(model.zeroDataRetentionSupported).toBe(answer)
+      }
+    }
+  )
 
   it("maps Google AI Studio provider catalog models", () => {
     const model = providerModelToLLMModel(

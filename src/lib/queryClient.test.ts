@@ -190,6 +190,36 @@ describe("persistOptions", () => {
     }
   })
 
+  // DITTO-4252: the snapshot is kept for as long as the app is used daily, so
+  // a page of "Last 30 days" could come back well after those 30 days.
+  it("does not persist receipts, which are read for a range ending today", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const { receiptsPageKey } = await import("@/hooks/useReceiptsPage")
+    const client = new QueryClient()
+    try {
+      client.setQueryData(
+        receiptsPageKey(
+          {
+            leg: "",
+            app: "",
+            days: 30,
+            page: 0,
+            pageSize: 25,
+            anchor: { offset: 0 },
+          },
+          "uid"
+        ),
+        { receipts: [{ id: 1 }] }
+      )
+      expect(
+        dehydrate(client, persistOptions.dehydrateOptions).queries
+      ).toEqual([])
+    } finally {
+      client.clear()
+    }
+  })
+
   // The persister re-serializes the whole cache after every cache event, so a
   // multi-megabyte recipe run or tool catalog made every polling tick a long
   // main-thread task. Those roots stay in memory but never reach IndexedDB.
@@ -348,7 +378,7 @@ describe("persister", () => {
     uninstallFakeIndexedDB()
   })
 
-  it("excludes Sovereign metadata on both startup and save", async () => {
+  it("excludes Sovereign metadata and the shared agents on both startup and save", async () => {
     const { persister, persistOptions } = await freshImport()
     const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
     const client = new QueryClient()
@@ -357,6 +387,11 @@ describe("persister", () => {
         "sovereignStatus",
         "sovereignRoster",
         "sovereignLocalDevice",
+        // A stored "pending" would offer a call again that may have run.
+        "tool-approval",
+        "toolApprovals",
+        "composio-action-proposal",
+        "sharedAgentsWithMe",
         "personality",
       ]) {
         client.setQueryData([root, "uid"], { synthetic: true })
@@ -373,6 +408,31 @@ describe("persister", () => {
       ).toEqual(["personality"])
     } finally {
       client.clear()
+    }
+  })
+
+  it.each([
+    ["without the agent", { agents: [] }],
+    [
+      "from before its owner's account answered",
+      { agents: [{ id: "agent", ownerAccountAnswers: false }] },
+    ],
+  ])("never brings back a shared agents list %s", async (_, list) => {
+    const { persister } = await freshImport()
+    const { QueryClient, dehydrate, hydrate } =
+      await import("@tanstack/solid-query")
+    const saved = new QueryClient()
+    const restored = new QueryClient()
+    const key = ["sharedAgentsWithMe", "uid", "uid"]
+    try {
+      saved.setQueryData(key, list)
+      restoreSnapshot.mockResolvedValueOnce({ clientState: dehydrate(saved) })
+      hydrate(restored, (await persister.restoreClient())?.clientState)
+      // Nothing to show, so the first answer comes from the server.
+      expect(restored.getQueryState(key)).toBeUndefined()
+    } finally {
+      saved.clear()
+      restored.clear()
     }
   })
 

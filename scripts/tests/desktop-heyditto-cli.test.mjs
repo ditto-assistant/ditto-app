@@ -72,6 +72,31 @@ test("the packaged Ditto CLI runs with its own dependency closure, beside the ru
     assert.equal(run.status, 0, run.stderr)
     assert.equal(run.stdout.trim(), pinned)
 
+    // Packages left out of the closure are never loaded: every wallet module
+    // and the lazily imported chain API resolve without them.
+    for (const name of [
+      "@polkadot/types-support",
+      "@substrate/connect",
+      "smoldot",
+    ])
+      assert.equal(existsSync(join(app, "node_modules", name)), false, name)
+    const wallet = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { readdirSync } from "node:fs"
+         import { pathToFileURL } from "node:url"
+         const dir = ${JSON.stringify(join(cliDir, "dist/gamma"))}
+         const files = readdirSync(dir).filter((name) => name.endsWith(".js"))
+         for (const name of files) await import(pathToFileURL(dir + "/" + name))
+         const { ApiPromise, WsProvider } = await import("@polkadot/api")
+         if (!files.length || !ApiPromise || !WsProvider) process.exit(1)`,
+      ],
+      { cwd: app, encoding: "utf8" }
+    )
+    assert.equal(wallet.status, 0, wallet.stderr)
+
     // The runtime resolver finds the staged copy from the packaged runtime.
     mkdirSync(join(app, "desktop/runtime/src"), { recursive: true })
     cpSync(
@@ -131,7 +156,7 @@ test("packaging unpacks the staged CLI so harnesses can run its scripts", () => 
     stage,
     /config\.files = \[\s*\.\.\.\(Array\.isArray\(config\.files\) \? config\.files : \[\]\),\s*\{\s*from:\s*"node_modules",\s*to:\s*"node_modules",\s*filter:\s*\["\*\*\/\*"\],?\s*\},?\s*\]/
   )
-  assert.match(stage, /config\.asarUnpack = \["node_modules\/\*\*"\]/)
+  assert.match(stage, /config\.asarUnpack = \[\s*"node_modules\/\*\*"/)
   // The resolver maps an ASAR path to its unpacked twin.
   const resolver = readFileSync("desktop/runtime/src/heyditto-cli.cjs", "utf8")
   assert.match(resolver, /app\.asar\.unpacked/)

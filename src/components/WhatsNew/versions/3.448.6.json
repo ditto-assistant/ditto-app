@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while managing to-dos",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after to-do changes",
+          "description": "Adding or updating a to-do no longer sends keyboard focus back to the page when its controls change or a save is in progress. Continue working from the control you were using."
+        }
+      ]
+    }
+  ]
+}

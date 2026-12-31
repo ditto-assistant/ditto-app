@@ -9,6 +9,7 @@ import PixelAvatar, {
   type PixelShape,
 } from "@/components/shell/PixelAvatar"
 import { msg, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import "./PixelAvatarPicker.css"
 
 export interface PixelAvatarPickerProps {
@@ -28,6 +29,8 @@ function handleRadioGroupKeyDown<T extends string>(
   current: T,
   onSelect: (next: T) => void
 ): void {
+  if (isComposingKey(event)) return
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const index = options.indexOf(current)
   if (index === -1) return
   let nextIndex: number | undefined
@@ -82,6 +85,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
             size={previewSize()}
             pixelLook={{ color: props.color, shape: props.shape }}
             hideProp
+            still
           />
         </div>
       </Show>
@@ -94,7 +98,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
         <For each={PIXEL_SHAPES}>
           {(shape) => {
             const selected = () => props.shape === shape
-            const label = () => PIXEL_SHAPE_LABELS[shape]
+            const label = () => t(PIXEL_SHAPE_LABELS[shape])
             return (
               <button
                 type="button"
@@ -129,6 +133,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
                   size={34}
                   pixelLook={{ color: props.color, shape }}
                   hideProp
+                  still
                 />
               </button>
             )
@@ -145,7 +150,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
           {(color) => {
             const selected = () => props.color === color
             const palette = PIXEL_PALETTES[color]
-            const label = () => PIXEL_COLOR_LABELS[color]
+            const label = () => t(PIXEL_COLOR_LABELS[color])
             return (
               <button
                 type="button"

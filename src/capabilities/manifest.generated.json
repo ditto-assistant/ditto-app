@@ -680,12 +680,13 @@
     },
     {
       "id": "action.artifacts",
-      "title": "Files & documents",
+      "title": "Library",
       "summary": "Browse, edit, share, and download files Ditto generates or you upload — code, docs, images, and agent outputs (artifacts).",
       "availability": "shipped",
       "constraints": [],
       "category": "files",
       "kind": "screen",
+      "deepLink": "/files",
       "exampleQueries": [
         "where are my files",
         "show my artifacts",
@@ -693,9 +694,11 @@
         "edit the code Ditto wrote"
       ],
       "howTo": [
-        "Open the Files/Artifacts surface to browse and manage files"
+        "Open Library from the sidebar to browse and manage files"
       ],
       "keywords": [
+        "library",
+        "documents",
         "files",
         "artifacts",
         "code",
@@ -981,27 +984,28 @@
     {
       "id": "action.message-actions",
       "title": "Edit, retry, and copy messages",
-      "summary": "Edit a message and resend it, regenerate Ditto's reply, copy text, or branch a new thread from any point.",
+      "summary": "Edit your latest message and resend it, try a stopped or cut-off reply again, copy text, or send a message to another agent.",
       "availability": "shipped",
       "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
         "edit my message",
-        "regenerate the response",
+        "retry a reply I stopped",
         "copy this answer",
         "redo the last reply"
       ],
       "howTo": [
         "Hover or long-press a message to reveal its actions",
-        "Edit & resend, regenerate, copy, or branch from there"
+        "To get a new answer to your latest message, choose Edit message and send it again",
+        "Under a latest reply you stopped or that was cut off, press Try again"
       ],
       "keywords": [
         "edit",
         "regenerate",
         "retry",
         "copy",
-        "branch",
+        "forward",
         "resend"
       ],
       "requires": [],
@@ -1120,6 +1124,7 @@
       "constraints": [],
       "category": "files",
       "kind": "action",
+      "deepLink": "/files",
       "exampleQueries": [
         "share a file",
         "make this public",
@@ -1797,6 +1802,7 @@
       "constraints": [],
       "category": "code",
       "kind": "screen",
+      "deepLink": "/files/tasks",
       "exampleQueries": [
         "show my tasks",
         "check on my coding job",
@@ -2245,6 +2251,7 @@
       "constraints": [],
       "category": "memory",
       "kind": "screen",
+      "deepLink": "/memories/map",
       "exampleQueries": [
         "show me my memory map",
         "visualize my knowledge graph",
@@ -2306,6 +2313,7 @@
       "constraints": [],
       "category": "memory",
       "kind": "screen",
+      "deepLink": "/memories/insights",
       "exampleQueries": [
         "show me insights about my memories",
         "what are my themes"
@@ -2402,6 +2410,7 @@
       "constraints": [],
       "category": "memory",
       "kind": "screen",
+      "deepLink": "/memories/subjects",
       "exampleQueries": [
         "browse my memory subjects",
         "edit what Ditto knows"
@@ -2750,6 +2759,7 @@
       "constraints": [
         "Both accounts approve an account merge, each with its own sign-in; the merged account is then deleted and can't be restored.",
         "Connected apps, API and MCP keys, vault secrets, team memberships and the plan don't move with an account merge.",
+        "Deleting an account, or merging it away, doesn't cancel an App Store or Google Play subscription. Cancel it in the store too, or the store keeps charging for it.",
         "Team Spaces can't be merged. Encrypted Spaces merge and stay encrypted: a Space an encrypted Space merges into becomes encrypted too."
       ],
       "category": "account",
@@ -2890,7 +2900,7 @@
         "Open Settings → Connectors → Use Ditto in other apps",
         "Pick your app (ChatGPT, Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
         "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
-        "To revoke a key or create a custom-named one, open Manage API Keys"
+        "To revoke a key or create a custom-named one, open Manage API keys"
       ],
       "keywords": [
         "use ditto in other apps",
@@ -3220,7 +3230,7 @@
     },
     {
       "id": "settings.keyboard",
-      "title": "Keyboard Shortcuts",
+      "title": "Keyboard shortcuts",
       "summary": "View and customize Ditto's app-wide keyboard shortcuts with platform- and browser-aware key bindings on Apple, Windows, and Linux.",
       "availability": "shipped",
       "constraints": [],
@@ -3257,6 +3267,48 @@
         "web",
         "ios",
         "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
+      "id": "settings.launcher",
+      "title": "Launcher",
+      "summary": "Set up the Mac launcher bar: the shortcut that opens it from any app, whether it suggests terminal commands you run often, and which terminal opens them. Suggestions are learned from your shell history, which stays on the Mac.",
+      "availability": "conditional",
+      "constraints": [
+        "Only shown inside the Ditto Desktop app on a Mac."
+      ],
+      "category": "code",
+      "kind": "settings-tab",
+      "deepLink": "/settings/launcher",
+      "exampleQueries": [
+        "change the launcher shortcut",
+        "open Ditto with command space",
+        "run a terminal command from the launcher",
+        "use Ghostty for launcher commands"
+      ],
+      "howTo": [
+        "Open Settings → Launcher in Ditto Desktop on a Mac",
+        "Pick a shortcut under Open the launcher",
+        "Turn on Suggest commands you run often, then type part of a command in the launcher and press Return to run it without a window, or ⌥ Return to run it in your terminal"
+      ],
+      "keywords": [
+        "launcher",
+        "launcher shortcut",
+        "command space",
+        "spotlight",
+        "raycast",
+        "terminal commands",
+        "ghostty",
+        "iterm",
+        "shortcut",
+        "terminal",
+        "shell history"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web"
       ],
       "source": "settingsNav"
     },
@@ -3326,7 +3378,7 @@
       ],
       "howTo": [
         "Open Settings → Connectors → Custom tools (MCP)",
-        "Choose Add Server and enter its name and URL",
+        "Choose Add server and enter its name and URL",
         "If the server uses OAuth, choose Connect and finish signing in",
         "Expand a server to review its tools, or turn it off without removing it"
       ],
@@ -3673,7 +3725,8 @@
       "availability": "shipped",
       "constraints": [
         "Not end-to-end encryption: Ditto's servers can decrypt encrypted memories to run features, and AI model providers see what is sent to them",
-        "Protects the selected Space's memories and search data, not chat-app message history or files"
+        "Protects the selected Space's memories and search data. Some content isn't covered yet, such as files and chat-app message history; the list is in Settings under About encryption",
+        "Once encryption is on, it can't be turned off"
       ],
       "category": "memory",
       "kind": "settings-tab",
@@ -3812,7 +3865,7 @@
     },
     {
       "id": "settings.storage",
-      "title": "Private Storage",
+      "title": "Private storage",
       "summary": "Connect your own Hippius S3 bucket so new Ditto uploads and generated files are stored in private storage you control.",
       "availability": "shipped",
       "constraints": [],

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know when a model search has no matches",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clear feedback from model search",
+          "description": "When your search doesn't match any models, Ditto now displays a message instead of leaving the results area blank."
+        }
+      ]
+    }
+  ]
+}

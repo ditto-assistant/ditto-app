@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover from file search errors",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep focus when retrying a file search",
+          "description": "Keyboard focus now stays on the retry action after a file search fails, and an old error clears when you try again."
+        }
+      ]
+    }
+  ]
+}

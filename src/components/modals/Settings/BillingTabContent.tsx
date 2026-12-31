@@ -57,7 +57,7 @@ import {
 import { getPlatformInfo, isDesktopApp, isNativePlatform } from "@/lib/platform"
 import { isRevenueCatNativeAvailable } from "@/lib/revenueCatPurchases"
 import { notifyError } from "@/lib/errors"
-import { planTierDisplayName } from "@/lib/planTierNames"
+import { isPayAsYouGoPlan, planTierDisplayName } from "@/lib/planTierNames"
 import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
@@ -70,6 +70,7 @@ import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import ResourcePlanCard from "./ResourcePlanCard"
 import NewsletterOfferCard from "./NewsletterOfferCard"
+import OrgSpendLimitsLinks from "./OrgSpendLimitsLinks"
 import ResourceUsageCard from "./ResourceUsageCard"
 import AutoTopUpCard from "./AutoTopUpCard"
 import AutoTopUpOffer from "./AutoTopUpOffer"
@@ -183,8 +184,7 @@ const WebBillingTabContent: Component<{
       return formatSubscriptionStatus(legacyStatus)
     }
     if (versioned.status === "unavailable") return t(msg("Unavailable"))
-    if (versioned.planKey === "free" || versioned.planKey === "payg")
-      return t(msg("Pay as you go"))
+    if (isPayAsYouGoPlan(versioned.planKey)) return t(msg("Pay as you go"))
     return versioned.status === "active"
       ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
       : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })
@@ -678,6 +678,7 @@ const WebBillingTabContent: Component<{
           </SettingsDisclosure>
         </SettingsGroup>
       </Show>
+      <OrgSpendLimitsLinks />
       <Show
         when={
           legacyAcquisition() ||
@@ -1106,6 +1107,7 @@ const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       >
         <NativeRevenueCatBillingCard embedded />
       </Show>
+      <OrgSpendLimitsLinks />
     </>
   )
 

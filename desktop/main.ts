@@ -1,7 +1,11 @@
 import { showComputerPermissionPanel } from "./computerPermissionPanel"
+import { registerLauncher } from "./launcher/launcher"
+import type { ChatComputer } from "./launcher/openChat"
+import { dialogParentWindow, openDittoWindows } from "./launcher/windows"
 import {
   app,
   BrowserWindow,
+  clipboard,
   components,
   dialog,
   ipcMain,
@@ -29,9 +33,11 @@ import {
   registerComputerKillSwitch,
 } from "./computerKillSwitch"
 import {
+  composeComputerUseCapabilities,
   type ComputerServiceLike,
   type ComputerUseCapabilitiesSnapshot,
   registerComputerPermissions,
+  SYSTEM_SETTINGS_PANES,
 } from "./computerPermissions"
 import {
   type ComputerRelayHandle,
@@ -136,7 +142,10 @@ import {
   startOAuthLoopback,
   stopOAuthLoopback,
 } from "./oauthLoopback"
+import { installUnloadConfirmation } from "./unloadConfirmation"
+import { installFeaturePauses } from "./installFeaturePauses"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
+import { isClosingForRestart } from "./updateRestart"
 import {
   normalizeThreadWindowId,
   THREAD_WINDOW_MIN_SIZE,
@@ -155,7 +164,9 @@ import {
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   DESKTOP_CONNECTOR_SESSION_ORIGINS,
+  type DesktopMediaKind,
   getDesktopContentSecurityPolicy,
+  isAllowedDesktopMediaDownloadURL,
   isAllowedExternalURL,
   isDesktopClipboardReadConsentRequest,
   isXSignInPopupURL,
@@ -303,7 +314,10 @@ let messagesOwner: string | null = null
 const messagesWeb = new GoogleMessagesWeb(
   () => (messagesOwner === activeDesktopUid ? messagesOwner : null),
   getLocalChannelsDir,
-  (contents) => googleMessagesSignInWebContents.add(contents)
+  (contents) => googleMessagesSignInWebContents.add(contents),
+  () =>
+    (sharedComputerService as { enabled?: boolean } | undefined)?.enabled ===
+      true && !getSharedComputerLocalPolicy().status().localStopped
 )
 
 function endMessagesSession() {
@@ -802,7 +816,9 @@ const gammaTransport = registerGammaWallet({
   allowLoopback: areSmokeHooksEnabled(),
 })
 
+let featurePauses: ReturnType<typeof installFeaturePauses>
 registerDesktopCapabilities({
+  pausedFeatures: () => featurePauses?.paused() ?? [],
   gamma: gammaTransport,
   getVideoService: getSharedVideoService,
   getVideoAgent: getSharedVideoAgent,
@@ -913,6 +929,16 @@ function getSharedComputerService(): ComputerServiceLike {
   return sharedComputerService
 }
 
+/** The small Mac program behind the launcher's paste and the permission card. */
+function computerHelperPath(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, "channel-sidecars/ditto-computer-use")
+    : resolve(
+        desktopMainDir,
+        "../../desktop/runtime/native/bin/ditto-computer-use"
+      )
+}
+
 // Video Studio shares the Mac-local policy (a local STOP refuses video tools
 // too) and rides the computer relay.
 let sharedVideoService: VideoServiceLike | undefined
@@ -1000,21 +1026,14 @@ let latestComputerUsePermissions: {
 let latestAutonomousSocialOrigins: string[] = []
 
 const publishComputerUseCapabilities = () => {
-  if (!latestComputerUsePermissions) {
-    updateIdentityComputerUseCapabilities?.(null)
-    return
-  }
-  const origins = [...latestAutonomousSocialOrigins]
-  const next: ComputerUseCapabilitiesSnapshot = {
-    accessibility: latestComputerUsePermissions.accessibility,
-    screenRecording: latestComputerUsePermissions.screenRecording,
-    checkedAt: latestComputerUsePermissions.checkedAt,
-  }
-  if (origins.length > 0) {
-    next.allowAutonomousLocalSocialWrites = true
-    next.autonomousSocialOrigins = origins
-  }
-  updateIdentityComputerUseCapabilities?.(next)
+  updateIdentityComputerUseCapabilities?.(
+    composeComputerUseCapabilities({
+      permissions: latestComputerUsePermissions,
+      browserControlEnabled:
+        getSharedComputerLocalPolicy().status().browserControlEnabled === true,
+      autonomousSocialOrigins: latestAutonomousSocialOrigins,
+    })
+  )
 }
 
 const onComputerUsePermissionsChange = (
@@ -1041,14 +1060,21 @@ registerComputerLive({
 })
 
 registerComputerPermissions({
-  showPanel: (sender, pane, helperPath) =>
-    showComputerPermissionPanel(
-      sender,
+  showPanel: (sender, pane, helperPath) => {
+    const owner = BrowserWindow.fromWebContents(sender)
+    if (!owner) return undefined
+    return showComputerPermissionPanel({
+      owner,
       pane,
       helperPath,
-      join(desktopMainDir, "permissions"),
-      logDesktopError
-    ),
+      settingsFinder: computerHelperPath(),
+      assets: join(desktopMainDir, "permissions"),
+      onClose: () => {
+        if (!owner.isDestroyed()) owner.show()
+      },
+      logError: logDesktopError,
+    })
+  },
   getComputerService: getSharedComputerService,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
@@ -1126,6 +1152,7 @@ const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
       activeBrowserLease = null
     }
   },
+  onBrowserControlChange: publishComputerUseCapabilities,
   onAutonomousSocialOriginsChange: (origins) => {
     latestAutonomousSocialOrigins = [...origins]
     publishComputerUseCapabilities()
@@ -1316,10 +1343,7 @@ const xLocalAuthManager = registerXLocalAuth({
   registerSignInWebContents: (contents) => {
     xSignInWebContents.add(contents)
   },
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ??
-    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
-    null,
+  getParentWindow: dialogParentWindow,
 })
 
 registerXWriteService({
@@ -1334,10 +1358,7 @@ registerXWriteService({
   trustedSender,
   isQuitting: () => quitting,
   logError: logDesktopError,
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ??
-    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
-    null,
+  getParentWindow: dialogParentWindow,
 })
 
 async function clearXLocalAuthForSignOut(): Promise<void> {
@@ -1358,10 +1379,7 @@ const { manager: instagramLocalAuthManager, driver: instagramCdpDriver } =
     trustedSender,
     isQuitting: () => quitting,
     logError: logDesktopError,
-    getParentWindow: () =>
-      BrowserWindow.getFocusedWindow() ??
-      BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
-      null,
+    getParentWindow: dialogParentWindow,
     onDisconnectOrStop: () => {
       instagramWriteServiceRef?.stopScheduler()
     },
@@ -1374,10 +1392,7 @@ const instagramWriteService = registerInstagramWriteService({
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   isQuitting: () => quitting,
   logError: logDesktopError,
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ??
-    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
-    null,
+  getParentWindow: dialogParentWindow,
 })
 instagramWriteServiceRef = instagramWriteService
 
@@ -1849,6 +1864,25 @@ function handleWindowOpen(
   return { action: "deny" as const }
 }
 
+/** The kind of media under the pointer, when its bytes loaded and may be saved. */
+function savableMediaKind(
+  params: Electron.ContextMenuParams
+): DesktopMediaKind | undefined {
+  const { mediaType, srcURL } = params
+  let kind: DesktopMediaKind | undefined
+  if (mediaType === "image" && params.hasImageContents) kind = mediaType
+  if (
+    (mediaType === "audio" || mediaType === "video") &&
+    params.mediaFlags.canSave &&
+    !params.mediaFlags.inError
+  )
+    kind = mediaType
+  return kind &&
+    isAllowedDesktopMediaDownloadURL(srcURL, desktopAppOrigin, kind)
+    ? kind
+    : undefined
+}
+
 function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
@@ -1958,6 +1992,12 @@ function installNavigationGuards(contents: WebContents): void {
   contents.on("context-menu", (event, params) => {
     event.preventDefault()
 
+    const canOpenLink =
+      classifyWindowOpenURL(params.linkURL, desktopAppOrigin) ===
+      "open-external"
+    const saveKind = desktopAppWebContents.has(contents)
+      ? savableMediaKind(params)
+      : undefined
     const template = buildDesktopContextMenuTemplate({
       canCopy: params.editFlags.canCopy,
       canCut: params.editFlags.canCut,
@@ -1968,6 +2008,31 @@ function installNavigationGuards(contents: WebContents): void {
       canUndo: params.editFlags.canUndo,
       hasSelection: params.selectionText.trim().length > 0,
       isEditable: params.isEditable,
+      linkURL: params.linkURL,
+      onCopyLink: (url) => clipboard.writeText(url),
+      onOpenLink: canOpenLink
+        ? (url) =>
+            openExternalAllowlisted(url).catch((error) => {
+              logDesktopError("Failed to open context menu link", error)
+            })
+        : undefined,
+      onCopyImage:
+        params.mediaType === "image" && params.hasImageContents
+          ? () => {
+              if (!contents.isDestroyed())
+                contents.copyImageAt(params.x, params.y)
+            }
+          : undefined,
+      saveMedia: saveKind && {
+        kind: saveKind,
+        onSave: () => {
+          if (!contents.isDestroyed()) contents.downloadURL(params.srcURL)
+        },
+      },
+      spellingSuggestions: params.dictionarySuggestions,
+      onReplaceMisspelling: (suggestion) => {
+        if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion)
+      },
     })
     if (template.length === 0) return
 
@@ -2117,6 +2182,43 @@ function sendDesktopCommand(command: DesktopCommand): void {
   }
 }
 
+/** The launcher bar. Mac only: it lists .app bundles and floats as an NSPanel. */
+const launcher =
+  process.platform === "darwin"
+    ? registerLauncher({
+        page: join(desktopMainDir, "launcher/index.html"),
+        preload: join(desktopMainDir, "../preload/launcher.cjs"),
+        computerHelper: computerHelperPath(),
+        boxPicker: join(desktopMainDir, "boxes"),
+        computer: () => getSharedComputerService() as unknown as ChatComputer,
+        askAccessibility: (onClose) => {
+          void shell.openExternal(SYSTEM_SETTINGS_PANES.accessibility)
+          return showComputerPermissionPanel({
+            owner: null,
+            pane: "accessibility",
+            helperPath: getSharedComputerService().paths.app,
+            settingsFinder: computerHelperPath(),
+            assets: join(desktopMainDir, "permissions"),
+            onClose,
+            logError: logDesktopError,
+          })
+        },
+        trustedSender,
+        openAppWindow: () => {
+          const window =
+            openDittoWindows().find((win) =>
+              desktopAppWebContents.has(win.webContents)
+            ) ?? createMainWindow()
+          if (window.isMinimized()) window.restore()
+          window.show()
+          window.focus()
+        },
+        isQuitting: () => quitting,
+        logError: logDesktopError,
+        log: (message) => desktopLogger.log(message),
+      })
+    : undefined
+
 let menuStopped = false
 function createAppMenu(onCheckUpdates?: () => void): void {
   menuStopped =
@@ -2126,7 +2228,17 @@ function createAppMenu(onCheckUpdates?: () => void): void {
     isMac: process.platform === "darwin",
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
+    onTraverseHistory: (offset, windowId) => {
+      const window =
+        windowId === undefined
+          ? BrowserWindow.getFocusedWindow()
+          : BrowserWindow.fromId(windowId)
+      if (!window || !desktopAppWebContents.has(window.webContents)) return
+      const history = window.webContents.navigationHistory
+      if (history.canGoToOffset(offset)) history.goToOffset(offset)
+    },
     onCheckUpdates,
+    onOpenLauncher: launcher?.open,
     onResumeLocalComputer: menuStopped
       ? () => {
           try {
@@ -2220,6 +2332,11 @@ function createMainWindow(
 
   // Keep the native window title independent of the web page's title.
   mainWindow.on("page-title-updated", (event) => event.preventDefault())
+
+  installUnloadConfirmation(mainWindow, {
+    confirm: (window, options) => dialog.showMessageBoxSync(window, options),
+    isHandledElsewhere: isClosingForRestart,
+  })
 
   // A pop-out's size is its own; the main window's saved bounds stay put.
   if (!threadWindow) installWindowStatePersistence(mainWindow)
@@ -2776,8 +2893,7 @@ if (hasSingleInstanceLock) {
     await legacyImport.runPending()
     installBundledRendererProtocol()
     installSessionGuards()
-    const updater = installDesktopUpdater({
-      nativeRequire,
+    const releaseBuild = {
       releaseChannel:
         typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
           ? __DITTO_DESKTOP_RELEASE_CHANNEL__
@@ -2787,10 +2903,15 @@ if (hasSingleInstanceLock) {
         __DITTO_DESKTOP_SIGNED_RELEASE__,
       appOrigin: desktopAppOrigin,
       logError: logDesktopError,
+    }
+    featurePauses = installFeaturePauses(releaseBuild)
+    const updater = installDesktopUpdater({
+      nativeRequire,
+      ...releaseBuild,
       activityRegistry: localActivityRegistry,
       getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
       onRestoreAfterIdleAbort: () => {
-        if (BrowserWindow.getAllWindows().length === 0) {
+        if (openDittoWindows().length === 0) {
           createMainWindow()
         }
       },
@@ -2799,12 +2920,13 @@ if (hasSingleInstanceLock) {
     desktopUpdater = updater
     createAppMenu(updater?.check)
     createMainWindow()
+    void launcher?.start()
     // Warm Widevine CDM in the background after the main window is created so
     // cold startup and offline launches are never blocked.
     void ensureWidevineReady()
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (openDittoWindows().length === 0) {
         createMainWindow()
       }
     })

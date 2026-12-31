@@ -16,6 +16,11 @@ import {
 } from "@/lib/brandedConnectors"
 import { Switch } from "@/components/ui/switch"
 import { msg, T, useT, Var } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
+
+function preventRepeatedDisclosure(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault()
+}
 
 export type AgentToolMode = "all" | "custom"
 
@@ -181,7 +186,7 @@ export function AgentToolPicker(props: {
   loading: boolean
   error: boolean
   mode: AgentToolMode
-  selected: string[]
+  selected: string[] | undefined
   onModeChange: (mode: AgentToolMode) => void
   onSelectedChange: (selected: string[]) => void
   requestingConnectionId?: string
@@ -198,10 +203,20 @@ export function AgentToolPicker(props: {
   const available = createMemo(
     () => props.catalog?.tools.filter((tool) => tool.available) ?? []
   )
+  // Keep the source groups mounted when a toggle changes only the selection.
+  const missingNames = createMemo(
+    () => {
+      const known = new Set(props.catalog?.tools.map((tool) => tool.name))
+      return (props.selected ?? []).filter((name) => !known.has(name))
+    },
+    {
+      equals: (a, b) =>
+        a.length === b.length && a.every((name, i) => name === b[i]),
+    }
+  )
   const listedTools = createMemo<AgentTool[]>(() => {
     const catalog = props.catalog?.tools ?? []
-    const known = new Set(catalog.map((tool) => tool.name))
-    const unavailableNames = props.selected.filter((name) => !known.has(name))
+    const unavailableNames = missingNames()
     const redactedCount = unavailableNames.filter((name) =>
       partnerToolNames.has(name)
     ).length
@@ -275,7 +290,13 @@ export function AgentToolPicker(props: {
   }
 
   const setMode = (mode: AgentToolMode) => {
-    if (mode === "custom" && props.mode === "all") {
+    // All tools leaves the editor's limited selection intact for switching back.
+    if (
+      mode === "custom" &&
+      props.mode === "all" &&
+      props.selected === undefined &&
+      available().length > 0
+    ) {
       props.onSelectedChange(available().map((tool) => tool.name))
     }
     if (mode === "all") {
@@ -285,6 +306,35 @@ export function AgentToolPicker(props: {
       setQuery("")
     }
     props.onModeChange(mode)
+  }
+
+  let allTools: HTMLButtonElement | undefined
+  let limitedTools: HTMLButtonElement | undefined
+  const onModeKeyDown = (event: KeyboardEvent) => {
+    if (isComposingKey(event)) return
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    let next: AgentToolMode
+    switch (event.key) {
+      case "Home":
+        next = "all"
+        break
+      case "End":
+        next = "custom"
+        break
+      case "ArrowLeft":
+      case "ArrowRight":
+      case "ArrowUp":
+      case "ArrowDown":
+        // With two choices, both directions wrap to the other radio.
+        next = event.target === allTools ? "custom" : "all"
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    if (next !== props.mode) setMode(next)
+    const target = next === "all" ? allTools : limitedTools
+    target?.focus()
   }
 
   // A user can choose Limited access before the catalog resolves. Seed it once
@@ -298,7 +348,11 @@ export function AgentToolPicker(props: {
         return
       }
       if (!catalog || prev) return
-      if (props.mode === "custom" && props.selected.length === 0) {
+      if (
+        props.mode === "custom" &&
+        props.selected === undefined &&
+        available().length > 0
+      ) {
         props.onSelectedChange(available().map((tool) => tool.name))
       }
     }
@@ -415,13 +469,16 @@ export function AgentToolPicker(props: {
       </Show>
 
       <div
-        class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-muted/30 p-1"
+        class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-1 rounded-2xl border border-border bg-muted/30 p-1"
         role="radiogroup"
         aria-label={t(msg("Tool access"))}
+        onKeyDown={onModeKeyDown}
       >
         <button
           type="button"
           role="radio"
+          ref={allTools}
+          tabindex={props.mode === "all" ? 0 : -1}
           aria-checked={props.mode === "all" ? "true" : "false"}
           onClick={() => setMode("all")}
           class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
@@ -430,7 +487,7 @@ export function AgentToolPicker(props: {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <span>
+          <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class="block text-sm font-semibold">
               <T>All tools</T>
             </span>
@@ -445,6 +502,8 @@ export function AgentToolPicker(props: {
         <button
           type="button"
           role="radio"
+          ref={limitedTools}
+          tabindex={props.mode === "custom" ? 0 : -1}
           aria-checked={props.mode === "custom" ? "true" : "false"}
           onClick={() => setMode("custom")}
           class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
@@ -453,7 +512,7 @@ export function AgentToolPicker(props: {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <span>
+          <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class="block text-sm font-semibold">
               <T>Limited access</T>
             </span>
@@ -590,7 +649,7 @@ export function AgentToolPicker(props: {
             </div>
             <Show when={props.catalog}>
               <span class="shrink-0 text-[11px] text-muted-foreground">
-                <Var>{props.selected.length}</Var> <T>of</T>{" "}
+                <Var>{props.selected?.length ?? 0}</Var> <T>of</T>{" "}
                 <Var>{listedTools().length}</Var> <T>tools</T>
               </span>
             </Show>
@@ -646,6 +705,7 @@ export function AgentToolPicker(props: {
                           <div class="flex min-h-14 items-center gap-2 px-3">
                             <button
                               type="button"
+                              onKeyDown={preventRepeatedDisclosure}
                               aria-expanded={
                                 expandedGroup() === group.id ? "true" : "false"
                               }
@@ -727,6 +787,14 @@ export function AgentToolPicker(props: {
                                     onInput={(event) =>
                                       setQuery(event.currentTarget.value)
                                     }
+                                    onKeyDown={(event) => {
+                                      // Filtering must not submit the agent editor.
+                                      if (
+                                        event.key === "Enter" &&
+                                        !event.isComposing
+                                      )
+                                        event.preventDefault()
+                                    }}
                                     placeholder={t(
                                       isConnectedAppSource(group.source)
                                         ? msg("Find an app or action…")
@@ -795,6 +863,9 @@ export function AgentToolPicker(props: {
                                           <div class="flex min-h-11 items-center gap-2 px-2.5">
                                             <button
                                               type="button"
+                                              onKeyDown={
+                                                preventRepeatedDisclosure
+                                              }
                                               aria-expanded={
                                                 expandedCategory() ===
                                                 category.id
@@ -881,7 +952,7 @@ export function AgentToolPicker(props: {
           </div>
         </div>
 
-        <Show when={props.selected.length === 0 && !props.loading}>
+        <Show when={!props.selected?.length && !props.loading}>
           <p class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
             <Wrench class="h-3.5 w-3.5" />
             <T>Turn on at least one source, or use All tools.</T>
@@ -966,6 +1037,7 @@ function ConnectedAppRows(props: {
               <div class="flex min-h-12 items-center gap-2 px-2.5">
                 <button
                   type="button"
+                  onKeyDown={preventRepeatedDisclosure}
                   aria-expanded={props.expanded === app.id ? "true" : "false"}
                   onClick={() => props.onExpand(app.id)}
                   class="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"

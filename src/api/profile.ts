@@ -6,7 +6,7 @@ import {
   UserSchema,
 } from "@/api/getUser"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPI, parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 import { AuthRequiredError, ResponseValidationError } from "@/types/errors"
 
@@ -54,12 +54,7 @@ export async function uploadProfileAvatar(file: File): Promise<Result<User>> {
       return { err: new AuthRequiredError() }
     }
     if (!response.ok) {
-      const text = await response.text()
-      return {
-        err: new Error(
-          `Failed to upload profile picture: HTTP ${response.status}${text ? ` - ${text}` : ""}`
-        ),
-      }
+      return { err: parseDittoErrorResponse(response, await response.text()) }
     }
 
     const rawData: unknown = await response.json()

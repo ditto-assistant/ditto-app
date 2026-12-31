@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Create a chat with the keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated Enter from reopening Skills and Projects",
+          "description": "If you hold Enter while choosing Skills or Projects in the new chat dialog, the selection no longer reopens the panel after it closes."
+        }
+      ]
+    }
+  ]
+}

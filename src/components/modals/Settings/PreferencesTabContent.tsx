@@ -1,6 +1,6 @@
+import { hasShortcutModifier } from "./settingsKeyboard"
 import {
   ArrowRight,
-  Bot,
   Check,
   ChevronDown,
   Keyboard,
@@ -46,8 +46,10 @@ import {
   FONT_SIZE_SCALE_VALUE,
   type FontSize,
   fontSizePresetFor,
+  PALETTE_DEFAULTS,
   paletteHexValue,
   type Radius,
+  readablePalette,
   resolveBase,
   TEXT_SCALE_MAX,
   TEXT_SCALE_MIN,
@@ -60,10 +62,6 @@ import {
   setInterfaceMotionEnabled,
 } from "@/lib/interfaceMotion"
 import { textScalePercent } from "@/lib/pinchTextScale"
-import {
-  pixelCompanionEnabled,
-  setPixelCompanionEnabled,
-} from "@/lib/pixelCompanionPreference"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
 
@@ -109,6 +107,8 @@ function RovingRadioGroup<T extends string>(props: {
   choices: Choice<T>[]
   onChange: (value: T) => void
   disabled?: boolean
+  /** While saving, prevent new selections without blurring the focused button. */
+  pending?: boolean
   ariaLabel: string
   class: string
   buttonClass: string
@@ -124,6 +124,7 @@ function RovingRadioGroup<T extends string>(props: {
     props.choices.some((choice) => choice.value === props.value)
 
   const moveSelection = (event: KeyboardEvent, index: number): void => {
+    if (hasShortcutModifier(event)) return
     const options = buttons()
     if (options.length === 0) return
 
@@ -148,6 +149,7 @@ function RovingRadioGroup<T extends string>(props: {
     }
 
     event.preventDefault()
+    if (props.pending || props.disabled) return
     props.onChange(props.choices[nextIndex].value)
     options[nextIndex]?.focus()
   }
@@ -174,8 +176,12 @@ function RovingRadioGroup<T extends string>(props: {
                 selected() || (!hasSelection() && index() === 0) ? 0 : -1
               }
               disabled={props.disabled}
+              aria-disabled={props.pending ? "true" : undefined}
               class={props.buttonClass}
-              onClick={() => props.onChange(choice.value)}
+              onClick={() => {
+                if (!props.pending && !props.disabled)
+                  props.onChange(choice.value)
+              }}
               onKeyDown={(event) => moveSelection(event, index())}
               title={choice.description}
             >
@@ -194,6 +200,7 @@ function SegmentedChoices<T extends string>(props: {
   choices: Choice<T>[]
   onChange: (value: T) => void
   disabled?: boolean
+  pending?: boolean
   ariaLabel: string
 }) {
   const t = useT()
@@ -203,6 +210,7 @@ function SegmentedChoices<T extends string>(props: {
       choices={props.choices}
       onChange={props.onChange}
       disabled={props.disabled}
+      pending={props.pending}
       ariaLabel={props.ariaLabel}
       class="interface-segmented"
       buttonClass="interface-segment"
@@ -360,21 +368,16 @@ function AdvancedThemePicker(props: {
 const customPaletteFields: {
   key: (typeof CUSTOM_PALETTE_KEYS)[number]
   label: string
-  fallback: string
 }[] = [
-  { key: "--background", label: msg("Background"), fallback: "#f7f7f8" },
-  { key: "--foreground", label: msg("Text"), fallback: "#2a2a2c" },
-  { key: "--card", label: msg("Card"), fallback: "#efeff0" },
-  { key: "--primary", label: msg("Primary"), fallback: "#2a2a2c" },
-  {
-    key: "--primary-foreground",
-    label: msg("Primary text"),
-    fallback: "#f7f7f8",
-  },
-  { key: "--secondary", label: msg("Secondary"), fallback: "#e5e5e7" },
-  { key: "--muted", label: msg("Muted"), fallback: "#dedee0" },
-  { key: "--accent", label: msg("Accent"), fallback: "#d3d3d6" },
-  { key: "--border", label: msg("Border"), fallback: "#b8b8bc" },
+  { key: "--background", label: msg("Background") },
+  { key: "--foreground", label: msg("Text") },
+  { key: "--card", label: msg("Card") },
+  { key: "--primary", label: msg("Primary") },
+  { key: "--primary-foreground", label: msg("Primary text") },
+  { key: "--secondary", label: msg("Secondary") },
+  { key: "--muted", label: msg("Muted") },
+  { key: "--accent", label: msg("Accent") },
+  { key: "--border", label: msg("Border") },
 ]
 
 function CustomPaletteEditor(props: {
@@ -382,6 +385,12 @@ function CustomPaletteEditor(props: {
   onChange: (key: string, value: string) => void
 }) {
   const t = useT()
+  const painted = createMemo(() => readablePalette(props.palette))
+  const swappedLabels = () =>
+    customPaletteFields
+      .filter((field) => painted().swapped.includes(field.key))
+      .map((field) => t(field.label))
+      .join(", ")
   return (
     <fieldset class="personalization-palette">
       <legend>
@@ -395,7 +404,8 @@ function CustomPaletteEditor(props: {
                 type="color"
                 aria-label={t(field.label)}
                 value={
-                  paletteHexValue(props.palette?.[field.key]) ?? field.fallback
+                  paletteHexValue(props.palette?.[field.key]) ??
+                  PALETTE_DEFAULTS[painted().base][field.key]
                 }
                 onInput={(event) =>
                   props.onChange(field.key, event.currentTarget.value)
@@ -406,6 +416,16 @@ function CustomPaletteEditor(props: {
           )}
         </For>
       </div>
+      <p role="status" class="mt-3 text-xs text-muted-foreground empty:hidden">
+        {swappedLabels()
+          ? t(
+              msg(
+                "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}"
+              ),
+              { colors: swappedLabels() }
+            )
+          : ""}
+      </p>
     </fieldset>
   )
 }
@@ -736,6 +756,9 @@ const PreferencesTabContent: Component<{
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const { showConfirmationDialog } = useConfirmationDialog()
   const [status, setStatus] = createSignal("")
+  const savingPreference = createMemo(
+    () => enterKey.isPending || remoteControlDelivery.isPending()
+  )
   let advancedAppearance: HTMLDetailsElement | undefined
 
   const current = () => appearance.appearance()
@@ -809,14 +832,7 @@ const PreferencesTabContent: Component<{
           aria-live="polite"
           aria-atomic="true"
         >
-          {enterKey.isPending ? (
-            <T>
-              Enter key behavior changed on this device. Syncing to your
-              account.
-            </T>
-          ) : (
-            status()
-          )}
+          {savingPreference() ? <T>Saving…</T> : status()}
         </p>
       </header>
 
@@ -920,47 +936,36 @@ const PreferencesTabContent: Component<{
               ariaLabel={t(msg("Corner radius"))}
             />
           </SettingsSection>
-          <SettingsSection
-            title={t(msg("Show Pixel"))}
-            description={t(
-              msg(
-                "Show Ditto's animated companion above the message box. Saved on this device."
-              )
-            )}
-            icon={Bot}
-          >
-            <button
-              type="button"
-              role="switch"
-              class="studio-motion-switch"
-              data-testid="pixel-companion-setting"
-              aria-label={t(msg("Show Pixel"))}
-              aria-checked={pixelCompanionEnabled() ? "true" : "false"}
-              onClick={() =>
-                setPixelCompanionEnabled(!pixelCompanionEnabled(), "settings")
-              }
-            >
-              <span />
-            </button>
-          </SettingsSection>
         </SettingsGroup>
 
         <SettingsGroup title={t(msg("Ditto behavior"))}>
           <Show when={promptAutocompleteAvailable()}>
             <SettingsSection
               title={t(msg("Suggest my next message"))}
-              description={t(
-                msg(
-                  "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account."
-                )
-              )}
+              description={
+                promptAutocomplete.teeOnly()
+                  ? t(
+                      msg(
+                        "Off while TEE-only mode is on, because suggestions come from other models."
+                      )
+                    )
+                  : t(
+                      msg(
+                        "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account."
+                      )
+                    )
+              }
               icon={Keyboard}
             >
               <Switch
                 aria-label={t(msg("Suggest my next message"))}
-                checked={promptAutocomplete.enabled()}
+                checked={
+                  promptAutocomplete.enabled() && !promptAutocomplete.teeOnly()
+                }
                 disabled={
-                  !promptAutocomplete.ready() || promptAutocomplete.isPending()
+                  !promptAutocomplete.ready() ||
+                  promptAutocomplete.isPending() ||
+                  promptAutocomplete.teeOnly()
                 }
                 class="min-h-11 min-w-11 justify-center"
                 onChange={(enabled) => {
@@ -970,12 +975,16 @@ const PreferencesTabContent: Component<{
                 }}
               />
             </SettingsSection>
-            <Show when={promptAutocomplete.enabled()}>
+            <Show
+              when={
+                promptAutocomplete.enabled() && !promptAutocomplete.teeOnly()
+              }
+            >
               <SettingsSection
                 title={t(msg("Finish my sentence"))}
                 description={t(
                   msg(
-                    "Suggest words while I type. Suggestions use credits. Saved on this device."
+                    "Finish my sentence as I type. What you type is sent to AI providers while you type, before you press Send. Suggestions use credits. Saved on this device."
                   )
                 )}
                 icon={Keyboard}
@@ -1003,11 +1012,12 @@ const PreferencesTabContent: Component<{
             <SegmentedChoices
               value={enterKey.enterKeyBehavior()}
               choices={enterKeyChoices}
-              onChange={(value) => {
-                enterKey.setEnterKeyBehavior(value)
-                announce(t(msg("Enter key behavior changed on this device")))
+              onChange={async (value) => {
+                setStatus("")
+                if (await enterKey.setEnterKeyBehavior(value))
+                  announce(t(msg("Enter key behavior changed on this device")))
               }}
-              disabled={enterKey.isPending}
+              pending={enterKey.isPending}
               ariaLabel={t(msg("Enter key behavior"))}
             />
           </SettingsSection>
@@ -1037,10 +1047,8 @@ const PreferencesTabContent: Component<{
                     // The hook restores the saved choice and reports the error.
                   })
               }}
-              disabled={
-                !remoteControlDelivery.ready() ||
-                remoteControlDelivery.isPending()
-              }
+              disabled={!remoteControlDelivery.ready()}
+              pending={remoteControlDelivery.isPending()}
               ariaLabel={t(msg("Remote Control default"))}
             />
           </SettingsSection>

@@ -3,14 +3,17 @@ import type { User } from "firebase/auth"
 import { type Accessor, createEffect } from "solid-js"
 import {
   ACCOUNT_MERGE_PATH,
+  AccountMergeDeclinesSchema,
   type AccountMergeRequest,
   AccountMergeRequestsSchema,
   approveAccountMerge,
   cancelAccountMerge,
   createAccountMerge,
+  declineAllAccountMerges,
   type MergePlan,
   previewAccountMerge,
   retryAccountMerge,
+  undoAccountMergeDecline,
 } from "@/api/accountMerge"
 import {
   type AccessibleKnowledgeGraph,
@@ -20,6 +23,10 @@ import { chatSocketConnected } from "@/api/chatSocket"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { type MergeRunOutcome, runAccountMerge } from "@/lib/accountMerge"
+import {
+  ConfirmCancelledError,
+  withConfirmationResult,
+} from "@/lib/confirmIdentity"
 import { notifyError, toUserFacingError } from "@/lib/errors"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { queryData } from "@/lib/queryData"
@@ -29,6 +36,7 @@ import type { Result } from "@/types/common"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 
 export const ACCOUNT_MERGE_REQUESTS_KEY = "accountMergeRequests"
+export const ACCOUNT_MERGE_DECLINES_KEY = "accountMergeDeclines"
 const PREVIEW_KEY = "accountMergePreview"
 const TARGET_SPACES_KEY = "accountMergeTargetSpaces"
 const WHERE = "Settings › Account › Merge accounts"
@@ -258,7 +266,11 @@ export function useApproveAccountMerge() {
     { id: string; confirmEmail: string }
   >(() => ({
     mutationFn: async ({ id, confirmEmail }) =>
-      unwrap(await approveAccountMerge(undefined, id, confirmEmail)),
+      unwrap(
+        await withConfirmationResult("account:merge", (user, passkeyProof) =>
+          approveAccountMerge(user, id, confirmEmail, passkeyProof)
+        )
+      ),
     onSuccess: async (approved) => {
       recordAccountMergeRequestState(auth.user()?.uid ?? "", approved)
       if (isPostMoveMergeState(approved.status, approved.stage)) {
@@ -273,6 +285,7 @@ export function useApproveAccountMerge() {
       void queryClient.invalidateQueries({
         queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
       })
+      if (error instanceof ConfirmCancelledError) return
       if (isMergeConnectionInterrupted(error)) {
         toast.error(t(msg("Connection interrupted")), {
           description: t(
@@ -297,21 +310,109 @@ export function useApproveAccountMerge() {
 export function useCancelAccountMerge() {
   const t = useT()
   const queryClient = useQueryClient()
-  return useMutation<unknown, Error, { id: string; decline: boolean }>(() => ({
-    mutationFn: async ({ id }) => unwrap(await cancelAccountMerge(id)),
+  return useMutation<
+    unknown,
+    Error,
+    { id: string; decline: boolean; forGood?: boolean }
+  >(() => ({
+    mutationFn: async ({ id, forGood }) =>
+      unwrap(await cancelAccountMerge(id, { forGood })),
     onSuccess: async (_data, vars) => {
       await queryClient.invalidateQueries({
         queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
       })
+      if (vars.forGood) {
+        await queryClient.invalidateQueries({
+          queryKey: [ACCOUNT_MERGE_DECLINES_KEY],
+        })
+      }
       toast.success(
-        vars.decline
-          ? t(msg("Merge request declined"))
-          : t(msg("Merge request cancelled"))
+        vars.forGood
+          ? t(msg("Merge request declined for good"))
+          : vars.decline
+            ? t(msg("Merge request declined"))
+            : t(msg("Merge request cancelled"))
       )
     },
-    onError: (error) => {
+    onError: (error, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+      })
       notifyError(error, t, {
-        operation: t(msg("Couldn't cancel the merge request")),
+        operation: vars.decline
+          ? t(msg("Couldn't decline the merge request"))
+          : t(msg("Couldn't cancel the merge request")),
+        where: WHERE,
+      })
+    },
+  }))
+}
+
+/** Decline every open incoming merge request at once. */
+export function useDeclineAllAccountMerges() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation<{ declined: number }, Error, { forGood?: boolean }>(
+    () => ({
+      mutationFn: async ({ forGood }) =>
+        unwrap(await declineAllAccountMerges({ forGood })),
+      onSuccess: async (_data, vars) => {
+        await queryClient.invalidateQueries({
+          queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+        })
+        if (vars.forGood) {
+          await queryClient.invalidateQueries({
+            queryKey: [ACCOUNT_MERGE_DECLINES_KEY],
+          })
+        }
+        toast.success(t(msg("Incoming merge requests declined")))
+      },
+      onError: (error) => {
+        void queryClient.invalidateQueries({
+          queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+        })
+        notifyError(error, t, {
+          operation: t(msg("Couldn't decline incoming merge requests")),
+          where: WHERE,
+        })
+      },
+    })
+  )
+}
+
+/** Accounts this account declined for good, so they can be undone. */
+export function useAccountMergeDeclines(options?: {
+  enabled?: boolean | Accessor<boolean>
+}) {
+  return useDittoQuery({
+    queryKey: ACCOUNT_MERGE_DECLINES_KEY,
+    url: `${ACCOUNT_MERGE_PATH}/declines`,
+    schema: AccountMergeDeclinesSchema,
+    enabled: options?.enabled,
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: true,
+    refetchOnMount: true,
+  })
+}
+
+/** Undo a "decline for good" entry so that account can ask again. */
+export function useUndoAccountMergeDecline() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation<unknown, Error, { id: string }>(() => ({
+    mutationFn: async ({ id }) => unwrap(await undoAccountMergeDecline(id)),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_DECLINES_KEY],
+      })
+      toast.success(t(msg("Merge sender unblocked")))
+    },
+    onError: (error) => {
+      void queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_DECLINES_KEY],
+      })
+      notifyError(error, t, {
+        operation: t(msg("Couldn't undo that decline")),
         where: WHERE,
       })
     },
@@ -329,6 +430,8 @@ export interface RunAccountMergeVars {
     | { targetEmail: string }
   /** The source account's email as the person typed it. */
   confirmEmail: string
+  /** The person ticked that their private chats elsewhere are deleted. */
+  confirmDeletesPrivateChats?: boolean
   plan: MergePlan
   /** A request an earlier attempt created whose approval failed. */
   existingRequestId?: string
@@ -349,14 +452,35 @@ export function useRunAccountMerge() {
       runAccountMerge({
         existingRequestId: vars.existingRequestId,
         create: () =>
-          createAccountMerge(vars.source.user, {
-            ...vars.targetRef,
-            confirmEmail: vars.confirmEmail,
-            plan: vars.plan,
-          }),
+          withConfirmationResult(
+            "account:merge",
+            (user, passkeyProof) =>
+              createAccountMerge(
+                user,
+                {
+                  ...vars.targetRef,
+                  confirmEmail: vars.confirmEmail,
+                  confirmDeletesPrivateChats:
+                    vars.confirmDeletesPrivateChats ?? false,
+                  plan: vars.plan,
+                },
+                passkeyProof
+              ),
+            vars.source.user
+          ),
         approve: vars.target
           ? (id) =>
-              approveAccountMerge(vars.target!.user, id, vars.confirmEmail)
+              withConfirmationResult(
+                "account:merge",
+                (user, passkeyProof) =>
+                  approveAccountMerge(
+                    user,
+                    id,
+                    vars.confirmEmail,
+                    passkeyProof
+                  ),
+                vars.target!.user
+              )
           : null,
       }),
     onSuccess: async (outcome) => {
@@ -380,6 +504,7 @@ export function useRunAccountMerge() {
         queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
       })
       if (!outcome.ok) {
+        if (outcome.error instanceof ConfirmCancelledError) return
         if (isMergeConnectionInterrupted(outcome.error)) {
           toast.error(t(msg("Connection interrupted")), {
             description: t(
@@ -436,7 +561,12 @@ export function useRetryAccountMerge() {
   const queryClient = useQueryClient()
   const mutation = useMutation<AccountMergeRequest, Error, { id: string }>(
     () => ({
-      mutationFn: async ({ id }) => unwrap(await retryAccountMerge(id)),
+      mutationFn: async ({ id }) =>
+        unwrap(
+          await withConfirmationResult("account:merge", (user, passkeyProof) =>
+            retryAccountMerge(user, id, passkeyProof)
+          )
+        ),
       onSuccess: async (retried) => {
         recordAccountMergeRequestState(auth.user()?.uid ?? "", retried)
         if (isPostMoveMergeState(retried.status, retried.stage)) {
@@ -448,6 +578,7 @@ export function useRetryAccountMerge() {
         })
       },
       onError: (error, vars) => {
+        if (error instanceof ConfirmCancelledError) return
         notifyError(error, t, {
           operation: t(msg("Couldn't restart finishing the merge")),
           where: WHERE,

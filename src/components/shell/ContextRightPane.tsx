@@ -1,8 +1,13 @@
-import { createEffect, lazy, Loading, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  lazy,
+  Loading,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import ConversationContext, {
-  ConversationMemories,
-} from "./ConversationContext"
+import { ConversationMemories } from "./ConversationContext"
 import { AppWindow, Maximize2, Minimize2, X } from "lucide-solid"
 import { FilesRightPaneContent } from "@/components/files/FilesRightPane"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
@@ -16,6 +21,7 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { showChat } from "@/components/files/cardSurfaceState"
 import { requestFilePreview } from "@/lib/filePreview"
 import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
@@ -32,16 +38,25 @@ import {
   isThreadWindow,
   openThreadWindow,
 } from "@/desktop/threadWindow"
+import { SharedAgentAccountNotice } from "@/components/agents/OwnerAccountNotice"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { toast } from "@/lib/toast"
 import { useThreads } from "@/hooks/useThreads"
+import type { ChatAgent } from "@/api/chatAgents"
+import { agentAccent } from "./AgentAvatar"
 import "./ConversationContext.css"
 
+const AgentMemoryView = lazy(
+  () => import("@/components/memories/agentMemory/AgentMemoryView")
+)
 const ChatContactsSidebar = lazy(() => import("./ChatContactsSidebar"))
 
 export default function ContextRightPane(
   props: {
     narrow?: boolean
     headerDrawer?: boolean
+    /** Phones: already the whole screen, so there is nothing to expand. */
+    fullScreen?: boolean
   } = {}
 ) {
   const directory = useFilesDirectory()
@@ -52,6 +67,22 @@ export default function ContextRightPane(
   }
   const t = useT()
   const contact = useActiveChatContact()
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
+  // The agent whose memory covers the overview, while its chat is open.
+  const [memoryTarget, setMemoryTarget] = createSignal<{
+    agent: ChatAgent
+    contactId?: string
+  }>()
+  const memoryAgent = () => {
+    const target = memoryTarget()
+    return target && !chatPreview() && target.contactId === contact()?.id
+      ? target.agent
+      : undefined
+  }
+  const closeMemory = (): void => {
+    setMemoryTarget(undefined)
+    queueMicrotask(() => restoreOverviewFocus(6))
+  }
   const directPreview = () => !!chatPreview() && rightSidebarDirectPreview()
   let paneRef: HTMLElement | undefined
   let closeRef: HTMLButtonElement | undefined
@@ -269,17 +300,25 @@ export default function ContextRightPane(
         },
       ]}
       id={props.headerDrawer ? undefined : "v2-context-right-pane"}
-      aria-label={props.headerDrawer ? undefined : t(msg("Chat details"))}
+      aria-label={
+        props.headerDrawer
+          ? undefined
+          : directPreview()
+            ? t(msg("File preview"))
+            : t(msg("Chat details"))
+      }
       role={props.headerDrawer ? undefined : "complementary"}
       data-testid="v2-context-right-pane"
     >
-      <Show when={!directPreview()}>
+      <Show when={!directPreview() && !memoryAgent()}>
         <header class="context-pane__header">
           <div class="context-pane__title-row">
             <h2>
               <T>Chat details</T>
             </h2>
-            <Show when={props.headerDrawer && !chatPreview()}>
+            <Show
+              when={props.headerDrawer && !props.fullScreen && !chatPreview()}
+            >
               <button
                 type="button"
                 class="context-pane__close"
@@ -364,9 +403,13 @@ export default function ContextRightPane(
           if (!chatPreview() && event.target instanceof HTMLElement)
             overviewFocus = event.target
         }}
-        hidden={!!chatPreview()}
-        inert={!!chatPreview()}
+        hidden={!!chatPreview() || !!memoryAgent()}
+        inert={!!chatPreview() || !!memoryAgent()}
       >
+        {/* On a desktop the message field beside this says it already. */}
+        <Show when={!isDesktop() || rightSidebarFullscreen()}>
+          <SharedAgentAccountNotice class="mx-0 justify-start px-2 pt-1 pb-3" />
+        </Show>
         <ChatSearchMedia
           threadId={activeThreadId() ?? "main"}
           // A drawer over the chat would hide the message it just revealed.
@@ -374,15 +417,6 @@ export default function ContextRightPane(
             if (props.headerDrawer || props.narrow) closePane()
           }}
         />
-        <Loading
-          fallback={
-            <p role="status">
-              <T>Loading context…</T>
-            </p>
-          }
-        >
-          <ConversationContext threadId={activeThreadId() ?? "main"} />
-        </Loading>
         <ThreadSubagents threadId={activeThreadId() ?? "main"} />
         {/* The computer opens in its own window; details step aside for it. */}
         <CloudComputerRow onOpen={closePane} />
@@ -397,11 +431,39 @@ export default function ContextRightPane(
             detailContactId={contact()?.id}
             embeddedDetails
             onNavigate={handleContactNavigate}
+            onOpenAgentMemory={(agent) =>
+              setMemoryTarget({ agent, contactId: contact()?.id })
+            }
             contextContent={<ChatMemorySavingToggle />}
             contextFooter={<ConversationMemories />}
           />
         </Loading>
       </section>
+      <Show when={memoryAgent()}>
+        {(agent) => (
+          <Loading
+            fallback={
+              <p role="status">
+                <T>Loading chat details…</T>
+              </p>
+            }
+          >
+            <AgentMemoryView
+              agentId={agent().id}
+              name={agent().name}
+              color={agentAccent(agent())}
+              expanded={rightSidebarFullscreen()}
+              onToggleExpanded={
+                props.headerDrawer && !props.fullScreen
+                  ? () => setRightSidebarFullscreen(!rightSidebarFullscreen())
+                  : undefined
+              }
+              onBack={closeMemory}
+              onClose={closePane}
+            />
+          </Loading>
+        )}
+      </Show>
       <Show when={chatPreview()}>
         <div
           id="v2-context-panel-files"

@@ -1,6 +1,10 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -11,13 +15,15 @@ import {
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useCreateGroupChat } from "@/hooks/useGroupChats"
 import { queryData } from "@/lib/queryData"
-import { toast } from "@/lib/toast"
+import { msg, useT } from "@/i18n"
 
 export default function CreateGroupChatDialog(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onCreated: (threadId: string) => void
 }) {
+  const t = useT()
+  const failure = createDialogFailure(() => props.open)
   const agentsQuery = useChatAgents({ enabled: () => props.open })
   const createGroup = useCreateGroupChat()
 
@@ -64,10 +70,8 @@ export default function CreateGroupChatDialog(props: {
     if (createGroup.isPending) return
     const available = availableAgents()
     const chosenIds = validSelectedIds()
-    if (chosenIds.length < 2) {
-      toast.error("Select at least two Ditto agents.")
-      return
-    }
+    // The button is disabled below two, and the label says how many to pick.
+    if (chosenIds.length < 2) return
     const humans = humansInput()
       .split(/[\s,]+/)
       .map((s) => s.trim())
@@ -77,6 +81,7 @@ export default function CreateGroupChatDialog(props: {
       const found = available.find((a) => a.id === id)
       return { agent: id, spaceKgId: found?.kgId || undefined }
     })
+    const failed = failure.begin()
     try {
       const requestId = clientRequestId() || nextClientRequestId()
       setClientRequestId(requestId)
@@ -95,9 +100,7 @@ export default function CreateGroupChatDialog(props: {
       setClientRequestId(nextClientRequestId())
       props.onCreated(res.groupChat.id)
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not create group chat"
-      )
+      failed(err, { operation: t(msg("Couldn't create the group chat")) })
     }
   }
 
@@ -224,6 +227,8 @@ export default function CreateGroupChatDialog(props: {
               onInput={(e) => setOpeningMessage(e.currentTarget.value)}
             />
           </label>
+
+          <DialogFailure failure={failure.current()} />
 
           <DialogFooter>
             <Button

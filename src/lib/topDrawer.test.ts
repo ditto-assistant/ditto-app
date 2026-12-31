@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { waitFor } from "@solidjs/testing-library"
 import { getTopDrawerPortalRoot, observeTopDrawerGeometry } from "./topDrawer"
 
 describe("observeTopDrawerGeometry", () => {
@@ -86,7 +87,35 @@ describe("observeTopDrawerGeometry", () => {
     expect(open()).toBe(false)
   })
 
-  it("clamps --drawer-available-height above a bottom-docked composer", () => {
+  it.each([
+    ["desktop", "0px", "window"],
+    ["mobile", "55px", "header"],
+  ])("starts %s drawers at %s", (device, top, edge) => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const header = document.createElement("header")
+    header.className = "shell-header"
+    header.dataset.device = device
+    header.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, bottom: 56, width: 800, height: 56 }) as DOMRect
+    document.body.append(header)
+    const stop = observeTopDrawerGeometry()
+    try {
+      const root = getTopDrawerPortalRoot()
+      expect(root.style.getPropertyValue("--drawer-top")).toBe(top)
+      expect(root.dataset.edge).toBe(edge)
+    } finally {
+      stop()
+    }
+  })
+
+  it("clamps --drawer-available-height above a bottom-docked composer", async () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -133,6 +162,16 @@ describe("observeTopDrawerGeometry", () => {
       expect(root.style.getPropertyValue("--drawer-available-height")).toBe(
         "289px"
       )
+      // A form that blocks the page may cover the composer: 420 - 16 - 59.
+      expect(root.style.getPropertyValue("--drawer-form-height")).toBe("345px")
+      expect(root.dataset.short).toBe("true")
+
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: 800,
+      })
+      window.dispatchEvent(new Event("resize"))
+      await waitFor(() => expect(root.dataset.short).toBe("false"))
     } finally {
       stop()
       Object.defineProperty(window, "innerHeight", {

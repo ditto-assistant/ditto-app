@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry attachment uploads with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell apart attachments with matching names",
+          "description": "Upload status now identifies the specific attachment, even when multiple files share a name. If an upload fails, retry it without losing keyboard focus."
+        }
+      ]
+    }
+  ]
+}

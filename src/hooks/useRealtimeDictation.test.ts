@@ -18,6 +18,7 @@ import {
 const mockRequestRealtimeToken = vi.fn()
 const mockTranscribeAudio = vi.fn()
 const mockIsNativePlatform = vi.fn(() => true)
+const mockIsDesktopApp = vi.fn(() => false)
 
 vi.mock("@/api/transcription", () => ({
   requestRealtimeTranscriptionToken: (...args: unknown[]) =>
@@ -58,6 +59,7 @@ vi.mock("@/lib/haptics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mockIsNativePlatform(),
+  isDesktopApp: () => mockIsDesktopApp(),
 }))
 
 class MockSocket implements RealtimeSocketLike {
@@ -542,6 +544,30 @@ describe("useRealtimeDictation", () => {
     flush()
     expect(restored).toBe("Keep this")
     expect(dictation.status()).toBe("idle")
+
+    dispose()
+  })
+
+  it("points Desktop to system settings when the microphone is denied", async () => {
+    mockIsNativePlatform.mockReturnValueOnce(false)
+    mockIsDesktopApp.mockReturnValueOnce(true)
+    navigator.mediaDevices.getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"))
+
+    let dictation!: UseRealtimeDictationReturn
+    let dispose!: () => void
+    createRoot((rootDispose) => {
+      dictation = useRealtimeDictation()
+      dispose = rootDispose
+    })
+
+    await dictation.start("")
+    flush()
+    expect(dictation.error()).toBe(
+      "Microphone access is disabled for Ditto. Enable it in your system settings, then try again."
+    )
+    expect(dictation.permissionError()?.canOpenSettings).toBe(false)
 
     dispose()
   })
@@ -1135,6 +1161,23 @@ describe("useRealtimeDictation", () => {
       mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "second try" } })
       expect(await dictation.retryBatchTranscribe()).toBe("Draft second try")
       expect(mockTranscribeSession).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not upload the WAV when the daily limit is reached", async () => {
+      const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeSession.mockResolvedValueOnce({
+        err: Object.assign(new Error("internal"), {
+          code: "daily_limit_reached",
+        }),
+      })
+      expect(await dictation.stop()).toBeNull()
+      flush()
+      expect(dictation.error()).toBe(
+        "You've reached today's limit for this. Try again tomorrow. Your recording is saved."
+      )
+      expect(dictation.status()).toBe("post-recording")
+      expect(mockTranscribeAudio).not.toHaveBeenCalled()
     })
 
     it("does not upload the WAV for a session transcription that was cancelled", async () => {

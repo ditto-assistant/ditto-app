@@ -15,6 +15,7 @@ export interface ProjectsController {
   projects: Accessor<readonly Project[]>
   /** The backend answered: projects exist on it (an older one answers 404). */
   available: Accessor<boolean>
+  isError: Accessor<boolean>
   byId: Accessor<ReadonlyMap<string, Project>>
   /** Replace one project in the cache after an edit. */
   applyProject(project: Project): void
@@ -71,6 +72,7 @@ export function useProjects(
   return {
     projects,
     available: () => query.isSuccess && query.dataUpdatedAt > 0,
+    isError: () => query.isError && !query.isFetching,
     byId,
     applyProject(project) {
       client.setQueryData<ProjectList>(key(), (current) => {

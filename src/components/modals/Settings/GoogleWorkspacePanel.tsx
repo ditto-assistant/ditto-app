@@ -154,7 +154,7 @@ const ConnectedAccountRow: Component<{
               onClick={() => props.onSaveNickname(nickname().trim())}
               disabled={!nicknameDirty() || props.isSavingNickname}
             >
-              <T>Save Nickname</T>
+              <T>Save nickname</T>
             </Button>
           </div>
         </div>
@@ -168,7 +168,7 @@ const ConnectedAccountRow: Component<{
             onClick={props.onMakeActive}
             disabled={props.isUpdating}
           >
-            <T>Use This Account</T>
+            <T>Use this account</T>
           </Button>
         </Show>
         <Button
@@ -226,7 +226,7 @@ export const GoogleWorkspacePanel: Component = () => {
 
   const handleDisconnect = (account: GoogleAccount) => {
     showConfirmationDialog({
-      title: t(msg("Disconnect Google Account")),
+      title: t(msg("Disconnect Google account")),
       content: t(
         msg(
           "Disconnect {{email}}? All Google app tools will stop working until you reconnect."

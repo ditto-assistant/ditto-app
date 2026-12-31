@@ -16,6 +16,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   activeSubject: null as null | { id: string; name: string },
+  activeKgId: "" as string | undefined,
   activeTab: "subjects" as "map" | "subjects" | "insights",
   desktop: false,
   subjectsRequest: null as Promise<string> | null,
@@ -83,6 +84,14 @@ vi.mock("@/components/shell/ProfileMenu", () => ({
 
 vi.mock("@/components/ui/ErrorState", () => ({
   default: () => <div>Memory error</div>,
+}))
+
+vi.mock("@/components/memories/decisions/DecisionsView", () => ({
+  default: () => <div>Decisions view</div>,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.activeKgId,
 }))
 
 vi.mock("@/hooks/useAtlasStatus", () => ({
@@ -161,6 +170,7 @@ vi.mock("@/lib/analytics", () => ({
 describe("MemoriesSurface V2 navigation", () => {
   afterEach(() => {
     mocks.activeSubject = null
+    mocks.activeKgId = ""
     setMemoriesTab("subjects")
     setActiveSubject(null)
     mocks.subjectsRequest = null
@@ -182,6 +192,41 @@ describe("MemoriesSurface V2 navigation", () => {
     render(() => <MemoriesSurface />)
     await fireEvent.click(screen.getByRole("button", { name: "About you" }))
     expect(mocks.openMemories).toHaveBeenCalledWith("facts")
+  })
+
+  it("offers Decisions only in a space", async () => {
+    setMemoriesTab("subjects")
+    const personal = render(() => <MemoriesSurface />)
+    expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull()
+    personal.unmount()
+
+    mocks.activeKgId = "app_team_user"
+    render(() => <MemoriesSurface />)
+    await fireEvent.click(screen.getByRole("button", { name: "Decisions" }))
+    expect(mocks.openMemories).toHaveBeenCalledWith("decisions")
+  })
+
+  it("leaves Decisions when no space is active", () => {
+    setMemoriesTab("decisions")
+    render(() => <MemoriesSurface />)
+    expect(mocks.openMemories).toHaveBeenCalledWith("subjects")
+  })
+
+  it("shows Decisions without the subject graph, and Back returns to Memories", async () => {
+    mocks.activeKgId = "app_team_user"
+    mocks.totalSubjects = 0
+    mocks.memoryCount = 0
+    setMemoriesTab("decisions")
+    render(() => <MemoriesSurface />)
+
+    expect(
+      screen.getByRole("heading", { name: "Decisions" })
+    ).toBeInTheDocument()
+    expect(await screen.findByText("Decisions view")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to memories" })
+    )
+    expect(mocks.openMemories).toHaveBeenCalledWith("subjects")
   })
 
   it("shows About you without the subject graph, and Back returns to Memories", async () => {
@@ -217,7 +262,7 @@ describe("MemoriesSurface V2 navigation", () => {
     expect(
       screen.queryByRole("heading", { name: "Knowledge graphs" })
     ).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: "Back to Files" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Back to files" }))
     expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
   })
 

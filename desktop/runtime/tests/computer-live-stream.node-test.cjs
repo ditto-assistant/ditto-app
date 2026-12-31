@@ -7,6 +7,11 @@ const {
   MAX_IN_FLIGHT,
 } = require("../src/computer-live-stream.cjs")
 
+// The code under test uses unref'd timers. Without this, Node exits while a test
+// waits on one and cancels the rest of the file.
+const keepAlive = setInterval(() => {}, 1_000)
+test.after(() => clearInterval(keepAlive))
+
 test("ComputerLiveStreamManager streams frames, enforces backpressure, and adapts FPS", async () => {
   const sent = []
   const indicators = []

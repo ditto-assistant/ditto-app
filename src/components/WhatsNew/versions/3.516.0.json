@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review requests in Notifications",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See who is asking and what they want to do",
+          "description": "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place."
+        }
+      ]
+    }
+  ]
+}

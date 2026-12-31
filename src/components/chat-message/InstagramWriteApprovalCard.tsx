@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   ArrowDown,
   ArrowUp,
@@ -1345,6 +1346,7 @@ export const InstagramWriteApprovalCard: Component<{
     reportOutcome("dismissed", safeOutcomeTitle())
   }
 
+  useWaiting(() => cardState() === "pending")
   const canCollapse = createMemo(
     () =>
       cardState() === "completed" ||

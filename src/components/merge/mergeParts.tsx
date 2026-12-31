@@ -1,13 +1,18 @@
 import { ArrowRight, TriangleAlert } from "lucide-solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
-import type {
-  MergeNotice,
-  MergeSourceSpace,
-  MergeSpacePlanChoice,
+import {
+  type MergeNotice,
+  type MergeSourceSpace,
+  type MergeSpacePlanChoice,
+  OWN_PRIVATE_CHATS,
 } from "@/api/accountMerge"
 import { MERGE_INTO_MAIN, type SpaceMergeSummary } from "@/api/spaceMerge"
 import { AccountAvatar } from "@/components/AccountIdentity"
 import { DialogFooter } from "@/components/ui/dialog"
+import {
+  MyStoreSubscriptionNotice,
+  StoreSubscriptionNotice,
+} from "@/components/billing/StoreSubscriptionNotice"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -309,6 +314,12 @@ export function RadioList<V extends string>(props: {
                 value={option.value}
                 checked={checked()}
                 disabled={props.disabled}
+                // The label's two spans would run together: "AcmeOrganization".
+                aria-label={
+                  option.detail
+                    ? `${option.label}, ${option.detail}`
+                    : undefined
+                }
                 onChange={() => props.onChange(option.value)}
               />
               <span
@@ -454,6 +465,24 @@ export function blockerCopy(
           )
         ),
       }
+    case "sovereign_vault":
+      return {
+        title: t(msg("It has a Sovereign Vault")),
+        fix: t(
+          msg(
+            "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead."
+          )
+        ),
+      }
+    case "files_of_others":
+      return {
+        title: t(msg("It still has files that belong to someone else")),
+        fix: t(
+          msg(
+            "You handed a Space or an agent to another person, and its files haven't been moved to them yet. The merge is possible once they have."
+          )
+        ),
+      }
     case "retained_traffic_encrypted":
       return {
         title: t(msg("It encrypts its retained AI traffic with its own key")),
@@ -497,6 +526,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "private_chats":
+      return {
+        title: t(msg("Some of its Spaces have private chats")),
+        fix: t(
+          msg(
+            "Their memories can't move to another account yet, so this account can't be merged for now."
+          )
+        ),
+      }
     case "encryption_unavailable":
       return {
         title: t(msg("Encrypted Spaces can't be moved right now")),
@@ -516,7 +554,7 @@ export function blockerCopy(
         title: t(msg("It's being deleted")),
         fix: t(
           msg(
-            "An account that's being deleted can't be part of a merge. Choose another account."
+            "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first."
           )
         ),
       }
@@ -632,11 +670,30 @@ function notMovedCopy(
             : t(msg("Custom MCP servers")),
         what: t(msg("Removed. Add them again on the account you keep.")),
       }
+    case OWN_PRIVATE_CHATS:
+      return {
+        title:
+          n > 0
+            ? counted(
+                t,
+                n,
+                msg("Your private chats in {{n}} Space you don't own"),
+                msg("Your private chats in {{n}} Spaces you don't own")
+              )
+            : t(msg("Your private chats in other people's Spaces")),
+        what: t(
+          msg(
+            "Deleted with the account, along with what Ditto remembers from them."
+          )
+        ),
+      }
     case "subscription":
       return {
         title: t(msg("Plan")),
         what: t(
-          msg("Cancelled. Purchased credits move; plan allowances don't.")
+          msg(
+            "Ends with the account. Purchased credits move; plan allowances don't."
+          )
         ),
       }
     default:
@@ -686,6 +743,28 @@ export function DeletionWarning(props: {
         {props.children}
       </div>
     </div>
+  )
+}
+
+/**
+ * The store subscription of the account merged away. The server only says that
+ * it has a plan; which kind is known here for the signed-in account alone.
+ */
+export function MergeStoreSubscriptionNotice(props: {
+  notMoved: readonly MergeNotice[]
+  sourceIsActive: boolean
+}) {
+  return (
+    <Show
+      when={props.notMoved.some((notice) => notice.code === "subscription")}
+    >
+      <Show
+        when={props.sourceIsActive}
+        fallback={<StoreSubscriptionNotice subscription={{ kind: "unsure" }} />}
+      >
+        <MyStoreSubscriptionNotice hasPlan />
+      </Show>
+    </Show>
   )
 }
 

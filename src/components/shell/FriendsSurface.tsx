@@ -22,6 +22,7 @@ import {
   type SendFriendRequestInput,
 } from "@/api/friends"
 import { BrandIcon } from "@/components/shell/Brand"
+import { useProfileIdentity } from "@/components/shell/ProfileMenu"
 import {
   Dialog,
   DialogContent,
@@ -29,7 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { msg, useT } from "@/i18n"
+import { msg, Plural, useT } from "@/i18n"
 import {
   useAcceptFriendRequest,
   useFriendProfile,
@@ -42,17 +43,21 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
-import { useUser } from "@/hooks/useUser"
-import {
-  identityDisplayName,
-  identityInitials,
-} from "@/components/shell/displayIdentity"
+import { identityInitials } from "@/components/shell/displayIdentity"
+import { peopleSearchLimitLine } from "@/lib/errors/limitRefusal"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { toast } from "@/lib/toast"
 
 type SortDirection = "ascending" | "descending"
 const SEARCH_DEBOUNCE_MS = 250
+
+// Dismiss returns focus to the opener before Enter may be released.
+function preventSearchReopen(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 function initialsFor(user: FriendUser | null | undefined): string {
   return identityInitials(
@@ -133,6 +138,13 @@ export default function FriendsSurface() {
     )
   })
 
+  // Undefined until the list has loaded, and when it could not be loaded.
+  const friendCount = createMemo(() =>
+    friendsQuery.isPending || friendsQuery.isLoading
+      ? undefined
+      : queryData(friendsQuery)?.length
+  )
+
   return (
     <Show
       when={isDesktop()}
@@ -154,7 +166,7 @@ export default function FriendsSurface() {
         <Show
           when={surfaces.selectedFriendshipId()}
           keyed
-          fallback={<FriendSelectionState />}
+          fallback={<FriendSelectionState friendCount={friendCount()} />}
         >
           {(_friendshipId) => (
             <FriendDetail
@@ -170,7 +182,7 @@ export default function FriendsSurface() {
   )
 }
 
-function FriendSelectionState() {
+function FriendSelectionState(props: { friendCount: number | undefined }) {
   const t = useT()
   return (
     <section
@@ -182,14 +194,19 @@ function FriendSelectionState() {
       <div class="depth-scroll friend-selection-scroll">
         <div class="friend-selection-copy">
           <span class="friend-selection-mark" aria-hidden="true">
-            <span>DR</span>
-            <span>MC</span>
-            <span class="friend-selection-icon">
-              <BrandIcon name="people" />
-            </span>
+            <BrandIcon name="people" />
           </span>
-          <h2>{t(msg("Choose a friend"))}</h2>
-          <p>{t(msg("Select a friend to view their profile."))}</p>
+          {/* The directory beside this reports loading and errors. */}
+          <Switch>
+            <Match when={props.friendCount === 0}>
+              <h2>{t(msg("No profile to show yet"))}</h2>
+              <p>{t(msg("Add a friend to see their profile here."))}</p>
+            </Match>
+            <Match when={props.friendCount}>
+              <h2>{t(msg("Choose a friend"))}</h2>
+              <p>{t(msg("Select a friend to view their profile."))}</p>
+            </Match>
+          </Switch>
         </div>
       </div>
     </section>
@@ -204,9 +221,20 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const { user } = useAuth()
-  const profile = useUser()
+  // The account menu's own name and photo, so one person is not shown two ways
+  // on one screen (DITTO-4114).
+  const identity = useProfileIdentity()
   const directoryId = createUniqueId()
   let addFriendTrigger: HTMLButtonElement | undefined
+  // The button in this directory that opened the dialog. Unset when it was
+  // opened from elsewhere, such as the Create sheet.
+  let searchOpener: HTMLButtonElement | undefined
+  const openSearch = (
+    event: MouseEvent & { currentTarget: HTMLButtonElement }
+  ): void => {
+    searchOpener = event.currentTarget
+    surfaces.openFriendSearch()
+  }
   const [sortDirection, setSortDirection] =
     createSignal<SortDirection>("ascending")
 
@@ -238,20 +266,6 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
     }
     return [...groups.entries()]
   })
-  const myName = createMemo(() =>
-    identityDisplayName(
-      {
-        displayName: user()?.displayName,
-        email: user()?.email,
-      },
-      "Your profile"
-    )
-  )
-  const myAvatarURL = createMemo(() => {
-    if (profile.isPending || profile.isLoading)
-      return userAvatarSrc(user()?.photoURL) || ""
-    return userAvatarSrc(queryData(profile)?.avatarURL, user()?.photoURL) || ""
-  })
 
   return (
     <section
@@ -272,7 +286,8 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
             ref={(element) => {
               addFriendTrigger = element
             }}
-            onClick={surfaces.openFriendSearch}
+            onKeyDown={preventSearchReopen}
+            onClick={openSearch}
             aria-haspopup="dialog"
             aria-label={t(msg("Find friends"))}
           >
@@ -291,7 +306,8 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
             ref={(element) => {
               addFriendTrigger = element
             }}
-            onClick={surfaces.openFriendSearch}
+            onKeyDown={preventSearchReopen}
+            onClick={openSearch}
             aria-haspopup="dialog"
             aria-label={t(msg("Add friend"))}
           >
@@ -304,9 +320,9 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
       <div class="depth-scroll">
         <ContactsView
           headingIdPrefix={directoryId}
-          myName={myName()}
+          myName={identity.name()}
           myEmail={user()?.email ?? null}
-          myAvatarURL={myAvatarURL()}
+          myAvatarURL={identity.avatarURL() || ""}
           friends={groupedFriends()}
           requests={requests()}
           isLoading={friendsQuery.isPending || friendsQuery.isLoading}
@@ -318,6 +334,7 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
           sortDirection={sortDirection()}
           acceptPending={acceptRequest.isPending}
           removePending={removeFriend.isPending}
+          onFindPeople={openSearch}
           onOpenMyCard={() => surfaces.openSettings("general")}
           onToggleSort={() =>
             setSortDirection((current) =>
@@ -343,11 +360,11 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
           class="portal-scope max-h-[80dvh] overflow-y-auto"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            // Desktop owns this action in the shell header; the directory's
-            // duplicate header is hidden there.
-            const trigger =
-              document.getElementById("v2-desktop-add-friend") ??
-              addFriendTrigger
+            // "Find people" goes away once the list has a friend.
+            const trigger = searchOpener?.isConnected
+              ? searchOpener
+              : addFriendTrigger
+            searchOpener = undefined
             trigger?.focus({ preventScroll: true })
           }}
         >
@@ -383,6 +400,9 @@ function ContactsView(props: {
   sortDirection: SortDirection
   acceptPending: boolean
   removePending: boolean
+  onFindPeople: (
+    event: MouseEvent & { currentTarget: HTMLButtonElement }
+  ) => void
   onOpenMyCard: () => void
   onToggleSort: () => void
   onAccept: (id: number) => void
@@ -400,7 +420,7 @@ function ContactsView(props: {
         aria-labelledby={`${props.headingIdPrefix}-my-card-heading`}
       >
         <h2 id={`${props.headingIdPrefix}-my-card-heading`} class="sr-only">
-          My Card
+          My card
         </h2>
         <button
           type="button"
@@ -440,18 +460,18 @@ function ContactsView(props: {
       <Show when={props.requests.length > 0}>
         <section
           class="directory-section"
-          aria-label={t(msg("Friend Requests"))}
+          aria-label={t(msg("Friend requests"))}
         >
           <button
             type="button"
             class="friend-requests-toggle"
             aria-expanded={requestsOpen() ? "true" : "false"}
             aria-controls={requestsContentId}
-            aria-label={`Friend Requests, ${props.requests.length} pending`}
+            aria-label={`Friend requests, ${props.requests.length} pending`}
             onClick={() => setRequestsOpen((open) => !open)}
           >
             <span>
-              <strong>{t(msg("Friend Requests"))}</strong>
+              <strong>{t(msg("Friend requests"))}</strong>
               <small>{props.requests.length}</small>
             </span>
             <BrandIcon name="down" class={requestsOpen() ? "is-open" : ""} />
@@ -530,7 +550,7 @@ function ContactsView(props: {
       >
         <header class="directory-section-header">
           <h2 id={`${props.headingIdPrefix}-all-friends-heading`}>
-            All Friends
+            All friends
           </h2>
           <button
             type="button"
@@ -581,8 +601,13 @@ function ContactsView(props: {
                   {t(msg("Find someone on Ditto to start connecting."))}
                 </small>
               </span>
-              <button type="button" onClick={surfaces.openFriendSearch}>
-                Find people
+              <button
+                type="button"
+                onKeyDown={preventSearchReopen}
+                onClick={props.onFindPeople}
+                aria-haspopup="dialog"
+              >
+                {t(msg("Find people"))}
               </button>
             </div>
           </Match>
@@ -643,6 +668,16 @@ function ContactsView(props: {
   )
 }
 
+/**
+ * The names that identify a person: the handle, and the account id when the
+ * server gives it (for strangers it sends none, or a temporary "ref:" value).
+ */
+function namesFor(person: FriendUser): string[] {
+  const handle = person.username ? `@${person.username.toLowerCase()}` : ""
+  const uid = person.uid.startsWith("ref:") ? "" : person.uid
+  return [handle, uid].filter(Boolean)
+}
+
 function FriendSearch(props: {
   requests: Friendship[]
   requestsPending: boolean
@@ -656,21 +691,24 @@ function FriendSearch(props: {
 
   const search = useUserSearch(term)
   const sendRequest = useSendFriendRequest()
-  const [sendingProfileUID, setSendingProfileUID] = createSignal<string | null>(
-    null
-  )
-  const [sentProfileUIDs, setSentProfileUIDs] = createSignal<string[]>([])
+  const [sendingTo, setSendingTo] = createSignal<string[]>([])
+  const [sentTo, setSentTo] = createSignal<string[]>([])
   const results = createMemo<FriendUser[]>(() =>
     search.isPending ? [] : (queryData(search) ?? [])
   )
-  const outgoingPendingUIDs = createMemo<string[]>(() => {
+  const isSearching = (): boolean =>
+    input().trim() !== term() || search.isPending
+  const outgoingPending = createMemo<string[]>(() => {
     if (props.requestsPending) return []
     return props.requests.flatMap((request) => {
       if (request.status !== "pending" || request.direction !== "outgoing") {
         return []
       }
       const person = friendshipCounterpart(request)
-      return person?.uid ? [person.uid] : []
+      return [
+        ...(person ? namesFor(person) : []),
+        request.friendEmail?.toLowerCase() ?? "",
+      ].filter(Boolean)
     })
   })
 
@@ -696,9 +734,16 @@ function FriendSearch(props: {
     const email = searchedEmail()
     return email ? { email } : null
   }
+  // The only person a typed email finds is known by it too. With more than one
+  // (somebody put an address in their name) it doesn't say whose it is.
+  const rowNames = (profile: FriendUser): string[] => {
+    const email = results().length === 1 ? searchedEmail().toLowerCase() : ""
+    return [...namesFor(profile), email].filter(Boolean)
+  }
+  const isOneOf = (profile: FriendUser, names: string[]): boolean =>
+    rowNames(profile).some((name) => names.includes(name))
   const requestSentFor = (profile: FriendUser): boolean =>
-    sentProfileUIDs().includes(profile.uid) ||
-    outgoingPendingUIDs().includes(profile.uid)
+    isOneOf(profile, sentTo()) || isOneOf(profile, outgoingPending())
 
   return (
     <div class="contact-directory">
@@ -713,40 +758,43 @@ function FriendSearch(props: {
         />
       </label>
 
+      {/* Stays mounted so that each new message is announced. */}
+      <div role="status">
+        <Switch>
+          <Match when={input().trim().length < 2}>
+            <div class="directory-state">
+              {t(
+                msg("Enter at least two characters to find someone on Ditto.")
+              )}
+            </div>
+          </Match>
+          <Match when={isSearching()}>
+            <div class="directory-state">{t(msg("Searching profiles…"))}</div>
+          </Match>
+          <Match when={results().length > 0}>
+            <span class="sr-only">
+              <Plural n={results().length} one="1 result" other="{n} results" />
+            </span>
+          </Match>
+          <Match when={peopleSearchLimitLine(search.error, t)}>
+            {(line) => <div class="directory-state">{line()}</div>}
+          </Match>
+          <Match when={!search.isError}>
+            <div class="directory-state">
+              {t(msg("No matching Ditto profiles."))}
+            </div>
+          </Match>
+        </Switch>
+      </div>
+
       <Switch>
-        <Match when={term().length < 2}>
-          <div class="directory-state">
-            {t(msg("Enter at least two characters to find someone on Ditto."))}
-          </div>
-        </Match>
-        <Match when={search.isPending}>
-          <div class="directory-state" role="status">
-            Searching profiles…
-          </div>
-        </Match>
-        <Match when={search.isError && results().length === 0}>
-          <div class="directory-state is-error" role="alert">
-            <p>{t(msg("Profiles could not be searched."))}</p>
-            <button
-              type="button"
-              class="directory-primary-action"
-              onClick={() => void search.refetch()}
-            >
-              {t(msg("Try again"))}
-            </button>
-          </div>
-        </Match>
-        <Match when={results().length === 0}>
-          <div class="directory-state">
-            {t(msg("No matching Ditto profiles."))}
-          </div>
-        </Match>
+        <Match when={input().trim().length < 2 || isSearching()}>{null}</Match>
         <Match when={results().length > 0}>
           <For each={results()}>
             {(profile) => {
               const isSent = (): boolean => requestSentFor(profile)
               const isSending = (): boolean =>
-                sendingProfileUID() === profile.uid && sendRequest.isPending
+                isOneOf(profile, sendingTo()) && sendRequest.isPending
               const actionLabel = (): string => {
                 const identity = profileIdentity(profile)
                 if (isSent()) return `Friend request sent to ${identity}`
@@ -793,19 +841,16 @@ function FriendSearch(props: {
                     onClick={async () => {
                       const target = requestTargetFor(profile)
                       if (!target || isSent()) return
-                      setSendingProfileUID(profile.uid)
+                      const names = rowNames(profile)
+                      setSendingTo(names)
                       flush()
                       try {
                         await sendRequest.mutate(target)
-                        setSentProfileUIDs((uids) =>
-                          uids.includes(profile.uid)
-                            ? uids
-                            : [...uids, profile.uid]
-                        )
+                        setSentTo((sent) => [...sent, ...names])
                       } catch {
                         // The mutation hook reports the request failure.
                       } finally {
-                        setSendingProfileUID(null)
+                        setSendingTo([])
                       }
                     }}
                   >
@@ -821,6 +866,18 @@ function FriendSearch(props: {
               )
             }}
           </For>
+        </Match>
+        <Match when={search.isError && !peopleSearchLimitLine(search.error, t)}>
+          <div class="directory-state is-error" role="alert">
+            <p>{t(msg("Profiles could not be searched."))}</p>
+            <button
+              type="button"
+              class="directory-primary-action"
+              onClick={() => void search.refetch()}
+            >
+              {t(msg("Try again"))}
+            </button>
+          </div>
         </Match>
       </Switch>
     </div>
@@ -883,7 +940,7 @@ function FriendDetail(props: {
         <button
           type="button"
           class="header-back"
-          aria-label={t(msg("Back to Friends"))}
+          aria-label={t(msg("Back to friends"))}
           onClick={props.onBack}
         >
           <BrandIcon name="back" />

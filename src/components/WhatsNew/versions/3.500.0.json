@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand tool approval outcomes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when an approved action has an unknown outcome",
+          "description": "Approval cards and notifications now distinguish an unknown result from a request that ran or did not run, and explain when there was no time left or a shared connection needs its owner to reconnect. The approval list takes you to the chat named by the server and keeps a closed request closed until there is a confirmed final result."
+        }
+      ]
+    }
+  ]
+}

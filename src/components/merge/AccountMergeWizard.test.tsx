@@ -10,6 +10,7 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import { ConfirmCancelledError } from "@/lib/confirmIdentity"
 import { toUserFacingError } from "@/lib/errors/userFacingError"
 import { DittoBackendError } from "@/types/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -288,6 +289,12 @@ describe("AccountMergeWizard", () => {
     expect(screen.getByTestId("merge-spaces-continue")).toBeDisabled()
   })
 
+  it("says how to merge when the account has a Sovereign Vault", () => {
+    const copy = blockerCopy(identityT as never, { code: "sovereign_vault" })
+    expect(copy.title).toBe("It has a Sovereign Vault")
+    expect(copy.fix).toContain("merge the other one into it instead")
+  })
+
   // Encryption is one-way: no blocker may tell anyone to turn it off.
   it.each([
     "encrypted_spaces",
@@ -297,6 +304,7 @@ describe("AccountMergeWizard", () => {
     "encryption_changing",
     "encryption_key_unavailable",
     "encryption_unavailable",
+    "private_chats",
   ])(
     "explains the %s blocker without asking to turn encryption off",
     (code) => {
@@ -420,6 +428,56 @@ describe("AccountMergeWizard", () => {
     )
   })
 
+  it("merges only after the person agrees to lose private chats elsewhere", async () => {
+    state.preview = gmailPreview({
+      notMoved: [{ code: "own_private_chats", count: 2 }],
+    })
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ ok: requestFor("running") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    expect(screen.getByTestId("merge-step-review")).toHaveTextContent(
+      "Your private chats in 2 Spaces you don't own"
+    )
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    const submit = screen.getByTestId("merge-accounts-submit")
+    expect(submit).toBeDisabled()
+    const agree = screen.getByTestId("merge-confirm-private-chats")
+    expect(agree).not.toBeChecked()
+    await fireEvent.click(agree)
+    flush()
+    expect(submit).toBeEnabled()
+    await submitAndConfirm(GMAIL.displayName)
+    await waitFor(() => expect(state.create).toHaveBeenCalled())
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      confirmDeletesPrivateChats: true,
+    })
+  })
+
+  it("doesn't ask about private chats when none are lost", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ ok: requestFor("running") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    expect(screen.queryByTestId("merge-confirm-private-chats")).toBeNull()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.displayName)
+    await waitFor(() => expect(state.create).toHaveBeenCalled())
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      confirmDeletesPrivateChats: false,
+    })
+  })
+
   it("with only this account here, requests the merge and waits for approval", async () => {
     state.preview = {
       ...gmailPreview(),
@@ -433,6 +491,12 @@ describe("AccountMergeWizard", () => {
       },
     })
     renderWizard()
+    expect(screen.getByTestId("merge-general-hint")).toHaveTextContent(
+      /encryption set up/i
+    )
+    expect(screen.getByTestId("merge-general-hint")).toHaveTextContent(
+      /running deletion/i
+    )
     await fireEvent.click(
       screen.getByRole("radio", { name: /^The other account/ })
     )
@@ -473,7 +537,7 @@ describe("AccountMergeWizard", () => {
     )
     await waitFor(() =>
       expect(screen.getByTestId("merge-step-waiting")).toHaveTextContent(
-        "Waiting for other@work.com to approve"
+        "Request sent to other@work.com. If this account exists, the request is waiting there for 24 hours. Check the spelling."
       )
     )
     expect(state.create.mock.calls[0][1]).toMatchObject({
@@ -551,6 +615,27 @@ describe("AccountMergeWizard", () => {
     expect(screen.getByTestId("merge-accounts-submit")).toHaveTextContent(
       "Approve merge"
     )
+  })
+
+  it("keeps the request and stays quiet when the person closes the confirmation", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ err: new ConfirmCancelledError() })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.displayName)
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-accounts-submit")).toHaveTextContent(
+        "Approve merge"
+      )
+    )
+    expect(state.notifyError).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Something went wrong/)).toBeNull()
   })
 
   it("shows the delete confirmation over the open wizard and returns to it on cancel", async () => {

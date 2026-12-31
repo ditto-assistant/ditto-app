@@ -1,8 +1,9 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  removeNotification,
   resetNotificationsForTest,
   setNotificationScope,
   upsertNotification,
@@ -60,6 +61,174 @@ describe("V2 notification dismiss action", () => {
 
     expect(document.activeElement).toBe(dismiss)
     expect(dismiss.closest("li")).toHaveClass("is-dismissible")
+  })
+
+  it("distinguishes same-title dismiss buttons by their visible previews", () => {
+    const previews = ["Weather in Tokyo", "Research notes"]
+    for (const [index, body] of previews.entries()) {
+      upsertNotification({
+        id: `srv:reply-${index}`,
+        serverId: `reply-${index}`,
+        kind: "system",
+        title: "Ditto replied",
+        body,
+        timestamp: Date.now() - index * 1000,
+      })
+    }
+    render(() => <NotificationList onDismiss={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: /^2 notifications/ }))
+    flush()
+
+    for (const description of previews) {
+      expect(
+        screen.getByRole("button", {
+          name: "Dismiss: Ditto replied",
+          description,
+        })
+      ).toBeInTheDocument()
+    }
+  })
+
+  it("toggles sender and handled groups only once per Enter press", () => {
+    for (const id of ["first", "second", "handled"]) {
+      upsertNotification({
+        id: "srv:" + id,
+        serverId: id,
+        kind: id === "handled" ? "tool_approval" : "system",
+        title: "Ditto replied",
+        body: id,
+        timestamp: Date.now(),
+        done: id === "handled",
+      })
+    }
+    render(() => <NotificationList onDismiss={vi.fn()} />)
+    for (const name of [/^2 notifications/, /1 approval already handled/]) {
+      const group = screen.getByRole("button", { name })
+      expect(fireEvent.keyDown(group, { key: "Enter" })).toBe(true)
+      fireEvent.click(group)
+      flush()
+      expect(group).toHaveAttribute("aria-expanded", "true")
+      expect(fireEvent.keyDown(group, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      expect(fireEvent.keyDown(group, { key: " " })).toBe(true)
+      fireEvent.click(group)
+      flush()
+      expect(group).toHaveAttribute("aria-expanded", "false")
+    }
+  })
+
+  const renderHistory = (active = () => true) => {
+    for (const [index, title] of ["First", "Second", "Third"].entries()) {
+      // One sender each, so each has a row.
+      upsertNotification({
+        id: "srv:" + title,
+        serverId: title,
+        kind: (["friend", "share", "memory"] as const)[index],
+        title,
+        body: "",
+        timestamp: Date.now() - index * 1000,
+      })
+    }
+    render(() => (
+      <div role="tabpanel" tabindex={0}>
+        <NotificationList
+          active={active()}
+          onDismiss={(entry) => removeNotification(entry.id)}
+        />
+        <button type="button">Elsewhere</button>
+      </div>
+    ))
+  }
+
+  const dismissFocused = (title: string) => {
+    const button = screen.getByRole("button", { name: "Dismiss: " + title })
+    button.focus()
+    fireEvent.click(button)
+    flush()
+    expect(button).not.toBeInTheDocument()
+  }
+
+  it("hands focus to the next row, previous row, then panel on dismissal", async () => {
+    renderHistory()
+    dismissFocused("Second")
+    await new Promise(requestAnimationFrame)
+    expect.soft(screen.getByText("Third").closest("button")).toHaveFocus()
+    dismissFocused("Third")
+    await new Promise(requestAnimationFrame)
+    expect.soft(screen.getByText("First").closest("button")).toHaveFocus()
+    dismissFocused("First")
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByRole("tabpanel")).toHaveFocus()
+  })
+
+  it("blocks held Enter from opening the next row after dismissal", async () => {
+    renderHistory()
+    dismissFocused("First")
+    await new Promise(requestAnimationFrame)
+    const next = screen.getByRole("button", { name: /^Second/ })
+    expect(next).toHaveFocus()
+    expect(fireEvent.keyDown(next, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(next, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(next, { key: " " })).toBe(true)
+  })
+
+  it("leaves focus alone when it moved after dismissal", async () => {
+    renderHistory()
+    dismissFocused("First")
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" })
+    elsewhere.focus()
+    await new Promise(requestAnimationFrame)
+    expect(elsewhere).toHaveFocus()
+  })
+
+  it("abandons queued focus when the drawer closes", async () => {
+    const [active, setActive] = createSignal(true)
+    renderHistory(active)
+    dismissFocused("First")
+    setActive(false)
+    flush()
+    await new Promise(requestAnimationFrame)
+    expect(document.body).toHaveFocus()
+  })
+
+  it("drops a queued All dismissal when the shared panel switches to Needs you", async () => {
+    const [needsOnly, setNeedsOnly] = createSignal(false)
+    for (const title of ["Alert", "Question"]) {
+      upsertNotification({
+        id: "srv:" + title,
+        serverId: title,
+        kind: "system",
+        actionable: title === "Question",
+        title,
+        body: "",
+        timestamp: Date.now(),
+      })
+    }
+    render(() => (
+      <div role="tabpanel" tabindex={0}>
+        <NotificationList
+          needsOnly={needsOnly()}
+          onDismiss={(entry) => removeNotification(entry.id)}
+        />
+      </div>
+    ))
+    dismissFocused("Alert")
+    setNeedsOnly(true)
+    flush()
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByText("Question")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Dismiss:/ })).toBeNull()
+    expect(document.body).toHaveFocus()
+  })
+
+  it("abandons queued focus when the notification scope changes", async () => {
+    renderHistory()
+    dismissFocused("First")
+    setNotificationScope("another")
+    flush()
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByRole("tabpanel")).not.toHaveFocus()
   })
 
   it("keeps timestamp clicks on the notification row, not dismiss", async () => {

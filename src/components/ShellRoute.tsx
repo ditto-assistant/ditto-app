@@ -1,5 +1,6 @@
 import { useLocation } from "@solidjs/router"
 import { Show } from "solid-js"
+import { ConfirmIdentityHost } from "@/components/auth/ConfirmIdentityHost"
 import HomeScreen from "@/components/HomeScreen"
 import Layout from "@/components/ui/Layout"
 import ViewUrlSync from "@/components/ViewUrlSync"
@@ -30,6 +31,7 @@ export default function ShellRoute() {
       {/* Outside the branch: an error toast still on screen keeps its
           action button working while a not-found page is shown. */}
       <ErrorActionHost />
+      <ConfirmIdentityHost />
       <Show
         when={isKnownViewPath(location.pathname, {
           appPageUrls:

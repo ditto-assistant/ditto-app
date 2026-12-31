@@ -11,6 +11,7 @@ import {
   SessionSchema,
   ThreadKindSchema,
 } from "@/api/sessions"
+import { idsShownByPlaceholders } from "@/lib/optimisticAgentId"
 
 const DateLikeSchema = z.coerce.date().transform((date) => date.toISOString())
 
@@ -49,6 +50,7 @@ const ChatSidebarItemRawSchema = z.object({
   unreadMessages: z.number().int().optional(),
   readToken: z.string().optional(),
   memorySaving: z.boolean().optional(),
+  notificationChannel: z.boolean().optional(),
   mutedUntil: z.string().nullable().optional(),
 })
 
@@ -70,6 +72,7 @@ export const ChatSidebarItemSchema = ChatSidebarItemRawSchema.transform(
       agentId: item.agentId || undefined,
       threadKind: item.threadKind,
       memorySaving: item.memorySaving,
+      notificationChannel: item.notificationChannel,
       mutedUntil: item.mutedUntil,
     })
 )
@@ -382,9 +385,13 @@ export function chatSidebarUnreadUrl(
   return `${chatSidebarBaseUrl(userId)}/unread?${params}`
 }
 
+/**
+ * Chats in order, each id once. While a new agent's placeholder is listed, its
+ * real chat is left out: they are the same one (DITTO-5034).
+ */
 export function dedupeSessions(sessions: readonly Session[]): Session[] {
   const out: Session[] = []
-  const seen = new Set<string>()
+  const seen = idsShownByPlaceholders(sessions) ?? new Set<string>()
   for (const session of sessions) {
     if (seen.has(session.id)) continue
     seen.add(session.id)
@@ -398,11 +405,12 @@ export function dedupeSessions(sessions: readonly Session[]): Session[] {
  * list goes through here, so this is also where the legacy Instruction keeper
  * is left out (DITTO-3245): learning is Main Ditto's now, and an older
  * backend may still return the row. Its history is kept; only that exact id
- * is skipped.
+ * is skipped. A real agent whose placeholder is still listed is left out too,
+ * until the placeholder is replaced by it (DITTO-5034).
  */
 export function dedupeAgents(agents: readonly ChatAgent[]): ChatAgent[] {
   const out: ChatAgent[] = []
-  const seen = new Set<string>()
+  const seen = idsShownByPlaceholders(agents) ?? new Set<string>()
   for (const agent of agents) {
     if (seen.has(agent.id) || agent.id === LEGACY_INSTRUCTION_KEEPER_ID)
       continue

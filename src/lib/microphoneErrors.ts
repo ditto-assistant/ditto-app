@@ -1,3 +1,9 @@
+import { msg, type TranslateFn } from "@/i18n"
+
+const DESKTOP_MICROPHONE_DENIED = msg(
+  "Microphone access is disabled for Ditto. Enable it in your system settings, then try again."
+)
+
 export type MicrophoneErrorReason =
   | "denied"
   | "not-found"
@@ -13,6 +19,8 @@ export interface MicrophoneErrorInfo {
 
 interface MicrophoneErrorContext {
   isNative?: boolean
+  isDesktop?: boolean
+  t?: TranslateFn
 }
 
 function errorName(error: unknown): string | undefined {
@@ -42,10 +50,13 @@ export function classifyMicrophoneError(
     const isNative = context.isNative === true
     return {
       reason: "denied",
-      title: "Microphone Permission Needed",
+      title: "Microphone permission needed",
       message: isNative
         ? "Microphone access is disabled for Ditto. Open Settings to grant microphone permission."
-        : "Microphone access denied. Please grant microphone permission in your browser settings.",
+        : context.isDesktop
+          ? (context.t?.(DESKTOP_MICROPHONE_DENIED) ??
+            DESKTOP_MICROPHONE_DENIED)
+          : "Microphone access denied. Please grant microphone permission in your browser settings.",
       canOpenSettings: isNative,
     }
   }
@@ -53,7 +64,7 @@ export function classifyMicrophoneError(
   if (name === "NotFoundError" || name === "DevicesNotFoundError") {
     return {
       reason: "not-found",
-      title: "Microphone Not Found",
+      title: "Microphone not found",
       message:
         "No microphone found. Please connect a microphone and try again.",
       canOpenSettings: false,
@@ -63,7 +74,7 @@ export function classifyMicrophoneError(
   if (name === "NotReadableError" || name === "TrackStartError") {
     return {
       reason: "in-use",
-      title: "Microphone Unavailable",
+      title: "Microphone unavailable",
       message:
         "Microphone is unavailable or already in use by another application.",
       canOpenSettings: false,
@@ -72,7 +83,7 @@ export function classifyMicrophoneError(
 
   return {
     reason: "unknown",
-    title: "Unable to Start Recording",
+    title: "Unable to start recording",
     message: "Failed to start recording. Please try again.",
     canOpenSettings: false,
   }

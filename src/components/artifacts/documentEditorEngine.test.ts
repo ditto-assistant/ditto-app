@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -15,6 +15,7 @@ import {
   type DocumentEditorOptions,
   findDocumentEditorMatches,
   hydrateDocumentEditorImages,
+  insertDocumentEditorTable,
   parseDocumentEditorContent,
   replaceAllDocumentEditorMatches,
   replaceDocumentEditorContent,
@@ -159,6 +160,44 @@ describe("document editor engine", () => {
     expect(shell.scrollTop).toBe(77)
     expect(input).toHaveFocus()
   })
+
+  it.each([
+    { name: "below the view", top: 520, bottom: 680, scrolled: 204 },
+    { name: "partly below the view", top: 460, bottom: 620, scrolled: 144 },
+    { name: "already visible", top: 200, bottom: 360, scrolled: 0 },
+    { name: "above the view", top: 40, bottom: 200, scrolled: -84 },
+    { name: "taller than the view", top: 300, bottom: 1200, scrolled: 176 },
+  ])(
+    "shows a new table that pagination left $name",
+    ({ top, bottom, scrolled }) => {
+      let frame: FrameRequestCallback = () => {}
+      const editor = mount("Before")
+      const canvas = document.createElement("div")
+      canvas.className = "document-content-scroll"
+      Object.defineProperty(canvas, "clientHeight", { value: 400 })
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+        top: 100,
+        bottom: 500,
+      } as DOMRect)
+      canvas.append(editor.view.dom.parentElement!)
+      document.body.append(canvas)
+      const nextFrame = vi.spyOn(window, "requestAnimationFrame")
+      nextFrame.mockImplementation((callback) => {
+        frame = callback
+        return 1
+      })
+      expect(insertDocumentEditorTable(editor)).toBe(true)
+      nextFrame.mockRestore()
+      expect(editor.isActive("table")).toBe(true)
+      canvas.scrollTop = 1000
+      vi.spyOn(
+        editor.view.dom.querySelector("table")!,
+        "getBoundingClientRect"
+      ).mockReturnValue({ top, bottom } as DOMRect)
+      frame(0)
+      expect(canvas.scrollTop - 1000).toBe(scrolled)
+    }
+  )
 
   it("highlights matches independently of focus without persisting decoration or undo history", () => {
     const onUpdate = vi.fn()
@@ -431,6 +470,34 @@ describe("document editor engine", () => {
     expect(reopened.getHTML()).toBe(editor.getHTML())
     expect(documentEditorMarkdown(editor)).toContain("- [x] Finished")
     expect(documentEditorMarkdown(editor)).toContain("- [ ] Follow up")
+  })
+
+  it("lays out live and saved task items with the text beside the box", () => {
+    const style = document.createElement("style")
+    style.textContent = readFileSync(
+      join(process.cwd(), "src/components/artifacts/DocumentEditor.css"),
+      "utf8"
+    )
+    document.head.append(style)
+    const editor = mount("- [ ] Pack\n  - [x] Charger\n\n1. Plain")
+    const saved = document.createElement("div")
+    saved.className = "doc-page"
+    saved.innerHTML = editor.getHTML()
+    document.body.append(saved)
+    try {
+      for (const root of [editor.view.dom, saved]) {
+        const items = root.querySelectorAll("li[data-checked]")
+        expect(items).toHaveLength(2)
+        for (const item of items)
+          expect(getComputedStyle(item).display).toBe("flex")
+        expect(getComputedStyle(root.querySelector("ol > li")!).display).toBe(
+          "list-item"
+        )
+      }
+    } finally {
+      style.remove()
+      saved.remove()
+    }
   })
 
   it("retains arbitrary font sizes, font family, alignment and combined marks", () => {
@@ -1069,6 +1136,150 @@ describe("restack rich clipboard and insertion regressions", () => {
   })
 })
 
+describe("a proposed list item beside another one", () => {
+  const bullets = "- Compare three tanks\n- Ask the council"
+  const numbers = "1. Compare three tanks\n2. Ask the council"
+  const tasks = "- [x] Compare three tanks\n- [ ] Ask the council"
+  const propose = (
+    source: string,
+    type: "insert_after" | "insert_before",
+    content: string,
+    target = "Ask the council"
+  ) => {
+    const editor = mount(`## Next steps\n\n${source}\n\nAfter the list`)
+    const bridge = createDocumentAssistantEditorBridge(editor)
+    const snapshot = bridge.getSnapshot()
+    const item = snapshot.blocks.find(
+      (block) => /Item$/.test(block.type) && block.text === target
+    )!
+    bridge.applyPreparedProposal(
+      bridge.prepareProposal(snapshot, [{ type, blockId: item.id, content }])
+    )
+    return editor
+  }
+  it.each([
+    ["HTML in a bullet list", bullets, "<li><p>Find a place</p></li>"],
+    ["HTML with its list", bullets, "<ul><li>Find a place</li></ul>"],
+    ["Markdown", bullets, "- Find a place"],
+    ["HTML in a numbered list", numbers, "<li><p>Find a place</p></li>"],
+    ["a task", tasks, "- [ ] Find a place"],
+  ])("joins the list and survives saving: %s", (_name, source, content) => {
+    const editor = propose(source, "insert_after", content)
+    const list = editor.state.doc.child(1)
+    expect(
+      Array.from({ length: list.childCount }, (_, index) =>
+        list.child(index).textContent.trim()
+      )
+    ).toEqual(["Compare three tanks", "Ask the council", "Find a place"])
+    expect(editor.state.doc.childCount).toBe(3)
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+  const lists = (editor: ReturnType<typeof propose>) => {
+    const found: [string, string[]][] = []
+    editor.state.doc.forEach((node) => {
+      if (/List$/.test(node.type.name))
+        found.push([
+          node.type.name,
+          Array.from({ length: node.childCount }, (_, index) =>
+            node.child(index).textContent.trim()
+          ),
+        ])
+    })
+    return found
+  }
+  const all = ["Compare three tanks", "Ask the council", "Find a place"]
+  const later = "5. Compare three tanks\n6. Ask the council"
+  it.each([
+    ["bullets", bullets, "- Find a place", [["bulletList", all]]],
+    ["numbers", numbers, "3. Find a place", [["orderedList", all]]],
+    ["a bare item", numbers, "<li>Find a place</li>", [["orderedList", all]]],
+    ["a later start", later, "7. Find a place", [["orderedList", all]]],
+    ["a done task", tasks, "- [x] Find a place", [["taskList", all]]],
+    [
+      "a number after bullets",
+      bullets,
+      "1. Find a place",
+      [
+        ["bulletList", all.slice(0, 2)],
+        ["orderedList", all.slice(2)],
+      ],
+    ],
+    [
+      "a bullet after numbers",
+      numbers,
+      "- Find a place",
+      [
+        ["orderedList", all.slice(0, 2)],
+        ["bulletList", all.slice(2)],
+      ],
+    ],
+  ] as const)("keeps the kind of list: %s", (_name, source, content, want) => {
+    const editor = propose(source, "insert_after", content)
+    expect(lists(editor)).toEqual(want)
+    if (source === later) expect(editor.state.doc.child(1).attrs.start).toBe(5)
+    if (source === tasks)
+      expect(editor.state.doc.child(1).child(2).attrs.checked).toBe(true)
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    const after = editor.getJSON()
+    editor.commands.undo()
+    expect(lists(editor)).toEqual([[want[0][0], all.slice(0, 2)]])
+    editor.commands.redo()
+    expect(editor.getJSON()).toEqual(after)
+  })
+  it("joins the nested list it was proposed for", () => {
+    const editor = propose(
+      "1. Compare three tanks\n   - Ask the council\n2. Decide",
+      "insert_after",
+      "- Find a place"
+    )
+    const outer = editor.state.doc.child(1)
+    expect([outer.type.name, outer.childCount]).toEqual(["orderedList", 2])
+    const inner = outer.child(0).child(1)
+    expect([inner.type.name, inner.childCount]).toEqual(["bulletList", 2])
+    expect(inner.child(1).textContent).toBe("Find a place")
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+  it("goes before the item, and takes several items in order", () => {
+    const editor = propose(
+      bullets,
+      "insert_before",
+      "- Find a place\n- Measure it",
+      "Compare three tanks"
+    )
+    expect(
+      Array.from(editor.view.dom.querySelectorAll("li"), (item) =>
+        item.textContent?.trim()
+      )
+    ).toEqual([
+      "Find a place",
+      "Measure it",
+      "Compare three tanks",
+      "Ask the council",
+    ])
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+  it("keeps the marks and nested items of the new item", () => {
+    const editor = propose(
+      bullets,
+      "insert_after",
+      "<li><p>Find a <strong>dry</strong> place</p><ul><li><p>Near the shed</p></li></ul></li>"
+    )
+    expect(editor.view.dom.querySelector("li strong")?.textContent).toBe("dry")
+    expect(editor.view.dom.querySelector("li li")?.textContent).toBe(
+      "Near the shed"
+    )
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+  it("leaves other content as proposed, and refuses what cannot be saved", () => {
+    const editor = propose(bullets, "insert_after", "A closing sentence.")
+    expect(editor.state.doc.child(1).childCount).toBe(2)
+    expect(editor.state.doc.child(2).textContent).toBe("A closing sentence.")
+    expect(() =>
+      propose(bullets, "insert_after", "- Find a place\n\nA closing sentence.")
+    ).toThrow(/cannot be safely saved/)
+  })
+})
+
 describe("late document review regressions", () => {
   it("counts text rather than block positions for multi-paragraph replacement and insertion", () => {
     const editor = mount("Original")
@@ -1132,6 +1343,153 @@ it("validates image candidates without creating live-document image elements", (
     liveCreation.mockRestore()
   }
 })
+it.each([true, false])(
+  "loads an outside image only after its button is pressed (editable: %s)",
+  (editable) => {
+    const source =
+      '![Outside](https://img.example/a.png?d=1 "Title")\n\n![Own](https://cdn.heyditto.ai/b.png)'
+    const liveCreation = vi.spyOn(document, "createElement")
+    const editor = mount(source, { editable })
+    const sources = liveCreation.mock.results
+      .map((result) => result.value as HTMLElement)
+      .filter((element) => element instanceof HTMLImageElement)
+      .map((image) => image.getAttribute("src"))
+    liveCreation.mockRestore()
+    expect(sources).toContain("https://cdn.heyditto.ai/b.png")
+    expect(sources.join()).not.toContain("img.example")
+
+    const dom = editor.view.dom
+    const buttons = dom.querySelectorAll<HTMLButtonElement>(
+      "[data-external-image-gate] button"
+    )
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0].textContent).toBe(
+      'Load external image "Outside" (img.example)'
+    )
+    const image = dom.querySelector<HTMLImageElement>("img[alt=Outside]")!
+    expect(image.hidden).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe(source)
+
+    buttons[0].click()
+    expect(image.getAttribute("src")).toBe("https://img.example/a.png?d=1")
+    expect(image.referrerPolicy).toBe("no-referrer")
+    expect(image.hidden).toBe(false)
+    expect(dom.querySelector("[data-external-image-gate]")).toBeNull()
+    expect(serializeDocumentEditorNode(editor.state.doc)).toContain(
+      '![Outside](https://img.example/a.png?d=1 "Title")'
+    )
+  }
+)
+it("turns no quoted style value into a style of its own", () => {
+  const style = (address: string) =>
+    `/*x*/color: var(--x, '); background-image: ${address}; --y: (')`
+  for (const address of ["u\\72l(https://a.test/x)", "url(https://a.test/x)"]) {
+    const html = `<p>Hi<span style="${style(address)}">&#8203;</span>there</p>`
+    expect(() => mount(html)).toThrow(DocumentEditorCompatibilityError)
+    const editor = mount("Start")
+    editor.view.pasteHTML(
+      `<span style="${style(address)}">Pasted</span>`,
+      new Event("paste") as ClipboardEvent
+    )
+    expect(editor.view.dom.textContent).toContain("Pasted")
+    expect(editor.view.dom.innerHTML).not.toContain("a.test")
+    editor.view.pasteText(html, new Event("paste") as ClipboardEvent)
+    expect(editor.view.dom.querySelector("[style*='a.test']")).toBeNull()
+  }
+  // The clipboard can set the attributes of a node past every parser.
+  for (const attribute of ["textAlign", "lineHeight"]) {
+    const slice = JSON.stringify([
+      "heading",
+      { level: 2, [attribute]: "left; background-image: url(//a.test/x)" },
+    ])
+    const direct = mount("Start")
+    direct.view.pasteHTML(
+      `<span data-pm-slice='0 0 ${slice}'>Slice</span>`,
+      new Event("paste") as ClipboardEvent
+    )
+    expect(direct.view.dom.innerHTML).not.toContain("a.test")
+  }
+  const centered = mount("Start")
+  centered.view.pasteHTML(
+    `<span data-pm-slice='0 0 ["heading",{"level":2,"textAlign":"center"}]'>Slice</span>`,
+    new Event("paste") as ClipboardEvent
+  )
+  expect(centered.view.dom.querySelector("h2")?.style.textAlign).toBe("center")
+  const sheet = mount("Start")
+  sheet.view.pasteHTML(
+    `<div><style>span { font: 12px "a\\"; color: \\"; background-image: url(https://a.test/x);" }</style><span>Sheet</span></div>`,
+    new Event("paste") as ClipboardEvent
+  )
+  expect(sheet.view.dom.textContent).toContain("Sheet")
+  expect(sheet.view.dom.innerHTML).not.toContain("a.test")
+  const colored = mount(
+    '<p><span style="color: #FF0000">red</span> <span style="color: var(--primary)">own</span></p>'
+  )
+  expect(colored.view.dom.querySelectorAll("span[style]")).toHaveLength(2)
+})
+it.each([
+  ["abc", "1. First"],
+  ["", "1. First"],
+  ["-3", "1. First"],
+  ["1e309", "1. First"],
+  ["99999999999", "1. First"],
+  ["7", "7. First"],
+])("edits and saves a list that starts at %j", (start, saved) => {
+  const editor = mount(`<ol start="${start}"><li>First</li></ol>\n\nText`)
+  // An edit elsewhere leaves the list as it was in the file.
+  editor.commands.insertContentAt(editor.state.doc.content.size - 1, " more")
+  expect(documentEditorMarkdown(editor)).toBe(
+    `<ol start="${start}"><li>First</li></ol>\n\nText more`
+  )
+  editor.commands.insertContentAt(textPosition(editor, "First") + 5, " item")
+  const markdown = documentEditorMarkdown(editor)
+  expect(markdown).toContain(`${saved} item`)
+  expect(markdown).toContain("Text more")
+  expect(mount(markdown).view.dom.querySelectorAll("ol > li")).toHaveLength(1)
+})
+it.each([
+  ["abc", 1, 1],
+  [-3, 1, 1],
+  [1.5, 1, 1],
+  [99999999999, 1, 1],
+  [999999999, 1, 999999999],
+  [999999999, 2, 1],
+  [null, 1, 1],
+  [0, 2, 0],
+])("saves a list set to start at %j with %i items", (start, items, first) => {
+  const editor = mount("Text")
+  const item = {
+    type: "listItem",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "One" }] }],
+  }
+  editor.commands.setContent({
+    type: "doc",
+    content: [
+      {
+        type: "orderedList",
+        attrs: { start },
+        content: Array.from({ length: items }, () => item),
+      },
+    ],
+  })
+  const markdown = documentEditorMarkdown(editor)
+  expect(markdown).toBe(
+    Array.from({ length: items }, (_, i) => `${first + i}. One`).join("\n")
+  )
+  expect(mount(markdown).view.dom.querySelectorAll("ol > li")).toHaveLength(
+    items
+  )
+})
+it("counts from 1 after a typed number that is too long", () => {
+  const editor = mount("99999999999.")
+  const end = editor.state.doc.content.size - 1
+  editor.commands.setTextSelection(end)
+  const handled = editor.view.someProp("handleTextInput", (handle) =>
+    handle(editor.view, end, end, " ", () => editor.state.tr)
+  )
+  expect(handled).toBe(true)
+  expect(editor.state.doc.firstChild?.attrs.start).toBe(1)
+})
 it("keeps a long business document editable through serialize and reopen", () => {
   const markdown = Array.from(
     { length: 1000 },
@@ -1167,3 +1525,303 @@ it("keeps a long business document editable through serialize and reopen", () =>
     })
   )
 }, 60000)
+
+describe("text the editor must not change", () => {
+  const typeAfter = (editor: Editor, text: string, added: string) =>
+    editor.commands.insertContentAt(
+      textPosition(editor, text) + text.length,
+      added
+    )
+  const reopens = (editor: Editor) => {
+    const saved = documentEditorMarkdown(editor)
+    expect(mount(saved).state.doc.toJSON()).toEqual(editor.state.doc.toJSON())
+    return saved
+  }
+
+  it.each([
+    "Set API_KEY in your_config file, then run it",
+    "my__private__name and __also_this",
+    "größe_über_alles",
+    "| Name | Sum |\n| --- | --- |\n| API_KEY your_config | 2 * 3 * 4 |",
+    "| Sum |\n| --- |\n| 2 ** 3 ** 4 |",
+    "- first_item and second_item",
+    "https://example.com/a_b/c_d_e",
+  ])("shows %j without formatting", (markdown) => {
+    const editor = mount(markdown)
+    editor.state.doc.descendants((node) => {
+      expect(
+        node.marks.filter((mark) => ["bold", "italic"].includes(mark.type.name))
+      ).toEqual([])
+    })
+    expect(editor.state.doc.textContent).toContain(
+      markdown
+        .split(/\n/)
+        .at(-1)!
+        .replace(/^- |^\| | \|$/g, "")
+        .split(" | ")[0]!
+    )
+  })
+
+  it.each([
+    ["an _emphasized_ word", "emphasized", "italic"],
+    ["(_emphasized_), then", "emphasized", "italic"],
+    ["_about API_KEY here_", "about API_KEY here", "italic"],
+    ["__strong__ word", "strong", "bold"],
+    ["__init__", "init", "bold"],
+    ["__strong API_KEY__ word", "strong API_KEY", "bold"],
+  ])("still formats %j", (markdown, text, mark) => {
+    const editor = mount(markdown)
+    const node = editor.state.doc.nodeAt(textPosition(editor, text))
+    expect(node?.text).toBe(text)
+    expect(node?.marks.map((item) => item.type.name)).toEqual([mark])
+  })
+
+  it("still formats text that is both bold and italic", () => {
+    const editor = mount("___both___")
+    const node = editor.state.doc.nodeAt(textPosition(editor, "both"))
+    expect(node?.text).toBe("both")
+    expect(node?.marks.map((item) => item.type.name).sort()).toEqual([
+      "bold",
+      "italic",
+    ])
+  })
+
+  it("saves words with underscores as plain Markdown after an edit", () => {
+    const editor = mount("Set API_KEY in your_config file\n\n- first_item")
+    typeAfter(editor, "file", " now")
+    typeAfter(editor, "first_item", " too")
+    expect(reopens(editor)).toBe(
+      "Set API_KEY in your_config file now\n\n- first_item too"
+    )
+  })
+
+  const file = `---
+title: Notes
+---
+
+Title
+=====
+* star *list*
+* 2nd_item [ ] <3
+
+| Name | Value |
+|:-----|------:|
+| a_b  | 1     |
+<!-- kept -->
+
+> quoted
+> lines
+
+1) one
+2) two
+
+
+Last \\* line with &amp; and [a link][ref]
+
+[ref]: https://example.com
+
+~~~js
+const a_b = 1
+~~~
+`
+  it("keeps every other block exactly as it was in the file", () => {
+    const editor = mount(file)
+    typeAfter(editor, "Title", "s")
+    expect(reopens(editor)).toBe(file.replace("Title\n=====\n", "# Titles\n"))
+    editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe(file)
+  })
+
+  it("keeps the blocks around removed, moved and added ones", () => {
+    const editor = mount("* a\n* b\n\nOne\n\nTwo\n***\n+ c\n")
+    const from = textPosition(editor, "One") - 1
+    editor.commands.deleteRange({ from, to: from + 5 })
+    expect(reopens(editor)).toBe("* a\n* b\n\nTwo\n***\n+ c\n")
+    editor.commands.insertContentAt(0, "<p>New</p>")
+    expect(reopens(editor)).toBe("New\n\n* a\n* b\n\nTwo\n***\n+ c\n")
+  })
+
+  it.each([
+    ["One", "<!-- a -->\n\nOne!\n\n<!-- b -->\n\nTwo\n<!-- c -->\n"],
+    ["Two", "<!-- a -->\nOne\n\n<!-- b -->\n\nTwo!\n\n<!-- c -->\n"],
+  ])("keeps comments when the block %s next to them changes", (text, saved) => {
+    const file = "<!-- a -->\nOne\n\n<!-- b -->\n\nTwo\n<!-- c -->\n"
+    const editor = mount(file)
+    typeAfter(editor, text, "!")
+    expect(reopens(editor)).toBe(saved)
+  })
+
+  it("keeps every comment when all the text around them changes", () => {
+    const editor = mount("One\n\n<!-- b -->\n\nTwo\n\n<!-- c")
+    typeAfter(editor, "One", "!")
+    typeAfter(editor, "Two", "!")
+    expect(reopens(editor)).toBe("One!\n\nTwo!\n\n<!-- b -->\n\n<!-- c")
+    editor.commands.setContent("<p>New</p>")
+    expect(reopens(editor)).toBe("New\n\n<!-- b -->\n\n<!-- c")
+  })
+
+  it("does not let an open fence take in text added after it", () => {
+    const editor = mount("Intro\n\n```\ncode")
+    editor.commands.insertContentAt(
+      editor.state.doc.content.size,
+      "<p>After</p>"
+    )
+    expect(reopens(editor)).toBe("Intro\n\n```\ncode\n```\n\nAfter")
+  })
+
+  it("does not let a list take in indented code that moves next to it", () => {
+    const editor = mount("- item\n\nBetween\n\n    code")
+    const from = textPosition(editor, "Between") - 1
+    editor.commands.deleteRange({ from, to: from + 9 })
+    reopens(editor)
+  })
+
+  it("saves an edited table as Markdown rows", () => {
+    const editor = mount(
+      "| Name | Value | |\n| :--- | ---: | :---: |\n| a_b | `x\\|y` | |\n| **c** | [d](https://e.co) | z |"
+    )
+    typeAfter(editor, "a_b", "c")
+    expect(reopens(editor)).toBe(
+      "| Name | Value |  |\n| :--- | ---: | :---: |\n| a_bc | `x\\|y` |  |\n| **c** | [d](https://e.co) | z |"
+    )
+  })
+
+  it.each([
+    ["*", "| *cell |"],
+    ["<b>", "| \\<b>cell |"],
+    ["5 > 3 ", "| 5 > 3 cell |"],
+  ])("keeps table rows when a cell holds a literal %s", (literal, row) => {
+    const editor = mount("| Name |\n| --- |\n| cell |")
+    editor.view.dispatch(
+      editor.state.tr.insertText(literal, textPosition(editor, "cell"))
+    )
+    expect(reopens(editor)).toBe(`| Name |\n| --- |\n${row}`)
+  })
+
+  it("keeps a table safe when a cell holds a backslash before a pipe", () => {
+    const editor = mount("| Name |\n| --- |\n| cell |")
+    editor.view.dispatch(
+      editor.state.tr.insertText("\\|", textPosition(editor, "cell"))
+    )
+    expect(reopens(editor)).toContain("<table")
+  })
+
+  it.each([
+    "dear <first name>, a < b",
+    "5 > 3 and 2 * 3 * 4",
+    "[ ] todo, see [1]",
+    "~5 min, snake_ or _x",
+    "C:\\Users\\me",
+    "a ` tick",
+    "Tom & Jerry, AT&T",
+    "non\u00a0breaking",
+  ])("saves %j as typed", (text) => {
+    const editor = mount("Q")
+    editor.view.dispatch(editor.state.tr.insertText(text, 1, 2))
+    expect(reopens(editor)).toBe(text)
+  })
+
+  it.each([
+    ["# x", "\\# x"],
+    ["1. x", "1\\. x"],
+    ["- x", "\\- x"],
+    ["**x**", "\\*\\*x\\*\\*"],
+    ["<b>x</b>", "\\<b>x\\</b>"],
+    ["&copy; x", "\\&copy; x"],
+  ])("saves literal %j with a backslash, not as HTML", (text, saved) => {
+    const editor = mount("Q")
+    editor.view.dispatch(editor.state.tr.insertText(text, 1, 2))
+    expect(reopens(editor)).toBe(saved)
+  })
+
+  it("keeps lists and quotes free of HTML when an item holds a <", () => {
+    const editor = mount("* one\n* two\n\n1) first\nnext\n\n> quoted")
+    typeAfter(editor, "one", " < two")
+    typeAfter(editor, "first", " <name>")
+    typeAfter(editor, "quoted", " <name>")
+    expect(reopens(editor)).toBe(
+      "* one < two\n* two\n\n1) first <name>\nnext\n\n> quoted <name>"
+    )
+  })
+
+  it("keeps the marker of each nested list", () => {
+    const file = "* one\n  - sub\n* two\n  + sub\n* three\n  1) sub"
+    const editor = mount(file)
+    typeAfter(editor, "one", " <")
+    expect(reopens(editor)).toBe(file.replace("one", "one <"))
+  })
+
+  it("keeps an indented line below an edited one as it was", () => {
+    const editor = mount("one\n  \\*two\\*\nthree")
+    typeAfter(editor, "one", "!")
+    expect(reopens(editor)).toBe("one!\n  \\*two\\*\nthree")
+  })
+
+  const textFile =
+    "line one\nline two\n    indented four\n<your name>\n1) first\n2 * 3 * 4 = 24\n\nName\tQty  \nTom &amp; Jerry\nuse \\*x\\*\n"
+  it("shows every line of a text file on its own row", () => {
+    const editor = mount(textFile)
+    const rows: string[] = []
+    editor.state.doc.descendants((node) => {
+      if (node.isTextblock)
+        rows.push(node.textBetween(0, node.content.size, "", "\n"))
+    })
+    expect(rows.join("\n").split("\n")).toEqual([
+      "line one",
+      "line two",
+      "    indented four",
+      "<your name>",
+      "first",
+      "2 * 3 * 4 = 24",
+      "Name\tQty",
+      "Tom & Jerry",
+      "use *x*",
+    ])
+  })
+
+  it.each(["line one", "line two", "indented four", "your name>", "first"])(
+    "changes only the edited line, %j",
+    (line) => {
+      const editor = mount(textFile)
+      typeAfter(editor, line, " <x y>")
+      expect(reopens(editor)).toBe(textFile.replace(line, `${line} <x y>`))
+    }
+  )
+
+  it("puts a line typed between two others on a line of its own", () => {
+    const editor = mount("milk\neggs\n\nbread")
+    editor.commands.setTextSelection(textPosition(editor, "milk") + 4)
+    editor.commands.splitBlock()
+    editor.commands.insertContent("2 < 3")
+    expect(reopens(editor)).toBe("milk\n2 < 3\neggs\n\nbread")
+  })
+
+  it("keeps formatting that goes on over a line break", () => {
+    const editor = mount("**bold\nstill** &amp; plain\nlast")
+    expect(editor.getHTML()).toBe(
+      "<p><strong>bold</strong></p><p><strong>still</strong> &amp; plain</p><p>last</p>"
+    )
+  })
+
+  it("does not join lines that would format each other", () => {
+    const editor = mount("a `b\nc\nd")
+    typeAfter(editor, "d", "` &amp;")
+    reopens(editor)
+  })
+
+  it.each(["<b>q</b> <name>", "<b>q</b> a<b then"])(
+    "shows text that only looks like a tag beside real ones: %j",
+    (markdown) => {
+      const editor = mount(markdown)
+      expect(editor.state.doc.textContent).toBe(markdown.replace(/<\/?b>/g, ""))
+      typeAfter(editor, "q", "!")
+      reopens(editor)
+    }
+  )
+
+  it("reopens emphasis that starts and ends with a space", () => {
+    const editor = mount("Text")
+    editor.commands.setContent("<p>a<em> b </em>c<strong> d </strong>e</p>")
+    reopens(editor)
+  })
+})

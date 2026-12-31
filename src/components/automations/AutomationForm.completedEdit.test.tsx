@@ -98,6 +98,13 @@ describe("AutomationForm completed_by_limit edit behavior", () => {
       </QueryClientProvider>
     ))
 
+    // The Edit button that opened this is gone, so focus lands on the title.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Edit automation" })
+      )
+    )
+
     const submit = screen.getByRole("button", { name: /save/i })
     fireEvent.click(submit)
 

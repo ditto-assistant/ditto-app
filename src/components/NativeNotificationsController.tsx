@@ -13,6 +13,7 @@ import {
   AgentJobListResponseSchema,
   type AgentJobStatus,
 } from "@/api/agentJobs"
+import { NOT_SHOWN } from "@/api/chatToolApprovals"
 import {
   registerLiveActivityToken,
   registerNativeNotificationDevice,
@@ -24,6 +25,7 @@ import {
 } from "@/hooks/toolApprovalDecisions"
 import type { FileNotification } from "@/api/notifications"
 import { useAuth } from "@/hooks/useAuth"
+import { useT } from "@/i18n"
 import {
   refreshInboxNotification,
   refreshNotificationInbox,
@@ -129,6 +131,7 @@ export default function NativeNotificationsController() {
   if (!isNativePlatform()) return null
 
   const auth = useAuth()
+  const t = useT()
   const jobsQuery = useDittoQuery({
     queryKey: "native-live-activity-jobs",
     url: (userID) => `/api/v2/users/${userID}/agent/jobs?limit=50`,
@@ -221,10 +224,8 @@ export default function NativeNotificationsController() {
       return
     }
     const jobTarget = jobTargetFromData(push.data)
-    const id =
-      dataString(data, "notificationId", "notification_id") ||
-      push.id ||
-      `${Date.now()}`
+    const serverId = dataString(data, "notificationId", "notification_id")
+    const id = serverId || push.id || `${Date.now()}`
     const title = copy.title || "Ditto update"
     const body = copy.body || "Something changed."
     const completion =
@@ -255,6 +256,7 @@ export default function NativeNotificationsController() {
               : openNotificationFromData(push.data, parsed)
         : undefined,
       provisional,
+      serverId: serverId || undefined,
     })
   }
 
@@ -376,21 +378,25 @@ export default function NativeNotificationsController() {
               event.actionId,
               notificationData(event.notification.data)
             )
-            if (resolved?.kind === "approve") {
-              void allowToolApproval(resolved.approvalId, {
-                fromNotification: true,
-              }).finally(() => {
-                void refreshNotificationInbox()
-              })
-              return
-            }
-            if (resolved?.kind === "approve-15m") {
-              void allowToolApproval(resolved.approvalId, {
-                fromNotification: true,
-                grantDurationMinutes: resolved.grantDurationMinutes,
-              }).finally(() => {
-                void refreshNotificationInbox()
-              })
+            if (
+              resolved?.kind === "approve" ||
+              resolved?.kind === "approve-15m"
+            ) {
+              // It says itself what came of it. The list stays closed: it
+              // would cover that.
+              void allowToolApproval(
+                resolved.approvalId,
+                {
+                  // The phone's own notification shows no row.
+                  shownMark: NOT_SHOWN,
+                  fromNotification: true,
+                  grantDurationMinutes:
+                    resolved.kind === "approve-15m"
+                      ? resolved.grantDurationMinutes
+                      : undefined,
+                },
+                t
+              )
               return
             }
             if (resolved?.kind === "deny") {

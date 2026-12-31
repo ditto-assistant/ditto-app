@@ -18,6 +18,7 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  readableRunError,
   reconnectTarget,
   runAgainFixes,
   runDecision,
@@ -715,6 +716,7 @@ describe("a failed run", () => {
     expect(f).toEqual({
       reason: REASON,
       code: "output_format",
+      codeStep: false,
       step: { number: 1, name: "Research and compare pricing" },
       // The step is named above it; the detail is what went wrong.
       detail: DETAIL,
@@ -767,6 +769,25 @@ describe("a failed run", () => {
     expect(f.detail).toBe("timed out")
     expect(f.reason).toBe("")
     expect(runAgainFixes(f)).toBe(false)
+  })
+
+  it.each([
+    ["step 0 (Step 1) failed: boom", "step 1 (Step 1) failed: boom"],
+    ["step 9 (A (b)) failed: x", "step 10 (A (b)) failed: x"],
+    [
+      "step 0 (Send) failed after approval: x",
+      "step 1 (Send) failed after approval: x",
+    ],
+    [
+      'sub-workflow "Digest" child failed: step 1 (Read) failed: x',
+      'sub-workflow "Digest" child failed: step 2 (Read) failed: x',
+    ],
+    // Only the runner's own prefix counts from zero.
+    ["step 1 (Read): needs a goal", "step 1 (Read): needs a goal"],
+    ["Error: step 0 (Read) failed: x", "Error: step 0 (Read) failed: x"],
+    ["", ""],
+  ])("numbers the step from one in %j", (stored, shown) => {
+    expect(readableRunError(stored)).toBe(shown)
   })
 
   it("has no step to name for a failure outside any step", () => {

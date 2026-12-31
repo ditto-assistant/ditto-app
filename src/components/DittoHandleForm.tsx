@@ -6,13 +6,9 @@ import {
   createUniqueId,
   Show,
 } from "solid-js"
+import { normalizeHandleInput } from "@/lib/normalizeHandleInput"
 import { toast } from "@/lib/toast"
-import {
-  HANDLE_MAX_LENGTH,
-  handleFromInput,
-  type HandleResponse,
-  validateDittoHandle,
-} from "@/api/handle"
+import { type HandleResponse, validateDittoHandle } from "@/api/handle"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useSetDittoHandle } from "@/hooks/useUser"
@@ -74,13 +70,10 @@ export const DittoHandleForm = (props: {
             value={draft()}
             onInput={(event) => {
               // Drop a typed "@" here so it never counts against the cap.
-              const value = handleFromInput(event.currentTarget.value)
-              if (value !== event.currentTarget.value)
-                event.currentTarget.value = value
+              const value = normalizeHandleInput(event.currentTarget)
               setDraft(value)
             }}
             class="h-10 pl-7 font-mono"
-            maxlength={HANDLE_MAX_LENGTH}
             aria-invalid={shownProblem() ? "true" : undefined}
             aria-describedby={hintId}
             autocapitalize="none"

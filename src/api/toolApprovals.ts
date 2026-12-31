@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { RequestedBySchema, type ShownMark } from "@/api/chatToolApprovals"
+import { SendPresentationSchema } from "@/api/sendPresentation"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -57,6 +59,19 @@ const ToolApprovalSchema = z.object({
   computerTargetOrigin: z.string().nullish().catch("").default(""),
   screenshotUrl: z.string().nullish().catch("").default(""),
   canGrantScoped: z.boolean().nullish().catch(false).default(false),
+  /** Set on a pending call that was opened again (see chatToolApprovals). */
+  note: z.string().nullish().catch(undefined),
+  noteCode: z.string().nullish().catch(undefined),
+  /** Stands for the tool this row describes. Approving sends it back. */
+  shownMark: z.string().nullish().catch(undefined),
+  /** The chat it waits in, only for a person who may open that chat. */
+  chat: z
+    .object({ graphId: z.string(), sessionId: z.string().trim().min(1) })
+    .nullish()
+    .catch(undefined),
+  requestedBy: RequestedBySchema,
+  /** A send in words, as its chat card shows it. */
+  presentation: SendPresentationSchema.nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
@@ -104,7 +119,8 @@ export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
  */
 export async function approveToolApproval(
   id: string,
-  options?: {
+  options: {
+    shownMark: ShownMark
     passkeyProof?: string
     grantDurationMinutes?: number
     fromNotification?: boolean
@@ -112,17 +128,19 @@ export async function approveToolApproval(
 ): Promise<ToolApproval> {
   const body: {
     passkeyProof?: string
+    shownMark?: string
     grantDurationMinutes?: number
     fromNotification?: boolean
   } = {}
-  if (options?.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (options.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (options.shownMark) body.shownMark = options.shownMark
   if (
-    typeof options?.grantDurationMinutes === "number" &&
+    typeof options.grantDurationMinutes === "number" &&
     options.grantDurationMinutes > 0
   ) {
     body.grantDurationMinutes = options.grantDurationMinutes
   }
-  if (options?.fromNotification) {
+  if (options.fromNotification) {
     body.fromNotification = true
   }
   return fetchDittoAPIOrThrow(

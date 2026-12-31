@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage spreadsheets while they’re open",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Rename or delete from the spreadsheet",
+          "description": "You can now rename or delete a spreadsheet without leaving it. Renaming keeps the workbook open with its undo history and unsaved edits, and Details identifies it as a spreadsheet."
+        }
+      ]
+    }
+  ]
+}

@@ -194,6 +194,23 @@ export function resolveLocalBrowserEngine(
   )
 }
 
+function describeSitePermission(permission: string, kinds: string[]): string {
+  switch (permission) {
+    case "geolocation":
+      return "use your location"
+    case "notifications":
+      return "send you notifications"
+    case "clipboard-read":
+      return "read your clipboard"
+    default:
+      if (kinds.length === 1 && kinds[0] === "audio") {
+        return "use your microphone"
+      }
+      if (kinds.length === 1 && kinds[0] === "video") return "use your camera"
+      return "use your camera and microphone"
+  }
+}
+
 interface RegisterLocalBrowserOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
@@ -210,6 +227,8 @@ interface RegisterLocalBrowserOptions {
     taskLabel?: string
   }) => void
   onAutonomousSocialOriginsChange?: (origins: string[]) => void
+  /** Called after the person turns browser control on or off on this Mac. */
+  onBrowserControlChange?: () => void
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   waitForWidevineReady?: () => Promise<void>
@@ -604,6 +623,24 @@ export function registerLocalBrowser(
             if (revoking || closed || automationDriving) return false
             return result.response === 1
           },
+          confirmSitePermission: async (req: {
+            origin: string
+            permission: string
+            kinds: string[]
+          }) => {
+            if (revoking || closed) return false
+            const result = await dialog.showMessageBox({
+              type: "question",
+              buttons: ["Don't allow", "Allow"],
+              defaultId: 0,
+              cancelId: 0,
+              title: "Allow site access?",
+              message: `Allow ${req.origin} to ${describeSitePermission(req.permission, req.kinds)}?`,
+              detail: "Ditto remembers your answer until it restarts.",
+            })
+            if (revoking || closed) return false
+            return result.response === 1
+          },
           onDownloadComplete: (record: Record<string, unknown>) => {
             if (record?.state !== "completed") return
             const savedPath =
@@ -622,6 +659,7 @@ export function registerLocalBrowser(
             app,
             BrowserWindow,
             WebContentsView,
+            dialog,
             ipcMain,
             session,
           },
@@ -1175,6 +1213,7 @@ export function registerLocalBrowser(
             }
             emitStatus(statusValue)
             comp.updateLocalPolicyState()
+            options.onBrowserControlChange?.()
             return { ok: true, value: statusValue }
           }
           case "discover":
