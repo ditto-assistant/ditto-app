@@ -695,15 +695,23 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
               ? findTarget(listed, target)
               : undefined
             : null
-        if (chat === undefined) return false
+        if (chat === undefined) {
+          send({
+            type: "notice",
+            text: "That chat isn’t listed now. Pick one.",
+          })
+          return false
+        }
         if (typeof raw !== "string" || raw.length > MAX_PROMPT_LENGTH)
           return false
         const text = raw.trim()
         const pictures = parseFiles(attached)
         if (openChatProblem(chatApp, target, text, pictures)) return false
         // One left behind must not go unnoticed.
-        if (Array.isArray(attached) && attached.length !== pictures.length)
+        if (Array.isArray(attached) && attached.length !== pictures.length) {
+          send({ type: "notice", text: "A picture can’t be sent. Remove it." })
           return false
+        }
         hide()
         // These need no permission: macOS opens them.
         const opening =
