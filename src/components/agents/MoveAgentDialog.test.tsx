@@ -338,9 +338,13 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     await waitFor(() => {
       flush()
       expect(company).not.toHaveAttribute("aria-disabled")
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to move agent"
+      )
     })
     fireEvent.click(company)
     flush()
+    expect(screen.queryByRole("alert")).toBeNull()
     expect(company).toBeChecked()
     expect(screen.getByTestId("move-agent-confirm")).toBeEnabled()
   })
