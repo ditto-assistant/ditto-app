@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See the answer you sent",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show your submitted choices on question cards",
+          "description": "After you answer a question card, it now shows the choices from your saved answer instead of reverting to the card’s original selection. Answers written in your own words no longer show stale choices, either."
+        }
+      ]
+    }
+  ]
+}

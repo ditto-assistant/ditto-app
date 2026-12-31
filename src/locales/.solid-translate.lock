@@ -95209,6 +95209,38 @@
     "Use Enter without repeating notification actions": {
       "hash": "1b18e681242d4753",
       "source": "Use Enter without repeating notification actions"
+    },
+    "After you answer a question card, it now shows the choices from your saved answer instead of reverting to the card’s original selection. Answers written in your own words no longer show stale choices, either.": {
+      "source": "After you answer a question card, it now shows the choices from your saved answer instead of reverting to the card’s original selection. Answers written in your own words no longer show stale choices, either.",
+      "hash": "e46b162f03aab3bb"
+    },
+    "See the answer you sent": {
+      "source": "See the answer you sent",
+      "hash": "a1bc86644f734c8c"
+    },
+    "Show your submitted choices on question cards": {
+      "source": "Show your submitted choices on question cards",
+      "hash": "a5d9d373a8bdb35d"
+    },
+    "More reliable agent and workflow updates": {
+      "hash": "1bfceadf62254988",
+      "source": "More reliable agent and workflow updates"
+    },
+    "Reports from workflows configured to post them now appear in chat. The app continues to hide completion notices for workflows that weren’t set to post reports.": {
+      "hash": "4e46fef7388ee132",
+      "source": "Reports from workflows configured to post them now appear in chat. The app continues to hide completion notices for workflows that weren’t set to post reports."
+    },
+    "Retry failed agent subject suggestions": {
+      "hash": "bd918c76a241e536",
+      "source": "Retry failed agent subject suggestions"
+    },
+    "See the workflow reports you asked to receive": {
+      "hash": "4d8b2e7baf876034",
+      "source": "See the workflow reports you asked to receive"
+    },
+    "When subject suggestions fail while editing an agent, you can now retry them directly.": {
+      "hash": "fde2b923e84fcaa9",
+      "source": "When subject suggestions fail while editing an agent, you can now retry them directly."
     }
   }
 }
