@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import type { Accessor } from "solid-js"
+import { type Accessor, createSignal } from "solid-js"
 import {
   MERGE_INTO_MAIN,
   mergeSpace,
@@ -13,6 +13,7 @@ import {
   graphAliasMatches,
   setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
@@ -39,17 +40,24 @@ export function useSpaceMergePreview(
     enabled: () => source() !== "" && into() !== "" && source() !== into(),
     staleTime: 0,
     retry: false,
+    // Another merge is running: show when it is done.
+    refetchInterval: (q) =>
+      q.state.data?.blocked === "space_merge_running" ? 10_000 : false,
   })
 }
 
 /**
  * Merge one of your Spaces into another and delete it. On success the Space
  * lists refresh before the promise resolves, and a person who was inside the
- * merged Space is moved into the one that received it.
+ * merged Space is moved into the one that received it. A large Space merges as
+ * a job: `queued` turns true, and the mutation settles when the job does, also
+ * after the dialog that started it has closed.
  */
 export function useMergeSpace() {
   const t = useT()
+  const auth = useAuth()
   const queryClient = useQueryClient()
+  const [queued, setQueued] = createSignal(false, { ownedWrite: true })
   const mutation = useMutation<
     SpaceMergeResult,
     Error,
@@ -60,7 +68,15 @@ export function useMergeSpace() {
     }
   >(() => ({
     mutationFn: async ({ sourceAppID, into, confirmName }) =>
-      unwrap(await mergeSpace({ sourceAppID, into, confirmName })),
+      unwrap(
+        await mergeSpace(
+          { sourceAppID, into, confirmName },
+          { userID: auth.user()?.uid, onQueued: () => setQueued(true) }
+        )
+      ),
+    onSettled: () => {
+      setQueued(false)
+    },
     onSuccess: async (result, input) => {
       // ?graph= may name the Space by app id, alias or storage kg id.
       const active = activeGraphAlias()
@@ -99,5 +115,5 @@ export function useMergeSpace() {
       })
     },
   }))
-  return mutation
+  return { mutation, queued }
 }
