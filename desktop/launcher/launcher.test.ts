@@ -265,6 +265,8 @@ describe("launcher view", () => {
       title: "Tide",
       artist: "",
       playing: true,
+      next: true,
+      previous: true,
       repeat: null,
       shuffle: null,
       art: "",

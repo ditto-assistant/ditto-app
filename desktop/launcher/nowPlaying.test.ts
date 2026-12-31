@@ -99,7 +99,32 @@ describe("what is playing", () => {
   })
 })
 
+describe("a look that fails", () => {
+  it("keeps the song once, and drops it when it fails again", async () => {
+    const { music, run } = player(song("Tide"))
+    await music.refresh()
+    run.mockRejectedValueOnce(new Error("busy"))
+    await music.refresh()
+    expect(music.now).toMatchObject({ title: "Tide", art: PNG })
+    await music.refresh()
+    run.mockRejectedValue(new Error("gone"))
+    await music.refresh()
+    expect(music.now).not.toBeNull()
+    await music.refresh()
+    expect(music.now).toBeNull()
+  })
+})
+
 describe("the buttons", () => {
+  it("leave out a skip that the app doesn't take, and never send it", async () => {
+    const { music, asked } = player(song("Live", { commands: [0, 1, 2] }))
+    await music.refresh()
+    expect(music.now && offered(music.now)).toEqual(["toggle"])
+    expect(await music.press("next")).toBe(false)
+    expect(await music.press("previous")).toBe(false)
+    expect(asked).toHaveLength(1)
+  })
+
   it("send what the shown state calls for, to the app it was shown for", async () => {
     const { music, mac, asked } = player(song("Tide"))
     await music.refresh()
@@ -172,6 +197,8 @@ describe("typing a command", () => {
     title: "Tide",
     artist: "",
     playing: true,
+    next: true,
+    previous: true,
     repeat: "off" as const,
     shuffle: null,
     art: "",

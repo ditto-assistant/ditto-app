@@ -246,7 +246,8 @@ export class MusicPlayer {
   private cover = ""
   /** A cover can come later than its song, and some songs have none. */
   private coverTries = 0
-  private failed = false
+  /** Failed looks in a row. */
+  private failures = 0
   /** The song Ditto starts over, for an app that has no loop to turn on. */
   private loop: string | null = null
   /** Ends a script that waits to start the song over. */
@@ -274,6 +275,8 @@ export class MusicPlayer {
       title: heard.title,
       artist: heard.artist,
       playing: heard.playing,
+      next: takes(NEXT),
+      previous: takes(PREVIOUS),
       repeat: takes(REPEAT)
         ? (REPEATS[heard.repeat] ?? "off")
         : this.loop === heard.song
@@ -306,6 +309,7 @@ export class MusicPlayer {
         return this.ask({ pid, send: now.playing ? PAUSE : PLAY })
       case "next":
       case "previous":
+        if (!now[command]) return false
         // Said out loud, skipping means being done with this one.
         this.endLoop()
         return this.ask({ pid, send: command === "next" ? NEXT : PREVIOUS })
@@ -371,7 +375,7 @@ export class MusicPlayer {
       const heard = parseHeard(
         await this.runScript(SCRIPT, JSON.stringify({ ...ask, song }), signal)
       )
-      this.failed = false
+      this.failures = 0
       ok = !!heard?.meant
       // Another look may have replaced the cover that this one left out.
       const known = !!song && heard?.song === song
@@ -388,10 +392,10 @@ export class MusicPlayer {
       if (signal?.aborted) return false
       // The script's own words could hold a title.
       const code = (error as { code?: unknown } | null)?.code
-      if (!this.failed)
+      if (!this.failures++)
         this.logError(`Could not ask what is playing (${String(code)})`)
-      this.failed = true
-      this.heard = null
+      // One failed look doesn't mean that the music stopped. Two could be hiding it.
+      if (this.failures > 1) this.heard = null
     }
     if (JSON.stringify(this.now) !== before) this.onChange()
     return ok

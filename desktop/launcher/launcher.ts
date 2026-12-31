@@ -804,7 +804,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         send({
           type: "notice",
           text: music.now
-            ? "Something else is playing now. Try again."
+            ? "Could not change what is playing. Try again."
             : "Nothing is playing now.",
         })
         return false

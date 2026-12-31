@@ -203,6 +203,9 @@ export interface NowPlaying {
   title: string
   artist: string
   playing: boolean
+  /** Whether the app takes a skip: a live stream has nowhere to go. */
+  next: boolean
+  previous: boolean
   /** Null when the app takes no word on it. */
   repeat: "off" | "one" | "all" | null
   shuffle: boolean | null

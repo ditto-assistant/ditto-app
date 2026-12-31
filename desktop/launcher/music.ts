@@ -26,10 +26,12 @@ const FILLER = /\b(the|this|that|a|my|song|songs|track|music|playback)\b/g
 
 /** Left out when the app doesn't say that it takes them. */
 export const offered = (music: NowPlaying): MusicCommand[] =>
-  MUSIC_COMMANDS.filter(
-    (command) =>
-      (command !== "repeat" || music.repeat !== null) &&
-      (command !== "shuffle" || music.shuffle !== null)
+  MUSIC_COMMANDS.filter((command) =>
+    command === "toggle"
+      ? true
+      : command === "next" || command === "previous"
+        ? music[command]
+        : music[command] !== null
   )
 
 export function commandTitle(command: MusicCommand, music: NowPlaying): string {
