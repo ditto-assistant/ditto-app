@@ -67,9 +67,17 @@ it("focuses the back button when the first topic opened waits for the map", asyn
   const back = screen.getByRole("button", { name: "All topics" })
   await waitFor(() => expect(document.activeElement).toBe(back))
 
+  const checkEnter = (button: HTMLElement) => {
+    expect
+      .soft(fireEvent.keyDown(button, { key: "Enter", repeat: true }))
+      .toBe(false)
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  }
+  checkEnter(back)
   fireEvent.click(back)
   flush()
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole("button", { name }))
   )
+  checkEnter(screen.getByRole("button", { name }))
 })
