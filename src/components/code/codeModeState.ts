@@ -8,6 +8,7 @@ import {
   persistCodeTaskPrefs,
   repoRefFromUrl,
 } from "./codeTasks"
+import { EMPTY_WORK_FILTER, type WorkFilter } from "./codeWorkList"
 
 /**
  * Cross-component state for Code mode. The context panel (in the rail, or
@@ -230,9 +231,55 @@ export function startCodeTask(
       setCodeWorkspace(scope.uid, target)
     }
   }
+  setStartPanel("new")
   nonce += 1
   setComposerRequest(nonce)
   requestCode()
+}
+
+/**
+ * What the start view shows: a new task (the default), the full pull request
+ * inbox, or your computers. In memory only, so Back from a pull request opened
+ * in the inbox returns to the inbox, and a reload starts clean.
+ */
+export type CodeStartPanel = "new" | "pull-requests" | "computers"
+const [startPanel, setStartPanel] = createSignal<CodeStartPanel>("new")
+export const codeStartPanel = startPanel
+
+export function showCodeStartPanel(
+  scope: { uid: string; kgID: string },
+  panel: CodeStartPanel
+): void {
+  if (scope.uid) clearCodeTask(scope.uid, scope.kgID)
+  setStartPanel(panel)
+  requestCode()
+}
+
+// The list's filters, shared by the sidebar and the phone page. Kept for this
+// visit only, and dropped when the account or space changes.
+const [filterState, setFilterState] = createSignal<{
+  scope: string
+  filter: WorkFilter
+} | null>(null)
+
+const filterScope = (uid: string, kgID: string) => JSON.stringify([uid, kgID])
+
+export function codeWorkFilter(uid: string, kgID: string): WorkFilter {
+  const current = filterState()
+  return current?.scope === filterScope(uid, kgID)
+    ? current.filter
+    : EMPTY_WORK_FILTER
+}
+
+export function updateCodeWorkFilter(
+  uid: string,
+  kgID: string,
+  patch: Partial<WorkFilter>
+): void {
+  setFilterState({
+    scope: filterScope(uid, kgID),
+    filter: { ...codeWorkFilter(uid, kgID), ...patch },
+  })
 }
 
 // Organize-menu preferences, shared by every mounted panel and the page's

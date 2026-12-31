@@ -7,7 +7,6 @@ type Queue = {
   filter: string
   page: number
   peopleOnly: boolean
-  focused?: boolean
   top: number
   listTop: number
   settledTop?: number

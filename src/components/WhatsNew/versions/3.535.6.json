@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read choice cards and Chat details more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show full choice descriptions",
+          "description": "Descriptions on choice cards now wrap onto multiple lines instead of being cut off. In Chat details, the Computers section now lines up with the search field above it."
+        }
+      ]
+    }
+  ]
+}

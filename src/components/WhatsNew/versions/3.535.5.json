@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow agent context loading",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get status while context loads or retries",
+          "description": "Loading agent context and retrying after a problem now expose their progress as a status, making these updates easier to follow with assistive technology."
+        }
+      ]
+    }
+  ]
+}

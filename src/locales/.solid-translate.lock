@@ -2,17 +2,117 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "{{count}}d": {
+      "hash": "6022a29d9150706c",
+      "source": "{{count}}d"
+    },
+    "{{count}}h": {
+      "hash": "0419aebec122e521",
+      "source": "{{count}}h"
+    },
+    "{{count}}m": {
+      "hash": "dfa02f1827e7eeb4",
+      "source": "{{count}}m"
+    },
+    "{{count}}w": {
+      "hash": "23a269817b0b2ad7",
+      "source": "{{count}}w"
+    },
+    "{{online}} of {{total}} computers online": {
+      "hash": "83e694ead44bf332",
+      "source": "{{online}} of {{total}} computers online"
+    },
     "A file with this name already exists. Choose another name and try again.": {
       "hash": "21876888a2c880b4",
       "source": "A file with this name already exists. Choose another name and try again."
+    },
+    "Anywhere": {
+      "hash": "911b14a9b9aeba4a",
+      "source": "Anywhere"
+    },
+    "Couldn't refresh remote sessions. Showing their last known status.": {
+      "hash": "b06493f6c2a0920f",
+      "source": "Couldn't refresh remote sessions. Showing their last known status."
+    },
+    "Failed, can resume": {
+      "hash": "9d481d71c933e268",
+      "source": "Failed, can resume"
+    },
+    "It works in its own sandbox and opens a pull request when it's done.": {
+      "hash": "e0dbf35ce6f4e948",
+      "source": "It works in its own sandbox and opens a pull request when it's done."
+    },
+    "Loading your work…": {
+      "hash": "1bc0bf3e19b4757d",
+      "source": "Loading your work…"
+    },
+    "More in Code": {
+      "hash": "02e4c1a2be35e1d9",
+      "source": "More in Code"
+    },
+    "Most recent": {
+      "hash": "7459b8690410d3da",
+      "source": "Most recent"
+    },
+    "My order": {
+      "hash": "94ae00f8fb08f5c7",
+      "source": "My order"
+    },
+    "No computers connected yet. Connect one from Devices to run tasks on it and see its sessions here.": {
+      "hash": "05cd23f016619e13",
+      "source": "No computers connected yet. Connect one from Devices to run tasks on it and see its sessions here."
+    },
+    "Nothing here yet.": {
+      "hash": "2de5247a982a1cd6",
+      "source": "Nothing here yet."
+    },
+    "Nothing here yet. Start a task and it shows up here.": {
+      "hash": "313ee961591045e0",
+      "source": "Nothing here yet. Start a task and it shows up here."
+    },
+    "Nothing matches.": {
+      "hash": "32ab4da69c2b250a",
+      "source": "Nothing matches."
     },
     "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed.": {
       "hash": "ac6fc1c2f4c3b1d9",
       "source": "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed."
     },
+    "Open the full pull request inbox": {
+      "hash": "793d6ba42e82a19a",
+      "source": "Open the full pull request inbox"
+    },
+    "Pin to top": {
+      "hash": "e961fa7ba88517f8",
+      "source": "Pin to top"
+    },
+    "Pull request inbox": {
+      "hash": "5d4c13c0b6b9a0ac",
+      "source": "Pull request inbox"
+    },
+    "Remove filter: {{name}}": {
+      "hash": "95a333d85a715c9c",
+      "source": "Remove filter: {{name}}"
+    },
+    "Router chats": {
+      "hash": "55698c9610dc4054",
+      "source": "Router chats"
+    },
+    "Run it on your computers instead": {
+      "hash": "0af38e1ec4b46618",
+      "source": "Run it on your computers instead"
+    },
     "Search history": {
       "hash": "df165949f5ddf03d",
       "source": "Search history"
+    },
+    "Sort and filter": {
+      "hash": "a7271336233a0d87",
+      "source": "Sort and filter"
+    },
+    "Sort projects by recent activity": {
+      "hash": "d6e0a4ba13c1645a",
+      "source": "Sort projects by recent activity"
     },
     "That name is taken": {
       "hash": "3c1863d35eba3107",
@@ -33,6 +133,14 @@
     "Top level": {
       "hash": "f61dd2542ac99ed5",
       "source": "Top level"
+    },
+    "Unread messages": {
+      "hash": "5b1aa0642d6f1299",
+      "source": "Unread messages"
+    },
+    "Untitled task": {
+      "hash": "77efbb465696944a",
+      "source": "Untitled task"
     },
     "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension.": {
       "hash": "9ff33a255c3d8ec5",
@@ -278,6 +386,10 @@
       "source": "{{person}} with {{agent}}",
       "hash": "5b788b5cdb0f716d"
     },
+    "What needs you": {
+      "hash": "a96eb5fe6a8720e8",
+      "source": "What needs you"
+    },
     "What this space decided, and why it must stay that way": {
       "source": "What this space decided, and why it must stay that way",
       "hash": "6c79c488625b2e43"
@@ -473,6 +585,10 @@
     "View, pause or revoke the computers on this account, and approve new ones.": {
       "source": "View, pause or revoke the computers on this account, and approve new ones.",
       "hash": "ead209d0afd702b4"
+    },
+    "Your computer": {
+      "hash": "493611954285e785",
+      "source": "Your computer"
     },
     "Your computers": {
       "source": "Your computers",
@@ -96189,6 +96305,42 @@
     "Show one way back": {
       "hash": "657159246192c760",
       "source": "Show one way back"
+    },
+    "Descriptions on choice cards now wrap onto multiple lines instead of being cut off. In Chat details, the Computers section now lines up with the search field above it.": {
+      "hash": "e09463f0b40cf1d0",
+      "source": "Descriptions on choice cards now wrap onto multiple lines instead of being cut off. In Chat details, the Computers section now lines up with the search field above it."
+    },
+    "Follow agent context loading": {
+      "hash": "bac1da34ec9f0425",
+      "source": "Follow agent context loading"
+    },
+    "Get status while context loads or retries": {
+      "hash": "10e34902bf7b7d74",
+      "source": "Get status while context loads or retries"
+    },
+    "Keep the whole menu on screen": {
+      "hash": "337e6365c7e4037a",
+      "source": "Keep the whole menu on screen"
+    },
+    "Loading agent context and retrying after a problem now expose their progress as a status, making these updates easier to follow with assistive technology.": {
+      "hash": "8ffe1680306e6cbd",
+      "source": "Loading agent context and retrying after a problem now expose their progress as a status, making these updates easier to follow with assistive technology."
+    },
+    "Menus opened by touch now make room for the full menu on your screen. Longer menus can scroll, so you can reach every option.": {
+      "hash": "606c08f8fff04192",
+      "source": "Menus opened by touch now make room for the full menu on your screen. Longer menus can scroll, so you can reach every option."
+    },
+    "Read choice cards and Chat details more easily": {
+      "hash": "86925edb2571ebc0",
+      "source": "Read choice cards and Chat details more easily"
+    },
+    "Show full choice descriptions": {
+      "hash": "3c9abdc37eb5b042",
+      "source": "Show full choice descriptions"
+    },
+    "Use menus more easily on phones": {
+      "hash": "a1f2fead4a3eea49",
+      "source": "Use menus more easily on phones"
     },
     "Add a memory": {
       "hash": "1ca019e5ce035355",
