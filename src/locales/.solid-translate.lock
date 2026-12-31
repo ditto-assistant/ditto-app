@@ -95249,6 +95249,50 @@
     "When subject suggestions fail while editing an agent, you can now retry them directly.": {
       "hash": "fde2b923e84fcaa9",
       "source": "When subject suggestions fail while editing an agent, you can now retry them directly."
+    },
+    "Edit and reschedule completed workflows": {
+      "source": "Edit and reschedule completed workflows",
+      "hash": "1722f0fe47ee1e4f"
+    },
+    "More flexible one-time workflows": {
+      "source": "More flexible one-time workflows",
+      "hash": "25dc98d0b65261c8"
+    },
+    "You can edit a one-time workflow after its scheduled run has passed. Choose a later time to schedule it again, and Ditto will flag past times before you save.": {
+      "source": "You can edit a one-time workflow after its scheduled run has passed. Choose a later time to schedule it again, and Ditto will flag past times before you save.",
+      "hash": "00863c8b4947d10e"
+    },
+    "Canceling a file action now leaves its menu closed, and outdated copy-error messages clear when you try again.": {
+      "hash": "2d773cfa7ef2b8e5",
+      "source": "Canceling a file action now leaves its menu closed, and outdated copy-error messages clear when you try again."
+    },
+    "Clearer workflow results": {
+      "hash": "e18f4a100c1f0418",
+      "source": "Clearer workflow results"
+    },
+    "Everyday editing fixes": {
+      "hash": "afdc75395549b715",
+      "source": "Everyday editing fixes"
+    },
+    "Keep file menus closed after canceling": {
+      "hash": "c1c834aeea0e1711",
+      "source": "Keep file menus closed after canceling"
+    },
+    "Keep unsaved to-do text when you leave": {
+      "hash": "1e4cc45fa090b2c4",
+      "source": "Keep unsaved to-do text when you leave"
+    },
+    "See text written in angle brackets": {
+      "hash": "c7d7484e65f4c807",
+      "source": "See text written in angle brackets"
+    },
+    "Unsaved text stays with you when you leave a to-do, so you can return to it later.": {
+      "hash": "976ba874a1c59f6f",
+      "source": "Unsaved text stays with you when you leave a to-do, so you can return to it later."
+    },
+    "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results.": {
+      "hash": "c70f65dfd70eb8e4",
+      "source": "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results."
     }
   }
 }

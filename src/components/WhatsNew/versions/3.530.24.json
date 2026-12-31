@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More flexible one-time workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Edit and reschedule completed workflows",
+          "description": "You can edit a one-time workflow after its scheduled run has passed. Choose a later time to schedule it again, and Ditto will flag past times before you save."
+        }
+      ]
+    }
+  ]
+}
