@@ -9,6 +9,7 @@ import {
   type ChatComputer,
   holdClipboard,
   type OpenChatOptions,
+  PAGE_HOLD_MS,
   readFaces,
   readOpenChats,
   sendToOpenChat,
@@ -154,6 +155,8 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     denied: false,
     /** Shows its page only once it is asked the older way. */
     silent: false,
+    /** How many more looks that takes. */
+    slowPage: 0,
     /** The sidebar, and what a click on one of its rows opens. */
     chats: [] as string[],
     open: "",
@@ -187,7 +190,10 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
         }
       case "get_window_state": {
         looks++
-        if (looks <= app.emptyLooks || (app.silent && !described[0]))
+        if (
+          looks <= app.emptyLooks ||
+          (app.silent && !(described[0] && app.slowPage-- <= 0))
+        )
           return { elements: [{ role: "AXWindow", element_token: "w" }] }
         return {
           snapshot_id: `s${looks}`,
@@ -699,15 +705,24 @@ describe("sending to a chat from the app's own list", () => {
     expect(gone.keys).toEqual([])
   })
 
-  it("asks a silent app for its page, and lets it stop after", async () => {
-    const it = listing({ silent: true })
-    expect((await readOpenChats(claude, it.service))?.chats).toHaveLength(2)
-    expect(it.described).toEqual([false, true])
-    expect(await sendTo(it, "Hiring")).toEqual({ sent: true })
-    expect(it.described).toEqual([false, true, false, true])
-    const other = listing()
-    await sendTo(other, "Hiring")
-    expect(other.described).toEqual([])
+  it("asks a silent app for its page once, waits, and lets it stop after", async () => {
+    vi.useFakeTimers()
+    try {
+      // As ChatGPT does: nothing for a while after it is asked.
+      const it = listing({ silent: true, slowPage: 10 })
+      const read = readOpenChats(claude, it.service)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect((await read)?.chats).toHaveLength(2)
+      expect(await sendTo(it, "Hiring")).toEqual({ sent: true })
+      expect(it.described).toEqual([true])
+      await vi.advanceTimersByTimeAsync(PAGE_HOLD_MS)
+      expect(it.described).toEqual([false, true])
+      const other = listing()
+      await sendTo(other, "Hiring")
+      expect(other.described).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("keeps looking while an app is slow to describe its window", async () => {

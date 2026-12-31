@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+  CHATGPT_WINDOW,
+  chatgptElements,
   CLAUDE_WINDOW,
   claudeElements,
   GROK_WINDOW,
@@ -39,10 +41,23 @@ describe("reading the chats an AI app lists", () => {
     expect(JSON.stringify(list)).not.toContain("Preview")
   })
 
+  it("reads ChatGPT's chats by the names people see", () => {
+    const list = readChats(chatgptElements(), CHATGPT_WINDOW)
+    // Not in view in the list, and not the heading of an answer.
+    expect(list.open).toBe("Plan the winter trip")
+    expect(short(list)).toEqual([
+      "chat|Ads|Pinned",
+      "chat|Posting|Pinned",
+      "chat|Order the roof|garden-shed",
+      "chat|Pick a paint|garden-shed",
+    ])
+  })
+
   it("finds one box to write in, not a form that is scrolled away", () => {
     for (const [elements, window] of [
       [claudeElements(), CLAUDE_WINDOW],
       [grokElements(), GROK_WINDOW],
+      [chatgptElements(), CHATGPT_WINDOW],
     ] as const)
       expect(readFields(elements, window)).toHaveLength(1)
   })
