@@ -94637,6 +94637,18 @@
     "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message.": {
       "hash": "f1b69815de563790",
       "source": "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message."
+    },
+    "Keep the parent epic menu compact": {
+      "hash": "b8b313ec6f62eb29",
+      "source": "Keep the parent epic menu compact"
+    },
+    "Long to-do titles no longer stretch the menu": {
+      "hash": "f676e43d6adb137d",
+      "source": "Long to-do titles no longer stretch the menu"
+    },
+    "The parent epic menu now stays a consistent width, and Ditto truncates long to-do titles with an ellipsis.": {
+      "hash": "e5deed297728c95f",
+      "source": "The parent epic menu now stays a consistent width, and Ditto truncates long to-do titles with an ellipsis."
     }
   }
 }
