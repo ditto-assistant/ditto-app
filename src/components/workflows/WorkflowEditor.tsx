@@ -446,6 +446,47 @@ export const WorkflowEditor: Component<{
   const continuing = () => !!props.existing?.draft
   const fromChat = () => !!props.fromChat && !isEdit()
 
+  // The time a saved one-time run was opened with. Once it has passed the run
+  // is over, but it doesn't stop the rest of the workflow from being saved.
+  const savedRunAt = untrack(() =>
+    savedWorkflow() &&
+    props.existing?.automationId &&
+    props.seedSchedule?.runMode === "once"
+      ? props.seedSchedule.runAt
+      : undefined
+  )
+  const keepsSavedRun = () =>
+    f.runMode === "once" && !!savedRunAt && f.runAt === savedRunAt
+  const hasPassed = (localTime: string) =>
+    !(new Date(localTime).getTime() > Date.now())
+  // Moves when the picked time passes with the form open, so the page says so.
+  const [clock, setClock] = createSignal(Date.now())
+  const runAtPassed = () => {
+    clock()
+    return f.runMode === "once" && !!f.runAt && hasPassed(f.runAt)
+  }
+  const needsLaterTime = () => runAtPassed() && !keepsSavedRun()
+  createEffect(
+    () => (f.runMode === "once" ? f.runAt : ""),
+    (runAt) => {
+      if (!runAt || hasPassed(runAt)) return
+      const at = new Date(runAt).getTime()
+      let timer: ReturnType<typeof setTimeout>
+      // In steps: one long timeout overflows past 24 days.
+      const wait = () => {
+        timer = setTimeout(
+          () => {
+            if (hasPassed(runAt)) setClock(Date.now())
+            else wait()
+          },
+          Math.min(at - Date.now(), 60 * 60 * 1000)
+        )
+      }
+      wait()
+      return () => clearTimeout(timer)
+    }
+  )
+
   // "When it runs", prefilled from what the chat said. It is labelled as a
   // suggestion until the person changes it.
   const seededSuggestion = (): { cron: string; note: string } | null =>
@@ -1621,10 +1662,19 @@ export const WorkflowEditor: Component<{
             ? "once"
             : "cron",
       cronExpr: f.runMode === "cron" ? f.cronExpr : "",
-      runAt:
-        f.runMode === "once" && f.runAt
+      // A time left alone goes back exactly as it came: the field has no
+      // seconds, and the backend takes a passed time only if it is the same.
+      runAt: keepsSavedRun()
+        ? (props.existing?.keepAutomation?.runAt ??
+          new Date(f.runAt).toISOString())
+        : f.runMode === "once" && f.runAt
           ? new Date(f.runAt).toISOString()
           : null,
+      // A one-time run is turned off once it has run. A new schedule in its
+      // place has to turn it on again, or it would never start.
+      ...(savedRunAt && hasPassed(savedRunAt) && !keepsSavedRun()
+        ? { enabled: true }
+        : {}),
       timezone: f.timezone,
       ...(f.runMode === "cron"
         ? { maxRuns: limits.maxRuns, expiresAt: limits.expiresAt }
@@ -1702,6 +1752,7 @@ export const WorkflowEditor: Component<{
   const createError = (): string | null => {
     const invalid = validationError()
     if (invalid) return invalid
+    if (needsLaterTime()) return t(msg("Pick a time in the future."))
     if (!inChat() && !isWorkflowRoutingValid(outputRouting())) {
       return t(msg("Enter a chat thread ID for output delivery."))
     }
@@ -2450,6 +2501,8 @@ export const WorkflowEditor: Component<{
       if (!submitting() && !leaving()) openCreatedElsewhere()
       return
     }
+    // The picked time may have passed while the computer slept.
+    setClock(Date.now())
     if (
       submitting() ||
       leaving() ||
@@ -2729,7 +2782,7 @@ export const WorkflowEditor: Component<{
 
   // The zone a schedule's times are in, as people read it ("America/New
   // York"): a 9:00 that is someone else's 9:00 is a different schedule.
-  const zoneName = () => f.timezone.replace(/_/g, " ")
+  const zoneName = (zone = f.timezone) => zone.replace(/_/g, " ")
   const runSummary = createMemo(() => {
     if (f.runMode === "manual") return t(msg("Runs only when you start it."))
     if (f.runMode === "event")
@@ -2738,9 +2791,11 @@ export const WorkflowEditor: Component<{
           "Runs whenever a signed webhook or GitHub event arrives. Add and test triggers on the workflow's page after saving."
         )
       )
+    // The date field is always in the browser's zone, whichever zone the
+    // workflow was saved with.
     if (f.runMode === "once")
       return t(msg("Runs once at the time you pick. Times are in {{zone}}."), {
-        zone: zoneName(),
+        zone: zoneName(browserTimezone()),
       })
     return t(msg("Runs on a repeating schedule. Times are in {{zone}}."), {
       zone: zoneName(),
@@ -2858,7 +2913,22 @@ export const WorkflowEditor: Component<{
             })
           }}
           class="max-w-xs"
+          aria-label={t(msg("When it runs"))}
+          aria-invalid={needsLaterTime() ? "true" : undefined}
+          aria-describedby={runAtPassed() ? "wf-run-at-passed" : undefined}
         />
+        <Show when={runAtPassed()}>
+          <p
+            id="wf-run-at-passed"
+            class={needsLaterTime() ? "text-xs text-destructive" : helperText}
+          >
+            {needsLaterTime() ? (
+              <T>Pick a time in the future.</T>
+            ) : (
+              <T>This time has passed. Pick a later one to run it again.</T>
+            )}
+          </p>
+        </Show>
       </Show>
       <Show when={f.runMode === "cron" && (cronOpen() || !scheduleSuggested())}>
         <CronBuilder
