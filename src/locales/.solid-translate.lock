@@ -38,6 +38,10 @@
       "hash": "9d481d71c933e268",
       "source": "Failed, can resume"
     },
+    "It needs a value for {{inputs}} first.": {
+      "hash": "a65f7cbdb4025674",
+      "source": "It needs a value for {{inputs}} first."
+    },
     "It works in its own sandbox and opens a pull request when it's done.": {
       "hash": "e0dbf35ce6f4e948",
       "source": "It works in its own sandbox and opens a pull request when it's done."
@@ -181,6 +185,10 @@
     "Anyone this workflow sends a link to can open the page.": {
       "hash": "6b7a41829f337b97",
       "source": "Anyone this workflow sends a link to can open the page."
+    },
+    "e.g. a flight under $400 (optional)": {
+      "hash": "69795f635cd12f4d",
+      "source": "e.g. a flight under $400 (optional)"
     },
     "Each page is shared on its own. Changing pages clears your ticks.": {
       "source": "Each page is shared on its own. Changing pages clears your ticks.",
@@ -9553,10 +9561,6 @@
     "What matters to you": {
       "hash": "38010b1d3cc84d90",
       "source": "What matters to you"
-    },
-    "What matters? For example: a flight under $400 (optional)": {
-      "hash": "e0ba6db1d75b5eb4",
-      "source": "What matters? For example: a flight under $400 (optional)"
     },
     "What may be sent": {
       "hash": "8bee79ffc83305b0",
@@ -96333,6 +96337,58 @@
     "Use menus more easily on phones": {
       "hash": "a1f2fead4a3eea49",
       "source": "Use menus more easily on phones"
+    },
+    "After retrying notification preferences, keyboard focus returns to the right place so you can continue navigating with your keyboard.": {
+      "source": "After retrying notification preferences, keyboard focus returns to the right place so you can continue navigating with your keyboard.",
+      "hash": "88ff0610dc073cf1"
+    },
+    "If connected computers or their remote sessions fail to load, you can retry to load them again.": {
+      "source": "If connected computers or their remote sessions fail to load, you can retry to load them again.",
+      "hash": "f53349eb9f9b4850"
+    },
+    "Keep keyboard focus after retrying notification settings": {
+      "source": "Keep keyboard focus after retrying notification settings",
+      "hash": "039d5ab7c0afd1d4"
+    },
+    "Keep your work in one place": {
+      "source": "Keep your work in one place",
+      "hash": "74d75004e12b65da"
+    },
+    "Retry loading connected computers and sessions": {
+      "source": "Retry loading connected computers and sessions",
+      "hash": "7352010d5868b501"
+    },
+    "See tasks, workflows, pull requests, and sessions together": {
+      "source": "See tasks, workflows, pull requests, and sessions together",
+      "hash": "c08414eba55a6502"
+    },
+    "The Code start page now brings your work into one list, grouped by what needs your attention, what is in progress, and what is finished. Filter by place, project, or type; sort in four ways; pin items; or arrange them yourself. Open the full pull request inbox and connected computers from the list.": {
+      "source": "The Code start page now brings your work into one list, grouped by what needs your attention, what is in progress, and what is finished. Filter by place, project, or type; sort in four ways; pin items; or arrange them yourself. Open the full pull request inbox and connected computers from the list.",
+      "hash": "9f95f639d21419e5"
+    },
+    "Get your agent ready to publish": {
+      "hash": "fa07e2edf3fd65b9",
+      "source": "Get your agent ready to publish"
+    },
+    "If you need a Ditto handle to publish an agent, the Publish button now explains why it’s unavailable and gives you a way to claim a handle. Agent settings also fit more comfortably on phone screens.": {
+      "hash": "90211e403d825f9e",
+      "source": "If you need a Ditto handle to publish an agent, the Publish button now explains why it’s unavailable and gives you a way to claim a handle. Agent settings also fit more comfortably on phone screens."
+    },
+    "See what you need before publishing an agent": {
+      "hash": "8a654d02975270bc",
+      "source": "See what you need before publishing an agent"
+    },
+    "Enter required inputs when you start a workflow": {
+      "hash": "b55857db478b5918",
+      "source": "Enter required inputs when you start a workflow"
+    },
+    "Run now opens the input form when a workflow needs information before it can run. In the editor, Try it points out missing values and takes you to the field that needs attention.": {
+      "hash": "2de1027885a2194d",
+      "source": "Run now opens the input form when a workflow needs information before it can run. In the editor, Try it points out missing values and takes you to the field that needs attention."
+    },
+    "Run workflows with the information they need": {
+      "hash": "404d2f56e16a7690",
+      "source": "Run workflows with the information they need"
     },
     "{{percent}} of weekly usage left": {
       "hash": "2d1574dad49ee897",

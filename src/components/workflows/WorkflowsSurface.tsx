@@ -374,6 +374,14 @@ const WorkflowsSurface: Component = () => {
       { r: id ?? undefined, a: undefined, run: undefined },
       { replace: true }
     )
+  // Run now on a row whose workflow has inputs: its page opens asking for them.
+  // Held until the form closes or the page is left, so a remount of the page
+  // while its queries settle keeps the form.
+  let askInputsFor: string | undefined
+  const collectInputs = (id: string) => {
+    askInputsFor = id
+    openRecipe(id)
+  }
   // A row's workflow opens on its own page straight away; without one at hand,
   // the schedule's link finds the right page (see linkedPage).
   const openScheduled = (row: { automation: Automation; recipe?: Recipe }) =>
@@ -586,6 +594,8 @@ const WorkflowsSurface: Component = () => {
       ] as const,
     ([automationId, recipeId, runId, creating], previous) => {
       if (previous === undefined) return
+      if (creating || runId || recipeId !== askInputsFor)
+        askInputsFor = undefined
       const from = runOpenedFrom
       const backOnPage =
         !!from &&
@@ -1495,6 +1505,10 @@ const WorkflowsSurface: Component = () => {
                                 )
                               }}
                               onBack={() => openRecipe(null)}
+                              askInputs={askInputsFor === selectedRecipeId()}
+                              onInputsClosed={() => {
+                                askInputsFor = undefined
+                              }}
                               onPageChange={startAtTop}
                               initialRunOrder={pickedRunOrder()}
                               onRunOrderChange={pickRunOrder}
@@ -1813,7 +1827,7 @@ const WorkflowsSurface: Component = () => {
                                             onConfigure={() =>
                                               editWorkflow(row)
                                             }
-                                            onCollectInputs={openRecipe}
+                                            onCollectInputs={collectInputs}
                                             onRun={startRecipeRun}
                                             writable={isWritable()}
                                             onRestore={(id) =>

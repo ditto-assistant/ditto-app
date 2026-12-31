@@ -6,6 +6,7 @@
 
 import type { OpenChats } from "./openChatView"
 import type { FieldDescription } from "./messageField"
+import type { Size } from "./size"
 
 /** Panel <-> main. */
 export const LAUNCHER_PANEL_CHANNEL = "launcher:panel"
@@ -204,6 +205,8 @@ export type LauncherPanelEvent =
   | { type: "icons"; icons: Record<string, string> }
   /** What another app's window lists. Read on this Mac, and kept on it. */
   | { type: "open-chats"; listed: OpenChats }
+  /** How much of the screen there is to grow into. */
+  | { type: "room"; room: Size }
   | { type: "shown" }
   /** Hidden long enough that the next open starts empty. */
   | { type: "reset" }

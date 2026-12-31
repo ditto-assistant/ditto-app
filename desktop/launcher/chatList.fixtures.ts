@@ -1,5 +1,5 @@
 /**
- * What Ditto's computer use driver reads in two AI apps, with every name
+ * What Ditto's computer use driver reads in three AI apps, with every name
  * changed: [element_index, parent_index, role, label, [x, y, w, h], value].
  */
 type Row = [
@@ -89,4 +89,68 @@ export const grokElements = app([
   // A form in the conversation, scrolled away.
   [90, 1, "TextArea", "Message", [731, 33, 600, 1], "Hello"],
   [100, 1, "TextArea", "Prompt", [731, 986, 853, 30]],
+])
+
+/** ChatGPT, once it is asked to describe its page. */
+export const CHATGPT_WINDOW = { x: 0, y: 33, w: 1728, h: 1084 }
+export const chatgptElements = app([
+  [8, null, "Window", "ChatGPT", [0, 33, 1728, 1084]],
+  [9, 8, "WebArea", "Plan the winter trip", [0, 33, 1728, 1084]],
+  [10, 9, "Link", "Skip to content", [87, 40, 1, 1]],
+  [12, 9, "PopUpButton", "Switch mode", [10, 86, 88, 32]],
+  [15, 9, "Button", "", [8, 133, 233, 30]],
+  [20, 9, "Button", "Plugins", [8, 257, 233, 30]],
+  [22, 9, "Heading", "Pinned", [16, 337, 211, 25], "4"],
+  [23, 22, "Button", "Pinned", [12, 337, 215, 25]],
+  [26, 9, "List", "", [8, 368, 233, 309]],
+  [27, 26, "Button", "Ads", [8, 368, 233, 30]],
+  [28, 27, "StaticText", "Pinned chat", null, "Pinned chat"],
+  [29, 27, "StaticText", "Ads", [16, 375, 29, 16], "Ads"],
+  [31, 27, "Button", "Unpin chat", [187, 373, 20, 20]],
+  [32, 27, "Button", "Archive chat", [213, 373, 20, 20]],
+  [33, 26, "Button", "Posting", [8, 399, 233, 30]],
+  [34, 33, "StaticText", "Pinned chat Unread", null, "Pinned chat Unread"],
+  [35, 33, "StaticText", "Posting", [16, 406, 62, 16], "Posting"],
+  [83, 9, "Heading", "Projects", [16, 696, 211, 25], "4"],
+  [84, 83, "Button", "Projects", [12, 696, 215, 25]],
+  [87, 9, "List", "", [8, 727, 233, 296]],
+  [88, 87, "Button", "garden-shed", [8, 727, 233, 30]],
+  [89, 88, "StaticText", "garden-shed", [40, 734, 95, 16], "garden-shed"],
+  [
+    90,
+    88,
+    "PopUpButton",
+    "Project actions for garden-shed",
+    [187, 732, 20, 20],
+  ],
+  [91, 88, "Button", "Start new chat in garden-shed", [213, 732, 20, 20]],
+  [92, 87, "List", "Chats in garden-shed", [8, 758, 233, 265]],
+  [93, 92, "Button", "Order the roof", [8, 758, 233, 30]],
+  [
+    94,
+    93,
+    "StaticText",
+    "Order the roof",
+    [40, 765, 220, 16],
+    "Order the roof",
+  ],
+  [102, 92, "Button", "Pick a paint", [8, 820, 233, 30]],
+  [103, 102, "StaticText", "Unread", null, "Unread"],
+  [104, 102, "StaticText", "Pick a paint", [40, 827, 130, 16], "Pick a paint"],
+  // Cut off, then scrolled away.
+  [129, 92, "Button", "Compare the doors", [8, 1006, 233, 17]],
+  [133, 92, "Button", "Ask the neighbours", null],
+  [160, 92, "Button", "Show more", null],
+  [165, 9, "Heading", "Recents", null, "4"],
+  [169, 9, "List", "", null],
+  [170, 169, "Button", "Order the roof", null],
+  [175, 169, "Button", "Plan the winter trip", null],
+  [215, 9, "PopUpButton", "Open account menu", [8, 1030, 160, 32]],
+  [218, 9, "Button", "Invite team members", [14, 1073, 232, 32]],
+  [219, 9, "Splitter", "", [252, 45, 16, 1060]],
+  [220, 9, "Button", "Hide sidebar", [88, 40, 32, 32]],
+  [223, 9, "Toolbar", "Chat toolbar", [260, 33, 495, 46]],
+  // Part of an answer that is scrolled to the top.
+  [240, 9, "Heading", "Where to stay", [289, 96, 300, 28], "2"],
+  [347, 9, "TextArea", "Chat with ChatGPT", [289, 1017, 444, 40]],
 ])

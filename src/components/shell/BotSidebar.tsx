@@ -54,11 +54,9 @@ import {
   invalidateStudentPrivateThreadQueries,
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
+import { clickMovesFocusToComposer } from "@/lib/clickMovesFocusToComposer"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
-import {
-  FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH,
-  FLAG_FOLD_THREADS,
-} from "@/api/features"
+import { FLAG_FOLD_THREADS } from "@/api/features"
 import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { isFoldedChat } from "@/lib/foldedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
@@ -298,9 +296,6 @@ export default function BotSidebar(props: {
   const t = useT()
   const { locale } = useAppLocale()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
-  const focusComposerOnAgentSwitch = useFeature(
-    FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH
-  )
   const chrome = useShellChrome()
   const compose = useOptionalComposeContext()
   const surfaces = useSurfaceCoordinator()
@@ -916,8 +911,8 @@ export default function BotSidebar(props: {
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
-  const openBot = (agent: ChatAgent): void => {
-    const switchingAgent = !isActive(agent)
+  const openBot = (agent: ChatAgent, event: MouseEvent): void => {
+    const focusComposer = clickMovesFocusToComposer(event)
     queueAgentOpen(agent, () => {
       if (isStudent()) {
         const currentKg = kgID()
@@ -931,7 +926,7 @@ export default function BotSidebar(props: {
           surfaces.openThread(existing.id)
           selection?.finish()
           props.onNavigate?.()
-          if (switchingAgent && focusComposerOnAgentSwitch()) {
+          if (focusComposer) {
             compose?.focusMainInput()
           }
           return
@@ -959,7 +954,7 @@ export default function BotSidebar(props: {
               invalidateStudentPrivateThreadQueries(queryClient, agent.id)
               surfaces.openThread(res.ok.id)
               props.onNavigate?.()
-              if (switchingAgent && focusComposerOnAgentSwitch()) {
+              if (focusComposer) {
                 compose?.focusMainInput()
               }
             })
@@ -976,7 +971,7 @@ export default function BotSidebar(props: {
         surfaces.openThread(mainThreadOf(agent))
       }
       props.onNavigate?.()
-      if (switchingAgent && focusComposerOnAgentSwitch()) {
+      if (focusComposer) {
         compose?.focusMainInput()
       }
     })
@@ -1612,7 +1607,7 @@ export default function BotSidebar(props: {
                       }}
                       onClick={(event) => {
                         if (longPress.consumeSuppressedClick(event)) return
-                        if (!reorder.active()) openBot(agent())
+                        if (!reorder.active()) openBot(agent(), event)
                       }}
                     >
                       <span class="home-pin__avatar">
@@ -1715,7 +1710,7 @@ export default function BotSidebar(props: {
                       }}
                       onClick={(event) => {
                         if (longPress.consumeSuppressedClick(event)) return
-                        openBot(main())
+                        openBot(main(), event)
                       }}
                     >
                       <AgentAvatar
@@ -2127,7 +2122,7 @@ export default function BotSidebar(props: {
                                 onClick={(event) => {
                                   if (longPress.consumeSuppressedClick(event))
                                     return
-                                  openBot(agent())
+                                  openBot(agent(), event)
                                 }}
                               >
                                 <AgentAvatar
@@ -2914,6 +2909,14 @@ function BotThreads(props: {
         value={search()}
         placeholder={t(msg("Search chats"))}
         aria-label={t(msg("Search {{name}} chats"), { name: title() })}
+        onKeyDown={(event) => {
+          // The mobile drawer takes Escape before the browser clears a search.
+          if (!props.mobile || event.key !== "Escape" || isComposingKey(event))
+            return
+          if (!event.currentTarget.value && !event.repeat) return
+          event.preventDefault()
+          setSearch("")
+        }}
         onInput={(event) => setSearch(event.currentTarget.value)}
       />
       <Show when={harness()}>

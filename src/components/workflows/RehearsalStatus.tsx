@@ -145,7 +145,10 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
           {/* By position, not by value: typing must keep the field. */}
           <For keyed={false} each={needs()}>
             {(need) => (
-              <label class={cn(fieldStack, "w-full max-w-64")}>
+              <label
+                class={cn(fieldStack, "w-full max-w-64")}
+                data-rehearsal-need={need().name}
+              >
                 <span class={helperText}>{need().label}</span>
                 <Show
                   when={need().type !== "boolean"}

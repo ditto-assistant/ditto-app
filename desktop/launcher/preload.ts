@@ -35,6 +35,13 @@ import {
 } from "./openChatView"
 import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
+import {
+  FIELD_HEIGHT,
+  fitHeight,
+  fitWidth,
+  LAUNCHER_SIZE,
+  type Size,
+} from "./size"
 import { buildView, type Row, type RowAction, type View } from "./view"
 
 const GLYPHS = {
@@ -189,8 +196,10 @@ function build() {
   const mic = button("Speak a prompt", "mic")
   const live = button("Start Live Mode", "live")
   const quote = element("div", "quote")
+  const field = element("div", "bar__field")
+  field.append(input)
   const bar = element("header", "bar")
-  bar.append(mark, input, mic, live)
+  bar.append(mark, field, mic, live)
   const attachments = element("div", "files")
   const list = element("div", "list")
   list.id = "list"
@@ -204,6 +213,9 @@ function build() {
   document.body.append(bar, quote, attachments, list, foot)
   return {
     input,
+    field,
+    bar,
+    foot,
     mark,
     mic,
     live,
@@ -397,10 +409,63 @@ function run(ui: Elements) {
       : "Search apps, agents and people, or ask Ditto"
   }
 
+  /** The window's size once it has grown, and the screen it can grow into. */
+  let size: Size = LAUNCHER_SIZE
+  let room: Size = {
+    width: window.screen.availWidth,
+    height: window.screen.availHeight,
+  }
+
+  /** How tall the text is in a launcher this wide, whatever its size is now. */
+  const textHeight = (width: number) => {
+    const beside = window.innerWidth - ui.field.clientWidth
+    input.style.width = `${width - beside}px`
+    input.style.height = `${FIELD_HEIGHT}px`
+    return input.scrollHeight
+  }
+
+  /**
+   * Lays the text out for the size the launcher is growing to, so no line
+   * breaks again on the way there, and asks for that size.
+   */
   const fit = () => {
-    input.style.height = "36px"
-    input.style.height = `${Math.min(156, input.scrollHeight)}px`
     input.placeholder = placeholder()
+    const { scrollTop } = input
+    const atEnd = input.selectionEnd === input.value.length
+    // A scroll bar would narrow the text being measured.
+    input.style.overflowY = "hidden"
+    // The message is out of the field while a chat is picked for it. The
+    // launcher waits as it is, instead of closing up and opening again.
+    const picking = state.to?.step === "pick"
+    const width = picking
+      ? size.width
+      : fitWidth(
+          textHeight(LAUNCHER_SIZE.width),
+          size.width > LAUNCHER_SIZE.width,
+          room
+        )
+    const text = textHeight(width)
+    const fitted = fitHeight(
+      {
+        text,
+        extras: ui.quote.offsetHeight + ui.attachments.offsetHeight,
+        chrome:
+          ui.bar.offsetHeight -
+          ui.field.offsetHeight +
+          ui.foot.offsetHeight +
+          document.body.offsetHeight -
+          document.body.clientHeight,
+      },
+      picking ? size.height : 0,
+      room
+    )
+    input.style.height = `${fitted.text}px`
+    input.style.overflowY = fitted.text < text ? "auto" : "hidden"
+    input.scrollTop = atEnd ? input.scrollHeight : scrollTop
+    ui.list.style.height = `${fitted.list}px`
+    if (width === size.width && fitted.height === size.height) return
+    size = { width, height: fitted.height }
+    void invoke("size", size.width, size.height)
   }
 
   const edited = () => {
@@ -542,6 +607,7 @@ function run(ui: Elements) {
         return chip
       })
     )
+    fit()
   }
 
   const attach = async (picked: File[]) => {
@@ -1038,6 +1104,7 @@ function run(ui: Elements) {
     if (state.to?.step === "pick") {
       state.message = [state.message, text].filter(Boolean).join(" ")
       draw()
+      fit()
       return
     }
     input.value = input.value ? `${input.value} ${text}` : text
@@ -1125,6 +1192,10 @@ function run(ui: Elements) {
           }, SENT_MS)
           break
         }
+        case "room":
+          room = message.room
+          fit()
+          break
         case "hidden":
           clearTimeout(sentTimer)
           // It is still on its way, and comes back here if it fails.

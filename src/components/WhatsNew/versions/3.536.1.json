@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get your agent ready to publish",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what you need before publishing an agent",
+          "description": "If you need a Ditto handle to publish an agent, the Publish button now explains why it’s unavailable and gives you a way to claim a handle. Agent settings also fit more comfortably on phone screens."
+        }
+      ]
+    }
+  ]
+}
