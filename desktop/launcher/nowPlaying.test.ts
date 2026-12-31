@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { musicHits, offered } from "./music"
+import { musicHits, musicKeys, offered } from "./music"
 import { LOOP_CHECK_MS, MusicPlayer, parseHeard } from "./nowPlaying"
 
 const PNG = "data:image/png;base64,iVBORw0KGgo="
@@ -211,6 +211,18 @@ describe("typing a command", () => {
     ["prev", "Previous song"],
   ])("%s", (typed, title) => {
     expect(musicHits(typed, now)[0]?.row.title).toBe(title)
+  })
+  it("tells a screen reader the keys, and only for what the app takes", () => {
+    expect(musicKeys(now, false)).toBe(
+      "Playing in YouTube Music. Enter pauses. Right arrow plays the next song. Left arrow plays the previous song. Or type loop."
+    )
+    expect(musicKeys(now, true)).toBe(
+      "Playing in YouTube Music. Enter pauses. Or type next, previous, loop."
+    )
+    const live = { ...now, playing: false, next: false, previous: false }
+    expect(musicKeys({ ...live, repeat: null }, false)).toBe(
+      "Paused in YouTube Music. Enter plays."
+    )
   })
   it("offers only what the app takes, and nothing when nothing plays", () => {
     expect(musicHits("shuffle", now)).toEqual([])
