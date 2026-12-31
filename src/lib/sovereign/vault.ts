@@ -663,20 +663,34 @@ export function mergeMemories(
   return [...byId.values()]
 }
 
+/**
+ * The latest time that counts for something an agent wrote, so that a device
+ * can always write a later one. It is fixed, not relative to a clock, because
+ * every reader must order the same writes in the same way. The connector in
+ * ditto-cli has the same limit.
+ */
+export const MAX_AGENT_TIME = Date.UTC(2100, 0)
+
 const toLocal = (
   namespaceId: string,
   deviceId: string,
   updatedAt: number,
-  ops: readonly LogicalOp[]
+  ops: readonly LogicalOp[],
+  isDevice: (id: string) => boolean
 ): LocalMemory[] =>
-  ops.map((op) => ({
-    id: op.id,
-    namespaceId,
-    value: op.deleted ? null : op.value,
-    deleted: op.deleted === true,
-    updatedAt: typeof op.at === "number" ? op.at : updatedAt,
-    deviceId: typeof op.by === "string" ? op.by : deviceId,
-  }))
+  ops.map((op) => {
+    const by = typeof op.by === "string" ? op.by : deviceId
+    const at = typeof op.at === "number" ? op.at : updatedAt
+    return {
+      id: op.id,
+      namespaceId,
+      value: op.deleted ? null : op.value,
+      deleted: op.deleted === true,
+      // Also in a snapshot, which a device writes with the agent as `by`.
+      updatedAt: isDevice(by) ? at : Math.min(at, MAX_AGENT_TIME),
+      deviceId: by,
+    }
+  })
 
 export async function requireDevice(store: SovereignDeviceStore, uid: string) {
   const device = await store.loadDevice(uid)
@@ -826,7 +840,11 @@ async function pushSnapshot(input: {
   await input.store.saveState(input.uid, input.state)
 }
 
-/** Seal one batch of memory ops for `kgId` and push it to the relay. */
+/**
+ * Seal one batch of memory ops for `kgId` and push it to the relay. It is dated
+ * after what this device holds under the same ids, whatever the clocks of the
+ * other writers say. Pull first, or it can lose to a write not read yet.
+ */
 export async function pushMemories(input: {
   uid: string
   transport: SovereignTransport
@@ -842,7 +860,15 @@ export async function pushMemories(input: {
   await flushDelta(input, state)
   if (state.pendingSnapshots.includes(ns))
     await pushSnapshot({ ...input, device, state, namespaceId: ns })
-  const now = input.now?.() ?? Date.now()
+  const local = await input.store.readMemories(input.uid)
+  const ids = new Set(input.ops.map((op) => op.id))
+  const now = local.reduce(
+    (time, memory) =>
+      memory.namespaceId === ns && ids.has(memory.id)
+        ? Math.max(time, memory.updatedAt + 1)
+        : time,
+    input.now?.() ?? Date.now()
+  )
   const cursor = await sealAndPush({
     ...input,
     device,
@@ -853,10 +879,12 @@ export async function pushMemories(input: {
     chunks: chunkOps(input.ops),
     now,
   })
-  const local = await input.store.readMemories(input.uid)
   await input.store.writeMemories(
     input.uid,
-    mergeMemories(local, toLocal(ns, device.deviceId, now, input.ops))
+    mergeMemories(
+      local,
+      toLocal(ns, device.deviceId, now, input.ops, () => true)
+    )
   )
   return { cursor }
 }
@@ -1060,7 +1088,8 @@ export async function pullAndMerge(input: {
                   ? payload.ops
                       .filter((op) => !op.id.startsWith(SPACE_INFO_PREFIX))
                       .map((op) => ({ ...op, by: envelope.deviceId }))
-                  : payload.ops
+                  : payload.ops,
+                (id) => roster.devices.has(id)
               )
             )
           } catch (error) {
