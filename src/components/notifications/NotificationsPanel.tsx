@@ -969,7 +969,9 @@ const ErrorNotificationDetail: Component<{
       </div>
       <Show when={facts()?.where || facts()?.ref || facts()?.code}>
         <details class="feedback-diagnostics">
-          <summary>{t(msg("Technical details"))}</summary>
+          <summary onKeyDown={preventRepeatedEnter}>
+            {t(msg("Technical details"))}
+          </summary>
           <dl class="notification-error-facts">
             <Show when={facts()?.where}>
               {(where) => (

@@ -117,6 +117,27 @@ describe("V2 notification drawer: error entries", () => {
     }
   })
 
+  it("keeps technical details open when Enter is held", async () => {
+    upsertNotification(errorEntry())
+    render(() => <NotificationList onDismiss={vi.fn()} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Couldn't approve the action/ })
+    )
+    const summary = screen.getByText("Technical details")
+    const details = summary.closest("details")
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(summary, { key: "Enter", repeat }))
+        fireEvent.click(summary)
+    }
+    enter(false)
+    expect(details).toHaveAttribute("open")
+    enter(true)
+    expect(details).toHaveAttribute("open")
+    fireEvent.keyUp(summary, { key: "Enter" })
+    enter(false)
+    expect(details).not.toHaveAttribute("open")
+  })
+
   it("opens in place to what went wrong, when, where and the reference", async () => {
     upsertNotification(errorEntry())
     render(() => <NotificationList onDismiss={vi.fn()} />)
