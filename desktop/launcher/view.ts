@@ -26,6 +26,7 @@ import {
   frequentApps,
   habit,
   matchScore,
+  NAMED_SCORE,
   normalizeQuery,
   orderAgents,
   promptAgents,
@@ -37,6 +38,7 @@ import {
 import { calculate } from "./calculate"
 import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
 import {
+  chatAppId,
   openChatGroup,
   type OpenChats,
   openChatTab,
@@ -67,6 +69,8 @@ export type RowAction =
   | { type: "write-chat"; chat: LauncherChat }
   | { type: "send-chat"; chat: LauncherChat }
   | { type: "write-open-chat"; app: LauncherApp }
+  /** From the picker, with the message already written. */
+  | { type: "pick-open-chat"; app: LauncherApp }
   | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand }
@@ -378,13 +382,45 @@ function settingsView(input: ViewInput): View {
   return { mode: "settings", groups }
 }
 
+/** Apps on this Mac that take a message in their own window. */
+function withOpenApps(groups: Group[], input: ViewInput): Group[] {
+  const query = normalizeQuery(input.text)
+  // One that is connected to Ditto is there already.
+  const connected = new Set(input.chats.apps.map(({ name }) => name))
+  const apps = input.apps.filter(
+    (app) => chatAppId(app) && !connected.has(app.name)
+  )
+  const hits = rankApps(apps, query, input.usage, input.now, 4)
+  const found = query
+    ? hits.map(({ item }) => item)
+    : [...new Set([...frequentApps(apps, input.usage, input.now, 4), ...apps])]
+  if (!found.length) return groups
+  const here: Group = {
+    label: "Apps on this Mac",
+    rows: found.slice(0, 4).map((app) => ({
+      ...appRow(app, []),
+      kind: "Choose a chat",
+      action: { type: "pick-open-chat", app },
+      tab: undefined,
+    })),
+  }
+  return (hits[0]?.match ?? 0) >= NAMED_SCORE
+    ? [here, ...groups]
+    : [...groups, here]
+}
+
 export function buildView(input: ViewInput): View {
   if (input.settingsOpen) return settingsView(input)
   const { apps, agents, profiles, usage, now, to } = input
   if (input.profileStep)
     return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
   if (to?.step === "pick")
-    return { mode: "pick", groups: pickerGroups(to.app, input) }
+    return {
+      mode: "pick",
+      groups: to.app
+        ? pickerGroups(to.app, input)
+        : withOpenApps(pickerGroups(null, input), input),
+    }
   if (to?.step === "open-chat")
     return {
       mode: "chat",
@@ -464,8 +500,20 @@ export function buildView(input: ViewInput): View {
   }
 
   const settings = settingsRow(input.settings)
-  const found = rankApps(apps, query, usage, now, MATCHES)
-  const scored = [
+  // With a file attached, only what can take it is worth finding.
+  const found = rankApps(
+    hasFiles ? apps.filter(chatAppId) : apps,
+    query,
+    usage,
+    now,
+    MATCHES
+  )
+  const toWrite = found.map((hit) => {
+    const action = { type: "write-open-chat", app: hit.item } as const
+    const tab = { label: "Write", action }
+    return { ...hit, row: { ...appRow(hit.item, []), action, tab } }
+  })
+  const toFind = () => [
     ...found.map((hit) => ({ ...hit, row: appRow(hit.item, profiles) })),
     ...profileHits(query, found[0], input),
     ...rankAgents(agents, query, usage, now, MATCHES).map((hit) => ({
@@ -479,6 +527,7 @@ export function buildView(input: ViewInput): View {
       return { row, match, score: match - 50 }
     }),
   ]
+  const scored = (hasFiles ? toWrite : toFind())
     .filter((hit) => hit.match > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, MATCHES)
@@ -486,7 +535,7 @@ export function buildView(input: ViewInput): View {
     label: "Results",
     rows: scored.map((hit) => hit.row),
   }
-  const named = input.asking || hasFiles ? [] : namedChats(input)
+  const named = input.asking ? [] : namedChats(input)
   const message: Group = { label: "Message", rows: named.map((hit) => hit.row) }
   // Whichever was named better is what Enter opens. A tie stays with the app.
   const byName =
@@ -529,8 +578,8 @@ export function buildView(input: ViewInput): View {
         ask,
       ].filter((group) => group.rows.length > 0),
     }
-  if (input.asking || hasFiles || readsAsPrompt(input.text, best)) {
-    const others = input.asking || hasFiles ? [] : byName
+  if (input.asking || (hasFiles && !query) || readsAsPrompt(input.text, best)) {
+    const others = input.asking ? [] : byName
     return {
       mode: "prompt",
       groups: [ask, ...others, resultGroup(input.results)].filter(

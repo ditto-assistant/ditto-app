@@ -9,6 +9,8 @@ import { spawn } from "node:child_process"
 import type { PickableBox } from "./boxPicker"
 import { findChat, isOpen, type ListedChat, readChats } from "./chatList"
 import {
+  attachedSince,
+  attachments,
   describeField,
   type Field,
   type FieldDescription,
@@ -16,11 +18,13 @@ import {
   findKnown,
   type Frame,
   holds,
+  holdsOnly,
   type KnownField,
   knownField,
-  nearby,
   parseFrame,
   readFields,
+  type Surroundings,
+  surroundings,
   takesMessages,
 } from "./messageField"
 import type { LauncherApp } from "./model"
@@ -30,6 +34,8 @@ import { chatAppId } from "./openChatView"
 const LIMIT_MS = 30_000
 /** An app gets this long to take in one picture. */
 const PICTURE_MS = 10_000
+/** A new chat has this long to open, even if the app has to start first. */
+const START_MS = 15_000
 /** How long someone gets to turn a permission on. */
 const PERMISSION_S = 180
 
@@ -74,6 +80,8 @@ export interface ChatComputer {
 export interface OpenChatOptions {
   /** A conversation from the app's own list, to open first. */
   chat?: ListedChat
+  /** Opens a new chat with the message in it, in place of one that is there. */
+  start?: () => Promise<void>
   /** Pasted after the message, one at a time. */
   pictures?: readonly Uint8Array[]
   computer: () => ChatComputer
@@ -227,7 +235,8 @@ export async function sendToOpenChat(
   const wait =
     options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   const pictures = options.pictures ?? []
-  const limit = LIMIT_MS + pictures.length * PICTURE_MS
+  const limit =
+    LIMIT_MS + pictures.length * PICTURE_MS + (options.start ? START_MS : 0)
   let deadline = now() + limit
   const unsure = `It’s in ${app.name}, but may not have sent. Check there first.`
   const unsent = `Check ${app.name}: your message may be in it, but wasn’t sent.`
@@ -254,11 +263,37 @@ export async function sendToOpenChat(
       return result
     }
 
-    const pid = await findProcess(call, app)
+    const { start } = options
+    let pid = await findProcess(call, app)
+    let window = pid ? await findWindow(call, pid) : null
+    if (start) {
+      // The new chat is known by its message, so no other box may have it.
+      const { structuredContent: old } = window
+        ? await call("get_window_state", { pid, window_id: window.id, ...LOOK })
+        : {}
+      if (
+        window &&
+        readFields(old?.elements, window.frame).some((row) =>
+          holdsOnly(row, text)
+        )
+      )
+        throw new Problem(
+          `This is already in the chat open in ${app.name}. Pick that chat to finish it.`
+        )
+      window = null
+      await start()
+      stage = "written"
+      const end = now() + START_MS
+      while (!window && now() < end) {
+        pid = await findProcess(call, app)
+        window = pid ? await findWindow(call, pid) : null
+        if (!window) await wait(300)
+      }
+    }
     if (!pid) throw new Problem(`${app.name} isn’t open. Open it first.`)
     page = pageOnDemand(computer, pid)
-    const window = await findWindow(call, pid)
     if (!window) throw new Problem(`No window is open in ${app.name}.`)
+    const { frame } = window
     const target = { pid, window_id: window.id }
 
     const look = async (): Promise<Look | null> => {
@@ -271,7 +306,7 @@ export async function sendToOpenChat(
         ? null
         : {
             elements: state.elements,
-            fields: readFields(state.elements, window.frame),
+            fields: readFields(state.elements, frame),
             complete:
               state.truncated !== true &&
               // `elements_complete` is no help: it is false for every web page,
@@ -299,7 +334,7 @@ export async function sendToOpenChat(
     await call("bring_to_front", target)
     const { chat } = options
     if (chat) {
-      const list = (seen: Look) => readChats(seen.elements, window.frame)
+      const list = (seen: Look) => readChats(seen.elements, frame)
       const at = await lookFor(4_000, (_fields, _complete, seen) => {
         const listed = list(seen)
         const row = findChat(listed, chat)
@@ -319,58 +354,6 @@ export async function sendToOpenChat(
       }
     }
     if (!text) return { sent: true }
-    // An app describes its page only once it is asked, so the first looks can
-    // come back empty.
-    let partial: Field[] = []
-    let before = ""
-    const places = (found: Field[]) =>
-      JSON.stringify(found.map(({ role, label, at }) => [role, label, at]))
-    const fields = await lookFor(4_000, (found, complete) => {
-      if (!complete) partial = found
-      // A page that is still loading can be missing a box, so it has to look
-      // the same twice.
-      const same = complete && found.length > 0 && places(found) === before
-      before = complete ? places(found) : ""
-      return same ? found : null
-    })
-    if (!fields && !partial.length)
-      throw new Problem(`No conversation is open in ${app.name} right now.`)
-    const seen = fields ?? partial
-    // With part of the window missing, a better box could be too. Only one
-    // that is known from before will do without asking.
-    let field = fields
-      ? await chooseField(appId, fields, options)
-      : findKnown(partial, options.known[appId])
-    let chosen = false
-    if (!field) {
-      deadline = Infinity
-      const index = await options.pickBox(
-        window.frame,
-        seen.map(({ at, name }) => ({
-          name: name || app.name,
-          frame: {
-            x: window.frame.x + at.x * window.frame.w,
-            y: window.frame.y + at.y * window.frame.h,
-            w: at.w * window.frame.w,
-            h: at.h * window.frame.h,
-          },
-        }))
-      )
-      deadline = now() + limit
-      field = index === null ? null : (seen[index] ?? null)
-      if (!field) throw new Problem("Not sent. Press Enter to try again.")
-      chosen = true
-      await call("bring_to_front", target)
-    }
-    // Someone's half-written message is never sent along, or replaced.
-    if (field.value)
-      throw new Problem("That conversation already has an unsent draft")
-
-    // Asking can take a moment, and the driver wants a fresh look anyway.
-    const box = await lookFor(1_000, (found) => findAgain(found, field))
-    if (!box) throw new Problem(lost)
-    if (box.value)
-      throw new Problem("That conversation already has an unsent draft")
     const press = (to: Field, key: string, modifiers: string[]) =>
       call("press_key", {
         ...target,
@@ -380,45 +363,123 @@ export async function sendToOpenChat(
         delivery_mode: "foreground",
       })
 
-    const release = await options.holdClipboard(text)
-    let filled: Field | null
-    try {
-      stage = "written"
-      const result = await press(box, "v", ["cmd"])
-      filled = await lookFor(2_500, (found) => {
-        const again = findAgain(found, box)
-        return again && holds(again, text) ? again : null
+    /** Puts the message in the box of the chat that is open. */
+    const write = async () => {
+      // An app describes its page only once it is asked, so the first looks can
+      // come back empty.
+      let partial: Field[] = []
+      let before = ""
+      const places = (found: Field[]) =>
+        JSON.stringify(found.map(({ role, label, at }) => [role, label, at]))
+      const fields = await lookFor(4_000, (found, complete) => {
+        if (!complete) partial = found
+        // A page that is still loading can be missing a box, so it has to look
+        // the same twice.
+        const same = complete && found.length > 0 && places(found) === before
+        before = complete ? places(found) : ""
+        return same ? found : null
       })
-      if (!filled) {
-        // This box may be the wrong one, so the next try looks afresh.
-        options.remember(appId, null)
-        const empty = (await look())?.fields.every((row) => !holds(row, text))
-        throw new Problem(result.isError && empty ? lost : unsent)
+      if (!fields && !partial.length)
+        throw new Problem(`No conversation is open in ${app.name} right now.`)
+      const seen = fields ?? partial
+      // With part of the window missing, a better box could be too. Only one
+      // that is known from before will do without asking.
+      let field = fields
+        ? await chooseField(appId, fields, options)
+        : findKnown(partial, options.known[appId])
+      let chosen = false
+      if (!field) {
+        deadline = Infinity
+        const index = await options.pickBox(
+          frame,
+          seen.map(({ at, name }) => ({
+            name: name || app.name,
+            frame: {
+              x: frame.x + at.x * frame.w,
+              y: frame.y + at.y * frame.h,
+              w: at.w * frame.w,
+              h: at.h * frame.h,
+            },
+          }))
+        )
+        deadline = now() + limit
+        field = index === null ? null : (seen[index] ?? null)
+        if (!field) throw new Problem("Not sent. Press Enter to try again.")
+        chosen = true
+        await call("bring_to_front", target)
       }
-    } finally {
-      release()
-    }
-    for (const picture of pictures) {
-      const around = (view: Look, at: Field) =>
-        nearby(view.elements, window.frame, at)
-      /** The box, once what is around it stops changing. */
-      const settled = (ms: number, more: number) => {
-        let last = -1
-        return lookFor(ms, (found, complete, view) => {
-          const again = complete ? findAgain(found, box) : null
-          if (!again || !holds(again, text)) return null
-          const { count, loading } = around(view, again)
-          const same = count === last
-          last = count
-          return same && !loading && count > more ? { again, count } : null
+      // Someone's half-written message is never sent along, or replaced. This
+      // same message is what an earlier try left there.
+      const drafted = (at: Field) => at.value && !holdsOnly(at, text)
+      if (drafted(field))
+        throw new Problem("That conversation already has an unsent draft")
+
+      // Asking can take a moment, and the driver wants a fresh look anyway.
+      const box = await lookFor(1_000, (found) => findAgain(found, field))
+      if (!box) throw new Problem(lost)
+      if (drafted(box))
+        throw new Problem("That conversation already has an unsent draft")
+      if (box.value) return { box, filled: box, field, chosen, resumed: true }
+      const release = await options.holdClipboard(text)
+      let filled: Field | null
+      try {
+        stage = "written"
+        const result = await press(box, "v", ["cmd"])
+        filled = await lookFor(2_500, (found) => {
+          const again = findAgain(found, box)
+          return again && holds(again, text) ? again : null
         })
+        if (!filled) {
+          // This box may be the wrong one, so the next try looks afresh.
+          options.remember(appId, null)
+          const empty = (await look())?.fields.every((row) => !holds(row, text))
+          throw new Problem(result.isError && empty ? lost : unsent)
+        }
+      } finally {
+        release()
       }
-      const before = await settled(2_500, -1)
+      return { box, filled, field, chosen, resumed: false }
+    }
+
+    /** The box of the new chat is the one that has just this message in it. */
+    const started = async () => {
+      const box = await lookFor(START_MS, (found) => {
+        const same = found.filter((row) => holdsOnly(row, text))
+        return same.length === 1 ? same[0] : null
+      })
+      if (!box) throw new Problem(unsent)
+      return { box, filled: box, field: null, chosen: false, resumed: false }
+    }
+
+    const written = start ? await started() : await write()
+    const { box, field, chosen, resumed } = written
+    let { filled } = written
+    /** The box, once what is around it stops changing. */
+    const settled = (ms: number, since?: Surroundings) => {
+      let last: string | null = null
+      return lookFor(ms, (found, complete, view) => {
+        const again = complete ? findAgain(found, box) : null
+        if (!again || !holds(again, text)) return null
+        const around = surroundings(view.elements, frame, again)
+        const same = around.near.join("\n") === last
+        last = around.near.join("\n")
+        return same &&
+          !around.loading &&
+          (!since || attachedSince(since, around))
+          ? { again, around }
+          : null
+      })
+    }
+    for (let next = 0; next < pictures.length; next++) {
+      const before = await settled(2_500)
       if (!before) throw new Problem(unsent)
-      const giveBack = await options.holdClipboard(picture)
+      filled = before.again
+      // An earlier try can have left some of the pictures there too.
+      if (resumed && next < attachments(before.around)) continue
+      const giveBack = await options.holdClipboard(pictures[next])
       try {
         await press(before.again, "v", ["cmd"])
-        const after = await settled(PICTURE_MS, before.count)
+        const after = await settled(PICTURE_MS, before.around)
         if (!after)
           throw new Problem(
             `Your message is in ${app.name}, but the picture may not be. Nothing was sent.`
@@ -430,7 +491,7 @@ export async function sendToOpenChat(
     }
     // Someone who had to choose sees it land, and sends it themselves.
     if (chosen) return { sent: false, placed: true }
-    options.remember(appId, knownField(field))
+    if (field) options.remember(appId, knownField(field))
 
     stage = "sent"
     await press(filled, "return", [])
@@ -546,8 +607,9 @@ export async function readOpenChats(
     const window = pid ? await findWindow(call, pid) : null
     if (!pid || !window) return null
     page = pageOnDemand(computer, pid)
-    // The first look can come back empty while the app starts describing itself.
-    for (let look = 0; look < 3; look++) {
+    // The first looks can come back empty while the app starts describing
+    // itself. On another Space that took more than three.
+    for (let look = 0; look < 6; look++) {
       const { structuredContent: state } = await call("get_window_state", {
         ...LOOK,
         pid,

@@ -27,6 +27,7 @@ import {
   type SpotlightConflict,
 } from "./model"
 import {
+  keepChosen,
   openChatProblem,
   type OpenChats,
   type OpenChatTarget,
@@ -254,7 +255,8 @@ function run(ui: Elements) {
         ? "Send"
         : selected.action.type === "open-agent"
           ? "Open chat"
-          : selected.action.type === "write-chat"
+          : selected.action.type === "write-chat" ||
+              selected.action.type === "write-open-chat"
             ? "Write"
             : selected.action.type === "open-app" ||
                 selected.action.type === "send-open-chat" ||
@@ -402,12 +404,15 @@ function run(ui: Elements) {
   }
 
   const edited = () => {
-    state.selected = state.asking ? state.selected : null
+    // Here the text is the message, so the chat picked for it stays.
+    const picked = state.asking || state.to?.step === "open-chat"
+    if (!picked) state.selected = null
     state.settingsOpen = false
     say("")
     draw()
     fit()
     ui.list.scrollTop = 0
+    if (picked) highlight(true)
     clearTimeout(searchTimer)
     clearTimeout(nameTimer)
     const query = normalizeQuery(input.value)
@@ -429,7 +434,6 @@ function run(ui: Elements) {
     !state.asking &&
     !state.settingsOpen &&
     !state.profileSteps.length &&
-    files.length === 0 &&
     couldBeName(input.value)
 
   /** Ditto keeps its chat list fresh only while the bar is looking for one. */
@@ -698,7 +702,11 @@ function run(ui: Elements) {
       void invoke("dictation", "stop")
       return
     }
-    if (state.dictation !== "off" || state.openChatBusy) return
+    if (state.dictation !== "off") return
+    if (state.openChatBusy) {
+      say("Still sending the last one")
+      return
+    }
     const text = input.value.trim()
     const pictures = files.map(({ file }) => file)
     // With nothing written, it goes there instead.
@@ -710,9 +718,38 @@ function run(ui: Elements) {
     state.openChatBusy = true
     // The bar hides so the app can take the keys, and comes back with the
     // message and the reason if it did not go.
+    const kept = {
+      to: state.to,
+      search: state.openChatSearch,
+      selected: state.selected,
+      openChats: state.openChats,
+    }
     const sent = await invoke("open-chat", app.id, target, text, pictures)
     state.openChatBusy = false
-    if (sent) clear()
+    if (state.to === kept.to) {
+      // The bar never closed, or it is as it was.
+      if (sent) clear()
+      return
+    }
+    if (sent) return
+    // It didn't go, so it comes back, before anything written since.
+    const notice = ui.notice.textContent ?? ""
+    const typed = input.value
+    const mixed = !!typed || files.length > 0
+    closeProfiles()
+    state.openChatSearch = kept.search
+    // The picked chat has to be there to stay picked. Another one may be open.
+    if (!state.openChats && kept.openChats)
+      state.openChats = { ...kept.openChats, open: "" }
+    show(mixed ? null : kept.to, typed ? `${text} ${typed}` : text)
+    if (!mixed) state.selected = kept.selected
+    await attach(
+      pictures.map(
+        (file) =>
+          new File([new Uint8Array(file.bytes)], file.name, { type: file.type })
+      )
+    )
+    say(notice)
   }
 
   const openSettings = () => {
@@ -735,6 +772,12 @@ function run(ui: Elements) {
         state.openChatSearch = query
         state.openChats = null
         show({ step: "open-chat", app: action.app }, "")
+        void invoke("open-chats", action.app.id)
+        return
+      case "pick-open-chat":
+        state.openChatSearch = ""
+        state.openChats = null
+        show({ step: "open-chat", app: action.app }, state.message)
         void invoke("open-chats", action.app.id)
         return
       case "send-open-chat":
@@ -1083,8 +1126,10 @@ function run(ui: Elements) {
         case "hidden":
           clearTimeout(sentTimer)
           // It is still on its way, and comes back here if it fails.
-          if (state.sending) clear()
+          if (state.sending || state.openChatBusy) clear()
           doneListing()
+          // Another chat may be open by the time the bar is back.
+          state.openChats = null
           break
         case "shown":
           void findChats()
@@ -1096,7 +1141,11 @@ function run(ui: Elements) {
           requestAnimationFrame(() => void invoke("painted"))
           break
         case "open-chats":
-          state.openChats = message.listed
+          state.openChats = keepChosen(
+            message.listed,
+            state.openChats,
+            parseChatTarget(state.selected?.replace("open-chat:", ""))
+          )
           draw()
           break
         case "reset":

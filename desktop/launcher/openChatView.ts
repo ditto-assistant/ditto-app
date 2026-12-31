@@ -22,6 +22,22 @@ export interface OpenChats {
   faces?: Record<string, string>
 }
 
+/**
+ * A newer list that still has the chat that is chosen in the bar, so Enter
+ * can't go to another one because that one just left the list.
+ */
+export function keepChosen(
+  listed: OpenChats,
+  before: OpenChats | null,
+  chosen: OpenChatTarget | null
+): OpenChats {
+  if (!chosen || before?.appId !== listed.appId) return listed
+  const chat = findTarget(before, chosen)
+  return !chat || chat.name === listed.open || findTarget(listed, chosen)
+    ? listed
+    : { ...listed, chats: [...listed.chats, chat] }
+}
+
 export function parseChatTarget(value: unknown): OpenChatTarget | null {
   if (value === "current" || value === "new") return value
   return typeof value === "string" && /^chat:\d{1,3}:/.test(value)
@@ -75,8 +91,6 @@ export function openChatProblem(
 ): string {
   if (files.some((file) => !PICTURES.has(file.type)))
     return "Only text and pictures can go here. Remove the other files."
-  if (files.length > 0 && target === "new")
-    return "A new chat takes text only here. Remove the pictures to send."
   if (files.length > 0 && !text.trim())
     return "Type a message to go with the picture"
   const over = text.trim().length - MAX_LINK_PROMPT
@@ -140,7 +154,7 @@ export function openChatGroup(
             row(
               "new",
               "New chat",
-              writing ? `Fills it in. Press Enter in ${app.name} to send` : ""
+              writing ? "Starts one with your message" : ""
             ),
           ]
         : []),

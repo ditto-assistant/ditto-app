@@ -99,7 +99,7 @@ describe("chat apps in the launcher", () => {
     expect(openChatProblem(slack, "current", "hi", other)).toMatch(/pictures/)
     expect(openChatProblem(slack, "current", "hi", picture)).toBe("")
     expect(openChatProblem(slack, "current", " ", picture)).toMatch(/^Type/)
-    expect(openChatProblem(claude, "new", "hi", picture)).toMatch(/text only/)
+    expect(openChatProblem(claude, "new", "hi", picture)).toBe("")
     expect(openChatProblem(claude, "new", long, [])).toMatch(/^5 characters/)
     expect(openChatProblem(claude, "current", long, [])).toBe("")
   })
@@ -142,6 +142,9 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     pictures: 0,
     loads: 0,
     takesPictures: true,
+    /** What the app puts beside each, as Claude does, and what else is there. */
+    removable: false,
+    buttons: [] as { label: string; y: number }[],
     onPaste: (to: Box, text: string) => void (to.value = text),
     effect: "unverifiable",
     failKeys: false,
@@ -215,6 +218,18 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
             ...Array.from({ length: app.pictures }, (_, index) => ({
               role: "AXImage",
               frame: { x: 420 + index * 60, y: 690, w: 50, h: 50 },
+            })),
+            ...(app.removable
+              ? Array.from({ length: app.pictures }, (_, index) => ({
+                  role: "AXButton",
+                  label: "Remove image.png",
+                  frame: { x: 460 + index * 60, y: 685, w: 20, h: 20 },
+                }))
+              : []),
+            ...app.buttons.map(({ label, y }) => ({
+              role: "AXButton",
+              label,
+              frame: { x: 450, y, w: 28, h: 28 },
             })),
             ...(app.pictures && app.loads-- > 0
               ? [
@@ -374,6 +389,93 @@ describe("sending into the open conversation", () => {
     expect(it.keys).toEqual(["cmd+v", "cmd+v", "cmd+v", "return"])
     expect(loading).toEqual([2, 0])
     expect(it.clipboard()).toBe("what was copied before")
+  })
+
+  it("sees a picture land while the box pushes the chat's buttons away", async () => {
+    const buttons = ["Copy", "Retry", "Share"].map((label) => ({
+      label,
+      y: 600,
+    }))
+    const it = mac([box()], { removable: true, buttons })
+    const { holdClipboard } = it.options
+    it.options.holdClipboard = async (held) => {
+      if (typeof held !== "string") it.app.buttons.forEach((b) => (b.y = 200))
+      return holdClipboard(held)
+    }
+    const one = { ...it.options, pictures: pictures.slice(1) }
+    expect(await sendToOpenChat(claude, "Look", one)).toEqual({ sent: true })
+  })
+
+  it("does not take one of the chat's own buttons for a picture", async () => {
+    const it = mac([box()], {
+      takesPictures: false,
+      buttons: [{ label: "Copy", y: 200 }],
+    })
+    const { holdClipboard } = it.options
+    it.options.holdClipboard = async (held) => {
+      if (typeof held !== "string") it.app.buttons[0].y = 600
+      return holdClipboard(held)
+    }
+    expect(
+      await sendToOpenChat(claude, "Look", { ...it.options, pictures })
+    ).toEqual(problem(/picture may not be/))
+  })
+
+  it("finishes what an earlier try left in the box, adding nothing twice", async () => {
+    const it = mac([box({ value: "Look" })], { removable: true, pictures: 1 })
+    let sent = 0
+    it.app.onReturn = (to: Box) => {
+      sent = it.app.pictures
+      to.value = ""
+    }
+    expect(
+      await sendToOpenChat(claude, "Look", { ...it.options, pictures })
+    ).toEqual({ sent: true })
+    expect(sent).toBe(2)
+    expect(it.keys).toEqual(["cmd+v", "return"])
+  })
+
+  it("starts a new chat that has the message, then adds the pictures", async () => {
+    // The old chat stays there for a moment, with a draft of its own.
+    const it = mac([box({ value: "Look at an older thought" })])
+    const start = vi.fn(async () => {
+      let waits = 0
+      const { wait } = it.options
+      it.options.wait = async (ms) => {
+        if (++waits === 3) it.app.boxes = [box({ value: "Look" })]
+        await wait(ms)
+      }
+    })
+    const options = {
+      ...it.options,
+      wait: (ms: number) => it.options.wait(ms),
+      pictures,
+      start,
+    }
+    expect(await sendToOpenChat(claude, "Look", options)).toEqual({
+      sent: true,
+    })
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(it.keys).toEqual(["cmd+v", "cmd+v", "return"])
+  })
+
+  it("starts no new chat while an open one has the same message", async () => {
+    const it = mac([box({ value: "Look" })])
+    const start = vi.fn(async () => {})
+    expect(
+      await sendToOpenChat(claude, "Look", { ...it.options, start })
+    ).toEqual(problem(/Pick that chat/))
+    expect(start).not.toHaveBeenCalled()
+    expect(it.keys).toEqual([])
+  })
+
+  it("writes in no other chat when the new one never shows", async () => {
+    const it = mac([box({ value: "half a thought" })])
+    const start = async () => {}
+    expect(
+      await sendToOpenChat(claude, "Look", { ...it.options, pictures, start })
+    ).toEqual(problem(/wasn’t sent/))
+    expect(it.keys).toEqual([])
   })
 
   it("sends nothing when a picture does not show up", async () => {
@@ -606,6 +708,11 @@ describe("sending to a chat from the app's own list", () => {
     const other = listing()
     await sendTo(other, "Hiring")
     expect(other.described).toEqual([])
+  })
+
+  it("keeps looking while an app is slow to describe its window", async () => {
+    const it = listing({ emptyLooks: 5 })
+    expect((await readOpenChats(claude, it.service))?.chats).toHaveLength(2)
   })
 
   it("lists chats without bringing the app forward or asking for anything", async () => {
