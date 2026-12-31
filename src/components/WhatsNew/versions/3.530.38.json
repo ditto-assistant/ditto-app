@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry Space invitation lookups",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when an invitation lookup fails",
+          "description": "Settings now shows when a Space invitation lookup fails and lets you retry it."
+        }
+      ]
+    }
+  ]
+}

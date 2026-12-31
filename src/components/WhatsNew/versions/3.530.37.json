@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Smoother workflow scheduling",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Catch schedule end times that have passed",
+          "description": "The schedule editor now flags an end time that has already passed, so you can correct it before saving."
+        },
+        {
+          "type": "improved",
+          "title": "Open saved pages at the top",
+          "description": "When you open a page saved from a workflow or recipe, it now starts at the top of the page."
+        }
+      ]
+    }
+  ]
+}
