@@ -61,6 +61,7 @@ export interface ComputerLocalPolicyLike {
   removeDeniedApp(app: string): ReturnType<ComputerLocalPolicyLike["status"]>
   setDeniedApps(apps: string[]): ReturnType<ComputerLocalPolicyLike["status"]>
   readLog(limit?: number): ComputerLocalLogEntry[]
+  setComputerUseOn(uid: string, on: boolean): void
 }
 
 export interface RegisterComputerKillSwitchOptions {

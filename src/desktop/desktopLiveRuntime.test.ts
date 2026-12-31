@@ -45,6 +45,51 @@ describe("desktopLiveRuntime", () => {
     )
   })
 
+  it("says once that it can't see the screen, and again when it can", async () => {
+    vi.useFakeTimers()
+    const sent: DesktopLiveExtensionMessage[] = []
+    const onScreenUnavailable = vi.fn()
+    let refused = true
+    const ext = createDesktopLiveSessionExtension({
+      bridge: {
+        captureScreen: async () =>
+          refused
+            ? { ok: false as const, code: "failed" }
+            : {
+                ok: true as const,
+                value: {
+                  data: "frame",
+                  mimeType: "image/jpeg",
+                  width: 1,
+                  height: 1,
+                  display: { x: 0, y: 0, width: 1, height: 1, scaleFactor: 1 },
+                } satisfies DesktopCapturedScreenFrame,
+              },
+        frontmost: async () => ({ ok: false as const, code: "failed" }),
+        runComputerTool: async () => ({
+          ok: true as const,
+          value: { ok: true },
+        }),
+      },
+      send: (message) => sent.push(message),
+      isOpen: () => true,
+      bufferedAmount: () => 0,
+      onScreenUnavailable,
+    })
+    const notes = () =>
+      sent.flatMap((m) => (m.type === "context" ? [m.text] : []))
+    ext.start()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(notes()).toEqual([])
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(notes()).toEqual([expect.stringContaining("cannot see")])
+    expect(onScreenUnavailable).toHaveBeenCalledTimes(1)
+    refused = false
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(notes().at(-1)).toContain("again")
+    ext.stop()
+  })
+
   it("streams screen frames, skips backpressure, and pauses when muted and idle", async () => {
     vi.useFakeTimers()
     const sent: DesktopLiveExtensionMessage[] = []

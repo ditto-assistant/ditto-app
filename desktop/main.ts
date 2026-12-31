@@ -1511,6 +1511,11 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountForgotten: async (uid) => {
     if (messagesOwner === uid) endMessagesSession()
+    try {
+      getSharedComputerLocalPolicy().setComputerUseOn(uid, false)
+    } catch (error) {
+      logDesktopError("Failed to forget Computer Use on sign-out", error)
+    }
     void messagesWeb.forget(uid).catch(() => {
       logDesktopError(
         "Failed to remove Google Messages browser data",

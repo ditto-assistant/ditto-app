@@ -1,6 +1,8 @@
 const os = require("node:os");
 const { execFile } = require("node:child_process");
 const { actInWindow, visibleWindows } = require("../window-input.cjs");
+const { createHelperScreenSource } = require("../helper-screen-source.cjs");
+const { readWindow } = require("./window-text.cjs");
 
 // Main-process side of the aura's `window.dittoLive` (docs/ditto/live-mode.md,
 // Contract 2). Wiring from main.cjs, after app ready:
@@ -41,6 +43,11 @@ const MODIFIERS = {
 const ROUTES = { home: "/", chat: "/", chats: "/", code: "/code" };
 const FRONTMOST_TTL = 250;
 const TITLE_TTL = 1000;
+// macOS may take a moment to put a launched app in front.
+const FRONT_CHECKS = 15;
+const FRONT_CHECK_MS = 100;
+const CANNOT_SEE =
+  "Ditto cannot see this screen. Ask the user to turn on Ditto Computer Use in System Settings > Privacy & Security > Screen & System Audio Recording.";
 // The backend reads client frames with a 1 MiB limit and drops the whole
 // session on a larger one, so a frame's base64 stays well under it.
 const MAX_FRAME_BASE64 = 900_000;
@@ -102,13 +109,14 @@ function toScreenPoint(display, x, y) {
   };
 }
 
+// `lsappinfo info` prints `"pid"=123` on some macOS versions and `pid = 123`
+// after a `"Name" ASN:…` line on others.
 function parseFrontApp(text) {
-  const field = (key) => text.match(new RegExp(`"${key}"="?([^"\\n]*)"?`))?.[1];
-  const pid = Number(field("pid"));
+  const pid = Number(text.match(/"?\bpid"?\s*=\s*"?(\d+)/)?.[1]);
   return {
-    app: field("LSDisplayName") ?? "",
-    bundleId: field("CFBundleIdentifier") || undefined,
-    pid: Number.isInteger(pid) ? pid : undefined,
+    app: (text.match(/"LSDisplayName"="?([^"\n]*)"?/) ?? text.match(/^\s*"([^"\n]*)"\s+ASN:/m))?.[1] ?? "",
+    bundleId: text.match(/"?\b(?:CFBundleIdentifier|bundleID)"?\s*=\s*"([^"\n]+)"/)?.[1],
+    pid: Number.isInteger(pid) && pid > 0 ? pid : undefined,
   };
 }
 
@@ -224,8 +232,15 @@ function registerLiveBridge({
   run = execText,
   platform = os.platform(),
   pid = process.pid,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   const { BrowserWindow, desktopCapturer, screen, app } = electron;
+  // The Computer Use helper has its own Screen Recording permission, so it can
+  // look when macOS refuses Ditto itself. It sees the main display only.
+  const helperScreen = createHelperScreenSource(computer, electron.nativeImage);
+  let useHelperScreen = false;
+  let screenError = null;
+  const describedPages = new Set();
   const stopListeners = new Set();
   let active = false;
   let generation = 0;
@@ -302,6 +317,9 @@ function registerLiveBridge({
     const quality = Number.isFinite(options.quality)
       ? Math.max(0.1, Math.min(1, options.quality))
       : 0.6;
+    const maxEncoded = maxWidth <= 768 ? 4 * Math.floor((256 * 1024) / 3) : MAX_FRAME_BASE64;
+    const qualities = [quality, ...FALLBACK_QUALITIES.filter((item) => item < quality)];
+    if (useHelperScreen) return captureWithHelper(owner, maxWidth, qualities, maxEncoded);
     // maxWidth bounds the long edge, so a portrait display stays as small.
     let width = Math.min(maxWidth, Math.round(bounds.width * scaleFactor));
     let height = Math.round((width * bounds.height) / bounds.width);
@@ -322,6 +340,8 @@ function registerLiveBridge({
         thumbnailSize: { width, height },
         fetchWindowIcons: false,
       });
+    } catch {
+      sources = [];
     } finally {
       if (hide && !window.isDestroyed()) window.setOpacity(opacity);
     }
@@ -329,22 +349,27 @@ function registerLiveBridge({
     const source =
       sources.find((item) => item.display_id === String(target.id)) ??
       (sources.length === 1 ? sources[0] : null);
-    if (!source || source.thumbnail.isEmpty())
-      throw new Error("Allow Screen Recording for Ditto Desktop to share your screen with Live.");
+    if (!source || source.thumbnail.isEmpty()) {
+      // macOS applies a changed permission only after a restart, so don't ask
+      // it again during this session.
+      const frame = await captureWithHelper(owner, maxWidth, qualities, maxEncoded);
+      useHelperScreen = true;
+      return frame;
+    }
     // Electron may return a thumbnail larger than requested on Retina.
     const original = source.thumbnail.getSize();
     const thumbnail = Math.max(original.width, original.height) > maxWidth
       ? source.thumbnail.resize(original.width >= original.height ? { width: maxWidth } : { height: maxWidth })
       : source.thumbnail;
     const size = thumbnail.getSize();
-    const maxEncoded = maxWidth <= 768 ? 4 * Math.floor((256 * 1024) / 3) : MAX_FRAME_BASE64;
     let data = "";
-    for (const step of [quality, ...FALLBACK_QUALITIES.filter((item) => item < quality)]) {
+    for (const step of qualities) {
       data = thumbnail.toJPEG(Math.round(step * 100)).toString("base64");
       if (data.length <= maxEncoded) break;
     }
     if (data.length > maxEncoded) throw new Error("The screen frame is too large to send.");
     display = target;
+    screenError = null;
     return {
       data,
       mimeType: "image/jpeg",
@@ -352,6 +377,28 @@ function registerLiveBridge({
       height: size.height,
       display: { ...bounds, scaleFactor },
     };
+  }
+
+  async function captureWithHelper(owner, maxSide, qualities, maxEncoded) {
+    for (const quality of qualities) {
+      const frame = await helperScreen.capture({
+        maxWidth: maxSide,
+        maxHeight: maxSide,
+        quality: Math.round(quality * 100),
+      });
+      checkOwner(owner);
+      if (!frame) {
+        screenError = CANNOT_SEE;
+        throw new Error(CANNOT_SEE);
+      }
+      if (frame.data.length > maxEncoded) continue;
+      display = screen.getPrimaryDisplay();
+      screenError = null;
+      const { data, mimeType, width, height } = frame;
+      const { bounds, scaleFactor } = display;
+      return { data, mimeType, width, height, display: { ...bounds, scaleFactor } };
+    }
+    throw new Error("The screen frame is too large to send.");
   }
 
   async function frontApp() {
@@ -565,6 +612,13 @@ function registerLiveBridge({
     }
   }
 
+  // Off again when Live ends, because it can change how that app's windows move.
+  async function describePage(target) {
+    if (describedPages.has(target) || !(await computer.describePage?.(target, true))) return false;
+    describedPages.add(target);
+    return true;
+  }
+
   async function frontPid() {
     if (keyboardAppPid === null)
       throw new LiveToolError("The requested app is not in front. Open it again before typing.");
@@ -772,20 +826,38 @@ function registerLiveBridge({
         if (!Number.isInteger(targetPid) || targetPid <= 0)
           throw new LiveToolError("The opened app did not return a valid process to activate.");
         const result = await act("computer_bring_to_front", { pid: targetPid }, owner);
-        frontCache = null;
-        const front = await frontApp();
-        checkOwner(owner);
-        if (front.pid !== targetPid)
-          throw new LiveToolError(
-            "The requested app did not come to the front. Open it again before typing.",
-          );
+        for (let check = 1; ; check += 1) {
+          frontCache = null;
+          const front = await frontApp();
+          checkOwner(owner);
+          if (front.pid === targetPid) break;
+          if (check === FRONT_CHECKS)
+            throw new LiveToolError(
+              "The requested app did not come to the front. Open it again before typing.",
+            );
+          await wait(FRONT_CHECK_MS);
+          checkOwner(owner);
+        }
         keyboardAppPid = targetPid;
         return result;
       }
       case "computer_get_state": {
         const target = currentDisplay();
+        const front = await frontmost();
+        const read = await readWindow({
+          call: (tool, toolArgs) => call(tool, toolArgs, owner),
+          ownPid: pid,
+          wanted: input.window,
+          describePage,
+          wait,
+        }).catch((error) => ({
+          textError: error instanceof LiveToolError ? error.message : "The window could not be read.",
+        }));
+        checkOwner(owner);
         return {
-          frontmost: await frontmost(),
+          ...read,
+          ...(screenError ? { screenError } : {}),
+          frontmost: front,
           screen: { ...target.bounds, scaleFactor: target.scaleFactor },
           displays: screen.getAllDisplays().length,
           refreshFrame: true,
@@ -881,6 +953,8 @@ function registerLiveBridge({
     if (registerIpc) watchMainWindow();
     setState("connecting");
     display = null;
+    useHelperScreen = false;
+    screenError = null;
     if (shouldNotify) send({ type: "start" });
   }
 
@@ -892,6 +966,9 @@ function registerLiveBridge({
     setState("idle");
     display = null;
     unwatchMainWindow();
+    helperScreen.stop();
+    for (const target of describedPages) void computer.describePage?.(target, false);
+    describedPages.clear();
     closeSession();
     // The aura's own goodbye arrives after main has disposed this bridge.
     if (registerIpc) void clientSession({ ready: false });

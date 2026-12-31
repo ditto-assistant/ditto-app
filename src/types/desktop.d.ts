@@ -854,7 +854,11 @@ export interface DittoDesktopComputerLiveAPI {
   setAvailable(
     available: boolean
   ): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
-  setSignedIn?(signedIn: boolean): Promise<DesktopComputerLiveResult<boolean>>
+  /** `uid` lets main turn Computer Use back on for an account that enabled it. */
+  setSignedIn?(
+    signedIn: boolean,
+    uid?: string
+  ): Promise<DesktopComputerLiveResult<boolean>>
   openSetup(): Promise<DesktopComputerLiveResult<boolean>>
   revoke(): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
   liveToggle(): Promise<DesktopComputerLiveResult<boolean>>
