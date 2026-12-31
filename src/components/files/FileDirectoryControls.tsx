@@ -262,7 +262,8 @@ export function FileFilterMenu(props: {
                       directory.toggleTypeFilter(type)
                   }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("File type"))}</span>
                 </button>
               </Show>
             </header>
@@ -301,7 +302,8 @@ export function FileFilterMenu(props: {
                     directory.selectSourceFilter("all")
                   }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("Source"))}</span>
                 </button>
               </Show>
             </header>
@@ -376,7 +378,8 @@ export function FileFilterMenu(props: {
                     directory.selectAgentFilter(null)
                   }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("Agent"))}</span>
                 </button>
               </Show>
             </header>
@@ -414,6 +417,9 @@ export function FileFilterMenu(props: {
                               type="radio"
                               name={agentRadioName}
                               checked={directory.agentFilter() === agent().id}
+                              tabindex={
+                                directory.agentFilter() === agent().id ? 0 : -1
+                              }
                               onChange={() => selectAgent(agent().id)}
                               onKeyDown={(event) =>
                                 handleAgentKeyDown(event, index())

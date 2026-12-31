@@ -1706,6 +1706,26 @@ describe("FilesDirectory", () => {
       }
     })
 
+    it("keeps only the selected agent in the filter panel's Tab order", async () => {
+      setup()
+      pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
+      const section = within(
+        await screen.findByRole("region", { name: "Agent" })
+      )
+      const radios = section.getAllByRole("radio")
+      expect(radios.length).toBeGreaterThan(1)
+      const stops = () => radios.filter((radio) => radio.tabIndex === 0)
+      expect(stops()).toEqual([radios[0]])
+      fireEvent.keyDown(radios[0], { key: "ArrowDown" })
+      flush()
+      await Promise.resolve()
+      expect(stops()).toEqual([radios[1]])
+      pressKey(section.getByRole("button", { name: "Clear Agent" }))
+      await Promise.resolve()
+      expect(stops()).toEqual([radios[0]])
+      expect(radios[0]).toHaveFocus()
+    })
+
     it.each([
       ["Source", "button", "Uploaded"],
       ["Agent", "radio", "All agents and chat apps"],
@@ -1721,7 +1741,7 @@ describe("FilesDirectory", () => {
         pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
         const section = within(await screen.findByRole("region", { name }))
         const target = section.getByRole(role, { name: first })
-        const clear = section.getByRole("button", { name: "Clear" })
+        const clear = screen.getByRole("button", { name: `Clear ${name}` })
         pressKey(clear)
         expect(clear.isConnected).toBe(false)
         await Promise.resolve()
