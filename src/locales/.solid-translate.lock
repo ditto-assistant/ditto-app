@@ -106,6 +106,10 @@
       "hash": "88203df133f62f9b",
       "source": "Couldn't save skills."
     },
+    "Couldn't search for people. You can still enter a full handle and send.": {
+      "hash": "d7b6d6fe7d053e35",
+      "source": "Couldn't search for people. You can still enter a full handle and send."
+    },
     "Couldn't share the memories": {
       "source": "Couldn't share the memories",
       "hash": "3657c6897e07004d"
@@ -149,6 +153,10 @@
     "Share publicly ({{count}})": {
       "source": "Share publicly ({{count}})",
       "hash": "504c9f61ed46be1a"
+    },
+    "No one found. Check the handle, or send to it if you know it's right.": {
+      "hash": "ac13b42b80ee356e",
+      "source": "No one found. Check the handle, or send to it if you know it's right."
     },
     "Not shared, because it may contain a secret.": {
       "source": "Not shared, because it may contain a secret.",

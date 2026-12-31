@@ -9,14 +9,26 @@ const mocks = vi.hoisted(() => ({
   search: vi.fn(),
   pending: vi.fn(() => false),
   sending: vi.fn(() => false),
-  send: vi.fn().mockResolvedValue(undefined),
+  send: vi.fn(),
+  cancel: vi.fn(),
+  notifyError: vi.fn(),
+  accounts: [] as Array<{
+    uid: string
+    displayName: string | null
+    email: string | null
+  }>,
+}))
+
+vi.mock("@/lib/errors", async (original) => ({
+  ...(await original<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
 }))
 
 vi.mock("@/api/friends", () => ({ searchUsers: mocks.search }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "me" }),
-    accountSessions: () => [{ uid: "other", displayName: "Other account" }],
+    accountSessions: () => mocks.accounts,
   }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
@@ -32,7 +44,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
       return mocks.sending()
     },
   }),
-  useCancelAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelAgentTransfer: () => ({ mutate: mocks.cancel, isPending: false }),
 }))
 
 const customAgent: ChatAgent = {
@@ -54,11 +66,16 @@ beforeEach(() => {
   mocks.pending.mockReset()
   mocks.search.mockReset()
   mocks.sending.mockReset()
-  mocks.send.mockClear()
+  mocks.send.mockReset().mockResolvedValue({ targetUsername: "example" })
+  mocks.cancel.mockReset().mockResolvedValue(undefined)
+  mocks.notifyError.mockReset()
+  mocks.accounts = [
+    { uid: "other", displayName: "Other account", email: "other@example.com" },
+  ]
 })
 
 function renderDialog(displayName?: string) {
-  render(() => (
+  return render(() => (
     <TransferAgentDialog
       agent={customAgent}
       displayName={displayName}
@@ -147,7 +164,9 @@ it("keeps the submitted recipient until a failed transfer settles", async () => 
   await vi.advanceTimersByTimeAsync(300)
   flush()
   const result = screen.getByRole("button", { name: "@jordanlee" })
-  const account = screen.getByRole("button", { name: "Other account" })
+  const account = screen.getByRole("button", {
+    name: "Other account (other@example.com)",
+  })
   fireEvent.click(screen.getByRole("button", { name: "Send transfer" }))
   flush()
   expect(field).toHaveAttribute("readonly")
@@ -170,7 +189,7 @@ it("keeps the submitted recipient until a failed transfer settles", async () => 
   expect(field).toHaveValue("@jordanlee")
   fireEvent.click(account)
   flush()
-  expect(field).toHaveValue("Other account")
+  expect(field).toHaveValue("Other account (other@example.com)")
 })
 
 it("blocks held Enter on Send transfer after a failed request", async () => {
@@ -240,5 +259,97 @@ it("says when the search limit is reached, until the text changes", async () => 
     "You've reached today's limit for finding people."
   )
   typeRecipient("j")
-  expect(screen.queryByRole("status")).toBeNull()
+  expect(screen.getByRole("status")).toBeEmptyDOMElement()
+})
+
+const settle = async () => {
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+}
+
+it("says that nobody was found but still sends to a full handle", async () => {
+  renderDialog()
+  mocks.search.mockResolvedValueOnce([])
+  typeRecipient("zzqqnobody")
+  expect(screen.getByRole("status")).toBeEmptyDOMElement()
+  await settle()
+  expect(screen.getByRole("status")).toHaveTextContent("No one found.")
+  fireEvent.click(screen.getByRole("button", { name: "Send transfer" }))
+  expect(mocks.send).toHaveBeenCalledWith(
+    expect.objectContaining({ input: { target: "@zzqqnobody" } })
+  )
+})
+
+it("says when the search itself failed", async () => {
+  renderDialog()
+  mocks.search.mockRejectedValueOnce(new Error("offline"))
+  typeRecipient("jo")
+  await settle()
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Couldn't search for people."
+  )
+  expect(screen.getByRole("button", { name: "Send transfer" })).toBeEnabled()
+})
+
+it("tells accounts with the same name apart, also once picked", async () => {
+  mocks.accounts = [
+    { uid: "work", displayName: "Maya", email: "maya@work.example" },
+    { uid: "home", displayName: "Maya", email: "maya@home.example" },
+    { uid: "bare", displayName: null, email: "solo@example.com" },
+  ]
+  renderDialog()
+  expect(
+    screen.getByRole("button", { name: "solo@example.com" })
+  ).toBeInTheDocument()
+  fireEvent.click(
+    screen.getByRole("button", { name: "Maya (maya@home.example)" })
+  )
+  await settle()
+  expect(screen.getByRole("textbox", { name: "Recipient" })).toHaveValue(
+    "Maya (maya@home.example)"
+  )
+  expect(mocks.search).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole("button", { name: "Send transfer" }))
+  expect(mocks.send).toHaveBeenCalledWith(
+    expect.objectContaining({ input: { target: "uid:home" } })
+  )
+})
+
+it("shows a failed transfer in the window until the recipient changes", async () => {
+  renderDialog()
+  mocks.send.mockRejectedValueOnce(new Error("offline"))
+  typeRecipient("@example")
+  fireEvent.click(screen.getByRole("button", { name: "Send transfer" }))
+  await settle()
+  expect(screen.getByRole("alert")).toHaveTextContent("Failed to send transfer")
+  expect(mocks.notifyError).not.toHaveBeenCalled()
+  typeRecipient("@examples")
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
+it("shows a failed cancel in the window", async () => {
+  mocks.pending.mockReturnValue(true)
+  mocks.cancel.mockRejectedValueOnce(new Error("offline"))
+  renderDialog()
+  fireEvent.click(screen.getByRole("button", { name: "Cancel transfer" }))
+  await settle()
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Failed to cancel transfer"
+  )
+})
+
+it("sends a notification when the window closed before the transfer failed", async () => {
+  const request = Promise.withResolvers<void>()
+  mocks.send.mockReturnValueOnce(request.promise)
+  const { unmount } = renderDialog()
+  typeRecipient("@example")
+  fireEvent.click(screen.getByRole("button", { name: "Send transfer" }))
+  unmount()
+  request.reject(new Error("offline"))
+  await settle()
+  expect(mocks.notifyError).toHaveBeenCalledExactlyOnceWith(
+    expect.any(Error),
+    expect.any(Function),
+    { operation: "Failed to send transfer" }
+  )
 })

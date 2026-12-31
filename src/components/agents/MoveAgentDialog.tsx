@@ -33,6 +33,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useMoveChatAgent } from "@/hooks/useChatAgents"
@@ -64,6 +68,7 @@ export const MoveAgentDialog: Component<{
   const t = useT()
   const graphs = useAccessibleKnowledgeGraphs()
   const move = useMoveChatAgent()
+  const failure = createDialogFailure(() => props.open && props.agent.id)
   const [targetKg, setTargetKg] = createSignal("")
 
   // A successful move can refresh the Space before the mutation settles.
@@ -129,6 +134,7 @@ export const MoveAgentDialog: Component<{
     const destination = target()
     if (!destination || !movable() || move.isPending) return
     const submitted = generation
+    const failed = failure.begin()
     move
       .mutate({
         agentId: props.agent.id,
@@ -147,7 +153,9 @@ export const MoveAgentDialog: Component<{
           props.onOpenChange(false)
         }
       })
-      .catch(() => {})
+      .catch((error) => {
+        failed(error, { operation: t(msg("Failed to move agent")) })
+      })
   }
 
   return (
@@ -249,6 +257,7 @@ export const MoveAgentDialog: Component<{
                               data-testid={`move-agent-destination-${graph.alias}`}
                               onClick={() => {
                                 if (!move.isPending) {
+                                  failure.clear()
                                   setTargetKg(moveTargetKg(graph))
                                 }
                               }}
@@ -283,6 +292,7 @@ export const MoveAgentDialog: Component<{
           </Switch>
         </div>
 
+        <DialogFailure failure={failure.current()} />
         <DialogFooter class="gap-2">
           <Button
             data-cancel-move

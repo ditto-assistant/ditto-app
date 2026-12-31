@@ -15,6 +15,10 @@ import {
   mergeCandidates,
 } from "@/components/agents/agentMoveMerge"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -54,6 +58,7 @@ export const MergeAgentsDialog: Component<{
 }> = (props) => {
   const t = useT()
   const merge = useMergeChatAgents()
+  const failure = createDialogFailure(() => props.open && props.agent.id)
   const [searchText, setSearchText] = createSignal("")
   const search = useThreadSearch(() => (props.open ? searchText() : ""))
   const [selectedTarget, setSelectedTarget] = createSignal<ChatAgent>()
@@ -98,6 +103,7 @@ export const MergeAgentsDialog: Component<{
   )
   const choose = (id: string) => {
     if (merge.isPending) return
+    failure.clear()
     const found = candidates().find((item) => item.id === id)
     setSelectedTarget(found ? snapshot(found) : undefined)
   }
@@ -123,6 +129,7 @@ export const MergeAgentsDialog: Component<{
     const found = target()
     if (!found || merge.isPending) return
     const submitted = generation
+    const failed = failure.begin()
     merge
       .mutate({
         targetAgentId: found.id,
@@ -139,7 +146,9 @@ export const MergeAgentsDialog: Component<{
           props.onOpenChange(false)
         }
       })
-      .catch(() => {})
+      .catch((error) => {
+        failed(error, { operation: t(msg("Failed to merge agents")) })
+      })
   }
 
   return (
@@ -305,6 +314,7 @@ export const MergeAgentsDialog: Component<{
           </Show>
         </div>
 
+        <DialogFailure failure={failure.current()} />
         <DialogFooter class="gap-2">
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
             <T>Cancel</T>
