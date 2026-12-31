@@ -40,10 +40,11 @@ import {
   copiedFile,
   copyFieldValue,
   fileFolderPath,
+  filePathProblem,
   movedFile,
   moveFieldValue,
+  nameExtension,
   spaceFileLink,
-  validFilePath,
 } from "./spaceFileActions"
 
 export default function SpaceFileDialog(props: {
@@ -119,8 +120,41 @@ export default function SpaceFileDialog(props: {
   const next = () =>
     copying ? copiedFile(file, nextPath()) : movedFile(file, nextPath())
   // The typed value is checked too: its extension may be the one people see.
-  const validName = () =>
-    validFilePath(nextPath(), nextPath()) && validFilePath(next().path, path)
+  const nameProblem = () =>
+    filePathProblem(nextPath(), nextPath()) ??
+    filePathProblem(next().path, path)
+  const validName = () => nameProblem() === null
+  const problemText = (): string => {
+    switch (nameProblem()) {
+      case "empty":
+        return t(msg("Enter a file name."))
+      case "ends-with-slash":
+        return t(msg("Remove the last /, or add a file name after it."))
+      case "starts-with-slash":
+        return t(msg("Remove the / at the start."))
+      case "empty-folder":
+        return t(msg("Remove the extra /. Every folder needs a name."))
+      case "dots":
+        return t(msg("A folder or file can’t be named “.” or “..”."))
+      case "backslash":
+        return t(msg("Use / between folders, not \\."))
+      case "outer-space":
+        return t(msg("Remove the space at the start or end."))
+      case "extension": {
+        const extension = nameExtension(path)
+        return extension
+          ? t(
+              msg("End the name with {{extension}}, or leave the ending out."),
+              { extension }
+            )
+          : t(msg("Leave {{extension}} out of the name."), {
+              extension: nameExtension(nextPath()),
+            })
+      }
+      default:
+        return ""
+    }
+  }
   const nameTaken = () =>
     copying && destination() === source && next().path === path
   const allowed = () =>
@@ -222,15 +256,7 @@ export default function SpaceFileDialog(props: {
             {copying ? t(msg("Copy file")) : t(msg("Move to folder"))}
           </DialogTitle>
           <DialogDescription class="break-words">
-            <Show
-              when={resultTitle()}
-              fallback={
-                <>
-                  {title || path} ·{" "}
-                  {t(msg("Revision {{number}}"), { number: revision })}
-                </>
-              }
-            >
+            <Show when={resultTitle()} fallback={title || path}>
               {resultTitle()}
             </Show>
           </DialogDescription>
@@ -369,11 +395,7 @@ export default function SpaceFileDialog(props: {
                         "Use / between folders. This moves the file within the current Space and keeps its links."
                       )
                     )
-                : t(
-                    msg(
-                      "Use a relative path, keep the file extension and remove empty or parent folders."
-                    )
-                  )}
+                : problemText()}
             </p>
             <Show when={error()}>
               <p role="alert" class="text-sm text-destructive">
