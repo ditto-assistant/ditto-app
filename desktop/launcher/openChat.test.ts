@@ -730,6 +730,18 @@ describe("sending to a chat from the app's own list", () => {
     expect((await readOpenChats(claude, it.service))?.chats).toHaveLength(2)
   })
 
+  it("says when an app lists its chats only once it is in view", async () => {
+    vi.useFakeTimers()
+    try {
+      const it = listing({ silent: true, slowPage: 1000 })
+      const read = readOpenChats(claude, it.service)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await read).toMatchObject({ chats: [], hidden: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("lists chats without bringing the app forward or asking for anything", async () => {
     const it = listing()
     const called = vi.spyOn(it.service, "callTool")

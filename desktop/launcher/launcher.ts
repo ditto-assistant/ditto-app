@@ -212,7 +212,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (!read) return null
     const { pictured, ...rest } = read
     const list: OpenChats = { appId: chatApp.id, ...rest }
-    lists.set(chatApp.id, list)
+    if (!read.hidden) lists.set(chatApp.id, list)
     return { list, pictured }
   }
   const readList = (chatApp: LauncherApp) => {
@@ -710,7 +710,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         }
         const read = await readList(chatApp)
         // The bar may have moved on to another app meanwhile. It checks.
-        if (!read) return false
+        if (!read || (read.list.hidden && before)) return false
         const shown = { ...read.list, faces: facesOf(chatApp.id) }
         listed = shown
         send({ type: "open-chats", listed })

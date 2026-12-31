@@ -126,9 +126,10 @@ const described = new WeakMap<
 
 /**
  * Some apps show only their window frame until they are asked for the page.
- * Chromium does that two seconds after the last time it was asked, and starts
- * over when it is told to stop, so nobody turns it off right after a look. It
- * is still turned off in the end: it can change how the app's windows move.
+ * Chromium does that two seconds after the last time it was asked, only while
+ * the window can be seen, and drops it as soon as it is told to stop. So
+ * nobody turns it off right after a look. It is still turned off in the end:
+ * it can change how the app's windows move.
  */
 function pageOnDemand(computer: ChatComputer, pid: number) {
   const held = described.get(computer) ?? new Map()
@@ -146,11 +147,13 @@ function pageOnDemand(computer: ChatComputer, pid: number) {
   return {
     /** True the first time that the page is not there, and worth a wait. */
     async need(elements: unknown) {
-      const shown =
-        Array.isArray(elements) &&
-        (elements.length > 40 ||
-          elements.some((row) => row?.role === "AXWebArea"))
-      if (waited || shown) return false
+      // A look that failed says nothing about the page.
+      if (waited || !Array.isArray(elements)) return false
+      if (
+        elements.length > 40 ||
+        elements.some((row) => row?.role === "AXWebArea")
+      )
+        return false
       waited = true
       if (!held.has(pid)) {
         hold()
@@ -158,6 +161,7 @@ function pageOnDemand(computer: ChatComputer, pid: number) {
       }
       return true
     },
+    waited: () => waited,
     done() {
       if (held.has(pid)) hold()
     },
@@ -624,7 +628,13 @@ export async function readFaces(
 export async function readOpenChats(
   app: LauncherApp,
   computer: ChatComputer
-): Promise<{ open: string; chats: ListedChat[]; pictured: boolean } | null> {
+): Promise<{
+  open: string
+  chats: ListedChat[]
+  pictured: boolean
+  /** It lists its chats only once its window was in view. */
+  hidden?: true
+} | null> {
   if (computer.localPolicy?.status().localStopped) return null
   let session: ComputerSession | undefined
   let page: ReturnType<typeof pageOnDemand> | undefined
@@ -642,11 +652,15 @@ export async function readOpenChats(
     // The first looks can come back empty while the app starts describing
     // itself. On another Space that took more than three.
     for (let looks = 6; looks > 0; looks--) {
-      const { structuredContent: state } = await call("get_window_state", {
+      // One look can fail and the next one work.
+      const state = await call("get_window_state", {
         ...LOOK,
         pid,
         window_id: window.id,
-      })
+      }).then(
+        ({ structuredContent }) => structuredContent,
+        () => undefined
+      )
       const { open, rows } = readChats(state?.elements, window.frame)
       if (open || rows.length)
         return {
@@ -657,7 +671,9 @@ export async function readOpenChats(
       if (await page.need(state?.elements)) looks = PAGE_MS / 300
       await new Promise((resolve) => setTimeout(resolve, 300))
     }
-    return null
+    return page.waited()
+      ? { open: "", chats: [], pictured: false, hidden: true }
+      : null
   } catch {
     return null
   } finally {
