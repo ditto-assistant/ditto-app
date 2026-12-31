@@ -6386,12 +6386,6 @@ button.search-result {
   gap: 2px;
 }
 
-.file-filter-agent-list {
-  max-height: 220px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 .file-filter-agent-group-label {
   padding: 10px 12px 4px;
   color: var(--app-text-tertiary);
@@ -6413,7 +6407,7 @@ button.search-result {
 }
 
 .file-filter-agent-option {
-  /* Keep hidden radios inside the nested list, not the outer menu's scroll area. */
+  /* Keep each hidden radio inside its row, so focusing it scrolls to the row. */
   position: relative;
 }
 

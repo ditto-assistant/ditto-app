@@ -5734,12 +5734,26 @@ async function main() {
             const sortHeader = menu?.querySelector<HTMLElement>(
               ".file-filter-section.is-sort > header"
             )
-            if (!menu || !sortHeader) return null
+            const agents = menu?.querySelectorAll<HTMLElement>(
+              ".file-filter-agent-list label"
+            )
+            const lastAgent = agents?.[agents.length - 1]
+            if (!menu || !sortHeader || !lastAgent) return null
 
             const menuRect = menu.getBoundingClientRect()
+            // Scroll only the menu: a nested scroller would keep the last
+            // agent out of sight, with no sign that there are more.
             menu.scrollTop = menu.scrollHeight
+            const lastAgentRect = lastAgent.getBoundingClientRect()
+            const listRect = lastAgent
+              .closest(".file-filter-agent-list")!
+              .getBoundingClientRect()
+            sortHeader.scrollIntoView({ block: "nearest" })
             const sortRect = sortHeader.getBoundingClientRect()
             return {
+              lastAgentReachable:
+                lastAgentRect.bottom <=
+                Math.min(menuRect.bottom, listRect.bottom) + 1,
               fitsViewport:
                 menuRect.top >= 0 && menuRect.bottom <= window.innerHeight,
               sortReachable:
@@ -5750,6 +5764,11 @@ async function main() {
           })
           if (!menuLayout?.fitsViewport) {
             throw new Error("The Files filter menu overflows the viewport")
+          }
+          if (!menuLayout.lastAgentReachable) {
+            throw new Error(
+              "The last agent in the Files filter is not reachable"
+            )
           }
           if (!menuLayout.sortReachable) {
             throw new Error("The Files Sort controls are not reachable")
