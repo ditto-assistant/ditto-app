@@ -189,6 +189,7 @@ describe("commands in the list", () => {
       spotlight: "none",
       commands: learnCommands(daily(BOTH), NOW),
       runs: {},
+      music: null,
       profiles: [],
       profileStep: null,
       now: NOW,

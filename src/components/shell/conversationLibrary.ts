@@ -22,6 +22,7 @@ export function sourceGroup(source: ConversationSource) {
 
 export function fileGroup(file: ConversationFile) {
   const name = file.filename || file.title
+  if (file.image) return "images"
   if (/\.(png|gif|jpe?g|webp|svg|avif|heic)$/i.test(name)) return "images"
   if (/\.(html?|htm)$/i.test(name)) return "pages"
   if (/\.(md|txt|pdf|docx?|rtf|odt|pptx?)$/i.test(name)) return "documents"
@@ -29,6 +30,13 @@ export function fileGroup(file: ConversationFile) {
   if (/\.(mov|mp4|webm|wav|mp3|m4a)$/i.test(name)) return "media"
   return "other"
 }
+
+/**
+ * The Media tab already shows the pictures stored under this chat, so Files
+ * leaves them out. A picture that belongs to another chat is only listed here.
+ */
+export const isChatMedia = (file: ConversationFile, threadId: string) =>
+  fileGroup(file) === "images" && (file.agentId ?? threadId) === threadId
 
 export function groupCounts(items: string[]) {
   const counts = new Map<string, number>()

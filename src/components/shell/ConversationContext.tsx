@@ -1,5 +1,12 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import { ArrowUpRight, Brain, ChevronRight, FileText, Link } from "lucide-solid"
+import {
+  ArrowUpRight,
+  Brain,
+  ChevronRight,
+  FileText,
+  ImageIcon,
+  Link,
+} from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
@@ -23,6 +30,7 @@ import { queryData } from "@/lib/queryData"
 import {
   fileGroup,
   groupCounts,
+  isChatMedia,
   sourceGroup,
   sourceLabel,
 } from "./conversationLibrary"
@@ -100,7 +108,9 @@ export default function ConversationContext(props: {
   }
   const allFiles = createMemo((): ConversationFile[] => {
     if (links()) return []
-    const mentioned = context().files
+    const mentioned = context().files.filter(
+      (file) => !isChatMedia(file, props.threadId)
+    )
     const seen = new Set(mentioned.map((file) => file.id))
     const rest = (queryData(stored)?.pages ?? [])
       .flatMap((page) => page.items)
@@ -234,7 +244,12 @@ export default function ConversationContext(props: {
                   viewer.viewArtifact(file.id, file.agentId)
                 }}
               >
-                <FileText size={19} aria-hidden="true" />
+                <Show
+                  when={fileGroup(file) === "images"}
+                  fallback={<FileText size={19} aria-hidden="true" />}
+                >
+                  <ImageIcon size={19} aria-hidden="true" />
+                </Show>
                 <span>
                   <strong>{file.title}</strong>
                   <small>

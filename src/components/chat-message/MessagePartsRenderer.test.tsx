@@ -3648,6 +3648,7 @@ describe("MessagePartsRenderer attachments", () => {
 
   it.each([
     ["text/markdown", "Markdown file", "pasted.md"],
+    ["text/markdown", "Text file", "QA notes.TXT"],
     ["text/csv", "CSV file", "data.csv"],
     ["application/pdf", "PDF", "report.pdf"],
   ])(

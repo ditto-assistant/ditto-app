@@ -80,6 +80,12 @@ describe("merge error copy", () => {
     ],
     [500, "account_merge_failed", "The merge didn't finish"],
     [409, "space_merge_saving", "Ditto is still saving the latest memories"],
+    [409, "space_merge_running", "Ditto is still merging your Spaces"],
+    [
+      500,
+      "space_merge_status_unavailable",
+      "The merge's status couldn't be loaded",
+    ],
     [
       409,
       "account_merge_saving",
@@ -249,6 +255,7 @@ describe("merge error copy", () => {
 
   it.each([
     "space_merge_saving",
+    "space_merge_running",
     "account_merge_saving",
     "account_merge_finishing",
   ])("%s asks to wait and try again, without feedback", (code) => {
