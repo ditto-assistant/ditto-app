@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Tell pinned agents apart on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep matching agent names distinguishable",
+          "description": "Pinned agents with matching names are easier to tell apart on phones, so you can find the one you want in the sidebar."
+        }
+      ]
+    }
+  ]
+}

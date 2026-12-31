@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Edit agents with clearer feedback",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See when an agent save fails",
+          "description": "If saving an agent fails while its editor is open, you now see the error above the buttons instead of receiving a delayed notification. It clears when you try saving again."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep the agent name clear of the buttons",
+          "description": "The agent name now stays visible when its avatar appears as you focus the name field."
+        }
+      ]
+    }
+  ]
+}
