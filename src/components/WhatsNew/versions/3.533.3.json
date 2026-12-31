@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate recent chats reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Enter from opening another chat after archiving",
+          "description": "After you archive a recent chat, a held Enter key no longer opens a neighboring chat in the sidebar."
+        }
+      ]
+    }
+  ]
+}
