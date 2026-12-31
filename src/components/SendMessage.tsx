@@ -767,6 +767,17 @@ class WorkspaceChangedDuringSubmitError extends Error {
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
+// The composer's own layout boxes. A press whose target is one of these hit
+// the blank space between its contents, not a control or text.
+const COMPOSER_BLANK_SELECTOR = [
+  ".composer-form-body",
+  ".composer-message-box-row",
+  ".composer-context-deck",
+  ".composer-context-panel",
+  ".composer-action-row",
+  ".composer-plus-slot",
+  ".composer-send-slot",
+].join(", ")
 function formatMarkdownPasteFilename(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
@@ -10806,6 +10817,27 @@ export default function SendMessage(props: SendMessageProps) {
     return true
   }
 
+  // The text line is only part of the box: it moves up once the toolbar takes
+  // the row below. A mouse press on a blank part belongs to the draft; without
+  // this it lands on the page, and typing after it is lost (DITTO-5057). Only
+  // the layout elements count as blank, so controls, chips and banner text keep
+  // their own presses. Touch is left alone: focus would open the keyboard.
+  const focusDraftFromBlankPress = (event: MouseEvent) => {
+    if (
+      event.button !== 0 ||
+      event.defaultPrevented ||
+      !hasFinePointer() ||
+      isVoiceRecording() ||
+      !(event.target instanceof Element) ||
+      !event.target.matches(COMPOSER_BLANK_SELECTOR) ||
+      !canFocusTextareaNode(textAreaRef)
+    )
+      return
+    // The browser would move focus to the page right after this handler.
+    event.preventDefault()
+    textAreaRef.focus({ preventScroll: true })
+  }
+
   const focusTextarea = (options?: { allowStealFrom?: Element | null }) => {
     if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
     const textarea = textAreaRef
@@ -11634,6 +11666,7 @@ export default function SendMessage(props: SendMessageProps) {
           id="chat-composer"
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
+          onMouseDown={focusDraftFromBlankPress}
           data-compact-mobile={compactMobileComposer() ? "true" : undefined}
           data-composer-expanded={
             composerExpanded() || composerForceExpanded() ? "true" : "false"

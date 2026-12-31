@@ -11,6 +11,8 @@
  * 4. A mouse click on a follow-up suggestion in the empty composer only focuses
  *    the field, its key hint still accepts, and a tap on touch still inserts
  *    (DITTO-4303).
+ * 5. A mouse click on blank space anywhere in the box focuses the field and
+ *    leaves the model panel closed (DITTO-5057).
  *
  * Usage:
  *   SIMULATOR_URL=http://127.0.0.1:4173 bun scripts/tests/simulator-completion-layout.ts
@@ -214,11 +216,18 @@ async function openPromptAutocompleteChat(page: Page): Promise<void> {
     waitUntil: "domcontentloaded",
   })
   await page.waitForFunction(() => !!window.__dittoSimulator)
-  await page.evaluate(() =>
-    window.__dittoSimulator!.openThread("sim-agent-research-main")
-  )
   const editor = page.getByTestId("chat-composer-textarea")
-  await editor.waitFor({ state: "visible", timeout: 20_000 })
+  // A phone starts on the agent list, which can still take over from a thread
+  // opened during startup and leaves the chat inert behind it. Open it again.
+  for (let attempt = 0; ; attempt++) {
+    await page.evaluate(() =>
+      window.__dittoSimulator!.openThread("sim-agent-research-main")
+    )
+    await editor.waitFor({ state: "visible", timeout: 20_000 })
+    await page.waitForTimeout(500)
+    if (!(await editor.evaluate((node) => !!node.closest("[inert]")))) break
+    assert(attempt < 5, "the chat stayed inert behind the agent list")
+  }
   await page.waitForTimeout(250)
 }
 
@@ -475,6 +484,40 @@ try {
             .locator(".composer-form-body")
             .screenshot({ path: resolve(artifactDir, `${testCase.name}.png`) })
         }
+
+        // The text line sits above the toolbar row: a click in the blank part
+        // of either must reach the field, and must not open the model panel.
+        const frame = await page.locator(".composer-form-body").boundingBox()
+        assert(frame, `${testCase.name}: composer has no box`)
+        for (const [px, py] of [
+          [frame.x + frame.width / 2, frame.y + frame.height - 26],
+          [frame.x + frame.width * 0.7, frame.y + frame.height - 26],
+          [frame.x + frame.width / 2, frame.y + frame.height - 3],
+        ] as const) {
+          await page.evaluate(() =>
+            (document.activeElement as HTMLElement)?.blur()
+          )
+          await page.waitForTimeout(250)
+          await page.mouse.click(px, py)
+          assert(
+            await editor.evaluate((node) =>
+              node.contains(document.activeElement)
+            ),
+            `${testCase.name}: a click on blank space at ${px},${py} did not focus the composer`
+          )
+          assert.equal(
+            await page
+              .locator('.composer-model-chip[aria-expanded="true"]')
+              .count(),
+            0,
+            `${testCase.name}: a click on blank space opened the model panel`
+          )
+        }
+        assert.equal(
+          await readComposerValue(editor),
+          "",
+          `${testCase.name}: clicking blank space inserted the suggestion`
+        )
         await page.getByTestId("prompt-suggestion-key").click()
         assert.equal(
           await readComposerValue(editor),
