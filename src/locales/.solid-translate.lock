@@ -95917,6 +95917,54 @@
     "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart.": {
       "hash": "e05f8705059d6e65",
       "source": "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart."
+    },
+    "Keep long recipient handles visible": {
+      "source": "Keep long recipient handles visible",
+      "hash": "5cdfe116ea5e2d0a"
+    },
+    "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.": {
+      "source": "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.",
+      "hash": "14f11c2c77491203"
+    },
+    "Review transfer recipients more easily": {
+      "source": "Review transfer recipients more easily",
+      "hash": "0769506a1ef6655c"
+    },
+    "Choose how to subscribe": {
+      "hash": "7de4223cf79598d7",
+      "source": "Choose how to subscribe"
+    },
+    "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving.": {
+      "hash": "2b010288faf29c5d",
+      "source": "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving."
+    },
+    "Keep agent names and chats in place": {
+      "hash": "cd29d1c739b1d053",
+      "source": "Keep agent names and chats in place"
+    },
+    "Keep task chats visible": {
+      "hash": "24e3674c2c358c0d",
+      "source": "Keep task chats visible"
+    },
+    "Lock alpha to a subscription": {
+      "hash": "adc026b0f9f56a27",
+      "source": "Lock alpha to a subscription"
+    },
+    "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach.": {
+      "hash": "e9c40d5143d1cdb5",
+      "source": "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach."
+    },
+    "See the end of your chat above the message box": {
+      "hash": "4f2b94fa883bab1d",
+      "source": "See the end of your chat above the message box"
+    },
+    "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header.": {
+      "hash": "b5a96605b30a240e",
+      "source": "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header."
+    },
+    "Work with long agent names more easily": {
+      "hash": "e2a902d49271c7d8",
+      "source": "Work with long agent names more easily"
     }
   }
 }
