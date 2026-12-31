@@ -11012,6 +11012,9 @@ html.dark .mobile-sidebar-wave {
 
 .settings-page {
   display: grid;
+  /* An auto column grows with its content, so one long unbroken name would
+     push every row's buttons off screen instead of being cut. */
+  grid-template-columns: minmax(0, 1fr);
   width: min(100%, 920px);
   margin-inline: auto;
   gap: 24px;
@@ -11136,6 +11139,7 @@ html.dark .mobile-sidebar-wave {
 
 .settings-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -11181,6 +11185,7 @@ html.dark .mobile-sidebar-wave {
 
 .settings-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
 

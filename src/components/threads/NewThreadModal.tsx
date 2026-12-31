@@ -104,6 +104,11 @@ import {
 } from "@/lib/optimisticAgentCreation"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { creationRequestId } from "@/lib/optimisticAgentId"
+import {
+  agentNameInSentence,
+  agentNameTooLong,
+  MAX_AGENT_NAME_LENGTH,
+} from "@/lib/agentNameLimit"
 import { isRequestTimeout } from "@/lib/requestDeadline"
 import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -291,6 +296,11 @@ export function NewThreadModal() {
   const nameMissing = () =>
     title().trim() === "" &&
     (isEditing() ? savedFields().title !== "" : createWithoutName())
+  // A name saved before the limit stays valid until the person changes it.
+  const nameTooLong = () =>
+    !isEditingChat() &&
+    agentNameTooLong(title()) &&
+    !(isEditing() && title().trim() === savedFields().title)
   const hasUnsavedEdits = () => {
     if (!isEditing()) return true
     const saved = savedFields()
@@ -638,7 +648,7 @@ export function NewThreadModal() {
       document.getElementById("thread-editor-name")?.focus()
       return
     }
-    if (nameMissing() || !hasUnsavedEdits()) return
+    if (nameMissing() || nameTooLong() || !hasUnsavedEdits()) return
     if (
       !isEditingChat() &&
       toolMode() === "custom" &&
@@ -1009,7 +1019,7 @@ export function NewThreadModal() {
                   msg(
                     "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
                   ),
-                  { name: optimisticName }
+                  { name: agentNameInSentence(optimisticName) }
                 ),
                 { duration: 12_000, action: copyTyped }
               )
@@ -1093,6 +1103,18 @@ export function NewThreadModal() {
       NAME_CLEARANCE_PX -
       fieldsRef.getBoundingClientRect().bottom
     if (hidden > 0) fieldsRef.scrollTop += hidden
+  }
+  // An error under the name can open below the buttons, where no one sees why
+  // Save changes is off. Bring it into view once it is laid out.
+  const revealNameError = (error: HTMLElement) => {
+    requestAnimationFrame(() => {
+      if (!error.isConnected || !fieldsRef?.clientHeight) return
+      const hidden =
+        error.getBoundingClientRect().bottom +
+        NAME_CLEARANCE_PX -
+        fieldsRef.getBoundingClientRect().bottom
+      if (hidden > 0) fieldsRef.scrollTop += hidden
+    })
   }
   const layoutObserver =
     typeof ResizeObserver === "undefined"
@@ -1349,17 +1371,35 @@ export function NewThreadModal() {
                     void handleSave()
                   }
                 }}
-                aria-invalid={nameMissing() ? "true" : undefined}
+                aria-invalid={
+                  nameMissing() || nameTooLong() ? "true" : undefined
+                }
                 aria-describedby={
-                  nameMissing() ? "thread-editor-name-error" : undefined
+                  nameMissing() || nameTooLong()
+                    ? "thread-editor-name-error"
+                    : undefined
                 }
                 class={cn(
                   "min-h-12 w-full rounded-xl border border-input bg-background px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ring",
-                  nameMissing() && "border-destructive focus:ring-destructive"
+                  (nameMissing() || nameTooLong()) &&
+                    "border-destructive focus:ring-destructive"
                 )}
               />
+              <Show when={nameTooLong()}>
+                <p
+                  ref={revealNameError}
+                  id="thread-editor-name-error"
+                  role="alert"
+                  class="text-sm text-destructive"
+                >
+                  {t(msg("Use {{max}} characters or fewer."), {
+                    max: MAX_AGENT_NAME_LENGTH,
+                  })}
+                </p>
+              </Show>
               <Show when={nameMissing()}>
                 <p
+                  ref={revealNameError}
                   id="thread-editor-name-error"
                   role="alert"
                   class="text-sm text-destructive"
@@ -2211,6 +2251,7 @@ export function NewThreadModal() {
                 isLoadingItems() ||
                 contextError() ||
                 nameMissing() ||
+                nameTooLong() ||
                 !hasUnsavedEdits() ||
                 (!isEditingChat() &&
                   toolMode() === "custom" &&

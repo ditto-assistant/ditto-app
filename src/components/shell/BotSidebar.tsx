@@ -1,3 +1,4 @@
+import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { useAuth } from "@/hooks/useAuth"
 import { createMobileAgentPins } from "./mobileAgentPins"
@@ -1091,19 +1092,22 @@ export default function BotSidebar(props: {
     moveFocus?.()
     setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
-    toast.success(t(msg("{{name}} archived"), { name }), {
-      duration: 8_000,
-      action: {
-        label: t(msg("Undo")),
-        onClick: () => {
-          // The toast goes away with its focused button: go to the agent that
-          // comes back.
-          ignoreHeldKey()
-          holdFocusOnAgent([mainThreadOf(agent)], true)
-          void restoreAgent(agentId, kg)
+    toast.success(
+      t(msg("{{name}} archived"), { name: agentNameInSentence(name) }),
+      {
+        duration: 8_000,
+        action: {
+          label: t(msg("Undo")),
+          onClick: () => {
+            // The toast goes away with its focused button: go to the agent that
+            // comes back.
+            ignoreHeldKey()
+            holdFocusOnAgent([mainThreadOf(agent)], true)
+            void restoreAgent(agentId, kg)
+          },
         },
-      },
-    })
+      }
+    )
   }
 
   const newBot = (): void => {
