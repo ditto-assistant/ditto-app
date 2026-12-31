@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get clear bookmark updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Confirm bookmark removal",
+          "description": "After you remove a bookmark, Ditto now says “Bookmark removed” so you know the action succeeded."
+        }
+      ]
+    }
+  ]
+}
