@@ -205,6 +205,9 @@ async function openRustHarness(bindingPath, dir) {
 
 // Named local capability operations only. The renderer never names a path to
 // read, a command to run or a URL to fetch except through these validated verbs.
+// The signed-out shell's account (DesktopLocalShell.tsx).
+const SIGNED_OUT_UID = "local"
+
 class CapabilityRuntime {
   constructor({
     home,
@@ -278,7 +281,8 @@ class CapabilityRuntime {
     })
     this.t3 = new T3CliClient()
   }
-  account(uid) {
+  /** An account's stored data, without making it the account in use. */
+  contextFor(uid) {
     const key = accountKey(uid)
     let context = this.accounts.get(key)
     if (!context) {
@@ -317,6 +321,10 @@ class CapabilityRuntime {
       }
       this.accounts.set(key, context)
     }
+    return context
+  }
+  account(uid) {
+    const context = this.contextFor(uid)
     if (this.active !== context) {
       if (this.active) this.deactivate(this.active)
       this.active = context
@@ -455,6 +463,14 @@ class CapabilityRuntime {
         if (this.active?.key === accountKey(uid))
           this.active.localHarnessRelay?.stop()
         return true
+      }
+      if (method === "localChat.past") {
+        // Chats made signed out, read by whoever is signed in. Going through
+        // account() would stop that person's relays and running task.
+        const past = this.contextFor(SIGNED_OUT_UID)
+        return past.exists
+          ? listLocalChatHistory(past.store, args[0])
+          : { sessions: [], activeSession: null, messages: [] }
       }
       return this.perform(method, this.account(uid), ...args)
     })()

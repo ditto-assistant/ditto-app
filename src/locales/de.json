@@ -24190,5 +24190,13 @@
   "Included in your plan": "In deinem Tarif enthalten",
   "Plan usage": "Tarifnutzung",
   "Usage credits": "Nutzungsguthaben",
-  "Plan usage and usage credits": "Tarifnutzung und Nutzungsguthaben"
+  "Plan usage and usage credits": "Tarifnutzung und Nutzungsguthaben",
+  "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": "Chats aus der Zeit, als du abgemeldet warst. Sie sind auf diesem Computer gespeichert, nicht in deinem Ditto-Konto. Melde dich ab, um einen fortzusetzen.",
+  "Couldn't read the chats on this computer.": "Die Chats auf diesem Computer konnten nicht gelesen werden.",
+  "Finish in your browser": "Im Browser abschließen",
+  "Open the browser again": "Browser erneut öffnen",
+  "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": "Wir haben auth.heyditto.ai geöffnet. Melde dich dort an, prüfe, ob dieser Code angezeigt wird, und bestätige.",
+  "You're signed in. Your local chats are in the account menu.": "Du bist angemeldet. Deine lokalen Chats findest du im Kontomenü.",
+  "Your local chats stay on this computer.": "Deine lokalen Chats bleiben auf diesem Computer.",
+  "Your local chats stay on this computer. After you sign in, open them from the account menu.": "Deine lokalen Chats bleiben auf diesem Computer. Nach der Anmeldung öffnest du sie über das Kontomenü."
 }

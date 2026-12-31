@@ -24190,5 +24190,13 @@
   "Included in your plan": "プランに含まれています",
   "Plan usage": "プラン使用量",
   "Usage credits": "利用クレジット",
-  "Plan usage and usage credits": "プラン使用量と利用クレジット"
+  "Plan usage and usage credits": "プラン使用量と利用クレジット",
+  "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": "サインアウト中のチャットです。Dittoアカウントではなく、このコンピューターに保存されています。続けるにはログアウトしてください。",
+  "Couldn't read the chats on this computer.": "このコンピューターのチャットを読み込めませんでした。",
+  "Finish in your browser": "ブラウザで完了してください",
+  "Open the browser again": "ブラウザをもう一度開く",
+  "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": "auth.heyditto.aiを開きました。そこでサインインし、このコードが表示されていることを確認して承認してください。",
+  "You're signed in. Your local chats are in the account menu.": "サインインしました。ローカルチャットはアカウントメニューにあります。",
+  "Your local chats stay on this computer.": "ローカルチャットはこのコンピューターに残ります。",
+  "Your local chats stay on this computer. After you sign in, open them from the account menu.": "ローカルチャットはこのコンピューターに残ります。サインイン後は、アカウントメニューから開けます。"
 }

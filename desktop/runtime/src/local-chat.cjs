@@ -72,13 +72,13 @@ function listLocalChatHistory(store, sessionId) {
               MIN(created_at) AS started_at,
               MAX(created_at) AS updated_at,
               COUNT(*) AS message_count,
-              (SELECT content FROM local_chat_messages m2
+              (SELECT substr(content, 1, 200) FROM local_chat_messages m2
                WHERE m2.session_id = m1.session_id AND m2.role = 'user'
                ORDER BY m2.created_at ASC LIMIT 1) AS title
        FROM local_chat_messages m1
        GROUP BY session_id
        ORDER BY updated_at DESC
-       LIMIT 30`
+       LIMIT 200`
     )
     .all()
   const activeSession = sessionId || sessions[0]?.session_id || null
@@ -88,10 +88,11 @@ function listLocalChatHistory(store, sessionId) {
           `SELECT id, session_id, role, content, engine_id, created_at
            FROM local_chat_messages
            WHERE session_id = ?
-           ORDER BY created_at ASC, rowid ASC
+           ORDER BY created_at DESC, rowid DESC
            LIMIT 200`
         )
         .all(activeSession)
+        .reverse()
     : []
   return { sessions, activeSession, messages }
 }
@@ -903,6 +904,7 @@ class LocalChatController {
 module.exports = {
   LocalChatController,
   isTrustedDittoRouterBaseUrl,
+  insertLocalChatMessage,
   listLocalChatHistory,
   ensureLocalChatTable,
 }

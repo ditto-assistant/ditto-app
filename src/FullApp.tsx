@@ -120,6 +120,9 @@ const DesktopSecurityKeyController = lazy(
 const DesktopInstagramSchedulerController = lazy(
   () => import("@/desktop/DesktopInstagramSchedulerController")
 )
+const SignedOutChatsController = lazy(
+  () => import("@/desktop/SignedOutChatsController")
+)
 const DesktopSessionPersistenceController = lazy(
   () => import("@/desktop/DesktopSessionPersistenceController")
 )
@@ -973,6 +976,15 @@ const FullApp = () => {
                             >
                               <Loading fallback={null}>
                                 <DesktopSessionPersistenceController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.capabilities?.localChatPast
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <SignedOutChatsController />
                               </Loading>
                             </Show>
                             <Show

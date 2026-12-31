@@ -118,6 +118,8 @@ export const capabilitiesBridge = {
   localChatEnv: (uid: string) => call("localChat.env", uid),
   localChatHistory: (uid: string, sessionId?: string) =>
     call("localChat.history", uid, sessionId),
+  localChatPast: (uid: string, sessionId?: string) =>
+    call("localChat.past", uid, sessionId),
   localChatSend: (
     uid: string,
     request: {

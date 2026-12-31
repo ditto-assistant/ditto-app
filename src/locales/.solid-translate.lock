@@ -96769,6 +96769,38 @@
     "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback.": {
       "hash": "43b86de98b05c369",
       "source": "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback."
+    },
+    "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": {
+      "hash": "765d8ef8df485cf8",
+      "source": "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one."
+    },
+    "Couldn't read the chats on this computer.": {
+      "hash": "81aac9655ab2628b",
+      "source": "Couldn't read the chats on this computer."
+    },
+    "Finish in your browser": {
+      "hash": "ea9b49f3100ef4d8",
+      "source": "Finish in your browser"
+    },
+    "Open the browser again": {
+      "hash": "96e91bde168e25b9",
+      "source": "Open the browser again"
+    },
+    "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": {
+      "hash": "7a02c01f713409fc",
+      "source": "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve."
+    },
+    "You're signed in. Your local chats are in the account menu.": {
+      "hash": "1507a5241b2b4d23",
+      "source": "You're signed in. Your local chats are in the account menu."
+    },
+    "Your local chats stay on this computer.": {
+      "hash": "47ee2c5a26644070",
+      "source": "Your local chats stay on this computer."
+    },
+    "Your local chats stay on this computer. After you sign in, open them from the account menu.": {
+      "hash": "650aee54c229d7c8",
+      "source": "Your local chats stay on this computer. After you sign in, open them from the account menu."
     }
   }
 }

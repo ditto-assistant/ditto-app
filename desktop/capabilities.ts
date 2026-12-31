@@ -55,6 +55,7 @@ const RENDERER_METHODS = new Set([
   "localHarness.unlink",
   "localChat.env",
   "localChat.history",
+  "localChat.past",
   "localChat.send",
   "localChat.cancel",
   "localChat.save-memory",

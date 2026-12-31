@@ -400,6 +400,8 @@ export interface DesktopCapabilitiesBridge {
     uid?: string,
     sessionId?: string
   ): Call<DesktopLocalChatHistory>
+  /** Chats made signed out, for the signed-in account `uid`. Read-only. */
+  localChatPast?(uid: string, sessionId?: string): Call<DesktopLocalChatHistory>
   localChatSend?(
     uid: string,
     request: {

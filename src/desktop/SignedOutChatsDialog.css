@@ -1,0 +1,79 @@
+.signed-out-chats__panes {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+  gap: 16px;
+  height: min(60dvh, 560px);
+  min-height: 0;
+}
+
+.signed-out-chats__list,
+.signed-out-chats__messages {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.signed-out-chats__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.signed-out-chats__list .directory-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  margin-bottom: 6px;
+}
+
+.signed-out-chats__row {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--app-ink);
+  font-size: 14px;
+  text-align: left;
+}
+
+.signed-out-chats__row:is(:hover, [aria-current="true"]) {
+  background: var(--app-studio-hover, var(--app-raised));
+}
+
+.signed-out-chats__row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signed-out-chats__row small,
+.signed-out-chats__note {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.signed-out-chats__messages {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-right: 8px;
+}
+
+.signed-out-chats__message > strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .signed-out-chats__panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(120px, 35%) minmax(0, 1fr);
+  }
+}
