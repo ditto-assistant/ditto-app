@@ -96577,6 +96577,18 @@
     "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent.": {
       "hash": "7bd2e2a6d9517292",
       "source": "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent."
+    },
+    "Browse lists from one shared cache": {
+      "hash": "3d96dbf79e6c1a64",
+      "source": "Browse lists from one shared cache"
+    },
+    "See your launcher lists together": {
+      "hash": "0f897a6c2fb8628a",
+      "source": "See your launcher lists together"
+    },
+    "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results.": {
+      "hash": "c741a7abb4474f2d",
+      "source": "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results."
     }
   }
 }
