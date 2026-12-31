@@ -1688,7 +1688,13 @@ export function useShareAccessList(
   })
 }
 
-export function useGrantShareAccess() {
+type ReportShareAccessFailure = (
+  error: unknown,
+  options: { operation: string; where: string }
+) => void
+
+/** Pass `onFailure` in a dialog: notifications wait until it has closed. */
+export function useGrantShareAccess(onFailure?: ReportShareAccessFailure) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1715,15 +1721,17 @@ export function useGrantShareAccess() {
       queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      notifyError(error, t, {
+      const options = {
         operation: t(msg("Couldn't share with them")),
         where: "share-access-grant",
-      })
+      }
+      if (onFailure) onFailure(error, options)
+      else notifyError(error, t, options)
     },
   }))
 }
 
-export function useRevokeShareAccess() {
+export function useRevokeShareAccess(onFailure?: ReportShareAccessFailure) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1739,10 +1747,12 @@ export function useRevokeShareAccess() {
       queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      notifyError(error, t, {
+      const options = {
         operation: t(msg("Couldn't remove their access")),
         where: "share-access-revoke",
-      })
+      }
+      if (onFailure) onFailure(error, options)
+      else notifyError(error, t, options)
     },
   }))
 }

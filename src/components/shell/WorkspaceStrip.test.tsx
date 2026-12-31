@@ -1057,9 +1057,13 @@ describe("WorkspaceStrip", () => {
       expect(copy.text).toHaveBeenCalledWith(
         `${window.location.origin}/?graph=acme%2Fditto%2Fsubnet`
       )
-      expect(copy.success).toHaveBeenCalledWith(
+      // In the window: notifications wait until it has closed (DITTO-5049).
+      expect(
+        within(screen.getByTestId("space-switcher-card")).getByRole("status")
+      ).toHaveTextContent(
         "Link copied. Only members of this Space can open it."
       )
+      expect(copy.success).not.toHaveBeenCalled()
     })
 
     it("is not offered for Personal Space or a subscribed graph", async () => {

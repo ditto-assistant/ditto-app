@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifactShareState } from "@/api/artifactShares"
@@ -123,6 +123,18 @@ describe("MemoryShareDialog", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Share…" }))
     await Promise.resolve()
     expect(mocks.copyTextToClipboard).not.toHaveBeenCalled()
+  })
+
+  it("says on the button that the link was copied (DITTO-5049)", async () => {
+    mocks.ensureConversationMemoryShare.mockResolvedValue(shareState("shared"))
+    renderDialog()
+    await screen.findByText(LINK)
+
+    const button = screen.getByRole("button", { name: "Copy link" })
+    await fireEvent.click(button)
+    await waitFor(() => expect(button).toHaveTextContent("Copied"))
+    expect(mocks.copyTextToClipboard).toHaveBeenCalledWith(LINK)
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("shows failed changes and a failed copy in the window", async () => {

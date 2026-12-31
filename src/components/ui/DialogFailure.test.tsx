@@ -2,11 +2,16 @@ import { render, screen } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { notifyError } from "@/lib/errors"
+import { toast } from "@/lib/toast"
 import { createDialogFailure, DialogFailure } from "./DialogFailure"
 
 vi.mock("@/lib/errors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/errors")>()),
   notifyError: vi.fn(),
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
 }))
 
 const offline = () => new TypeError("Failed to fetch")
@@ -52,6 +57,29 @@ describe("createDialogFailure", () => {
     unmount()
     failedAfterClose(offline(), operation)
     expect(notifyError).toHaveBeenCalledTimes(2)
+  })
+
+  it("says that an action worked, in the dialog or as a notification once it closed", () => {
+    const { failure, setShownFor } = mount("a")
+    failure.begin().done("Saved")
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("Saved")
+    expect(toast.success).not.toHaveBeenCalled()
+
+    const late = failure.begin()
+    flush()
+    expect(screen.queryByRole("status")).toBeNull()
+    setShownFor(false)
+    flush()
+    late.done("Saved")
+    flush()
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Saved")
+
+    failure.show("Couldn't copy")
+    flush()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't copy")
   })
 
   it("forgets a shown failure when the dialog closes", () => {

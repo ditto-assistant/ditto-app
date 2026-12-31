@@ -562,6 +562,10 @@
       "hash": "8a6ce2de5b63c349",
       "source": "Couldn't turn on Sovereign Memory"
     },
+    "Couldn't create the skill folder.": {
+      "hash": "a7e1a69c419fc6c7",
+      "source": "Couldn't create the skill folder."
+    },
     "Couldn't update the skill folder.": {
       "hash": "8666698ef2c3e21a",
       "source": "Couldn't update the skill folder."
@@ -24082,9 +24086,9 @@
       "hash": "447e4e669fe66d8d",
       "source": "Couldn't load this company's Spaces."
     },
-    "Couldn't load this Ditto's projects.": {
-      "hash": "a6bf565fcaa284b3",
-      "source": "Couldn't load this Ditto's projects."
+    "Couldn't load this agent's projects.": {
+      "hash": "5ae582063d78f4e2",
+      "source": "Couldn't load this agent's projects."
     },
     "Couldn't load this request.": {
       "hash": "92fd88fffa262d0e",
@@ -24266,9 +24270,9 @@
       "hash": "fac1ceb34c2588b0",
       "source": "Couldn't update the workflow"
     },
-    "Couldn't update this Ditto's projects": {
-      "hash": "270f6df9812aa425",
-      "source": "Couldn't update this Ditto's projects"
+    "Couldn't update this agent's projects": {
+      "hash": "06eacf74a35e7f7b",
+      "source": "Couldn't update this agent's projects"
     },
     "Counted": {
       "hash": "c037c15990c59279",

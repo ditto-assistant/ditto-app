@@ -98,7 +98,13 @@ export function SpaceSkills(props: {
     } catch (e) {
       if (props.sameScope())
         setNotice(
-          skillFailureText(e, t(msg("Couldn't update the skill folder.")), t)
+          skillFailureText(
+            e,
+            body.action === "create"
+              ? t(msg("Couldn't create the skill folder."))
+              : t(msg("Couldn't update the skill folder.")),
+            t
+          )
         )
       return false
     } finally {
@@ -116,7 +122,10 @@ export function SpaceSkills(props: {
           variant="outline"
           disabled={pending()}
           onKeyDown={preventRepeatedEnter}
-          onClick={() => setCreating(!creating())}
+          onClick={() => {
+            setNotice("")
+            setCreating(!creating())
+          }}
         >
           <Show when={creating()} fallback={<T>New skill folder</T>}>
             <T>Cancel</T>
@@ -270,7 +279,10 @@ export function SpaceSkills(props: {
                       <Button
                         variant="outline"
                         disabled={pending()}
-                        onClick={() => setDraft(undefined)}
+                        onClick={() => {
+                          setNotice("")
+                          setDraft(undefined)
+                        }}
                       >
                         <T>Cancel</T>
                       </Button>

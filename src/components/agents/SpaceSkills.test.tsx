@@ -164,11 +164,11 @@ describe("space skill folders", () => {
     }
   })
   it.each([
-    ["New skill folder", "Create folder"],
-    ["Edit files", "Save everywhere"],
+    ["New skill folder", "Create folder", "create"],
+    ["Edit files", "Save everywhere", "update"],
   ])(
     "freezes the draft during %s and restores it after failure",
-    async (open, submit) => {
+    async (open, submit, verb) => {
       mount("here", "person")
       fireEvent.click(screen.getByText(open))
       flush()
@@ -199,7 +199,7 @@ describe("space skill folders", () => {
 
       pending.reject(new TypeError("Failed to fetch"))
       await screen.findByText(
-        "Couldn't update the skill folder. Check your connection and try again."
+        `Couldn't ${verb} the skill folder. Check your connection and try again.`
       )
       expect(markdown).toHaveValue("Alpha")
       for (const field of [markdown, reference, path]) {
@@ -222,6 +222,26 @@ describe("space skill folders", () => {
       )
     }
   )
+  it.each([
+    ["New skill folder", "Create folder"],
+    ["Edit files", "Save everywhere"],
+  ])("clears the failure when %s is cancelled", async (open, submit) => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText(open))
+    flush()
+    fireEvent.input(screen.getByLabelText("SKILL.md"), {
+      target: { value: "Alpha" },
+    })
+    flush()
+    vi.mocked(writeSkillFolder).mockRejectedValueOnce(
+      new TypeError("Failed to fetch")
+    )
+    fireEvent.click(screen.getByText(submit))
+    await screen.findByText(/the skill folder\. Check your connection/)
+    fireEvent.click(screen.getByText("Cancel"))
+    flush()
+    expect(screen.queryByText(/the skill folder\./)).toBeNull()
+  })
   it("saves the instructions and linked file as one revision", async () => {
     mount("here", "person")
     fireEvent.click(screen.getByText("Edit files"))
