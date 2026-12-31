@@ -37,6 +37,7 @@ describe("literalTags", () => {
     '<div style="color:red">\n<p>Hello</p>\n</div>',
     "see <https://example.com> or <ada@example.com>",
     "[file](<my file.md>)",
+    "See [file].\n\n[file]: <my file.md>",
     "`Map<plan>` and ``a ` <plan>``",
     "```html\n<plan>\n```",
     "~~~\n<plan>\n~~~\nafter",
@@ -53,6 +54,13 @@ describe("literalTags", () => {
       "```\n<a1>\n```\n&lt;plan> `<b1>` &lt;name>"
     )
     expect(literalTags("one ` tick <plan>")).toBe("one ` tick &lt;plan>")
+  })
+
+  it("doesn't count a tag in code as closing one in the text", () => {
+    expect(seen("bold is <b>\n\n```html\n<b>x</b>\n```")).toContain(
+      "bold is <b>"
+    )
+    expect(literalTags("a <b> then `</b>`")).toBe("a &lt;b> then `</b>`")
   })
 
   it("never lets a result run as HTML", () => {

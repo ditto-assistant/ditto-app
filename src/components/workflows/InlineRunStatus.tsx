@@ -116,7 +116,9 @@ export const InlineRunStatus: Component<{
       step && step.kind !== "ask"
         ? literalTags(outputToMarkdown(step.output))
         : ""
-    return md.length > PREVIEW_CHARS ? md.slice(0, PREVIEW_CHARS) + "…" : md
+    return md.length > PREVIEW_CHARS
+      ? md.slice(0, PREVIEW_CHARS).replace(/&(?:l|lt)?$/, "") + "…"
+      : md
   })
   const open = () =>
     openWorkflowTarget({ recipeId: props.recipeId, runId: props.runId })

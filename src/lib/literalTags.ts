@@ -29,19 +29,21 @@ const VOID = new Set(
 )
 
 // Code (fenced, indented or inline) already shows its brackets, and a link
-// may hold its address in them: `[text](<my file.md>)`.
+// or a link definition may hold its address in them: `[text](<my file.md>)`,
+// `[text]: <my file.md>`.
 const SKIPPED =
-  /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|$)|(?:^[ \t]*\n|(?<![\s\S]))(?:(?: {4}|\t)[^\n]*(?:\n|(?![\s\S])))+|(?<![\\`])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|\]\(<[^<>\n]*>|\\[\s\S]/
+  /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|$)|(?:^[ \t]*\n|(?<![\s\S]))(?:(?: {4}|\t)[^\n]*(?:\n|(?![\s\S])))+|(?<![\\`])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|\]\(<[^<>\n]*>|^ {0,3}\[[^\]\n]+\]:[ \t]*\n?[ \t]*<[^<>\n]*>|\\[\s\S]/
     .source
 const TAG = /<(\/?)([a-z][\w-]*)(\s[^<>]*|\/)?>/.source
 
 export function literalTags(markdown: string): string {
   if (!markdown.includes("<")) return markdown
-  // The names that open and close somewhere in the text.
+  const tagOrSkipped = new RegExp(`${SKIPPED}|${TAG}`, "gim")
+  // The names that open and close somewhere in the text, outside code.
   const opened = new Set<string>()
   const closed = new Set<string>()
-  for (const [, slash, name] of markdown.matchAll(new RegExp(TAG, "gi")))
-    (slash ? closed : opened).add(name!.toLowerCase())
+  for (const [, , , slash, name] of markdown.matchAll(tagOrSkipped))
+    if (name) (slash ? closed : opened).add(name.toLowerCase())
 
   const isMarkup = (name: string, attributes: string) => {
     if (BREAKS.has(name)) return true
@@ -52,7 +54,7 @@ export function literalTags(markdown: string): string {
     )
   }
   return markdown.replace(
-    new RegExp(`${SKIPPED}|${TAG}`, "gim"),
+    tagOrSkipped,
     (
       match: string,
       _fence: string | undefined,
