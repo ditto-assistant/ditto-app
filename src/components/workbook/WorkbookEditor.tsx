@@ -55,6 +55,7 @@ import DocumentAssistantSheet, {
 import {
   applyEdits,
   calculateWorkbook,
+  cellEditText,
   cellInput,
   clipboardRange,
   columnName,
@@ -84,6 +85,11 @@ import {
   parseRangeAddress,
   summarizeRange,
 } from "./workbookOperations"
+import {
+  formatNumber,
+  isPercentCell,
+  parseFormattedNumber,
+} from "./workbookNumbers"
 import "../artifacts/DocumentEditor.css"
 import "./WorkbookWorkflowPreview.css"
 
@@ -295,10 +301,10 @@ export default function WorkbookEditor(props: {
   }
   const address = () => `${columnName(selected().column)}${selected().row}`
   const selectedCell = () => currentSheet().getCell(address())
-  const rawValue = (row: number, column: number) => {
+  const editText = (row: number, column: number) => {
     revision()
     const cell = currentSheet().findCell(row, column)
-    return cell ? cellInput(cell) : null
+    return cell ? cellEditText(cell) : ""
   }
   const value = (row: number, column: number) => {
     revision()
@@ -311,18 +317,22 @@ export default function WorkbookEditor(props: {
         ? (calculated().get(`${currentSheet().name}!${cell.address}`) ??
           "#VALUE!")
         : cell.value
-    if (typeof result === "number") {
-      if (cell.numFmt === "0.00%") return `${(result * 100).toFixed(2)}%`
-      if (cell.numFmt === "$#,##0.00")
-        return result.toLocaleString("en-US", {
-          style: "currency",
-          currency: "USD",
-        })
-      if (cell.numFmt === "0.00") return result.toFixed(2)
-    }
+    const formatted = formatNumber(result, cell.numFmt)
+    if (formatted !== undefined) return formatted
     return cell.type === ExcelJS.ValueType.Formula
       ? String(result)
       : safeCellText(cell)
+  }
+  /** The option a dropdown cell holds: "$5" as it looks, or its bare value. */
+  const dropdownValue = () => {
+    const { row, column } = selected()
+    const shown = value(row, column)
+    return String(selectedCell().dataValidation?.formulae?.[0] ?? "")
+      .slice(1, -1)
+      .split(",")
+      .includes(shown)
+      ? shown
+      : editText(row, column)
   }
   // Of its own, so that Stop shows at once and not when the request has ended.
   const [asking, setAsking] = createSignal(false)
@@ -431,12 +441,27 @@ export default function WorkbookEditor(props: {
   const commit = () => {
     if (!editing()) return
     setEditing(false)
-    const next = parseCellInput(input())
     const literal = input().startsWith("'")
+    let next = parseCellInput(input())
+    // As in Excel, 60 typed over a percentage is 60%, and 0.6 is too.
+    if (
+      typeof next === "number" &&
+      Math.abs(next) >= 1 &&
+      selectedCell().dataValidation?.type !== "list" &&
+      isPercentCell(selectedCell())
+    )
+      next = `${next}%`
     const wantsFormula =
       !literal && typeof next === "string" && next.startsWith("=")
     if (
+      typeof selectedCell().value === "number" &&
+      input() === cellEditText(selectedCell())
+    )
+      return
+    if (
       next === cellInput(selectedCell()) &&
+      // Retyping an amount that an older file holds as text makes it count.
+      (literal || typeof next !== "string" || !parseFormattedNumber(next)) &&
       wantsFormula === (selectedCell().type === ExcelJS.ValueType.Formula)
     )
       return
@@ -452,7 +477,7 @@ export default function WorkbookEditor(props: {
         .some((option) => option.toLowerCase() === String(next).toLowerCase())
     ) {
       setError(rule.error || "Choose one of this cell's dropdown values.")
-      setInput(String(cellInput(selectedCell()) ?? ""))
+      setInput(cellEditText(selectedCell()))
       return
     }
     mutate(() =>
@@ -474,7 +499,7 @@ export default function WorkbookEditor(props: {
   const cancelEdit = (event: KeyboardEvent) => {
     const wasEditing = editing()
     setEditing(false)
-    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    setInput(editText(selected().row, selected().column))
     setRowStart(Math.floor((selected().row - 1) / 100) * 100 + 1)
     // Leaving the formula bar commits, so the edit has to be gone first.
     flush()
@@ -490,7 +515,7 @@ export default function WorkbookEditor(props: {
     setRangeEnd({ row, column })
     if (extend) return
     setSelected({ row, column })
-    setInput(String(rawValue(row, column) ?? ""))
+    setInput(editText(row, column))
   }
   const jumpToRange = (text: string) => {
     const next = parseRangeAddress(text)
@@ -563,6 +588,9 @@ export default function WorkbookEditor(props: {
       row.eachCell((cell) => {
         if (
           safeCellText(cell).toLowerCase().includes(term) ||
+          value(Number(cell.row), Number(cell.col))
+            .toLowerCase()
+            .includes(term) ||
           String(cellInput(cell) ?? "")
             .toLowerCase()
             .includes(term)
@@ -608,7 +636,7 @@ export default function WorkbookEditor(props: {
     setRangeEnd({ row: 1, column: 1 })
     setFilterText("")
     setRowStart(1)
-    setInput(String(rawValue(1, 1) ?? ""))
+    setInput(editText(1, 1))
   }
   const undo = () => {
     if (loading() || !hydrated() || !canWrite()) return
@@ -627,7 +655,7 @@ export default function WorkbookEditor(props: {
       currentSheet().views?.[0]?.state === "frozen" &&
         !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
     )
-    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    setInput(editText(selected().row, selected().column))
   }
   const redo = () => {
     if (loading() || !hydrated() || !canWrite()) return
@@ -646,7 +674,7 @@ export default function WorkbookEditor(props: {
       currentSheet().views?.[0]?.state === "frozen" &&
         !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
     )
-    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    setInput(editText(selected().row, selected().column))
   }
   const replace = async (workbook: ExcelJS.Workbook, filename: string) => {
     if (replacementPending) return
@@ -710,7 +738,7 @@ export default function WorkbookEditor(props: {
         setError("")
         changed()
         flush()
-        setInput(String(rawValue(1, 1) ?? ""))
+        setInput(editText(1, 1))
       }
     } catch {
       if (!disposed && scope() === startedScope)
@@ -1029,7 +1057,7 @@ export default function WorkbookEditor(props: {
     if (!mutate(() => applyEdits(book(), candidate.edits))) return
     setProposal(null)
     setApplied(true)
-    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    setInput(editText(selected().row, selected().column))
   }
   const formatRange = (action: (cell: ExcelJS.Cell) => void) => {
     commit()
@@ -1088,7 +1116,7 @@ export default function WorkbookEditor(props: {
         row: Math.max(...cells.map((cell) => Number(cell.row))),
         column: Math.max(...cells.map((cell) => Number(cell.col))),
       })
-      setInput(String(rawValue(selected().row, selected().column) ?? ""))
+      setInput(editText(selected().row, selected().column))
     })
   }
   const sortRange = (descending: boolean) => {
@@ -1215,7 +1243,7 @@ export default function WorkbookEditor(props: {
       setMessages([])
       setStatus(saved ? "Saved locally" : "Local workbook")
       flush()
-      setInput(String(rawValue(1, 1) ?? ""))
+      setInput(editText(1, 1))
     } catch (cause) {
       if (key !== scope() || requestVersion !== restoreVersion) return
       console.error(
@@ -2050,7 +2078,7 @@ export default function WorkbookEditor(props: {
           <span>{address()}</span>
           <select
             aria-label="Cell dropdown value"
-            value={String(rawValue(selected().row, selected().column) ?? "")}
+            value={dropdownValue()}
             onChange={(event) => {
               setInput(event.currentTarget.value)
               setEditing(true)
