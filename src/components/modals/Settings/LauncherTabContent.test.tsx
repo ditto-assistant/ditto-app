@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
 import type {
+  LauncherPatch,
   LauncherPreferences,
-  LauncherSettings,
 } from "../../../../desktop/launcher/model"
 import LauncherTabContent from "./LauncherTabContent"
 
@@ -16,8 +16,15 @@ function mount(first: Partial<LauncherPreferences> = {}) {
     terminals: ["Ghostty", "Terminal"],
     ...first,
   }
-  const configure = vi.fn(async (patch: Partial<LauncherSettings>) => {
-    now = { ...now, ...patch }
+  const configure = vi.fn(async (patch: LauncherPatch) => {
+    const { scope, ...rest } = patch
+    now = {
+      ...now,
+      ...rest,
+      scopes: now.scopes?.map((one) =>
+        one.id === scope?.id ? { ...one, ...scope } : one
+      ),
+    }
     return now
   })
   const preferences = vi.fn(
@@ -80,4 +87,40 @@ it("keeps a choice made while the settings were being read again", async () => {
   await expect(
     screen.findByRole("switch", { checked: false }, { timeout: 100 })
   ).rejects.toThrow()
+})
+
+it("records a shortcut for one place, and says when it can't be used", async () => {
+  const place = {
+    kind: "org" as const,
+    main: "",
+    open: false,
+    color: "teal" as const,
+    shortcutActive: true,
+  }
+  const { configure, show } = mount({
+    scopes: [
+      { ...place, id: "a", name: "Acme", shortcut: null },
+      { ...place, id: "b", name: "Studio", shortcut: "Alt+2" },
+    ],
+  })
+  show()
+  const button = await screen.findByRole("button", {
+    name: "Shortcut for Acme",
+  })
+  const press = (code: string, altKey: boolean) =>
+    fireEvent.keyDown(button, { code, key: code, altKey, metaKey: !altKey })
+  press("Digit1", true)
+  expect(configure).not.toHaveBeenCalled()
+
+  fireEvent.click(button)
+  await screen.findByText("Press keys…")
+  press("KeyC", false)
+  expect(await screen.findByText("Add ⌥ or ⌃ to those keys.")).toBeVisible()
+  press("Digit2", true)
+  expect(await screen.findByText("Studio already uses that.")).toBeVisible()
+  press("Digit1", true)
+  expect(configure).toHaveBeenCalledExactlyOnceWith({
+    scope: { id: "a", shortcut: "Alt+1" },
+  })
+  expect(await screen.findByText("⌥ 1")).toBeVisible()
 })

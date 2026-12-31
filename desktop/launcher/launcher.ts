@@ -74,6 +74,14 @@ import {
   watchShellHistory,
 } from "./shell"
 import {
+  adoptScopes,
+  EVERYWHERE,
+  isAccelerator,
+  isScopeColor,
+  type ScopePatch,
+  shownScopes,
+} from "./scopes"
+import {
   type Anchor,
   type Bounds,
   boundsAt,
@@ -188,12 +196,15 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
 
   let panel: BrowserWindow | null = null
   let panelReady = false
-  let openWhenReady = false
+  let openWhenReady: { scope: string | null } | null = null
   let apps: LauncherApp[] = []
   let profiles: Awaited<ReturnType<typeof readProfiles>> = []
   let snapshot: LauncherSnapshot | null = null
-  let shortcutActive = false
-  let registered: string | null = null
+  /** The shortcuts that work, by accelerator. */
+  const registered = new Set<string>()
+  const shortcutActive = () => registered.has(store.settings.shortcut ?? "")
+  const scopes = () =>
+    shownScopes(snapshot?.scopes ?? [], store.scopes, registered)
   let spotlight: SpotlightConflict = "none"
   let dictating = false
   let shownAt = 0
@@ -295,9 +306,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         nickname: store.nicknames[profile.id] ?? "",
       })),
       snapshot,
+      scopes: scopes(),
       usage: store.usage,
       settings: store.settings,
-      shortcutActive,
+      shortcutActive: shortcutActive(),
       spotlight,
       commands,
       runs,
@@ -527,17 +539,17 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     step()
   }
 
-  const show = () => {
+  const show = (scope: string | null = null) => {
     const window = ensurePanel()
     if (!panelReady) {
-      openWhenReady = true
+      openWhenReady = { scope }
       return
     }
     clearTimeout(resetTimer)
     keepDraft = false
     shownAt = performance.now()
     if (!window.isVisible()) place(window)
-    send({ type: "shown" })
+    send({ type: "shown", scope })
     tellShown()
     // A macOS panel takes the keyboard when shown without activating Ditto, so
     // the app underneath stays in front and gets focus back on hide.
@@ -742,8 +754,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         sendState()
         send({ type: "icons", icons: icons.known() })
         if (openWhenReady) {
-          openWhenReady = false
-          show()
+          const { scope } = openWhenReady
+          openWhenReady = null
+          show(scope)
         }
         return true
       }
@@ -1076,7 +1089,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const shortcut = args[0]
         if (shortcut !== null && !isLauncherShortcut(shortcut)) return false
         await configure({ shortcut })
-        return shortcut === null || shortcutActive
+        return shortcut === null || shortcutActive()
       }
       case "keyboard-settings":
         await shell.openExternal(KEYBOARD_SETTINGS_URL)
@@ -1086,30 +1099,72 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     }
   }
 
-  const toggle = () => {
-    if (panel && !panel.isDestroyed() && panel.isVisible()) hide()
-    else show()
+  const isOpen = () => !!panel && !panel.isDestroyed() && panel.isVisible()
+  const toggle = () => (isOpen() ? hide() : show(EVERYWHERE))
+  /** The panel hides if it is already looking there. */
+  const toggleScope = (scope: string) =>
+    isOpen() ? send({ type: "scope", scope }) : show(scope)
+
+  const forgetShortcuts = () => {
+    for (const shortcut of registered) globalShortcut.unregister(shortcut)
+    registered.clear()
+  }
+  const hasShortcut = () =>
+    !!store.settings.shortcut ||
+    Object.values(store.scopes).some(({ shortcut }) => shortcut)
+  const applyShortcuts = () => {
+    forgetShortcuts()
+    const register = (shortcut: string | null, pressed: () => void) => {
+      if (!shortcut || registered.has(shortcut)) return
+      try {
+        if (globalShortcut.register(shortcut, pressed)) registered.add(shortcut)
+      } catch (error) {
+        options.logError("Could not register a launcher shortcut", error)
+      }
+    }
+    register(store.settings.shortcut, toggle)
+    for (const [id, { shortcut }] of Object.entries(store.scopes))
+      register(shortcut, () => toggleScope(id))
   }
 
-  const applyShortcut = () => {
-    if (registered) globalShortcut.unregister(registered)
-    registered = null
-    shortcutActive = false
-    const { shortcut } = store.settings
-    if (!shortcut) return
-    try {
-      shortcutActive = globalShortcut.register(shortcut, toggle)
-    } catch (error) {
-      options.logError("Could not register the launcher shortcut", error)
-    }
-    if (shortcutActive) registered = shortcut
+  const configureScope = (value: unknown) => {
+    const { id, color, shortcut } = (value ?? {}) as Partial<
+      Record<keyof ScopePatch, unknown>
+    >
+    if (typeof id !== "string" || !Object.hasOwn(store.scopes, id)) return
+    const scope = { ...store.scopes[id] }
+    if (isScopeColor(color)) scope.color = color
+    const taken = [
+      store.settings.shortcut,
+      ...Object.entries(store.scopes).map(([other, saved]) =>
+        other === id ? null : saved.shortcut
+      ),
+    ].includes(shortcut as string)
+    if (shortcut === null || (isAccelerator(shortcut) && !taken))
+      scope.shortcut = shortcut
+    void store.update({ scopes: { ...store.scopes, [id]: scope } })
+    applyShortcuts()
+    if (scope.shortcut) ensurePanel()
+  }
+
+  let loaded = false
+  /** Remembers each scope's color, and where its shortcut goes. */
+  const adopt = () => {
+    // Writing before the file was read would lose what is in it.
+    if (!loaded) return
+    const next = adoptScopes(store.scopes, snapshot?.scopes ?? [])
+    if (next !== store.scopes) void store.update({ scopes: next })
   }
 
   const configure = async (value: unknown) => {
     const patch = (value ?? {}) as Partial<Record<string, unknown>>
     const settings: LauncherSettings = { ...store.settings }
     const { shortcut, commands: suggest, terminal } = patch
-    if (shortcut === null || isLauncherShortcut(shortcut))
+    if (
+      shortcut === null ||
+      (isLauncherShortcut(shortcut) &&
+        !Object.values(store.scopes).some((one) => one.shortcut === shortcut))
+    )
       settings.shortcut = shortcut
     if (typeof suggest === "boolean") settings.commands = suggest
     if (terminals().some((row) => row.name === terminal))
@@ -1117,9 +1172,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     const before = store.settings
     void store.update({ settings })
     if (settings.shortcut !== before.shortcut) {
-      applyShortcut()
+      applyShortcuts()
       if (settings.shortcut) ensurePanel()
     }
+    if (patch.scope) configureScope(patch.scope)
     if (settings.commands !== before.commands) {
       // Turning it off also forgets what was run from here.
       if (!settings.commands) void store.update({ ran: [] })
@@ -1135,7 +1191,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     await refreshSpotlight()
     return {
       ...store.settings,
-      shortcutActive,
+      shortcutActive: shortcutActive(),
+      scopes: scopes(),
       spotlight,
       terminals: terminals().map((row) => row.name),
     }
@@ -1187,6 +1244,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         case "publish":
           // Null when signed out: the last account's agents must not linger.
           snapshot = parseSnapshot(value)
+          adopt()
           sendState()
           return true
         case "results": {
@@ -1248,11 +1306,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   )
 
   return {
-    open: show,
+    open: () => show(),
     async start() {
       await store.load()
-      applyShortcut()
-      if (store.settings.shortcut && !shortcutActive)
+      loaded = true
+      adopt()
+      applyShortcuts()
+      if (store.settings.shortcut && !shortcutActive())
         options.logError("The launcher shortcut is taken by another app")
       const stopWatching = watchApps(roots, () => {
         if (panel) void refreshApps()
@@ -1261,11 +1321,11 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         stopWatching()
         unwatchHistory?.()
         quietRuns.stopAll()
-        if (registered) globalShortcut.unregister(registered)
+        forgetShortcuts()
       })
       // Without a shortcut nobody asked for it, so it costs nothing until the
       // menu opens it.
-      if (store.settings.shortcut) ensurePanel()
+      if (hasShortcut()) ensurePanel()
     },
   }
 }

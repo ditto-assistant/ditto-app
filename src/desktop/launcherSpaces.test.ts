@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest"
 import { AccessibleKnowledgeGraphSchema } from "@/api/accessibleKnowledgeGraphs"
 import { ChatAgentSchema } from "@/api/chatAgents"
-import { agentsOfSpace, chatSpaces } from "./launcherSpaces"
+import {
+  agentsOfSpace,
+  chatSpaces,
+  launcherAccounts,
+  launcherScopes,
+  launcherSpaces,
+  parseLauncherId,
+  scopesOf,
+} from "./launcherSpaces"
 
 const graph = (alias: string, more = {}) =>
   AccessibleKnowledgeGraphSchema.parse({
@@ -59,5 +67,89 @@ describe("the launcher's Spaces", () => {
       agentsOfSpace([], graph("acme", more)).map(({ kind }) => kind)
     expect(kinds({ mode: "company" })).toEqual(["main"])
     expect(kinds({ mode: "shared" })).toEqual([])
+  })
+})
+
+describe("the launcher's scopes", () => {
+  const me = graph("main", { isMain: true, mode: "personal", role: "owner" })
+  const org = { mode: "company", companyID: "c1", companyName: "Acme" }
+  const acme = graph("acme/main", { ...org, name: "Acme", isCompanyMain: true })
+  const design = graph("acme/design", { ...org, name: "Design" })
+  const session = (uid: string, name: string, more = {}) => ({
+    id: `slot-${uid}`,
+    uid,
+    email: `${uid}@example.com`,
+    displayName: name,
+    photoURL: null,
+    lastActiveAt: 0,
+    ...more,
+  })
+  const read = (graphs: (typeof me)[]) => ({ graphs, agents: new Map() })
+  const list = (
+    sessions: ReturnType<typeof session>[],
+    graphs: Record<string, (typeof me)[]>
+  ) =>
+    launcherSpaces(
+      launcherAccounts(sessions, "a"),
+      new Map(Object.entries(graphs).map(([uid, own]) => [uid, read(own)]))
+    )
+
+  it("offers none when there is only one Space", () => {
+    const spaces = list([session("a", "Maya")], { a: [me] })
+    expect(launcherScopes(spaces, { uid: "a", kgID: "" })).toEqual([])
+  })
+
+  it("offers an organization once, with its own Space's agent", () => {
+    const spaces = list([session("a", "Maya")], { a: [me, design, acme] })
+    const scopes = launcherScopes(spaces, { uid: "a", kgID: "kg-acme/design" })
+    expect(scopes.map(({ kind, name, open }) => [kind, name, open])).toEqual([
+      ["org", "Acme", true],
+      ["space", "Personal Space", false],
+      ["space", "Acme / Design", true],
+    ])
+    expect(parseLauncherId(scopes[0].main)).toEqual({
+      agentId: "main",
+      kgID: "kg-acme/main",
+      uid: "",
+    })
+  })
+
+  it("reads a damaged id as nobody's", () => {
+    for (const id of ["[oops", "[1,2]", "[]"])
+      expect(parseLauncherId(id)).toEqual({ agentId: id, kgID: "", uid: "" })
+  })
+
+  it("tells accounts of the same name apart, the open one first", () => {
+    expect(
+      launcherAccounts(
+        [
+          session("b", "Maya"),
+          session("a", "Maya", { profile: { name: "Maya", handle: "maya" } }),
+          session("c", "Studio"),
+        ],
+        "a"
+      ).map(({ name }) => name)
+    ).toEqual(["@maya", "b@example.com", "Studio"])
+  })
+
+  it("lists a Space two accounts reach once, except in each account", () => {
+    const spaces = list([session("a", "Maya"), session("b", "Studio")], {
+      a: [me, acme],
+      b: [me, acme, design],
+    })
+    expect(spaces.map((space) => [space.label, scopesOf(space)])).toEqual([
+      ["Personal Space", ["account:a", "everywhere", "personal:a"]],
+      ["Acme", ["account:a", "everywhere", "space:kg-acme/main", "org:c1"]],
+      ["Personal Space (Studio)", ["account:b", "everywhere", "personal:b"]],
+      ["Acme (Studio)", ["account:b"]],
+      [
+        "Acme / Design (Studio)",
+        ["account:b", "everywhere", "space:kg-acme/design", "org:c1"],
+      ],
+    ])
+    const scopes = launcherScopes(spaces, { uid: "a", kgID: "" })
+    const studio = scopes.find(({ id }) => id === "account:b")!
+    expect(studio).toMatchObject({ name: "Studio", open: false })
+    expect(parseLauncherId(studio.main)).toMatchObject({ uid: "b", kgID: "" })
   })
 })

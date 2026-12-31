@@ -6,6 +6,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
+import type { User } from "firebase/auth"
 import {
   type Accessor,
   createEffect,
@@ -58,7 +59,9 @@ export const isAgentDirectoryKey = (key: QueryKey): boolean =>
 
 export async function fetchAgentDirectoryPage(
   key: QueryKey,
-  cursor: string
+  cursor: string,
+  /** To read as a signed-in account that is not the open one. */
+  user?: User
 ): Promise<ChatSidebarList> {
   const kg = key[1]
   const uid = key[2]
@@ -80,7 +83,7 @@ export async function fetchAgentDirectoryPage(
         q: q || undefined,
       }),
     ChatSidebarListSchema,
-    { expectedUserID: uid }
+    { expectedUserID: uid, user }
   )
   if (
     !cursor &&

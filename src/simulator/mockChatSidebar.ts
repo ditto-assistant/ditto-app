@@ -1,3 +1,4 @@
+import { simulatorSecondaryAccounts } from "./simulatorAccounts"
 import { FLAG_DISCORD } from "@/api/features"
 import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
@@ -111,6 +112,20 @@ export function handleMockChatSidebar(
   sidebarRequests.push({ path, method })
 
   const userId = decodeURIComponent(match[1] ?? "")
+  const other = simulatorSecondaryAccounts().find(({ uid }) => uid === userId)
+  if (other && method === "GET" && !match[2]) {
+    const agent = {
+      id: `${other.id}-invoices`,
+      name: "Invoices",
+      kind: "chat",
+      mainThreadId: `${other.id}-invoices-thread`,
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { agents: url.searchParams.get("kg") ? [] : [agent], sessions: [] },
+    }
+  }
   if (userId !== SIMULATOR_USER_ID) {
     return { handled: true, status: 403, body: { error: "wrong user scope" } }
   }

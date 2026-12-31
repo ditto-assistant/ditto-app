@@ -5,7 +5,7 @@ import type {
   LauncherResult,
   LauncherSnapshot,
   LauncherPreferences,
-  LauncherSettings,
+  LauncherPatch,
 } from "../../desktop/launcher/model"
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
@@ -34,9 +34,7 @@ export interface DittoDesktopLauncherAPI {
   fieldPicked?(id: string, index?: number | null): Promise<unknown>
   /** For the settings page. Absent on desktop builds without one. */
   preferences?(): Promise<LauncherPreferences | false>
-  configure?(
-    patch: Partial<LauncherSettings>
-  ): Promise<LauncherPreferences | false>
+  configure?(patch: LauncherPatch): Promise<LauncherPreferences | false>
   openKeyboardSettings?(): Promise<unknown>
   onEvent(callback: (event: LauncherAppEvent) => void): () => void
 }

@@ -23,13 +23,18 @@ const mocks = vi.hoisted(() => ({
   submit: vi.fn(),
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
+  openNewChat: vi.fn(),
   student: false,
   sendToChat: vi.fn(),
   enter: vi.fn(),
+  switchAccount: vi.fn(),
   refresh: vi.fn(),
 }))
 const [openSpace, setOpenSpace] = createSignal("")
 const [user, setUser] = createSignal<{ uid: string } | null>(null)
+const [accounts, setAccounts] = createSignal([
+  { uid: "u", id: "slot-u", name: "Maya" },
+])
 const [elsewhere, setElsewhere] = createSignal<string[]>([])
 let activeThread: string | null = null
 
@@ -68,13 +73,25 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/activeGraphParam", () => ({
   setActiveGraphAlias: mocks.enter,
 }))
-vi.mock("./launcherSpaces", () => {
+vi.mock("./launcherSpaces", async (original) => {
+  const space = (kgID: string, alias: string, label: string) => ({
+    kgID,
+    alias,
+    label,
+    account: { uid: "u", id: "slot-u", name: "Maya" },
+    org: null,
+    repeated: false,
+  })
   const spaces = [
-    { kgID: "", alias: "main", label: "Personal Space" },
-    { kgID: "kg-acme", alias: "acme/main", label: "Acme" },
+    space("", "main", "Personal Space"),
+    space("kg-acme", "acme/main", "Acme"),
   ]
   return {
+    ...(await original<typeof import("./launcherSpaces")>()),
     useLauncherSpaces: () => ({
+      accounts,
+      spaces: () => (elsewhere().length ? spaces : spaces.slice(0, 1)),
+      scopes: () => [],
       spaceOf: (kgID: string) => spaces.find((space) => space.kgID === kgID),
       elsewhere: () =>
         elsewhere().map((id) => ({
@@ -97,7 +114,9 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user }) }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user, switchAccount: mocks.switchAccount }),
+}))
 vi.mock("@/hooks/useDictationSafekeeper", () => ({
   useDictationSafekeeper: () => ({}),
 }))
@@ -109,6 +128,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     surface: () => "chat",
     openThread: mocks.openThread,
     openMainAgent: mocks.openMainAgent,
+    openNewChat: mocks.openNewChat,
   }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
@@ -179,6 +199,10 @@ describe("DesktopLauncherController", () => {
     mocks.openMainAgent.mockReset()
     setOpenSpace("")
     setElsewhere([])
+    setAccounts([{ uid: "u", id: "slot-u", name: "Maya" }])
+    mocks.switchAccount.mockReset().mockImplementation(async () => {
+      setUser({ uid: "u2" })
+    })
     mocks.refresh.mockReset()
     mocks.enter.mockReset().mockImplementation(() => {
       // A thread belongs to its Space, so leaving that closes it.
@@ -234,6 +258,7 @@ describe("DesktopLauncherController", () => {
         expect.objectContaining({ id: "main", main: true, needsYou: 1 }),
         expect.objectContaining({ id: "research", main: false }),
       ],
+      scopes: [],
     })
     setUser(null)
     await vi.advanceTimersByTimeAsync(0)
@@ -244,7 +269,7 @@ describe("DesktopLauncherController", () => {
     mocks.student = true
     const { api } = mount()
     await vi.advanceTimersByTimeAsync(0)
-    expect(api.publish).toHaveBeenLastCalledWith({ agents: [] })
+    expect(api.publish).toHaveBeenLastCalledWith({ agents: [], scopes: [] })
   })
 
   const inAcme = JSON.stringify(["research", "kg-acme"])
@@ -262,6 +287,7 @@ describe("DesktopLauncherController", () => {
         expect.objectContaining({ id: "research", ...here }),
         expect.objectContaining({ id: inAcme, space: "Acme", elsewhere: true }),
       ],
+      scopes: [],
     })
   })
 
@@ -286,6 +312,82 @@ describe("DesktopLauncherController", () => {
     expect(mocks.openThread).not.toHaveBeenCalled()
     expect(mocks.submit).not.toHaveBeenCalled()
     expect(api.promptDone).toHaveBeenCalledWith("p", false, expect.any(String))
+  })
+
+  const twoAccounts = () =>
+    setAccounts([
+      { uid: "u", id: "slot-u", name: "Maya" },
+      { uid: "u2", id: "slot-2", name: "Studio" },
+    ])
+  const inStudio = JSON.stringify(["research", "", "u2"])
+
+  it("opens the agent's own account before sending there", async () => {
+    twoAccounts()
+    const { api, prompt } = mount()
+    prompt(inStudio)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(mocks.switchAccount).toHaveBeenCalledWith("slot-2")
+    expect(mocks.switchAccount.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.openThread.mock.invocationCallOrder[0]
+    )
+    expect(mocks.submit).toHaveBeenCalledTimes(1)
+    expect(api.promptDone).toHaveBeenCalledWith("p", true, undefined)
+  })
+
+  it.each([
+    ["is signed out", () => {}],
+    [
+      "can't be opened",
+      () => {
+        twoAccounts()
+        mocks.switchAccount.mockRejectedValue(new Error("ended"))
+      },
+    ],
+    [
+      "is held back",
+      () => {
+        twoAccounts()
+        mocks.switchAccount.mockResolvedValue(undefined)
+      },
+    ],
+  ])("sends nothing when that account %s", async (_name, arrange) => {
+    arrange()
+    const { api, prompt } = mount()
+    prompt(inStudio)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    expect(mocks.submit).not.toHaveBeenCalled()
+    expect(api.promptDone).toHaveBeenCalledWith("p", false, expect.any(String))
+  })
+
+  it("names the account of each agent once there are two", async () => {
+    twoAccounts()
+    const { api } = mount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.publish).toHaveBeenLastCalledWith({
+      agents: [
+        expect.objectContaining({
+          id: JSON.stringify(["main", "", "u"]),
+          account: "Maya",
+          scopes: ["account:u", "everywhere", "personal:u"],
+        }),
+        expect.objectContaining({ id: JSON.stringify(["research", "", "u"]) }),
+      ],
+      scopes: [],
+    })
+  })
+
+  it("starts nothing when a scope's Space can't be opened", async () => {
+    mocks.enter.mockImplementation(() => {})
+    const { emit } = mount()
+    emit({
+      type: "command",
+      command: "new-chat",
+      agentId: JSON.stringify(["main", "kg-acme"]),
+    })
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(mocks.enter).toHaveBeenCalled()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
   })
 
   it("sends text and files in the chosen agent's own chat", async () => {

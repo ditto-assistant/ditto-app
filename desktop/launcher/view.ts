@@ -36,6 +36,14 @@ import {
   readsAsPrompt,
   runKey,
 } from "./rank"
+import {
+  acceleratorLabel,
+  agentsIn,
+  EVERYWHERE,
+  type ScopeColor,
+  type ScopeKind,
+  type ShownScope,
+} from "./scopes"
 import { calculate } from "./calculate"
 import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
 import {
@@ -74,7 +82,9 @@ export type RowAction =
   | { type: "pick-open-chat"; app: LauncherApp }
   | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
-  | { type: "command"; command: LauncherCommand }
+  /** `agentId` is where, when that is not what is open in Ditto. */
+  | { type: "command"; command: LauncherCommand; agentId?: string }
+  | { type: "scope"; id: string }
   | { type: "settings" }
   | { type: "shortcut"; accelerator: string | null }
   | { type: "keyboard-settings" }
@@ -82,6 +92,7 @@ export type RowAction =
 export type RowIcon =
   | { type: "app"; id: string }
   | { type: "face"; src: string }
+  | { type: "dot"; color: ScopeColor | null }
   | {
       type: "glyph"
       name:
@@ -123,6 +134,11 @@ export interface ViewInput {
   /** The settings page is showing. */
   settingsOpen: boolean
   files: readonly { name: string; size: number; type: string }[]
+  /** Where the bar looks. Null is everywhere. */
+  scope: ShownScope | null
+  /** Choosing where, among these. */
+  scoping: boolean
+  scopes: readonly ShownScope[]
   /** Set once Tab turned this into a message to a chat. */
   to: Destination | null
   chats: LauncherChats
@@ -146,7 +162,14 @@ export interface ViewInput {
 }
 
 export interface View {
-  mode: "search" | "prompt" | "settings" | "pick" | "chat" | "profiles"
+  mode:
+    | "search"
+    | "prompt"
+    | "settings"
+    | "pick"
+    | "chat"
+    | "profiles"
+    | "scopes"
   groups: Group[]
 }
 
@@ -310,16 +333,18 @@ const askGroup = (input: ViewInput): Group => {
       ? agents.map((agent) =>
           agentRow(agent, { type: "ask", agentId: agent.id })
         )
-      : [
-          {
-            key: "ask:",
-            title: "Ask Ditto",
-            detail: "",
-            icon: { type: "glyph", name: "ask" },
-            kind: "",
-            action: { type: "ask", agentId: null },
-          },
-        ],
+      : input.scope && !input.scope.main
+        ? []
+        : [
+            {
+              key: "ask:",
+              title: "Ask Ditto",
+              detail: "",
+              icon: { type: "glyph", name: "ask" },
+              kind: input.scope?.name ?? "",
+              action: { type: "ask", agentId: input.scope?.main || null },
+            },
+          ],
   }
 }
 
@@ -410,8 +435,94 @@ function withOpenApps(groups: Group[], input: ViewInput): Group[] {
     : [...groups, here]
 }
 
-export function buildView(input: ViewInput): View {
-  if (input.settingsOpen) return settingsView(input)
+const SCOPE_DETAIL: Record<ScopeKind, string> = {
+  space: "Only this space",
+  org: "Every space in this organization",
+  account: "Every space in this account",
+}
+const SCOPE_GROUPS: [string, (scope: ShownScope) => boolean][] = [
+  ["Organizations and accounts", ({ kind }) => kind !== "space"],
+  ["Spaces", ({ kind }) => kind === "space"],
+]
+
+function scopesView(input: ViewInput): View {
+  const query = normalizeQuery(input.text)
+  const row = (scope: ShownScope): Row => ({
+    key: `scope:${scope.id}`,
+    title: scope.name,
+    detail: SCOPE_DETAIL[scope.kind],
+    icon: { type: "dot", color: scope.color },
+    kind: scope.shortcut ? acceleratorLabel(scope.shortcut) : "",
+    action: { type: "scope", id: scope.id },
+  })
+  const everywhere: Row = {
+    key: `scope:${EVERYWHERE}`,
+    title: "Everywhere",
+    detail: "Every space and account",
+    icon: { type: "dot", color: null },
+    kind: "",
+    action: { type: "scope", id: EVERYWHERE },
+  }
+  const manage: Row = {
+    key: "scope-settings",
+    title: "Set Shortcuts and Colors",
+    detail: "",
+    icon: { type: "glyph", name: "settings" },
+    kind: "Ditto",
+    action: { type: "command", command: "launcher-settings" },
+  }
+  const found = (rows: Row[]) =>
+    rows.filter(({ title }) => !query || matchScore(query, title) > 0)
+  return {
+    mode: "scopes",
+    groups: [
+      { label: "Look in", rows: found([everywhere]) },
+      ...SCOPE_GROUPS.map(([label, holds]) => ({
+        label,
+        rows: found(input.scopes.filter(holds).map(row)),
+      })),
+      { label: "Ditto", rows: found([manage]) },
+    ].filter(({ rows }) => rows.length > 0),
+  }
+}
+
+/** Only what is in the scope: an app or a chat elsewhere is not. */
+function scopedInput(input: ViewInput, scope: ShownScope): ViewInput {
+  return {
+    ...input,
+    agents: agentsIn(input.agents, scope),
+    apps: [],
+    profiles: [],
+    commands: [],
+    chats: { apps: [], chats: [], loading: false },
+    // Ditto searches the Space that is open in it.
+    results: scope.open ? input.results : [],
+  }
+}
+
+const openDittoGroup = (connected: boolean): Group => ({
+  label: "Your agents",
+  rows: connected
+    ? []
+    : [
+        {
+          key: "connect",
+          title: "Open Ditto to See Your Agents",
+          detail: "Sign in there if it asks",
+          icon: { type: "glyph", name: "ask" },
+          kind: "Ditto",
+          action: { type: "command", command: "new-chat" },
+        },
+      ],
+})
+
+export function buildView(given: ViewInput): View {
+  if (given.settingsOpen) return settingsView(given)
+  if (given.scoping) return scopesView(given)
+  const { scope } = given
+  const input = scope
+    ? scopedInput(given, scope)
+    : { ...given, agents: agentsIn(given.agents, null) }
   const { apps, agents, profiles, usage, now, to } = input
   if (input.profileStep)
     return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
@@ -436,6 +547,32 @@ export function buildView(input: ViewInput): View {
   }
   const hasFiles = input.files.length > 0
   const query = normalizeQuery(input.text)
+
+  // The settings are the bar's own, and everything else is somewhere else.
+  const commands = scope
+    ? COMMANDS.filter(({ command }) => command === "new-chat" && scope.main)
+        .map(commandRow)
+        .map((row) => ({
+          ...row,
+          action: { ...row.action, agentId: scope.main },
+        }))
+    : COMMANDS.map(commandRow)
+
+  if (!query && !input.asking && !hasFiles && scope) {
+    const groups: Group[] = [
+      {
+        label: "Agents",
+        rows: orderAgents(agents, usage, now)
+          .slice(0, 8)
+          .map((agent) =>
+            agentRow(agent, { type: "open-agent", id: agent.id })
+          ),
+      },
+      openDittoGroup(input.connected),
+      { label: "Ditto", rows: input.connected ? commands : [] },
+    ]
+    return { mode: "search", groups: groups.filter((g) => g.rows.length > 0) }
+  }
 
   if (!query && !input.asking && !hasFiles) {
     // Fewer without agents, so the line about them shows without scrolling.
@@ -476,24 +613,10 @@ export function buildView(input: ViewInput): View {
           appRow(app, profiles)
         ),
       },
-      {
-        label: "Your agents",
-        rows: input.connected
-          ? []
-          : [
-              {
-                key: "connect",
-                title: "Open Ditto to See Your Agents",
-                detail: "Sign in there if it asks",
-                icon: { type: "glyph", name: "ask" },
-                kind: "Ditto",
-                action: { type: "command", command: "new-chat" },
-              },
-            ],
-      },
+      openDittoGroup(input.connected),
       {
         label: "Ditto",
-        rows: [...COMMANDS.map(commandRow), settingsRow(input.settings)],
+        rows: [...commands, settingsRow(input.settings)],
       },
     ]
     // Until there is a shortcut, choosing one is the thing to do here.
@@ -526,7 +649,7 @@ export function buildView(input: ViewInput): View {
       row: agentRow(hit.item, { type: "open-agent", id: hit.item.id }),
     })),
     ...rankCommands(input, query),
-    ...[...COMMANDS.map(commandRow), settings].map((row) => {
+    ...[...commands, settings].map((row) => {
       const match = matchScore(query, row.title)
       // An app or agent of the same name is what was meant.
       return { row, match, score: match - 50 }
@@ -592,7 +715,7 @@ export function buildView(input: ViewInput): View {
       ),
     }
   }
-  const main = ask.rows[0]
+  const main = ask.rows.at(0)
   return {
     mode: "search",
     groups: [
@@ -600,14 +723,16 @@ export function buildView(input: ViewInput): View {
       resultGroup(input.results),
       {
         label: "Ask",
-        rows: [
-          {
-            ...main,
-            title: `Ask ${main.title.replace(/^Ask /, "")}`,
-            detail: input.text.trim(),
-            badge: undefined,
-          },
-        ],
+        rows: main
+          ? [
+              {
+                ...main,
+                title: `Ask ${main.title.replace(/^Ask /, "")}`,
+                detail: input.text.trim(),
+                badge: undefined,
+              },
+            ]
+          : [],
       },
     ].filter((group) => group.rows.length > 0),
   }

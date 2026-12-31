@@ -63,6 +63,73 @@ body.is-dropping {
   width: 28px;
   height: 28px;
 }
+.bar__mark[hidden],
+.scope[hidden] {
+  display: none;
+}
+[data-color="teal"] {
+  --accent: light-dark(oklch(58% 0.1 200), oklch(80% 0.12 200));
+}
+[data-color="violet"] {
+  --accent: light-dark(oklch(54% 0.2 293), oklch(72% 0.16 293));
+}
+[data-color="amber"] {
+  --accent: light-dark(oklch(62% 0.13 80), oklch(82% 0.14 83));
+}
+[data-color="pink"] {
+  --accent: light-dark(oklch(58% 0.19 350), oklch(74% 0.16 350));
+}
+[data-color="green"] {
+  --accent: light-dark(oklch(56% 0.14 152), oklch(78% 0.16 152));
+}
+[data-color="blue"] {
+  --accent: light-dark(oklch(55% 0.17 255), oklch(72% 0.14 255));
+}
+[data-color="orange"] {
+  --accent: light-dark(oklch(60% 0.17 45), oklch(76% 0.15 50));
+}
+body:not([data-color=""]) {
+  border-color: var(--accent);
+}
+body:not([data-color=""]) .bar {
+  background: color-mix(in oklab, var(--accent) 24%, var(--canvas));
+}
+.scope {
+  flex: none;
+  height: 36px;
+  max-width: 220px;
+  margin-left: -6px;
+  padding: 0 8px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  background: color-mix(in oklab, var(--ink) 12%, transparent);
+  border-radius: 10px;
+}
+.scope:hover {
+  background: color-mix(in oklab, var(--ink) 18%, transparent);
+}
+.scope svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.scope__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--muted);
+  border-radius: 50%;
+}
+.dot[data-color] {
+  background: var(--accent);
+}
 /* The text is already laid out at its full size, and shows as this grows. */
 .bar__field {
   flex: 1;
@@ -271,6 +338,22 @@ button:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.foot__who {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A notice needs the room, and names the place itself. */
+.foot__notice:not(:empty) + .foot__who {
+  display: none;
+}
+.foot__notice:empty {
+  display: none;
+}
+.foot__hints {
+  margin-left: auto;
 }
 .foot kbd {
   margin-right: 5px;

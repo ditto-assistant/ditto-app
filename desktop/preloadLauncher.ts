@@ -4,9 +4,9 @@ import type {
   LauncherAppEvent,
   LauncherChats,
   LauncherDictation,
+  LauncherPatch,
   LauncherPreferences,
   LauncherResult,
-  LauncherSettings,
   LauncherSnapshot,
 } from "./launcher/model"
 
@@ -33,9 +33,8 @@ export const launcherPreload = Object.freeze({
     invoke("field-picked", { id: String(id), index }),
   preferences: (): Promise<LauncherPreferences | false> =>
     invoke("preferences"),
-  configure: (
-    patch: Partial<LauncherSettings>
-  ): Promise<LauncherPreferences | false> => invoke("configure", patch),
+  configure: (patch: LauncherPatch): Promise<LauncherPreferences | false> =>
+    invoke("configure", patch),
   openKeyboardSettings: () => invoke("keyboard-settings"),
   onEvent(callback: (event: LauncherAppEvent) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: LauncherAppEvent) =>
