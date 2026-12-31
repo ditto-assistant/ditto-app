@@ -1,5 +1,5 @@
 /**
- * On a watched table with more columns past its left or right edge, or a
+ * On a watched table or row with more past its left or right edge, or a
  * watched box with more lines below its bottom one (end only).
  */
 export const SCROLL_START_ATTRIBUTE = "data-scroll-start"
@@ -13,10 +13,10 @@ export function scrollEdges(element: HTMLElement) {
   return { start: left > 1, end: room - left > 1 }
 }
 
-const markEdges = (table: HTMLElement) => {
-  const { start, end } = scrollEdges(table)
-  table.toggleAttribute(SCROLL_START_ATTRIBUTE, start)
-  table.toggleAttribute(SCROLL_END_ATTRIBUTE, end)
+const markEdges = (scroller: HTMLElement) => {
+  const { start, end } = scrollEdges(scroller)
+  scroller.toggleAttribute(SCROLL_START_ATTRIBUTE, start)
+  scroller.toggleAttribute(SCROLL_END_ATTRIBUTE, end)
 }
 
 /**
@@ -64,6 +64,26 @@ export function watchTableEdges(container: HTMLElement) {
       sizes?.disconnect()
       container.removeEventListener("scroll", onScroll, { capture: true })
     },
+  }
+}
+
+/**
+ * Marks a single row that scrolls sideways while it goes on past its left or
+ * right edge, so CSS can fade that edge. Returns the way to stop.
+ */
+export function watchSideEdges(row: HTMLElement) {
+  const mark = () => markEdges(row)
+  mark()
+  row.addEventListener("scroll", mark, { passive: true })
+  const sizes =
+    typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(mark)
+  sizes?.observe(row)
+  const items = new MutationObserver(mark)
+  items.observe(row, { childList: true, characterData: true, subtree: true })
+  return () => {
+    sizes?.disconnect()
+    items.disconnect()
+    row.removeEventListener("scroll", mark)
   }
 }
 
