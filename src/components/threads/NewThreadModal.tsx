@@ -2363,7 +2363,7 @@ export function NewThreadModal() {
                     <span class="block text-sm font-semibold">
                       <T>Tool permissions</T>
                     </span>
-                    <span class="mt-1 block text-sm text-muted-foreground">
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
                       {toolMode() === "all"
                         ? t(msg("All current and future connections"))
                         : t(msg("{{count}} selected tools"), {

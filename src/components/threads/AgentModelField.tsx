@@ -298,6 +298,9 @@ export const AgentModelField: Component<{
                     type="button"
                     variant="ghost"
                     size="sm"
+                    // Its padding has no visible edge, so line the text up
+                    // with the lines above when the buttons wrap below them.
+                    class="-ml-3"
                     disabled={save.isPending}
                     onClick={() => choose("")}
                   >
