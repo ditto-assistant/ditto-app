@@ -2361,6 +2361,22 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("keeps namesake phone pins distinguishable below long names", () => {
+    const name = "Research · Development and project operations"
+    mocks.agents = () => [
+      agent("ops", { name, pinned: true }),
+      agent("plan", { name, pinned: true }),
+    ]
+    render(() => <BotSidebar mobile />)
+    for (const id of ["ops", "plan"]) {
+      const pin = screen.getByRole("button", { name: name + " · " + id })
+      expect(pin.querySelector(".home-pin__name-base")?.textContent).toBe(name)
+      expect(pin.querySelector(".home-pin__name-suffix")?.textContent).toBe(
+        "· " + id
+      )
+    }
+  })
+
   it.each([false, true])(
     "distinguishes namesake agent actions (mobile %s)",
     (mobile) => {
