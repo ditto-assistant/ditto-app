@@ -1,6 +1,7 @@
 import type { Component } from "solid-js"
 import PeerEarningsCard from "@/components/modals/Settings/PeerEarningsCard"
 import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
+import UsageTipsCard from "@/components/modals/Settings/UsageTipsCard"
 import {
   SettingsIntro,
   SettingsPage,
@@ -24,6 +25,7 @@ const ReceiptsTabContent: Component = () => {
           )
         )}
       />
+      <UsageTipsCard />
       <ReceiptsSection />
       <PeerEarningsCard />
     </SettingsPage>

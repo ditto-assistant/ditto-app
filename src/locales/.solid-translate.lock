@@ -69678,6 +69678,66 @@
       "source": "Untitled workflow",
       "hash": "211402ff959ec0d0"
     },
+    "Couldn't make that change": {
+      "hash": "07931be8128e0412",
+      "source": "Couldn't make that change"
+    },
+    "It failed the last {{count}} times and each try counts toward your usage.": {
+      "hash": "d199ce9491563638",
+      "source": "It failed the last {{count}} times and each try counts toward your usage."
+    },
+    "It messaged you about {{count}} results in {{days}} days and you replied to {{answered}}. You'd still get the results, and a message when something needs you.": {
+      "hash": "8a830b2e77b7b516",
+      "source": "It messaged you about {{count}} results in {{days}} days and you replied to {{answered}}. You'd still get the results, and a message when something needs you."
+    },
+    "Its last {{count}} results are unread.": {
+      "hash": "9e37268f97c62a01",
+      "source": "Its last {{count}} results are unread."
+    },
+    "Make your usage last longer": {
+      "hash": "d9de97826b5df3ef",
+      "source": "Make your usage last longer"
+    },
+    "Pause “{{name}}”": {
+      "hash": "266b39357c94eb6d",
+      "source": "Pause “{{name}}”"
+    },
+    "Paused “{{name}}”": {
+      "hash": "bf8e34ae2f018c74",
+      "source": "Paused “{{name}}”"
+    },
+    "Quiet the updates from “{{name}}”": {
+      "hash": "cb671734bf19662e",
+      "source": "Quiet the updates from “{{name}}”"
+    },
+    "Quieted “{{name}}”": {
+      "hash": "15ec7dd918305ca8",
+      "source": "Quieted “{{name}}”"
+    },
+    "Saves about {{amount}} a week": {
+      "hash": "5714f1663cfd9126",
+      "source": "Saves about {{amount}} a week"
+    },
+    "Saves about {{percent}} of your plan's usage": {
+      "hash": "7d7944c6e2589d12",
+      "source": "Saves about {{percent}} of your plan's usage"
+    },
+    "Saves about {{percent}} of your weekly limit": {
+      "hash": "0cdfc82a27a9d5b3",
+      "source": "Saves about {{percent}} of your weekly limit"
+    },
+    "Switch back to Auto": {
+      "hash": "7dbc22ab6b4c6816",
+      "source": "Switch back to Auto"
+    },
+    "Switched to Auto": {
+      "hash": "934f3bd8671a70b8",
+      "source": "Switched to Auto"
+    },
+    "You sent {{count}} messages in {{days}} days with {{model}}. Auto picks a cheaper model when it can do the job.": {
+      "hash": "ce205737b2e44070",
+      "source": "You sent {{count}} messages in {{days}} days with {{model}}. Auto picks a cheaper model when it can do the job."
+    },
     "Update account limits": {
       "source": "Update account limits",
       "hash": "1315db603bba3848"
