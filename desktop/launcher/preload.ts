@@ -22,6 +22,8 @@ import {
   type LauncherUsage,
   MAX_FILE_BYTES,
   MAX_FILES,
+  type MusicCommand,
+  type NowPlaying,
   type ShellCommand,
   type ShellRun,
   type SpotlightConflict,
@@ -33,6 +35,7 @@ import {
   type OpenChatTarget,
   parseChatTarget,
 } from "./openChatView"
+import { commandGlyph, commandTitle, offered } from "./music"
 import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
 import {
@@ -56,6 +59,14 @@ const GLYPHS = {
     "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h.01M11 10h.01M15 10h.01M8 14h8",
   sum: "M8 5v6M5 8h6M14 8h5M5.5 14.5l5 5M10.5 14.5l-5 5M14 15.5h5M14 18.5h5",
   terminal: "m5 7 5 5-5 5M12.5 17H19",
+  play: "M8 5.5v13l10.5-6.5Z",
+  pause: "M9 5.5v13M15 5.5v13",
+  next: "M6 6v12l8.5-6ZM18 6v12",
+  previous: "M18 6v12l-8.5-6ZM6 6v12",
+  shuffle:
+    "M4 7h2.5c4.5 0 6.5 10 11 10H20M4 17h2.5c1.6 0 2.9-1.3 4-3M13.5 10c1.1-1.7 2.4-3 4-3H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5",
+  repeat:
+    "M4 11V9.5A2.5 2.5 0 0 1 6.5 7H20M17.5 4.5 20 7l-2.5 2.5M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5H4M6.5 14.5 4 17l2.5 2.5",
   check: "m5 12.5 4.5 4.5L19 7.5",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-6 8a6 6 0 0 0 12 0M12 17v4",
 } as const
@@ -78,6 +89,7 @@ const state = {
   spotlight: "none" as SpotlightConflict,
   commands: [] as ShellCommand[],
   runs: {} as Record<string, ShellRun>,
+  music: null as NowPlaying | null,
   results: [] as LauncherResult[],
   resultsQuery: "",
   asking: false,
@@ -164,10 +176,35 @@ function picture(src: string): HTMLImageElement {
 
 function rowIcon(row: Row): Node {
   const { icon } = row
+  if (icon.type === "cover") {
+    const cover = picture(icon.src)
+    cover.className = "row__cover"
+    return cover
+  }
   if (icon.type === "glyph") return glyph(icon.name)
   if (icon.type === "face") return picture(icon.src)
   const src = icons.get(icon.id)
   return src ? picture(src) : document.createTextNode("")
+}
+
+/** The keys and the words that do the same are what a screen reader gets. */
+function musicButtons(music: NowPlaying): HTMLElement {
+  const box = element("span", "music")
+  box.setAttribute("aria-hidden", "true")
+  for (const command of offered(music)) {
+    const button = element("button", "music__button")
+    button.type = "button"
+    button.tabIndex = -1
+    button.dataset.music = command
+    button.title = commandTitle(command, music)
+    const on =
+      (command === "shuffle" && music.shuffle) ||
+      (command === "repeat" && music.repeat !== "off")
+    button.classList.toggle("is-on", !!on)
+    button.append(glyph(commandGlyph(command, music)))
+    box.append(button)
+  }
+  return box
 }
 
 function build() {
@@ -236,8 +273,10 @@ function run(ui: Elements) {
     ui.notice.textContent = text
   }
 
+  /** Enter without looking opens an agent, as it does when nothing plays. */
+  const firstRow = () => rows.find((row) => !row.music) ?? rows[0]
   const selectedRow = () =>
-    rows.find((row) => row.key === state.selected) ?? rows[0]
+    rows.find((row) => row.key === state.selected) ?? firstRow()
 
   /** On an untouched bar, Tab keeps meaning "Send to a chat". */
   const tabOf = (row: Row | undefined): Row["tab"] =>
@@ -278,7 +317,9 @@ function run(ui: Elements) {
                 ? "Copy"
                 : selected.action.type === "run"
                   ? "Run"
-                  : "Choose"
+                  : selected.action.type === "music" && state.music
+                    ? commandTitle(selected.action.command, state.music)
+                    : "Choose"
     const hint = (key: string, text: string) => {
       const node = element("span")
       node.append(element("kbd", "", key), document.createTextNode(text))
@@ -289,6 +330,7 @@ function run(ui: Elements) {
     if (selected?.action.type === "open-agent") hints.push(hint("→", "Write"))
     if (selected?.action.type === "run" && !selected.action.terminal)
       hints.push(hint("⌥↵", `Run in ${state.settings.terminal}`))
+    if (selected?.music && !input.value) hints.push(hint("←→", "Skip"))
     if (view.mode === "prompt") hints.push(hint("↑↓", "Pick agent"))
     if (selected?.action.type === "open-profile")
       hints.push(hint("⌘E", "Nickname"))
@@ -330,6 +372,7 @@ function run(ui: Elements) {
       spotlight: state.spotlight,
       commands: state.commands,
       runs: state.runs,
+      music: state.music,
       now: Date.now(),
     })
     rows = view.groups.flatMap((group) => group.rows)
@@ -365,7 +408,8 @@ function run(ui: Elements) {
                 row.badge.text
               )
             )
-          if (row.kind) node.append(element("span", "row__kind", row.kind))
+          if (row.music) node.append(musicButtons(row.music))
+          else if (row.kind) node.append(element("span", "row__kind", row.kind))
           box.append(node)
         }
         return box
@@ -868,6 +912,10 @@ function run(ui: Elements) {
         clear()
         await invoke("copy", action.text)
         return
+      case "music":
+        clear()
+        await invoke("music", action.command, true)
+        return
       case "open-app":
         clear()
         await invoke("open-app", action.id, query)
@@ -914,6 +962,9 @@ function run(ui: Elements) {
         await invoke("keyboard-settings")
     }
   }
+
+  /** From a button: the bar stays, to press another. */
+  const press = (command: MusicCommand) => void invoke("music", command, false)
 
   const move = (step: number) => {
     if (rows.length === 0) return
@@ -990,6 +1041,14 @@ function run(ui: Elements) {
     )
       startAsking(row.action.id)
     else if (
+      (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
+      !input.value &&
+      !command &&
+      !event.shiftKey &&
+      row?.music
+    ) {
+      if (!event.repeat) press(event.key === "ArrowRight" ? "next" : "previous")
+    } else if (
       event.key === "ArrowRight" &&
       atEnd &&
       !command &&
@@ -1031,7 +1090,7 @@ function run(ui: Elements) {
     } else if (event.metaKey && event.key === ",")
       void act({ type: "command", command: "launcher-settings" })
     else if (event.metaKey && /^[1-9]$/.test(event.key)) {
-      const nth = rows[Number(event.key) - 1]
+      const nth = rows.filter((one) => !one.music)[Number(event.key) - 1]
       if (nth) void act(nth.action)
     } else if (event.key === "Tab") {
       // Focus stays in the field; the list is driven from here.
@@ -1077,6 +1136,10 @@ function run(ui: Elements) {
   ui.list.addEventListener("click", (event) => {
     const row = rowAt(event)
     if (!row) return
+    const button = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-music]"
+    )
+    if (button) return press(button.dataset.music as MusicCommand)
     state.selected = row.key
     void act(row.action)
   })
@@ -1172,6 +1235,10 @@ function run(ui: Elements) {
         case "icons":
           for (const [id, src] of Object.entries(message.icons))
             icons.set(id, src)
+          draw()
+          break
+        case "music":
+          state.music = message.music
           draw()
           break
         case "results":

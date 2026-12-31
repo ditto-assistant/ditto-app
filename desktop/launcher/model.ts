@@ -193,6 +193,23 @@ export interface LauncherUsage {
   learned: Record<string, { id: string; at: number }>
 }
 
+export type MusicCommand = "toggle" | "next" | "previous" | "shuffle" | "repeat"
+
+/** What plays on this Mac, or is paused. Never stored, logged or sent on. */
+export interface NowPlaying {
+  /** The app in the launcher's list, or empty when it isn't one of those. */
+  appId: string
+  appName: string
+  title: string
+  artist: string
+  playing: boolean
+  /** Null when the app takes no word on it. */
+  repeat: "off" | "one" | "all" | null
+  shuffle: boolean | null
+  /** The cover as a data URL, or empty. */
+  art: string
+}
+
 /** What main sends the panel. */
 export type LauncherPanelEvent =
   | {
@@ -209,6 +226,7 @@ export type LauncherPanelEvent =
       runs: Record<string, ShellRun>
     }
   | { type: "icons"; icons: Record<string, string> }
+  | { type: "music"; music: NowPlaying | null }
   /** What another app's window lists. Read on this Mac, and kept on it. */
   | { type: "open-chats"; listed: OpenChats }
   /** How much of the screen there is to grow into. */
