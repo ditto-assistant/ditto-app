@@ -11,9 +11,11 @@ import {
   readAgentsHomeSnapshot,
   writeAgentsHomeDirectorySnapshot,
 } from "@/lib/agentsHomeSnapshot"
+import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
   markAgentDirectoryChatRead,
   mergeAgentDirectoryHead,
+  refreshAgentDirectoryAfterDeletes,
   refreshAgentDirectoryHeads,
   refreshSessionsKeepingDirectoryPages,
 } from "./useChatAgentDirectory"
@@ -418,5 +420,68 @@ describe("a head requested before a chat was marked read", () => {
       client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)
     expect(cached?.pages[0]?.agents[0]?.name).toBe("Jarvis")
     expect(readAgentsHomeSnapshot("user", "")?.agents?.[0]?.name).toBe("Jarvis")
+  })
+})
+
+describe("refreshAgentDirectoryAfterDeletes", () => {
+  const withLast = (text?: string) =>
+    page([
+      {
+        id: "main",
+        ...(text
+          ? { lastMessage: { at: "2026-12-31T03:00:00.000Z", text } }
+          : {}),
+      },
+    ])
+  const shownText = () =>
+    client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
+      ?.agents[0]?.lastMessage?.text
+  let stop: () => void
+  beforeEach(() => {
+    vi.useFakeTimers()
+    client.setQueryData(directoryKey, data(withLast("OK")))
+    observeDirectory()
+    stop = refreshAgentDirectoryAfterDeletes(client)
+  })
+  afterEach(() => {
+    stop()
+    vi.useRealTimers()
+  })
+
+  it("replaces a deleted reply, also when the server removes it late", async () => {
+    // The first read still finds the message the server is about to remove.
+    mocks.fetch.mockResolvedValueOnce(withLast("OK"))
+    mocks.fetch.mockResolvedValue(withLast("Earlier reply"))
+    dispatchMemoryUpdated({ memoryId: "p1", action: "deleted" })
+    expect(mocks.fetch).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(shownText()).toBe("OK")
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(shownText()).toBe("Earlier reply")
+  })
+
+  it("clears the line when no message is left", async () => {
+    mocks.fetch.mockResolvedValue(withLast())
+    dispatchMemoryUpdated({ memoryId: "p1", action: "deleted" })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(shownText()).toBeUndefined()
+  })
+
+  it("shares the reads between a run of deletes and then stops", async () => {
+    mocks.fetch.mockResolvedValue(withLast("Earlier reply"))
+    dispatchMemoryUpdated({ memoryId: "p1", action: "deleted" })
+    await vi.advanceTimersByTimeAsync(500)
+    dispatchMemoryUpdated({ memoryId: "p2", action: "deleted" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mocks.fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it("ignores other memory events, and everything after cleanup", async () => {
+    dispatchMemoryUpdated({ memoryId: "p1", action: "updated" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    dispatchMemoryUpdated({ memoryId: "p1", action: "deleted" })
+    stop()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mocks.fetch).not.toHaveBeenCalled()
   })
 })
