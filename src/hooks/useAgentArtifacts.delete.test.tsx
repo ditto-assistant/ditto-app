@@ -2,10 +2,12 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { readRecentFiles, recordRecentFile } from "@/lib/recentFiles"
+import { forgetStoredWorkbook } from "@/components/workbook/workbookDrafts"
 import { useDeleteAgentArtifact } from "./useAgentArtifacts"
 
 const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
+  retain: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }))
@@ -20,6 +22,15 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.success, error: mocks.error },
+}))
+
+vi.mock("@/api/spaceRetention", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/spaceRetention")>()),
+  changeRetainedFile: mocks.retain,
+}))
+
+vi.mock("@/components/workbook/workbookDrafts", () => ({
+  forgetStoredWorkbook: vi.fn(),
 }))
 
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
@@ -98,6 +109,35 @@ describe("useDeleteAgentArtifact messages", () => {
     mocks.remove.mockResolvedValue(undefined)
     await renderMutation().mutate({ agentId: "main", artifactId: "file-1" })
     await waitFor(() => expect(opened()).toEqual(["file-2"]))
+  })
+
+  it("forgets this browser's copy of a spreadsheet only once it is deleted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const sheet = { agentId: "main", artifactId: "sheet-1" }
+    vi.mocked(forgetStoredWorkbook).mockClear()
+    mocks.remove.mockRejectedValueOnce(new Error("offline"))
+    await expect(renderMutation().mutate(sheet)).rejects.toThrow("offline")
+    expect(forgetStoredWorkbook).not.toHaveBeenCalled()
+
+    mocks.remove.mockResolvedValue(undefined)
+    await renderMutation().mutate(sheet)
+    expect(forgetStoredWorkbook).toHaveBeenCalledWith("user-a", "", "sheet-1", {
+      keepUnsaved: false,
+    })
+
+    // A Space moves the file to Trash, from where it can come back.
+    mocks.retain.mockResolvedValue(undefined)
+    await renderMutation().mutate({
+      ...sheet,
+      kg: "app_team",
+      retention: { uid: "user-a", revision: 2 },
+    })
+    expect(forgetStoredWorkbook).toHaveBeenLastCalledWith(
+      "user-a",
+      "app_team",
+      "sheet-1",
+      { keepUnsaved: true }
+    )
   })
 
   it("calls a file that could not be deleted a file", async () => {

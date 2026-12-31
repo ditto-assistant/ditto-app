@@ -65,6 +65,7 @@ import {
   untrack,
 } from "solid-js"
 import { Dynamic } from "@solidjs/web"
+import { forgetStoredWorkbook } from "@/components/workbook/workbookDrafts"
 import { forgetRecentFile } from "@/lib/recentFiles"
 import { toast, type ToastId } from "@/lib/toast"
 import {
@@ -7142,7 +7143,10 @@ ${instruction}`
       if (!artifactWriteTargetStillActive(writeTarget)) return
       try {
         await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
-        if (uid) forgetRecentFile(uid, writeTarget.kgID, artifact)
+        if (uid) {
+          forgetRecentFile(uid, writeTarget.kgID, artifact)
+          void forgetStoredWorkbook(uid, writeTarget.kgID, artifact.id)
+        }
         deleted++
       } catch {
         // continue deleting remaining files

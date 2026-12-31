@@ -76,10 +76,17 @@ import {
 } from "./workbookEngine"
 import {
   legacyWorkbookRecoveryWarning,
-  type LegacyWorkbookSnapshot,
   parseLegacyWorkbook,
   recoverLegacyWorkbook,
 } from "./legacyWorkbookSnapshot"
+import { cellFontName, cellFontStack } from "./workbookFonts"
+import {
+  openWorkbookSession,
+  readStoredWorkbook,
+  WorkbookDeletedError,
+  workbookSlot,
+  writeStoredWorkbook,
+} from "./workbookDrafts"
 import {
   fillCellRange,
   parseRangeAddress,
@@ -111,47 +118,6 @@ function readable<T>(read: () => T, message: (cause: unknown) => string): T {
     throw new WorkbookAssistantError(message(cause), { cause })
   }
 }
-interface StoredWorkbook {
-  sourceIdentity?: string
-  name: string
-  model?: ExcelJS.Workbook["model"]
-  native?: LegacyWorkbookSnapshot
-  baseRevision?: number
-  dirty?: boolean
-  isCopy?: boolean
-  copyArtifactId?: string
-}
-function database(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open("ditto-local-workbooks", 1)
-    request.onupgradeneeded = () =>
-      request.result.createObjectStore("workbooks")
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-}
-async function storage(
-  key: string,
-  value?: StoredWorkbook
-): Promise<StoredWorkbook | undefined> {
-  const db = await database()
-  try {
-    return await new Promise((resolve, reject) => {
-      const transaction = db.transaction(
-        "workbooks",
-        value ? "readwrite" : "readonly"
-      )
-      const request = value
-        ? transaction.objectStore("workbooks").put(value, key)
-        : transaction.objectStore("workbooks").get(key)
-      transaction.oncomplete = () => resolve(value ?? request.result)
-      transaction.onerror = () => reject(transaction.error)
-      transaction.onabort = () => reject(transaction.error)
-    })
-  } finally {
-    db.close()
-  }
-}
 /** Workbook values and AI patches are real; storage is explicitly local to this browser. */
 export default function WorkbookEditor(props: {
   onBack: () => void
@@ -176,6 +142,7 @@ export default function WorkbookEditor(props: {
 }) {
   const { user } = useAuth()
   const { requestConfirmation } = useConfirmationDialog()
+  const session = openWorkbookSession()
   let replacementPending = false
   let disposed = false
   onCleanup(() => {
@@ -223,7 +190,9 @@ export default function WorkbookEditor(props: {
   const [outline, setOutline] = createSignal(false)
   const [prompt, setPrompt] = createSignal("")
   const [error, setError] = createSignal("")
-  const [status, setStatus] = createSignal("Local workbook")
+  const [status, setStatus] = createSignal(
+    props.artifactId ? "" : "Local workbook"
+  )
   const [loading, setLoading] = createSignal(true)
   const [hydrated, setHydrated] = createSignal(false)
   const [messages, setMessages] = createSignal<
@@ -270,7 +239,12 @@ export default function WorkbookEditor(props: {
           : ["new"]
     )
   const scope = () =>
-    `${user()?.uid ?? "anonymous"}:${graph().kgID}:${props.artifactId || (props.sourceId ? `source:${props.sourceId}` : "new")}`
+    workbookSlot({
+      uid: user()?.uid,
+      kgID: graph().kgID,
+      artifactId: props.artifactId,
+      sourceId: props.sourceId,
+    })
   const currentSheet = createMemo(() => {
     revision()
     return book().getWorksheet(sheetName()) ?? book().worksheets[0]
@@ -387,7 +361,7 @@ export default function WorkbookEditor(props: {
     if (!quiet) setStatus("Saving locally…")
     persistence = persistence.then(async () => {
       try {
-        await storage(key, record)
+        await writeStoredWorkbook(key, record, session)
         if (
           !quiet &&
           scope() === key &&
@@ -395,11 +369,13 @@ export default function WorkbookEditor(props: {
           status() === "Saving locally…"
         )
           setStatus("Saved locally")
-      } catch {
+      } catch (cause) {
         if (scope() === key) {
           setStatus("Not saved")
           setError(
-            "Browser storage is unavailable. Download the workbook to keep your changes."
+            cause instanceof WorkbookDeletedError
+              ? "This spreadsheet was deleted. Download the workbook to keep your changes."
+              : "Browser storage is unavailable. Download the workbook to keep your changes."
           )
         }
       }
@@ -413,6 +389,17 @@ export default function WorkbookEditor(props: {
     persist()
   }
   const snapshot = () => structuredClone(book().model)
+  // What went wrong with one edit is over once a later one works. Failures to
+  // save, and conflicts, stay until they are dealt with.
+  let editError = ""
+  const failEdit = (message: string) => {
+    editError = message
+    setError(message)
+  }
+  const clearEditError = () => {
+    if (editError && error() === editError) setError("")
+    editError = ""
+  }
   const mutate = (action: () => void): boolean => {
     if (
       loading() ||
@@ -428,11 +415,12 @@ export default function WorkbookEditor(props: {
       action()
       setUndoStack([...undoStack().slice(-19), before])
       setRedoStack([])
+      clearEditError()
       changed()
       return true
     } catch (cause) {
       book().model = before
-      setError(
+      failEdit(
         cause instanceof Error ? cause.message : "Could not edit this workbook."
       )
       return false
@@ -476,7 +464,7 @@ export default function WorkbookEditor(props: {
         .split(",")
         .some((option) => option.toLowerCase() === String(next).toLowerCase())
     ) {
-      setError(rule.error || "Choose one of this cell's dropdown values.")
+      failEdit(rule.error || "Choose one of this cell's dropdown values.")
       setInput(cellEditText(selectedCell()))
       return
     }
@@ -538,9 +526,10 @@ export default function WorkbookEditor(props: {
   const jumpToRange = (text: string) => {
     const next = parseRangeAddress(text)
     if (!next) {
-      setError("Enter a cell or range from A1 to CV5000, for example B2:D6.")
+      failEdit("Enter a cell or range from A1 to CV5000, for example B2:D6.")
       return
     }
+    clearEditError()
     select(next.top, next.left)
     setRangeEnd({ row: next.bottom, column: next.right })
     setRowStart(Math.floor((next.top - 1) / 100) * 100 + 1)
@@ -624,7 +613,7 @@ export default function WorkbookEditor(props: {
             (c.row === current.row && c.column > current.column)
         ) ?? matches[0]
     if (!next) {
-      setError("No matching cells in this sheet.")
+      failEdit("No matching cells in this sheet.")
       return
     }
     jumpToRange(`${columnName(next.column)}${next.row}`)
@@ -1163,7 +1152,7 @@ export default function WorkbookEditor(props: {
     setLocalRecoveryNotice(false)
     try {
       await persistence
-      const record = await storage(key)
+      const record = await readStoredWorkbook(key)
       // A saved copy belongs to the read source that created it, not merely
       // to this user's last open workbook. Never recover a copy target from
       // an unproven legacy record or a different attachment with the same name.
@@ -1234,7 +1223,8 @@ export default function WorkbookEditor(props: {
       setIsCopy(!!saved?.isCopy)
       setCopyArtifactId(saved?.copyArtifactId)
       setBaseRevision(saved ? saved.baseRevision : sourceRevision)
-      setDirty(saved ? saved.dirty !== false : false)
+      const unsaved = !!saved && saved.dirty !== false
+      setDirty(unsaved)
       setSaveConflict(conflict)
       setError(conflict ? conflictMessage : "")
       setHydrated(true)
@@ -1259,7 +1249,17 @@ export default function WorkbookEditor(props: {
       setRedoStack([])
       setProposal(null)
       setMessages([])
-      setStatus(saved ? "Saved locally" : "Local workbook")
+      setStatus(
+        unsaved
+          ? "Saved locally"
+          : saved?.isCopy
+            ? "Copy saved to Library"
+            : props.artifactId
+              ? "Saved to Library"
+              : saved
+                ? "Saved locally"
+                : "Local workbook"
+      )
       flush()
       setInput(editText(1, 1))
     } catch (cause) {
@@ -1360,7 +1360,7 @@ export default function WorkbookEditor(props: {
         }
       persistence = persistence
         .then(async () => {
-          await storage(key, record)
+          await writeStoredWorkbook(key, record, session)
         })
         .catch(() => {})
     }
@@ -1748,11 +1748,11 @@ export default function WorkbookEditor(props: {
             </button>
             <select
               aria-label="Cell font"
-              value={(revision(), selectedCell().font?.name ?? "Arial")}
+              value={(revision(), cellFontName(selectedCell().font))}
               onChange={(event) => {
                 const name = event.currentTarget.value
                 formatRange((cell) => {
-                  cell.font = { ...cell.font, name }
+                  cell.font = { ...cell.font, name, scheme: undefined }
                 })
               }}
             >
@@ -1885,7 +1885,7 @@ export default function WorkbookEditor(props: {
                   options.join(",").length > 250 ||
                   options.some((option) => option.includes('"'))
                 ) {
-                  setError(
+                  failEdit(
                     "Use a dropdown list under 250 characters without quotes."
                   )
                   return
@@ -2297,8 +2297,9 @@ export default function WorkbookEditor(props: {
                                     : "nowrap"),
                                 "font-family":
                                   (revision(),
-                                  currentSheet().findCell(row, column)?.font
-                                    ?.name ?? "Arial"),
+                                  cellFontStack(
+                                    currentSheet().findCell(row, column)?.font
+                                  )),
                                 "font-size":
                                   (revision(),
                                   `${currentSheet().findCell(row, column)?.font?.size ?? 11}pt`),
