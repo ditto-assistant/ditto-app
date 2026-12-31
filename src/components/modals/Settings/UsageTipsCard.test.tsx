@@ -147,7 +147,9 @@ describe("UsageTipsCard", () => {
     expect(
       screen.getByText("Saves about 1% of your plan's usage")
     ).toBeVisible()
-    expect(screen.getByText("Saves about 250M credits a week")).toBeVisible()
+    expect(
+      screen.getByText("Saves about 250M Ditto usage credits a week")
+    ).toBeVisible()
     expect(screen.getAllByText(/credits/)).toHaveLength(1)
   })
 

@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
-import { formatCredits } from "@/lib/billingFormat"
+import { formatCreditAmount, formatUsageShare } from "@/lib/billingFormat"
 import { notifyError } from "@/lib/errors/notifyError"
 import { readableModelName } from "@/lib/model-display-names"
 import { queryData } from "@/lib/queryData"
@@ -35,11 +35,6 @@ const CHANGED_QUERIES = ["automations", "workflow-status", "recipes", "user"]
 const [approvedByUser, setApprovedByUser] = createSignal<
   Record<string, UsageTip[]>
 >({})
-
-const percentFormat = new Intl.NumberFormat(undefined, {
-  style: "percent",
-  maximumFractionDigits: 1,
-})
 
 const name = (tip: UsageTip, t: Translate) =>
   tip.workflowName || t(msg("Untitled workflow"))
@@ -96,11 +91,13 @@ function savingText(
   if (saving.basis === "credits") {
     if (!saving.creditUnits) return undefined
     return t(msg("Saves about {{amount}} a week"), {
-      amount: formatCredits(saving.creditUnits, t),
+      amount: t(msg("{{amount}} Ditto usage credits"), {
+        amount: formatCreditAmount(saving.creditUnits),
+      }),
     })
   }
   if (!saving.percent) return undefined
-  const percent = percentFormat.format(saving.percent / 100)
+  const percent = formatUsageShare(saving.percent / 100)
   return saving.basis === "week"
     ? t(msg("Saves about {{percent}} of your weekly limit"), { percent })
     : t(msg("Saves about {{percent}} of your plan's usage"), { percent })
