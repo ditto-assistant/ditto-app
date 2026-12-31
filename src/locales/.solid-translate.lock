@@ -96621,6 +96621,10 @@
     "Sovereign": {
       "hash": "a5d9c1443c88c95b",
       "source": "Sovereign"
+    },
+    "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security.": {
+      "hash": "0aa4111ba99d1ecd",
+      "source": "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security."
     }
   }
 }

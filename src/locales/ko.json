@@ -3351,6 +3351,7 @@
   "Chat archived": "채팅이 보관되었습니다",
   "Chat begins loading older history as you approach it, including when there isn't enough content to scroll yet. Your reading position stays steady while more messages appear.": "채팅에서는 아직 스크롤할 콘텐츠가 충분하지 않은 경우에도 이전 기록에 가까워지면 기록을 불러오기 시작합니다. 더 많은 메시지가 표시되는 동안 읽던 위치는 그대로 유지됩니다.",
   "Chat bots": "채팅 봇",
+  "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security.": "채팅에서는 소버린 스페이스를 사용할 수 없습니다. 이 스페이스의 메모리는 설정의 '개인정보 보호 및 보안'에 있습니다.",
   "Chat composer": "채팅 작성기",
   "Chat connection unavailable.": "채팅 연결을 사용할 수 없습니다.",
   "Chat connections require a paid plan": "채팅 연결에는 유료 요금제가 필요합니다",

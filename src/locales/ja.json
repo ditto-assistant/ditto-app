@@ -3351,6 +3351,7 @@
   "Chat archived": "チャットをアーカイブしました",
   "Chat begins loading older history as you approach it, including when there isn't enough content to scroll yet. Your reading position stays steady while more messages appear.": "チャットでは、まだスクロールできるほどのコンテンツがない場合も含め、過去の履歴に近づくと読み込みが始まります。メッセージがさらに表示されても、読んでいる位置はそのままです。",
   "Chat bots": "チャットボット",
+  "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security.": "チャットではソブリンスペースを使えません。このスペースのメモリーは、設定の「プライバシーとセキュリティ」にあります。",
   "Chat composer": "チャット作成欄",
   "Chat connection unavailable.": "チャット接続を利用できません。",
   "Chat connections require a paid plan": "チャット接続には有料プランが必要です",
