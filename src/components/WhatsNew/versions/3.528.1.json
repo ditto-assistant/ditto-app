@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your avatar details",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve existing details when saving an avatar",
+          "description": "Customizing an agent or saving its settings now keeps avatar details that were already there, so older avatars retain their appearance."
+        }
+      ]
+    }
+  ]
+}
