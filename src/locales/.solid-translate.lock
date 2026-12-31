@@ -60178,6 +60178,26 @@
       "hash": "1bffed3ee66a26f6",
       "source": "The merge went through, but its status couldn't be loaded"
     },
+    "A large Space can take several minutes. It finishes on its own, even if you close Ditto.": {
+      "hash": "89065e308c85e321",
+      "source": "A large Space can take several minutes. It finishes on its own, even if you close Ditto."
+    },
+    "Ditto is merging this Space. A large Space can take several minutes. You can close this window; the merge goes on.": {
+      "hash": "c59295e89bb21fef",
+      "source": "Ditto is merging this Space. A large Space can take several minutes. You can close this window; the merge goes on."
+    },
+    "Ditto is still merging your Spaces": {
+      "hash": "4f68289b046af70b",
+      "source": "Ditto is still merging your Spaces"
+    },
+    "Refresh the page to see whether your Spaces were merged.": {
+      "hash": "e6ac04b7867c060f",
+      "source": "Refresh the page to see whether your Spaces were merged."
+    },
+    "The merge's status couldn't be loaded": {
+      "hash": "3acbac68ff33979e",
+      "source": "The merge's status couldn't be loaded"
+    },
     "The native security key helper is not built in this desktop shell yet.": {
       "hash": "a84fe6e5e12e5530",
       "source": "The native security key helper is not built in this desktop shell yet."
@@ -73318,9 +73338,49 @@
       "hash": "b3f20cf61ce3d169",
       "source": "Use / between folders. This moves the file within the current Space and keeps its links."
     },
-    "Use a relative path, keep the file extension and remove empty or parent folders.": {
-      "hash": "85c80d489e134359",
-      "source": "Use a relative path, keep the file extension and remove empty or parent folders."
+    "No Google Drive files yet": {
+      "hash": "f69ab3016c8f39c8",
+      "source": "No Google Drive files yet"
+    },
+    "Drive files Ditto opens in your chats will show up here.": {
+      "hash": "349824c048695a1f",
+      "source": "Drive files Ditto opens in your chats will show up here."
+    },
+    "Enter a file name.": {
+      "hash": "c660726ed6289b2b",
+      "source": "Enter a file name."
+    },
+    "Remove the last /, or add a file name after it.": {
+      "hash": "fe980d7ef0768e74",
+      "source": "Remove the last /, or add a file name after it."
+    },
+    "Remove the / at the start.": {
+      "hash": "a7d459d32ae22043",
+      "source": "Remove the / at the start."
+    },
+    "Remove the extra /. Every folder needs a name.": {
+      "hash": "792efb9725e4efc7",
+      "source": "Remove the extra /. Every folder needs a name."
+    },
+    "A folder or file can’t be named “.” or “..”.": {
+      "hash": "1498bba02d5b39c9",
+      "source": "A folder or file can’t be named “.” or “..”."
+    },
+    "Use / between folders, not \\.": {
+      "hash": "917c07747e85ae5f",
+      "source": "Use / between folders, not \\."
+    },
+    "Remove the space at the start or end.": {
+      "hash": "ae6de31a66790b1e",
+      "source": "Remove the space at the start or end."
+    },
+    "End the name with {{extension}}, or leave the ending out.": {
+      "hash": "ad693500950495d0",
+      "source": "End the name with {{extension}}, or leave the ending out."
+    },
+    "Leave {{extension}} out of the name.": {
+      "hash": "fad2a6af6fe2176c",
+      "source": "Leave {{extension}} out of the name."
     },
     "Use site tools by default": {
       "hash": "ba1d14c39159b2f4",
@@ -84026,13 +84086,49 @@
       "hash": "f25793c19146473e",
       "source": "{0} used · {1} reserved · {2} remaining"
     },
-    "6× the monthly usage of Plus": {
-      "hash": "e205d279ecba45a9",
-      "source": "6× the monthly usage of Plus"
+    "{{percent}} of weekly usage left": {
+      "hash": "2d1574dad49ee897",
+      "source": "{{percent}} of weekly usage left"
     },
-    "6× the weekly usage of Plus": {
-      "hash": "d260d35bee22a803",
-      "source": "6× the weekly usage of Plus"
+    "{{percent}} of weekly usage left + {{topUp}} top-up": {
+      "hash": "6db864d4e3e0ac68",
+      "source": "{{percent}} of weekly usage left + {{topUp}} top-up"
+    },
+    "{{ratio}}× the monthly usage of Plus": {
+      "hash": "cde92d198c1b4654",
+      "source": "{{ratio}}× the monthly usage of Plus"
+    },
+    "{{ratio}}× the weekly usage of Plus": {
+      "hash": "be289355ac7d4ef9",
+      "source": "{{ratio}}× the weekly usage of Plus"
+    },
+    "Weekly usage, projected pace, and resource capacities.": {
+      "hash": "fb15a6d394bedec6",
+      "source": "Weekly usage, projected pace, and resource capacities."
+    },
+    "{{percent}} of weekly usage": {
+      "hash": "684bf789c9bd92d1",
+      "source": "{{percent}} of weekly usage"
+    },
+    "{{amount}} Ditto usage credits": {
+      "hash": "0a77886110d62cb7",
+      "source": "{{amount}} Ditto usage credits"
+    },
+    "Included in your plan": {
+      "hash": "262d7593174263d5",
+      "source": "Included in your plan"
+    },
+    "Plan usage": {
+      "hash": "eb55e9232d2a7503",
+      "source": "Plan usage"
+    },
+    "Usage credits": {
+      "hash": "fbc841b791a14110",
+      "source": "Usage credits"
+    },
+    "Plan usage and usage credits": {
+      "hash": "5cdc142a0ee33500",
+      "source": "Plan usage and usage credits"
     },
     "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used.": {
       "hash": "83ef3436edfd184f",
@@ -84257,6 +84353,10 @@
     "JSON attachments now keep their file type when sent, and Ditto can open signed JSON links even when file metadata is missing.": {
       "hash": "82c5996cb7f38cb5",
       "source": "JSON attachments now keep their file type when sent, and Ditto can open signed JSON links even when file metadata is missing."
+    },
+    "Text file": {
+      "hash": "0eaa5cb3ed9fe9c1",
+      "source": "Text file"
     },
     "JSON file": {
       "hash": "125829d7b5018f2f",
@@ -96557,6 +96657,42 @@
     "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there.": {
       "hash": "9b443f54ff5f986d",
       "source": "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there."
+    },
+    "Find Computer Use controls more easily": {
+      "source": "Find Computer Use controls more easily",
+      "hash": "fca88cba8d891e09"
+    },
+    "Keep Desktop call controls in view": {
+      "source": "Keep Desktop call controls in view",
+      "hash": "c7006ae7620c3788"
+    },
+    "The floating call controls in Ditto Desktop now stay visible when you are not hovering over them, so you can find the Computer Use button and other call controls more easily.": {
+      "source": "The floating call controls in Ditto Desktop now stay visible when you are not hovering over them, so you can find the Computer Use button and other call controls more easily.",
+      "hash": "0a2618b6908faf1a"
+    },
+    "Choose Google products from your connected accounts": {
+      "hash": "4ebab7b419d24779",
+      "source": "Choose Google products from your connected accounts"
+    },
+    "Find more notes in large Spaces": {
+      "hash": "2d3c309d9491519c",
+      "source": "Find more notes in large Spaces"
+    },
+    "Mention Google services in your prompt": {
+      "hash": "0de41e179ff226dc",
+      "source": "Mention Google services in your prompt"
+    },
+    "Search beyond the newest notes": {
+      "hash": "7f11c7bea853daf0",
+      "source": "Search beyond the newest notes"
+    },
+    "The Share page can now search older notes in a large Space, so you can find what you need even when it isn’t among the newest notes shown.": {
+      "hash": "5010222bac4272fc",
+      "source": "The Share page can now search older notes in a large Space, so you can find what you need even when it isn’t among the newest notes shown."
+    },
+    "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent.": {
+      "hash": "7bd2e2a6d9517292",
+      "source": "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent."
     }
   }
 }

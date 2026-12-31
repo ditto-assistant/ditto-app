@@ -39,6 +39,7 @@ import {
   isAutoModel,
 } from "@/lib/autoModel"
 import { notifyError } from "@/lib/errors"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { queryData } from "@/lib/queryData"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { isTEEModel, isTEEModelId } from "@/lib/tee"
@@ -46,6 +47,11 @@ import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const AGENT_MODEL_QUERY_KEY = "agentModel"
+
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 /**
  * The model and space an agent runs in, in the Edit agent screen
@@ -216,6 +222,7 @@ export const AgentModelField: Component<{
                 ref={(button) => {
                   retryButton = button
                 }}
+                onKeyDown={preventRepeatedEnter}
                 onClick={async (event) => {
                   const keyboard = event.detail === 0
                   await query.refetch()
@@ -315,6 +322,7 @@ export const AgentModelField: Component<{
                     changeButton = button
                   }}
                   aria-expanded={picking() ? "true" : "false"}
+                  onKeyDown={preventRepeatedEnter}
                   onClick={() => setPicking((open) => !open)}
                 >
                   {picking() ? <T>Done</T> : <T>Change</T>}

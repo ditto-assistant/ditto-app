@@ -23,17 +23,19 @@ export function includedUsage(
       p.planVersion === plan.planVersion
   )
   const weekly = !!plan.weeklyCreditUnits
+  const base = plus ? allowance(plus) : 0
+  const ratio = base > 0 ? allowance(plan) / base : 0
   if (
     plan.planKey === "pro" &&
     plan.purchaseType === "subscription" &&
     plus &&
     weekly === !!plus.weeklyCreditUnits &&
-    allowance(plus) > 0 &&
-    allowance(plan) === 6 * allowance(plus)
+    Number.isInteger(ratio) &&
+    ratio > 1
   ) {
     return weekly
-      ? t(msg("6× the weekly usage of Plus"))
-      : t(msg("6× the monthly usage of Plus"))
+      ? t(msg("{{ratio}}× the weekly usage of Plus"), { ratio })
+      : t(msg("{{ratio}}× the monthly usage of Plus"), { ratio })
   }
   if (plan.planKey === "pro")
     return weekly

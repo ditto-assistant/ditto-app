@@ -4628,6 +4628,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "text/csv":
       case "application/pdf":
         const isMarkdownDocument = part.type === "text/markdown"
+        // Plain text files are sent as Markdown but keep their own name.
+        const isPlainTextFile =
+          isMarkdownDocument && /\.txt$/i.test(part.originalFilename ?? "")
         const isJSONDocument = part.type === "application/json"
         const isCsvDocument = part.type === "text/csv"
         const subtitle =
@@ -4674,20 +4677,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               }
             }}
             aria-label={t(msg("Open {{kind}}: {{name}}"), {
-              kind: isMarkdownDocument
-                ? t(msg("Markdown file"))
-                : isCsvDocument
-                  ? t(msg("CSV file"))
-                  : isJSONDocument
-                    ? t(msg("JSON file"))
-                    : (subtitle ?? t(msg("PDF"))),
+              kind: isPlainTextFile
+                ? t(msg("Text file"))
+                : isMarkdownDocument
+                  ? t(msg("Markdown file"))
+                  : isCsvDocument
+                    ? t(msg("CSV file"))
+                    : isJSONDocument
+                      ? t(msg("JSON file"))
+                      : (subtitle ?? t(msg("PDF"))),
               name: part.originalFilename || fallbackFilename,
             })}
           >
             <FileText size={20} class="text-muted-foreground shrink-0" />
             <div class="flex-1 min-w-0">
               <p class="text-sm font-medium">
-                {isMarkdownDocument ? (
+                {isPlainTextFile ? (
+                  <T>Text file</T>
+                ) : isMarkdownDocument ? (
                   <T>Markdown file</T>
                 ) : isCsvDocument ? (
                   <T>CSV file</T>

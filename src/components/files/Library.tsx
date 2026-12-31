@@ -106,10 +106,14 @@ export default function Library(props: {
   const openFolder = (id: FileCategory) => {
     directory.selectCategory(id)
     scheduleRestoreFocusIfDropped(() =>
+      library?.querySelector<HTMLButtonElement>(".library-breadcrumb button")
+    )
+  }
+  const openDriveFolder = () => {
+    directory.openDriveFolder()
+    scheduleRestoreFocusIfDropped(() =>
       library?.querySelector<HTMLButtonElement>(
-        id === "all"
-          ? '[data-library-tab-id="all"][aria-selected="true"]'
-          : ".library-breadcrumb button"
+        '[data-library-tab-id="all"][aria-selected="true"]'
       )
     )
   }
@@ -175,6 +179,7 @@ export default function Library(props: {
           <Match when={directory.category() === "folders"}>
             <LibraryFolders
               openFolder={openFolder}
+              openDriveFolder={openDriveFolder}
               onOpenMemories={props.onOpenMemories}
               searchField={searchField}
             />
@@ -227,6 +232,7 @@ function LibrarySearch(props: {
     <div class="library-search">
       <BrandIcon name="search" />
       <input
+        class="library-search-input"
         ref={(element) => {
           input = element
           props.inputRef(element)
@@ -275,7 +281,14 @@ function LibraryResultStatus() {
   return (
     <p class="sr-only" role="status" data-testid="library-result-count">
       <Show when={settled()}>
-        <Show when={count() > 0} fallback={t(msg("No matching files"))}>
+        <Show
+          when={count() > 0}
+          fallback={
+            directory.driveFolderEmpty()
+              ? t(msg("No Google Drive files yet"))
+              : t(msg("No matching files"))
+          }
+        >
           <Show
             when={hasMore()}
             fallback={<Plural n={count()} one="1 result" other="{n} results" />}
@@ -640,6 +653,7 @@ function LibrarySettings() {
 /** The Folders tab: Ditto's folders, Memories and Tasks, plus Google Drive. */
 function LibraryFolders(props: {
   openFolder: (id: FileCategory) => void
+  openDriveFolder: () => void
   onOpenMemories: () => void
   searchField: SearchField
 }) {
@@ -713,10 +727,7 @@ function LibraryFolders(props: {
                     }),
               icon: "folder" as IconName,
               logo: true,
-              open: () => {
-                props.openFolder("all")
-                directory.selectSourceFilter("google-drive")
-              },
+              open: props.openDriveFolder,
             },
           ]
         : []),
@@ -890,8 +901,20 @@ function LibraryEntries(props: { searchField: SearchField }) {
         </Match>
         <Match when={entries().length === 0 && directory.filtersActive()}>
           <div class="library-empty">
-            <h2>{t(msg("No matching files"))}</h2>
-            <p>{t(msg("Try another search or clear the filters."))}</p>
+            <h2>
+              {directory.driveFolderEmpty()
+                ? t(msg("No Google Drive files yet"))
+                : t(msg("No matching files"))}
+            </h2>
+            <p>
+              {directory.driveFolderEmpty()
+                ? t(
+                    msg(
+                      "Drive files Ditto opens in your chats will show up here."
+                    )
+                  )
+                : t(msg("Try another search or clear the filters."))}
+            </p>
             <button
               type="button"
               onClick={(event) => {

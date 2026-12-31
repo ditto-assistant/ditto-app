@@ -823,6 +823,28 @@ describe("resource plans and voluntary migrations", () => {
     expect(flex).not.toHaveTextContent(/top-up|deposit/)
     expect(flex).not.toHaveTextContent(/\$5/)
   })
+  it.each([
+    [2_300_000_000, 11_500_000_000, "5× the weekly usage of Plus"],
+    [2_500_000_000, 15_000_000_000, "6× the weekly usage of Plus"],
+    [2_300_000_000, 12_000_000_000, "Shared weekly usage"],
+  ])(
+    "compares weekly usage from the catalog (%s and %s): %s",
+    async (plusWeekly, proWeekly, shown) => {
+      const plans = plansFixture()
+      for (const plan of plans.plans) {
+        if (plan.planKey === "solo") plan.weeklyCreditUnits = plusWeekly
+        if (plan.planKey === "pro") plan.weeklyCreditUnits = proWeekly
+      }
+      mocks.plans.mockResolvedValue(plans)
+      renderCard()
+      const choices = await screen.findByRole("radiogroup", {
+        name: "Choose a Ditto plan",
+      })
+      expect(
+        within(choices).getByRole("radio", { name: /Pro/ })
+      ).toHaveTextContent(shown)
+    }
+  )
   it.each(["deposit", "old-version", "different-window"])(
     "avoids a misleading comparison with a %s baseline",
     async (variant) => {

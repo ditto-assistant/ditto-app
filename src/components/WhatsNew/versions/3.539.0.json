@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Find more notes in large Spaces",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search beyond the newest notes",
+          "description": "The Share page can now search older notes in a large Space, so you can find what you need even when it isn’t among the newest notes shown."
+        }
+      ]
+    },
+    {
+      "title": "Mention Google services in your prompt",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose Google products from your connected accounts",
+          "description": "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent."
+        }
+      ]
+    }
+  ]
+}

@@ -31,6 +31,7 @@ import {
 import { formatChatTimestamp } from "@/lib/time"
 import ConversationContext from "./ConversationContext"
 import { conversationContext } from "./conversationContextData"
+import { isChatMedia } from "./conversationLibrary"
 import { focusRequest, takeChatSearchRequest } from "./chatSearchRequest"
 import "./ChatSearchMedia.css"
 
@@ -91,12 +92,14 @@ export default function ChatSearchMedia(props: {
   let input: HTMLInputElement | undefined
 
   const context = createMemo(() => conversationContext(history.messages()))
+  const firstTabWithContent = (): ChatLibraryTab => {
+    const { files, sources } = context()
+    if (files.some((file) => !isChatMedia(file, props.threadId))) return "files"
+    if (sources.length > 0) return "links"
+    return files.length > 0 ? "media" : "files"
+  }
   // Until someone picks a tab, open on the one that has something in it.
-  const activeTab = (): ChatLibraryTab =>
-    chosenTab() ??
-    (context().files.length === 0 && context().sources.length > 0
-      ? "links"
-      : "files")
+  const activeTab = (): ChatLibraryTab => chosenTab() ?? firstTabWithContent()
   createEffect(
     () => props.threadId,
     () => {

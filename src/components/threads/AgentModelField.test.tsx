@@ -241,6 +241,22 @@ describe("AgentModelField", () => {
     }
   )
 
+  it("ignores held Enter while switching between Change and Done", async () => {
+    renderField()
+    for (const name of ["Change", "Done"]) {
+      const button = await screen.findByRole("button", { name })
+      const enter = (options: KeyboardEventInit = {}) =>
+        fireEvent.keyDown(button, { key: "Enter", ...options })
+      expect.soft(enter({ repeat: true })).toBe(false)
+      expect(enter({ repeat: true, isComposing: true })).toBe(true)
+      expect(enter()).toBe(true)
+      fireEvent.click(button)
+    }
+    expect(
+      await screen.findByRole("button", { name: "Change" })
+    ).toHaveAttribute("aria-expanded", "false")
+  })
+
   it("keeps keyboard focus on Retry after failure and Change after recovery", async () => {
     loadFailed = true
     renderField()
@@ -250,10 +266,15 @@ describe("AgentModelField", () => {
     await waitFor(() => expect(retry).not.toBeInTheDocument())
     const again = await screen.findByRole("button", { name: "Retry" })
     await waitFor(() => expect(again).toHaveFocus())
+    expect(fireEvent.keyDown(again, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(again, { key: "Enter" })).toBe(true)
     loadFailed = false
     fireEvent.click(again, { detail: 0 })
     const change = await screen.findByRole("button", { name: "Change" })
     await waitFor(() => expect(change).toHaveFocus())
+    expect(fireEvent.keyDown(change, { key: "Enter", repeat: true })).toBe(
+      false
+    )
   })
 
   it.each(["pointer", "moved"])(
