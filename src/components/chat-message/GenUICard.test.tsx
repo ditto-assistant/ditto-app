@@ -1146,6 +1146,39 @@ describe("GenUICard options sections", () => {
     expect(reading).toHaveAttribute("aria-pressed", "false")
   })
 
+  it("empties the round of a choice that started picked once it is unpicked", () => {
+    const [section] = hobbiesCard.sections
+    const { getByRole } = render(() => (
+      <GenUICard
+        value={{
+          ...hobbiesCard,
+          uiId: "ui_seeded_pick",
+          sections: [
+            {
+              ...section,
+              items: section.items.map((item, index) => ({
+                ...item,
+                status: index === 0 ? "selected" : "ready",
+              })),
+            },
+          ],
+        }}
+      />
+    ))
+    const mark = (name: RegExp) =>
+      getByRole("button", { name }).querySelector(".gen-ui-item-mark")
+    expect(mark(/Reading/)).toHaveAttribute("data-status", "selected")
+    expect(mark(/Reading/)?.childElementCount).toBe(1)
+
+    fireEvent.click(getByRole("button", { name: /Reading/ }))
+    flush()
+
+    for (const name of [/Reading/, /Cooking/]) {
+      expect(mark(name)).toHaveAttribute("data-status", "unselected")
+      expect(mark(name)?.childElementCount).toBe(0)
+    }
+  })
+
   // Sending the action's canned line alone would tell Ditto "shared hobbies"
   // and name none of them.
   it("refuses to submit a choice card with nothing picked", async () => {

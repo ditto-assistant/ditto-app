@@ -5466,6 +5466,11 @@ button.search-result {
   color: var(--app-chat-card-surface);
 }
 
+.gen-ui-item-mark[data-status="unselected"] {
+  border-color: var(--app-control-border);
+  background: transparent;
+}
+
 .gen-ui-item-mark .brand-icon {
   width: 16px;
   height: 16px;
