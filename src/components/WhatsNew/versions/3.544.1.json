@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read more of your browser pages in Desktop Live",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Include frames that finish loading later",
+          "description": "Ditto Browser now waits for same-site frames that load after the main page, so their text is less likely to be missing when Desktop Live reads a page. When macOS can't identify the active window, Live lists the open windows instead of guessing."
+        }
+      ]
+    }
+  ]
+}

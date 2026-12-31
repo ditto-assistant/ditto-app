@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get accurate totals in spreadsheets",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Count typed money and percentages correctly",
+          "description": "Spreadsheet totals now include values entered as money or percentages, so calculations reflect the numbers you typed."
+        }
+      ]
+    }
+  ]
+}
