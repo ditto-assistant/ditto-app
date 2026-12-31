@@ -26,6 +26,14 @@
       "hash": "788b5def249a6558",
       "source": "This file already exists. Choose a different path."
     },
+    "New folder: {{name}}": {
+      "hash": "9cdfb21e9bd900e4",
+      "source": "New folder: {{name}}"
+    },
+    "Top level": {
+      "hash": "f61dd2542ac99ed5",
+      "source": "Top level"
+    },
     "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension.": {
       "hash": "9ff33a255c3d8ec5",
       "source": "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension."
@@ -86,6 +94,22 @@
       "source": "Can't be shared.",
       "hash": "0a754b29f589428a"
     },
+    "Couldn't create the group chat": {
+      "hash": "f26a984c8d6364ac",
+      "source": "Couldn't create the group chat"
+    },
+    "Couldn't import this skill.": {
+      "hash": "bdf59cc694fdc9ad",
+      "source": "Couldn't import this skill."
+    },
+    "Couldn't save skills.": {
+      "hash": "88203df133f62f9b",
+      "source": "Couldn't save skills."
+    },
+    "Couldn't search for people. You can still enter a full handle and send.": {
+      "hash": "d7b6d6fe7d053e35",
+      "source": "Couldn't search for people. You can still enter a full handle and send."
+    },
     "Couldn't share the memories": {
       "source": "Couldn't share the memories",
       "hash": "3657c6897e07004d"
@@ -129,6 +153,10 @@
     "Share publicly ({{count}})": {
       "source": "Share publicly ({{count}})",
       "hash": "504c9f61ed46be1a"
+    },
+    "No one found. Check the handle, or send to it if you know it's right.": {
+      "hash": "ac13b42b80ee356e",
+      "source": "No one found. Check the handle, or send to it if you know it's right."
     },
     "Not shared, because it may contain a secret.": {
       "source": "Not shared, because it may contain a secret.",
@@ -549,6 +577,14 @@
     "Couldn't turn on Sovereign Memory": {
       "hash": "8a6ce2de5b63c349",
       "source": "Couldn't turn on Sovereign Memory"
+    },
+    "Couldn't create the skill folder.": {
+      "hash": "a7e1a69c419fc6c7",
+      "source": "Couldn't create the skill folder."
+    },
+    "Couldn't update the skill folder.": {
+      "hash": "8666698ef2c3e21a",
+      "source": "Couldn't update the skill folder."
     },
     "Couldn't update your vault. Try again.": {
       "hash": "e94680491ce9efd6",
@@ -994,10 +1030,6 @@
       "hash": "e3d6d4345ad8bde8",
       "source": "{{count}} more"
     },
-    "{{count}} (no cap)": {
-      "hash": "2fcb4f8b1af524a4",
-      "source": "{{count}} (no cap)"
-    },
     "{{count}} / {{max}} runs": {
       "hash": "bedaddd6f19d84c8",
       "source": "{{count}} / {{max}} runs"
@@ -1378,10 +1410,6 @@
       "hash": "fd5a98f564074004",
       "source": "Advanced: token JSON config"
     },
-    "after {{count}} (current streak {{streak}})": {
-      "hash": "cd1bbfeb85a822d7",
-      "source": "after {{count}} (current streak {{streak}})"
-    },
     "again.": {
       "hash": "4976e23dbe3080d2",
       "source": "again."
@@ -1526,10 +1554,6 @@
       "hash": "a52ace420f2175d0",
       "source": "All"
     },
-    "all available": {
-      "hash": "8a3c56ec919b6b8c",
-      "source": "all available"
-    },
     "All conversations": {
       "hash": "ecf200f4c2e5f330",
       "source": "All conversations"
@@ -1598,10 +1622,6 @@
       "hash": "56ac845a2003260f",
       "source": "Allow all"
     },
-    "allow overlap": {
-      "hash": "e74195fcfe036bfd",
-      "source": "allow overlap"
-    },
     "Allow overlapping runs": {
       "hash": "89dda38dc294e628",
       "source": "Allow overlapping runs"
@@ -1609,10 +1629,6 @@
     "Allowed": {
       "hash": "1bb201d188352e9b",
       "source": "Allowed"
-    },
-    "Allowed tools": {
-      "hash": "73f3619da32094de",
-      "source": "Allowed tools"
     },
     "Already have an account?": {
       "hash": "e77fea936d3e0118",
@@ -1953,10 +1969,6 @@
     "available: {{key}}": {
       "hash": "f3b44e5e41af57e0",
       "source": "available: {{key}}"
-    },
-    "Avg cost / run": {
-      "hash": "6b9f448f56909a1a",
-      "source": "Avg cost / run"
     },
     "Awaiting approval": {
       "hash": "ae25c9b1d366d159",
@@ -3173,6 +3185,30 @@
     "Delete MCP Server": {
       "hash": "da3473b94bfa5b29",
       "source": "Delete MCP Server"
+    },
+    "Delete message?": {
+      "hash": "0464d777d1568a1c",
+      "source": "Delete message?"
+    },
+    "Deleting message...": {
+      "hash": "50d6466d60689acc",
+      "source": "Deleting message..."
+    },
+    "Failed to delete message": {
+      "hash": "5ce4aeba4357203a",
+      "source": "Failed to delete message"
+    },
+    "Message deleted": {
+      "hash": "7e94d4b9a46bed9b",
+      "source": "Message deleted"
+    },
+    "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone.": {
+      "hash": "3f13a765133a6113",
+      "source": "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone."
+    },
+    "This memory will be permanently deleted. This can't be undone.": {
+      "hash": "4ca4aa1c95d7a90f",
+      "source": "This memory will be permanently deleted. This can't be undone."
     },
     "Delete memory?": {
       "hash": "e48dcc05460ff569",
@@ -4558,10 +4594,6 @@
       "hash": "e2f8abfd15409201",
       "source": "Failed {{count}} times in a row"
     },
-    "Failure auto-pause": {
-      "hash": "36870807c8d19020",
-      "source": "Failure auto-pause"
-    },
     "Fan out": {
       "hash": "bfea293af734c641",
       "source": "Fan out"
@@ -4925,10 +4957,6 @@
     "Let's brainstorm something": {
       "hash": "2130870270b7ff97",
       "source": "Let's brainstorm something"
-    },
-    "Lifetime budget": {
-      "hash": "e4d8b974651b56c2",
-      "source": "Lifetime budget"
     },
     "Lifetime budget ($)": {
       "hash": "5ef67eb850fad1eb",
@@ -6222,10 +6250,6 @@
       "hash": "e3ecee64b2a9e2e1",
       "source": "per item"
     },
-    "Per-run cost cap": {
-      "hash": "2966ab4955000a98",
-      "source": "Per-run cost cap"
-    },
     "Per-run cost cap ($)": {
       "hash": "f737a676639eda6f",
       "source": "Per-run cost cap ($)"
@@ -6233,10 +6257,6 @@
     "Per-run limits": {
       "hash": "6d45ab878a2e5610",
       "source": "Per-run limits"
-    },
-    "Per-run timeout": {
-      "hash": "abaf6279f3f70db7",
-      "source": "Per-run timeout"
     },
     "Permanently delete this workspace": {
       "hash": "559681306b891100",
@@ -6293,6 +6313,10 @@
     "Pick a file to preview": {
       "hash": "3f2430cb5e88878c",
       "source": "Pick a file to preview"
+    },
+    "Pick a time in the future.": {
+      "hash": "ebfef07e2d2b1c17",
+      "source": "Pick a time in the future."
     },
     "Pick a time to run.": {
       "hash": "fcc17f75f465c93e",
@@ -7913,10 +7937,6 @@
     "Skip while a run is active": {
       "hash": "5420482a6c1b99cf",
       "source": "Skip while a run is active"
-    },
-    "skip while active": {
-      "hash": "41941dc3228e4785",
-      "source": "skip while active"
     },
     "Slack connected!": {
       "hash": "ef50fa5a7c31b4a8",
@@ -10082,10 +10102,6 @@
       "hash": "e39ea7a94d8cfb95",
       "source": "{{spent}} spent"
     },
-    "{{spent}} spent (no cap)": {
-      "hash": "b20a5040dbae05f7",
-      "source": "{{spent}} spent (no cap)"
-    },
     "{{type}} Preview": {
       "hash": "6b335c1ed8fe089f",
       "source": "{{type}} Preview"
@@ -10361,10 +10377,6 @@
     "Authorizing...": {
       "hash": "c9e27fc4ec2dc3a5",
       "source": "Authorizing..."
-    },
-    "Auto-approved tools": {
-      "hash": "61546176888c8378",
-      "source": "Auto-approved tools"
     },
     "Auto-pause after N failures": {
       "hash": "4f007c363a8e9d32",
@@ -22110,6 +22122,10 @@
       "hash": "91bd58c83335b24d",
       "source": "1 failed"
     },
+    "1 failed run": {
+      "source": "1 failed run",
+      "hash": "7341baa81c58cba9"
+    },
     "1 file from your chats": {
       "hash": "b019d232ec1455e5",
       "source": "1 file from your chats"
@@ -22874,10 +22890,6 @@
       "hash": "020a857e98976291",
       "source": "Automatic recall"
     },
-    "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})": {
-      "hash": "6a30289beb7a6767",
-      "source": "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})"
-    },
     "Automation": {
       "hash": "d909750b1bbb71a3",
       "source": "Automation"
@@ -23277,6 +23289,10 @@
     "Check {{name}} connection": {
       "hash": "0aa15f4be4abe793",
       "source": "Check {{name}} connection"
+    },
+    "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.": {
+      "hash": "c4cbeb83e6dba79e",
+      "source": "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong."
     },
     "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.": {
       "hash": "abeb60ee1533e5c6",
@@ -24034,9 +24050,9 @@
       "hash": "447e4e669fe66d8d",
       "source": "Couldn't load this company's Spaces."
     },
-    "Couldn't load this Ditto's projects.": {
-      "hash": "a6bf565fcaa284b3",
-      "source": "Couldn't load this Ditto's projects."
+    "Couldn't load this agent's projects.": {
+      "hash": "5ae582063d78f4e2",
+      "source": "Couldn't load this agent's projects."
     },
     "Couldn't load this request.": {
       "hash": "92fd88fffa262d0e",
@@ -24218,9 +24234,9 @@
       "hash": "fac1ceb34c2588b0",
       "source": "Couldn't update the workflow"
     },
-    "Couldn't update this Ditto's projects": {
-      "hash": "270f6df9812aa425",
-      "source": "Couldn't update this Ditto's projects"
+    "Couldn't update this agent's projects": {
+      "hash": "06eacf74a35e7f7b",
+      "source": "Couldn't update this agent's projects"
     },
     "Counted": {
       "hash": "c037c15990c59279",
@@ -26718,6 +26734,54 @@
       "hash": "ecb1e8e6a5defe05",
       "source": "New chats will appear here."
     },
+    "No accessories": {
+      "hash": "f981fcb74b8f202c",
+      "source": "No accessories"
+    },
+    "Headset with microphone": {
+      "hash": "f38ea97eaadd2def",
+      "source": "Headset with microphone"
+    },
+    "Reading glasses": {
+      "hash": "a5b8ea54072d9166",
+      "source": "Reading glasses"
+    },
+    "Beret": {
+      "hash": "9f127a2539fd99cb",
+      "source": "Beret"
+    },
+    "Over-ear headphones": {
+      "hash": "3ae07e9c3d872579",
+      "source": "Over-ear headphones"
+    },
+    "Bow tie": {
+      "hash": "b6e43ac8ac8d4ec8",
+      "source": "Bow tie"
+    },
+    "Graduation cap": {
+      "hash": "73317548636f4a95",
+      "source": "Graduation cap"
+    },
+    "Necktie": {
+      "hash": "ad2687ca9b66e99e",
+      "source": "Necktie"
+    },
+    "Hoodie": {
+      "hash": "84e05c9a21b56e23",
+      "source": "Hoodie"
+    },
+    "Chef’s hat": {
+      "hash": "3bf6fe85fd57bebe",
+      "source": "Chef’s hat"
+    },
+    "Hard hat": {
+      "hash": "9be0defe7e5c55cc",
+      "source": "Hard hat"
+    },
+    "New clothes": {
+      "hash": "2e98fd7b5ca996d2",
+      "source": "New clothes"
+    },
     "New code task": {
       "hash": "f6e7f40dfef642dd",
       "source": "New code task"
@@ -27482,9 +27546,9 @@
       "hash": "66962f72a0888373",
       "source": "Preferences"
     },
-    "Prepares results for the next step": {
-      "hash": "f34b5378ff733962",
-      "source": "Prepares results for the next step"
+    "Prepares the results": {
+      "hash": "695a5717dbccb489",
+      "source": "Prepares the results"
     },
     "Preparing output": {
       "hash": "9515351c6c00dd6d",
@@ -31653,6 +31717,246 @@
     "Trying it once… nothing is posted or sent.": {
       "hash": "0beca9ab52fc5ca6",
       "source": "Trying it once… nothing is posted or sent."
+    },
+    "Alpha to lock in total": {
+      "hash": "32e20f6531724e5d",
+      "source": "Alpha to lock in total"
+    },
+    "Any alpha you locked is safe in your wallet, and Ditto checks again on its own every 15 minutes.": {
+      "hash": "bd8b402dc7448c5e",
+      "source": "Any alpha you locked is safe in your wallet, and Ditto checks again on its own every 15 minutes."
+    },
+    "Any alpha you locked is safe in your wallet. Try again in a few minutes.": {
+      "hash": "7b90367db2b5d670",
+      "source": "Any alpha you locked is safe in your wallet. Try again in a few minutes."
+    },
+    "Approve it in your wallet": {
+      "hash": "6020573a7fb117dd",
+      "source": "Approve it in your wallet"
+    },
+    "Change your lock": {
+      "hash": "0135e0b5387763ac",
+      "source": "Change your lock"
+    },
+    "Check my lock": {
+      "hash": "eeb0024ac12f500e",
+      "source": "Check my lock"
+    },
+    "Checking your lock": {
+      "hash": "7080463dd574b70e",
+      "source": "Checking your lock"
+    },
+    "Choose a lock": {
+      "hash": "985e4fdca911495f",
+      "source": "Choose a lock"
+    },
+    "Couldn't check your lock": {
+      "hash": "de6cc0fc56b8cdf3",
+      "source": "Couldn't check your lock"
+    },
+    "Couldn't lock your alpha": {
+      "hash": "ba98ffb07b38e52a",
+      "source": "Couldn't lock your alpha"
+    },
+    "Couldn't reach the Bittensor network": {
+      "hash": "cee21eaae50d64e4",
+      "source": "Couldn't reach the Bittensor network"
+    },
+    "Enter an amount of alpha.": {
+      "hash": "ae138fe36d93f899",
+      "source": "Enter an amount of alpha."
+    },
+    "Every place is taken right now. Check back later.": {
+      "hash": "9634f38c7186693a",
+      "source": "Every place is taken right now. Check back later."
+    },
+    "First link the coldkey that stakes your alpha, so Ditto knows the lock is yours.": {
+      "hash": "741bce1b0b47c848",
+      "source": "First link the coldkey that stakes your alpha, so Ditto knows the lock is yours."
+    },
+    "From your linked coldkey {0}, with {1} alpha locked now.": {
+      "hash": "92bebcba19aebfae",
+      "source": "From your linked coldkey {0}, with {1} alpha locked now."
+    },
+    "It was sent but isn't confirmed yet. Don't lock again: wait a few minutes, then use Check my lock.": {
+      "hash": "a3d66ac0d7bc1aa4",
+      "source": "It was sent but isn't confirmed yet. Don't lock again: wait a few minutes, then use Check my lock."
+    },
+    "Link the coldkey that holds the lock first.": {
+      "hash": "b72bdd62f7cb9ba4",
+      "source": "Link the coldkey that holds the lock first."
+    },
+    "Lock SN118 alpha with Ditto and get a plan with no monthly charge. The alpha stays in your wallet and keeps earning.": {
+      "hash": "e3e6142247b8ea0e",
+      "source": "Lock SN118 alpha with Ditto and get a plan with no monthly charge. The alpha stays in your wallet and keeps earning."
+    },
+    "Lock alpha to subscribe": {
+      "hash": "a6da3cb4ed13d0a6",
+      "source": "Lock alpha to subscribe"
+    },
+    "You pay for an organization, which needs Pro. Lock enough for Pro, then check again.": {
+      "hash": "c9ef1b4d7cfa2941",
+      "source": "You pay for an organization, which needs Pro. Lock enough for Pro, then check again."
+    },
+    "Lock from": {
+      "hash": "2908840d98ba1ee7",
+      "source": "Lock from"
+    },
+    "Lock with btcli": {
+      "hash": "84307689cba37d59",
+      "source": "Lock with btcli"
+    },
+    "Lock {0} alpha": {
+      "hash": "1f4ac8910361a1d4",
+      "source": "Lock {0} alpha"
+    },
+    "No lock with Ditto found on your linked wallets yet.": {
+      "hash": "2aa726d1b31f6d68",
+      "source": "No lock with Ditto found on your linked wallets yet."
+    },
+    "Not enough staked alpha": {
+      "hash": "b73a47787cbfdeae",
+      "source": "Not enough staked alpha"
+    },
+    "Nothing was locked. A wallet can hold one lock on the subnet at a time. Use another wallet, or move that lock to Ditto first.": {
+      "hash": "93e807417f1707bb",
+      "source": "Nothing was locked. A wallet can hold one lock on the subnet at a time. Use another wallet, or move that lock to Ditto first."
+    },
+    "Nothing was locked. Open the wallet extension that holds your linked coldkey, or use btcli.": {
+      "hash": "3fef115963c4b86a",
+      "source": "Nothing was locked. Open the wallet extension that holds your linked coldkey, or use btcli."
+    },
+    "Nothing was locked. This wallet stakes less SN118 alpha than that amount. Lower it, or stake more first.": {
+      "hash": "2ec5797996351fc2",
+      "source": "Nothing was locked. This wallet stakes less SN118 alpha than that amount. Lower it, or stake more first."
+    },
+    "Paid for by your locked alpha": {
+      "hash": "dd7fe4b86b26510c",
+      "source": "Paid for by your locked alpha"
+    },
+    "Run both commands with your linked coldkey, then use Check my lock. The second one makes the lock permanent, which a plan needs.": {
+      "hash": "ea3e810951de7604",
+      "source": "Run both commands with your linked coldkey, then use Check my lock. The second one makes the lock permanent, which a plan needs."
+    },
+    "That lock is smaller than the smallest plan needs.": {
+      "hash": "e9444f8b1679a34f",
+      "source": "That lock is smaller than the smallest plan needs."
+    },
+    "That lock unlocks over time. Make it permanent, then check again.": {
+      "hash": "443308c39062753b",
+      "source": "That lock unlocks over time. Make it permanent, then check again."
+    },
+    "That wallet isn't in this browser": {
+      "hash": "9142c574afa7c395",
+      "source": "That wallet isn't in this browser"
+    },
+    "That wallet pays for another account, or did in the last month. Use a different wallet.": {
+      "hash": "2a1bac82ea926834",
+      "source": "That wallet pays for another account, or did in the last month. Use a different wallet."
+    },
+    "The lock didn't go through": {
+      "hash": "24f688d8e150d6a8",
+      "source": "The lock didn't go through"
+    },
+    "The lock has no end date. You can start unlocking from your wallet at any time, but it is slow: about half is free after 90 days. Your plan ends when the lock falls below its amount.": {
+      "hash": "5448f282b2cad09b",
+      "source": "The lock has no end date. You can start unlocking from your wallet at any time, but it is slow: about half is free after 90 days. Your plan ends when the lock falls below its amount."
+    },
+    "The most you can lock for a plan is {{amount}} alpha.": {
+      "hash": "dec8b7a3c781ff27",
+      "source": "The most you can lock for a plan is {{amount}} alpha."
+    },
+    "The network refused it, so nothing was locked. Check that the wallet has a little TAO for the network fee.": {
+      "hash": "a59f3cddb7a4b95a",
+      "source": "The network refused it, so nothing was locked. Check that the wallet has a little TAO for the network fee."
+    },
+    "The smallest lock is {{amount}} alpha.": {
+      "hash": "220baf104a47af71",
+      "source": "The smallest lock is {{amount}} alpha."
+    },
+    "This lock is unlocking over time. The plan ends when it falls below that amount.": {
+      "hash": "245efd051efbb436",
+      "source": "This lock is unlocking over time. The plan ends when it falls below that amount."
+    },
+    "This wallet has a lock with someone else": {
+      "hash": "5d0a8e24a7a518ed",
+      "source": "This wallet has a lock with someone else"
+    },
+    "Too many checks": {
+      "hash": "8ba2ee1f1cd844a8",
+      "source": "Too many checks"
+    },
+    "Up to {0} alpha": {
+      "hash": "0faa76a1f9915637",
+      "source": "Up to {0} alpha"
+    },
+    "Wait a moment, then check your lock again.": {
+      "hash": "0fb01099f6ef0e0b",
+      "source": "Wait a moment, then check your lock again."
+    },
+    "Waiting for the network": {
+      "hash": "35dba3e57f9a8979",
+      "source": "Waiting for the network"
+    },
+    "You already have a plan, so your lock didn't start one.": {
+      "hash": "3974613341605334",
+      "source": "You already have a plan, so your lock didn't start one."
+    },
+    "You already have a plan. To switch, cancel it, then lock alpha once it has ended.": {
+      "hash": "3e88bcf1354b17d1",
+      "source": "You already have a plan. To switch, cancel it, then lock alpha once it has ended."
+    },
+    "You get {0} with {1} of usage a month.": {
+      "hash": "59813e9073f3be4f",
+      "source": "You get {0} with {1} of usage a month."
+    },
+    "Your lock may still go through": {
+      "hash": "70ea3970fa671e5d",
+      "source": "Your lock may still go through"
+    },
+    "Your lock pays for {0}": {
+      "hash": "f2dba292b905e8a8",
+      "source": "Your lock pays for {0}"
+    },
+    "locked": {
+      "hash": "14493f5f5470ed48",
+      "source": "locked"
+    },
+    "{0} alpha": {
+      "hash": "61e64854f39aefbb",
+      "source": "{0} alpha"
+    },
+    "{0} alpha locked from {1}, for {2} of usage a month. Keep at least {3} locked to keep this plan.": {
+      "hash": "6f93892ddc5d4ee1",
+      "source": "{0} alpha locked from {1}, for {2} of usage a month. Keep at least {3} locked to keep this plan."
+    },
+    "{0} more usage a month per extra {1}": {
+      "hash": "c5135afbca7d84ff",
+      "source": "{0} more usage a month per extra {1}"
+    },
+    "{0} of usage a month": {
+      "hash": "952c70a38d1cb5c5",
+      "source": "{0} of usage a month"
+    },
+    "{{plan}} is on.": {
+      "hash": "5dfa1fc66ae84892",
+      "source": "{{plan}} is on."
+    },
+    "Not enough TAO for the network fee": {
+      "hash": "7eda3f740caa3254",
+      "source": "Not enough TAO for the network fee"
+    },
+    "Nothing was locked. Add a little TAO to this wallet, then try again.": {
+      "hash": "6fa05d4da7e1c3b3",
+      "source": "Nothing was locked. Add a little TAO to this wallet, then try again."
+    },
+    "Your lock didn't start a plan. Wait a moment, then check your lock again.": {
+      "hash": "008e2df4619b1be7",
+      "source": "Your lock didn't start a plan. Wait a moment, then check your lock again."
+    },
+    "Your lock went through, but Ditto doesn't see it yet. Don't lock again: wait a few minutes, then use Check my lock.": {
+      "hash": "6c4f6f86fad78de1",
+      "source": "Your lock went through, but Ditto doesn't see it yet. Don't lock again: wait a few minutes, then use Check my lock."
     },
     "Trying it runs it once now, without posting or sending anything. Free.": {
       "hash": "360f8d2278aa00a9",
@@ -49042,6 +49346,10 @@
       "hash": "150d92c40cfd0d1e",
       "source": "To Do"
     },
+    "To-dos under this one": {
+      "hash": "9b51fe7b1bfb888d",
+      "source": "To-dos under this one"
+    },
     "To-dos": {
       "hash": "4c5f6d477e4fd852",
       "source": "To-dos"
@@ -49837,6 +50145,10 @@
     "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": {
       "hash": "3a321d2425fe2d60",
       "source": "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
+    },
+    "Couldn't stop the response": {
+      "hash": "6a3b86aec1a06c00",
+      "source": "Couldn't stop the response"
     },
     "Couldn't stop the response yet. Press Stop once it starts.": {
       "hash": "178f1111455578cc",
@@ -51417,6 +51729,10 @@
     "Merge or delete account": {
       "hash": "b2cf8f000e9b9ca8",
       "source": "Merge or delete account"
+    },
+    "Merge pull request": {
+      "hash": "4aa62232d8e439c5",
+      "source": "Merge pull request"
     },
     "Merge request cancelled": {
       "hash": "e384ace0b8386d71",
@@ -53341,6 +53657,14 @@
     "Write this instruction or remove it.": {
       "hash": "2c0901574eefc663",
       "source": "Write this instruction or remove it."
+    },
+    "Edit note {{label}}": {
+      "hash": "6aef25e257b374f5",
+      "source": "Edit note {{label}}"
+    },
+    "Write something, or cancel to keep the note as it was.": {
+      "hash": "33b6b501d859ed56",
+      "source": "Write something, or cancel to keep the note as it was."
     },
     "Write your handoff": {
       "hash": "54a5729cd75e2154",
@@ -64214,6 +64538,22 @@
       "source": "Blocked: this DM proposal lists multiple recipient identifiers and cannot be sent safely.",
       "hash": "e3dc6656daac10bf"
     },
+    "Bookmark removed": {
+      "hash": "9c9fc0c810455ec4",
+      "source": "Bookmark removed"
+    },
+    "Couldn't remove the bookmark": {
+      "hash": "40a9b1785ef3a56b",
+      "source": "Couldn't remove the bookmark"
+    },
+    "Bookmark saved": {
+      "hash": "8295d8d1d05c41cb",
+      "source": "Bookmark saved"
+    },
+    "View bookmarks": {
+      "hash": "1a67e22b3a0ad8fc",
+      "source": "View bookmarks"
+    },
     "Bookmarks": {
       "source": "Bookmarks",
       "hash": "96316f0f6404dbe1"
@@ -71034,6 +71374,10 @@
       "hash": "0642766ee53a8076",
       "source": "GitHub rate limit reached"
     },
+    "GitHub review": {
+      "hash": "5d662c9f6528bb24",
+      "source": "GitHub review"
+    },
     "GitHub review draft": {
       "hash": "06138e8716a234d6",
       "source": "GitHub review draft"
@@ -71721,10 +72065,6 @@
     "Prepare a new GitHub review draft for my confirmation. Keep this event and text.": {
       "hash": "d68a3e8db225a4f6",
       "source": "Prepare a new GitHub review draft for my confirmation. Keep this event and text."
-    },
-    "Prepare GitHub review": {
-      "hash": "bf402deae431b715",
-      "source": "Prepare GitHub review"
     },
     "Preparing a secure login card...": {
       "hash": "6fb7205e1bcff76d",
@@ -74118,6 +74458,38 @@
       "hash": "3c56604de73e8e7d",
       "source": "Mute a thread or agent"
     },
+    "1 update": {
+      "hash": "b89662bc1372692e",
+      "source": "1 update"
+    },
+    "{{count}} updates": {
+      "hash": "761fff0718572bba",
+      "source": "{{count}} updates"
+    },
+    "Could not change this notification channel": {
+      "hash": "951cdf68633b45cf",
+      "source": "Could not change this notification channel"
+    },
+    "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply.": {
+      "hash": "68fa0053d32673b7",
+      "source": "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply."
+    },
+    "Marked as a notification channel. Your summaries list it as updates.": {
+      "hash": "9602c9b25e500071",
+      "source": "Marked as a notification channel. Your summaries list it as updates."
+    },
+    "Memory and notifications": {
+      "hash": "63d714bf49c80da8",
+      "source": "Memory and notifications"
+    },
+    "No longer a notification channel.": {
+      "hash": "69fc44ddf797d43c",
+      "source": "No longer a notification channel."
+    },
+    "Notification channel": {
+      "hash": "ddc6ce29f43faf85",
+      "source": "Notification channel"
+    },
     "Mute conversations and agents": {
       "hash": "09db0e24ec0b5be7",
       "source": "Mute conversations and agents"
@@ -75453,6 +75825,10 @@
     "Faster access to Discord and Google Messages": {
       "hash": "ff1928ec09216b93",
       "source": "Faster access to Discord and Google Messages"
+    },
+    "Find and replace": {
+      "hash": "9898ad032d7a7492",
+      "source": "Find and replace"
     },
     "Find and protect supported agent traces": {
       "hash": "b82447ca3d5887cb",
@@ -85142,9 +85518,9 @@
       "source": "Auto-top-up is off because your saved refill amount is below the minimum. Check the amount and turn auto-top-up back on.",
       "hash": "ad6f763e86fdd619"
     },
-    "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.": {
-      "source": "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.",
-      "hash": "970139f42681e664"
+    "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, fees and tax included. Change it or turn it off anytime in Settings › Usage.": {
+      "source": "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, fees and tax included. Change it or turn it off anytime in Settings › Usage.",
+      "hash": "5afc93d1ef50852a"
     },
     "Card saved. Turn on auto top-up?": {
       "source": "Card saved. Turn on auto top-up?",
@@ -85550,9 +85926,9 @@
       "source": "When your balance falls below the threshold, add your chosen amount. The monthly limit includes fees and tax and resets on the first day of each month (UTC).",
       "hash": "1232e7883adb5501"
     },
-    "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.": {
-      "source": "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.",
-      "hash": "ca16eea90420e36c"
+    "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going. Each time, your card is charged {2} plus any tax, which includes a {3} processing fee.": {
+      "source": "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going. Each time, your card is charged {2} plus any tax, which includes a {3} processing fee.",
+      "hash": "2cb9cf5dc130c644"
     },
     "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.": {
       "source": "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.",
@@ -85582,9 +85958,9 @@
       "source": "You're offline. Your message is still in the box; send it when you reconnect.",
       "hash": "a068f6cb8df68f7c"
     },
-    "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.": {
-      "source": "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.",
-      "hash": "3fc6ea92ca0ac3df"
+    "Your balance is {0}, so the first {1} charge, plus any tax, happens as soon as you turn this on.": {
+      "source": "Your balance is {0}, so the first {1} charge, plus any tax, happens as soon as you turn this on.",
+      "hash": "c029e67dcc6ceb81"
     },
     "Your refills have no processing fee. Changing the top-up amount adds one.": {
       "source": "Your refills have no processing fee. Changing the top-up amount adds one.",
@@ -85749,6 +86125,18 @@
     "Delete this to-do?": {
       "hash": "a858416bdc00206d",
       "source": "Delete this to-do?"
+    },
+    "“{{title}}” will be permanently deleted with its comments and links. This can't be undone.": {
+      "hash": "47cfa40a06dc8965",
+      "source": "“{{title}}” will be permanently deleted with its comments and links. This can't be undone."
+    },
+    "“{{title}}” and the to-do under it will be permanently deleted with their comments and links. This can't be undone.": {
+      "hash": "21ed157c0f92e63f",
+      "source": "“{{title}}” and the to-do under it will be permanently deleted with their comments and links. This can't be undone."
+    },
+    "“{{title}}” and the {{count}} to-dos under it will be permanently deleted with their comments and links. This can't be undone.": {
+      "hash": "96312cae56f708f6",
+      "source": "“{{title}}” and the {{count}} to-dos under it will be permanently deleted with their comments and links. This can't be undone."
     },
     "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone.": {
       "hash": "b90bfe36b921df37",
@@ -89294,6 +89682,10 @@
       "source": "See organization billing options in the right place",
       "hash": "7d9a7bd8d56a2841"
     },
+    "See result": {
+      "hash": "f354093b945b81a1",
+      "source": "See result"
+    },
     "See results from your latest friend search": {
       "source": "See results from your latest friend search",
       "hash": "57178706ea905c6d"
@@ -92546,6 +92938,30 @@
       "hash": "dad518bff3c212cc",
       "source": "Sent an attachment"
     },
+    "Dismissed: {{name}}": {
+      "hash": "6c8632264d35ae95",
+      "source": "Dismissed: {{name}}"
+    },
+    "In 3 hours": {
+      "hash": "f7a57925f56775fc",
+      "source": "In 3 hours"
+    },
+    "Snooze": {
+      "hash": "52102940fe58e07e",
+      "source": "Snooze"
+    },
+    "Snooze until": {
+      "hash": "878817e2e6a36cf5",
+      "source": "Snooze until"
+    },
+    "Snoozed until {{time}}: {{name}}": {
+      "hash": "96b1d956b9e67681",
+      "source": "Snoozed until {{time}}: {{name}}"
+    },
+    "Tomorrow at {{time}}": {
+      "hash": "3dca3e02430d4936",
+      "source": "Tomorrow at {{time}}"
+    },
     "Skipped: {{name}}": {
       "hash": "82bb1a255d4f8560",
       "source": "Skipped: {{name}}"
@@ -94153,6 +94569,1626 @@
     "See chat details on your phone": {
       "hash": "b947c6e8fee695e5",
       "source": "See chat details on your phone"
+    },
+    "A clearer desktop sign-in": {
+      "source": "A clearer desktop sign-in",
+      "hash": "9a0eab29fa911100"
+    },
+    "A more polished look for agent Pixels": {
+      "source": "A more polished look for agent Pixels",
+      "hash": "833416bb603ed606"
+    },
+    "Find people to message": {
+      "source": "Find people to message",
+      "hash": "7d20b1e7ff882c01"
+    },
+    "Find terminal commands faster": {
+      "source": "Find terminal commands faster",
+      "hash": "03f83dc0b43933f9"
+    },
+    "Get command suggestions in the launcher": {
+      "source": "Get command suggestions in the launcher",
+      "hash": "7c88b408d4e8099d"
+    },
+    "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable.": {
+      "source": "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable.",
+      "hash": "9dae17fe13355ff1"
+    },
+    "Keep agent moves clear": {
+      "source": "Keep agent moves clear",
+      "hash": "93ec9f2732952617"
+    },
+    "Keep the chosen Space selected during a move": {
+      "source": "Keep the chosen Space selected during a move",
+      "hash": "7b17f08e8bb3838f"
+    },
+    "Know when a replied-to message is unavailable": {
+      "source": "Know when a replied-to message is unavailable",
+      "hash": "f9eba96adca5e6cf"
+    },
+    "Reply to messages with confidence": {
+      "source": "Reply to messages with confidence",
+      "hash": "2104fdf8248d0e36"
+    },
+    "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it.": {
+      "source": "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it.",
+      "hash": "f4dd135970aa22d3"
+    },
+    "Search for people in the desktop launcher": {
+      "source": "Search for people in the desktop launcher",
+      "hash": "bb7cf784ba1adec7"
+    },
+    "See when launcher sign-in is in progress": {
+      "source": "See when launcher sign-in is in progress",
+      "hash": "52ca6490b8db1e96"
+    },
+    "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.": {
+      "source": "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.",
+      "hash": "5242af2cc8096b47"
+    },
+    "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in.": {
+      "source": "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in.",
+      "hash": "51609c82b28009e7"
+    },
+    "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.": {
+      "source": "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.",
+      "hash": "c25a348c4900a949"
+    },
+    "A cleaner Apps list": {
+      "hash": "1e0710dda4aff332",
+      "source": "A cleaner Apps list"
+    },
+    "After an agent move fails, holding Enter no longer starts the move again.": {
+      "hash": "191b17694e1e8d0e",
+      "source": "After an agent move fails, holding Enter no longer starts the move again."
+    },
+    "Agent Pixels now have a clean outline and more consistent face sizing across the home list, search, sidebar, and rail. Their outfits also appear at desktop sizes.": {
+      "hash": "e20c24b237527e38",
+      "source": "Agent Pixels now have a clean outline and more consistent face sizing across the home list, search, sidebar, and rail. Their outfits also appear at desktop sizes."
+    },
+    "Avoid repeated group toggles": {
+      "hash": "57c33d6cd4bbd869",
+      "source": "Avoid repeated group toggles"
+    },
+    "Change an agent's clothes": {
+      "hash": "a60084da9177dac8",
+      "source": "Change an agent's clothes"
+    },
+    "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose.": {
+      "hash": "7c5b1837f2a80b47",
+      "source": "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose."
+    },
+    "Keep agent moves under control": {
+      "hash": "45fc134ea82b3ead",
+      "source": "Keep agent moves under control"
+    },
+    "Make an agent's look your own": {
+      "hash": "99e6c68a2e27c3b5",
+      "source": "Make an agent's look your own"
+    },
+    "Prevent a held key from retrying a move": {
+      "hash": "967aba98226892c0",
+      "source": "Prevent a held key from retrying a move"
+    },
+    "Remove the extra count from Apps": {
+      "hash": "3ac0824f345d5c53",
+      "source": "Remove the extra count from Apps"
+    },
+    "See consistent Pixel faces and outfits": {
+      "hash": "e10d0d7aab43af1c",
+      "source": "See consistent Pixel faces and outfits"
+    },
+    "The Apps row no longer includes the extra count. Use Edit apps to open the app editor.": {
+      "hash": "2d17e98972e1b21c",
+      "source": "The Apps row no longer includes the extra count. Use Edit apps to open the app editor."
+    },
+    "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job.": {
+      "hash": "259987fffdfdea03",
+      "source": "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job."
+    },
+    "Use notification groups with the keyboard": {
+      "hash": "95ff87757f36b0f3",
+      "source": "Use notification groups with the keyboard"
+    },
+    "Choose where notifications go": {
+      "source": "Choose where notifications go",
+      "hash": "03e36c4b913f6cd8"
+    },
+    "Set a connected chat as a notification channel": {
+      "source": "Set a connected chat as a notification channel",
+      "hash": "c7524057b7e51f50"
+    },
+    "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": {
+      "source": "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.",
+      "hash": "7b7fa5c743c6f71b"
+    },
+    "Keep lists in sync": {
+      "hash": "0b1f43268555d4a8",
+      "source": "Keep lists in sync"
+    },
+    "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries.": {
+      "hash": "ab6257b98a29cf47",
+      "source": "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries."
+    },
+    "See current items in your lists": {
+      "hash": "0ca255191a185d26",
+      "source": "See current items in your lists"
+    },
+    "This is a long post. X only accepts it from accounts with X Premium.": {
+      "hash": "59561fcc78edac8d",
+      "source": "This is a long post. X only accepts it from accounts with X Premium."
+    },
+    "This field is required.": {
+      "hash": "68cadcee19d24b1a",
+      "source": "This field is required."
+    },
+    "Type your other answer.": {
+      "hash": "b17a5de21f7569bd",
+      "source": "Type your other answer."
+    },
+    "Enter a number.": {
+      "hash": "7b2968fb595b02f1",
+      "source": "Enter a number."
+    },
+    "Enter {{min}} or more.": {
+      "hash": "d817d86da9327b4d",
+      "source": "Enter {{min}} or more."
+    },
+    "Enter {{max}} or less.": {
+      "hash": "dec33f7d909ad26f",
+      "source": "Enter {{max}} or less."
+    },
+    "Fill in the highlighted fields first.": {
+      "hash": "c68508568e43eb74",
+      "source": "Fill in the highlighted fields first."
+    },
+    "Fill in the form first.": {
+      "hash": "704ddd08ef2b9517",
+      "source": "Fill in the form first."
+    },
+    "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.": {
+      "source": "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.",
+      "hash": "b8ae4ab05c50bf7a"
+    },
+    "Clearer question cards": {
+      "source": "Clearer question cards",
+      "hash": "81a684b8b920636c"
+    },
+    "Close a memory when it’s deleted": {
+      "source": "Close a memory when it’s deleted",
+      "hash": "db1bab64b9c16f2e"
+    },
+    "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.": {
+      "source": "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.",
+      "hash": "67e690bd6ac17684"
+    },
+    "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options.": {
+      "source": "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options.",
+      "hash": "36fc5727c7574e5c"
+    },
+    "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory.": {
+      "source": "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory.",
+      "hash": "5254dfdb7080ea8c"
+    },
+    "Keep deleted memories out of view": {
+      "source": "Keep deleted memories out of view",
+      "hash": "57b0b305a1864f94"
+    },
+    "Keep the conversation flowing": {
+      "source": "Keep the conversation flowing",
+      "hash": "102ab4eee427bff7"
+    },
+    "Keep tool permissions open while holding Enter": {
+      "source": "Keep tool permissions open while holding Enter",
+      "hash": "fcd187ce32f17351"
+    },
+    "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.": {
+      "source": "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.",
+      "hash": "b993d9fcd775d025"
+    },
+    "Prevent repeated changes when holding Enter": {
+      "source": "Prevent repeated changes when holding Enter",
+      "hash": "47de9ca62da3b1a3"
+    },
+    "Search chat history": {
+      "source": "Search chat history",
+      "hash": "e82222090987ca85"
+    },
+    "See when older messages are loading": {
+      "source": "See when older messages are loading",
+      "hash": "85fe205a0b299562"
+    },
+    "Send a message while Ditto is replying": {
+      "source": "Send a message while Ditto is replying",
+      "hash": "fc2d300a94a3b21e"
+    },
+    "Smoother file editing": {
+      "source": "Smoother file editing",
+      "hash": "41eb6bc7b12dc030"
+    },
+    "Smoother tool selection": {
+      "source": "Smoother tool selection",
+      "hash": "1ddd400103be228e"
+    },
+    "Switch between preview and source without disrupting edits": {
+      "source": "Switch between preview and source without disrupting edits",
+      "hash": "d1f1e1241a0ddba9"
+    },
+    "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.": {
+      "source": "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.",
+      "hash": "1ca523f1157e7101"
+    },
+    "After the last page of media search results loads, keyboard focus now returns to the search control so you can continue navigating your results.": {
+      "hash": "dc2f3a44c643276f",
+      "source": "After the last page of media search results loads, keyboard focus now returns to the search control so you can continue navigating your results."
+    },
+    "Clear validation messages when you make a choice": {
+      "hash": "923fa928020cd36a",
+      "source": "Clear validation messages when you make a choice"
+    },
+    "Keep keyboard focus after loading more results": {
+      "hash": "6eeb9383ff7ad7f8",
+      "source": "Keep keyboard focus after loading more results"
+    },
+    "Question cards now clear outdated errors when you choose an answer and explain empty-answer issues clearly, whatever the field label.": {
+      "hash": "cbef76ab6754b22e",
+      "source": "Question cards now clear outdated errors when you choose an answer and explain empty-answer issues clearly, whatever the field label."
+    },
+    "Search chat media": {
+      "hash": "6b7c68ddd299d82c",
+      "source": "Search chat media"
+    },
+    "Approve X Premium long posts": {
+      "source": "Approve X Premium long posts",
+      "hash": "41f4b5fccdcfec3d"
+    },
+    "Bring Pixel to life": {
+      "source": "Bring Pixel to life",
+      "hash": "164670a6a4c106f5"
+    },
+    "Customizing an agent or saving its settings now keeps avatar details that were already there, so older avatars retain their appearance.": {
+      "source": "Customizing an agent or saving its settings now keeps avatar details that were already there, so older avatars retain their appearance.",
+      "hash": "4ed2562cb69bc713"
+    },
+    "Delete a memory from its Space": {
+      "source": "Delete a memory from its Space",
+      "hash": "c9507e8e8d68f5a6"
+    },
+    "Delete memories from any Space": {
+      "source": "Delete memories from any Space",
+      "hash": "e57a0dfd2cb1dbad"
+    },
+    "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes.": {
+      "source": "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes.",
+      "hash": "528501cb07ec1bac"
+    },
+    "Keep Computer Use ready across updates": {
+      "source": "Keep Computer Use ready across updates",
+      "hash": "c763e6ec773af76d"
+    },
+    "Keep screen-capture permission through updates": {
+      "source": "Keep screen-capture permission through updates",
+      "hash": "1b199f0108aeeebd"
+    },
+    "Keep the All memories button above the subject": {
+      "source": "Keep the All memories button above the subject",
+      "hash": "711f63ec839d8214"
+    },
+    "Keep your avatar details": {
+      "source": "Keep your avatar details",
+      "hash": "1087b31f83a633cf"
+    },
+    "Navigate memory subjects more easily": {
+      "source": "Navigate memory subjects more easily",
+      "hash": "e137f6bcc6a5be4c"
+    },
+    "Play a Pixel move on hover or tap": {
+      "source": "Play a Pixel move on hover or tap",
+      "hash": "f40aa471237a9f8a"
+    },
+    "Preserve existing details when saving an avatar": {
+      "source": "Preserve existing details when saving an avatar",
+      "hash": "0ef3bade63076306"
+    },
+    "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact.": {
+      "source": "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact.",
+      "hash": "a5c4ccb426edb0e7"
+    },
+    "Send longer X posts from chat": {
+      "source": "Send longer X posts from chat",
+      "hash": "caa1596b8aa6ba31"
+    },
+    "The All memories button now sits above the open subject on desktop, making it easier to return to your memory list without squeezing the subject view.": {
+      "source": "The All memories button now sits above the open subject on desktop, making it easier to return to your memory list without squeezing the subject view.",
+      "hash": "72f57819007a22d5"
+    },
+    "You can now delete a memory from its Space, including Spaces outside Personal. If Ditto can’t delete it, the progress message now clears so it doesn’t appear stuck.": {
+      "source": "You can now delete a memory from its Space, including Spaces outside Personal. If Ditto can’t delete it, the progress message now clears so it doesn’t appear stuck.",
+      "hash": "5effd52ac4307aa9"
+    },
+    "You can now send X posts longer than 280 characters from the draft approval card in Ditto Desktop.": {
+      "source": "You can now send X posts longer than 280 characters from the draft approval card in Ditto Desktop.",
+      "hash": "3d5cc3843fddd126"
+    },
+    "Images that have already loaded stay visible in chat search. If other media fails to load, you can retry it instead of losing access to it.": {
+      "hash": "5a992f49aa7bf885",
+      "source": "Images that have already loaded stay visible in chat search. If other media fails to load, you can retry it instead of losing access to it."
+    },
+    "Keep status actions inside the card": {
+      "hash": "8f6929cd4c284e29",
+      "source": "Keep status actions inside the card"
+    },
+    "Read workflow status at a glance": {
+      "hash": "da43b802ac2fa42c",
+      "source": "Read workflow status at a glance"
+    },
+    "Recover from media loading issues": {
+      "hash": "acc953117ef0c08a",
+      "source": "Recover from media loading issues"
+    },
+    "Retry media that fails to load": {
+      "hash": "3d4fae704b2857be",
+      "source": "Retry media that fails to load"
+    },
+    "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking.": {
+      "hash": "ff204b3783656bd4",
+      "source": "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking."
+    },
+    "Find MCP server actions in a cleaner layout": {
+      "source": "Find MCP server actions in a cleaner layout",
+      "hash": "5302742fccc68239"
+    },
+    "Get clearer workflow troubleshooting tips": {
+      "source": "Get clearer workflow troubleshooting tips",
+      "hash": "6e3bf0325e6e4c03"
+    },
+    "Know what to check after a Code step fails": {
+      "source": "Know what to check after a Code step fails",
+      "hash": "2b0a275bf7d3fbf1"
+    },
+    "MCP server card actions now stack neatly on smaller screens, making them easier to find and use on mobile.": {
+      "source": "MCP server card actions now stack neatly on smaller screens, making them easier to find and use on mobile.",
+      "hash": "401c3dabfe68e043"
+    },
+    "Use MCP settings more easily on mobile": {
+      "source": "Use MCP settings more easily on mobile",
+      "hash": "29e35ae80e7b2e8f"
+    },
+    "When a workflow's Code step fails, its troubleshooting guidance now points you to check the step's code, so you know where to start.": {
+      "source": "When a workflow's Code step fails, its troubleshooting guidance now points you to check the step's code, so you know where to start.",
+      "hash": "94a64112a9a3ce27"
+    },
+    "Choose the right profile and conversation": {
+      "hash": "8969c5b54854f53c",
+      "source": "Choose the right profile and conversation"
+    },
+    "Get help enabling Accessibility": {
+      "hash": "7c7615057e42978f",
+      "source": "Get help enabling Accessibility"
+    },
+    "If sending needs Accessibility permission, a setup card stays with System Settings while you enable it, then brings the launcher back so you can continue.": {
+      "hash": "f669237c164a6ff4",
+      "source": "If sending needs Accessibility permission, a setup card stays with System Settings while you enable it, then brings the launcher back so you can continue."
+    },
+    "Message from the Ditto Desktop launcher": {
+      "hash": "ecc80139482283ea",
+      "source": "Message from the Ditto Desktop launcher"
+    },
+    "Pick a Chrome profile and choose from the chats or projects listed by a supported AI app. Ditto keeps your chosen conversation selected even if the app reorders its list.": {
+      "hash": "0a7357028cc5dead",
+      "source": "Pick a Chrome profile and choose from the chats or projects listed by a supported AI app. Ditto keeps your chosen conversation selected even if the app reorders its list."
+    },
+    "Send messages and pictures to your open chats": {
+      "hash": "5e287d179ada4d38",
+      "source": "Send messages and pictures to your open chats"
+    },
+    "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message.": {
+      "hash": "f1b69815de563790",
+      "source": "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message."
+    },
+    "Keep the parent epic menu compact": {
+      "source": "Keep the parent epic menu compact",
+      "hash": "b8b313ec6f62eb29"
+    },
+    "Long to-do titles no longer stretch the menu": {
+      "source": "Long to-do titles no longer stretch the menu",
+      "hash": "f676e43d6adb137d"
+    },
+    "Retry attachment uploads with confidence": {
+      "source": "Retry attachment uploads with confidence",
+      "hash": "8cecf2316252693f"
+    },
+    "Tell apart attachments with matching names": {
+      "source": "Tell apart attachments with matching names",
+      "hash": "3cfa26fdbcd028c3"
+    },
+    "The parent epic menu now stays a consistent width, and Ditto truncates long to-do titles with an ellipsis.": {
+      "source": "The parent epic menu now stays a consistent width, and Ditto truncates long to-do titles with an ellipsis.",
+      "hash": "e5deed297728c95f"
+    },
+    "Upload status now identifies the specific attachment, even when multiple files share a name. If an upload fails, retry it without losing keyboard focus.": {
+      "source": "Upload status now identifies the specific attachment, even when multiple files share a name. If an upload fails, retry it without losing keyboard focus.",
+      "hash": "0f2db1d3802247c7"
+    },
+    "Keep notification text intact": {
+      "hash": "aca0affb920ae29c",
+      "source": "Keep notification text intact"
+    },
+    "Notification text containing a single asterisk now displays it as written instead of dropping it.": {
+      "hash": "3f118a4e41035a16",
+      "source": "Notification text containing a single asterisk now displays it as written instead of dropping it."
+    },
+    "Preserve asterisks in notification text": {
+      "hash": "153d343352172d64",
+      "source": "Preserve asterisks in notification text"
+    },
+    "Holding Enter while opening All chats no longer closes the chat list unexpectedly.": {
+      "source": "Holding Enter while opening All chats no longer closes the chat list unexpectedly.",
+      "hash": "983be5b306e025f4"
+    },
+    "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly.": {
+      "source": "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly.",
+      "hash": "45bf924ac2cf6e9c"
+    },
+    "Keep All chats open while navigating": {
+      "source": "Keep All chats open while navigating",
+      "hash": "52918d9ee2bd03f2"
+    },
+    "Make agent transfer cancellation more reliable": {
+      "source": "Make agent transfer cancellation more reliable",
+      "hash": "58cdf996039cd6b0"
+    },
+    "Prevent repeated cancellation attempts": {
+      "source": "Prevent repeated cancellation attempts",
+      "hash": "db533c32aacb7e3c"
+    },
+    "Prevent repeated keyboard navigation": {
+      "source": "Prevent repeated keyboard navigation",
+      "hash": "e414c8eafb328f0c"
+    },
+    "If you hold Enter while a new chat fails save validation, your draft notes are no longer cleared.": {
+      "hash": "e03f78e6d9f2f376",
+      "source": "If you hold Enter while a new chat fails save validation, your draft notes are no longer cleared."
+    },
+    "Keep draft notes when saving a chat": {
+      "hash": "00c879e72e4df474",
+      "source": "Keep draft notes when saving a chat"
+    },
+    "Preserve notes after save validation": {
+      "hash": "97e482322880f6f3",
+      "source": "Preserve notes after save validation"
+    },
+    "Find every agent in the filter menu": {
+      "hash": "2344c6a3c489762a",
+      "source": "Find every agent in the filter menu"
+    },
+    "Holding Enter in the account switcher no longer activates a selection repeatedly.": {
+      "hash": "e528851ecf40f651",
+      "source": "Holding Enter in the account switcher no longer activates a selection repeatedly."
+    },
+    "Keep account selection steady when pressing Enter": {
+      "hash": "7aa501cfc6ed71ad",
+      "source": "Keep account selection steady when pressing Enter"
+    },
+    "See profile link errors next to the field": {
+      "hash": "afd4babe4f5d1ea0",
+      "source": "See profile link errors next to the field"
+    },
+    "Smoother account and agent settings": {
+      "hash": "d5d5ccff8726f327",
+      "source": "Smoother account and agent settings"
+    },
+    "The agent filter now shows the full list as you scroll, and the Sort by option stays within reach for long lists.": {
+      "hash": "9cc7e5c932c2c840",
+      "source": "The agent filter now shows the full list as you scroll, and the Sort by option stays within reach for long lists."
+    },
+    "When a profile link is invalid, its error now appears beside the field that needs attention.": {
+      "hash": "9b63baf40e3108de",
+      "source": "When a profile link is invalid, its error now appears beside the field that needs attention."
+    },
+    "Holding Enter on Back to agents no longer opens Main Ditto unexpectedly.": {
+      "source": "Holding Enter on Back to agents no longer opens Main Ditto unexpectedly.",
+      "hash": "93516cf4320fda68"
+    },
+    "Keep Back to agents from opening Main Ditto": {
+      "source": "Keep Back to agents from opening Main Ditto",
+      "hash": "47838277d47d7656"
+    },
+    "Navigate back to your agents": {
+      "source": "Navigate back to your agents",
+      "hash": "cdaca0ee90a56c23"
+    },
+    "After you delete a message, the agent list now updates its preview to show the newest message still in the conversation.": {
+      "hash": "f6d18e1259eb2e71",
+      "source": "After you delete a message, the agent list now updates its preview to show the newest message still in the conversation."
+    },
+    "Keep agent previews up to date": {
+      "hash": "f21dd1227bb61de6",
+      "source": "Keep agent previews up to date"
+    },
+    "Refresh the latest message after deleting one": {
+      "hash": "0058ba393d060362",
+      "source": "Refresh the latest message after deleting one"
+    },
+    "Find your new agent if its reply is delayed": {
+      "hash": "afb10240d847ee20",
+      "source": "Find your new agent if its reply is delayed"
+    },
+    "If creating an agent takes longer than expected, Ditto now opens the new agent and keeps what you’ve typed. Your draft stays available even if the creation request fails, so you can copy it and try again.": {
+      "hash": "d02ecef7d338a169",
+      "source": "If creating an agent takes longer than expected, Ditto now opens the new agent and keeps what you’ve typed. Your draft stays available even if the creation request fails, so you can copy it and try again."
+    },
+    "Keep new agent drafts safe": {
+      "hash": "f3d1ae65140c0889",
+      "source": "Keep new agent drafts safe"
+    },
+    "Holding Enter no longer skips release notes": {
+      "source": "Holding Enter no longer skips release notes",
+      "hash": "b01adc1025995513"
+    },
+    "If you hold Enter while viewing release notes, Ditto no longer advances through them or closes the screen unexpectedly.": {
+      "source": "If you hold Enter while viewing release notes, Ditto no longer advances through them or closes the screen unexpectedly.",
+      "hash": "edc50c3c0f878481"
+    },
+    "Read release notes at your own pace": {
+      "source": "Read release notes at your own pace",
+      "hash": "33f176dbf55849e9"
+    },
+    "Holding Enter no longer repeats a failed agent-list retry": {
+      "hash": "dbe3865f91675b7f",
+      "source": "Holding Enter no longer repeats a failed agent-list retry"
+    },
+    "Retry loading agents with confidence": {
+      "hash": "5fda81779c90b5c1",
+      "source": "Retry loading agents with confidence"
+    },
+    "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once.": {
+      "hash": "a2bc5e3bb3b52a33",
+      "source": "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once."
+    },
+    "Keep Insights filters easy to use": {
+      "source": "Keep Insights filters easy to use",
+      "hash": "c943d0cb1e866ef9"
+    },
+    "Keep keyboard focus while adjusting topics": {
+      "source": "Keep keyboard focus while adjusting topics",
+      "hash": "bbb1eb063745d1f7"
+    },
+    "When you clear or reset selected topics in Insights, keyboard focus now stays with a useful filter control. Holding Enter won’t unexpectedly repeat an action after focus moves.": {
+      "source": "When you clear or reset selected topics in Insights, keyboard focus now stays with a useful filter control. Holding Enter won’t unexpectedly repeat an action after focus moves.",
+      "hash": "fba1e796f51ea84d"
+    },
+    "If a reply finishes just as you stop it, Ditto no longer shows an error for the completed response.": {
+      "hash": "36d25ce37cbcf2f7",
+      "source": "If a reply finishes just as you stop it, Ditto no longer shows an error for the completed response."
+    },
+    "If you stop a reply before it shows any text, the conversation now displays the stopped message instead of leaving the previous message in the agent list.": {
+      "hash": "e609eaa1f4dd944c",
+      "source": "If you stop a reply before it shows any text, the conversation now displays the stopped message instead of leaving the previous message in the agent list."
+    },
+    "See a reply that stopped before it began": {
+      "hash": "40652ac662fa551f",
+      "source": "See a reply that stopped before it began"
+    },
+    "Stop a finished reply without an error": {
+      "hash": "c06f9004ee0d0e1d",
+      "source": "Stop a finished reply without an error"
+    },
+    "Stop replies smoothly": {
+      "hash": "df6cfd2f5771b369",
+      "source": "Stop replies smoothly"
+    },
+    "Edit agents with clearer feedback": {
+      "source": "Edit agents with clearer feedback",
+      "hash": "2f93c2128400da89"
+    },
+    "If saving an agent fails while its editor is open, you now see the error above the buttons instead of receiving a delayed notification. It clears when you try saving again.": {
+      "source": "If saving an agent fails while its editor is open, you now see the error above the buttons instead of receiving a delayed notification. It clears when you try saving again.",
+      "hash": "f0adaeb87d8a59e5"
+    },
+    "Keep matching agent names distinguishable": {
+      "source": "Keep matching agent names distinguishable",
+      "hash": "64746c32d350f6a1"
+    },
+    "Keep the agent name clear of the buttons": {
+      "source": "Keep the agent name clear of the buttons",
+      "hash": "fcf0fac7315ceb9a"
+    },
+    "Pinned agents with matching names are easier to tell apart on phones, so you can find the one you want in the sidebar.": {
+      "source": "Pinned agents with matching names are easier to tell apart on phones, so you can find the one you want in the sidebar.",
+      "hash": "28c244e350b99cc0"
+    },
+    "See when an agent save fails": {
+      "source": "See when an agent save fails",
+      "hash": "f7aea493a21593d3"
+    },
+    "Tell pinned agents apart on mobile": {
+      "source": "Tell pinned agents apart on mobile",
+      "hash": "fd9271b55253af33"
+    },
+    "The agent name now stays visible when its avatar appears as you focus the name field.": {
+      "source": "The agent name now stays visible when its avatar appears as you focus the name field.",
+      "hash": "71efe78ebf2f75b0"
+    },
+    "Make saved bookmarks easier to recognize": {
+      "hash": "11f8d400921151fa",
+      "source": "Make saved bookmarks easier to recognize"
+    },
+    "Saved bookmarks are now called bookmarks in notices and Files, making it clearer what you saved and where to find it.": {
+      "hash": "dbffbae7944df757",
+      "source": "Saved bookmarks are now called bookmarks in notices and Files, making it clearer what you saved and where to find it."
+    },
+    "Use clear bookmark labels": {
+      "hash": "da76eb2761405cca",
+      "source": "Use clear bookmark labels"
+    },
+    "Save schedule": {
+      "hash": "387f355f83e2679c",
+      "source": "Save schedule"
+    },
+    "Scheduled runs that couldn't start:": {
+      "hash": "7cc398ffe5e266ef",
+      "source": "Scheduled runs that couldn't start:"
+    },
+    "This schedule was already removed.": {
+      "hash": "4fcd8065264d27c0",
+      "source": "This schedule was already removed."
+    },
+    "This time has passed. Pick a later one to run it again.": {
+      "hash": "bb2f188c7c6f59ec",
+      "source": "This time has passed. Pick a later one to run it again."
+    },
+    "After you copy a link, its button confirms the action, and open dialogs show the results of saves and other actions right away. You no longer have to close a window to see whether the action succeeded or what needs attention.": {
+      "source": "After you copy a link, its button confirms the action, and open dialogs show the results of saves and other actions right away. You no longer have to close a window to see whether the action succeeded or what needs attention.",
+      "hash": "2f348e22fa63e531"
+    },
+    "After you remove a bookmark, Ditto now says “Bookmark removed” so you know the action succeeded.": {
+      "source": "After you remove a bookmark, Ditto now says “Bookmark removed” so you know the action succeeded.",
+      "hash": "6f69e724f51400d1"
+    },
+    "Confirm bookmark removal": {
+      "source": "Confirm bookmark removal",
+      "hash": "5f5be191c49f11b4"
+    },
+    "Customize agent now announces the selected outfit, so screen reader users can tell which appearance is active.": {
+      "source": "Customize agent now announces the selected outfit, so screen reader users can tell which appearance is active.",
+      "hash": "c87d989b639cc0ca"
+    },
+    "Get clear bookmark updates": {
+      "source": "Get clear bookmark updates",
+      "hash": "e1df21678d70f22b"
+    },
+    "Get immediate feedback on copies and saves": {
+      "source": "Get immediate feedback on copies and saves",
+      "hash": "1c26017259b0af6d"
+    },
+    "Get updated help after a failed action": {
+      "source": "Get updated help after a failed action",
+      "hash": "308e95c5a128adf1"
+    },
+    "Hear the selected outfit": {
+      "source": "Hear the selected outfit",
+      "hash": "5994954ce5328c47"
+    },
+    "Keep save errors in the open dialog": {
+      "source": "Keep save errors in the open dialog",
+      "hash": "c7a1af32c91989bb"
+    },
+    "Keep the Main agent easy to identify": {
+      "source": "Keep the Main agent easy to identify",
+      "hash": "3a857e8fd3be553d"
+    },
+    "Make agent customization easier to hear": {
+      "source": "Make agent customization easier to hear",
+      "hash": "bbf2ee81705c62f2"
+    },
+    "Manage scheduled workflows in one place": {
+      "source": "Manage scheduled workflows in one place",
+      "hash": "fb851c4249b65489"
+    },
+    "Open schedules from the workflow page": {
+      "source": "Open schedules from the workflow page",
+      "hash": "4d67b17d9da052ac"
+    },
+    "Scheduled workflows now open on the workflow’s full page, where you can see earlier runs, steps, status, and archive options alongside the schedule. Older schedule links lead to this page too, and the controls make it clearer when you’re resuming a workflow or retrying after a save fails.": {
+      "source": "Scheduled workflows now open on the workflow’s full page, where you can see earlier runs, steps, status, and archive options alongside the schedule. Older schedule links lead to this page too, and the controls make it clearer when you’re resuming a workflow or retrying after a save fails.",
+      "hash": "ceecc206ae926ce0"
+    },
+    "See results without closing a dialog": {
+      "source": "See results without closing a dialog",
+      "hash": "898cee74e93e68c2"
+    },
+    "See save problems while you work": {
+      "source": "See save problems while you work",
+      "hash": "93f498c31e1d8c0c"
+    },
+    "See the latest notice when an action fails": {
+      "source": "See the latest notice when an action fails",
+      "hash": "336e6445fba6661e"
+    },
+    "See the Main identifier with long names": {
+      "source": "See the Main identifier with long names",
+      "hash": "264737907769e6f9"
+    },
+    "The Main agent identifier stays visible when an agent has a long name, making it easier to distinguish Main from other agents in the sidebar.": {
+      "source": "The Main agent identifier stays visible when an agent has a long name, making it easier to distinguish Main from other agents in the sidebar.",
+      "hash": "c240b9684416b0c7"
+    },
+    "When a save fails in agent customization, Projects, message sharing, project editing, group chat creation, or computer settings, the open dialog now explains the problem so you can respond without waiting for a notification after it closes. Agent and Space skill errors also use clearer wording.": {
+      "source": "When a save fails in agent customization, Projects, message sharing, project editing, group chat creation, or computer settings, the open dialog now explains the problem so you can respond without waiting for a notification after it closes. Agent and Space skill errors also use clearer wording.",
+      "hash": "fa47f90942a57d39"
+    },
+    "When an action you try fails again, its notice now appears with actions for the latest attempt, without creating a duplicate notice. Notices for failures that do not follow an attempted action remain limited to avoid repetition.": {
+      "source": "When an action you try fails again, its notice now appears with actions for the latest attempt, without creating a duplicate notice. Notices for failures that do not follow an attempted action remain limited to avoid repetition.",
+      "hash": "769522569b8c0c90"
+    },
+    "Make text fields easier to see": {
+      "hash": "4ac404759c04c2db",
+      "source": "Make text fields easier to see"
+    },
+    "See a clear border around text fields": {
+      "hash": "b0f449cf34d4174e",
+      "source": "See a clear border around text fields"
+    },
+    "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them.": {
+      "hash": "778722e5b4f01439",
+      "source": "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them."
+    },
+    "Choose an existing folder when moving a file": {
+      "source": "Choose an existing folder when moving a file",
+      "hash": "84bdb8e1bc9e7a39"
+    },
+    "Clearing a search while switching Library tabs now refreshes the results for the selected tab.": {
+      "source": "Clearing a search while switching Library tabs now refreshes the results for the selected tab.",
+      "hash": "9a5e1936c4b7389b"
+    },
+    "Holding Enter no longer reverses a pause or resume": {
+      "source": "Holding Enter no longer reverses a pause or resume",
+      "hash": "27f720fdc017b3c3"
+    },
+    "Manage and find Library files": {
+      "source": "Manage and find Library files",
+      "hash": "d534c3cd1bfc59a8"
+    },
+    "Pause and resume workflows reliably": {
+      "source": "Pause and resume workflows reliably",
+      "hash": "4faa95fbadd00cf7"
+    },
+    "See the right files after changing tabs": {
+      "source": "See the right files after changing tabs",
+      "hash": "e8931cb35ef09d66"
+    },
+    "The move-to-folder menu now lists folders already in your Library. You can still type a name to create a new folder.": {
+      "source": "The move-to-folder menu now lists folders already in your Library. You can still type a name to create a new folder.",
+      "hash": "570db18f434493df"
+    },
+    "When you pause or resume a workflow, holding Enter no longer triggers the action again and undo your choice.": {
+      "source": "When you pause or resume a workflow, holding Enter no longer triggers the action again and undo your choice.",
+      "hash": "5b98d5863796f66b"
+    },
+    "Keep the Edit agent label clear of its menu arrow": {
+      "hash": "ff9bd97fcb9cf389",
+      "source": "Keep the Edit agent label clear of its menu arrow"
+    },
+    "The Edit agent option now leaves more room between its label and the menu arrow, keeping them clear and readable at larger text sizes.": {
+      "hash": "26d5785241ca1ebd",
+      "source": "The Edit agent option now leaves more room between its label and the menu arrow, keeping them clear and readable at larger text sizes."
+    },
+    "Use larger text with clear agent controls": {
+      "hash": "8417d5da7782ed29",
+      "source": "Use larger text with clear agent controls"
+    },
+    "A subtle fade now marks the edge of tables that extend beyond the message, making it clear that more columns are available by scrolling sideways.": {
+      "source": "A subtle fade now marks the edge of tables that extend beyond the message, making it clear that more columns are available by scrolling sideways.",
+      "hash": "0b0583614dc87af1"
+    },
+    "Click anywhere in the message box to start typing": {
+      "source": "Click anywhere in the message box to start typing",
+      "hash": "058e0553b527f36f"
+    },
+    "Clicking a blank area of the message box now focuses your draft, so you can start typing without first targeting the text line.": {
+      "source": "Clicking a blank area of the message box now focuses your draft, so you can start typing without first targeting the text line.",
+      "hash": "2ccdba6996ac5064"
+    },
+    "Connector category labels and checkmarks now stay visible when you use larger text sizes.": {
+      "source": "Connector category labels and checkmarks now stay visible when you use larger text sizes.",
+      "hash": "1b646009da64b57d"
+    },
+    "Keep connector categories clear at larger text sizes": {
+      "source": "Keep connector categories clear at larger text sizes",
+      "hash": "2830c0de9f519743"
+    },
+    "Read tables and write messages more easily": {
+      "source": "Read tables and write messages more easily",
+      "hash": "154e89b41056dc4e"
+    },
+    "See category names and selection marks": {
+      "source": "See category names and selection marks",
+      "hash": "0a0ec89db764879b"
+    },
+    "See when a table continues off screen": {
+      "source": "See when a table continues off screen",
+      "hash": "85638f32ee30209a"
+    },
+    "Choose an answer without duplicate options": {
+      "hash": "38598f77e251e217",
+      "source": "Choose an answer without duplicate options"
+    },
+    "See one “Other” option on question cards": {
+      "hash": "0363f63df3a8c8fa",
+      "source": "See one “Other” option on question cards"
+    },
+    "When a question card includes a text box for another answer, the “Other” choice now appears only once, so you can select it and enter your response.": {
+      "hash": "f0d9654be5e21578",
+      "source": "When a question card includes a text box for another answer, the “Other” choice now appears only once, so you can select it and enter your response."
+    },
+    "Avoid repeated agent context retries": {
+      "hash": "bf4ed3e2a072835b",
+      "source": "Avoid repeated agent context retries"
+    },
+    "Choose and enter another answer more smoothly": {
+      "hash": "ceac5b909999b958",
+      "source": "Choose and enter another answer more smoothly"
+    },
+    "Editing paragraphs, lists, quotes, or tables now saves the text and line breaks you entered. Ditto keeps nested list markers and indented lines when saving, and text files show each line on its own row.": {
+      "hash": "de6ecbd24654909b",
+      "source": "Editing paragraphs, lists, quotes, or tables now saves the text and line breaks you entered. Ditto keeps nested list markers and indented lines when saving, and text files show each line on its own row."
+    },
+    "Holding Enter after an agent context check fails no longer triggers repeated retries.": {
+      "hash": "be56b95d4d1bb818",
+      "source": "Holding Enter after an agent context check fails no longer triggers repeated retries."
+    },
+    "Keep your documents and agent setup true to your edits": {
+      "hash": "6e3794c5d900cb22",
+      "source": "Keep your documents and agent setup true to your edits"
+    },
+    "Preserve text and line breaks in documents": {
+      "hash": "3dd4fb814376c200",
+      "source": "Preserve text and line breaks in documents"
+    },
+    "Question cards now show which choice you picked. Choosing “Other” moves the cursor to its text box, ready for you to type.": {
+      "hash": "156d16264cccfc61",
+      "source": "Question cards now show which choice you picked. Choosing “Other” moves the cursor to its text box, ready for you to type."
+    },
+    "See all top subjects when editing an agent": {
+      "hash": "91e8349e4674d3e6",
+      "source": "See all top subjects when editing an agent"
+    },
+    "The Edit agent view now shows every top subject, making it easier to review the full set while updating your agent.": {
+      "hash": "2bb2ee3ccdb514d7",
+      "source": "The Edit agent view now shows every top subject, making it easier to review the full set while updating your agent."
+    },
+    "Holding Enter while answering a workflow question or loading older notifications no longer repeats the action. Enter still works to confirm text from an input method editor.": {
+      "hash": "6230553baa32636e",
+      "source": "Holding Enter while answering a workflow question or loading older notifications no longer repeats the action. Enter still works to confirm text from an input method editor."
+    },
+    "Prevent repeated actions from a held key": {
+      "hash": "2298c255743dc5e2",
+      "source": "Prevent repeated actions from a held key"
+    },
+    "Use Enter without repeating notification actions": {
+      "hash": "1b18e681242d4753",
+      "source": "Use Enter without repeating notification actions"
+    },
+    "After you answer a question card, it now shows the choices from your saved answer instead of reverting to the card’s original selection. Answers written in your own words no longer show stale choices, either.": {
+      "source": "After you answer a question card, it now shows the choices from your saved answer instead of reverting to the card’s original selection. Answers written in your own words no longer show stale choices, either.",
+      "hash": "e46b162f03aab3bb"
+    },
+    "See the answer you sent": {
+      "source": "See the answer you sent",
+      "hash": "a1bc86644f734c8c"
+    },
+    "Show your submitted choices on question cards": {
+      "source": "Show your submitted choices on question cards",
+      "hash": "a5d9d373a8bdb35d"
+    },
+    "More reliable agent and workflow updates": {
+      "hash": "1bfceadf62254988",
+      "source": "More reliable agent and workflow updates"
+    },
+    "Reports from workflows configured to post them now appear in chat. The app continues to hide completion notices for workflows that weren’t set to post reports.": {
+      "hash": "4e46fef7388ee132",
+      "source": "Reports from workflows configured to post them now appear in chat. The app continues to hide completion notices for workflows that weren’t set to post reports."
+    },
+    "Retry failed agent subject suggestions": {
+      "hash": "bd918c76a241e536",
+      "source": "Retry failed agent subject suggestions"
+    },
+    "See the workflow reports you asked to receive": {
+      "hash": "4d8b2e7baf876034",
+      "source": "See the workflow reports you asked to receive"
+    },
+    "When subject suggestions fail while editing an agent, you can now retry them directly.": {
+      "hash": "fde2b923e84fcaa9",
+      "source": "When subject suggestions fail while editing an agent, you can now retry them directly."
+    },
+    "Edit and reschedule completed workflows": {
+      "source": "Edit and reschedule completed workflows",
+      "hash": "1722f0fe47ee1e4f"
+    },
+    "More flexible one-time workflows": {
+      "source": "More flexible one-time workflows",
+      "hash": "25dc98d0b65261c8"
+    },
+    "You can edit a one-time workflow after its scheduled run has passed. Choose a later time to schedule it again, and Ditto will flag past times before you save.": {
+      "source": "You can edit a one-time workflow after its scheduled run has passed. Choose a later time to schedule it again, and Ditto will flag past times before you save.",
+      "hash": "00863c8b4947d10e"
+    },
+    "Canceling a file action now leaves its menu closed, and outdated copy-error messages clear when you try again.": {
+      "hash": "2d773cfa7ef2b8e5",
+      "source": "Canceling a file action now leaves its menu closed, and outdated copy-error messages clear when you try again."
+    },
+    "Clearer workflow results": {
+      "hash": "e18f4a100c1f0418",
+      "source": "Clearer workflow results"
+    },
+    "Everyday editing fixes": {
+      "hash": "afdc75395549b715",
+      "source": "Everyday editing fixes"
+    },
+    "Keep file menus closed after canceling": {
+      "hash": "c1c834aeea0e1711",
+      "source": "Keep file menus closed after canceling"
+    },
+    "Keep unsaved to-do text when you leave": {
+      "hash": "1e4cc45fa090b2c4",
+      "source": "Keep unsaved to-do text when you leave"
+    },
+    "See text written in angle brackets": {
+      "hash": "c7d7484e65f4c807",
+      "source": "See text written in angle brackets"
+    },
+    "Unsaved text stays with you when you leave a to-do, so you can return to it later.": {
+      "hash": "976ba874a1c59f6f",
+      "source": "Unsaved text stays with you when you leave a to-do, so you can return to it later."
+    },
+    "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results.": {
+      "hash": "c70f65dfd70eb8e4",
+      "source": "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results."
+    },
+    "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page.": {
+      "source": "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page.",
+      "hash": "608b85bfe992044e"
+    },
+    "Count file lines correctly": {
+      "source": "Count file lines correctly",
+      "hash": "0796dd3693e84810"
+    },
+    "Keep file names and counts accurate": {
+      "source": "Keep file names and counts accurate",
+      "hash": "d5450b5196007fc8"
+    },
+    "Keep mobile text entry uninterrupted": {
+      "source": "Keep mobile text entry uninterrupted",
+      "hash": "7672ff45c3b1f09a"
+    },
+    "Keep search and the sidebar steady": {
+      "source": "Keep search and the sidebar steady",
+      "hash": "346bc5354399a52c"
+    },
+    "Keep slashes in file names": {
+      "source": "Keep slashes in file names",
+      "hash": "9b6ab1ea99405fba"
+    },
+    "Keep typed messages true to what you wrote": {
+      "source": "Keep typed messages true to what you wrote",
+      "hash": "379759dad6632da7"
+    },
+    "Make workflow cards clearer": {
+      "source": "Make workflow cards clearer",
+      "hash": "641fe33413e48739"
+    },
+    "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item.": {
+      "source": "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item.",
+      "hash": "8a79cfd301b5a8c7"
+    },
+    "On mobile, confirming text with Enter in Search or Notifications no longer triggers a page shortcut while you’re composing.": {
+      "source": "On mobile, confirming text with Enter in Search or Notifications no longer triggers a page shortcut while you’re composing.",
+      "hash": "96f0ef84f1af6bfd"
+    },
+    "Preserve punctuation in sent messages and quotes": {
+      "source": "Preserve punctuation in sent messages and quotes",
+      "hash": "f69e5ca6369e4296"
+    },
+    "Prevent held Enter from changing your sidebar": {
+      "source": "Prevent held Enter from changing your sidebar",
+      "hash": "f01b40caf2341f30"
+    },
+    "Renaming a file no longer replaces slashes in its name with hyphens. The file stays in its current folder; use Move to folder to change its location.": {
+      "source": "Renaming a file no longer replaces slashes in its name with hyphens. The file stays in its current folder; use Move to folder to change its location.",
+      "hash": "3038e7d5517da3e1"
+    },
+    "See scheduled workflow runs sooner": {
+      "source": "See scheduled workflow runs sooner",
+      "hash": "ebd80a7117ff3052"
+    },
+    "See the workflow’s name and full result": {
+      "source": "See the workflow’s name and full result",
+      "hash": "084b9b0290c523fe"
+    },
+    "Sent messages, replies, and edits now use the same formatting as the message composer. Markdown no longer changes characters in text such as “2*3*4”, “__init__.py”, and “src/**”, and spaced expressions like “2 * 3 * 4” no longer turn italic while you type.": {
+      "source": "Sent messages, replies, and edits now use the same formatting as the message composer. Markdown no longer changes characters in text such as “2*3*4”, “__init__.py”, and “src/**”, and spaced expressions like “2 * 3 * 4” no longer turn italic while you type.",
+      "hash": "296211c2f0583d52"
+    },
+    "Show new scheduled runs without reloading": {
+      "source": "Show new scheduled runs without reloading",
+      "hash": "31af95d5a40318b5"
+    },
+    "Text files now show the right line count, including when the file ends with a line break.": {
+      "source": "Text files now show the right line count, including when the file ends with a line break.",
+      "hash": "da6ea217d5184582"
+    },
+    "Use Enter while composing in Search and Notifications": {
+      "source": "Use Enter while composing in Search and Notifications",
+      "hash": "9e6d7f24998b8e96"
+    },
+    "Workflow messages now show the workflow’s real name. Long results fade at the edge as you scroll, and Ditto marks a completed one-time scheduled run “Finished.”": {
+      "source": "Workflow messages now show the workflow’s real name. Long results fade at the edge as you scroll, and Ditto marks a completed one-time scheduled run “Finished.”",
+      "hash": "c59d19fa544a2bcf"
+    },
+    "Get clearer account transfer feedback": {
+      "hash": "88f389839879a441",
+      "source": "Get clearer account transfer feedback"
+    },
+    "Keep scheduled workflow cards current": {
+      "hash": "04cb25ce7041d915",
+      "source": "Keep scheduled workflow cards current"
+    },
+    "See errors and account details in the dialog": {
+      "hash": "0b526ef3ce6cb5a7",
+      "source": "See errors and account details in the dialog"
+    },
+    "Show the latest status after a scheduled run": {
+      "hash": "4b1e458622f21d29",
+      "source": "Show the latest status after a scheduled run"
+    },
+    "Transfer, merge, cancel, and move dialogs now show failures directly. Account transfers also identify each account and explain when a search finds no match or fails.": {
+      "hash": "d08fe553e221c816",
+      "source": "Transfer, merge, cancel, and move dialogs now show failures directly. Account transfers also identify each account and explain when a search finds no match or fails."
+    },
+    "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended.": {
+      "hash": "351f655743801bd8",
+      "source": "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended."
+    },
+    "Pick an end time in the future.": {
+      "hash": "95d69bf6be72305f",
+      "source": "Pick an end time in the future."
+    },
+    "This end time has passed. Pick a later one to start the schedule again.": {
+      "hash": "b27a82b9870b4c26",
+      "source": "This end time has passed. Pick a later one to start the schedule again."
+    },
+    "Months without a day {{day}} are skipped.": {
+      "hash": "5cbc04061b8805d2",
+      "source": "Months without a day {{day}} are skipped."
+    },
+    "{{count}} sec": {
+      "hash": "c6494c5b02bf5ae5",
+      "source": "{{count}} sec"
+    },
+    "{{count}} min": {
+      "hash": "70ff3490c559ec42",
+      "source": "{{count}} min"
+    },
+    "{{count}} failed runs in a row": {
+      "hash": "69902af775fda7e7",
+      "source": "{{count}} failed runs in a row"
+    },
+    "5 failed runs in a row, over at least 6 hours": {
+      "hash": "fd08375ce8219471",
+      "source": "5 failed runs in a row, over at least 6 hours"
+    },
+    "no limit": {
+      "hash": "b53557b24e111e0f",
+      "source": "no limit"
+    },
+    "{{used}} of {{limit}}": {
+      "hash": "a3e0bb4b2c93501d",
+      "source": "{{used}} of {{limit}}"
+    },
+    "{{used}} (no limit)": {
+      "hash": "007e7579e82fe8f5",
+      "source": "{{used}} (no limit)"
+    },
+    "Time limit per run": {
+      "hash": "dfa2e5c317a2a9d9",
+      "source": "Time limit per run"
+    },
+    "Most tool calls per run": {
+      "hash": "d3504fd45eddea07",
+      "source": "Most tool calls per run"
+    },
+    "Most AI turns per run": {
+      "hash": "9f5185b68b58f258",
+      "source": "Most AI turns per run"
+    },
+    "Cost limit per run": {
+      "hash": "c9f8e7a8e4cff06e",
+      "source": "Cost limit per run"
+    },
+    "Tools it can use": {
+      "hash": "028ee1f57c780986",
+      "source": "Tools it can use"
+    },
+    "Tools it can use without asking": {
+      "hash": "f0e2b8dbb27c5a99",
+      "source": "Tools it can use without asking"
+    },
+    "all": {
+      "hash": "5ef5ef0364b6939c",
+      "source": "all"
+    },
+    "If the last run isn't finished": {
+      "hash": "28a1f4034d5c8b8d",
+      "source": "If the last run isn't finished"
+    },
+    "start the next one anyway": {
+      "hash": "f65826cf69a283e6",
+      "source": "start the next one anyway"
+    },
+    "skip the next one": {
+      "hash": "0a7293c905eaa540",
+      "source": "skip the next one"
+    },
+    "Runs so far": {
+      "hash": "5ea665bb01c3f790",
+      "source": "Runs so far"
+    },
+    "Cost so far": {
+      "hash": "535f2553f77d28a5",
+      "source": "Cost so far"
+    },
+    "Average cost per run": {
+      "hash": "3917e9f4a83391af",
+      "source": "Average cost per run"
+    },
+    "Pauses itself after": {
+      "hash": "a238a4c49077fe21",
+      "source": "Pauses itself after"
+    },
+    "Failed runs in a row now": {
+      "hash": "9db5bd7a2dcee2b7",
+      "source": "Failed runs in a row now"
+    },
+    "Starts on": {
+      "hash": "642efcf146d12253",
+      "source": "Starts on"
+    },
+    "Ends on": {
+      "hash": "bfd9598957799ce4",
+      "source": "Ends on"
+    },
+    "Avoid offering to send an agent that is already transferring": {
+      "source": "Avoid offering to send an agent that is already transferring",
+      "hash": "6db072cf73b655c6"
+    },
+    "Ditto now checks for a pending transfer before offering to send an agent, and resumes checking after a temporary loading error.": {
+      "source": "Ditto now checks for a pending transfer before offering to send an agent, and resumes checking after a temporary loading error.",
+      "hash": "323ab3d742030c24"
+    },
+    "Library filter Clear buttons now have specific labels, and Tab stays within the filter panel while it is open.": {
+      "source": "Library filter Clear buttons now have specific labels, and Tab stays within the filter panel while it is open.",
+      "hash": "b5d9822dde9569ad"
+    },
+    "Navigate the library and agent transfers more easily": {
+      "source": "Navigate the library and agent transfers more easily",
+      "hash": "260697781cd12811"
+    },
+    "Use filters with a keyboard or screen reader": {
+      "source": "Use filters with a keyboard or screen reader",
+      "hash": "bfa501801a7d81bf"
+    },
+    "In agent merge, move, and transfer dialogs, error details and action buttons stay in view on short screens while the rest of the dialog scrolls.": {
+      "hash": "4d93908ea171567c",
+      "source": "In agent merge, move, and transfer dialogs, error details and action buttons stay in view on short screens while the rest of the dialog scrolls."
+    },
+    "Keep agent dialog actions in reach": {
+      "hash": "df898a7c13106e09",
+      "source": "Keep agent dialog actions in reach"
+    },
+    "Keep buttons visible when an error appears": {
+      "hash": "2fdcaf15428bb26c",
+      "source": "Keep buttons visible when an error appears"
+    },
+    "In the agent Skills dialog, holding Enter while opening or closing an import or folder section no longer changes the section next to it.": {
+      "hash": "a2490e6d41484adb",
+      "source": "In the agent Skills dialog, holding Enter while opening or closing an import or folder section no longer changes the section next to it."
+    },
+    "Keep Skills sections open": {
+      "hash": "1842be9f297e6ba9",
+      "source": "Keep Skills sections open"
+    },
+    "Prevent held Enter from closing nearby sections": {
+      "hash": "978edb494f80a693",
+      "source": "Prevent held Enter from closing nearby sections"
+    },
+    "A to-do’s page now shows its parent epic and the to-dos under it, so you can see related work without returning to the board.": {
+      "source": "A to-do’s page now shows its parent epic and the to-dos under it, so you can see related work without returning to the board.",
+      "hash": "505786b5f6f0d570"
+    },
+    "Catch schedule end times that have passed": {
+      "source": "Catch schedule end times that have passed",
+      "hash": "4dd9e7555fad47d2"
+    },
+    "Clearer avatar customization": {
+      "source": "Clearer avatar customization",
+      "hash": "8bb9bd2d19c18ecd"
+    },
+    "CSV files that use semicolons or tabs as separators now open with their values in the correct columns. Separator detection also ignores commas in the header when choosing how to split the file.": {
+      "source": "CSV files that use semicolons or tabs as separators now open with their values in the correct columns. Separator detection also ignores commas in the header when choosing how to split the file.",
+      "hash": "e902af94a5262f7a"
+    },
+    "Keep columns aligned in CSV files": {
+      "source": "Keep columns aligned in CSV files",
+      "hash": "252924ddc26970cc"
+    },
+    "Open saved pages at the top": {
+      "source": "Open saved pages at the top",
+      "hash": "202b172ffcee6778"
+    },
+    "Read more CSV files correctly": {
+      "source": "Read more CSV files correctly",
+      "hash": "069cd4e68012b5af"
+    },
+    "Recognize chats by their own pictures": {
+      "source": "Recognize chats by their own pictures",
+      "hash": "2c10ddfb9252a702"
+    },
+    "Retry Space invitation lookups": {
+      "source": "Retry Space invitation lookups",
+      "hash": "a4a4cd63388a81ed"
+    },
+    "Save avatar changes reliably": {
+      "source": "Save avatar changes reliably",
+      "hash": "fa07e4f3b1e143a0"
+    },
+    "Saving an agent’s avatar now avoids duplicate saves, and avatar shape and color choices use localized labels.": {
+      "source": "Saving an agent’s avatar now avoids duplicate saves, and avatar shape and color choices use localized labels.",
+      "hash": "7ecf784e325bd27f"
+    },
+    "See each chat's picture in the launcher": {
+      "source": "See each chat's picture in the launcher",
+      "hash": "0a08cb08b5e77450"
+    },
+    "See how a to-do fits into its epic": {
+      "source": "See how a to-do fits into its epic",
+      "hash": "79655d9e4368a0e9"
+    },
+    "See when an invitation lookup fails": {
+      "source": "See when an invitation lookup fails",
+      "hash": "32bfdb1e845fdbb0"
+    },
+    "Settings now shows when a Space invitation lookup fails and lets you retry it.": {
+      "source": "Settings now shows when a Space invitation lookup fails and lets you retry it.",
+      "hash": "52fa9be5c1143ecf"
+    },
+    "Smoother workflow scheduling": {
+      "source": "Smoother workflow scheduling",
+      "hash": "6a4c3497ef52613b"
+    },
+    "The Ditto Desktop launcher now shows each chat's own picture, or its color when no picture is available, making chats easier to tell apart.": {
+      "source": "The Ditto Desktop launcher now shows each chat's own picture, or its color when no picture is available, making chats easier to tell apart.",
+      "hash": "36f9d4994e13dbf4"
+    },
+    "The schedule editor now flags an end time that has already passed, so you can correct it before saving.": {
+      "source": "The schedule editor now flags an end time that has already passed, so you can correct it before saving.",
+      "hash": "277aea5a5d22c787"
+    },
+    "View an epic and its to-dos together": {
+      "source": "View an epic and its to-dos together",
+      "hash": "6082cfc681fee382"
+    },
+    "When you open a page saved from a workflow or recipe, it now starts at the top of the page.": {
+      "source": "When you open a page saved from a workflow or recipe, it now starts at the top of the page.",
+      "hash": "6557605bca1d29d1"
+    },
+    "Document front matter now stays as plain text at the top of the document when you edit and save, rather than turning into a divider and heading.": {
+      "hash": "a10f34f4e825aeaa",
+      "source": "Document front matter now stays as plain text at the top of the document when you edit and save, rather than turning into a divider and heading."
+    },
+    "Keep front matter intact when editing": {
+      "hash": "d30bd6b83179f527",
+      "source": "Keep front matter intact when editing"
+    },
+    "Load chat lists faster": {
+      "hash": "f539c82df288f578",
+      "source": "Load chat lists faster"
+    },
+    "More flexible desktop launcher": {
+      "hash": "f49f69b8dffd1a05",
+      "source": "More flexible desktop launcher"
+    },
+    "Preserve document front matter": {
+      "hash": "63d682a4635a59b4",
+      "source": "Preserve document front matter"
+    },
+    "Set up a chat in any order": {
+      "hash": "789feb6b4caf244f",
+      "source": "Set up a chat in any order"
+    },
+    "The launcher now shows an app’s chats sooner, so you can get to the conversation you want more quickly.": {
+      "hash": "ba94583de7bc35b2",
+      "source": "The launcher now shows an app’s chats sooner, so you can get to the conversation you want more quickly."
+    },
+    "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created.": {
+      "hash": "f66c7379410fc096",
+      "source": "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created."
+    },
+    "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place.": {
+      "source": "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place.",
+      "hash": "84fb22d000684f3e"
+    },
+    "Keep keyboard shortcuts from closing the picker": {
+      "source": "Keep keyboard shortcuts from closing the picker",
+      "hash": "f931df6826154112"
+    },
+    "Keep the model picker steady": {
+      "source": "Keep the model picker steady",
+      "hash": "cd7c0e34089d5b0f"
+    },
+    "Open TSV files as tables": {
+      "source": "Open TSV files as tables",
+      "hash": "01823fe5f71ef047"
+    },
+    "Preview tabular files": {
+      "source": "Preview tabular files",
+      "hash": "2d8f1349d3bd85d4"
+    },
+    "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns.": {
+      "source": "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns.",
+      "hash": "7f04aefed6d40490"
+    },
+    "Keep messages easier to read": {
+      "hash": "84d93f8ad9076c4c",
+      "source": "Keep messages easier to read"
+    },
+    "Preserve spacing and distinguish links": {
+      "hash": "92ba2eb14b8fe379",
+      "source": "Preserve spacing and distinguish links"
+    },
+    "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart.": {
+      "hash": "e05f8705059d6e65",
+      "source": "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart."
+    },
+    "After you approve an alpha lock, the subscription card now keeps the lock action unavailable until the network confirms the transaction, helping prevent an accidental duplicate. The card also distinguishes an unreadable stake from an empty one and explains when a lock is too small for an organization plan.": {
+      "source": "After you approve an alpha lock, the subscription card now keeps the lock action unavailable until the network confirms the transaction, helping prevent an accidental duplicate. The card also distinguishes an unreadable stake from an empty one and explains when a lock is too small for an organization plan.",
+      "hash": "83e2dd4af3fb4436"
+    },
+    "After you archive a recent chat, a held Enter key no longer opens a neighboring chat in the sidebar.": {
+      "source": "After you archive a recent chat, a held Enter key no longer opens a neighboring chat in the sidebar.",
+      "hash": "185aeff99ee254c6"
+    },
+    "Approve and merge when you ask": {
+      "source": "Approve and merge when you ask",
+      "hash": "cc51dc6f0bcb273e"
+    },
+    "Cancel a note edit without losing the note": {
+      "source": "Cancel a note edit without losing the note",
+      "hash": "c5a2b8b920c7ab05"
+    },
+    "Catch-up item swipes now track your finger all the way to the end of the gesture, making it easier to dismiss an item or choose when it should return.": {
+      "source": "Catch-up item swipes now track your finger all the way to the end of the gesture, making it easier to dismiss an item or choose when it should return.",
+      "hash": "eb37a1207f96f67b"
+    },
+    "Choose how to subscribe": {
+      "source": "Choose how to subscribe",
+      "hash": "7de4223cf79598d7"
+    },
+    "Create to-dos more comfortably on phones": {
+      "source": "Create to-dos more comfortably on phones",
+      "hash": "9e6819feafdcc6e3"
+    },
+    "Edit notes without removing and re-adding them": {
+      "source": "Edit notes without removing and re-adding them",
+      "hash": "0ad55a3dd299f9ba"
+    },
+    "Edit saved notes with confidence": {
+      "source": "Edit saved notes with confidence",
+      "hash": "ed14fef318aedaf0"
+    },
+    "Find people while searching the launcher": {
+      "source": "Find people while searching the launcher",
+      "hash": "090968a6ca432097"
+    },
+    "Follow your finger through the full swipe": {
+      "source": "Follow your finger through the full swipe",
+      "hash": "08e3252e69980e3b"
+    },
+    "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving.": {
+      "source": "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving.",
+      "hash": "2b010288faf29c5d"
+    },
+    "Keep agent names and chats in place": {
+      "source": "Keep agent names and chats in place",
+      "hash": "cd29d1c739b1d053"
+    },
+    "Keep Enter from opening another chat after archiving": {
+      "source": "Keep Enter from opening another chat after archiving",
+      "hash": "e3b7b41a48100c4e"
+    },
+    "Keep long account handles readable": {
+      "source": "Keep long account handles readable",
+      "hash": "74af627b4d7e0b4c"
+    },
+    "Keep long recipient handles visible": {
+      "source": "Keep long recipient handles visible",
+      "hash": "5cdfe116ea5e2d0a"
+    },
+    "Keep matching chats visible as you type": {
+      "source": "Keep matching chats visible as you type",
+      "hash": "b0a3f05f2c56a955"
+    },
+    "Keep note warnings while editing another note": {
+      "source": "Keep note warnings while editing another note",
+      "hash": "54fbcf9bba85a413"
+    },
+    "Keep search matches visible in documents": {
+      "source": "Keep search matches visible in documents",
+      "hash": "7eadd1eaa9e273e5"
+    },
+    "Keep task chats visible": {
+      "source": "Keep task chats visible",
+      "hash": "24e3674c2c358c0d"
+    },
+    "Keep the agents screen consistent across views": {
+      "source": "Keep the agents screen consistent across views",
+      "hash": "8424a325d493e464"
+    },
+    "Keep the to-do form readable as you type": {
+      "source": "Keep the to-do form readable as you type",
+      "hash": "f2483dee751db4d7"
+    },
+    "Keep the unread indicator with the bell": {
+      "source": "Keep the unread indicator with the bell",
+      "hash": "dba1db66817ff4da"
+    },
+    "Lock alpha to a subscription": {
+      "source": "Lock alpha to a subscription",
+      "hash": "adc026b0f9f56a27"
+    },
+    "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach.": {
+      "source": "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach.",
+      "hash": "e9c40d5143d1cdb5"
+    },
+    "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.": {
+      "source": "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.",
+      "hash": "14f11c2c77491203"
+    },
+    "Long saved handles now wrap within narrow account profiles instead of running off the screen.": {
+      "source": "Long saved handles now wrap within narrow account profiles instead of running off the screen.",
+      "hash": "6e9b0ad5e0f86d17"
+    },
+    "Make alpha subscriptions clearer": {
+      "source": "Make alpha subscriptions clearer",
+      "hash": "a63210e0be4f51a5"
+    },
+    "Manage catch-up items faster": {
+      "source": "Manage catch-up items faster",
+      "hash": "69cd8bbdc476b6e7"
+    },
+    "Navigate recent chats reliably": {
+      "source": "Navigate recent chats reliably",
+      "hash": "739a202e05cc9831"
+    },
+    "Navigate the phone app more clearly": {
+      "source": "Navigate the phone app more clearly",
+      "hash": "5c9748a84dffa7f9"
+    },
+    "Offer a $5 refill to qualifying accounts": {
+      "source": "Offer a $5 refill to qualifying accounts",
+      "hash": "6844eb360c4afd4f"
+    },
+    "On phones, the app menu no longer offers a redundant way back to the agents screen when you’re viewing Library, To-dos, Friends, or Settings. The agents screen keeps the same heading and Apps and tools button across views, and a to-do page now labels its return action “Back to board.”": {
+      "source": "On phones, the app menu no longer offers a redundant way back to the agents screen when you’re viewing Library, To-dos, Friends, or Settings. The agents screen keeps the same heading and Apps and tools button across views, and a to-do page now labels its return action “Back to board.”",
+      "hash": "7c44431ac5948704"
+    },
+    "PR chats can now approve and merge pull requests when requested. Completed actions now appear as complete, while actions waiting for approval remain clearly marked as drafts.": {
+      "source": "PR chats can now approve and merge pull requests when requested. Completed actions now appear as complete, while actions waiting for approval remain clearly marked as drafts.",
+      "hash": "8bbc900dcb964506"
+    },
+    "Review run inputs and return to your place": {
+      "source": "Review run inputs and return to your place",
+      "hash": "181da0163a330a4c"
+    },
+    "Review transfer recipients more easily": {
+      "source": "Review transfer recipients more easily",
+      "hash": "0769506a1ef6655c"
+    },
+    "See the end of your chat above the message box": {
+      "source": "See the end of your chat above the message box",
+      "hash": "4f2b94fa883bab1d"
+    },
+    "See what each workflow run received": {
+      "source": "See what each workflow run received",
+      "hash": "a01c3f8148801985"
+    },
+    "Start with a smaller automatic top-up": {
+      "source": "Start with a smaller automatic top-up",
+      "hash": "89dac0c9faf15c22"
+    },
+    "Swipe a catch-up item left to dismiss it or right to choose when it should return. You can use the same actions from buttons, and saving one item no longer rebuilds the others.": {
+      "source": "Swipe a catch-up item left to dismiss it or right to choose when it should return. You can use the same actions from buttons, and saving one item no longer rebuilds the others.",
+      "hash": "46253115b005c9c2"
+    },
+    "Swipe catch-up items more smoothly": {
+      "source": "Swipe catch-up items more smoothly",
+      "hash": "6d90baac999da9a6"
+    },
+    "Swipe to snooze or dismiss": {
+      "source": "Swipe to snooze or dismiss",
+      "hash": "33338f6ca1f4c851"
+    },
+    "Take action on pull requests from chat": {
+      "source": "Take action on pull requests from chat",
+      "hash": "a578a3e8aaa0e709"
+    },
+    "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header.": {
+      "source": "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header.",
+      "hash": "b5a96605b30a240e"
+    },
+    "The launcher now keeps recently found chats visible while a new search is underway and starts searching with your first letter. This helps people appear sooner instead of the results switching prematurely to the agent list.": {
+      "source": "The launcher now keeps recently found chats visible while a new search is underway and starts searching with your first letter. This helps people appear sooner instead of the results switching prematurely to the agent list.",
+      "hash": "7c7d5794101c8e12"
+    },
+    "The run page, Run history, and recent failures now show workflow run inputs. The Run now form supports keyboard focus and Return to start a run, and returning from a run restores your previous place and sort order.": {
+      "source": "The run page, Run history, and recent failures now show workflow run inputs. The Run now form supports keyboard focus and Return to start a run, and returning from a run restores your previous place and sort order.",
+      "hash": "885f81f5424fa07a"
+    },
+    "The title field grows with your text, and search and link suggestions stay visible. When an epic suggestion appears, the field you're editing stays in place.": {
+      "source": "The title field grows with your text, and search and link suggestions stay visible. When an epic suggestion appears, the field you're editing stays in place.",
+      "hash": "ef0b3e07fea00628"
+    },
+    "The unread dot is now positioned beside the notification bell, so it stays visually connected to the control it describes.": {
+      "source": "The unread dot is now positioned beside the notification bell, so it stays visually connected to the control it describes.",
+      "hash": "a5827666c8b04a1c"
+    },
+    "Update an agent's saved notes": {
+      "source": "Update an agent's saved notes",
+      "hash": "f6e8d5d6b71bcb25"
+    },
+    "Use narrow screens more comfortably": {
+      "source": "Use narrow screens more comfortably",
+      "hash": "285592851a972bad"
+    },
+    "Wait for a pending alpha lock to confirm": {
+      "source": "Wait for a pending alpha lock to confirm",
+      "hash": "da935081eaf14ea3"
+    },
+    "Warnings for blank saved notes now remain visible when you finish editing a different note.": {
+      "source": "Warnings for blank saved notes now remain visible when you finish editing a different note.",
+      "hash": "15ef700f2a1f066a"
+    },
+    "When editing an agent's saved note, choose Cancel or press Escape to keep the original note and leave the editor open. The remove control is available only when the note is closed, and open notes are clearly named for screen readers.": {
+      "source": "When editing an agent's saved note, choose Cancel or press Escape to keep the original note and leave the editor open. The remove control is available only when the note is closed, and open notes are clearly named for screen readers.",
+      "hash": "1e28d9ea0d5cb94e"
+    },
+    "When supported for an account, onboarding now starts automatic top-up offers at $5 instead of $25. Before authorizing a refill, you can review the full charge, including the processing fee.": {
+      "source": "When supported for an account, onboarding now starts automatic top-up offers at $5 instead of $25. Before authorizing a refill, you can review the full charge, including the processing fee.",
+      "hash": "8aefae99cfb7d452"
+    },
+    "When you find a word in a document, the matching text now stays visible in the editor.": {
+      "source": "When you find a word in a document, the matching text now stays visible in the editor.",
+      "hash": "bf41226ff57e6884"
+    },
+    "Work with long agent names more easily": {
+      "source": "Work with long agent names more easily",
+      "hash": "e2a902d49271c7d8"
+    },
+    "You can now change a note directly while creating or editing an agent. Save your changes to update the existing note in place.": {
+      "source": "You can now change a note directly while creating or editing an agent. Save your changes to update the existing note in place.",
+      "hash": "b0e87728cb55b962"
+    },
+    "Navigate Settings on phones": {
+      "hash": "f72fcfc13c1308aa",
+      "source": "Navigate Settings on phones"
+    },
+    "Settings now shows a single back arrow on phones, avoiding duplicate navigation controls and making it clear how to return.": {
+      "hash": "bb7483b2f6fe35d0",
+      "source": "Settings now shows a single back arrow on phones, avoiding duplicate navigation controls and making it clear how to return."
+    },
+    "Show one way back": {
+      "hash": "657159246192c760",
+      "source": "Show one way back"
     },
     "Add a memory": {
       "hash": "1ca019e5ce035355",

@@ -5,7 +5,6 @@ import {
   CONNECTOR_SEND_MAX_BYTES,
   CONNECTOR_SEND_MAX_FILES,
   type ConnectorMessage,
-  ConnectorMessagesPageSchema,
   connectorReplyDraftPath,
   ConnectorReplyDraftSchema,
   sendConnectorMessage,
@@ -35,9 +34,10 @@ import {
 import { latestQueryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
-import { cn } from "@/lib/utils"
+import { AwayLaterButtons, awayQuiet } from "./AwayLater"
 import { AwayReplyBox } from "./AwayReplyBox"
-import { awayQuiet, AwayRow } from "./AwayRow"
+import { awayLatestKey, useAwayLatestMessage } from "./awayLatestMessage"
+import { AwayRow } from "./AwayRow"
 
 /** What one message can carry in the app it goes to. */
 const imageLimits = (provider?: string) =>
@@ -54,9 +54,6 @@ const imageLimits = (provider?: string) =>
           provider === "discord" ? MAX_DISCORD_ATTACHMENT_BYTES : undefined,
       }
 
-/** The newest message, read from the conversation itself each time. */
-const latestKey = (sessionID: string) => ["away-latest-message", sessionID]
-
 export function AwayReplyRow(props: {
   item: AwayAction
   owner: string
@@ -64,6 +61,7 @@ export function AwayReplyRow(props: {
   busy: boolean
   onOpen: () => void
   onClose: () => void
+  onSnooze: () => void
   onClear: () => void
   onOpenChat: () => void
   onHandled: (handled: boolean) => void
@@ -73,14 +71,7 @@ export function AwayReplyRow(props: {
   const { t, locale } = useAppLocale()
   const auth = useAuth()
   const client = useQueryClient()
-  const page = useDittoQuery({
-    queryKey: () => latestKey(props.item.id),
-    url: (uid) =>
-      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(props.item.id)}/messages?limit=1`,
-    schema: ConnectorMessagesPageSchema,
-    staleTime: 15_000,
-    retry: false,
-  })
+  const page = useAwayLatestMessage(() => props.item.id)
   const [sent, setSent] = createSignal<ConnectorMessage>()
   const latest = createMemo(() => sent() ?? latestQueryData(page)?.messages[0])
   const answered = createMemo(() => latest()?.isFromSelf === true)
@@ -213,7 +204,7 @@ export function AwayReplyRow(props: {
     clearGenUIDraft(key)
     // The send is the newest message, whatever the app echoes back.
     setSent({ ...result.ok, isFromSelf: true })
-    void client.invalidateQueries({ queryKey: latestKey(session) })
+    void client.invalidateQueries({ queryKey: awayLatestKey(session) })
     refreshChat()
   }
 
@@ -261,6 +252,7 @@ export function AwayReplyRow(props: {
         busy={props.busy}
         onAction={() => (unread() ? props.onOpenChat() : props.onOpen())}
         onClose={() => props.onClose()}
+        onSnooze={() => props.onSnooze()}
         onClear={() => props.onClear()}
       >
         <AwayReplyBox
@@ -287,14 +279,11 @@ export function AwayReplyRow(props: {
           >
             {t(msg("Open chat"))}
           </button>
-          <button
-            type="button"
-            class={cn(awayQuiet, "md:hidden")}
-            {...busyControlAttrs(props.busy)}
-            onClick={() => props.onClear()}
-          >
-            {t(msg("Skip"))}
-          </button>
+          <AwayLaterButtons
+            busy={props.busy}
+            onSnooze={() => props.onSnooze()}
+            onClear={() => props.onClear()}
+          />
         </AwayReplyBox>
       </AwayRow>
     </Show>

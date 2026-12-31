@@ -261,6 +261,78 @@ describe("NewAgentSheet", () => {
     })
   })
 
+  it.each(["Escape", "Cancel"])(
+    "leaves an open note as it was on %s, with the sheet open (DITTO-5132)",
+    (way) => {
+      render(() => <NewAgentSheet onClose={mocks.onClose} />)
+      typeInto(screen.getByLabelText("Add a note"), "Ship in Sept")
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+      flush()
+      const name = "Edit note Ship in Sept"
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+      const field = screen.getByRole("textbox", { name })
+      typeInto(field, "Something else")
+      expect(screen.queryByRole("button", { name: /^Remove note/ })).toBeNull()
+      if (way === "Escape") fireEvent.keyDown(field, { key: "Escape" })
+      else fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+      flush()
+      expect(field).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name })).toHaveFocus()
+      expect(
+        screen.getByRole("button", { name: "Remove note Ship in Sept" })
+      ).toBeInTheDocument()
+      expect(mocks.onClose).not.toHaveBeenCalled()
+    }
+  )
+
+  it("edits an added note, and creates the agent with the new text (DITTO-5123)", async () => {
+    render(() => <NewAgentSheet onClose={mocks.onClose} />)
+    typeInto(screen.getByLabelText("Add a note"), "Ship date is Sept 21")
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit note Ship date is Sept 21" })
+    )
+    flush()
+    let field = screen.getByRole("textbox", {
+      name: "Edit note Ship date is Sept 21",
+    })
+    expect(field).toHaveFocus()
+    typeInto(field, "Ship date is Sept 12")
+    fireEvent.keyDown(field, { key: "Enter" })
+    flush()
+    const edit = screen.getByRole("button", {
+      name: "Edit note Ship date is Sept 12",
+    })
+    expect(edit).toHaveFocus()
+
+    fireEvent.click(edit)
+    flush()
+    field = screen.getByRole("textbox", {
+      name: "Edit note Ship date is Sept 12",
+    })
+    typeInto(field, " ")
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
+    expect(field).toHaveFocus()
+    expect(field).toHaveAccessibleDescription(
+      "Write something, or cancel to keep the note as it was."
+    )
+    expect(mocks.createThread).not.toHaveBeenCalled()
+
+    typeInto(field, "Ship date is Sept 14")
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
+    await waitFor(() => expect(mocks.createThread).toHaveBeenCalledOnce())
+    expect(mocks.createThread.mock.calls[0][0].thoughtTrainItems).toEqual([
+      expect.objectContaining({
+        label: "Ship date is Sept 14",
+        content: "Ship date is Sept 14",
+      }),
+    ])
+  })
+
   it("uses a clear default agent name when the name is left blank", async () => {
     render(() => <NewAgentSheet onClose={mocks.onClose} />)
 

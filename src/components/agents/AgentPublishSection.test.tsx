@@ -91,7 +91,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings: vi.fn() }))
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: vi.fn(),
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
@@ -246,6 +249,14 @@ describe("AgentPublishSection", () => {
         public_fee_credits: 2_000_000,
       })
     )
+    // In the window: notifications wait until it has closed (DITTO-5049).
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Publish settings saved"
+    )
+    const copyLink = screen.getByRole("button", { name: "Copy talk link" })
+    fireEvent.click(copyLink)
+    await waitFor(() => expect(copyLink).toHaveTextContent("Copied"))
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it("publishes the profile and selected fee together, then unpublishes even with invalid edits", async () => {
@@ -286,6 +297,9 @@ describe("AgentPublishSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }))
     await waitFor(() => expect(screen.queryByText("Talk link")).toBeNull())
     expect(requests.at(-1)?.body).toEqual({ public: false })
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This agent is private again"
+    )
   })
 
   it("marks the field a peer_publish_invalid points at", async () => {

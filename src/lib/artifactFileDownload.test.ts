@@ -66,6 +66,7 @@ describe("artifactFileDownloadName", () => {
       artifactFileDownloadName({ path, fileType: "markdown" })
     expect(named("Docs/zebra-move.txt.md")).toBe("zebra-move.txt")
     expect(named("data.json.md")).toBe("data.json")
+    expect(named("rows.tsv.md")).toBe("rows.tsv")
     expect(named("README.en.md")).toBe("README.en.md")
     expect(named("page.html.md")).toBe("page.html.md")
   })

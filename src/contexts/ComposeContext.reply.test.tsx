@@ -5,6 +5,11 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import { retainedDirtyDrafts } from "@/lib/draftSessionRetention"
+import {
+  loadPendingDeletesForAccount,
+  rememberDeletedMessage,
+  resetPendingMessageDeletesForTesting,
+} from "@/lib/pendingMessageDeletes"
 
 const api = vi.hoisted(() => ({
   save: vi.fn(
@@ -108,6 +113,7 @@ describe("ComposeContext message reply draft durability", () => {
 
   afterEach(() => {
     cleanup()
+    resetPendingMessageDeletesForTesting()
     localStorage.clear()
     retainedDirtyDrafts.clear()
   })
@@ -310,6 +316,92 @@ describe("ComposeContext message reply draft durability", () => {
       role: "assistant",
       available: false,
       preview: "",
+    })
+  })
+
+  describe("when the message being replied to is deleted here", () => {
+    const [thread, setThread] = createSignal<string | null>("main")
+    const reply = (pairID: string) => ({
+      pairID,
+      role: "assistant" as const,
+      preview: "MARIGOLD-73",
+      author: "Ditto",
+    })
+    const gone = (pairID: string) => ({
+      pairID,
+      role: "assistant",
+      preview: "",
+      available: false,
+    })
+    const open = (id: string) => {
+      setThread(id)
+      flush()
+    }
+    const remove = (pairID: string) => {
+      rememberDeletedMessage(pairID)
+      flush()
+    }
+
+    beforeEach(() => {
+      setThread("main")
+      flush()
+      currentUser = () => ({ uid: "user-a" })
+      currentVersion = () => 1
+      activeThread = thread
+      activeKg = () => ""
+      loadPendingDeletesForAccount("user-a")
+    })
+
+    it("marks the reply unavailable at once and keeps the text", () => {
+      const { compose } = mountComposer()
+      compose.setMessage("My answer")
+      compose.beginMessageReply(reply("pair-1"))
+      flush()
+
+      remove("pair-2")
+      expect(compose.replyingTo()).toEqual(reply("pair-1"))
+
+      remove("pair-1")
+      expect(compose.replyingTo()).toEqual(gone("pair-1"))
+      expect(compose.message()).toBe("My answer")
+
+      compose.clearMessageReply()
+      flush()
+      expect(compose.replyingTo()).toBeNull()
+      expect(compose.message()).toBe("My answer")
+    })
+
+    it("marks a reply waiting in another chat", () => {
+      const { compose } = mountComposer()
+      compose.setMessage("My answer")
+      compose.beginMessageReply(reply("pair-1"))
+      flush()
+
+      open("thread-b")
+      expect(compose.replyingTo()).toBeNull()
+      remove("pair-1")
+      open("main")
+
+      expect(compose.message()).toBe("My answer")
+      expect(compose.replyingTo()).toEqual(gone("pair-1"))
+    })
+
+    it("marks the reply of a draft set aside during an edit", () => {
+      const { compose } = mountComposer()
+      compose.setMessage("My answer")
+      compose.beginMessageReply(reply("pair-1"))
+      flush()
+      compose.beginMessageEdit("pair-9", "Sent earlier")
+      flush()
+
+      remove("pair-1")
+      expect(compose.replyingTo()).toBeNull()
+      expect(compose.message()).toBe("Sent earlier")
+
+      compose.cancelMessageEdit()
+      flush()
+      expect(compose.message()).toBe("My answer")
+      expect(compose.replyingTo()).toEqual(gone("pair-1"))
     })
   })
 })

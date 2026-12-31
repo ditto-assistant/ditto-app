@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Delete memories from any Space",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Delete a memory from its Space",
+          "description": "You can now delete a memory from its Space, including Spaces outside Personal. If Ditto can’t delete it, the progress message now clears so it doesn’t appear stuck."
+        }
+      ]
+    }
+  ]
+}

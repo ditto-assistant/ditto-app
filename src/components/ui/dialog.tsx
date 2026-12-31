@@ -329,6 +329,14 @@ function DialogHeader(props: ComponentProps<"div">) {
   )
 }
 
+/**
+ * Holds a dialog's result text and its footer, and keeps both in view when the
+ * rest is taller than the dialog. A direct child of `DialogContent`.
+ */
+function DialogPinnedActions(props: { children?: JSX.Element }) {
+  return <div data-slot="dialog-pinned-actions">{props.children}</div>
+}
+
 function DialogFooter(props: ComponentProps<"div">) {
   const local = props
   const rest = omit(props, "class")
@@ -381,6 +389,7 @@ export {
   DialogFooter,
   DialogHeader,
   DialogOverlay,
+  DialogPinnedActions,
   DialogPortal,
   DialogTitle,
   DialogTrigger,

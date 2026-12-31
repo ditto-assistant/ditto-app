@@ -1,3 +1,19 @@
+/** Whether focusing a text box now would pop up an on-screen keyboard. */
+const wouldOpenKeyboard = (event?: MouseEvent): boolean =>
+  event?.detail !== 0 && !!window.matchMedia?.("(pointer: coarse)").matches
+
+/**
+ * Puts the cursor in the "Other" box that was just opened, so the answer can
+ * be typed right away. A tap on a touch screen leaves focus where it is.
+ */
+export function focusGenUIOther(
+  field: HTMLElement | null | undefined,
+  event?: MouseEvent
+): void {
+  if (wouldOpenKeyboard(event)) return
+  field?.querySelector<HTMLInputElement>(".gen-ui-other")?.focus()
+}
+
 /**
  * Moves focus to one question of a Gen UI card: the "Other" box when that is
  * what needs an answer, else the picked choice, else the first control.
@@ -23,9 +39,7 @@ export function focusGenUIField(
       "input, textarea, select, [role=radio], [role=checkbox]"
     )
   const opensKeyboard =
-    event?.detail !== 0 &&
-    window.matchMedia?.("(pointer: coarse)").matches &&
-    control?.matches("input, textarea")
+    control?.matches("input, textarea") && wouldOpenKeyboard(event)
   if (control && !opensKeyboard) {
     control.focus()
     return

@@ -11,6 +11,7 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { notifyError } from "@/lib/errors"
+import { forgetTodoDrafts } from "@/lib/todoDrafts"
 import Todos from "./Todos"
 
 // The real hooks run against this board, so cards are refetched and redrawn as
@@ -134,7 +135,11 @@ beforeEach(async () => {
   ))
   await screen.findByText("Alpha")
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  forgetTodoDrafts("alice")
+  forgetTodoDrafts("bob")
+})
 
 const submit = (title: string) => {
   const box = screen.getByLabelText<HTMLInputElement>("New to-do")

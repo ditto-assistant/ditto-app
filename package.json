@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.521.0",
+  "version": "3.535.4",
   "private": true,
   "license": "Apache-2.0",
   "workspaces": [
@@ -166,6 +166,7 @@
     "desktop:build:grok": "node scripts/desktop/bundle-grok.mjs",
     "desktop:build:memory-harness": "node scripts/desktop/build-memory-harness.mjs",
     "desktop:build:computer": "node scripts/desktop/build-computer-sidecar.mjs --with-engine",
+    "desktop:build:computer:dev": "node scripts/desktop/build-computer-sidecar.mjs --with-engine --dev",
     "desktop:build:browser-launcher": "node scripts/desktop/build-browser-launcher.mjs",
     "desktop:build:security-key": "node scripts/desktop/build-security-key-helper.mjs",
     "desktop:build:device-key": "node scripts/desktop/build-device-key-helper.mjs",

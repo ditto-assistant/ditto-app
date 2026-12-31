@@ -63,6 +63,12 @@ const memoryShareState = vi.hoisted(() => ({
 vi.mock("@/hooks/useMemoryShare", () => ({
   useMemoryShare: () => memoryShareState.value,
 }))
+const workflowNames = vi.hoisted(() => ({
+  value: {} as Record<string, string>,
+}))
+vi.mock("@/hooks/useWorkflowMentionName", () => ({
+  useWorkflowMentionName: (id: () => string) => () => workflowNames.value[id()],
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: copyTextToClipboardMock,
 }))
@@ -1241,6 +1247,20 @@ describe("memory references in history", () => {
       isError: false,
       data: { shareId: id, title: "Garden plan" },
     }
+  })
+
+  it("shows a sent workflow mention under the workflow's real name", async () => {
+    const token = "qa-test-2026-12-31-plan-text-1a2b3c4d"
+    const name = "QA test 2026-12-31 <plan> & text"
+    workflowNames.value = { [token]: name }
+    const { container } = render(() => (
+      <MarkdownRenderer>{`@workflow:${token} and @workflow:gone-9f8e7d6c`}</MarkdownRenderer>
+    ))
+    const chips = container.querySelectorAll(".integration-mention-workflow")
+    await waitFor(() => expect(chips[0].textContent).toBe(name))
+    expect(chips[0]).toHaveAttribute("aria-label", `Workflow: ${name}`)
+    // One that can't be read keeps the name its token holds.
+    expect(chips[1].textContent).toBe("Gone")
   })
 
   it("renders a sent @memory token as a titled chip linking to its share", async () => {

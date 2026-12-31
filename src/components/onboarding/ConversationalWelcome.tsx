@@ -338,6 +338,15 @@ export default function ConversationalWelcome(props: {
         </div>
       </div>
 
+      {/* The person's answer shows at once, whichever setup follows it. */}
+      <Show when={props.phase === "agreed"}>
+        <div class="ditto-welcome__reply" data-testid="consent-agreed">
+          <p class="ditto-welcome__bubble is-user is-last">
+            <BrandIcon name="check" size={16} />
+            <T>I agree</T>
+          </p>
+        </div>
+      </Show>
       <Show when={props.phase === "agreed" && setup.variant() !== "pending"}>
         <Show
           when={setupChat()}
@@ -351,12 +360,6 @@ export default function ConversationalWelcome(props: {
                   element={controlExposureTarget}
                 />
               </Show>
-              <div class="ditto-welcome__reply" data-testid="consent-agreed">
-                <p class="ditto-welcome__bubble is-user is-last">
-                  <BrandIcon name="check" size={16} />
-                  <T>I agree</T>
-                </p>
-              </div>
               <SetupNameStep state={fallbackNameStep} />
               <Show when={!fallbackNameStep.holding()}>
                 <SetupEmailStep state={fallbackEmailStep} />

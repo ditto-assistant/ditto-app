@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer avatar customization",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save avatar changes reliably",
+          "description": "Saving an agent’s avatar now avoids duplicate saves, and avatar shape and color choices use localized labels."
+        }
+      ]
+    }
+  ]
+}

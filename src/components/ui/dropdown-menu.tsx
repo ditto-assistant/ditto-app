@@ -1,20 +1,44 @@
 import { DropdownMenu as DropdownMenuPrimitive } from "@kobalte/core/dropdown-menu"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-solid"
-import { omit } from "solid-js"
+import { createContext, createSignal, omit, useContext } from "solid-js"
 
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { useDialogOverlayMount } from "@/lib/overlayMount"
+import { watchBottomEdge } from "@/lib/scrollEdges"
 import { cn } from "@/lib/utils"
 import type { ComponentProps } from "@solidjs/web"
 
+/** Tells the menu which kind of pointer pressed its trigger last. */
+const TriggerPressContext = createContext<(pointerType: string) => void>(
+  () => {}
+)
+
 /**
- * Pass-through root. Kobalte takes popper `placement` here (not on the
- * content), e.g. "top-end" for a trigger anchored to the bottom of the
- * viewport, alongside controlled `open` / `onOpenChange`.
+ * Kobalte takes popper `placement` here (not on the content), e.g. "top-end"
+ * for a trigger anchored to the bottom of the viewport, alongside controlled
+ * `open` / `onOpenChange`.
+ *
+ * A menu opened by touch that fits on neither side of its trigger slides over
+ * it, so a phone shows the whole menu. Touch only: a mouse opens the menu on
+ * press, and its release would pick whichever item landed under the pointer.
  */
 function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive>) {
-  return <DropdownMenuPrimitive {...props} />
+  const [touched, setTouched] = createSignal(false)
+  return (
+    <TriggerPressContext value={(type) => setTouched(type === "touch")}>
+      <DropdownMenuPrimitive overlap={touched()} {...props} />
+    </TriggerPressContext>
+  )
 }
+
+/**
+ * A menu too tall for the screen scrolls, and its scrollbar hides until used.
+ * Fade its bottom edge while there is more below, and keep an item reached by
+ * keyboard clear of the fade.
+ */
+const markMenuEdge = (menu: HTMLElement) => void watchBottomEdge(menu)
+const MENU_EDGE_FADE =
+  "data-scroll-end:scroll-pb-10 data-scroll-end:after:pointer-events-none data-scroll-end:after:sticky data-scroll-end:after:-bottom-2 data-scroll-end:after:-mx-1.5 data-scroll-end:after:-mt-10 data-scroll-end:after:block data-scroll-end:after:h-10 data-scroll-end:after:bg-inherit data-scroll-end:after:mask-t-from-0% data-scroll-end:after:content-['']"
 
 /** Inside a dialog, joins the dialog's layer unless `mount` says otherwise. */
 function DropdownMenuPortal(
@@ -33,9 +57,19 @@ function DropdownMenuTrigger(
   props: ComponentProps<typeof DropdownMenuPrimitive.Trigger>
 ) {
   const local = props
-  const rest = omit(props, "children")
+  const rest = omit(props, "children", "ref")
+  const pressed = useContext(TriggerPressContext)
   return (
-    <DropdownMenuPrimitive.Trigger {...rest}>
+    <DropdownMenuPrimitive.Trigger
+      ref={[
+        (trigger: HTMLElement) =>
+          trigger.addEventListener("pointerdown", (event) =>
+            pressed(event.pointerType)
+          ),
+        local.ref,
+      ]}
+      {...rest}
+    >
       {local.children}
     </DropdownMenuPrimitive.Trigger>
   )
@@ -49,7 +83,7 @@ function DropdownMenuContent(
   }
 ) {
   const local = props
-  const rest = omit(props, "class", "gapSize", "children", "mount")
+  const rest = omit(props, "class", "gapSize", "children", "mount", "ref")
   const overlayMount = useDialogOverlayMount() ?? getInteractiveOverlayRoot()
   return (
     // Inside a dialog, mount into the dialog's own layer so the menu paints
@@ -62,10 +96,12 @@ function DropdownMenuContent(
     // actions collapse into this menu (the inline buttons are desktop-only).
     <DropdownMenuPrimitive.Portal mount={local.mount ?? overlayMount}>
       <DropdownMenuPrimitive.Content
+        ref={[markMenuEdge, local.ref]}
         data-slot="dropdown-menu-content"
         gapSize={local.gapSize ?? 4}
         class={cn(
           "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[min(12rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
+          MENU_EDGE_FADE,
           local.class
         )}
         {...rest}
@@ -278,7 +314,7 @@ function DropdownMenuSubContent(
   props: ComponentProps<typeof DropdownMenuPrimitive.SubContent>
 ) {
   const local = props
-  const rest = omit(props, "class", "children")
+  const rest = omit(props, "class", "children", "ref")
   const mount = useDialogOverlayMount() ?? getInteractiveOverlayRoot()
   return (
     // Same portal as DropdownMenuContent, and for a second reason: the parent
@@ -287,9 +323,11 @@ function DropdownMenuSubContent(
     // the viewport. Left unportalled it lands off-screen next to a sidebar.
     <DropdownMenuPrimitive.Portal mount={mount}>
       <DropdownMenuPrimitive.SubContent
+        ref={[markMenuEdge, local.ref]}
         data-slot="dropdown-menu-sub-content"
         class={cn(
           "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[min(12rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
+          MENU_EDGE_FADE,
           local.class
         )}
         {...rest}

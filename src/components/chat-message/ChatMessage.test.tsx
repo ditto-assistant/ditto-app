@@ -139,9 +139,13 @@ vi.mock("./MessagePartsRenderer", () => ({
     answerBubble?: boolean
     agentId?: string
     liveProgress?: { summary: string; step?: number; total?: number }
+    keepsLiteralTags?: boolean
+    typed?: boolean
   }) => (
     <div
       data-testid="message-parts"
+      data-keeps-literal-tags={String(!!props.keepsLiteralTags)}
+      data-typed={String(!!props.typed)}
       data-agent-id={props.agentId ?? ""}
       data-streaming={String(!!props.isMessageStreaming)}
       data-hide-tool-details={String(!!props.hideToolDetails)}
@@ -513,6 +517,26 @@ describe("ChatMessage", () => {
     const row = mark.closest(".chat-message-row")
     expect(row).toHaveClass("items-start")
     expect(row).not.toHaveClass("items-end")
+  })
+
+  it("keeps text in angle brackets in a workflow's report (DITTO-5067)", () => {
+    const text = "**Digest — Completed**\n\nTitle: R&D <plan>"
+    const draw = (source?: string) =>
+      render(() => (
+        <ChatMessage
+          inputParts={[{ type: "text", content: text }]}
+          timestamp={new Date("2026-12-31T12:00:00Z")}
+          isUser
+          isAgentSaved={source === "notification"}
+          source={source}
+          menuProps={{ id: "message-1" }}
+        />
+      ))
+        .container.querySelector("[data-testid='message-parts']")
+        ?.getAttribute("data-keeps-literal-tags")
+    expect(draw("notification")).toBe("true")
+    // Only Ditto's own notices: other messages are drawn as before.
+    expect(draw()).toBe("false")
   })
 
   it("uses recorded MCP branding without a rollout flag", () => {
@@ -914,6 +938,7 @@ describe("ChatMessage", () => {
     screen.getByTestId("delete-button").click()
     expect(confirmMemoryDeletionMock).toHaveBeenCalledWith("message-shared", {
       kgID: "app_company_owner",
+      kind: "message",
     })
 
     screen.getByTestId("edit-button").click()
@@ -1384,6 +1409,29 @@ describe("compact conversation metadata", () => {
       )
     }
   )
+})
+
+describe("text from the message box", () => {
+  it.each([
+    ["a person's message", {}, "true"],
+    ["an agent's message", { messageOrigin: "mcp" }, "false"],
+    ["a saved memory", { isAgentSaved: true }, "false"],
+    ["Ditto's notice", { source: "notification" }, "false"],
+  ])("%s", (_, extra, typed) => {
+    render(() => (
+      <ChatMessage
+        isUser
+        inputParts={[{ type: "text", content: "2*3*4" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "typed-message" }}
+        {...extra}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-typed",
+      typed
+    )
+  })
 })
 
 describe("MCP message delivery provenance", () => {

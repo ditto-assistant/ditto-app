@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover from media loading issues",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry media that fails to load",
+          "description": "Images that have already loaded stay visible in chat search. If other media fails to load, you can retry it instead of losing access to it."
+        }
+      ]
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import {
   addComposerMention,
   composerMentionDisplayToken,
   serializeComposerMentions,
+  workflowForMention,
   workflowMentionToken,
 } from "@/lib/contextMentions"
 import {
@@ -45,6 +46,21 @@ describe("a workflow picked in the composer", () => {
     expect(display.accessibleLabel).toBe(
       "Workflow: Weekly review with questions"
     )
+  })
+
+  it("is found again by its token, or by its id after a rename", () => {
+    const sent = workflowMentionToken("QA <plan> & text", id).slice(
+      "@workflow:".length
+    )
+    const flow = { id, name: "QA <plan> & text" }
+    const other = { id: "9f8e7d6c-0000", name: "QA <plan> & text" }
+    expect(workflowForMention(sent, [other, flow])).toBe(flow)
+    const renamed = { id, name: "Weekly plan" }
+    expect(workflowForMention(sent, [other, renamed])).toBe(renamed)
+    expect(workflowForMention(sent, [other])).toBeUndefined()
+    // Two that share the id part: no guess.
+    const twin = { id: "1a2b3c4d-ffff", name: "Twin" }
+    expect(workflowForMention(sent, [renamed, twin])).toBeUndefined()
   })
 
   // Both read "@Weekly review" in the composer, so only one of them can be

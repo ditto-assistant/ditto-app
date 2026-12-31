@@ -6,8 +6,13 @@ import {
   flush,
   Show,
 } from "solid-js"
+import { Shirt } from "lucide-solid"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { toast } from "@/lib/toast"
 import { msg, T, useT } from "@/i18n"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
@@ -22,6 +27,10 @@ import PixelAvatar, {
   type PixelShape,
   storedPixelLook,
 } from "@/components/shell/PixelAvatar"
+import {
+  nextOutfit,
+  type PixelProp,
+} from "@/components/shell/pixelAvatarCustomization"
 import { PixelAvatarPicker } from "./PixelAvatarPicker"
 import {
   closeCustomizeAgentModal,
@@ -38,12 +47,18 @@ import "./CustomizeAgentModal.css"
  */
 const RESERVED_MAIN_PLACEHOLDERS = new Set(["Main Agent", "New Chat"])
 
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 export function CustomizeAgentModal() {
   const t = useT()
-  const updateAgent = useUpdateChatAgent()
+  const updateAgent = useUpdateChatAgent({ notify: false })
 
   const target = () => customizeAgentTarget()
   const isOpen = () => target() !== null
+  const failure = createDialogFailure(target)
   const isMain = () => target()?.agent.kind === "main"
   const isPixelAgent = () => {
     const agent = target()?.agent
@@ -54,6 +69,7 @@ export function CustomizeAgentModal() {
 
   const [name, setName] = createSignal("")
   const nameErrorId = createUniqueId()
+  const outfitStatusId = createUniqueId()
   const [nameInvalid, setNameInvalid] = createSignal(false)
   const [initialName, setInitialName] = createSignal("")
   const [pickedColor, setColor] = createSignal<PixelColor | undefined>(
@@ -62,6 +78,8 @@ export function CustomizeAgentModal() {
   const [pickedShape, setShape] = createSignal<PixelShape | undefined>(
     undefined
   )
+  // Every outfit the button has put on, the current one last.
+  const [triedOutfits, setTriedOutfits] = createSignal<PixelProp[]>([])
   const [saving, setSaving] = createSignal(false)
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -84,6 +102,7 @@ export function CustomizeAgentModal() {
       setInitialName(main ? seedName || "Main Ditto" : seedName.trim())
       setColor(undefined)
       setShape(undefined)
+      setTriedOutfits([])
       setSaving(false)
 
       if (focusField === "name") {
@@ -121,9 +140,35 @@ export function CustomizeAgentModal() {
   })
   const color = () => pickedColor() ?? defaultLook()?.color ?? "tide"
   const shape = () => pickedShape() ?? defaultLook()?.shape ?? "round"
-  const avatarChanged = () =>
+  const bodyChanged = () =>
     isPixelAgent() &&
     (color() !== defaultLook()?.color || shape() !== defaultLook()?.shape)
+  const pickedOutfit = () => triedOutfits().at(-1)
+  const wornOutfit = () => pickedOutfit() ?? defaultLook()?.prop ?? "none"
+  const outfitLabels: Record<PixelProp, () => string> = {
+    none: () => t(msg("No accessories")),
+    headset: () => t(msg("Headset with microphone")),
+    readers: () => t(msg("Reading glasses")),
+    beret: () => t(msg("Beret")),
+    cansmax: () => t(msg("Over-ear headphones")),
+    bowtie: () => t(msg("Bow tie")),
+    scholar: () => t(msg("Graduation cap")),
+    tie: () => t(msg("Necktie")),
+    hoodie: () => t(msg("Hoodie")),
+    toque: () => t(msg("Chef’s hat")),
+    hardhat: () => t(msg("Hard hat")),
+  }
+  const outfitChanged = () =>
+    isPixelAgent() && wornOutfit() !== defaultLook()?.prop
+  const avatarChanged = () => bodyChanged() || outfitChanged()
+  // Main Ditto never wears anything.
+  const canChangeClothes = () => isPixelAgent() && !isMain()
+  const changeClothes = () => {
+    const tried = triedOutfits()
+    const worn = tried.length ? tried : [wornOutfit()]
+    const next = nextOutfit(worn)
+    setTriedOutfits(worn.includes(next) ? [next] : [...worn, next])
+  }
 
   // Save stays disabled until something actually changed, and (for regular
   // agents) while the name is empty, matching the Edit agent dialog.
@@ -158,13 +203,20 @@ export function CustomizeAgentModal() {
     // Only send fields the user actually edited so concurrent updates to
     // untouched fields on another surface are never overwritten.
     const sendName = nameChanged()
+    const avatar = {
+      ...(bodyChanged() ? { color: color(), shape: shape() } : {}),
+      ...(outfitChanged() ? { outfit: wornOutfit() } : {}),
+    }
     const sendAvatar = avatarChanged()
 
     // Preserve the target agent's own graph scope explicitly: an empty kgId
     // means the personal graph, never "inherit whichever Space is active".
     const kg = agent.kgId || undefined
 
+    const failed = failure.begin()
     setSaving(true)
+    // Commit the pending state before the async mutation starts a transition.
+    flush()
     try {
       // @tanstack/solid-query v6: mutate() returns Promise<ChatAgent> directly.
       await updateAgent.mutate({
@@ -172,15 +224,15 @@ export function CustomizeAgentModal() {
         kg,
         input: {
           ...(sendName ? { name: nextName() } : {}),
-          ...(sendAvatar ? { avatar: { color: color(), shape: shape() } } : {}),
+          ...(sendAvatar ? { avatar } : {}),
         },
       })
       toast.success(
         isMain() ? t(msg("Ditto updated")) : t(msg("Agent updated"))
       )
       closeCustomizeAgentModal()
-    } catch {
-      // useUpdateChatAgent's onError already toasts the failure.
+    } catch (error) {
+      failed(error, { operation: t(msg("Failed to update agent")) })
     } finally {
       setSaving(false)
     }
@@ -230,14 +282,35 @@ export function CustomizeAgentModal() {
                       : ""
                   }
                   size={88}
-                  // Only an avatar edit replaces the stored Paper accessories.
-                  paperLook={
-                    avatarChanged()
-                      ? undefined
-                      : storedPaperLook(current().agent.metadata.avatar)
-                  }
-                  pixelLook={{ color: color(), shape: shape() }}
+                  // A color or shape edit leaves the stored Paper accessories intact.
+                  paperLook={storedPaperLook(current().agent.metadata.avatar)}
+                  pixelLook={{
+                    color: color(),
+                    shape: shape(),
+                    outfit:
+                      pickedOutfit() ??
+                      storedPixelLook(current().agent.metadata.avatar)?.outfit,
+                  }}
+                  still
                 />
+                <Show when={canChangeClothes()}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={saving()}
+                    data-testid="customize-agent-new-clothes"
+                    aria-describedby={outfitStatusId}
+                    onKeyDown={preventRepeatedEnter}
+                    onClick={changeClothes}
+                  >
+                    <Shirt class="size-4" aria-hidden="true" />
+                    <T>New clothes</T>
+                  </Button>
+                  <span id={outfitStatusId} role="status" class="sr-only">
+                    {outfitLabels[wornOutfit()]()}
+                  </span>
+                </Show>
               </div>
             )}
           </Show>
@@ -254,7 +327,7 @@ export function CustomizeAgentModal() {
                 : t(msg("Name your agent"))
             }
             value={name()}
-            disabled={saving()}
+            readonly={saving()}
             maxlength={120}
             aria-invalid={nameInvalid() ? "true" : undefined}
             aria-describedby={nameInvalid() ? nameErrorId : undefined}
@@ -267,8 +340,9 @@ export function CustomizeAgentModal() {
             }}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.isComposing) return
-              // Modified Enter can also trigger the form's implicit submit.
+              // Modified or repeated Enter can trigger the form's implicit submit.
               if (
+                event.repeat ||
                 isComposingKey(event) ||
                 event.shiftKey ||
                 event.altKey ||
@@ -297,6 +371,8 @@ export function CustomizeAgentModal() {
             />
           </Show>
 
+          <DialogFailure failure={failure.current()} class="w-full" />
+
           <div class="customize-agent-modal__footer">
             <Button
               type="button"
@@ -313,6 +389,7 @@ export function CustomizeAgentModal() {
               size="sm"
               disabled={!canSave()}
               data-testid="customize-agent-save"
+              onKeyDown={preventRepeatedEnter}
             >
               <Show when={saving()} fallback={<T>Save</T>}>
                 <T>Saving…</T>

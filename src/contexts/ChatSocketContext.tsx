@@ -109,6 +109,7 @@ import {
   invalidateConnectorQuery,
   isPairFinalizedEvent,
   isTerminalQueueMessage,
+  joinedTurnIDOf,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -120,6 +121,7 @@ import {
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
 import {
+  refreshAgentDirectoryAfterDeletes,
   refreshAgentDirectoryHeads,
   refreshSessionsKeepingDirectoryPages,
 } from "@/hooks/useChatAgentDirectory"
@@ -739,6 +741,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       operation: t(msg("Something went wrong with the chat connection.")),
       where: "Chat connection",
       transient: true,
+      background: true,
     })
   }
 
@@ -845,6 +848,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       conversation.invalidateAllConversations()
     }
   )
+
+  // The socket says nothing about a deleted message, so the agent pane's
+  // latest messages are re-read here.
+  onCleanup(refreshAgentDirectoryAfterDeletes(queryClient))
 
   // ONE socket per authed app session: create on sign-in, close on sign-out.
   // Keyed on the uid VALUE (not the user object identity) so auth-token
@@ -1065,6 +1072,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (snapshotPatches) {
           applyQueuePatches(snapshotPatches)
           for (const link of queueSnapshotCompletedPairs(event)) {
+            if (link.joinedTurnID) {
+              conversation.discardCommandMessage(
+                link.agentID,
+                link.graphID,
+                link.turnID
+              )
+              continue
+            }
             conversation.adoptQueuedTurnPair?.(
               link.agentID,
               link.graphID,
@@ -1077,6 +1092,38 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         const messagePatches = planQueueMessage(event)
         if (messagePatches) {
           applyQueuePatches(messagePatches)
+        }
+
+        if (event.type === "message") {
+          const sessionID = event.agentID || event.threadID
+          const turnID = event.turnID || event.messageID || event.id
+          const joinedTurnID = joinedTurnIDOf(event)
+          if (joinedTurnID && sessionID && turnID) {
+            // This message was put into the reply of the turn that was running
+            // when it was sent. It has no reply of its own to settle here.
+            if (isTerminalQueueMessage(event)) {
+              conversation.discardCommandMessage(
+                sessionID,
+                event.graphID,
+                turnID
+              )
+            } else {
+              conversation.addRemoteUserMessage?.(
+                sessionID,
+                {
+                  id: turnID,
+                  clientMessageID: event.clientMessageID,
+                  content: event.content,
+                },
+                event.graphID,
+                { turnID: joinedTurnID }
+              )
+            }
+            return
+          }
+          // The reply it had joined ended without it: it runs by itself.
+          if (turnID && event.status !== "queued")
+            conversation.releaseJoinedMessage?.(turnID)
         }
 
         // A Code continuation starts with this exact durable queue row before
@@ -1233,6 +1280,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               turnKey
             )
             const adoptedTurnID = streamPlan.identity?.turnID
+            if (adoptedTurnID)
+              conversation.releaseJoinedMessage?.(adoptedTurnID)
             const adoptedLocal =
               singleSendGuardEnabled() && event.clientMessageID && adoptedTurnID
                 ? (conversation.adoptSendingCommandMessage?.(
@@ -1314,6 +1363,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               )
               announceStrongestModel(streamPlan.data, t)
             }
+          } else if (streamPlan.phase === "user-message") {
+            conversation.addRemoteUserMessage?.(
+              streamPlan.sessionId,
+              streamPlan.data,
+              streamPlan.graphId,
+              streamPlan.identity
+            )
           } else if (streamPlan.phase === "tool-call-progress") {
             conversation.addRemoteToolCallProgress(
               streamPlan.sessionId,

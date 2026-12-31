@@ -152,6 +152,8 @@ interface FilesDirectory {
   toggleStarred: (artifact: AgentArtifact) => void
   folderFilter: Accessor<string | null>
   folderOptions: Accessor<string[]>
+  /** Folders of every loose file loaded so far, whatever the tab or filters. */
+  knownFolders: Accessor<string[]>
   selectFolderFilter: (folder: string | null) => void
   filtersActive: Accessor<boolean>
   clearFilters: () => void
@@ -522,7 +524,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return () => clearTimeout(timer)
   })
   const artifactsQuery = useRecentArtifactsInfinite({
-    enabled: () => directoryActive() && !settling(),
+    // Stays on while a search settles: the key keeps the last settled term, so
+    // nothing extra is fetched. Turning it off let a tab change pass through a
+    // key with no data, and the cached list opened next then kept showing the
+    // previous search's rows (DITTO-5054, DITTO-5055).
+    enabled: directoryActive,
     pageSize: () => 100,
     // Legacy standalone apps were stored at apps/*.html without projectDir.
     // Ask narrowly for that path family; the user's Projects search remains a
@@ -1611,6 +1617,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               "json",
               "md",
               "ts",
+              "tsv",
               "txt",
             ].includes(extension?.toLowerCase() ?? ""))
         const textArtifactType =
@@ -1838,6 +1845,20 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
           [...new Set(fetchedArtifacts().map(fileFolder))].sort((left, right) =>
             left.localeCompare(right)
           ),
+        knownFolders: () =>
+          [
+            ...new Set(
+              folderArtifacts()
+                // A project's folders belong to its code, and bookmarks
+                // aren't files.
+                .filter(
+                  (artifact) =>
+                    !artifact.metadata?.projectDir &&
+                    artifactMatchesCategory(artifact, "all")
+                )
+                .map(fileFolder)
+            ),
+          ].sort((left, right) => left.localeCompare(right)),
         selectFolderFilter: setFolderFilter,
         filtersActive,
         clearFilters,

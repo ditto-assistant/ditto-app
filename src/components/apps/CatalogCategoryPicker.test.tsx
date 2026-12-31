@@ -12,6 +12,23 @@ import { createHotkey } from "@/lib/hotkeys"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 afterEach(cleanup)
 describe("full catalog category picker", () => {
+  it("wraps long category names beside the selected checkmark", async () => {
+    render(() => (
+      <CatalogCategoryPicker
+        value="communication"
+        options={[{ value: "communication", label: "Communication" }]}
+        onChange={vi.fn()}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /App category/ }))
+    const option = await screen.findByRole("button", {
+      name: "Communication",
+      pressed: true,
+    })
+    expect(option.querySelector("span")).toHaveClass("min-w-0", "wrap-anywhere")
+    expect(option.querySelector("svg")).toHaveClass("shrink-0")
+  })
+
   it("prevents held Enter from reopening the category picker", async () => {
     render(() => (
       <CatalogCategoryPicker

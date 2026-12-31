@@ -1,5 +1,13 @@
 import { queryData } from "@/lib/queryData"
-import { Globe, Link2, Loader2, Network, UserPlus, Users } from "lucide-solid"
+import {
+  Check,
+  Globe,
+  Link2,
+  Loader2,
+  Network,
+  UserPlus,
+  Users,
+} from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type {
   AgentArtifactShareState,
@@ -7,6 +15,10 @@ import type {
 } from "@/api/artifactShares"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import {
   Dialog,
   DialogContent,
@@ -31,6 +43,7 @@ import {
 import { useFriends } from "@/hooks/useFriends"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { msg, T, useT, Var } from "@/i18n"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { handleRefusalMessage } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 
@@ -69,7 +82,7 @@ export interface ShareVisibilityControlProps {
 const modeLabel = (props: ShareVisibilityControlProps) => {
   if (!props.published) return msg("Publish")
   if (props.visibility === "friends") return msg("Friends")
-  if (props.visibility === "shared") return msg("Specific")
+  if (props.visibility === "shared") return msg("Specific friends")
   if (props.visibility === "unlisted") return msg("Unlisted")
   return msg("Public")
 }
@@ -97,7 +110,6 @@ function ShareAccessDialog(props: {
   onOpenChange: (open: boolean) => void
   shareId: string
   publicUrl: string
-  onCopyLink: (url: string) => void
 }) {
   const t = useT()
   const friendsQuery = useFriends()
@@ -106,8 +118,12 @@ function ShareAccessDialog(props: {
     () => props.shareId,
     () => props.open
   )
-  const grantAccess = useGrantShareAccess()
-  const revokeAccess = useRevokeShareAccess()
+  const failure = createDialogFailure(() => props.open && props.shareId)
+  const linkCopy = createCopyFeedback()
+  // One change at a time: the boxes are disabled while one is saving.
+  let failed: ReturnType<typeof failure.begin> | undefined
+  const grantAccess = useGrantShareAccess((...args) => failed?.(...args))
+  const revokeAccess = useRevokeShareAccess((...args) => failed?.(...args))
 
   const friends = createMemo(() => queryData(friendsQuery) ?? [])
   const grants = createMemo(() => queryData(grantsQuery) ?? [])
@@ -129,6 +145,7 @@ function ShareAccessDialog(props: {
   // Friends who never claimed a username are granted by uid (FB-153).
   const toggleFriend = (uid: string, username: string) => {
     const grant = grantForUid(uid)
+    failed = failure.begin()
     if (grant) {
       revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
     } else if (username) {
@@ -139,6 +156,7 @@ function ShareAccessDialog(props: {
   }
   const toggleGroup = (appID: string, kgID: string) => {
     const grant = grantForGroup(appID, kgID)
+    failed = failure.begin()
     if (grant) {
       revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
     } else {
@@ -278,13 +296,25 @@ function ShareAccessDialog(props: {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => props.onCopyLink(props.publicUrl)}
+              onClick={async () => {
+                failure.clear()
+                if (!(await linkCopy.copy(props.publicUrl)))
+                  failure.show(t(msg("Failed to copy link")))
+              }}
             >
-              <Link2 class="h-4 w-4" />
-              <T>Copy</T>
+              <Show
+                when={linkCopy.copied()}
+                fallback={<Link2 class="h-4 w-4" />}
+              >
+                <Check class="h-4 w-4" />
+              </Show>
+              <span aria-live="polite">
+                {linkCopy.copied() ? t(msg("Copied")) : t(msg("Copy"))}
+              </span>
             </Button>
           </div>
         </Show>
+        <DialogFailure failure={failure.current()} />
       </DialogContent>
     </Dialog>
   )
@@ -575,7 +605,6 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
         onOpenChange={setAccessDialogOpen}
         shareId={activeShareId()}
         publicUrl={props.publicUrl}
-        onCopyLink={props.onCopyLink}
       />
     </>
   )

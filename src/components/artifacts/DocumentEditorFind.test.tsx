@@ -77,7 +77,7 @@ const queryFor = (text: string) => {
   return input
 }
 const replacementFor = (text: string) => {
-  fireEvent.click(screen.getByRole("button", { name: "Replace" }))
+  fireEvent.click(screen.getByRole("button", { name: "Find and replace" }))
   flush()
   fireEvent.input(screen.getByRole("textbox", { name: "Replace with" }), {
     target: { value: text },
@@ -126,7 +126,7 @@ describe("document find workflows", () => {
     fireEvent.keyDown(input, { key: "Enter" })
     flush()
     replacementFor("Beta")
-    fireEvent.click(screen.getAllByRole("button", { name: "Replace" }).at(-1)!)
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }))
     flush()
     expect(editor.view.dom.querySelector("strong")?.textContent).toBe("Beta")
     expect(editor.view.dom.querySelector("a")?.textContent).toBe("ALPHA")
@@ -165,7 +165,7 @@ describe("document find workflows", () => {
       screen.queryByRole("button", { name: "Replace all" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Replace" })
+      screen.queryByRole("button", { name: /replace/i })
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Next match" }))
     flush()

@@ -105,6 +105,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "workflow.suggestion",
   "chat.card.updated",
   "chat.compaction",
+  "chat.user_message",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -316,6 +317,14 @@ export function isCommandInProgress(error: unknown): boolean {
   return (
     error instanceof ChatCommandError && error.code === "command_in_progress"
   )
+}
+
+/**
+ * The answer to `turn.cancel` for a turn that is no longer queued or running:
+ * it finished, failed or was stopped already, so there is nothing to stop.
+ */
+export function isTurnAlreadyOver(error: unknown): boolean {
+  return error instanceof ChatCommandError && error.code === "turn_not_editable"
 }
 
 /**

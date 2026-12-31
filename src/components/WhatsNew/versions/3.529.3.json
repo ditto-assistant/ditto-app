@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep notification text intact",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve asterisks in notification text",
+          "description": "Notification text containing a single asterisk now displays it as written instead of dropping it."
+        }
+      ]
+    }
+  ]
+}

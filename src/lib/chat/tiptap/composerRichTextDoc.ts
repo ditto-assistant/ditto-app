@@ -9,15 +9,12 @@ import {
   wrappingInputRule,
 } from "@tiptap/core"
 import { Blockquote } from "@tiptap/extension-blockquote"
-import {
-  Bold,
-  starInputRegex as boldStarInputRegex,
-} from "@tiptap/extension-bold"
+import { Bold } from "@tiptap/extension-bold"
 import { Code } from "@tiptap/extension-code"
 import { CodeBlock } from "@tiptap/extension-code-block"
 import { Heading } from "@tiptap/extension-heading"
 import { HorizontalRule } from "@tiptap/extension-horizontal-rule"
-import { Italic, starInputRegex } from "@tiptap/extension-italic"
+import { Italic } from "@tiptap/extension-italic"
 import {
   BulletList,
   ListItem,
@@ -25,10 +22,7 @@ import {
   TaskItem,
   TaskList,
 } from "@tiptap/extension-list"
-import {
-  Strike,
-  inputRegex as strikeInputRegex,
-} from "@tiptap/extension-strike"
+import { Strike } from "@tiptap/extension-strike"
 import {
   joinBackward,
   joinForward,
@@ -358,25 +352,31 @@ export function surroundSelectionWithMark(
   return paragraph.content.eq(restored.firstChild!.content) ? tr : null
 }
 
+// The mark must touch the text on both sides, as in Markdown: Tiptap's own
+// rules also style the spaced "2 * 3 * 4" and drop its asterisks.
+const ITALIC_INPUT = /(?:^|\s)(\*(?!\s)([^*]*[^*\s])\*)$/
+const BOLD_INPUT = /(?:^|\s)(\*\*(?!\s)([^*]*[^*\s])\*\*)$/
+const STRIKE_INPUT = /(?:^|\s)(~~(?!\s)([^~]*[^~\s])~~)$/
+
 /**
  * Only `*` triggers italic input rules so identifiers like `node_modules` or
  * `__init__` stay literal text.
  */
 export const ComposerItalicExtension = Italic.extend({
   addInputRules() {
-    return [markInputRuleOutsideCode(starInputRegex, this.type)]
+    return [markInputRuleOutsideCode(ITALIC_INPUT, this.type)]
   },
 })
 
 export const ComposerBoldExtension = Bold.extend({
   addInputRules() {
-    return [markInputRuleOutsideCode(boldStarInputRegex, this.type)]
+    return [markInputRuleOutsideCode(BOLD_INPUT, this.type)]
   },
 })
 
 export const ComposerStrikeExtension = Strike.extend({
   addInputRules() {
-    return [markInputRuleOutsideCode(strikeInputRegex, this.type)]
+    return [markInputRuleOutsideCode(STRIKE_INPUT, this.type)]
   },
 })
 

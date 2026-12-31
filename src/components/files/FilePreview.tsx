@@ -175,6 +175,7 @@ import {
   getArtifactKindLabel,
   htmlFrameSandbox,
   isGeneratedImageArtifact,
+  isTsvArtifact,
   OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
@@ -3010,6 +3011,7 @@ export default function FilePreview(props: {
                   : t(msg("Switch to editing mode"))
               }
               aria-pressed={isEditing() ? "true" : "false"}
+              onKeyDown={preventRepeatedEnter}
               onClick={() => setIsEditing(!isEditing())}
             >
               <Show
@@ -3485,7 +3487,7 @@ export default function FilePreview(props: {
               onKeyDown={(event) => {
                 if ((event.metaKey || event.ctrlKey) && event.key === "s") {
                   event.preventDefault()
-                  if (canEditContent()) void save()
+                  if (!event.repeat && dirty() && canEditContent()) void save()
                 }
               }}
               readonly={
@@ -3795,7 +3797,12 @@ function ArtifactPreview(props: {
     props.displayKind === "html" && !storedHtml() ? serviceURL() : ""
   )
   const csvRows = createMemo(() =>
-    props.displayKind === "csv" ? parseCsv(props.content) : []
+    props.displayKind === "csv"
+      ? parseCsv(
+          props.content,
+          isTsvArtifact(props.artifact) ? "\t" : undefined
+        )
+      : []
   )
 
   return (

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize agents more smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated changes when holding Enter",
+          "description": "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options."
+        }
+      ]
+    }
+  ]
+}

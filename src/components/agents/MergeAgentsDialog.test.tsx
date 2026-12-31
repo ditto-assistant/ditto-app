@@ -39,6 +39,7 @@ vi.mock("@/components/ui/dialog", () => {
     DialogContent: Wrap,
     DialogHeader: Wrap,
     DialogFooter: Wrap,
+    DialogPinnedActions: Wrap,
     DialogTitle: (props: { children?: JSX.Element }) => (
       <h2>{props.children}</h2>
     ),
@@ -483,7 +484,13 @@ describe("MergeAgentsDialog", () => {
 
     request.reject(new Error("merge failed"))
     await vi.waitFor(() => expect(search).toBeEnabled())
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to merge agents"
+      )
+    )
     await pick("Codex")
+    expect(screen.queryByRole("alert")).toBeNull()
     expect(screen.getByRole("radio", { name: "Codex" })).toBeChecked()
     expect(mocks.merge).toHaveBeenCalledTimes(1)
   })

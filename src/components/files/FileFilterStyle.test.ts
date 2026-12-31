@@ -13,4 +13,19 @@ describe("V2 file filter scroll containment", () => {
       /\.file-filter-agent-option > input\s*\{[^}]*\bposition:\s*absolute;/
     )
   })
+
+  it("leaves scrolling to the menu, so no agent is hidden in a nested list", () => {
+    const rules = [
+      ...styles.matchAll(
+        /([^{}]*\.file-filter-agent-list\b[^{}]*)\{([^}]*)\}/g
+      ),
+    ].map((match) => match[2])
+    expect(rules.length).toBeGreaterThan(0)
+    for (const rule of rules) {
+      expect(rule).not.toMatch(/\b(max-height|height|overflow(-y)?):/)
+    }
+    expect(styles).toMatch(
+      /\.file-filter-popover\s*\{[^}]*\boverflow-y:\s*auto;/
+    )
+  })
 })

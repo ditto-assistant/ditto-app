@@ -28,6 +28,7 @@ import MarkdownEditorToolbar, {
 } from "./MarkdownEditorToolbar"
 import { createMarkdownEditorTools } from "./createMarkdownEditorTools"
 import {
+  escapeOtherHtmlTags,
   safeStyledHtmlCandidatePattern,
   sourceOnlyMarkdownPattern,
   unescapedSafeStyledHtmlTags,
@@ -615,7 +616,8 @@ const editableCodeBlockHtml = (
   return `<pre class="editable-code-block" data-markdown-code-fence="${normalizedFenceLength}"${languageAttr}><span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(languageLabel)}</span></span><code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
 }
 
-const safeStyledHtmlMultilineEnds = (lines: string[]) => {
+/** Lines whose styled HTML closes on a later line, with that line. */
+export const safeStyledHtmlMultilineEnds = (lines: string[]) => {
   const openTagLines = new Map<string, number[]>()
   const endIndexes = new Map<number, number>()
 
@@ -667,26 +669,68 @@ const safeStyledHtmlSourceAt = (
 
 const safeStyledHtmlToEditableHtml = (source: string) => {
   const decoded = decodeEscapedSafeMarkdownHtml(source)
-  const rendered = renderSafeStyledHtml(decoded)
+  const rendered = renderSafeStyledHtml(escapeOtherHtmlTags(decoded))
   return rendered.trim()
     ? `<div data-markdown-styled-line="true">${rendered}</div>`
     : null
 }
 
+/** Move `start` and all that follows it in `block` to a copy of `block`. */
+const splitElementBefore = (block: Element, start: Node): Element => {
+  const parent = start.parentNode as Element
+  const next = parent.cloneNode(false) as Element
+  while (start.nextSibling) next.append(start.nextSibling)
+  next.prepend(start)
+  parent.after(next)
+  // Formatting around the line break goes on in the new paragraph.
+  return parent === block ? next : splitElementBefore(block, next)
+}
+
+/** Give every line of the paragraphs in `root` a paragraph of its own. */
+const splitParagraphLines = (root: Element) => {
+  const texts: Text[] = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) texts.push(walker.currentNode as Text)
+  for (let text of texts) {
+    let at = text.data.indexOf("\n")
+    let paragraph: Element | null | undefined = text.parentElement?.closest("p")
+    while (paragraph && at >= 0) {
+      text = text.splitText(at)
+      text.data = text.data.slice(1)
+      paragraph = splitElementBefore(paragraph, text)
+      at = text.data.indexOf("\n")
+    }
+  }
+}
+
 export const markdownToEditableHtml = (
   markdown: string,
   resolveArtifactImageURL?: ArtifactImageURLResolver,
-  messages: MarkdownWysiwygEditorMessages = defaultEditorMessages
+  messages: MarkdownWysiwygEditorMessages = defaultEditorMessages,
+  lineBreaks: "space" | "paragraph" = "space"
 ) =>
   withoutOutsideLoads(
-    editableHtmlFromMarkdown(markdown, resolveArtifactImageURL, messages),
+    editableHtmlFromMarkdown(
+      markdown,
+      resolveArtifactImageURL,
+      messages,
+      lineBreaks
+    ),
     (href) => resolveArtifactImageURL?.(href) || undefined
+  )
+
+/** One line as a paragraph, whatever block its first characters could start. */
+export const markdownLineToEditableHtml = (line: string) =>
+  withoutOutsideLoads(
+    `<p>${inlineMarkdownToEditableHtml(line)}</p>`,
+    () => undefined
   )
 
 const editableHtmlFromMarkdown = (
   markdown: string,
   resolveArtifactImageURL: ArtifactImageURLResolver | undefined,
-  messages: MarkdownWysiwygEditorMessages
+  messages: MarkdownWysiwygEditorMessages,
+  lineBreaks: "space" | "paragraph"
 ) => {
   if (markdown.trim() === "") return emptyEditableParagraphHtml
 
@@ -742,6 +786,7 @@ const editableHtmlFromMarkdown = (
       // Text with images never comes this way; if one did, it would stay empty.
       { USE_PROFILES: { html: true }, FORBID_ATTR: ["src", "srcset", "poster"] }
     )
+    if (lineBreaks === "paragraph") splitParagraphLines(root)
     // CommonMark soft line endings render as spaces; explicit breaks and code
     // remain structural. Preserve other whitespace used by rich editing.
     const textNodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)

@@ -338,11 +338,44 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     await waitFor(() => {
       flush()
       expect(company).not.toHaveAttribute("aria-disabled")
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to move agent"
+      )
     })
     fireEvent.click(company)
     flush()
+    expect(screen.queryByRole("alert")).toBeNull()
     expect(company).toBeChecked()
     expect(screen.getByTestId("move-agent-confirm")).toBeEnabled()
+  })
+
+  it("blocks held Enter from retrying a failed move", async () => {
+    mocks.mutate.mockRejectedValueOnce(new Error("Move failed"))
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={vi.fn()}
+      />
+    ))
+    fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+    flush()
+    const button = screen.getByTestId("move-agent-confirm")
+    const enter = { key: "Enter" }
+    const held = { ...enter, repeat: true }
+    expect(fireEvent.keyDown(button, enter)).toBe(true)
+    fireEvent.click(button)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(button).toBeEnabled()
+    expect(fireEvent.keyDown(button, held)).toBe(false)
+    expect(fireEvent.keyDown(button, { ...held, keyCode: 229 })).toBe(true)
+    expect(mocks.mutate).toHaveBeenCalledOnce()
+    fireEvent.keyUp(button, enter)
+    expect(fireEvent.keyDown(button, enter)).toBe(true)
+    fireEvent.click(button)
+    expect(mocks.mutate).toHaveBeenCalledTimes(2)
   })
 
   it("lists only writable non-current Spaces and moves the agent on confirm", async () => {

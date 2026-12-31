@@ -35,6 +35,11 @@ import {
   pendingPixelStage,
   resetPixelStage,
 } from "@/lib/pixelStage"
+import {
+  pendingCommandMessages,
+  pendingCommandScopeKey,
+  setPendingCommandRevision,
+} from "@/lib/pendingCommandMessages"
 import { setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
 import { ensureStudentPrivateThread } from "@/lib/studentPrivateThread"
 import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
@@ -2361,6 +2366,36 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("keeps the Main suffix outside the truncated custom name", () => {
+    const name = "Research · Development and project operations"
+    mocks.agents = () => [
+      agent("main", { kind: "main", name, mainThreadId: "" }),
+      agent("ops", { name }),
+    ]
+    render(() => <BotSidebar />)
+    const card = screen.getByRole("button", { name: name + " · main" })
+    expect(card.querySelector(".bot-row__name-base")?.textContent).toBe(name)
+    expect(card.querySelector(".bot-row__name-suffix")?.textContent).toBe(
+      "· main"
+    )
+  })
+
+  it("keeps namesake phone pins distinguishable below long names", () => {
+    const name = "Research · Development and project operations"
+    mocks.agents = () => [
+      agent("ops", { name, pinned: true }),
+      agent("plan", { name, pinned: true }),
+    ]
+    render(() => <BotSidebar mobile />)
+    for (const id of ["ops", "plan"]) {
+      const pin = screen.getByRole("button", { name: name + " · " + id })
+      expect(pin.querySelector(".home-pin__name-base")?.textContent).toBe(name)
+      expect(pin.querySelector(".home-pin__name-suffix")?.textContent).toBe(
+        "· " + id
+      )
+    }
+  })
+
   it.each([false, true])(
     "distinguishes namesake agent actions (mobile %s)",
     (mobile) => {
@@ -2890,6 +2925,38 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("keeps history open when Enter repeats on Back to agents", () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const back = screen.getByRole("button", { name: "Back to agents" })
+    back.focus()
+    checkReturnedEnter(back)
+    fireEvent.click(back, { detail: 0 })
+    flush()
+    expect(back).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])(
+    "ignores held Enter on Ditto after Back to agents (mobile %s)",
+    async (mobile) => {
+      const main = agent("main", { kind: "main", name: "" })
+      mocks.agents = () => [main, agent("ops", { pinned: true })]
+      render(() => <BotSidebar mobile={mobile} />)
+      setSidebarDrill({ kind: "agent", agent: main })
+      flush()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      back.focus()
+      fireEvent.click(back, { detail: 0 })
+      flush()
+      await new Promise(requestAnimationFrame)
+      const ditto = screen.getByRole("button", { name: "Ditto" })
+      expect(ditto).toHaveFocus()
+      checkReturnedEnter(ditto)
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([
     "desktop",
     "phone pin",
@@ -3247,6 +3314,47 @@ describe("BotSidebar", () => {
     expect(screen.getByLabelText("120 unread messages")).toHaveTextContent(
       "99+"
     )
+  })
+
+  it("shows a message whose reply was stopped before it had text, as soon as it stops", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops agent",
+        lastMessage: {
+          at: new Date("2026-10-30T10:00:00Z"),
+          threadId: "ops-main",
+          text: "Deploy finished",
+          senderName: "",
+          fromSelf: false,
+        },
+      }),
+    ]
+    const scope = pendingCommandScopeKey("u1", "", "ops-main")
+    const row = {
+      id: "remote-turn-1",
+      input: [{ type: "text" as const, content: "Reply only OK" }],
+      timestamp: new Date("2026-10-30T10:01:00Z"),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    try {
+      pendingCommandMessages.set(scope, [{ ...row, output: [] }])
+      render(() => <BotSidebar />)
+      expect(screen.getByText("Deploy finished")).toBeVisible()
+      pendingCommandMessages.set(scope, [
+        {
+          ...row,
+          output: [{ type: "text", content: "_You stopped this response._" }],
+        },
+      ])
+      setPendingCommandRevision((revision) => revision + 1)
+      flush()
+      expect(screen.getByText("You: Reply only OK")).toBeVisible()
+      expect(screen.queryByText("Deploy finished")).toBeNull()
+    } finally {
+      pendingCommandMessages.delete(scope)
+    }
   })
 
   it("gives phone-home rows a compact time that advances while home stays open", () => {
@@ -3774,7 +3882,9 @@ describe("BotSidebar", () => {
       page.resolve()
       await page.promise
       await new Promise(requestAnimationFrame)
-      expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus()
+      const returned = screen.getByRole("button", { name: "Try again" })
+      expect(returned).toHaveFocus()
+      checkReturnedEnter(returned)
     }
   )
 
@@ -4489,6 +4599,13 @@ describe("BotSidebar", () => {
           control(scenario === "previous" ? "first" : "third")
         ).toHaveFocus()
       if (scenario !== "next") return
+      if (mobile) {
+        const neighbor = control("third")
+        expect(
+          fireEvent.keyDown(neighbor, { key: "Enter", repeat: true })
+        ).toBe(false)
+        expect(fireEvent.keyDown(neighbor, { key: "Enter" })).toBe(true)
+      }
       const undo = mocks.toastSuccess.mock.calls[0]![1] as {
         action: { onClick: () => void }
       }

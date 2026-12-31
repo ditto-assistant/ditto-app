@@ -293,6 +293,7 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { countLines } from "@/lib/countLines"
 import {
   copyDeployedAppLink,
   openDeployedAppInNewTab,
@@ -325,12 +326,14 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
+  isTsvArtifact,
   legacyHtmlFrameSandbox,
   safeBrowserURL,
   safeExternalURL,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
+  detectCsvDelimiter,
   extractCsvBody,
   parseCsv,
   stringifyCsv,
@@ -533,7 +536,7 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "projects", label: msg("Projects") },
   { id: "image_generation", label: msg("Images") },
   { id: "audio", label: msg("Audio") },
-  { id: "bookmark", label: msg("Pinned") },
+  { id: "bookmark", label: msg("Bookmarks") },
 ]
 
 const sourceFilterOptions: Array<{
@@ -883,6 +886,19 @@ const canDownloadMarkdownArtifact = (
   artifact: AgentArtifact,
   content?: string
 ) => artifactActionCapabilities(artifact, { content }).canDownloadMarkdown
+
+const saveCsvFile = (artifact: AgentArtifact, content: string, name: string) =>
+  isTsvArtifact(artifact)
+    ? downloadBlob(
+        new Blob([content], {
+          type: "text/tab-separated-values;charset=utf-8",
+        }),
+        filenameWithExtension(name, "tsv")
+      )
+    : downloadBlob(
+        new Blob([content], { type: "text/csv;charset=utf-8" }),
+        filenameWithExtension(name, "csv")
+      )
 
 const canDownloadCsvArtifact = (artifact: AgentArtifact, content?: string) =>
   artifactActionCapabilities(artifact, { content }).canDownloadCsv
@@ -2564,8 +2580,7 @@ const hippiusObjectToArtifact = (
     options.read?.totalLines ??
     options.totalLines ??
     baseArtifact?.totalLines ??
-    (item.totalLines ||
-      (content ? content.replace(/\r\n/g, "\n").split("\n").length : 0))
+    (item.totalLines || countLines(content))
   const sizeBytes =
     options.read?.totalBytes ??
     options.totalBytes ??
@@ -3065,11 +3080,10 @@ export const HippiusBucketArtifactViewer: Component<{
   }
 
   const downloadCsv = (artifact: AgentArtifact) => {
-    downloadBlob(
-      new Blob([extractCsvBody(draftContent())], {
-        type: "text/csv;charset=utf-8",
-      }),
-      filenameWithExtension(artifactDownloadName(artifact), "csv")
+    saveCsvFile(
+      artifact,
+      extractCsvBody(draftContent()),
+      artifactDownloadName(artifact)
     )
     track("artifacts", {
       action: "download_hippius_csv",
@@ -3971,9 +3985,7 @@ const HippiusBucketWorkspace: Component<{
   const handleObjectSaved = (artifact: AgentArtifact, content: string) => {
     const key = selectedObjectKey()
     if (!key) return
-    const totalLines = content
-      ? content.replace(/\r\n/g, "\n").split("\n").length
-      : 0
+    const totalLines = countLines(content)
     mergeObjectArtifactOptions(key, {
       artifact,
       content,
@@ -4485,6 +4497,10 @@ export const ArtifactsWorkspace: Component<{
   // confirm (which lives in an open dropdown and caused menu reflow/flicker).
   const [deleteDialogArtifact, setDeleteDialogArtifact] =
     createSignal<AgentArtifact | null>(null)
+  const isDeleteDialogBookmark = () => {
+    const artifact = deleteDialogArtifact()
+    return !!artifact && isBookmarkArtifact(artifact)
+  }
   // Folder/file row actions now route through a ⋯ menu + shared dialogs
   // instead of an inline double-tap trash: a folder-delete confirm target, a
   // rename target (file or folder), and a read-only details descriptor.
@@ -5859,11 +5875,10 @@ export const ArtifactsWorkspace: Component<{
 
   const handleDownloadCsv = async (artifact: AgentArtifact) => {
     try {
-      downloadBlob(
-        new Blob([extractCsvBody(await exportSourceContent(artifact))], {
-          type: "text/csv;charset=utf-8",
-        }),
-        filenameWithExtension(artifactDownloadName(artifact), "csv")
+      saveCsvFile(
+        artifact,
+        extractCsvBody(await exportSourceContent(artifact)),
+        artifactDownloadName(artifact)
       )
       track("artifacts", {
         action: "download_csv",
@@ -7058,6 +7073,7 @@ ${instruction}`
     await deleteArtifact.mutate({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
+      bookmark: isBookmarkArtifact(artifact),
     })
     if (!artifactWriteTargetStillActive(target)) return
     track("artifacts", { action: "delete", type: artifact.artifactType })
@@ -10636,7 +10652,9 @@ ${instruction}`
             <DialogContent class="max-w-sm">
               <DialogHeader>
                 <DialogTitle>
-                  <T>Delete file</T>
+                  {isDeleteDialogBookmark()
+                    ? t(msg("Remove bookmark"))
+                    : t(msg("Delete file"))}
                 </DialogTitle>
                 <DialogDescription>
                   <T>
@@ -11795,13 +11813,19 @@ const CSV_PREVIEW_MAX_ROWS = 500
 
 const CsvTablePreview: Component<{
   content: string
+  tabSeparated: boolean
   canEdit: boolean
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   class?: string
 }> = (props) => {
   const t = useT()
-  const savedRows = createMemo(() => parseCsv(extractCsvBody(props.content)))
+  const savedBody = createMemo(() => extractCsvBody(props.content))
+  // Saving writes back the separator the file came with.
+  const delimiter = createMemo(() =>
+    props.tabSeparated ? "\t" : detectCsvDelimiter(savedBody())
+  )
+  const savedRows = createMemo(() => parseCsv(savedBody(), delimiter()))
   // null = no local edits; the table tracks its own draft so Save/Revert are
   // explicit and a background refetch can't silently clobber typed cells.
   const [draftRows, setDraftRows] = createSignal<string[][] | null>(null)
@@ -11852,7 +11876,7 @@ const CsvTablePreview: Component<{
     if (!next || saving()) return
     setSaving(true)
     try {
-      props.setContent(stringifyCsv(next))
+      props.setContent(stringifyCsv(next, delimiter()))
       flush()
       await props.onSave()
       setDraftRows(null)
@@ -12430,6 +12454,7 @@ export const ArtifactBody: Component<{
       <Match when={displayKind() === "csv"}>
         <CsvTablePreview
           content={props.content}
+          tabSeparated={isTsvArtifact(props.artifact)}
           canEdit={props.canEdit}
           setContent={props.setContent}
           onSave={props.onSave}

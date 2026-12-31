@@ -292,6 +292,8 @@ const mockAddSeedMemories = vi.fn()
 const mockStartRemoteStream = vi.fn()
 const mockClearRemoteStream = vi.fn()
 const mockFinishRemoteStream = vi.fn()
+const mockConfirmRemoteStreamCompletion = vi.fn()
+const mockInvalidateConversation = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
 const mockDeleteConversation = vi.fn()
 
@@ -763,6 +765,8 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     startRemoteStream: mockStartRemoteStream,
     clearRemoteStream: mockClearRemoteStream,
     finishRemoteStream: mockFinishRemoteStream,
+    confirmRemoteStreamCompletion: mockConfirmRemoteStreamCompletion,
+    invalidateConversation: mockInvalidateConversation,
     refetch: mockRefetchConversationHistory,
   }),
 }))
@@ -1930,6 +1934,7 @@ import {
   resetNotificationsForTest,
 } from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
+import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import {
   cancelQueuedConversationMove,
   queueConversationMove,
@@ -2893,6 +2898,60 @@ describe("prompt autocomplete in the real composer", () => {
     })
     expect(textarea.value).toBe("Draft a plan")
     expect(agentThreads.create).not.toHaveBeenCalled()
+  })
+})
+
+describe("a press on blank space in the composer (DITTO-5057)", () => {
+  const withPointer = (fine: boolean) => {
+    const base = window.matchMedia
+    window.matchMedia = vi.fn((query: string) => ({
+      ...base(query),
+      matches: query === "(pointer: fine)" ? fine : base(query).matches,
+    }))
+  }
+  const setup = (fine = true) => {
+    withPointer(fine)
+    const { container } = renderSendMessage()
+    const field = screen.getByTestId("chat-composer-textarea")
+    field.blur()
+    expect(document.activeElement).not.toBe(field)
+    return {
+      field,
+      part: (selector: string) => container.querySelector(selector)!,
+    }
+  }
+
+  it.each([
+    ".composer-form-body",
+    ".composer-message-box-row",
+    ".composer-context-panel",
+    ".composer-plus-slot",
+    ".composer-send-slot",
+  ])("focuses the field from %s", (selector) => {
+    const { field, part } = setup()
+    // false: the default, moving focus to the page, was prevented.
+    expect(fireEvent.mouseDown(part(selector))).toBe(false)
+    expect(document.activeElement).toBe(field)
+  })
+
+  it("leaves a button's own press alone", () => {
+    const { field, part } = setup()
+    fireEvent.mouseDown(part(".composer-plus-slot button"))
+    expect(document.activeElement).not.toBe(field)
+  })
+
+  it("ignores other mouse buttons", () => {
+    const { field, part } = setup()
+    expect(
+      fireEvent.mouseDown(part(".composer-form-body"), { button: 2 })
+    ).toBe(true)
+    expect(document.activeElement).not.toBe(field)
+  })
+
+  it("does not raise the keyboard on a touch device", () => {
+    const { field, part } = setup(false)
+    expect(fireEvent.mouseDown(part(".composer-form-body"))).toBe(true)
+    expect(document.activeElement).not.toBe(field)
   })
 })
 
@@ -8280,6 +8339,45 @@ describe("SendMessage", () => {
         return { textarea, deck, trigger }
       }
 
+      it("toggles the model drawer only once per Enter press", () => {
+        const { trigger } = renderModelDrawer()
+        trigger.focus()
+        const enter = (repeat: boolean) => {
+          if (fireEvent.keyDown(trigger, { key: "Enter", repeat }))
+            fireEvent.click(trigger, { detail: 0 })
+          flush()
+        }
+        enter(false)
+        expect(trigger).toHaveAttribute("aria-expanded", "true")
+        enter(true)
+        expect(trigger).toHaveAttribute("aria-expanded", "true")
+        const held = { key: "Enter", repeat: true }
+        expect(fireEvent.keyDown(trigger, { ...held, isComposing: true })).toBe(
+          true
+        )
+        expect(fireEvent.keyDown(trigger, { ...held, keyCode: 229 })).toBe(true)
+        fireEvent.keyUp(trigger, { key: "Enter" })
+        enter(false)
+        expect(trigger).toHaveAttribute("aria-expanded", "false")
+      })
+
+      it("leaves composing Escape to the input method", () => {
+        const { trigger } = renderModelDrawer()
+        trigger.focus()
+        fireEvent.click(trigger, { detail: 0 })
+        flush()
+        for (const signal of [{ isComposing: true }, { keyCode: 229 }]) {
+          expect(fireEvent.keyDown(trigger, { key: "Escape", ...signal })).toBe(
+            true
+          )
+          flush()
+          expect(trigger).toHaveAttribute("aria-expanded", "true")
+        }
+        fireEvent.keyDown(trigger, { key: "Escape" })
+        flush()
+        expect(trigger).toHaveAttribute("aria-expanded", "false")
+      })
+
       it("closes on Escape while the caret is still in the draft", () => {
         // DITTO-3999: the rich editor consumes Escape (ProseMirror prevents
         // default) before it bubbles, so the drawer only closed when focus was
@@ -8395,7 +8493,7 @@ describe("SendMessage", () => {
             context: "model",
             entry: "v2-context",
           })
-          const picker = screen.getByTestId("model-switch-modal")
+          const picker = await screen.findByTestId("model-switch-modal")
           expect(picker).toHaveAttribute("data-open", "true")
           textarea.blur()
           fireEvent.click(picker)
@@ -13705,6 +13803,44 @@ describe("SendMessage", () => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
       }, 10_000)
 
+      it("brings the text back with its reply marked unavailable when that message was deleted elsewhere", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("My answer")
+        mockReplyingTo[1]({
+          pairID: "pair-gone",
+          role: "assistant",
+          author: "Ditto",
+          preview: "MARIGOLD-73",
+        })
+        mockSocketExecuteCommand.mockRejectedValueOnce(
+          new ChatCommandError({
+            type: "command.nack",
+            code: "invalid_reply_target",
+            error: "reply target not found",
+            retryable: false,
+          } as ChatSocketEvent)
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        const reason =
+          "That message is no longer available to reply to. Clear the reply or choose another message."
+        expect(
+          await screen.findByTestId("composer-reply-error")
+        ).toHaveTextContent(reason)
+        const banner = screen.getByTestId("composer-reply-banner")
+        expect(banner).toHaveTextContent("Original message unavailable")
+        expect(banner).not.toHaveTextContent("MARIGOLD-73")
+        expect(mockReplyingTo[0]()).toEqual({
+          pairID: "pair-gone",
+          role: "assistant",
+          preview: "",
+          available: false,
+        })
+        expect(mockSetMessage).toHaveBeenLastCalledWith("My answer")
+      })
+
       it("still says unsent at once, and restores the draft, for a definitive rejection", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")
@@ -15251,6 +15387,103 @@ describe("SendMessage", () => {
       )
       expect(mockSetMessage).not.toHaveBeenCalled()
       expect(toast.info).not.toHaveBeenCalled()
+    })
+
+    describe("when the server refuses a stop", () => {
+      const renderRunningReply = () => {
+        mockConfirmRemoteStreamCompletion.mockReset()
+        mockInvalidateConversation.mockReset()
+        mockCommandProtocolEnabled[1](true)
+        mockStreamingSessionId[1]("main")
+        mockIsWaitingForResponse[1](true)
+        mockChatQueueState = {
+          agentID: "main",
+          items: [
+            queueRow({
+              id: "remote-turn",
+              messageID: "remote-turn",
+              status: "running",
+            }),
+          ],
+        }
+        renderSendMessage()
+      }
+      const refuseStop = (error: Error) =>
+        mockSocketExecuteCommand.mockRejectedValueOnce(error)
+      const nack = (code: string, error: string) =>
+        new ChatCommandError({
+          type: "command.nack",
+          code,
+          error,
+          retryable: false,
+        } as ChatSocketEvent)
+
+      it("says nothing when the reply had already ended (DITTO-5037)", async () => {
+        refuseStop(
+          nack("turn_not_editable", "turn is missing or no longer cancelable")
+        )
+        // The saved reply is loaded, so the turn no longer streams here.
+        renderRunningReply()
+        mockConfirmRemoteStreamCompletion.mockImplementation(() =>
+          mockStreamingSessionId[1](null)
+        )
+
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+
+        await waitFor(() =>
+          expect(mockConfirmRemoteStreamCompletion).toHaveBeenCalledWith(
+            "main",
+            "",
+            { turnID: "remote-turn" }
+          )
+        )
+        await waitFor(() =>
+          expect(
+            screen.queryByLabelText("Stop generation")
+          ).not.toBeInTheDocument()
+        )
+        expect(mockIsWaitingForResponse[0]()).toBe(false)
+        expect(wasTurnStopRequested("remote-turn")).toBe(false)
+        // The reply is complete: it must not be marked as stopped.
+        expect(mockInvalidateConversation).toHaveBeenCalledWith("main", "")
+        expect(mockFinishRemoteStream).not.toHaveBeenCalled()
+        expect(toast.error).not.toHaveBeenCalled()
+        expect(toast.info).not.toHaveBeenCalled()
+        expect(filedErrors()).toEqual([])
+      })
+
+      it("explains any other refusal in plain words", async () => {
+        refuseStop(
+          nack("turn_not_owned", "you can't change a message someone else sent")
+        )
+        renderRunningReply()
+
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+
+        await waitFor(() => expect(filedErrors()).toHaveLength(1))
+        expect(JSON.stringify(filedErrors())).toContain(
+          "Couldn't stop the response"
+        )
+        expect(JSON.stringify(filedErrors())).not.toContain("someone else sent")
+        expect(toast.error).not.toHaveBeenCalled()
+        expect(mockConfirmRemoteStreamCompletion).not.toHaveBeenCalled()
+        expect(screen.getByLabelText("Stop generation")).toBeEnabled()
+      })
+
+      it("does not show the raw error when the server never answers", async () => {
+        refuseStop(new Error("Chat command acknowledgement timed out"))
+        renderRunningReply()
+
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "Couldn't confirm cancellation. The response may still be running."
+          )
+        )
+        expect(filedErrors()).toEqual([])
+        expect(screen.getByLabelText("Stop generation")).toBeEnabled()
+      })
     })
 
     it("does not touch the composer when stopping a replayed turn", async () => {
@@ -16935,7 +17168,9 @@ describe("SendMessage", () => {
         const uploads = mockUploadFile.mock.calls.length
 
         rejectBad = false
-        fireEvent.click(retryBtn)
+        retryBtn.focus()
+        fireEvent.click(retryBtn, { detail: 0 })
+        expect(screen.getByRole("group", { name: "bad.pdf" })).toHaveFocus()
         expect(
           await screen.findByLabelText("bad.pdf uploaded")
         ).toBeInTheDocument()
@@ -16944,6 +17179,36 @@ describe("SendMessage", () => {
           screen.getByTestId("composer-attachments").textContent
         ).not.toMatch(/ready to send/i)
         expect(mockUploadFile).toHaveBeenCalledTimes(uploads + 1)
+      })
+
+      it("numbers duplicate upload announcements and retries until a namesake is removed", async () => {
+        const first = createTestFile("report.pdf", "application/pdf")
+        const second = createTestFile("report.pdf", "application/pdf", 2048)
+        mockUploadFile.mockImplementation(async (file: File) =>
+          file.size === second.size
+            ? new Error("Failed to upload file: HTTP 403 - nope")
+            : {
+                downloadURL: "https://example.com/report.pdf",
+                filename: file.name,
+                contentType: file.type,
+              }
+        )
+        const { container } = renderSendMessage()
+        attachDocument(container, [first, second])
+
+        const failed = "Upload failed. Retry report.pdf (2 of 2)"
+        expect(await screen.findByLabelText(failed)).toBeInTheDocument()
+        const ready = "report.pdf (1 of 2) uploaded"
+        expect(await screen.findByLabelText(ready)).toBeInTheDocument()
+        const tray = screen.getByTestId("composer-attachments")
+        expect(tray).toHaveTextContent(ready)
+        expect(tray).toHaveTextContent(failed)
+
+        fireEvent.click(screen.getByLabelText("Remove report.pdf (1 of 2)"))
+        expect(
+          await screen.findByLabelText("Upload failed. Retry report.pdf")
+        ).toBeInTheDocument()
+        expect(tray).not.toHaveTextContent("(2 of 2)")
       })
 
       it("marks deferred uploads on the thumbnail when consent is not yet given", async () => {

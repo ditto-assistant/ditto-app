@@ -21,6 +21,7 @@ import {
 } from "./feedCards"
 import { parsePRCard, type PRCard } from "@/api/prPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
+import { literalTags } from "@/lib/literalTags"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
@@ -115,6 +116,10 @@ import {
   formatDeduplicatedResultDetail,
   parseDeduplicatedToolResult,
 } from "./toolResultDedup"
+import {
+  personalPRActionDone,
+  personalPRActionLabel,
+} from "./personalPRActions"
 import {
   isAskUserQuestionResult,
   isAskUserQuestionTool,
@@ -1019,6 +1024,10 @@ interface MessagePartsRendererProps {
    * intentionally off for secondary views. Not a rollout flag: gen_ui is retired.
    */
   genUIEnabled?: boolean
+  /** Show text in angle brackets that isn't HTML ("<plan>") as written. */
+  keepsLiteralTags?: boolean
+  /** A person typed these parts in the message box (MarkdownRenderer). */
+  typed?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
   /**
@@ -2111,6 +2120,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const key = answerBubbleKey()
     const at = key ? items.findIndex((item) => item.key === key) : -1
     if (at < 0 || at === items.length - 1) return items
+    // A message the person sent after that text stays after it.
+    if (
+      items
+        .slice(at)
+        .some(
+          (item) => item.type === "part" && item.part.type === "user_message"
+        )
+    )
+      return items
     return [...items.slice(0, at), ...items.slice(at + 1), items[at]]
   })
   const hasVisibleAnswerItem = createMemo(() =>
@@ -2121,6 +2139,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         (!item.part.deferred && !!item.part.content?.trim())
     )
   )
+  // The person has just added to the turn: what Ditto does about it goes under
+  // their message.
+  const awaitsReplyToJoined = createMemo(() => {
+    if (!props.hideToolDetails || !props.isMessageStreaming) return false
+    const last = answerItems().at(-1)
+    return last?.type === "part" && last.part.type === "user_message"
+  })
   const compactUsageItems = createMemo(() =>
     props.compactAssistant
       ? displayItems().filter(
@@ -2306,8 +2331,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const getToolCallLabel = (part: ContentV2) => {
     if (!part.toolCall) return ""
     const { name, args } = part.toolCall
-    if (name === "personal_github_submit_review")
-      return t(msg("Prepare GitHub review"))
+    const personalPRAction = personalPRActionLabel(name)
+    if (personalPRAction) return t(personalPRAction)
     if (name === "show_personal_pr") return t(msg("Show PR evidence"))
     const meta = getToolMeta(name)
     if (
@@ -2515,6 +2540,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     props.isMessageStreaming
       ? part.content
       : removeInlineGeneratedImageArtifactLinks(part.content)
+  const withLiteralTags = (text: string) =>
+    props.keepsLiteralTags ? literalTags(text) : text
 
   // The live browser a promoted tool result carries, when the browser is the
   // only reason it is in the answer. Login, question, approval and generative
@@ -2554,6 +2581,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     switch (part.type) {
       case "compaction":
         return null
+      // A message the person sent while this reply was being written.
+      case "user_message":
+        return (
+          <div
+            class="chat-joined-message"
+            role="group"
+            aria-label={t(msg("User message"))}
+            data-testid="joined-user-message"
+          >
+            <MarkdownRenderer linkPreviews typed>
+              {part.content}
+            </MarkdownRenderer>
+          </div>
+        )
       // A system notification's card (DITTO-2784). Only the chat apps card
       // of inbox-first setup (DITTO-2777) is drawn; any other kind is
       // skipped, and the text part before it carries the message.
@@ -2591,8 +2632,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             math
             streaming={props.isMessageStreaming}
             linkPreviews
+            typed={props.typed}
           >
-            {textPartSource(part)}
+            {withLiteralTags(textPartSource(part))}
           </MarkdownRenderer>
         )
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
@@ -2747,6 +2789,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const rowLabel = () =>
           (status() === "error" && resultError()?.title) ||
           getToolCallLabel(part)
+        const personalPRDraft = () =>
+          !!personalPRActionLabel(name) &&
+          !personalPRActionDone(absorbedPayload().value)
         const statusSubtitle = () => {
           const error = resultError()
           if (error) return summarizeToolError(error)
@@ -2757,7 +2802,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             })
           }
           if (absorbedDedup()) return t(msg("Reused earlier result"))
-          if (status() === "done" && name === "personal_github_submit_review")
+          if (status() === "done" && personalPRDraft())
             return t(msg("Draft prepared"))
           if (status() === "no_result") return t(msg("No result recorded"))
           return ""
@@ -2815,12 +2860,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   label={t(msg("Running"))}
                 />
               </Show>
-              <Show
-                when={
-                  status() === "done" &&
-                  name !== "personal_github_submit_review"
-                }
-              >
+              <Show when={status() === "done" && !personalPRDraft()}>
                 <Check
                   size={14}
                   class="shrink-0 text-green-600 dark:text-green-400"
@@ -5487,7 +5527,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 const textSource = () => {
                   const value = item()
                   return value.type === "part"
-                    ? textPartSource(value.part) + feedTextTail(value.part)
+                    ? withLiteralTags(
+                        textPartSource(value.part) + feedTextTail(value.part)
+                      )
                     : ""
                 }
                 const truncatedPart = () => {
@@ -5507,6 +5549,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           math
                           streaming={props.isMessageStreaming}
                           linkPreviews
+                          typed={props.typed}
                           class={
                             item().key === answerBubbleKey()
                               ? "chat-answer-bubble"
@@ -5553,7 +5596,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               hasVisibleAnswerItem() &&
               imageParts().length === 0 &&
               (props.liveProgress?.resumedAfterContent ||
-                hasStreamingIntermediateText())
+                hasStreamingIntermediateText() ||
+                awaitsReplyToJoined())
                 ? props.liveProgress
                 : undefined
             }
@@ -5564,6 +5608,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 ariaLabel={t(msg("Ditto is replying"))}
               />
             )}
+          </Show>
+          <Show when={awaitsReplyToJoined() && !props.liveProgress}>
+            <div
+              class="chat-typing-label not-prose"
+              data-testid="chat-typing-label"
+              role="status"
+              aria-label={t(msg("Ditto is replying"))}
+            >
+              {t(msg("Thinking..."))}
+            </div>
           </Show>
           <Show when={viewFallback()}>
             {(fallback) => (

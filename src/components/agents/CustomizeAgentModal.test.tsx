@@ -10,7 +10,11 @@ import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import { AppTranslationProvider } from "@/i18n"
-import { PIXEL_COLORS, PIXEL_SHAPES } from "@/components/shell/PixelAvatar"
+import {
+  PIXEL_COLORS,
+  PIXEL_PROPS,
+  PIXEL_SHAPES,
+} from "@/components/shell/PixelAvatar"
 import {
   clearAgentsHomeSnapshot,
   clearAllAgentsHomeSnapshots,
@@ -29,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   updateChatAgent: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  notifyError: vi.fn(),
 }))
 
 vi.mock("@/lib/firebase", () => ({
@@ -48,6 +53,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
+}))
+
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
 }))
 
 vi.mock("@/lib/interactive-overlay-root", async () => ({
@@ -200,6 +210,31 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
+  it.each(["name-input", "save", "new-clothes"])(
+    "prevents held Enter from activating %s twice",
+    (id) => {
+      mountModal()
+      openCustomizeAgentModal(customAgent, { focusField: "avatar" })
+      flush()
+      fireEvent.input(screen.getByTestId("customize-agent-name-input"), {
+        target: { value: "Draft" },
+      })
+      flush()
+      const control = screen.getByTestId(`customize-agent-${id}`)
+      expect(control).toBeEnabled()
+      const enter = { key: "Enter" }
+      const held = { ...enter, repeat: true }
+      expect(fireEvent.keyDown(control, enter)).toBe(true)
+      expect(fireEvent.keyDown(control, held)).toBe(false)
+      expect(fireEvent.keyDown(control, { ...held, isComposing: true })).toBe(
+        true
+      )
+      expect(fireEvent.keyDown(control, { key: " ", repeat: true })).toBe(true)
+      fireEvent.keyUp(control, enter)
+      expect(fireEvent.keyDown(control, enter)).toBe(true)
+    }
+  )
+
   it.each(["pixel-shape-tall", "pixel-color-sky"])(
     "leaves modified and composing arrows alone on %s",
     (id) => {
@@ -233,6 +268,76 @@ describe("CustomizeAgentModal", () => {
       expect(save).toBeEnabled()
     }
   )
+
+  it.each(["name-input", "save"])(
+    "locks the draft while a save from %s is pending and permits retry",
+    async (origin) => {
+      let fail!: () => void
+      mocks.updateChatAgent.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            fail = () => resolve({ err: new TypeError("Failed to fetch") })
+          })
+      )
+      mountModal()
+      openCustomizeAgentModal(customAgent)
+      flush()
+      const input = screen.getByTestId("customize-agent-name-input")
+      const save = screen.getByTestId("customize-agent-save")
+      const target = screen.getByTestId(`customize-agent-${origin}`)
+      await fireEvent.input(input, { target: { value: "Writer" } })
+      target.focus()
+      const submit = () => fireEvent.submit(save.closest("form")!)
+      submit()
+      await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+      submit()
+      await Promise.resolve()
+      expect(mocks.updateChatAgent).toHaveBeenCalledOnce()
+      expect(save).toHaveAttribute("aria-disabled", "true")
+      expect(input).toHaveAttribute("readonly")
+      expect(target).toHaveFocus()
+      fail()
+      await screen.findByRole("alert")
+      expect(input).toHaveValue("Writer")
+      expect(input).not.toHaveAttribute("readonly")
+      expect(target).toHaveFocus()
+      mocks.updateChatAgent.mockResolvedValueOnce({
+        ok: { ...customAgent, name: "Writer" },
+        err: null,
+      })
+      submit()
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(mocks.updateChatAgent).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it("shows a failed save in the window and clears it on the next try", async () => {
+    mocks.updateChatAgent.mockResolvedValueOnce({
+      err: new TypeError("Failed to fetch"),
+    })
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+    const input = screen.getByTestId("customize-agent-name-input")
+    input.focus()
+    await fireEvent.input(input, { target: { value: "Writer" } })
+    await fireEvent.click(screen.getByTestId("customize-agent-save"))
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Failed to update agent")
+    expect(alert).toHaveTextContent("Check your connection and try again.")
+    expect(input).toHaveValue("Writer")
+    // Held notifications would repeat it after the window closes.
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+
+    mocks.updateChatAgent.mockResolvedValueOnce({
+      ok: { ...customAgent, name: "Writer" },
+      err: null,
+    })
+    await fireEvent.click(screen.getByTestId("customize-agent-save"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.queryByText("Failed to update agent")).toBeNull()
+  })
 
   it("renders every Pixel shape and 8 colors and lets the user rename and customize Main Ditto", async () => {
     mocks.updateChatAgent.mockResolvedValue({
@@ -413,7 +518,7 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
-  it("previews legacy headwear until the avatar itself changes", () => {
+  it("preserves legacy headwear through name, color and shape edits", () => {
     mountModal()
     openCustomizeAgentModal({
       ...customAgent,
@@ -435,10 +540,91 @@ describe("CustomizeAgentModal", () => {
     expect(prop()).toBe("scholar")
     fireEvent.click(screen.getByTestId("pixel-color-rose"))
     flush()
-    expect(prop()).toBe("readers")
+    expect(prop()).toBe("scholar")
+    fireEvent.click(screen.getByTestId("pixel-shape-round"))
+    flush()
+    expect(prop()).toBe("scholar")
+    fireEvent.click(screen.getByTestId("pixel-shape-tall"))
+    flush()
     fireEvent.click(screen.getByTestId("pixel-color-signal"))
     flush()
     expect(prop()).toBe("scholar")
+  })
+
+  it("puts on new clothes and saves only those", async () => {
+    mocks.updateChatAgent.mockResolvedValue({ ok: customAgent, err: null })
+    mountModal()
+    openCustomizeAgentModal({ ...customAgent, name: "Chef" })
+    flush()
+    const prop = () =>
+      screen
+        .getByTestId("customize-agent-preview")
+        .querySelector(".pixel-avatar")!
+        .getAttribute("data-pixel-prop")
+    expect(prop()).toBe("toque")
+    const button = screen.getByRole("button", { name: "New clothes" })
+    const status = screen.getByRole("status")
+    const labels: Record<string, string> = {
+      none: "No accessories",
+      headset: "Headset with microphone",
+      readers: "Reading glasses",
+      beret: "Beret",
+      cansmax: "Over-ear headphones",
+      bowtie: "Bow tie",
+      scholar: "Graduation cap",
+      tie: "Necktie",
+      hoodie: "Hoodie",
+      toque: "Chef’s hat",
+      hardhat: "Hard hat",
+    }
+    expect(button).toHaveAttribute("aria-describedby", status.id)
+    expect(button).toHaveAccessibleDescription("Chef’s hat")
+    const seen = new Set([prop()])
+    for (let i = 1; i < PIXEL_PROPS.length; i++) {
+      fireEvent.click(screen.getByTestId("customize-agent-new-clothes"))
+      flush()
+      expect(screen.getByRole("status")).toBe(status)
+      const label = labels[prop()!]!
+      expect(status.textContent).toBe(label)
+      expect(button).toHaveAccessibleDescription(label)
+      seen.add(prop())
+    }
+    expect(seen.size).toBe(PIXEL_PROPS.length)
+    const outfit = prop()
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+    await waitFor(() =>
+      expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+        customAgent.id,
+        { avatar: { outfit } },
+        undefined
+      )
+    )
+  })
+
+  it("keeps saved clothes when the color changes", () => {
+    mountModal()
+    openCustomizeAgentModal({
+      ...customAgent,
+      metadata: { avatar: { outfit: "beret", headwear: 6 } },
+    })
+    flush()
+    fireEvent.click(screen.getByTestId("pixel-color-rose"))
+    flush()
+    expect(
+      screen
+        .getByTestId("customize-agent-preview")
+        .querySelector(".pixel-avatar")
+        ?.getAttribute("data-pixel-prop")
+    ).toBe("beret")
+  })
+
+  it("has no clothes for Main Ditto", () => {
+    mountModal()
+    openCustomizeAgentModal(mainAgent)
+    flush()
+    expect(screen.queryByTestId("customize-agent-new-clothes")).toBeNull()
+    expect(screen.queryByRole("status")).toBeNull()
   })
 
   it("keeps Save disabled until the name, shape or color changes", () => {

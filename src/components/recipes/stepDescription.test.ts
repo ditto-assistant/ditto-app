@@ -95,9 +95,7 @@ return tools.github.list_pull_requests({})`
   })
 
   it("falls back to a phrase for pure code", () => {
-    expect(scriptDescription("return 1 + 1", t)).toBe(
-      "Prepares results for the next step"
-    )
+    expect(scriptDescription("return 1 + 1", t)).toBe("Prepares the results")
   })
 
   it("drops the unattended instruction meant for the model", () => {

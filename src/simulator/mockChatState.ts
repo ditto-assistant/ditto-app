@@ -1,4 +1,4 @@
-import { simulatorAwayEmails } from "./awayMail"
+import { simulatorAwayChoice, simulatorAwayEmails } from "./awayMail"
 import {
   DISCORD_EVENTS_THREAD_ID,
   simulatorDiscordEvents,
@@ -14,6 +14,7 @@ import {
 import { peerMessageFixture } from "./peerMessageFixture"
 import { simulatorJSONResponse } from "./simulatorLatency"
 import type { ChatAgent } from "@/api/chatAgents"
+import { createdSessionIdFor } from "@/lib/optimisticAgentId"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
@@ -2009,12 +2010,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                       ]
                   ).map((item, i) => ({
                     ...item,
-                    state:
-                      sessionStorage.getItem("sim-away-" + i) === "skip"
-                        ? "skipped"
-                        : sessionStorage.getItem("sim-away-" + i) === "open"
-                          ? "opened"
-                          : undefined,
+                    ...simulatorAwayChoice(String(i)),
                   })),
                   ...(new URLSearchParams(window.location.search).get(
                     "awayDigest"
@@ -2024,11 +2020,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                         counts: { agentSends: 2, waitingChats: 2 },
                         emails: simulatorAwayEmails().map((email, i) => ({
                           ...email,
-                          state:
-                            sessionStorage.getItem("sim-away-email-" + i) ===
-                            "skip"
-                              ? "skipped"
-                              : undefined,
+                          ...simulatorAwayChoice("email-" + i),
                         })),
                         workflows: [
                           {
@@ -2038,6 +2030,16 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                             headline:
                               "One pull request was approved, and nine others had activity.",
                             runs: 1,
+                            ...simulatorAwayChoice("workflow-0"),
+                          },
+                        ],
+                        updates: [
+                          {
+                            sessionId: "external:slack-away-3",
+                            provider: "slack",
+                            name: "#jira",
+                            count: 12,
+                            ...simulatorAwayChoice("update-0"),
                           },
                         ],
                       }),
@@ -2335,6 +2337,9 @@ export const listSimulatorSessions = (params = new URLSearchParams()) => {
   return { items: pageItems, nextCursor }
 }
 
+export const findSimulatorSession = (sessionId: string) =>
+  simulatorSessions.find((session) => session.id === sessionId)
+
 export const createSimulatorSession = (params: {
   title?: string
   thoughtTrainItems?: unknown[]
@@ -2344,7 +2349,13 @@ export const createSimulatorSession = (params: {
   threadKind?: Session["threadKind"]
 }) => {
   const now = new Date().toISOString()
-  const id = `sim-thread-${crypto.randomUUID()}`
+  // Like the server: the request's id names the chat, and repeating it makes no
+  // second one.
+  const id = params.clientRequestID
+    ? createdSessionIdFor(params.clientRequestID)
+    : `sim-thread-${crypto.randomUUID()}`
+  const existing = simulatorSessions.find((session) => session.id === id)
+  if (existing) return existing
   // Like the server: a new thread's description only shapes its greeting, and a
   // later PATCH is what stores it.
   const { description: _greetingOnly, ...storedMetadata } =
@@ -2439,6 +2450,18 @@ export const setSimulatorSessionMemorySaving = (
   simulatorSessions[idx] = { ...session, memorySaving: enabled }
   persistSimulatorSessionMemorySaving(sessionId, enabled)
   return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
+}
+
+/** Mirrors PUT .../connector-threads/{id}/notification-channel. */
+export const setSimulatorNotificationChannel = (
+  sessionId: string,
+  enabled: boolean
+): boolean => {
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  const session = simulatorSessions[idx]
+  if (session?.type !== "external" || !session.metadata?.provider) return false
+  simulatorSessions[idx] = { ...session, notificationChannel: enabled }
+  return true
 }
 
 type SimulatorMutedThread = {
@@ -3991,6 +4014,14 @@ if (
       "Theo Marsh",
       "Which venue did you pick for the offsite?",
       40,
+    ],
+    [
+      "external:slack-away-3",
+      "slack",
+      "Slack",
+      "#jira",
+      "Omar created a Bug: Notifications panel stays in English in other languages",
+      15,
     ],
   ] as const) {
     const at = new Date(Date.now() - minutes * 60_000).toISOString()

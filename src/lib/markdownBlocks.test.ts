@@ -69,6 +69,20 @@ describe("patchMarkdownBlocks", () => {
 })
 
 describe("patchMarkdownBlocks in-place updates", () => {
+  it("keeps a table whose hidden columns are marked while it grows", () => {
+    const table = (rows: string) =>
+      `<table><tbody><tr><td>1</td></tr>${rows}</tbody></table>`
+    const container = document.createElement("div")
+    const placed = render(container, [], [table("")])
+    const live = container.querySelector("table")!
+    live.setAttribute("data-scroll-start", "")
+    live.setAttribute("data-scroll-end", "")
+    render(container, placed, [table("<tr><td>2</td></tr>")])
+    expect(container.querySelector("table")).toBe(live)
+    expect(live.rows.length).toBe(2)
+    expect(live.hasAttribute("data-scroll-end")).toBe(true)
+  })
+
   it("grows a streaming code block's text without replacing its elements", () => {
     const container = document.createElement("div")
     const code = (text: string) =>

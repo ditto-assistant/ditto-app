@@ -12,6 +12,7 @@ import { flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { notifyError } from "@/lib/errors"
+import { forgetTodoDrafts } from "@/lib/todoDrafts"
 import Todos from "./Todos"
 
 // Editing and deleting your own comments (DITTO-4339), with the real hooks
@@ -21,6 +22,7 @@ const server = vi.hoisted(() => ({
   events: [] as Entry[],
   calls: [] as { method: string; url: string; body?: unknown }[],
   fail: false,
+  gate: undefined as Promise<void> | undefined,
   kgID: "",
 }))
 let client: QueryClient
@@ -41,6 +43,7 @@ vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
       )
     }
     server.calls.push({ method, url, body: init?.body })
+    await server.gate
     if (server.fail) throw new Error("refused")
     const id = url.split("/comments/")[1]
     if (method === "DELETE") {
@@ -112,7 +115,7 @@ const type = (field: HTMLElement, value: string) => {
   fireEvent.input(field, { target: { value } })
   flush()
 }
-const open = async () => {
+const show = () => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(() => (
     <QueryClientProvider client={client}>
@@ -121,16 +124,18 @@ const open = async () => {
       </ConfirmationDialogProvider>
     </QueryClientProvider>
   ))
-  press(
-    document.body,
-    await screen.findByText("Alpha").then(() => "Details for Alpha")
-  )
+}
+const open = async () => {
+  show()
+  await screen.findByText("Alpha")
+  press(document.body, "Details for Alpha")
   await screen.findByText("Mine")
 }
 
 beforeEach(() => {
   server.kgID = ""
   server.fail = false
+  server.gate = undefined
   server.calls = []
   server.events = [
     comment("m", "alice", "Mine"),
@@ -139,7 +144,10 @@ beforeEach(() => {
   ]
   vi.mocked(notifyError).mockClear()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  forgetTodoDrafts("alice")
+})
 
 it("offers Edit and Delete only on your own comments", async () => {
   await open()
@@ -272,4 +280,84 @@ it("sends a comment with Ctrl+Enter, and Enter alone doesn't", async () => {
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
   await waitFor(() => expect(row("Quick note")).toBeTruthy())
   expect(server.calls).toHaveLength(1)
+})
+
+// Leaving a to-do used to throw away everything typed in it (DITTO-5073).
+const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name)
+
+it("brings back everything unsent after leaving the to-do", async () => {
+  await open()
+  type(field("New to-do"), "Next one")
+  type(field("Comment"), "Half a thought")
+  press(row("Mine"), "Edit comment")
+  type(screen.getAllByLabelText("Edit comment")[0]!, "Mine, longer")
+  press(document.body, "Add link to Alpha")
+  type(field("Link URL"), "https://example.com/1")
+  press(document.body, "Edit Alpha")
+  type(field("Description"), "Long description")
+  cleanup()
+
+  show()
+  expect(await screen.findByDisplayValue("Mine, longer")).toBeTruthy()
+  expect(field("New to-do").value).toBe("Next one")
+  expect(field("Comment").value).toBe("Half a thought")
+  expect(field("Link URL").value).toBe("https://example.com/1")
+  expect(field("To-do title").value).toBe("Alpha")
+  expect(field("Description").value).toBe("Long description")
+  // Coming back isn't a press on Edit: it must not take focus or scroll.
+  expect(document.activeElement).toBe(document.body)
+  expect(server.calls).toEqual([])
+})
+
+it("doesn't reopen edits that changed nothing", async () => {
+  await open()
+  press(row("Mine"), "Edit comment")
+  press(document.body, "Edit Alpha")
+  cleanup()
+
+  show()
+  await screen.findByText("Alpha")
+  expect(screen.queryByLabelText("Comment")).toBeNull()
+  press(document.body, "Details for Alpha")
+  await screen.findByText("Mine")
+  expect(screen.queryByLabelText("To-do title")).toBeNull()
+})
+
+it.each([
+  ["empties the box", "", ""],
+  ["keeps what was typed since", "Another", "Another"],
+])("when a comment is posted after leaving, %s", async (_, typed, left) => {
+  await open()
+  let release = () => {}
+  server.gate = new Promise((resolve) => (release = resolve))
+  type(field("Comment"), "Sent")
+  fireEvent.submit(field("Comment").closest("form")!)
+  flush()
+  cleanup()
+
+  show()
+  flush()
+  await screen.findByText("Mine")
+  expect(field("Comment").value).toBe("Sent")
+  if (typed) type(field("Comment"), typed)
+  release()
+  await waitFor(() => expect(server.events).toHaveLength(4))
+  await waitFor(() => expect(field("Comment").value).toBe(left))
+})
+
+it("forgets a cancelled edit", async () => {
+  await open()
+  press(row("Mine"), "Edit comment")
+  type(screen.getAllByLabelText("Edit comment")[0]!, "Mine, longer")
+  press(document.body, "Edit Alpha")
+  type(field("Description"), "Long description")
+  for (const cancel of screen.getAllByRole("button", { name: "Cancel" }))
+    fireEvent.click(cancel)
+  flush()
+  cleanup()
+
+  show()
+  await screen.findByText("Alpha")
+  expect(screen.queryByLabelText("Comment")).toBeNull()
+  expect(sessionStorage.getItem("ditto:todo-drafts:v1")).toBeNull()
 })

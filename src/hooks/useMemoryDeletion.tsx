@@ -3,6 +3,7 @@ import {
   deleteConversation,
   DeleteConversationResponse,
 } from "@/api/userContent"
+import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
@@ -11,12 +12,13 @@ import {
   requestPendingMessageDelete,
 } from "@/lib/pendingMessageDeletes"
 import { useAuth } from "@/hooks/useAuth"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { useConfirmationDialog } from "./useConfirmationDialog"
-import type { JSX } from "@solidjs/web"
 
 interface MemoryDeletionOptions {
   kgID?: string
+  /** What the person pressed Delete on; only the wording depends on it. */
+  kind?: "message" | "memory"
   onSuccess?: (docId: string) => void
   onError?: (error: Error | DeleteConversationResponse) => void
 }
@@ -56,9 +58,16 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       return
     }
     track("memory_detail", { action: "delete" })
+    const isMessage = options.kind === "message"
+    const failedText = () =>
+      isMessage
+        ? t(msg("Failed to delete message"))
+        : t(msg("Failed to delete memory"))
     let toastId: ToastId | undefined
     try {
-      toastId = toast.loading(t(msg("Deleting memory...")))
+      toastId = toast.loading(
+        isMessage ? t(msg("Deleting message...")) : t(msg("Deleting memory..."))
+      )
 
       // Single v4 API call handles Firestore, attachments, and KG cleanup
       const result = options.kgID
@@ -66,7 +75,13 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
         : await deleteConversation(docId)
 
       if (result instanceof Error) {
-        toast.error(result.message, { id: toastId })
+        // notifyError files a notice of its own; it can't replace this one.
+        toast.dismiss(toastId)
+        notifyError(result, t, {
+          operation: failedText(),
+          where: "Delete memory",
+          transient: true,
+        })
         if (options.onError) {
           options.onError(result)
         }
@@ -75,54 +90,17 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
 
       // Check if deletion succeeded overall
       if (!result.success) {
-        const errorMessage =
-          result.message ||
-          t(
-            msg(
-              "Failed to delete memory. The conversation may still be visible."
-            )
-          )
-        toast.error(errorMessage, { id: toastId })
+        toast.error(failedText(), { id: toastId })
         if (options.onError) {
           options.onError(result)
         }
         return
       }
 
-      // Build success message with cleanup details
-      // Note: success=true means the deletion completed (even if firestoreDeleted=false,
-      // which just means the Firestore doc was already gone). The backend returns
-      // success=false only for real Firestore failures.
-      const stats = result.cleanupStats
-      let successMessage = t(msg("Memory deleted"))
-      if (stats) {
-        const details: string[] = []
-        if (stats.firestoreDeleted) details.push(t(msg("conversation")))
-        if (stats.kgPairDeleted) details.push(t(msg("memory index")))
-        if (stats.subjectsOrphaned > 0)
-          details.push(
-            t(msg("{{count}} orphaned subjects"), {
-              count: stats.subjectsOrphaned,
-            })
-          )
-        if (stats.orphanPairsCleaned && stats.orphanPairsCleaned > 0)
-          details.push(
-            t(msg("{{count}} stale pairs cleaned"), {
-              count: stats.orphanPairsCleaned,
-            })
-          )
-        if (stats.orphanSubjectsCleaned && stats.orphanSubjectsCleaned > 0)
-          details.push(
-            t(msg("{{count}} stale subjects cleaned"), {
-              count: stats.orphanSubjectsCleaned,
-            })
-          )
-
-        if (details.length > 0) {
-          successMessage += ` (${details.join(", ")})`
-        }
-      }
-      toast.success(successMessage, { id: toastId })
+      toast.success(
+        isMessage ? t(msg("Message deleted")) : t(msg("Memory deleted")),
+        { id: toastId }
+      )
 
       // Fire event to notify other parts of the app
       dispatchMemoryUpdated({
@@ -136,7 +114,7 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       }
     } catch (error) {
       console.error("Error deleting memory:", error)
-      toast.error(t(msg("Failed to delete memory")), { id: toastId })
+      toast.error(failedText(), { id: toastId })
       if (options.onError) {
         options.onError(
           error instanceof Error ? error : new Error("Unknown error")
@@ -150,39 +128,22 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
     options: MemoryDeletionOptions = {}
   ): void => {
     if (!user()?.uid) return
-    const title = t(msg("Delete memory?"))
-    const content = t(
-      msg(
-        "Are you sure you want to delete this memory? This will permanently remove it from your memory collection and clean up any orphaned subjects in your memory index. This action cannot be undone."
-      )
-    )
+    const isMessage = options.kind === "message"
 
     showConfirmationDialog({
-      title,
-      // Rendered by the dialog provider, not here: this runs from a menu tap
-      // with no reactive owner, where <T> throws in production builds.
-      content: () =>
-        (
-          <div>
-            <div>{content}</div>
-            {docId && (
-              <div
-                style={{
-                  "margin-top": "10px",
-                  "font-size": "0.85rem",
-                  opacity: 0.7,
-                  padding: "6px 10px",
-                  background: "rgba(0, 0, 0, 0.2)",
-                  "border-radius": "4px",
-                }}
-              >
-                <T>
-                  Document ID: <Var>{docId}</Var>
-                </T>
-              </div>
-            )}
-          </div>
-        ) as JSX.Element,
+      title: isMessage ? t(msg("Delete message?")) : t(msg("Delete memory?")),
+      // A message and its reply are saved, and deleted, as one.
+      content: isMessage
+        ? t(
+            msg(
+              "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone."
+            )
+          )
+        : t(
+            msg(
+              "This memory will be permanently deleted. This can't be undone."
+            )
+          ),
       confirmLabel: t(msg("Delete")),
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",

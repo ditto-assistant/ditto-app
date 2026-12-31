@@ -7,10 +7,11 @@ import {
   Workflow as WorkflowIcon,
   X,
 } from "lucide-solid"
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
@@ -20,18 +21,48 @@ import {
   type AwayAction,
   type AwayEmail,
   type AwaySnapshot,
+  type AwayUpdate,
+  type AwayWorkflow,
   hasAwayRows,
 } from "@/lib/awaySnapshot"
+import { isSnoozed, snoozeTime } from "@/lib/awaySnooze"
 import { updateCachedTurn } from "@/lib/cachedChatTurn"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { cn } from "@/lib/utils"
 import { AwayApprovalRow } from "./AwayApprovalRow"
+import { AwayLaterIcons, awayQuiet, AwaySnoozePicker } from "./AwayLater"
 import { AwayMailRow } from "./AwayMailRow"
 import { AwayReplyRow } from "./AwayReplyRow"
-import { awayQuiet, AwayRow } from "./AwayRow"
+import { AwayRow } from "./AwayRow"
+import { AwaySwipe } from "./AwaySwipe"
+import { AwayUpdateText } from "./AwayUpdateText"
 
-type Choice = "skip" | "restore" | "open" | "dismiss" | "expand"
+type Choice = "skip" | "snooze" | "restore" | "open" | "dismiss" | "expand"
+
+type PutOff = { state?: string; snoozedUntil?: string }
+
+/** The saved list a choice counts into. Without a target it is `actions`. */
+const LISTS = {
+  email: "emails",
+  workflow: "workflows",
+  update: "updates",
+} as const
+type Place = { target?: keyof typeof LISTS; index: number }
+
+const listOf = (at: Place) => (at.target ? LISTS[at.target] : "actions")
+const entryAt = (snapshot: AwaySnapshot, at: Place) =>
+  snapshot[listOf(at)]?.[at.index]
+const withEntry = (
+  snapshot: AwaySnapshot,
+  at: Place,
+  change: PutOff
+): AwaySnapshot => ({
+  ...snapshot,
+  [listOf(at)]: snapshot[listOf(at)]?.map((entry, i) =>
+    i === at.index ? { ...entry, ...change } : entry
+  ),
+})
 
 /** Rows shown before "Show more": a glance, not an inbox. */
 const FIRST_ROWS = 5
@@ -49,10 +80,23 @@ type Row = {
   index: number
   label?: string
   state?: AwayAction["state"]
+  snoozedUntil?: string
 }
 
 const emailKey = (email: AwayEmail) =>
   `email:${email.account}:${email.thread}:${email.draft ?? ""}`
+
+const workflowKey = (workflow: AwayWorkflow) =>
+  `workflow:${workflow.recipeId}:${workflow.runId ?? ""}`
+const updateKey = (update: AwayUpdate) => `update:${update.sessionId}`
+
+/** What the list knows an entry by, wherever it is saved. */
+function placeKey(snapshot: AwaySnapshot, { target, index }: Place): string {
+  if (target === "email") return emailKey(snapshot.emails![index])
+  if (target === "workflow") return workflowKey(snapshot.workflows![index])
+  if (target === "update") return updateKey(snapshot.updates![index])
+  return snapshot.actions[index].id
+}
 
 /** Finished work is news. Everything else waits for the person. */
 const needsPerson = (item: AwayAction) => item.kind !== "job" || !!item.failed
@@ -68,7 +112,7 @@ export default function AwayActions(props: {
   owner: string
   onCollapse: (value: boolean) => void
 }) {
-  const { t } = useAppLocale()
+  const { t, locale } = useAppLocale()
   const auth = useAuth()
   const client = useQueryClient()
   const surfaces = useSurfaceCoordinator()
@@ -85,20 +129,44 @@ export default function AwayActions(props: {
       ownedWrite: true,
     }
   )
-  // Skipped here, so it can still be undone. One skipped earlier is gone.
-  const [skippedHere, setSkippedHere] = createSignal<string[]>([])
+  const [putAwayHere, setPutAwayHere] = createSignal<string[]>([])
+  // The row being asked when to come back.
+  const [snoozing, setSnoozing] = createSignal<string>()
   const data = () => local() ?? props.snapshot
   let lock = false
+  // A snoozed row comes back with time, not with new data.
+  const [now, setNow] = createSignal(Date.now())
+  const clock = setInterval(() => setNow(Date.now()), 15_000)
+  onCleanup(() => clearInterval(clock))
 
-  async function choose(choice: Choice, i?: number, target?: "email") {
+  // Swipes come faster than a save. Each waits for the one before it and starts
+  // from what that one left.
+  let latest: AwaySnapshot | undefined
+  let saving: Promise<void> = Promise.resolve()
+  const putAway = (
+    choice: "skip" | "snooze" | "restore",
+    at: Place,
+    until?: Date
+  ) => (saving = saving.then(() => save(choice, at, until)))
+
+  /** For what opens or folds something: a second tap is not a second one. */
+  function choose(choice: "open" | "dismiss" | "expand", at?: Place) {
+    if (lock) return
+    lock = true
+    saving = saving
+      .then(() => save(choice, at))
+      .finally(() => {
+        lock = false
+      })
+  }
+
+  async function save(choice: Choice, at?: Place, until?: Date) {
     const owner = props.owner,
       pair = props.pair,
-      snapshot = data(),
-      email = i === undefined || !target ? undefined : snapshot.emails?.[i],
-      item = i === undefined || target ? undefined : snapshot.actions[i],
-      key = email ? emailKey(email) : item?.id
-    if (lock || !owner || owner !== auth.user()?.uid) return
-    lock = true
+      snapshot = latest ?? props.snapshot,
+      item = at && entryAt(snapshot, at)
+    if (!owner || owner !== auth.user()?.uid || (at && !item)) return
+    const key = at && placeKey(snapshot, at)
     setBusy(true)
     setError(false)
     try {
@@ -113,8 +181,9 @@ export default function AwayActions(props: {
             pairId: pair,
             awaySince: snapshot.awaySince,
             choice,
-            index: i,
-            target,
+            index: at?.index,
+            target: at?.target,
+            until: until?.toISOString(),
           },
         }
       )
@@ -123,30 +192,24 @@ export default function AwayActions(props: {
         setError(true)
         return
       }
-      const next: AwaySnapshot = { ...snapshot, actions: [...snapshot.actions] }
-      if (i === undefined) {
-        next.dismissed = choice === "dismiss"
-      } else if (email) {
-        next.emails = [...(snapshot.emails ?? [])]
-        next.emails[i] = {
-          ...email,
-          state: choice === "skip" ? "skipped" : undefined,
-        }
-      } else if (item) {
-        next.actions[i] = {
-          ...item,
-          state:
-            choice === "skip"
-              ? "skipped"
-              : choice === "open"
-                ? "opened"
-                : undefined,
-        }
-      }
-      if (choice === "skip" && key) {
-        setSkippedHere((keys) => [...keys, key])
+      const next: AwaySnapshot = at
+        ? withEntry(snapshot, at, {
+            state:
+              choice === "skip"
+                ? "skipped"
+                : choice === "open"
+                  ? "opened"
+                  : undefined,
+            snoozedUntil:
+              choice === "snooze" ? until?.toISOString() : undefined,
+          })
+        : { ...snapshot, dismissed: choice === "dismiss" }
+      if ((choice === "skip" || choice === "snooze") && key) {
+        setPutAwayHere((keys) => [...keys, key])
         setOpenRow((open) => (open === key ? undefined : open))
+        setSnoozing((asked) => (asked === key ? undefined : asked))
       }
+      latest = next
       setLocal(next)
       updateCachedTurn(client, owner, pair, (turn) => ({
         ...turn,
@@ -156,20 +219,21 @@ export default function AwayActions(props: {
             ...(turn.metadata?.awayDigest as object | undefined),
             actions: next.actions,
             ...(next.emails && { emails: next.emails }),
+            ...(next.workflows && { workflows: next.workflows }),
+            ...(next.updates && { updates: next.updates }),
             dismissed: next.dismissed,
           },
         },
       }))
-      if (i === undefined) props.onCollapse(next.dismissed)
-      if (choice === "open" && item) {
-        if (item.kind === "job")
-          requestAgentTask({ userId: owner, kgID: "", jobId: item.id })
-        if (item.kind === "reply") surfaces.openThread(item.id)
-      }
+      if (!at) props.onCollapse(next.dismissed)
+      const opened =
+        choice === "open" && at ? next.actions[at.index] : undefined
+      if (opened?.kind === "job")
+        requestAgentTask({ userId: owner, kgID: "", jobId: opened.id })
+      if (opened?.kind === "reply") surfaces.openThread(opened.id)
     } catch {
       setError(true)
     } finally {
-      lock = false
       setBusy(false)
     }
   }
@@ -177,8 +241,10 @@ export default function AwayActions(props: {
   const indexOf = (id: string) => data().actions.findIndex((a) => a.id === id)
   const indexOfEmail = (key: string) =>
     (data().emails ?? []).findIndex((email) => emailKey(email) === key)
-  const visible = (row: Row) =>
-    row.state !== "skipped" || skippedHere().includes(row.key)
+  // Put away earlier is gone. Put away here stays as a line that undoes it.
+  const visible = (row: PutOff & { key: string }) =>
+    (row.state !== "skipped" && !isSnoozed(row, now())) ||
+    putAwayHere().includes(row.key)
   const emailRows = (waiting: boolean) =>
     (data().emails ?? []).flatMap((email, index): Row[] =>
       !!email.waiting === waiting
@@ -189,6 +255,7 @@ export default function AwayActions(props: {
               index,
               label: email.label,
               state: email.state,
+              snoozedUntil: email.snoozedUntil,
             },
           ]
         : []
@@ -209,10 +276,24 @@ export default function AwayActions(props: {
     allDrafts() ? drafts() : drafts().slice(0, FIRST_DRAFTS)
   const waiting = (row: Row) =>
     row.state !== "skipped" &&
+    !isSnoozed(row, now()) &&
     !handled()[row.key] &&
     !(row.kind === "job" && row.state === "opened")
   const count = () => rows().filter(waiting).length
-  const finished = () => data().actions.filter((a) => !needsPerson(a))
+  const finished = () =>
+    data().actions.filter(
+      (a) => !needsPerson(a) && visible({ ...a, key: a.id })
+    )
+  const quiet = <T extends PutOff>(
+    entries: T[] | undefined,
+    keyOf: (entry: T) => string
+  ) =>
+    (entries ?? []).flatMap((entry, index) => {
+      const key = keyOf(entry)
+      return visible({ ...entry, key }) ? [{ entry, index, key }] : []
+    })
+  const workflows = () => quiet(data().workflows, workflowKey)
+  const updates = () => quiet(data().updates, updateKey)
   const headline = () => {
     const n = count()
     if (n === 0)
@@ -260,23 +341,64 @@ export default function AwayActions(props: {
     </div>
   )
 
-  const skippedLine = (label: string | undefined, undo: () => void) =>
+  /** What a row says once it is put away, for as long as it can be undone. */
+  const putAwayLine = (item: PutOff, name: string, at: Place) =>
     result(
-      label ? t(msg("Skipped: {{name}}"), { name: label }) : t(msg("Skipped")),
+      item.snoozedUntil
+        ? t(msg("Snoozed until {{time}}: {{name}}"), {
+            time: snoozeTime(new Date(item.snoozedUntil), locale()),
+            name,
+          })
+        : t(msg("Dismissed: {{name}}"), { name }),
       false,
-      undo
+      () => void putAway("restore", at)
     )
 
-  const renderEmail = (key: string): JSX.Element => {
-    const email = () => data().emails![indexOfEmail(key)]
+  /** A row that can be put away, and the line it leaves. */
+  const swipeable = (
+    key: string,
+    at: () => Place,
+    name: () => string,
+    Content: () => JSX.Element
+  ): JSX.Element => {
+    const item = (): PutOff => entryAt(data(), at()) ?? {}
+    const away = () => item().state === "skipped" || isSnoozed(item(), now())
     return (
-      <Show
-        when={email().state !== "skipped"}
-        fallback={skippedLine(
-          email().label,
-          () => void choose("restore", indexOfEmail(key), "email")
-        )}
+      <AwaySwipe
+        enabled={
+          !away() && !handled()[key] && openRow() !== key && snoozing() !== key
+        }
+        onDismiss={() => putAway("skip", at())}
+        onSnooze={() => setSnoozing(key)}
       >
+        <Show when={!away()} fallback={putAwayLine(item(), name(), at())}>
+          <Content />
+          <Show when={snoozing() === key}>
+            <AwaySnoozePicker
+              name={name()}
+              onCancel={() => setSnoozing(undefined)}
+              onPick={(until) => {
+                setSnoozing(undefined)
+                void putAway("snooze", at(), until)
+              }}
+            />
+          </Show>
+        </Show>
+      </AwaySwipe>
+    )
+  }
+
+  // Components, and not calls in the list, so that a save on one row does not
+  // build the others again: they hold what was typed, sent or asked.
+  const EmailRow = (row: { id: string }): JSX.Element => {
+    const key = row.id
+    const email = () => data().emails![indexOfEmail(key)]
+    const at = (): Place => ({ target: "email", index: indexOfEmail(key) })
+    return swipeable(
+      key,
+      at,
+      () => email().label || t(msg("Email")),
+      () => (
         <AwayMailRow
           email={email()}
           owner={props.owner}
@@ -284,17 +406,19 @@ export default function AwayActions(props: {
           busy={busy()}
           onOpen={() => setOpenRow(key)}
           onClose={() => setOpenRow(undefined)}
-          onClear={() => void choose("skip", indexOfEmail(key), "email")}
+          onSnooze={() => setSnoozing(key)}
+          onClear={() => void putAway("skip", at())}
           onHandled={(value) => mark(key, value)}
           result={result}
         />
-      </Show>
+      )
     )
   }
 
-  const renderRow = (id: string): JSX.Element => {
-    if (indexOf(id) < 0) return renderEmail(id)
+  const ActionRow = (row: { id: string }): JSX.Element => {
+    const id = row.id
     const item = () => data().actions[indexOf(id)]
+    const at = (): Place => ({ index: indexOf(id) })
     const rowProps = {
       get item() {
         return item()
@@ -307,52 +431,94 @@ export default function AwayActions(props: {
       },
       onOpen: () => setOpenRow(id),
       onClose: () => setOpenRow(undefined),
-      onClear: () => void choose("skip", indexOf(id)),
+      onSnooze: () => setSnoozing(id),
+      onClear: () => void putAway("skip", at()),
       onHandled: (value: boolean) => mark(id, value),
     }
-    return (
-      <Show
-        when={item().state !== "skipped"}
-        fallback={skippedLine(
-          item().label,
-          () => void choose("restore", indexOf(id))
-        )}
-      >
-        <Show when={item().kind === "reply"}>
-          <AwayReplyRow
-            {...rowProps}
-            owner={props.owner}
-            onOpenChat={() => void choose("open", indexOf(id))}
-            result={result}
-          />
-        </Show>
-        <Show when={item().kind === "approval"}>
-          <AwayApprovalRow {...rowProps} result={result} />
-        </Show>
-        <Show when={item().kind === "job"}>
-          <AwayRow
-            avatar={
-              <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-destructive">
-                <CircleAlert class="size-5" aria-hidden="true" />
-              </span>
-            }
-            name={item().label || t(msg("Job failed"))}
-            text={
-              item().state === "opened"
-                ? t(msg("Opened"))
-                : t(msg("This job failed"))
-            }
-            action={t(msg("Open"))}
-            open={false}
-            busy={busy()}
-            onAction={() => void choose("open", indexOf(id))}
-            onClose={() => {}}
-            onClear={rowProps.onClear}
-          />
-        </Show>
-      </Show>
+    return swipeable(
+      id,
+      at,
+      () =>
+        item().label ||
+        (item().kind === "approval"
+          ? t(msg("Approval"))
+          : item().kind === "job"
+            ? t(msg("Job failed"))
+            : t(msg("Message"))),
+      () => (
+        <>
+          <Show when={item().kind === "reply"}>
+            <AwayReplyRow
+              {...rowProps}
+              owner={props.owner}
+              onOpenChat={() => choose("open", at())}
+              result={result}
+            />
+          </Show>
+          <Show when={item().kind === "approval"}>
+            <AwayApprovalRow {...rowProps} result={result} />
+          </Show>
+          <Show when={item().kind === "job"}>
+            <AwayRow
+              avatar={
+                <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-destructive">
+                  <CircleAlert class="size-5" aria-hidden="true" />
+                </span>
+              }
+              name={item().label || t(msg("Job failed"))}
+              text={
+                item().state === "opened"
+                  ? t(msg("Opened"))
+                  : t(msg("This job failed"))
+              }
+              action={t(msg("Open"))}
+              open={false}
+              busy={busy()}
+              onAction={() => choose("open", at())}
+              onClose={() => {}}
+              onSnooze={rowProps.onSnooze}
+              onClear={rowProps.onClear}
+            />
+          </Show>
+        </>
+      )
     )
   }
+
+  /** A quiet line: news to open, or to put away like the rows above. */
+  const quietLine = (
+    key: string,
+    at: () => Place,
+    name: () => string,
+    open: () => void,
+    icon: () => JSX.Element,
+    text: () => JSX.Element
+  ) => (
+    <li class="m-0! p-0!">
+      {swipeable(key, at, name, () => (
+        <div class="group/quiet relative">
+          <button
+            type="button"
+            class={cn(quietRow, "hover:bg-muted/50")}
+            {...busyControlAttrs(busy())}
+            onClick={() => open()}
+          >
+            <span class={quietIcon}>{icon()}</span>
+            <span class="min-w-0 flex-1 break-words">{text()}</span>
+            {chevron()}
+          </button>
+          <AwayLaterIcons
+            // Over the arrow, once a pointer or the keyboard is on the line.
+            class="absolute top-1/2 right-0 -translate-y-1/2 rounded-full bg-background md:opacity-0 md:group-focus-within/quiet:opacity-100 md:group-hover/quiet:opacity-100"
+            name={name()}
+            busy={busy()}
+            onSnooze={() => setSnoozing(key)}
+            onClear={() => void putAway("skip", at())}
+          />
+        </div>
+      ))}
+    </li>
+  )
 
   // A summary with nothing to act on is the text above it, so all it needs is
   // a small toggle. The same toggle brings back a list that was put away.
@@ -380,7 +546,7 @@ export default function AwayActions(props: {
             data-away-summary-toggle
             class="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-disabled:opacity-40"
             {...busyControlAttrs(busy())}
-            onClick={() => void choose(data().dismissed ? "expand" : "dismiss")}
+            onClick={() => choose(data().dismissed ? "expand" : "dismiss")}
           >
             <Show
               when={data().dismissed}
@@ -415,7 +581,9 @@ export default function AwayActions(props: {
             <For each={shownRows().map((row) => row.key)}>
               {(id) => (
                 <li class="m-0! border-t border-border p-0! py-3!">
-                  {renderRow(id)}
+                  <Show when={indexOf(id) >= 0} fallback={<EmailRow id={id} />}>
+                    <ActionRow id={id} />
+                  </Show>
                 </li>
               )}
             </For>
@@ -440,7 +608,7 @@ export default function AwayActions(props: {
             <For each={shownDrafts().map((row) => row.key)}>
               {(key) => (
                 <li class="m-0! border-t border-border p-0! py-3!">
-                  {renderEmail(key)}
+                  <EmailRow id={key} />
                 </li>
               )}
             </For>
@@ -459,84 +627,113 @@ export default function AwayActions(props: {
         </Show>
         <Show
           when={
-            (data().workflows?.length ?? 0) > 0 ||
+            workflows().length > 0 ||
+            updates().length > 0 ||
             finished().length > 0 ||
             agentSends() > 0
           }
         >
           <ul class="m-0! list-none border-t border-border p-0! pt-1.5!">
-            <For each={data().workflows ?? []}>
-              {(workflow) => (
-                <li class="m-0! p-0!">
-                  <button
-                    type="button"
-                    class={cn(quietRow, "hover:bg-muted/50")}
-                    onClick={() =>
-                      openWorkflowTarget({
-                        recipeId: workflow.recipeId,
-                        runId: workflow.runId,
-                      })
-                    }
-                  >
-                    <span class={quietIcon}>
-                      <WorkflowIcon class="size-5" aria-hidden="true" />
-                    </span>
-                    <span class="min-w-0 flex-1 break-words">
+            <For each={workflows()} keyed={(line) => line.key}>
+              {(line) => {
+                const workflow = () => line().entry
+                return quietLine(
+                  line().key,
+                  () => ({ target: "workflow", index: line().index }),
+                  () => workflow().name,
+                  () =>
+                    openWorkflowTarget({
+                      recipeId: workflow().recipeId,
+                      runId: workflow().runId,
+                    }),
+                  () => <WorkflowIcon class="size-5" aria-hidden="true" />,
+                  () => (
+                    <>
                       <span class="font-semibold text-foreground">
-                        {workflow.name}
+                        {workflow().name}
                       </span>{" "}
                       <Show
-                        when={workflow.failing}
+                        when={workflow().failing}
                         fallback={
-                          <Show when={workflow.runs > 1}>
+                          <Show when={workflow().runs > 1}>
                             <span>
                               {t(msg("{{count}} runs"), {
-                                count: workflow.runs,
+                                count: workflow().runs,
                               })}
                             </span>
                           </Show>
                         }
                       >
                         <span class="text-destructive">
-                          {(workflow.failures ?? 1) > 1
+                          {(workflow().failures ?? 1) > 1
                             ? t(msg("Failed {{count}} times in a row"), {
-                                count: workflow.failures ?? 1,
+                                count: workflow().failures ?? 1,
                               })
                             : t(msg("Failed"))}
                         </span>
                       </Show>
-                      <Show when={workflow.headline}>
-                        <span class="block">{workflow.headline}</span>
+                      <Show when={workflow().headline}>
+                        <span class="block">{workflow().headline}</span>
                       </Show>
-                    </span>
-                    {chevron()}
-                  </button>
-                </li>
-              )}
+                    </>
+                  )
+                )
+              }}
+            </For>
+            <For each={updates()} keyed={(line) => line.key}>
+              {(line) => {
+                const update = () => line().entry
+                const name = () => update().name || t(msg("Notifications"))
+                return quietLine(
+                  line().key,
+                  () => ({ target: "update", index: line().index }),
+                  name,
+                  () => surfaces.openThread(update().sessionId),
+                  () => (
+                    <ConnectorLogo
+                      provider={update().provider}
+                      logoKey={update().provider}
+                      size={20}
+                    />
+                  ),
+                  () => (
+                    <>
+                      <span class="font-semibold text-foreground">
+                        {name()}
+                      </span>{" "}
+                      <span>
+                        {update().count === 1
+                          ? t(msg("1 update"))
+                          : t(msg("{{count}} updates"), {
+                              count: update().count,
+                            })}
+                      </span>
+                      <AwayUpdateText sessionId={update().sessionId} />
+                    </>
+                  )
+                )
+              }}
             </For>
             <For each={finished().map((a) => a.id)}>
-              {(id) => (
-                <li class="m-0! p-0!">
-                  <button
-                    type="button"
-                    class={cn(quietRow, "hover:bg-muted/50")}
-                    {...busyControlAttrs(busy())}
-                    onClick={() => void choose("open", indexOf(id))}
-                  >
-                    <span class={quietIcon}>
-                      <CircleCheck class="size-5" aria-hidden="true" />
-                    </span>
-                    <span class="min-w-0 flex-1 break-words">
+              {(id) => {
+                const name = () =>
+                  data().actions[indexOf(id)]?.label || t(msg("Agent task"))
+                return quietLine(
+                  id,
+                  () => ({ index: indexOf(id) }),
+                  name,
+                  () => choose("open", { index: indexOf(id) }),
+                  () => <CircleCheck class="size-5" aria-hidden="true" />,
+                  () => (
+                    <>
                       <span class="font-semibold text-foreground">
-                        {data().actions[indexOf(id)]?.label ||
-                          t(msg("Agent task"))}
+                        {name()}
                       </span>
                       <span class="block">{t(msg("Job completed"))}</span>
-                    </span>
-                    {chevron()}
-                  </button>
-                </li>
-              )}
+                    </>
+                  )
+                )
+              }}
             </For>
             <Show when={agentSends() > 0}>
               <li class={cn(quietRow, "m-0!")}>

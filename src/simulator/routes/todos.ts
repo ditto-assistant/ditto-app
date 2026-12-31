@@ -5,7 +5,13 @@
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
 
-const todo = (number: number, title: string, status: string, priority = 3) => ({
+const todo = (
+  number: number,
+  title: string,
+  status: string,
+  priority = 3,
+  parentId?: string
+) => ({
   id: `sim-todo-${number}`,
   kgId: "",
   status,
@@ -15,6 +21,7 @@ const todo = (number: number, title: string, status: string, priority = 3) => ({
   number,
   priority,
   position: number,
+  parentId,
   createdAt: "2026-11-13T15:00:00.000Z",
   updatedAt: "2026-11-13T15:00:00.000Z",
 })
@@ -25,7 +32,17 @@ const PERSONAL = [
   todo(3, "Review the launch checklist", "doing", 1),
   todo(4, "Renew the domain", "done"),
   todo(5, "Print the paper invites", "dropped"),
+  todo(6, "Plan the launch party", "open"),
+  todo(7, "Book the caterer", "doing", 3, "sim-todo-6"),
+  todo(8, "Choose the music", "open", 3, "sim-todo-6"),
 ]
+
+/** A single to-do also names its epic and the to-dos under it. */
+const withFamily = (item: ReturnType<typeof todo>) => ({
+  ...item,
+  parent: PERSONAL.find(({ id }) => id === item.parentId),
+  children: PERSONAL.filter(({ parentId }) => parentId === item.id),
+})
 
 // Activity from the signed-in person, a member, an agent and Ditto itself.
 type Entry = {
@@ -137,6 +154,8 @@ export const todoRoutes: SimulatorRoute[] = [
     const item = query.get("graph")?.startsWith("app_")
       ? undefined
       : PERSONAL.find(({ id, key }) => params.id === id || params.id === key)
-    return item ?? failure(404, "That to-do doesn't exist anymore.")
+    return item
+      ? withFamily(item)
+      : failure(404, "That to-do doesn't exist anymore.")
   }),
 ]

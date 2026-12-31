@@ -1,3 +1,4 @@
+import { isComposingKey } from "@/lib/isComposingKey"
 import { deepData, queryData } from "@/lib/queryData"
 import {
   Building2,
@@ -1159,7 +1160,7 @@ function SharedWithYouPanel() {
   )
 
   return (
-    <Show when={shares.length > 0}>
+    <Show when={sharesQuery.isError || shares.length > 0}>
       <section aria-labelledby="kg-shared-with-me-heading" class="space-y-3">
         <div>
           <h3 id="kg-shared-with-me-heading" class="text-sm font-semibold">
@@ -1172,7 +1173,34 @@ function SharedWithYouPanel() {
             </T>
           </p>
         </div>
-        <ul class="space-y-2" aria-label={t(msg("Spaces shared with you"))}>
+        <Show when={sharesQuery.isError}>
+          <div class="flex flex-wrap items-center gap-2">
+            <p role="alert" class="text-sm text-destructive">
+              <T>Could not load shares.</T>
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={sharesQuery.isFetching}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  event.repeat &&
+                  !isComposingKey(event)
+                )
+                  event.preventDefault()
+              }}
+              onClick={() => void sharesQuery.refetch()}
+            >
+              <T>Retry</T>
+            </Button>
+          </div>
+        </Show>
+        <ul
+          hidden={shares.length === 0}
+          class="space-y-2"
+          aria-label={t(msg("Spaces shared with you"))}
+        >
           <For each={shares} keyed={(item) => item.id}>
             {(s) => (
               <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">

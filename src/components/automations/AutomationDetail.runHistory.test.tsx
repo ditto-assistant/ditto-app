@@ -87,6 +87,31 @@ const sortBy = (value: string) => {
   flush()
 }
 
+it.each([true, false])(
+  "ignores held Enter on the workflow toggle (enabled %s)",
+  (enabled) => {
+    render(() => (
+      <ConfirmationDialogProvider>
+        <AutomationDetail
+          automation={{ ...automation, enabled }}
+          onBack={() => {}}
+          onSelectRun={() => {}}
+          onDelete={() => {}}
+          writable
+        />
+      </ConfirmationDialogProvider>
+    ))
+    const toggle = screen.getByRole("button", {
+      name: enabled ? "Pause workflow" : "Resume workflow",
+    })
+    expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    expect(fireEvent.keyDown(toggle, { key: " ", repeat: true })).toBe(true)
+  }
+)
+
 describe("a scheduled workflow's run history", () => {
   beforeEach(() => {
     // Deliberately out of order: the page must not trust the API's order.

@@ -2,7 +2,11 @@ import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createWaiting, WaitingContext } from "@/components/pixel3d/waiting"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { clearGenUIAnswers, registerGenUIAnswer } from "@/lib/genUIAnswers"
+import {
+  clearGenUIAnswers,
+  GEN_UI_SKIP_ACTION_ID,
+  registerGenUIAnswer,
+} from "@/lib/genUIAnswers"
 import { clearAllGenUIDrafts, saveGenUIDraft } from "@/lib/genUIDrafts"
 import { type GenUIResponseRequest, onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
@@ -332,7 +336,7 @@ describe("GenUICard structured inputs", () => {
     fireEvent.click(getByRole("button", { name: /Approve/ }))
     flush()
 
-    expect(await findByText("Project name is required.")).toBeInTheDocument()
+    expect(await findByText("This field is required.")).toBeInTheDocument()
     // The turn must not be spent on an invalid form.
     expect(seen).toHaveLength(0)
   })
@@ -356,7 +360,7 @@ describe("GenUICard structured inputs", () => {
     fireEvent.click(getByRole("button", { name: /Approve/ }))
     flush()
 
-    expect(await findByText("Headcount must be a number.")).toBeInTheDocument()
+    expect(await findByText("Enter a number.")).toBeInTheDocument()
   })
 
   it("pages through chat questions without losing answers or submitting early", async () => {
@@ -369,9 +373,7 @@ describe("GenUICard structured inputs", () => {
     }
     expect(view.queryByLabelText(/Headcount/)).toBeNull()
     click(/Next/)
-    expect(
-      await view.findByText("Project name is required.")
-    ).toBeInTheDocument()
+    expect(await view.findByText("This field is required.")).toBeInTheDocument()
     fireEvent.input(view.getByLabelText(/Project name/), {
       target: { value: "Q3" },
     })
@@ -502,13 +504,133 @@ describe("GenUICard structured inputs", () => {
 
     fireEvent.click(getByRole("button", { name: /Approve/ }))
     flush()
-    expect(await findByText("Project name is required.")).toBeInTheDocument()
+    expect(await findByText("This field is required.")).toBeInTheDocument()
 
     fireEvent.input(getByLabelText(/Project name/), { target: { value: "Q" } })
     flush()
     await waitFor(() =>
-      expect(queryByText("Project name is required.")).toBeNull()
+      expect(queryByText("This field is required.")).toBeNull()
     )
+  })
+
+  // DITTO-5000: the line under Submit outlived the problem it named.
+  it("drops the highlighted-fields message once nothing is highlighted", async () => {
+    listen(() => {})
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          inputs: [
+            formCard.inputs[0],
+            { ...formCard.inputs[0], id: "owner", label: "Owner" },
+          ],
+        }}
+      />
+    ))
+    const hint = "Fill in the highlighted fields first."
+    const type = (label: RegExp, value: string) => {
+      fireEvent.input(view.getByLabelText(label), { target: { value } })
+      flush()
+    }
+
+    fireEvent.click(view.getByRole("button", { name: /Approve/ }))
+    flush()
+    expect(await view.findByText(hint)).toBeInTheDocument()
+
+    type(/Project name/, "Q3")
+    expect(view.getByText(hint)).toBeInTheDocument()
+    type(/Owner/, "Maya")
+    expect(view.queryByText(hint)).toBeNull()
+  })
+
+  it("drops the empty-form message once something is filled in", async () => {
+    listen(() => {})
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          actions: [],
+          inputs: [{ ...formCard.inputs[0], required: false }],
+        }}
+      />
+    ))
+    fireEvent.click(view.getByRole("button", { name: /Submit/ }))
+    flush()
+    expect(await view.findByText("Fill in the form first.")).toBeInTheDocument()
+
+    fireEvent.input(view.getByLabelText(/Project name/), {
+      target: { value: "Q3" },
+    })
+    flush()
+    expect(view.queryByText("Fill in the form first.")).toBeNull()
+  })
+
+  it("drops the empty-form message once a choice is picked", async () => {
+    listen(() => {})
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          inputs: [],
+          sections: [
+            {
+              type: "options",
+              title: "Split",
+              body: "",
+              items: [
+                {
+                  id: "push",
+                  label: "Push day",
+                  description: "",
+                  value: "",
+                  status: "ready",
+                },
+              ],
+            },
+          ],
+          actions: ["Log it", "Plan it"].map((label) => ({
+            id: label,
+            label,
+            kind: "respond" as const,
+            response: "",
+            style: "secondary" as const,
+          })),
+        }}
+      />
+    ))
+    const click = (name: RegExp) => {
+      fireEvent.click(view.getByRole("button", { name }))
+      flush()
+    }
+    click(/Log it/)
+    click(/Submit/)
+    expect(await view.findByText("Fill in the form first.")).toBeInTheDocument()
+    click(/Push day/)
+    expect(view.queryByText("Fill in the form first.")).toBeNull()
+  })
+
+  it("puts an answer straight after a label that is a question", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          inputs: [
+            { ...formCard.inputs[0], label: "What should it do first?" },
+          ],
+        }}
+      />
+    ))
+    fireEvent.input(view.getByLabelText(/What should it do first/), {
+      target: { value: "Say hello" },
+    })
+    flush()
+    fireEvent.click(view.getByRole("button", { name: /Approve/ }))
+    flush()
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("What should it do first? Say hello")
   })
 
   // Cards with no inputs must behave exactly as before this existed.
@@ -1026,6 +1148,132 @@ describe("GenUICard options sections", () => {
     fireEvent.click(reading)
     flush()
     expect(reading).toHaveAttribute("aria-pressed", "false")
+  })
+
+  it("empties the round of a choice that started picked once it is unpicked", () => {
+    const [section] = hobbiesCard.sections
+    const { getByRole } = render(() => (
+      <GenUICard
+        value={{
+          ...hobbiesCard,
+          uiId: "ui_seeded_pick",
+          sections: [
+            {
+              ...section,
+              items: section.items.map((item, index) => ({
+                ...item,
+                status: index === 0 ? "selected" : "ready",
+              })),
+            },
+          ],
+        }}
+      />
+    ))
+    const mark = (name: RegExp) =>
+      getByRole("button", { name }).querySelector(".gen-ui-item-mark")
+    expect(mark(/Reading/)).toHaveAttribute("data-status", "selected")
+    expect(mark(/Reading/)?.childElementCount).toBe(1)
+
+    fireEvent.click(getByRole("button", { name: /Reading/ }))
+    flush()
+
+    for (const name of [/Reading/, /Cooking/]) {
+      expect(mark(name)).toHaveAttribute("data-status", "unselected")
+      expect(mark(name)?.childElementCount).toBe(0)
+    }
+  })
+
+  describe("a card that started with White picked", () => {
+    const shellCard: GenUICardValue = {
+      ...hobbiesCard,
+      uiId: "ui_shell",
+      title: "Favorite shell color",
+      sections: [
+        {
+          type: "options",
+          title: "Shell color",
+          body: "",
+          items: ["White", "Pink", "Amber"].map((label) => ({
+            id: label.toLowerCase(),
+            label,
+            value: label,
+            description: "",
+            status: label === "White" ? "selected" : "ready",
+          })),
+        },
+      ],
+      actions: [
+        {
+          id: "send",
+          label: "Send",
+          kind: "respond",
+          response: "My favorite shell color is White.",
+          style: "primary",
+        },
+      ],
+    }
+    afterEach(() => clearGenUIAnswers())
+
+    const checked = (container: HTMLElement) =>
+      [...container.querySelectorAll(".gen-ui-item")]
+        .filter((row) =>
+          row.querySelector('.gen-ui-item-mark[data-status="selected"]')
+        )
+        .map((row) => row.querySelector("strong")?.textContent)
+
+    const send = async (...toggles: string[]) => {
+      const seen: string[] = []
+      const stop = onGenUIResponse(async (request) => {
+        seen.push(request.response)
+        // What the composer does with a live submit.
+        registerGenUIAnswer(request.uiId, {
+          label: "Send",
+          response: request.response,
+          actionId: request.actionId,
+        })
+        return { status: "started" }
+      })
+      const view = render(() => <GenUICard value={shellCard} />)
+      for (const name of toggles) {
+        fireEvent.click(view.getByRole("button", { name }))
+        flush()
+      }
+      fireEvent.click(view.getByRole("button", { name: "Send" }))
+      flush()
+      await waitFor(() => expect(seen).toHaveLength(1))
+      flush()
+      stop()
+      return { view, sent: seen[0] }
+    }
+
+    it("shows the pick that was sent, also after the draft is gone", async () => {
+      const { view, sent } = await send("White", "Pink")
+      // The button's text names White, which is no longer the answer.
+      expect(sent).toBe("Shell color: Pink")
+      expect(checked(view.container)).toEqual(["Pink"])
+
+      view.unmount()
+      clearAllGenUIDrafts()
+      const again = render(() => <GenUICard value={shellCard} />)
+      expect(checked(again.container)).toEqual(["Pink"])
+    })
+
+    it("keeps the button's text while the starting pick stands", async () => {
+      const { view, sent } = await send("Pink")
+      expect(sent).toBe(
+        "My favorite shell color is White.\n\nShell color: White, Pink"
+      )
+      expect(checked(view.container)).toEqual(["White", "Pink"])
+    })
+
+    it.each([
+      ["skipped", "I'm skipping this question.", GEN_UI_SKIP_ACTION_ID],
+      ["answered in words", "Shell color: Pink", "free_text_reply"],
+    ])("checks nothing when it was %s", (_how, response, actionId) => {
+      registerGenUIAnswer(shellCard.uiId, { label: "", response, actionId })
+      const { container } = render(() => <GenUICard value={shellCard} />)
+      expect(checked(container)).toEqual([])
+    })
   })
 
   // Sending the action's canned line alone would tell Ditto "shared hobbies"

@@ -220,6 +220,9 @@ const SessionBaseSchema = z.object({
   // Connected chats only: whether the chat saves to Ditto memories, which is
   // what lets agents search it. Absent (older backends) means saving is on.
   memorySaving: z.boolean().optional(),
+  // Connected chats only: the person marked this chat as one of bots or
+  // alerts. The away summary lists it as updates, not as someone waiting.
+  notificationChannel: z.boolean().optional(),
   // Optional snooze expiry timestamp when the thread is muted until a time.
   mutedUntil: z.string().nullable().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
@@ -314,7 +317,10 @@ export type CreateSessionParams = {
    * use the existing PATCH as a compatibility fallback.
    */
   metadata?: Record<string, unknown>
-  /** Client-generated idempotency key for double-click/retry-safe creation. */
+  /**
+   * A UUID for this one create. The new chat's id follows from it
+   * (createdSessionIdFor), and repeating the request makes no second chat.
+   */
   clientRequestID?: string
   allowedTools?: string[]
   /** Ask the new agent to speak first. */

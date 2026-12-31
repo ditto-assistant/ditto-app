@@ -349,12 +349,37 @@ vi.mock("@/components/automations/cronFormat", () => ({
   formatCron: () => "Every day at 9:00 AM",
 }))
 vi.mock("@/components/recipes/RecipeDetail", () => ({
-  RecipeDetail: (props: { recipe: { name: string }; onBack?: () => void }) => (
+  RecipeDetail: (props: {
+    recipe: { name: string }
+    onBack?: () => void
+    initialRunOrder?: string
+    onRunOrderChange?: (order: string) => void
+    onSelectRun?: (id: string) => void
+    onSelectScheduleRun?: (automationId: string, runId: string) => void
+  }) => (
     <>
       <button type="button" onClick={() => props.onBack?.()}>
         Back to workflows
       </button>
       <p data-testid="recipe-page">{props.recipe.name}</p>
+      <p>Order: {props.initialRunOrder ?? "default"}</p>
+      <button type="button" onClick={() => props.onRunOrderChange?.("oldest")}>
+        Sort oldest first
+      </button>
+      <button
+        type="button"
+        data-run-id="run-9"
+        onClick={() => props.onSelectRun?.("run-9")}
+      >
+        Open run
+      </button>
+      <button
+        type="button"
+        data-run-id="run-8"
+        onClick={() => props.onSelectScheduleRun?.("automation-1", "run-8")}
+      >
+        Open scheduled run
+      </button>
     </>
   ),
 }))
@@ -2001,6 +2026,49 @@ describe("focus after the pressed button goes away", () => {
     await focusLandsOn("Back to workflows")
   })
 
+  // DITTO-5130: the page opened at its top, sorted newest first again.
+  it.each(["Open run", "Open scheduled run"])(
+    "Back from a run returns to where the page was left (%s)",
+    async (opener) => {
+      state.showRecipes = true
+      state.automationsOverride = {
+        automations: [
+          {
+            ...automation,
+            executionMode: "recipe" as const,
+            recipeId: "recipe-edit",
+          },
+        ],
+      }
+      params.reset({ r: "recipe-edit" })
+      const { container } = renderSurface(new QueryClient())
+      flush()
+      await press("Sort oldest first")
+      const scrollers = () =>
+        [...container.querySelectorAll<HTMLElement>("*")].filter(
+          (el) => el.scrollTop > 0
+        )
+      const page = (await screen.findByTestId("recipe-page")).closest(
+        "[class*=overflow-y-auto]"
+      )
+      expect(page).not.toBeNull()
+      page!.scrollTop = 640
+
+      await press(opener)
+      expect(await screen.findByText("Back to workflow")).toBeVisible()
+      await waitFor(() => expect(scrollers()).toEqual([]))
+
+      await press("Back to workflow")
+      await focusLandsOn(opener)
+      expect(screen.getByText("Order: oldest")).toBeVisible()
+      await waitFor(() => expect(page!.scrollTop).toBe(640))
+
+      // Leaving for the list ends it: opened again, the page starts at its top.
+      await press("Back to workflows")
+      await waitFor(() => expect(scrollers()).toEqual([]))
+    }
+  )
+
   // DITTO-4308: the same, for every other move between these views.
   it("opening a workflow moves it to the page, and Back to New workflow", async () => {
     renderSurface(new QueryClient())
@@ -2136,6 +2204,98 @@ describe("focus after the pressed button goes away", () => {
   })
 })
 
+// DITTO-5046, DITTO-5047: a scheduled workflow had a second, thinner page.
+describe("a scheduled workflow's page", () => {
+  const scheduled = {
+    ...automation,
+    executionMode: "recipe" as const,
+    recipeId: "recipe-edit",
+    name: "Research workflow",
+  }
+  const show = (link?: Record<string, string>) => {
+    state.automationsOverride = { automations: [scheduled] }
+    if (link) params.reset(link)
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    flush()
+  }
+  const opensWorkflow = async () => {
+    expect(await screen.findByTestId("recipe-page")).toHaveTextContent(
+      "Research workflow"
+    )
+    expect(screen.queryByTestId("automation-page")).toBeNull()
+    expect(state.setParams).toHaveBeenLastCalledWith(
+      { r: "recipe-edit", a: undefined, run: undefined },
+      { replace: true }
+    )
+  }
+
+  it("is the workflow's page, from its row", async () => {
+    state.showRecipes = true
+    show()
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research workflow/ })
+    )
+    flush()
+    await opensWorkflow()
+  })
+
+  it.each([true, false])(
+    "is the workflow's page, from a schedule's link (listed: %s)",
+    async (listed) => {
+      state.showRecipes = listed
+      show({ a: "automation-1" })
+      await opensWorkflow()
+    }
+  )
+
+  it("Back from a schedule's run goes there too", async () => {
+    state.showRecipes = true
+    show({ a: "automation-1", run: "run-9" })
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Back to workflow" })
+    )
+    flush()
+    await opensWorkflow()
+  })
+
+  it("stays the schedule's page when the workflow can't be read", async () => {
+    state.recipeDetail.mockRejectedValue(new DittoHTTPError(403, "Forbidden"))
+    show({ a: "automation-1" })
+    expect(await screen.findByTestId("automation-page")).toBeVisible()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("stays the schedule's page when the schedule is in a space not loaded here", async () => {
+    state.showRecipes = true
+    const rest = state.fetch.getMockImplementation()!
+    state.fetch.mockImplementation((url) =>
+      url.endsWith("/automations/automation-9")
+        ? Promise.resolve({ ...scheduled, id: "automation-9" })
+        : rest(url)
+    )
+    show({ a: "automation-9" })
+    expect(await screen.findByTestId("automation-page")).toBeVisible()
+  })
+
+  it("opens the workflow, not an error, after its schedule is removed", async () => {
+    // Edited from the schedule's page, where the workflow opened by id only.
+    state.showRecipes = true
+    show()
+    fireEvent.click(await configure(/^Research workflow/))
+    flush()
+    await screen.findByText("Editor: Research workflow")
+    params.reset({ a: "automation-1" })
+    state.automationsOverride = { automations: [] }
+    // The stand-in saves the workflow without a schedule.
+    fireEvent.click(screen.getByRole("button", { name: "Editor saves" }))
+    flush()
+    await opensWorkflow()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+})
+
 // DITTO-4897: deleting a scheduled workflow removed only its schedule.
 describe("deleting a scheduled workflow", () => {
   const scheduled = {
@@ -2148,8 +2308,8 @@ describe("deleting a scheduled workflow", () => {
     fireEvent.click(await screen.findByRole("button", { name }))
     flush()
   }
-  const show = (rows: unknown[]) => {
-    state.showRecipes = true
+  const show = (rows: unknown[], listed = true) => {
+    state.showRecipes = listed
     state.deleteWorkflow.mockReset().mockResolvedValue({ deleted: true })
     state.deleteAutomation.mockReset().mockResolvedValue({ deleted: true })
     state.automationsOverride = { automations: rows }
@@ -2175,12 +2335,11 @@ describe("deleting a scheduled workflow", () => {
     expect(state.deleteAutomation).not.toHaveBeenCalled()
   })
 
-  it("deletes the whole workflow from its own page, then shows the list", async () => {
-    show([scheduled])
-    fireEvent.click(
-      await screen.findByRole("button", { name: /^Research workflow/ })
-    )
-    flush()
+  it("deletes the whole workflow from its schedule's own page, then shows the list", async () => {
+    // The schedule's page is kept for a workflow this account can't read.
+    state.recipeDetail.mockRejectedValue(new DittoHTTPError(403, "Forbidden"))
+    params.reset({ a: "automation-1" })
+    show([scheduled], false)
     await press("Page deletes")
     expect(await screen.findByText(wholeWorkflow)).toBeVisible()
 

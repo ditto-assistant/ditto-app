@@ -18,6 +18,7 @@ import {
   parseBashHistory,
   parseFishHistory,
   parseZshHistory,
+  QuietRuns,
   readShellHistory,
   runQuietly,
   terminalScript,
@@ -178,6 +179,7 @@ describe("commands in the list", () => {
       files: [],
       to: null,
       chats: { apps: [], chats: [], loading: false },
+      openChats: null,
       apps: [{ id: "/Applications/Google Chrome.app", name: "Google Chrome" }],
       agents: [],
       results: [],
@@ -220,9 +222,21 @@ describe("commands in the list", () => {
 
   it("shows that one is running, or why it failed", () => {
     const detail = (phase: "running" | "failed", said: string) =>
-      view({ runs: { [BOTH]: { phase, said } } })[0].rows[0].detail
-    expect(detail("running", "")).toBe("Running…")
-    expect(detail("failed", "No network")).toBe("Didn’t finish: No network")
+      view({ runs: { [BOTH]: { phase, said } } })
+        .flatMap(({ rows }) => rows)
+        .filter(({ kind }) => kind === "Command")
+        .map((row) => row.detail)
+    expect(detail("running", "")).toEqual(["Waiting for you to sign in…"])
+    expect(detail("failed", "No network")).toEqual([
+      "Didn’t finish: No network",
+    ])
+    // Also when it isn't usually run at this time.
+    const [group] = view({
+      commands: learnCommands(daily("brew upgrade", HOUR), NOW),
+      runs: { "brew upgrade": { phase: "running", said: "" } },
+    })
+    expect(group.label).toBe("Running")
+    expect(group.rows[0].detail).toBe("Running…")
   })
 
   it("does not take a question for a command", () => {
@@ -304,6 +318,55 @@ describe.skipIf(process.platform === "win32")("running a command", () => {
     // Without being told, it is only killed two seconds later.
     expect(performance.now() - asked).toBeLessThan(1500)
     expect(() => process.kill(pid, 0)).toThrow()
+  })
+
+  describe("a sign-in that waits for its page to report back", () => {
+    // Like gcloud and aws: serves a page, prints where, and waits for it.
+    const SIGN_IN = `const http = require("node:http"), fs = require("node:fs")
+      const server = http.createServer((_, res) => {
+        res.end("ok", () => process.exit(0))
+      }).listen(0, "127.0.0.1", () =>
+        fs.appendFileSync("pages", server.address().port + "\\n"))`
+    const line = "./tool auth login"
+    const pages = (count: number) =>
+      vi.waitFor(
+        async () => {
+          const text = await readFile(join(home, "pages"), "utf8")
+          const ports = text.trim().split("\n")
+          expect(ports).toHaveLength(count)
+          return ports.map((port) => `http://127.0.0.1:${port}`)
+        },
+        { timeout: 4000 }
+      )
+    const runs = () =>
+      new QuietRuns(home, (text, at) => runQuietly(text, at, "/bin/bash"))
+    beforeEach(async () => {
+      await writeFile(join(home, "sign-in.cjs"), SIGN_IN)
+      await writeFile(
+        join(home, "tool"),
+        `#!/bin/sh\nexec "${process.execPath}" sign-in.cjs\n`,
+        { mode: 0o755 }
+      )
+    })
+
+    it("finishes when the page is", async () => {
+      const ended = runs().start(line)
+      const [page] = await pages(1)
+      expect((await fetch(page)).ok).toBe(true)
+      expect(await ended).toMatchObject({ ok: true })
+    })
+
+    it("takes either page when it was started twice", async () => {
+      const quiet = runs()
+      const first = quiet.start(line)
+      const [page] = await pages(1)
+      const second = quiet.start(line)
+      const [, other] = await pages(2)
+      expect((await fetch(page)).ok).toBe(true)
+      expect(await first).toMatchObject({ ok: true })
+      expect(await second).toBeNull()
+      await expect(fetch(other)).rejects.toThrow()
+    })
   })
 
   it("adds to zsh's history the way the file is written", async () => {

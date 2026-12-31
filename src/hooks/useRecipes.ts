@@ -143,8 +143,15 @@ export function useRecipeTools() {
   })
 }
 
-/** Run history for one recipe, polling while a run is in flight. */
-export function useRecipeRuns(recipeId: () => string | undefined) {
+/**
+ * Run history for one recipe, polling while a run is in flight. `watch` keeps a
+ * slow poll going when none is, for a page that lists the runs: a schedule, a
+ * chat or another device can start one that nothing here hears about.
+ */
+export function useRecipeRuns(
+  recipeId: () => string | undefined,
+  opts: { watch?: boolean } = {}
+) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const query = useDittoQuery({
@@ -155,7 +162,7 @@ export function useRecipeRuns(recipeId: () => string | undefined) {
     refetchInterval: (q) => {
       const runs = q.state.data?.runs ?? []
       const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
-      if (active.length === 0) return false
+      if (active.length === 0) return opts.watch ? 30_000 : false
       return active.every((r) => WAITING_ON_PERSON.has(r.status))
         ? 15_000
         : 4_000

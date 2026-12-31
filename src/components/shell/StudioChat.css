@@ -979,6 +979,18 @@ html
   > div {
   padding: 10px 18px !important;
 }
+/* A message you sent while Ditto was replying, at its place in the reply: the
+   same tonal bubble as your own turns. */
+html .product-shell.studio-shell .chat-joined-message {
+  width: fit-content;
+  max-width: min(85%, 70ch);
+  margin: 14px 0 14px auto;
+  padding: 10px 18px;
+  border-radius: 18px 18px 6px 18px;
+  background: color-mix(in srgb, var(--app-raised) 82%, var(--app-canvas));
+  color: var(--app-ink);
+  overflow-wrap: anywhere;
+}
 html
   .product-shell.studio-shell
   .chat-message-row

@@ -18,6 +18,10 @@ import { Switch } from "@/components/ui/switch"
 import { msg, T, useT, Var } from "@/i18n"
 import { isComposingKey } from "@/lib/isComposingKey"
 
+function preventRepeatedDisclosure(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault()
+}
+
 export type AgentToolMode = "all" | "custom"
 
 type ToolGroup = {
@@ -465,7 +469,7 @@ export function AgentToolPicker(props: {
       </Show>
 
       <div
-        class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-muted/30 p-1"
+        class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-1 rounded-2xl border border-border bg-muted/30 p-1"
         role="radiogroup"
         aria-label={t(msg("Tool access"))}
         onKeyDown={onModeKeyDown}
@@ -483,7 +487,7 @@ export function AgentToolPicker(props: {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <span>
+          <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class="block text-sm font-semibold">
               <T>All tools</T>
             </span>
@@ -508,7 +512,7 @@ export function AgentToolPicker(props: {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <span>
+          <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class="block text-sm font-semibold">
               <T>Limited access</T>
             </span>
@@ -701,6 +705,7 @@ export function AgentToolPicker(props: {
                           <div class="flex min-h-14 items-center gap-2 px-3">
                             <button
                               type="button"
+                              onKeyDown={preventRepeatedDisclosure}
                               aria-expanded={
                                 expandedGroup() === group.id ? "true" : "false"
                               }
@@ -858,6 +863,9 @@ export function AgentToolPicker(props: {
                                           <div class="flex min-h-11 items-center gap-2 px-2.5">
                                             <button
                                               type="button"
+                                              onKeyDown={
+                                                preventRepeatedDisclosure
+                                              }
                                               aria-expanded={
                                                 expandedCategory() ===
                                                 category.id
@@ -1029,6 +1037,7 @@ function ConnectedAppRows(props: {
               <div class="flex min-h-12 items-center gap-2 px-2.5">
                 <button
                   type="button"
+                  onKeyDown={preventRepeatedDisclosure}
                   aria-expanded={props.expanded === app.id ? "true" : "false"}
                   onClick={() => props.onExpand(app.id)}
                   class="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"

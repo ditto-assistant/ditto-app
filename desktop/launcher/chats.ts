@@ -7,12 +7,22 @@ import {
   type LauncherChats,
   type LauncherUsage,
 } from "./model"
-import { chatKey, habit, matchScore, normalizeQuery, usageScore } from "./rank"
+import {
+  chatKey,
+  habit,
+  matchScore,
+  normalizeQuery,
+  type Ranked,
+  usageScore,
+} from "./rank"
 import type { Group, Row, RowIcon } from "./view"
 
 const MB = 1024 * 1024
 const RECENT = 8
 const IN_APP = 50
+const NAMED = 5
+/** The start of a name, of a word in it, or its initials. */
+const NAMED_MATCH = 700
 
 /** What Tab has chosen so far. */
 export type Destination =
@@ -20,6 +30,8 @@ export type Destination =
   | { step: "pick"; app: LauncherChatApp | null }
   /** Chosen: Enter sends here and nowhere else. */
   | { step: "chat"; chat: LauncherChat }
+  /** Whatever is open in another app, reached with Tab from its row. */
+  | { step: "open-chat"; app: LauncherApp }
 
 export interface ChatInput {
   text: string
@@ -146,6 +158,65 @@ export function pickerGroups(
         },
       ]
     : []
+}
+
+/** Short enough to be someone's name, rather than a request. */
+export function couldBeName(text: string): boolean {
+  const name = text.trim()
+  return name.length >= 2 && name.length <= 40 && !/\n|(\S\s+){4}/.test(name)
+}
+
+function namedMatch(query: string, { app, title, detail }: LauncherChat) {
+  const own = matchScore(query, title)
+  // "slack maya" and "maya acme" say which Maya is meant. An app's name alone
+  // says nobody.
+  if (!query.includes(" ") || normalizeQuery(app.name).startsWith(query))
+    return own
+  return Math.max(
+    own,
+    matchScore(query, `${app.name} ${title}`) - 50,
+    matchScore(query, `${title} ${app.name}`) - 50,
+    matchScore(query, `${title} ${detail}`) - 50
+  )
+}
+
+/**
+ * Chats with whoever was typed in the main search, one row for each app they
+ * can be reached in. Choosing one only opens the message: nothing is sent.
+ */
+export function namedChats(input: ChatInput): (Ranked<LauncherChat> & {
+  row: Row
+})[] {
+  if (!couldBeName(input.text)) return []
+  const query = normalizeQuery(input.text)
+  return input.chats.chats
+    .map((chat) => ({ item: chat, match: namedMatch(query, chat) }))
+    .filter(({ match }) => match >= NAMED_MATCH)
+    .map(({ item, match }) => ({
+      item,
+      match,
+      score: match + habit(input.usage, chatKey(item.id), query, input.now),
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score || b.item.lastActivityAt - a.item.lastActivityAt
+    )
+    .slice(0, NAMED)
+    .map((hit) => {
+      const action = { type: "write-chat", chat: hit.item } as const
+      return {
+        ...hit,
+        row: {
+          ...chatRow(hit.item, input),
+          detail: [hit.item.detail, hit.item.sendsAs]
+            .filter(Boolean)
+            .join(" · "),
+          action,
+          // Otherwise Tab would make the name itself the message.
+          tab: { label: "Write", action },
+        },
+      }
+    })
 }
 
 const megabytes = (bytes: number) => `${Math.floor(bytes / MB)} MB`

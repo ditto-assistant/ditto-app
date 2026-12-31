@@ -1502,7 +1502,7 @@ describe("FilePreview", () => {
     expect(fireEvent.keyDown(control, { key: "Enter" })).toBe(true)
   }
 
-  it.each(["Show file source", "Exit full screen"])(
+  it.each(["Show file source", "Exit full screen", "Switch to reading mode"])(
     "prevents held Enter from reversing %s",
     async (name) => {
       renderPreview()
@@ -3019,23 +3019,35 @@ describe("FilePreview", () => {
     expect(editor.querySelector("p")).toBeNull()
   })
 
-  it("saves the source draft on Cmd+S", async () => {
-    renderPreview()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Show file source" })
-    )
+  it.each(["metaKey", "ctrlKey"])(
+    "saves only changed source on a fresh %s+S",
+    async (modifier) => {
+      renderPreview()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Show file source" })
+      )
+      const editor = screen.getByRole("textbox", { name: /Edit/ })
+      const shortcut = { key: "s", [modifier]: true }
+      expect(fireEvent.keyDown(editor, shortcut)).toBe(false)
+      expect(mocks.update).not.toHaveBeenCalled()
 
-    const editor = screen.getByRole("textbox", { name: /Edit/ })
-    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
-
-    expect(mocks.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentId: "agent-9",
-        artifactId: "artifact-1",
-        baseRevision: 3,
-      })
-    )
-  })
+      await fireEvent.input(editor, { target: { value: "# Revised" } })
+      expect(fireEvent.keyDown(editor, { ...shortcut, repeat: true })).toBe(
+        false
+      )
+      expect(mocks.update).not.toHaveBeenCalled()
+      expect(fireEvent.keyDown(editor, shortcut)).toBe(false)
+      await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce())
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: "agent-9",
+          artifactId: "artifact-1",
+          baseRevision: 3,
+          content: "# Revised",
+        })
+      )
+    }
+  )
 
   it("renames from the title, committing the new path", async () => {
     renderPreview()
@@ -3045,7 +3057,7 @@ describe("FilePreview", () => {
 
     const input = screen.getByRole("textbox", { name: "File name" })
     expect(input).toHaveValue("Project brief")
-    await fireEvent.input(input, { target: { value: "docs/Renamed.md" } })
+    await fireEvent.input(input, { target: { value: "Renamed.md" } })
     await fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mocks.rename).toHaveBeenCalledWith(
@@ -3132,13 +3144,13 @@ describe("FilePreview", () => {
       )
     })
 
-    it("edits the path when the title has a slash", async () => {
+    it("edits the whole title when it has a slash", async () => {
       const input = await openRename({
         ...artifact,
         title: "Q1/Q2 plan",
         path: "docs/plan.md",
       })
-      expect(input).toHaveValue("docs/plan.md")
+      expect(input).toHaveValue("Q1/Q2 plan")
     })
   })
 
@@ -5340,7 +5352,7 @@ describe("FilePreview", () => {
     )
   })
 
-  it("preserves extension for dotted rename stems, honors explicit extensions, and rejects empty basenames", async () => {
+  it("preserves extension for dotted rename stems, honors explicit extensions, and rejects empty names", async () => {
     render(() => (
       <FilePreview
         target={{
@@ -5365,7 +5377,7 @@ describe("FilePreview", () => {
       await fireEvent.keyDown(input, { key: "Enter" })
     }
 
-    await renameWith("sub/")
+    await renameWith("  ")
     expect(mocks.rename).not.toHaveBeenCalled()
 
     await renameWith("v1.2 notes")

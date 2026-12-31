@@ -34,6 +34,7 @@ import {
 } from "@/api/conversationFeed"
 import type { ContentV2 } from "@/api/getMemories"
 import { msg, useT } from "@/i18n"
+import { personalPRActionLabel } from "./personalPRActions"
 import { createLazyRead, createSeen } from "@/lib/lazyRead"
 import { cn } from "@/lib/utils"
 import { useFeedChanged } from "./feedChanged"
@@ -350,10 +351,11 @@ function ActivityRow(props: {
   renderParts: RenderFeedParts
 }) {
   const t = useT()
+  const personalPRAction = () => personalPRActionLabel(props.entry.label)
   const label = () =>
     props.entry.type === "tool_call"
-      ? props.entry.label === "personal_github_submit_review"
-        ? t(msg("Prepare GitHub review"))
+      ? personalPRAction()
+        ? t(personalPRAction()!)
         : props.toolLabel(props.entry.label)
       : props.entry.type === "reasoning"
         ? t(msg("Thought process"))
@@ -370,11 +372,9 @@ function ActivityRow(props: {
     const state = toolStatus()
     if (!state) return props.entry.preview
     if (state === "error") return t(msg("Failed"))
-    if (
-      state === "done" &&
-      props.entry.label === "personal_github_submit_review"
-    )
-      return t(msg("Draft prepared"))
+    // A collapsed row has no result, so it can't tell a finished action from a
+    // card that waits. Opening it can.
+    if (state === "done" && personalPRAction()) return t(msg("See result"))
     return state === "done" ? t(msg("Done")) : t(msg("No result recorded"))
   }
   return (

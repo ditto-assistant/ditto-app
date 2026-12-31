@@ -157,6 +157,25 @@ it("measures a run from when it was created, not its last sign of life", () => {
 })
 
 describe("RecipeRunDetail", () => {
+  // DITTO-5128: a run never said what it was given.
+  it("lists the run's inputs, and shows a long one in full on request", () => {
+    const long = "word ".repeat(100).trim()
+    mocks.run = run({ context: { inputs: { city: "Boston", notes: long } } })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    const inputs = screen.getByTestId("run-inputs")
+    expect(inputs).toHaveTextContent("Boston")
+    expect(inputs).not.toHaveTextContent(long)
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }))
+    flush()
+    expect(inputs).toHaveTextContent(long)
+  })
+
+  it("has no Inputs section for a run without any", () => {
+    mocks.run = run({ context: { inputs: {} } })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    expect(screen.queryByTestId("run-inputs")).toBeNull()
+  })
+
   it.each(["scheduled", "repeat"])(
     "distinguishes %s results from verified current observations",
     (trigger) => {
@@ -178,6 +197,19 @@ describe("RecipeRunDetail", () => {
       expect(screen.queryByText(/Source freshness unverified/)).toBeNull()
     }
   )
+
+  it("keeps text in angle brackets in the result and under Show data", () => {
+    mocks.run = run({
+      stepRuns: [step({ kind: "script", output: '{"title":"R&D <plan>"}' })],
+    })
+    render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+    fireEvent.click(screen.getByText("Show data"))
+    flush()
+    // Escaped for Markdown, which would drop an unknown tag.
+    expect(
+      screen.getAllByTestId("markdown").map((el) => el.textContent)
+    ).toEqual(["**Title:** R&D &lt;plan>", "**Title:** R&D &lt;plan>"])
+  })
 
   it("says a run that found nothing finished but found nothing, with Fix it", () => {
     const onFix = vi.fn()
@@ -590,6 +622,40 @@ describe("RecipeRunDetail", () => {
         screen.getByText("search_web: the request timed out")
       ).toBeVisible()
       expect(text()).not.toMatch(/step 1 \(Compare plans\)/)
+    })
+
+    it("sends the owner of a failed Code step to its code", () => {
+      mocks.recipeSteps = [
+        { id: "st1", position: 0, name: "Add up", kind: "script" },
+      ]
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage:
+          "step 0 (Add up) failed: SyntaxError: Unexpected token * (line 2, column 14)",
+        stepRuns: [
+          step({
+            stepId: "st1",
+            name: "Add up",
+            kind: "script",
+            status: "failed",
+            errorMessage: "SyntaxError: Unexpected token * (line 2, column 14)",
+          }),
+        ],
+      })
+      render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(
+        "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong."
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show error details" })
+      )
+      flush()
+      expect(
+        screen.getByText("SyntaxError: Unexpected token * (line 2, column 14)")
+      ).toBeVisible()
     })
 
     it("doesn't start a second run while one is starting", () => {

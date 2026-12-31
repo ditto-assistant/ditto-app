@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AutoTopUp } from "@/api/autoTopUp"
+import { FLAG_ONBOARDING_CARD_TOP_UP } from "@/api/features"
 import { peekCardAskHandoff } from "@/lib/billingHandoff"
 import type { Memory } from "@/types/memory"
 import { setTestFlags } from "@/test/featureFlags"
+import { resetFlagExposuresForTests } from "@/hooks/useFlagExposure"
 import { setConversationalOnboarding } from "./conversationalOnboardingState"
 import OnboardingBillingAsk from "./OnboardingBillingAsk"
 import OnboardingBillingCard from "./OnboardingBillingCard"
@@ -17,16 +19,21 @@ const api = vi.hoisted(() => ({
   getResourceSubscription: vi.fn(),
   patch: vi.fn(),
   notifyError: vi.fn(),
+  reportFlagExposure: vi.fn(),
   native: false,
   threadId: null as string | null,
 }))
-vi.mock("@/api/autoTopUp", () => ({
+vi.mock("@/api/autoTopUp", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/autoTopUp")>()),
   getAutoTopUp: api.getAutoTopUp,
   setupAutoTopUp: api.setupAutoTopUp,
   updateAutoTopUp: api.updateAutoTopUp,
 }))
 vi.mock("@/api/resourceSubscriptions", () => ({
   getResourceSubscription: api.getResourceSubscription,
+}))
+vi.mock("@/api/featureRollouts", () => ({
+  reportFlagExposure: api.reportFlagExposure,
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: api.notifyError }))
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => api.native }))
@@ -96,6 +103,9 @@ const off: AutoTopUp = {
   pending: false,
   status: "disabled",
   paymentMethodReady: false,
+  minimumAmountCents: 500,
+  processingFeeCents: 103,
+  processingFeeAccepted: false,
 }
 const answer: Memory = {
   id: "m1",
@@ -105,7 +115,7 @@ const answer: Memory = {
 }
 
 let client: QueryClient
-const mount = (ui = () => <OnboardingBillingCard uid="u1" />) =>
+const mount = (ui = () => <OnboardingBillingCard uid="u1" offered />) =>
   render(() => (
     <QueryClientProvider client={client}>{ui()}</QueryClientProvider>
   ))
@@ -124,12 +134,14 @@ beforeEach(() => {
   api.getAutoTopUp.mockResolvedValue(off)
   api.getResourceSubscription.mockResolvedValue({ planKey: "free" })
   api.patch.mockResolvedValue({})
+  api.reportFlagExposure.mockResolvedValue("done")
+  resetFlagExposuresForTests()
   record.steps = { "chat-consent": "completed" }
   record.completedAt = new Date().toISOString()
   record.fetched = true
   chat.messages = () => [answer]
   chat.streaming = () => null
-  setTestFlags({ onboarding_card_ask: true })
+  setTestFlags({ onboarding_card_top_up: true })
   vi.stubEnv("VITE_SIMULATOR", "")
 })
 afterEach(() => {
@@ -285,17 +297,17 @@ describe("OnboardingBillingCard (DITTO-2144)", () => {
       mount()
       await waitFor(() => expect(card()).toHaveAttribute("data-stage", "auto"))
       expect(card()).toHaveTextContent(
-        "When your balance is below $5, Ditto adds $25"
+        "When your balance is below $5, Ditto adds $5 of credits so your work keeps going. Each time, your card is charged $5.98 plus any tax, which includes a $0.98 processing fee."
       )
       expect(
         screen.getByTestId("onboarding-billing-charge-now")
       ).toHaveTextContent(
-        /Your balance is \$0\.98, so your card is charged \$25 plus any tax as soon as you turn this on/
+        /Your balance is \$0\.98, so the first \$5\.98 charge, plus any tax, happens as soon as you turn this on/
       )
       expect(
         screen.getByTestId("onboarding-billing-authorization")
       ).toHaveTextContent(
-        /you authorize Ditto to charge your saved card automatically, including while you're away, up to \$50 each calendar month/
+        /you authorize Ditto to charge your saved card automatically, including while you're away, up to \$20 each calendar month, fees and tax included/
       )
       expect(api.updateAutoTopUp).not.toHaveBeenCalled()
 
@@ -307,9 +319,10 @@ describe("OnboardingBillingCard (DITTO-2144)", () => {
       )
       expect(api.updateAutoTopUp).toHaveBeenCalledWith({
         enabled: true,
-        amountCents: 2500,
+        amountCents: 500,
         thresholdCents: 500,
-        monthlyBudgetCents: 5000,
+        monthlyBudgetCents: 2000,
+        acceptProcessingFee: true,
       })
       expect(card()).toBeNull()
       expect(peekCardAskHandoff("u1")).toBe(false)
@@ -339,6 +352,60 @@ describe("OnboardingBillingAsk", () => {
   it("mounts the card in the person's own Main", async () => {
     mount(() => <OnboardingBillingAsk personal />)
     await waitFor(() => expect(card()).not.toBeNull())
+  })
+
+  describe("during a percentage rollout", () => {
+    const key = FLAG_ONBOARDING_CARD_TOP_UP
+    const reports = () => api.reportFlagExposure.mock.calls
+
+    it("reports the half with the card when the card shows", async () => {
+      setTestFlags({ [key]: true }, { [key]: "treatment" })
+      chat.messages = () => []
+      const first = mount(() => <OnboardingBillingAsk personal />)
+      await settle()
+      expect(reports()).toEqual([])
+      first.unmount()
+
+      chat.messages = () => [answer]
+      mount(() => <OnboardingBillingAsk personal />)
+      await waitFor(() => expect(card()).not.toBeNull())
+      expect(reports()).toEqual([[key, "u1", "treatment"]])
+    })
+
+    it("reports the half without it at the same moment, drawing nothing", async () => {
+      setTestFlags({}, { [key]: "control" })
+      chat.messages = () => []
+      const first = mount(() => <OnboardingBillingAsk personal />)
+      await settle()
+      expect(reports()).toEqual([])
+      first.unmount()
+
+      chat.messages = () => [answer]
+      const again = mount(() => <OnboardingBillingAsk personal />)
+      await waitFor(() => expect(reports()).toEqual([[key, "u1", "control"]]))
+      expect(card()).toBeNull()
+
+      // Once per page.
+      again.unmount()
+      mount(() => <OnboardingBillingAsk personal />)
+      await settle()
+      expect(reports()).toHaveLength(1)
+    })
+
+    it("never reports someone who would not be asked", async () => {
+      setTestFlags({}, { [key]: "control" })
+      api.getAutoTopUp.mockResolvedValue({ ...off, paymentMethodReady: true })
+      mount(() => <OnboardingBillingAsk personal />)
+      await waitFor(() => expect(api.getAutoTopUp).toHaveBeenCalled())
+      await settle()
+      expect(reports()).toEqual([])
+    })
+
+    it("reports nothing when the card is on for another reason", async () => {
+      mount(() => <OnboardingBillingAsk personal />)
+      await waitFor(() => expect(card()).not.toBeNull())
+      expect(reports()).toEqual([])
+    })
   })
 
   it.each([

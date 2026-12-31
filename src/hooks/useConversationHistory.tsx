@@ -85,6 +85,14 @@ import {
   swapPendingPairId,
 } from "@/lib/conversationCacheUpdates"
 import {
+  PENDING_COMMAND_STORAGE_PREFIX,
+  type PendingCommandMessage,
+  pendingCommandMessages,
+  pendingCommandRevision,
+  pendingCommandScopeKey,
+  setPendingCommandRevision,
+} from "@/lib/pendingCommandMessages"
+import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
@@ -173,86 +181,6 @@ export const ConversationResponseSchema = z.object({
 })
 type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
-// Command turns are driven by the websocket rather than the local SSE prompt
-// lifecycle. Keep their confirmed outgoing rows outside ConversationProvider so
-// an app-shell Suspense remount cannot erase them before the durable pair lands.
-type PendingCommandMessage = Memory & {
-  isCodeTask?: boolean
-  answeringStreamID?: string
-  answeringTurnID?: string
-  /** Ids (streamed, then saved) of the first turn known to come after this one. */
-  followedBy?: string[]
-}
-const PENDING_COMMAND_STORAGE_PREFIX = "ditto:confirmed-command:"
-// The same bridge survives both shell remounts and reloads in this tab. Storage
-// is best effort; blocked/full storage must never prevent a confirmed send.
-class PendingCommandMessages extends Map<string, PendingCommandMessage[]> {
-  override get(scope: string): PendingCommandMessage[] | undefined {
-    const existing = super.get(scope)
-    if (existing || !scope.split("\x00")[0]) return existing
-    try {
-      const stored = sessionStorage.getItem(
-        PENDING_COMMAND_STORAGE_PREFIX + scope
-      )
-      if (!stored) return undefined
-      const values: unknown = JSON.parse(stored)
-      if (!Array.isArray(values)) return undefined
-      const messages = values.flatMap((value) => {
-        const parsed = MemorySchema.safeParse(value)
-        if (!parsed.success) return []
-        return [
-          {
-            ...parsed.data,
-            isCodeTask: value.isCodeTask === true,
-            answeringStreamID:
-              typeof value.answeringStreamID === "string"
-                ? value.answeringStreamID
-                : undefined,
-            answeringTurnID:
-              typeof value.answeringTurnID === "string"
-                ? value.answeringTurnID
-                : undefined,
-            followedBy: Array.isArray(value.followedBy)
-              ? value.followedBy.filter(
-                  (id: unknown): id is string => typeof id === "string"
-                )
-              : undefined,
-          },
-        ]
-      })
-      if (messages.length) super.set(scope, messages)
-      return messages
-    } catch {
-      return undefined
-    }
-  }
-
-  override set(scope: string, messages: PendingCommandMessage[]): this {
-    super.set(scope, messages)
-    if (scope.split("\x00")[0]) {
-      try {
-        sessionStorage.setItem(
-          PENDING_COMMAND_STORAGE_PREFIX + scope,
-          JSON.stringify(messages)
-        )
-      } catch {
-        /* Retain the in-memory bridge if storage is unavailable. */
-      }
-    }
-    return this
-  }
-
-  override delete(scope: string): boolean {
-    try {
-      sessionStorage.removeItem(PENDING_COMMAND_STORAGE_PREFIX + scope)
-    } catch {
-      /* Storage is best effort. */
-    }
-    return super.delete(scope)
-  }
-}
-const pendingCommandMessages = new PendingCommandMessages()
-const [pendingCommandRevision, setPendingCommandRevision] = createSignal(0)
 // A finalized command row's durable pair id → the `remote-*` id it had. The
 // cache renames its copy of the row a layout later (swapPendingPairId), and
 // until it does, both ids would render: the same exchange twice for a frame.
@@ -263,6 +191,10 @@ const commandMessageAliases = new Map<string, string>()
 // the feed must not hold it back while the send awaits its acknowledgement.
 let feedDrawSequence = 0
 const sendingRowDrawnAt = new Map<string, number>()
+// Feed row ids of messages that joined the running reply and are drawn inside
+// it, so not as rows of their own: `remote-<turnID>`, and `sending-<client id>`
+// for one that joined before its send was acknowledged.
+const joinedMessageRows = new Map<string, string[]>()
 
 export const resetPendingCommandMessagesForTesting = (
   preserveStorage = false
@@ -270,6 +202,7 @@ export const resetPendingCommandMessagesForTesting = (
   pendingCommandMessages.clear()
   commandMessageAliases.clear()
   sendingRowDrawnAt.clear()
+  joinedMessageRows.clear()
   if (!preserveStorage) {
     try {
       for (let index = sessionStorage.length - 1; index >= 0; index--) {
@@ -283,12 +216,6 @@ export const resetPendingCommandMessagesForTesting = (
   }
   setPendingCommandRevision((revision) => revision + 1)
 }
-
-const pendingCommandScopeKey = (
-  uid: string,
-  graphID: string,
-  sessionID: string
-): string => `${uid}\x00${graphID}\x00${sessionID}`
 
 // A cache-only scope used while a non-main alias is unresolved. Network reads
 // are disabled in this state; keeping it distinct from "" prevents stale or
@@ -828,6 +755,18 @@ interface ConversationContextType {
     graphID: string,
     turnID: string
   ) => void
+  /**
+   * Put a message sent mid-reply into the reply it joined, and stop drawing it
+   * as a row of its own. Does nothing without that reply's live output.
+   */
+  addRemoteUserMessage: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string,
+    identity?: RemoteStreamIdentity
+  ) => void
+  /** The message runs as its own turn after all: draw its row again. */
+  releaseJoinedMessage: (turnID: string) => void
   /** Finalize only the matching remote turn, preserving its DOM row in-place. */
   finishRemoteStream: (
     sessionId: string,
@@ -921,6 +860,7 @@ const STORED_ONLY_CONTENT_TYPES = new Set<string>([
   "seed_memories",
   "token_usage",
   "compaction",
+  "user_message",
 ])
 const isPromptPart = (part: ContentV2): part is PromptV2Content =>
   !STORED_ONLY_CONTENT_TYPES.has(part.type)
@@ -969,6 +909,24 @@ const appendTextOutput = (output: ContentV2[], text: string) => {
   output.splice(textInsertionIndex, 0, {
     type: "text" as const,
     content: text,
+  })
+}
+
+/** Put a message sent mid-reply into the reply, once. */
+const appendUserMessageOutput = (
+  output: ContentV2[],
+  id: string,
+  content: string
+) => {
+  if (
+    output.some((part) => part.type === "user_message" && part.messageId === id)
+  )
+    return
+  const usageIndex = output.findIndex((part) => part.type === "token_usage")
+  output.splice(usageIndex === -1 ? output.length : usageIndex, 0, {
+    type: "user_message",
+    messageId: id,
+    content,
   })
 }
 
@@ -2744,8 +2702,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
     const pendingId = slot?.pendingMessageId
     const placed = new Set<RetiredRemoteStream>()
+    const joinedRows = new Set([...joinedMessageRows.values()].flat())
+    if (commandMessages.length > 0)
+      for (const item of items) {
+        // Only a saved reply: one that failed gives its joined messages back.
+        if (/^(remote|sending|pending)-/.test(item.id)) continue
+        for (const part of item.output ?? [])
+          if (part.type === "user_message" && part.messageId)
+            joinedRows.add(`remote-${part.messageId}`)
+      }
     const projectedItems = visibleItems.flatMap((item) => {
-      if (retiredCommandIDs.has(item.id)) return []
+      if (retiredCommandIDs.has(item.id) || joinedRows.has(item.id)) return []
       const snapshot = retiredByID.get(item.id)
       if (!snapshot) return [item]
       if (placed.has(snapshot.retired)) return []
@@ -5269,6 +5236,48 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
+  const addRemoteUserMessage = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeConversationGraphID(),
+    identity?: RemoteStreamIdentity
+  ) => {
+    const message = remoteEventRecord(data)
+    if (
+      typeof message?.id !== "string" ||
+      !message.id ||
+      typeof message.content !== "string" ||
+      !message.content
+    )
+      return
+    const { id, content, clientMessageID } = message
+    // Commit any same-task stream.start before matching the reply.
+    flush()
+    let shown = false
+    mutateRemoteOutput(
+      sessionId,
+      (output) => {
+        appendUserMessageOutput(output, id, content)
+        shown = true
+      },
+      graphID,
+      identity
+    )
+    if (!shown || joinedMessageRows.has(id)) return
+    joinedMessageRows.set(id, [
+      `remote-${id}`,
+      ...(typeof clientMessageID === "string" && clientMessageID
+        ? [`sending-${clientMessageID}`]
+        : []),
+    ])
+    setPendingCommandRevision((revision) => revision + 1)
+  }
+
+  const releaseJoinedMessage = (turnID: string) => {
+    if (joinedMessageRows.delete(turnID))
+      setPendingCommandRevision((revision) => revision + 1)
+  }
+
   const appendRemoteReasoning = (
     sessionId: string,
     delta: string,
@@ -6402,6 +6411,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     markCommandMessageRunning,
     startRemoteStream,
     appendRemoteStream,
+    addRemoteUserMessage,
+    releaseJoinedMessage,
     appendRemoteReasoning,
     addRemoteSeedMemories,
     setRemoteAutoDecision,

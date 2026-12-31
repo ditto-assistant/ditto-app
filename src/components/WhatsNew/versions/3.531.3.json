@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Preserve document front matter",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep front matter intact when editing",
+          "description": "Document front matter now stays as plain text at the top of the document when you edit and save, rather than turning into a divider and heading."
+        }
+      ]
+    }
+  ]
+}

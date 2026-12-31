@@ -5374,7 +5374,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
 
-  const loadOlder = (): void => {
+  const loadOlder = (retried = false): void => {
     const el = scrollRef
     if (
       !el ||
@@ -5442,8 +5442,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           onRetry: () => {
             if (props.session.id !== anchor.sessionID) return
             olderLoadFailed = false
-            loadOlder()
+            loadOlder(true)
           },
+          // Scrolling loads these pages; only a pressed retry asks for one.
+          background: !retried,
         })
       })
       .finally(() => {

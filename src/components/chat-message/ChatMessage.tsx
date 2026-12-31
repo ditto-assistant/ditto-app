@@ -160,6 +160,8 @@ interface ChatMessageProps {
     delete?: boolean
     feedback?: boolean
   }
+  /** Shown as a saved memory, not as a chat message: Delete says so. */
+  isMemoryView?: boolean
   /** Stores a report itself, for replies that are never saved as a pair. */
   reportHandler?: ReportHandler
   /**
@@ -309,18 +311,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     : () => true
   const { openMessageContextMenu } = useMessageContextMenu()
 
+  const deletionOptions = () => ({
+    kgID: props.kgID,
+    kind:
+      props.isMemoryView || props.isAgentSaved
+        ? ("memory" as const)
+        : ("message" as const),
+  })
+
   const onDelete = () => {
     if (props.source === "onboarding") return
     triggerHaptic(HapticPattern.Light)
     // A message still saving is deleted too: the row goes now and its save is
     // cancelled (useMemoryDeletion → pendingMessageDeletes, ditto-app#4064).
-    confirmMemoryDeletion(props.menuProps.id, { kgID: props.kgID })
+    confirmMemoryDeletion(props.menuProps.id, deletionOptions())
   }
 
   const onDeleteDirect = deleteMemory
     ? () => {
         if (props.source === "onboarding") return
-        void deleteMemory(props.menuProps.id, { kgID: props.kgID })
+        void deleteMemory(props.menuProps.id, deletionOptions())
       }
     : undefined
 
@@ -541,6 +551,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // A saved memory sits in the prompt slot, but nobody typed it: it reads from
   // the incoming side, under its source's mark (DITTO-4349).
   const isOwnSide = () => props.isUser && !isAgentMemory()
+  // Text from the message box. Agents and Ditto's own notices write Markdown.
+  const isTyped = () =>
+    isOwnSide() &&
+    props.messageOrigin !== "mcp" &&
+    !props.inference &&
+    !fromVoiceAgent() &&
+    !isDittoNotice({ source: props.source })
   // A connector transcript draws each message as its own bubble. Only the
   // reply's answer is bubbled (`.chat-answer-bubble`); its memories, Details
   // and cards sit unframed above it.
@@ -1063,8 +1080,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 hasCopyableRenderedMarkdown() && actionText() !== undefined
               }
               copyUnformattedSource={actionText() ?? ""}
+              // Not in the memory window: the document would open behind it.
               saveResponseSource={
-                !connectorSource() && hasCopyableRenderedMarkdown()
+                !props.isMemoryView &&
+                !connectorSource() &&
+                hasCopyableRenderedMarkdown()
                   ? actionText()
                   : undefined
               }
@@ -1229,6 +1249,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <Card
                     class={cn(
                       "chat-message-card min-w-0 max-w-full py-0",
+                      // The quote sits right above the text it belongs to.
+                      replyQuote() && "gap-0",
                       props.isUser
                         ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
                         : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
@@ -1253,7 +1275,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     </Show>
                     <Show when={replyQuote()}>
                       {(reply) => (
-                        <div class="px-3 pt-2.5 sm:px-4 -mb-1">
+                        <div class="px-3 pt-2.5 pb-0! sm:px-4">
                           <MessageReplyQuote
                             reply={reply()}
                             speakerLabel={props.replySpeakerLabel}
@@ -1330,6 +1352,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 kgID={props.kgID}
                                 agentId={artifactOwnerAgentId()}
                                 feed={feedFor("input")}
+                                // A workflow's report holds its result.
+                                keepsLiteralTags={isDittoNotice({
+                                  source: props.source,
+                                })}
+                                typed={isTyped()}
                               />
                             }
                           >
@@ -1432,7 +1459,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                             <Show when={isAssistantBubble()}>
                                               <Pixel />
                                             </Show>
-                                            <span>
+                                            <span class="min-w-0 truncate">
                                               {props.respondingAgent?.name ||
                                                 assistantDisplayName()}
                                             </span>
@@ -1448,7 +1475,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                               }
                                             >
                                               {(by) => (
-                                                <span class="text-[11px] font-normal text-muted-foreground">
+                                                <span class="min-w-0 truncate text-[11px] font-normal text-muted-foreground">
                                                   ·{" "}
                                                   <T>
                                                     mentioned by{" "}
@@ -1562,6 +1589,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                               <MarkdownRenderer
                                 math
                                 linkPreviews
+                                typed={isTyped()}
                                 class={
                                   isAssistantBubble() && !!props.content?.trim()
                                     ? "chat-answer-bubble"
@@ -1622,6 +1650,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         genUIEnabled={props.genUIEnabled}
                         kgID={props.kgID}
                         agentId={artifactOwnerAgentId()}
+                        typed={isTyped()}
                       />
                     </Show>
                     <Show
@@ -1652,7 +1681,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer math linkPreviews>
+                      <MarkdownRenderer math linkPreviews typed={isTyped()}>
                         {props.content}
                       </MarkdownRenderer>
                     </Show>

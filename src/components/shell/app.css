@@ -3283,8 +3283,21 @@ button.search-result {
   transform: none;
 }
 
+/* A pull request, task or connected-chat header can sit above the transcript.
+   The transcript takes the height that is left: at a full 100% it ran past the
+   clipped stage by the header's height and hid the end of the chat. */
+.chat-transcript-layer {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-transcript-layer > * {
+  flex: none;
+}
+
 .chat-transcript-layer > .messages-container {
-  height: 100%;
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 .attention-surface {
@@ -5466,6 +5479,11 @@ button.search-result {
   color: var(--app-chat-card-surface);
 }
 
+.gen-ui-item-mark[data-status="unselected"] {
+  border-color: var(--app-control-border);
+  background: transparent;
+}
+
 .gen-ui-item-mark .brand-icon {
   width: 16px;
   height: 16px;
@@ -5483,14 +5501,13 @@ button.search-result {
   line-height: 1.2;
 }
 
+/* Descriptions wrap: the row has no other place to read the rest. */
 .gen-ui-item-copy small {
-  overflow: hidden;
   margin-top: 2px;
   color: var(--app-chat-card-muted);
   font-size: 11px;
   line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .gen-ui-item-value {
@@ -6386,12 +6403,6 @@ button.search-result {
   gap: 2px;
 }
 
-.file-filter-agent-list {
-  max-height: 220px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 .file-filter-agent-group-label {
   padding: 10px 12px 4px;
   color: var(--app-text-tertiary);
@@ -6413,7 +6424,7 @@ button.search-result {
 }
 
 .file-filter-agent-option {
-  /* Keep hidden radios inside the nested list, not the outer menu's scroll area. */
+  /* Keep each hidden radio inside its row, so focusing it scrolls to the row. */
   position: relative;
 }
 
@@ -6813,7 +6824,20 @@ button.search-result {
   display: flex;
   min-height: 0;
   min-width: 0;
+  flex-direction: column;
   overflow-y: auto;
+}
+
+/* Content keeps its height and the pane scrolls. Only the empty state fills
+   the pane, so it stays centered. */
+.subject-detail-pane > :not(.desktop-owner-empty) {
+  flex: none;
+}
+
+/* Lines up with the subject title, which .memory-detail centers at 760px. */
+.subject-detail-pane > .memory-detail-back {
+  align-self: flex-start;
+  margin-left: max(16px, calc((100% - 760px) / 2 + 16px));
 }
 
 .memory-directory-controls {
@@ -9020,15 +9044,16 @@ button.search-result {
   padding-left: 34px;
 }
 
+/* Subjects are a short list, so the sheet scrolls and none are hidden. */
 .agent-options {
   display: flex;
-  max-height: 148px;
   flex-wrap: wrap;
   gap: 6px;
-  overflow-y: auto;
 }
 
 .agent-options.is-stacked {
+  max-height: 148px;
+  overflow-y: auto;
   flex-direction: column;
   flex-wrap: nowrap;
 }
@@ -9098,6 +9123,18 @@ button.search-result {
 .agent-note > button:disabled {
   opacity: 0.42;
   cursor: default;
+}
+
+.agent-note.is-editing {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.agent-note-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--app-font-meta);
 }
 
 .agent-footer {
@@ -10999,6 +11036,9 @@ html.dark .mobile-sidebar-wave {
 
 .settings-page {
   display: grid;
+  /* An auto column grows with its content, so one long unbroken name would
+     push every row's buttons off screen instead of being cut. */
+  grid-template-columns: minmax(0, 1fr);
   width: min(100%, 920px);
   margin-inline: auto;
   gap: 24px;
@@ -11123,6 +11163,7 @@ html.dark .mobile-sidebar-wave {
 
 .settings-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -11168,6 +11209,7 @@ html.dark .mobile-sidebar-wave {
 
 .settings-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
 
@@ -12475,6 +12517,12 @@ html.dark .mobile-sidebar-wave {
 .product-shell .chat-message-card .prose :where(p, ul, ol, pre, blockquote) {
   margin-top: 0.75em;
   margin-bottom: 0.75em;
+}
+
+/* The box sends a line typed under a list item as a paragraph of its own;
+   it still reads as the next line. */
+.product-shell .chat-message-card .prose li > .typed-text ~ .typed-text {
+  margin-block: 0;
 }
 
 /* Markdown owns the rendered paragraphs inside the prose wrapper. */
@@ -21365,8 +21413,9 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 #v2-top-drawer-root .top-drawer-dialog {
   --app-feedback-heading-height: 44px;
   --app-feedback-close-space: 0px;
+  --app-dialog-bottom: 16px;
   gap: 10px;
-  padding: 6px var(--app-feedback-inset) 16px;
+  padding: 6px var(--app-feedback-inset) var(--app-dialog-bottom);
   font-size: var(--app-feedback-body-size);
   line-height: 1.5;
   animation: feedback-enter 150ms ease-out;
@@ -21436,6 +21485,36 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   justify-content: center;
   gap: 4px 8px;
   min-width: 0;
+}
+/* Stays at the drawer's bottom edge while a tall body scrolls behind it. */
+#v2-top-drawer-root .top-drawer-dialog > [data-slot="dialog-pinned-actions"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: -10px calc(-1 * var(--app-feedback-inset)) 0;
+  padding: 10px var(--app-feedback-inset) var(--app-dialog-bottom);
+  background: var(--app-surface);
+}
+/* The actions carry the bottom padding; sticky can't reach into the dialog's. */
+#v2-top-drawer-root
+  .top-drawer-dialog:has(> [data-slot="dialog-pinned-actions"]) {
+  padding-bottom: 0;
+}
+/* Too little height to share: everything scrolls. */
+@media (max-height: 300px) {
+  #v2-top-drawer-root .top-drawer-dialog > [data-slot="dialog-pinned-actions"] {
+    position: static;
+  }
+}
+/* Keyboard focus must not land behind the pinned actions. */
+#v2-top-drawer-root
+  .top-drawer-dialog:has(> [data-slot="dialog-pinned-actions"])
+  > :not([data-slot="dialog-pinned-actions"])
+  :is(button, input) {
+  scroll-margin-bottom: 120px;
 }
 .feedback-dialog-error {
   display: grid;
@@ -21653,7 +21732,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     padding-block: 12px;
   }
   #v2-top-drawer-root .top-drawer-dialog {
-    padding-bottom: 14px;
+    --app-dialog-bottom: 14px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

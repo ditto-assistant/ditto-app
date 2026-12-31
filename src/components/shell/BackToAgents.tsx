@@ -1,5 +1,6 @@
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { T } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { sidebarDrill } from "./agentPane"
 import { aiAppKey, messagingAppKey } from "./chatAppsPrefs"
@@ -15,6 +16,11 @@ export default function BackToAgents(props: {
     <button
       class="bot-threads__back"
       type="button"
+      onKeyDown={(event) => {
+        // All chats can focus Back before the opening Enter is released.
+        if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+          event.preventDefault()
+      }}
       onClick={(event) => {
         if (props.onBack) {
           const thread = props.returnToThread

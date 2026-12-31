@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Insights filters easy to use",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus while adjusting topics",
+          "description": "When you clear or reset selected topics in Insights, keyboard focus now stays with a useful filter control. Holding Enter won’t unexpectedly repeat an action after focus moves."
+        }
+      ]
+    }
+  ]
+}

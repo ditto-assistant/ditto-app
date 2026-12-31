@@ -14,6 +14,7 @@ import {
   findDocumentEditorMatches,
   replaceAllDocumentEditorMatches,
   replaceDocumentEditorMatch,
+  reserveDocumentSearchSpace,
   selectDocumentEditorMatch,
 } from "./documentEditorEngine"
 
@@ -29,9 +30,11 @@ export default function DocumentEditorFind(props: {
   const [replacement, setReplacement] = createSignal("")
   const [replaceOpen, setReplaceOpen] = createSignal(false)
   const [notice, setNotice] = createSignal("")
+  let panel: HTMLElement | undefined
   let input: HTMLInputElement | undefined
   onSettled(() => {
     input?.focus()
+    if (panel) return reserveDocumentSearchSpace(panel, () => props.editor())
   })
   onCleanup(() => {
     const editor = props.editor()
@@ -56,6 +59,9 @@ export default function DocumentEditorFind(props: {
   }
   return (
     <section
+      ref={(element) => {
+        panel = element
+      }}
       class="doc-search-panel"
       role="search"
       aria-label={t(msg("Find in document"))}
@@ -135,7 +141,7 @@ export default function DocumentEditorFind(props: {
             aria-expanded={replaceOpen() ? "true" : "false"}
             onClick={() => setReplaceOpen(!replaceOpen())}
           >
-            {t(msg("Replace"))}
+            {t(msg("Find and replace"))}
           </button>
         </Show>
       </div>

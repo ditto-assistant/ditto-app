@@ -327,10 +327,53 @@ export const GenUICardSchema = z.object({
   // one-tap controls is a shorter card than one textarea asking for all
   // three, and grouping keeps it readable. The client accepting more than
   // today's backend sends costs nothing; the reverse would drop cards.
-  inputs: z.array(GenUIInputSchema).max(12).default([]),
+  inputs: z.array(GenUIInputSchema.transform(withOneOther)).max(12).default([]),
   settingControl: GenUISettingControlSchema.optional(),
   billingControl: GenUIBillingControlSchema.optional(),
 })
+
+/**
+ * A label that only says "none of these": "Other", "Something else", "Other
+ * (please specify)". "Other pets" or "Other (outside the US)" is an answer of
+ * its own and doesn't match.
+ */
+const CATCH_ALL_LABEL =
+  /^(?:others?|something else)(?:\s*(?:[/,:\u2013\u2014-]|\bor\b)\s*(?:others?|something else))?(?:\s*[(:,\u2013\u2014-]\s*(?:please\s+)?(?:specify|describe|explain|type your own)\)?)?[\s.\u2026:]*$/i
+
+/**
+ * Leaves a question with one "Other". The model often lists an "Other" of its
+ * own and also sets `allowOther`, which adds the card's. The card's stays,
+ * because it is the one that opens a text box.
+ *
+ * A combobox adds no "Other" row (typed text is the answer there), so its list
+ * has nothing to repeat and is left alone.
+ */
+function withOneOther(input: GenUIInput): GenUIInput {
+  if (!input.allowOther) return input
+  const dropped = new Set(
+    input.options
+      .filter((option) => CATCH_ALL_LABEL.test(option.label.trim()))
+      .map((option) => option.value)
+  )
+  if (dropped.size === 0) return input
+  const next = {
+    ...input,
+    options: input.options.filter((option) => !dropped.has(option.value)),
+  }
+  const control = resolveGenUIControl(next)
+  if (control === "combobox") return input
+  // A seed that pointed at the dropped option would be an answer nobody sees.
+  const value =
+    control === "multiselect"
+      ? input.value
+          .split(",")
+          .filter((entry) => !dropped.has(entry.trim()))
+          .join(",")
+      : dropped.has(input.value)
+        ? ""
+        : input.value
+  return { ...next, value }
+}
 
 const A2UIBindingSchema = z.object({ path: z.string().min(1) }).strict()
 

@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Smoother account and agent settings",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep account selection steady when pressing Enter",
+          "description": "Holding Enter in the account switcher no longer activates a selection repeatedly."
+        },
+        {
+          "type": "fixed",
+          "title": "Find every agent in the filter menu",
+          "description": "The agent filter now shows the full list as you scroll, and the Sort by option stays within reach for long lists."
+        },
+        {
+          "type": "improved",
+          "title": "See profile link errors next to the field",
+          "description": "When a profile link is invalid, its error now appears beside the field that needs attention."
+        }
+      ]
+    }
+  ]
+}

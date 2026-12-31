@@ -723,6 +723,16 @@ describe("AccountTabContent", () => {
     })
   })
 
+  it("wraps the full saved handle on narrow screens", async () => {
+    const handle = "W".repeat(20)
+    mocks.userQuery.data = makeUser({ handle, username: handle })
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    expect(screen.getByText(`@${handle}`)).toHaveClass(
+      "[overflow-wrap:anywhere]"
+    )
+  })
+
   it("ignores a delayed handle refusal after the field changes", async () => {
     const save = Promise.withResolvers<{ handle: string }>()
     mocks.setDittoHandle.mockReturnValueOnce(save.promise)
@@ -1024,12 +1034,20 @@ describe("AccountTabContent", () => {
       const invalid = screen.getByLabelText(`Link 3 ${field}`)
       expect(invalid).toHaveFocus()
       expect(invalid).toHaveAttribute("aria-invalid", "true")
+      const message =
+        title.trim() && url.trim()
+          ? "Profile links must use http or https URLs"
+          : "Each profile link needs a title and URL"
+      expect(invalid).toHaveAccessibleDescription(message)
+      expect(screen.getByText(message)).toBeVisible()
       await fireEvent.input(invalid, {
         target: {
           value: field === "title" ? "Portfolio" : " https://example.org ",
         },
       })
       expect(invalid).not.toHaveAttribute("aria-invalid", "true")
+      expect(invalid).not.toHaveAttribute("aria-describedby")
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
     }
   )
 
@@ -1051,8 +1069,16 @@ describe("AccountTabContent", () => {
     expect(first).toHaveFocus()
     expect(first).toHaveAttribute("aria-invalid", "true")
     expect(second).not.toHaveAttribute("aria-invalid", "true")
+    expect(first).toHaveAccessibleDescription(
+      "Profile links must use http or https URLs"
+    )
+    expect(second).not.toHaveAttribute("aria-describedby")
 
     await fireEvent.input(first, { target: { value: "https://example.org" } })
+    expect(first).not.toHaveAttribute("aria-describedby")
+    expect(second).toHaveAccessibleDescription(
+      "Each profile link needs a title and URL"
+    )
     await fireEvent.click(save)
     expect(first).not.toHaveAttribute("aria-invalid", "true")
     expect(second).toHaveAttribute("aria-invalid", "true")

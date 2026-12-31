@@ -72,6 +72,8 @@ import {
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import { createdSessionIdFor } from "@/lib/optimisticAgentId"
+import { CreationRefusedError, settleCreation } from "@/lib/settleCreation"
 import {
   confirmOwnThread,
   getSharedAgentForThread,
@@ -108,6 +110,7 @@ const MAIN_SESSION_ID = "main"
  * browser alone can wait minutes on a dead connection (DITTO-4373).
  */
 const CREATE_THREAD_TIMEOUT_MS = 30_000
+const FIND_CREATED_THREAD_TIMEOUT_MS = 8_000
 const SAVE_DESCRIPTION_TIMEOUT_MS = 15_000
 const SELECTED_METADATA_MAX_ATTEMPTS = 3
 const RECONCILE_RETRY_DELAY_MS = 3_000
@@ -838,10 +841,14 @@ export function ThreadProvider(props: {
           ...(params.welcome ? { welcome: true } : {}),
         }),
       })
-      if (!res.ok) throw new Error("Failed to create thread")
+      // A gateway can answer 5xx after the chat was made; a 4xx never does.
+      if (!res.ok)
+        throw res.status >= 400 && res.status < 500
+          ? new CreationRefusedError("Failed to create thread")
+          : new Error("Failed to create thread")
       return SessionSchema.parse(await res.json())
     }
-    const session = await request().catch((error: unknown) => {
+    const answer = request().catch((error: unknown) => {
       // A lost or broken answer doesn't mean the chat wasn't made: show it if
       // it was.
       queryClient.invalidateQueries({
@@ -853,6 +860,12 @@ export function ThreadProvider(props: {
       // Some browsers reject with a plain AbortError instead of the reason.
       throw signal.reason
     })
+    const { clientRequestID } = params
+    const session = await (clientRequestID
+      ? settleCreation(answer, () =>
+          findCreatedThread(uid, kgID, clientRequestID)
+        )
+      : answer)
     await saveNewThreadDescription(uid, kgID, session, params.metadata)
     // A brand-new agent is unpinned and has no unread counts yet, so only the
     // recent lane, authoritative counts, and page 1 of the agent directory need
@@ -872,6 +885,26 @@ export function ThreadProvider(props: {
       if (!kgID) confirmOwnThread(session.id)
     }
     return session
+  }
+
+  /**
+   * The chat this create request made, or undefined if it isn't there (yet).
+   * Throws when the server couldn't say.
+   */
+  const findCreatedThread = async (
+    uid: string,
+    kgID: string,
+    clientRequestID: string
+  ): Promise<Session | undefined> => {
+    // Another account is signed in now; it can't read this one's chats.
+    if (user()?.uid !== uid) return undefined
+    const res = await fetchWithDittoHeaders(
+      sessionEndpoint(uid, kgID, createdSessionIdFor(clientRequestID)),
+      { signal: requestDeadline(FIND_CREATED_THREAD_TIMEOUT_MS) }
+    )
+    if (res.status === 404) return undefined
+    if (!res.ok) throw new Error("Failed to look for the created thread")
+    return SessionSchema.parse(await res.json())
   }
 
   /**
@@ -2459,9 +2492,18 @@ export function ThreadProvider(props: {
     session: Session,
     agents: readonly ChatAgent[] = []
   ) => {
-    setRegisteredSessions((previous) => dedupeSessions([session, ...previous]))
+    // Keep a new agent beside its placeholder here: dedupeSessions/dedupeAgents
+    // would drop it, and the placeholder is unregistered next. Readers dedupe.
+    setRegisteredSessions((previous) => [
+      session,
+      ...previous.filter(({ id }) => id !== session.id),
+    ])
     if (agents.length > 0) {
-      setRegisteredAgents((previous) => dedupeAgents([...agents, ...previous]))
+      const added = new Set(agents.map(({ id }) => id))
+      setRegisteredAgents((previous) => [
+        ...agents,
+        ...previous.filter(({ id }) => !added.has(id)),
+      ])
     }
   }
 

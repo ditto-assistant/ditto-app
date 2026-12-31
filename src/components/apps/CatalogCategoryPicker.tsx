@@ -160,7 +160,7 @@ export default function CatalogCategoryPicker(props: {
               {(option) => (
                 <button
                   type="button"
-                  class="flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-muted"
+                  class="flex min-h-11 w-full items-center justify-between gap-[min(0.75rem,12px)] rounded-md px-[min(0.75rem,12px)] py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-muted"
                   aria-pressed={props.value === option.value ? "true" : "false"}
                   onClick={() => {
                     props.onChange(option.value)
@@ -176,7 +176,7 @@ export default function CatalogCategoryPicker(props: {
                     }
                   }}
                 >
-                  <span>{option.label}</span>
+                  <span class="min-w-0 wrap-anywhere">{option.label}</span>
                   <Show when={props.value === option.value}>
                     <Check class="size-4 shrink-0" aria-hidden="true" />
                   </Show>

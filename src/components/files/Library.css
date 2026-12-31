@@ -812,6 +812,9 @@
 .library-menu-glyph.is-document {
   color: var(--app-library-doc, oklch(62% 0.17 256));
 }
+.library-menu-glyph.is-spreadsheet {
+  color: var(--app-library-sheet, oklch(63% 0.15 150));
+}
 .library-menu-glyph.is-app {
   color: oklch(62% 0.17 300);
 }

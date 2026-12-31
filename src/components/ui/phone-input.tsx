@@ -372,7 +372,7 @@ export const PhoneInput: Component<{
       <div class="flex gap-2">
         <div
           class={cn(
-            "border-input dark:bg-input/30 relative flex h-9 shrink-0 items-center gap-1.5 rounded-md border bg-transparent px-2.5 shadow-xs transition-[color,box-shadow]",
+            "border-border dark:bg-input/30 relative flex h-9 shrink-0 items-center gap-1.5 rounded-md border bg-transparent px-2.5 shadow-xs transition-[color,box-shadow]",
             "focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
             props.disabled && "pointer-events-none opacity-50"
           )}

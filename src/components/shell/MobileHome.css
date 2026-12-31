@@ -604,6 +604,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Keep namesakes distinguishable even when the name fills the tile. */
+.home-pin__name-base {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-pin__name-suffix {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 .home-pin[data-long-pressing] {
   opacity: 0.6;
 }

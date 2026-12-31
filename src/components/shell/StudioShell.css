@@ -1200,8 +1200,10 @@ html .product-shell.studio-shell .settings-header-trigger {
 }
 .studio-shell .shell-header .card-indicator-count {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  /* Measured from the middle, where the bell is, so the dot stays on it at
+     every button size. */
+  top: calc(50% - 10px);
+  left: calc(50% + 3px);
   min-width: 7px;
   width: 7px;
   height: 7px;
@@ -2687,8 +2689,6 @@ html:not(.dark) .studio-shell.product-shell {
     transform: none;
   }
   .studio-shell .shell-header .header-actions .card-indicator-count {
-    top: 4px;
-    right: 4px;
     border-color: transparent;
   }
 

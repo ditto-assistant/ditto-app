@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read workflow status at a glance",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep status actions inside the card",
+          "description": "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking."
+        }
+      ]
+    }
+  ]
+}

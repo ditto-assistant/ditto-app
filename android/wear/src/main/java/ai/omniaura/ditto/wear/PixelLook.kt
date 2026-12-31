@@ -53,9 +53,10 @@ private val HASH_COLORS = listOf(
     PixelColor.SKY, PixelColor.ROSE, PixelColor.SILVER, PixelColor.TIDE,
 )
 
+// No costumes that name a job: those are only for agents with that job.
 private val HASH_PROPS = List(5) { PixelProp.NONE } + listOf(
     PixelProp.READERS, PixelProp.HEADSET, PixelProp.HOODIE, PixelProp.CANSMAX, PixelProp.BERET,
-    PixelProp.SCHOLAR, PixelProp.BOWTIE, PixelProp.TIE, PixelProp.HARDHAT, PixelProp.TOQUE,
+    PixelProp.READERS, PixelProp.BOWTIE, PixelProp.TIE, PixelProp.CANSMAX, PixelProp.HOODIE,
 )
 
 // Looks saved before Pixel replaced the paper avatars.
@@ -100,6 +101,7 @@ fun pixelLookFor(id: String, main: Boolean, name: String, description: String, a
             ?: named?.color ?: HASH_COLORS[((hash shr 3) % HASH_COLORS.size).toInt()],
         shape = shape ?: avatar?.index("body")?.let { PixelShape.entries[it % PixelShape.entries.size] }
             ?: named?.shape ?: PixelShape.entries[(hash % PixelShape.entries.size).toInt()],
-        prop = avatar?.let(::paperProp) ?: role?.prop ?: HASH_PROPS[((hash shr 7) % HASH_PROPS.size).toInt()],
+        prop = avatar?.let { named<PixelProp>(it.optString("outfit")) } ?: avatar?.let(::paperProp)
+            ?: role?.prop ?: HASH_PROPS[((hash shr 7) % HASH_PROPS.size).toInt()],
     )
 }

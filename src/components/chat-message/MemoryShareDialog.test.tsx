@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifactShareState } from "@/api/artifactShares"
@@ -9,10 +9,18 @@ import type { JSX } from "@solidjs/web"
 const mocks = vi.hoisted(() => ({
   ensureConversationMemoryShare: vi.fn(),
   copyTextToClipboard: vi.fn(async () => true),
+  offline: vi.fn(async () => {
+    throw new TypeError("Failed to fetch")
+  }),
 }))
 
 vi.mock("@/api/memoryShares", () => ({
   ensureConversationMemoryShare: mocks.ensureConversationMemoryShare,
+}))
+
+vi.mock("@/api/artifactShares", () => ({
+  publishAgentArtifactShare: mocks.offline,
+  unpublishAgentArtifactShare: mocks.offline,
 }))
 
 vi.mock("@/lib/clipboard", () => ({
@@ -20,8 +28,16 @@ vi.mock("@/lib/clipboard", () => ({
 }))
 
 vi.mock("@/components/artifacts/ShareVisibilityControl", () => ({
-  default: (props: { visibility?: string }) => (
-    <div data-testid="visibility">{props.visibility}</div>
+  default: (props: {
+    visibility?: string
+    onPublish: (visibility: "public") => void
+    onUnpublish: () => void
+  }) => (
+    <div data-testid="visibility">
+      {props.visibility}
+      <button onClick={() => props.onPublish("public")}>publish</button>
+      <button onClick={() => props.onUnpublish()}>unpublish</button>
+    </div>
   ),
 }))
 
@@ -107,5 +123,38 @@ describe("MemoryShareDialog", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Share…" }))
     await Promise.resolve()
     expect(mocks.copyTextToClipboard).not.toHaveBeenCalled()
+  })
+
+  it("says on the button that the link was copied (DITTO-5049)", async () => {
+    mocks.ensureConversationMemoryShare.mockResolvedValue(shareState("shared"))
+    renderDialog()
+    await screen.findByText(LINK)
+
+    const button = screen.getByRole("button", { name: "Copy link" })
+    await fireEvent.click(button)
+    await waitFor(() => expect(button).toHaveTextContent("Copied"))
+    expect(mocks.copyTextToClipboard).toHaveBeenCalledWith(LINK)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("shows failed changes and a failed copy in the window", async () => {
+    mocks.ensureConversationMemoryShare.mockResolvedValue(shareState("shared"))
+    renderDialog()
+    await screen.findByText(LINK)
+
+    await fireEvent.click(screen.getByRole("button", { name: "publish" }))
+    await screen.findByText("Couldn't change who can open this link")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Check your connection and try again."
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "unpublish" }))
+    await screen.findByText("Couldn't turn off the link")
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+
+    mocks.copyTextToClipboard.mockResolvedValueOnce(false)
+    await fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
+    await screen.findByText("Failed to copy link")
+    expect(screen.queryByText("Couldn't turn off the link")).toBeNull()
   })
 })

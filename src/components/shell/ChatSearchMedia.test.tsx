@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   viewArtifact: vi.fn(),
   artifactCalls: [] as Array<{ agentId: string; filters: unknown }>,
   artifacts: [] as unknown[],
+  hasMoreMedia: (): boolean => false,
+  fetchMoreMedia: vi.fn(),
 }))
 
 vi.mock("@/hooks/useConversationHistory", () => ({
@@ -23,7 +25,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     messages: () => mocks.messages,
     hasNextPage: () => mocks.hasNextPage(),
     hasUnrevealedPages: () => false,
-    isFetchingNextPage: () => false,
+    isFetchingNextPage: () => mocks.historyState() === "paging",
     isLoading: () => mocks.historyState() === "loading",
     isFetching: () => mocks.historyState() === "refresh",
     isError: () =>
@@ -50,13 +52,21 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     return {
       isPending: false,
       get isError() {
-        return mocks.error() === "Files"
+        return ["Files", "media", "page"].includes(mocks.error())
       },
       refetch: mocks.refetch,
-      isSuccess: true,
-      hasNextPage: false,
+      get isSuccess() {
+        return !this.isError
+      },
+      get isFetchNextPageError() {
+        return mocks.error() === "page"
+      },
+      isFetching: false,
+      get hasNextPage() {
+        return mocks.hasMoreMedia()
+      },
       isFetchingNextPage: false,
-      fetchNextPage: vi.fn(),
+      fetchNextPage: mocks.fetchMoreMedia,
       data: { pages: [{ items: mocks.artifacts }] },
     }
   },
@@ -97,6 +107,8 @@ describe("ChatSearchMedia", () => {
     mocks.hasNextPage = () => false
     mocks.artifactCalls = []
     mocks.artifacts = []
+    mocks.hasMoreMedia = () => false
+    mocks.fetchMoreMedia.mockReset()
     mocks.viewArtifact.mockReset()
     mocks.fetchNextPage.mockReset()
     mocks.error = () => ""
@@ -294,6 +306,35 @@ describe("ChatSearchMedia", () => {
     expect(mocks.fetchNextPage).toHaveBeenCalled()
   })
 
+  it("keeps focus and blocks repeat searches while loading older messages", () => {
+    const [state, setState] = createSignal("")
+    mocks.historyState = state
+    mocks.hasNextPage = () => true
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    fireEvent.input(screen.getByRole("searchbox"), {
+      target: { value: "tides" },
+    })
+    flush()
+    const button = screen.getByRole("button", { name: "Search older messages" })
+    button.focus()
+    fireEvent.click(button)
+    setState("paging")
+    flush()
+    expect(button).toHaveFocus()
+    expect(button).toHaveAccessibleName("Loading older messages…")
+    expect(button).toHaveAttribute("aria-busy", "true")
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(button)
+    expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+    setState("")
+    flush()
+    expect(button).toHaveAccessibleName("Search older messages")
+    expect(button).not.toHaveAttribute("aria-disabled")
+    expect(button).not.toHaveAttribute("aria-busy")
+    fireEvent.click(button)
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(2)
+  })
+
   it.each(["last", "more", "pointer", "moved", "changed"])(
     "restores dropped keyboard focus after searching older messages (%s)",
     async (scenario) => {
@@ -389,6 +430,75 @@ describe("ChatSearchMedia", () => {
     expect(screen.getByRole("button", { name: "Files" })).toBeVisible()
     expect(screen.queryByText("1 match")).toBeNull()
   })
+
+  it.each(["media", "page"])(
+    "retries the failed media request and keeps earlier images (%s)",
+    async (failure) => {
+      const [error, setError] = createSignal(failure)
+      mocks.error = error
+      const paging = failure === "page"
+      mocks.hasMoreMedia = () => error() === "page"
+      if (paging)
+        mocks.artifacts = [artifact("img", "seal.png", "image/png", "png")]
+      const request = Promise.withResolvers<void>()
+      const retry = paging ? mocks.fetchMoreMedia : mocks.refetch
+      retry.mockReturnValueOnce(request.promise)
+      render(() => <ChatSearchMedia threadId="thread-1" />)
+      const media = screen.getByRole("button", { name: "Media" })
+      fireEvent.click(media)
+      flush()
+      expect(screen.getByRole("alert")).toBeVisible()
+      if (paging)
+        expect(
+          screen.getByRole("button", { name: "Open seal.png" })
+        ).toBeVisible()
+      const button = screen.getByRole("button", { name: "Try again" })
+      button.focus()
+      fireEvent.click(button)
+      expect(retry).toHaveBeenCalledOnce()
+      expect(
+        paging ? mocks.refetch : mocks.fetchMoreMedia
+      ).not.toHaveBeenCalled()
+      setError("")
+      flush()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(media).toHaveFocus()
+    }
+  )
+
+  it.each(["last", "more", "pointer", "moved", "switched"])(
+    "restores dropped keyboard focus after loading media (%s)",
+    async (scenario) => {
+      const [more, setMore] = createSignal(true)
+      mocks.hasMoreMedia = more
+      const request = Promise.withResolvers<void>()
+      mocks.fetchMoreMedia.mockReturnValueOnce(request.promise)
+      render(() => <ChatSearchMedia threadId="thread-1" />)
+      const media = screen.getByRole("button", { name: "Media" })
+      fireEvent.click(media)
+      flush()
+      const button = screen.getByRole("button", { name: "Load more" })
+      button.focus()
+      fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(mocks.fetchMoreMedia).toHaveBeenCalledOnce()
+      const field = screen.getByRole("searchbox")
+      if (scenario === "moved") field.focus()
+      if (scenario === "switched")
+        fireEvent.click(screen.getByRole("button", { name: "Links" }))
+      if (scenario !== "more") setMore(false)
+      flush()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      if (scenario === "last") expect(media).toHaveFocus()
+      else if (scenario === "more") expect(button).toHaveFocus()
+      else if (scenario === "moved") expect(field).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+    }
+  )
 
   it("does not load a media thumbnail from an unsafe URL", () => {
     mocks.artifacts = [

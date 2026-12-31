@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Clearer workflow results",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See text written in angle brackets",
+          "description": "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results."
+        }
+      ]
+    },
+    {
+      "title": "Everyday editing fixes",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep file menus closed after canceling",
+          "description": "Canceling a file action now leaves its menu closed, and outdated copy-error messages clear when you try again."
+        },
+        {
+          "type": "improved",
+          "title": "Keep unsaved to-do text when you leave",
+          "description": "Unsaved text stays with you when you leave a to-do, so you can return to it later."
+        }
+      ]
+    }
+  ]
+}

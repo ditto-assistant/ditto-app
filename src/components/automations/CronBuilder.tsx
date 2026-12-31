@@ -236,6 +236,14 @@ export const CronBuilder: Component<{
           />
           <T>of the month</T>
         </label>
+        {/* Cron skips a month without that day; it doesn't use the last one. */}
+        <Show when={b.dom > 28}>
+          <p class="w-full text-xs text-muted-foreground">
+            {t(msg("Months without a day {{day}} are skipped."), {
+              day: b.dom,
+            })}
+          </p>
+        </Show>
       </Show>
 
       <Show when={b.freq === "weekly"}>

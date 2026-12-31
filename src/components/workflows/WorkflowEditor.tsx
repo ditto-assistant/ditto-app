@@ -446,6 +446,63 @@ export const WorkflowEditor: Component<{
   const continuing = () => !!props.existing?.draft
   const fromChat = () => !!props.fromChat && !isEdit()
 
+  // The time a saved one-time run was opened with. Once it has passed the run
+  // is over, but it doesn't stop the rest of the workflow from being saved.
+  const savedRunAt = untrack(() =>
+    savedWorkflow() &&
+    props.existing?.automationId &&
+    props.seedSchedule?.runMode === "once"
+      ? props.seedSchedule.runAt
+      : undefined
+  )
+  const keepsSavedRun = () =>
+    f.runMode === "once" && !!savedRunAt && f.runAt === savedRunAt
+  // Likewise the end time of a saved schedule that is over.
+  const savedEnd = untrack(() =>
+    savedWorkflow() &&
+    props.existing?.automationId &&
+    props.seedSchedule?.runMode === "cron"
+      ? props.seedSchedule.expiresAt
+      : undefined
+  )
+  const keepsSavedEnd = () =>
+    f.runMode === "cron" && !!savedEnd && f.expiresAt === savedEnd
+  const hasPassed = (localTime: string) =>
+    !(new Date(localTime).getTime() > Date.now())
+  // Moves when the picked time passes with the form open, so the page says so.
+  const [clock, setClock] = createSignal(Date.now())
+  const runAtPassed = () => {
+    clock()
+    return f.runMode === "once" && !!f.runAt && hasPassed(f.runAt)
+  }
+  const needsLaterTime = () => runAtPassed() && !keepsSavedRun()
+  const endPassed = () => {
+    clock()
+    return f.runMode === "cron" && !!f.expiresAt && hasPassed(f.expiresAt)
+  }
+  const needsLaterEnd = () => endPassed() && !keepsSavedEnd()
+  createEffect(
+    () =>
+      f.runMode === "once" ? f.runAt : f.runMode === "cron" ? f.expiresAt : "",
+    (picked) => {
+      if (!picked || hasPassed(picked)) return
+      const at = new Date(picked).getTime()
+      let timer: ReturnType<typeof setTimeout>
+      // In steps: one long timeout overflows past 24 days.
+      const wait = () => {
+        timer = setTimeout(
+          () => {
+            if (hasPassed(picked)) setClock(Date.now())
+            else wait()
+          },
+          Math.min(at - Date.now(), 60 * 60 * 1000)
+        )
+      }
+      wait()
+      return () => clearTimeout(timer)
+    }
+  )
+
   // "When it runs", prefilled from what the chat said. It is labelled as a
   // suggestion until the person changes it.
   const seededSuggestion = (): { cron: string; note: string } | null =>
@@ -542,7 +599,12 @@ export const WorkflowEditor: Component<{
     quietSuccess: !savedWorkflow(),
     quietError: !savedWorkflow(),
   })
-  const updateAutomation = useUpdateAutomation({ quietError: true })
+  // Saving the workflow already says "Workflow updated". The schedule is
+  // written each time, so its own toast would claim a change nobody made.
+  const updateAutomation = useUpdateAutomation({
+    quietSuccess: true,
+    quietError: true,
+  })
   const deleteAutomation = useDeleteAutomation({ quietError: true })
 
   // Advanced (graph) mode renders the full editor (branches/loops/parallel)
@@ -1589,8 +1651,11 @@ export const WorkflowEditor: Component<{
       f.runMode === "cron"
         ? Math.max(0, Math.floor(Number(f.maxRuns) || 0))
         : 0,
-    expiresAt:
-      f.runMode === "cron" && f.expiresAt
+    // Left alone, it goes back exactly as it came (see runAt in scheduleSpec).
+    expiresAt: keepsSavedEnd()
+      ? (props.existing?.keepAutomation?.expiresAt ??
+        new Date(f.expiresAt).toISOString())
+      : f.runMode === "cron" && f.expiresAt
         ? new Date(f.expiresAt).toISOString()
         : null,
   })
@@ -1621,10 +1686,19 @@ export const WorkflowEditor: Component<{
             ? "once"
             : "cron",
       cronExpr: f.runMode === "cron" ? f.cronExpr : "",
-      runAt:
-        f.runMode === "once" && f.runAt
+      // A time left alone goes back exactly as it came: the field has no
+      // seconds, and the backend takes a passed time only if it is the same.
+      runAt: keepsSavedRun()
+        ? (props.existing?.keepAutomation?.runAt ??
+          new Date(f.runAt).toISOString())
+        : f.runMode === "once" && f.runAt
           ? new Date(f.runAt).toISOString()
           : null,
+      // A one-time run is turned off once it has run. A new schedule in its
+      // place has to turn it on again, or it would never start.
+      ...(savedRunAt && hasPassed(savedRunAt) && !keepsSavedRun()
+        ? { enabled: true }
+        : {}),
       timezone: f.timezone,
       ...(f.runMode === "cron"
         ? { maxRuns: limits.maxRuns, expiresAt: limits.expiresAt }
@@ -1702,6 +1776,8 @@ export const WorkflowEditor: Component<{
   const createError = (): string | null => {
     const invalid = validationError()
     if (invalid) return invalid
+    if (needsLaterTime()) return t(msg("Pick a time in the future."))
+    if (needsLaterEnd()) return t(msg("Pick an end time in the future."))
     if (!inChat() && !isWorkflowRoutingValid(outputRouting())) {
       return t(msg("Enter a chat thread ID for output delivery."))
     }
@@ -2450,6 +2526,8 @@ export const WorkflowEditor: Component<{
       if (!submitting() && !leaving()) openCreatedElsewhere()
       return
     }
+    // The picked time may have passed while the computer slept.
+    setClock(Date.now())
     if (
       submitting() ||
       leaving() ||
@@ -2665,10 +2743,9 @@ export const WorkflowEditor: Component<{
       // toast by the mutation. Either way keep the editor open and re-enable
       // autosave so the draft is kept. Once the workflow exists it is no
       // longer a draft, so autosave stays off: it would turn it back into one.
-      // Anything else is said here too, with its reference, and the button
-      // becomes Try again. (Retrying is safe: the create carries this
-      // review's idempotency key.) Once the editor is gone, a toast is the
-      // only place left to say it.
+      // Anything else is said here too, with its reference. (Retrying is
+      // safe: the create carries this review's idempotency key.) Once the
+      // editor is gone, a toast is the only place left to say it.
       if (!workflowInvalidReason(err)) {
         const operation = scheduleDeletedBeforeUpdate
           ? t(
@@ -2730,7 +2807,7 @@ export const WorkflowEditor: Component<{
 
   // The zone a schedule's times are in, as people read it ("America/New
   // York"): a 9:00 that is someone else's 9:00 is a different schedule.
-  const zoneName = () => f.timezone.replace(/_/g, " ")
+  const zoneName = (zone = f.timezone) => zone.replace(/_/g, " ")
   const runSummary = createMemo(() => {
     if (f.runMode === "manual") return t(msg("Runs only when you start it."))
     if (f.runMode === "event")
@@ -2739,9 +2816,11 @@ export const WorkflowEditor: Component<{
           "Runs whenever a signed webhook or GitHub event arrives. Add and test triggers on the workflow's page after saving."
         )
       )
+    // The date field is always in the browser's zone, whichever zone the
+    // workflow was saved with.
     if (f.runMode === "once")
       return t(msg("Runs once at the time you pick. Times are in {{zone}}."), {
-        zone: zoneName(),
+        zone: zoneName(browserTimezone()),
       })
     return t(msg("Runs on a repeating schedule. Times are in {{zone}}."), {
       zone: zoneName(),
@@ -2859,7 +2938,22 @@ export const WorkflowEditor: Component<{
             })
           }}
           class="max-w-xs"
+          aria-label={t(msg("When it runs"))}
+          aria-invalid={needsLaterTime() ? "true" : undefined}
+          aria-describedby={runAtPassed() ? "wf-run-at-passed" : undefined}
         />
+        <Show when={runAtPassed()}>
+          <p
+            id="wf-run-at-passed"
+            class={needsLaterTime() ? "text-xs text-destructive" : helperText}
+          >
+            {needsLaterTime() ? (
+              <T>Pick a time in the future.</T>
+            ) : (
+              <T>This time has passed. Pick a later one to run it again.</T>
+            )}
+          </p>
+        </Show>
       </Show>
       <Show when={f.runMode === "cron" && (cronOpen() || !scheduleSuggested())}>
         <CronBuilder
@@ -2907,6 +3001,8 @@ export const WorkflowEditor: Component<{
                   })
                 }}
                 class="max-w-xs"
+                aria-invalid={needsLaterEnd() ? "true" : undefined}
+                aria-describedby={endPassed() ? "wf-end-passed" : undefined}
               />
             </label>
             <Show when={Boolean(f.maxRuns || f.expiresAt)}>
@@ -2922,6 +3018,21 @@ export const WorkflowEditor: Component<{
               </TextAction>
             </Show>
           </div>
+          <Show when={endPassed()}>
+            <p
+              id="wf-end-passed"
+              class={needsLaterEnd() ? "text-xs text-destructive" : helperText}
+            >
+              {needsLaterEnd() ? (
+                <T>Pick an end time in the future.</T>
+              ) : (
+                <T>
+                  This end time has passed. Pick a later one to start the
+                  schedule again.
+                </T>
+              )}
+            </p>
+          </Show>
           <p class={helperText}>
             <T>
               Leave blank to run indefinitely. Failed scheduled runs count
@@ -4620,7 +4731,8 @@ export const WorkflowEditor: Component<{
         </Show>
 
         {/* Why the last save failed, with its reference (FB-77). The
-          button below reads Try again. */}
+          button below keeps its name: "Try again" beside "Try it" didn't
+          say which of the two it would do. */}
         <Show when={saveFailure()}>
           {(failure) => (
             <div
@@ -4709,14 +4821,12 @@ export const WorkflowEditor: Component<{
               <T>Saving…</T>
             ) : createdElsewhere() ? (
               <T>Open workflow</T>
-            ) : saveFailure() && !createdId() ? (
-              <T>Try again</T>
             ) : savedWorkflow() ? (
               <T>Save workflow</T>
             ) : createdId() ? (
               // Created already: what is left is its schedule.
               scheduled() ? (
-                <T>Try again</T>
+                <T>Save schedule</T>
               ) : (
                 <T>Open workflow</T>
               )

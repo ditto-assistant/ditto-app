@@ -4,6 +4,7 @@ import {
   reportErrorNotification,
 } from "@/api/notifications"
 import {
+  enqueueNotificationPeek,
   getNotification,
   getNotificationScopeRevision,
   type Notification,
@@ -59,7 +60,8 @@ export function setErrorInboxSink(next: ErrorInboxSink | null): void {
 
 /**
  * The same failure raised again within this window (a re-raised toast, an
- * offline storm) is one entry, not one per raise.
+ * offline storm) is one entry, not one per raise. It limits what is filed: a
+ * failed press still shows its notice (see `showAgain`).
  */
 const COALESCE_MS = 30_000
 const MAX_DETAIL_CHARS = 2_000
@@ -161,6 +163,35 @@ export function errorReportFor(
   return report
 }
 
+/**
+ * Show the entry already filed for this failure again, with the buttons of the
+ * newest attempt: "Try again" must repeat what the person just pressed. False
+ * when that entry is gone (cleared, or a transient notice that ended).
+ */
+function showFiledAgain(
+  key: string,
+  localId: string,
+  context: {
+    runtime?: NotificationRuntime
+    actions?: { id: string; label: string; role: "primary" | "secondary" }[]
+  }
+): boolean {
+  const trackedId = durableIdsByKey.get(key)
+  const entry =
+    (trackedId ? getNotification(trackedId) : undefined) ??
+    getNotification(localId)
+  if (!entry) return false
+  if (context.runtime) setNotificationRuntime(entry.id, context.runtime)
+  if (entry.feedback) {
+    upsertNotification({
+      ...entry,
+      feedback: { ...entry.feedback, actions: context.actions },
+    })
+  }
+  enqueueNotificationPeek(entry.id)
+  return true
+}
+
 /** File one toasted error into the notification drawer. Never throws. */
 export function fileErrorNotification(
   ue: UserFacingError,
@@ -173,6 +204,11 @@ export function fileErrorNotification(
      */
     occurrence?: string
     retention?: "transient" | "history"
+    /**
+     * A person's press failed. Show the notice even when the same failure is
+     * already filed; it stays one entry.
+     */
+    showAgain?: boolean
     runtime?: NotificationRuntime
     actions?: { id: string; label: string; role: "primary" | "secondary" }[]
   } = {}
@@ -182,10 +218,14 @@ export function fileErrorNotification(
     const retention = context.retention ?? "history"
     const key = coalesceKey(ue, context.where, context.occurrence)
     const localId = context.id ? `err:${context.id}` : `err:${key}`
-    if (retention === "transient" && hasLiveDurableEntry(key, localId)) {
+    const alreadyFiled =
+      (retention === "transient" && hasLiveDurableEntry(key, localId)) ||
+      shouldCoalesce(key, retention, now)
+    if (
+      alreadyFiled &&
+      (!context.showAgain || showFiledAgain(key, localId, context))
+    )
       return
-    }
-    if (shouldCoalesce(key, retention, now)) return
 
     const revision = getNotificationScopeRevision()
     if (context.runtime) setNotificationRuntime(localId, context.runtime)
@@ -214,6 +254,8 @@ export function fileErrorNotification(
         retryable: ue.retryable,
       },
     })
+    // Replacing an entry with the same text does not show it by itself.
+    if (context.showAgain) enqueueNotificationPeek(localId)
 
     if (retention === "transient") return
     rememberDurableId(key, localId)

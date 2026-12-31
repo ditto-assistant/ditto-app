@@ -27,6 +27,29 @@ const fontSizePx = (body: string): number => {
   return Number(value)
 }
 
+it("gives namesake phone pins a separate wrapping suffix", () => {
+  const mobileHome = read("src/components/shell/MobileHome.css")
+  const base = ruleBody(mobileHome, ".home-pin__name-base")
+  expect(base).toContain("overflow: hidden")
+  expect(base).toContain("text-overflow: ellipsis")
+  const suffix = ruleBody(mobileHome, ".home-pin__name-suffix")
+  expect(suffix).toContain("display: block")
+  expect(suffix).toContain("white-space: normal")
+  expect(suffix).toContain("overflow-wrap: anywhere")
+})
+
+it("reserves space for the Main suffix when agent names match", () => {
+  const name = ruleBody(
+    botSidebar,
+    ".bot-primary__name:has(> .bot-row__name-suffix)"
+  )
+  expect(name).toContain("display: flex")
+  expect(ruleBody(botSidebar, ".bot-row__name-base")).toContain(
+    "text-overflow: ellipsis"
+  )
+  expect(ruleBody(botSidebar, ".bot-row__name-suffix")).toContain("flex: none")
+})
+
 it("truncates long custom Main names inside the sidebar card", () => {
   const name = ruleBody(botSidebar, "\n.bot-primary__name")
   expect(name).toContain("overflow: hidden")

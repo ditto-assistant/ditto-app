@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose where notifications go",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set a connected chat as a notification channel",
+          "description": "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting."
+        }
+      ]
+    }
+  ]
+}

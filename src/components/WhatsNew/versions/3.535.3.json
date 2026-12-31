@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Use narrow screens more comfortably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep long account handles readable",
+          "description": "Long saved handles now wrap within narrow account profiles instead of running off the screen."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep search matches visible in documents",
+          "description": "When you find a word in a document, the matching text now stays visible in the editor."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep note warnings while editing another note",
+          "description": "Warnings for blank saved notes now remain visible when you finish editing a different note."
+        }
+      ]
+    }
+  ]
+}

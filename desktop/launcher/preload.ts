@@ -4,7 +4,7 @@
  * the page can reach IPC.
  */
 import { ipcRenderer } from "electron"
-import { chatProblem, type Destination } from "./chats"
+import { chatProblem, couldBeName, type Destination } from "./chats"
 import {
   EMAIL_APP,
   LAUNCHER_PANEL_CHANNEL,
@@ -26,6 +26,13 @@ import {
   type ShellRun,
   type SpotlightConflict,
 } from "./model"
+import {
+  keepChosen,
+  openChatProblem,
+  type OpenChats,
+  type OpenChatTarget,
+  parseChatTarget,
+} from "./openChatView"
 import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
 import { buildView, type Row, type RowAction, type View } from "./view"
@@ -77,7 +84,14 @@ const state = {
   /** The message itself, while the field is used to find a chat. */
   message: "",
   /** Where it was going before the picker opened, to go back to. */
-  previous: null as LauncherChat | null,
+  previous: null as Destination | null,
+  /** What found the app being written in, to go back to. */
+  openChatSearch: "",
+  openChats: null as OpenChats | null,
+  /** A message is on its way into another app. */
+  openChatBusy: false,
+  /** The name typed to find the chat being written to, to go back to. */
+  found: "",
   chats: NO_CHATS,
   /** An unsent message keeps its id while nothing about it changes. */
   attempt: null as { id: string; of: string } | null,
@@ -93,6 +107,7 @@ let dictationBase = ""
 let view: View = { mode: "search", groups: [] }
 let rows: Row[] = []
 let searchTimer: ReturnType<typeof setTimeout> | undefined
+let nameTimer: ReturnType<typeof setTimeout> | undefined
 let sentTimer: ReturnType<typeof setTimeout> | undefined
 /** How long "Sent to Maya" stays up. */
 const SENT_MS = 700
@@ -153,7 +168,10 @@ function build() {
   input.rows = 1
   input.spellcheck = false
   input.setAttribute("role", "combobox")
-  input.setAttribute("aria-label", "Search apps and agents, or ask Ditto")
+  input.setAttribute(
+    "aria-label",
+    "Search apps, agents and people, or ask Ditto"
+  )
   input.setAttribute("aria-expanded", "true")
   input.setAttribute("aria-controls", "list")
   input.setAttribute("aria-autocomplete", "list")
@@ -230,18 +248,25 @@ function run(ui: Elements) {
     )
     const verb = !selected
       ? ""
-      : selected.action.type === "ask" || selected.action.type === "send-chat"
+      : selected.action.type === "ask" ||
+          selected.action.type === "send-chat" ||
+          (selected.action.type === "send-open-chat" &&
+            (input.value.trim() || files.length > 0))
         ? "Send"
         : selected.action.type === "open-agent"
           ? "Open chat"
-          : selected.action.type === "open-app" ||
-              selected.action.type === "open-profile"
-            ? "Open"
-            : selected.action.type === "copy"
-              ? "Copy"
-              : selected.action.type === "run"
-                ? "Run"
-                : "Choose"
+          : selected.action.type === "write-chat" ||
+              selected.action.type === "write-open-chat"
+            ? "Write"
+            : selected.action.type === "open-app" ||
+                selected.action.type === "send-open-chat" ||
+                selected.action.type === "open-profile"
+              ? "Open"
+              : selected.action.type === "copy"
+                ? "Copy"
+                : selected.action.type === "run"
+                  ? "Run"
+                  : "Choose"
     const hint = (key: string, text: string) => {
       const node = element("span")
       node.append(element("kbd", "", key), document.createTextNode(text))
@@ -257,8 +282,10 @@ function run(ui: Elements) {
       hints.push(hint("⌘E", "Nickname"))
     if (view.mode === "pick" || view.mode === "profiles")
       hints.push(hint("esc", "Back"))
-    else if (tab) hints.push(hint("⇥", tab.label))
-    else if (view.mode === "chat") hints.push(hint("⇥", "Change chat"))
+    else if (tab) {
+      // Not said twice when Enter does the same.
+      if (tab.action !== selected?.action) hints.push(hint("⇥", tab.label))
+    } else if (view.mode === "chat") hints.push(hint("⇥", "Change chat"))
     else if (view.mode === "prompt" || !input.value)
       hints.push(hint("⇥", "Send to a chat"))
     if (verb) hints.push(hint("↵", verb))
@@ -273,9 +300,11 @@ function run(ui: Elements) {
       files: files.map(({ file }) => ({
         name: file.name,
         size: file.bytes.byteLength,
+        type: file.type,
       })),
       to: state.to,
       chats: state.chats,
+      openChats: state.openChats,
       apps: state.apps,
       profiles: state.profiles,
       profileStep: state.profileSteps.at(-1)?.step ?? null,
@@ -293,6 +322,7 @@ function run(ui: Elements) {
     })
     rows = view.groups.flatMap((group) => group.rows)
     const picking = state.to?.step === "pick"
+    if (!picking && !lookingForChats()) doneListing()
     ui.quote.textContent = picking ? state.message : ""
     let index = 0
     ui.list.replaceChildren(
@@ -359,11 +389,12 @@ function run(ui: Elements) {
     if (step?.step === "name") return "Nickname"
     if (to?.step === "chat")
       return `Message ${to.chat.title} on ${to.chat.app.name}`
+    if (to?.step === "open-chat") return `Message ${to.app.name}`
     if (to?.app?.id === EMAIL_APP) return "Email address"
     if (to) return to.app ? `Find a ${to.app.name} chat` : "Send to…"
     return state.asking
       ? `Message ${selectedRow()?.title ?? "Ditto"}`
-      : "Search apps and agents, or ask Ditto"
+      : "Search apps, agents and people, or ask Ditto"
   }
 
   const fit = () => {
@@ -373,13 +404,17 @@ function run(ui: Elements) {
   }
 
   const edited = () => {
-    state.selected = state.asking ? state.selected : null
+    // Here the text is the message, so the chat picked for it stays.
+    const picked = state.asking || state.to?.step === "open-chat"
+    if (!picked) state.selected = null
     state.settingsOpen = false
     say("")
     draw()
     fit()
     ui.list.scrollTop = 0
+    if (picked) highlight(true)
     clearTimeout(searchTimer)
+    clearTimeout(nameTimer)
     const query = normalizeQuery(input.value)
     if (state.profileSteps.length) return
     if (state.to) {
@@ -390,11 +425,23 @@ function run(ui: Elements) {
     // Names answer at once; Ditto's own search follows when typing pauses.
     if (query.length >= 2 && query.length <= 64)
       searchTimer = setTimeout(() => void invoke("search", query), 120)
+    // The first letter asks at once, so people are there before their name is.
+    if (lookingForChats())
+      nameTimer = setTimeout(() => void findChats(), listing ? 120 : 0)
   }
 
-  /** Ditto keeps its chat list fresh only while the picker is on screen. */
+  /** What is typed in the main search may be, or become, someone's name. */
+  const lookingForChats = () =>
+    !state.to &&
+    !state.asking &&
+    !state.settingsOpen &&
+    !state.profileSteps.length &&
+    (couldBeName(input.value) || normalizeQuery(input.value).length === 1)
+
+  /** Ditto keeps its chat list fresh only while the bar is looking for one. */
   let listing = false
   const doneListing = () => {
+    clearTimeout(nameTimer)
     if (!listing) return
     listing = false
     if (state.to?.step === "pick") clearTimeout(searchTimer)
@@ -402,8 +449,8 @@ function run(ui: Elements) {
   }
 
   const findChats = async () => {
-    if (state.to?.step !== "pick") return
-    const appId = state.to.app?.id ?? null
+    if (state.to?.step !== "pick" && !lookingForChats()) return
+    const appId = state.to?.step === "pick" ? (state.to.app?.id ?? null) : null
     listing = true
     const asked = await invoke("chats", input.value.trim(), appId)
     if (!asked && state.to?.step === "pick")
@@ -423,7 +470,7 @@ function run(ui: Elements) {
   const pick = (app: LauncherChatApp | null) => {
     if (state.to?.step !== "pick") {
       state.message = input.value
-      state.previous = state.to?.chat ?? null
+      state.previous = state.to
     }
     show({ step: "pick", app }, "")
     clearTimeout(searchTimer)
@@ -436,12 +483,16 @@ function run(ui: Elements) {
       pick(null)
       return
     }
-    if (state.to?.step === "chat") {
-      show(null, input.value)
+    if (state.to?.step === "open-chat") {
+      show(null, input.value || state.openChatSearch)
       return
     }
-    const { previous } = state
-    show(previous && { step: "chat", chat: previous }, state.message)
+    if (state.to?.step === "chat") {
+      show(null, input.value || state.found)
+      state.found = ""
+      return
+    }
+    show(state.previous, state.message)
   }
 
   const enterProfiles = (step: ProfileStep, text = "") => {
@@ -537,6 +588,7 @@ function run(ui: Elements) {
     state.to = null
     doneListing()
     state.message = ""
+    state.found = ""
     state.previous = null
     state.attempt = null
     state.asking = false
@@ -625,13 +677,17 @@ function run(ui: Elements) {
     state.sending = actionId
     input.readOnly = true
     if (chat) say(`Sending to ${chat.title}…`)
-    const sent = await invoke("prompt", {
-      agentId,
-      chat,
-      actionId,
-      text,
-      files: files.map((attached) => attached.file),
-    })
+    const sent = await invoke(
+      "prompt",
+      {
+        agentId,
+        chat,
+        actionId,
+        text,
+        files: files.map((attached) => attached.file),
+      },
+      state.found
+    )
     // The bar stays until the chat app has it; "sent" or "restore" follows.
     if (sent && chat && chat.app.id !== EMAIL_APP) return
     state.sending = null
@@ -639,6 +695,63 @@ function run(ui: Elements) {
     // Kept on failure, so nothing the person wrote is lost.
     if (sent) clear()
     else say("That didn’t send. Try again.")
+  }
+
+  const sendOpenChat = async (app: LauncherApp, target: OpenChatTarget) => {
+    if (state.dictation === "on") {
+      setDictation("finishing")
+      state.sendAfterDictation = true
+      void invoke("dictation", "stop")
+      return
+    }
+    if (state.dictation !== "off") return
+    if (state.openChatBusy) {
+      say("Still sending the last one")
+      return
+    }
+    const text = input.value.trim()
+    const pictures = files.map(({ file }) => file)
+    // With nothing written, it goes there instead.
+    const problem = openChatProblem(app, target, text, pictures)
+    if (problem) {
+      say(problem)
+      return
+    }
+    state.openChatBusy = true
+    // The bar hides so the app can take the keys, and comes back with the
+    // message and the reason if it did not go.
+    const kept = {
+      to: state.to,
+      search: state.openChatSearch,
+      selected: state.selected,
+      openChats: state.openChats,
+    }
+    const sent = await invoke("open-chat", app.id, target, text, pictures)
+    state.openChatBusy = false
+    if (state.to === kept.to) {
+      // The bar never closed, or it is as it was.
+      if (sent) clear()
+      return
+    }
+    if (sent) return
+    // It didn't go, so it comes back, before anything written since.
+    const notice = ui.notice.textContent ?? ""
+    const typed = input.value
+    const mixed = !!typed || files.length > 0
+    closeProfiles()
+    state.openChatSearch = kept.search
+    // The picked chat has to be there to stay picked. Another one may be open.
+    if (!state.openChats && kept.openChats)
+      state.openChats = { ...kept.openChats, open: "" }
+    show(mixed ? null : kept.to, typed ? `${text} ${typed}` : text)
+    if (!mixed) state.selected = kept.selected
+    await attach(
+      pictures.map(
+        (file) =>
+          new File([new Uint8Array(file.bytes)], file.name, { type: file.type })
+      )
+    )
+    say(notice)
   }
 
   const openSettings = () => {
@@ -657,10 +770,29 @@ function run(ui: Elements) {
         return ask(action.agentId)
       case "send-chat":
         return ask(null, action.chat)
+      case "write-open-chat":
+        state.openChatSearch = query
+        state.openChats = null
+        show({ step: "open-chat", app: action.app }, "")
+        void invoke("open-chats", action.app.id)
+        return
+      case "pick-open-chat":
+        state.openChatSearch = ""
+        state.openChats = null
+        show({ step: "open-chat", app: action.app }, state.message)
+        void invoke("open-chats", action.app.id)
+        return
+      case "send-open-chat":
+        return sendOpenChat(action.app, action.target)
       case "pick-app":
         pick(action.app)
         return
+      case "write-chat":
+        show({ step: "chat", chat: action.chat }, "")
+        state.found = query
+        return
       case "pick-chat":
+        state.found = ""
         show({ step: "chat", chat: action.chat }, state.message)
         return
       case "copy":
@@ -932,7 +1064,14 @@ function run(ui: Elements) {
     edited()
     if (phase === "done" && send && state.to?.step === "chat")
       void ask(null, state.to.chat)
-    else if (phase === "done" && send) {
+    else if (phase === "done" && send && state.to?.step === "open-chat") {
+      // Nothing was heard, which is not a wish to leave the bar.
+      if (!input.value.trim()) return say("Didn’t catch that")
+      void sendOpenChat(
+        state.to.app,
+        parseChatTarget(chosen?.replace("open-chat:", "")) ?? "current"
+      )
+    } else if (phase === "done" && send) {
       const row = rows.find((candidate) => candidate.key === chosen)
       void ask(
         row?.action.type === "ask"
@@ -972,7 +1111,7 @@ function run(ui: Elements) {
           break
         case "chats":
           state.chats = message
-          if (state.to?.step === "pick") draw()
+          if (state.to?.step !== "chat") draw()
           break
         case "sent": {
           if (state.sending !== message.actionId) break
@@ -989,15 +1128,27 @@ function run(ui: Elements) {
         case "hidden":
           clearTimeout(sentTimer)
           // It is still on its way, and comes back here if it fails.
-          if (state.sending) clear()
+          if (state.sending || state.openChatBusy) clear()
           doneListing()
+          // Another chat may be open by the time the bar is back.
+          state.openChats = null
           break
         case "shown":
-          if (state.to?.step === "pick") void findChats()
+          void findChats()
+          if (state.to?.step === "open-chat")
+            void invoke("open-chats", state.to.app.id)
           fit()
           input.focus()
           input.select()
           requestAnimationFrame(() => void invoke("painted"))
+          break
+        case "open-chats":
+          state.openChats = keepChosen(
+            message.listed,
+            state.openChats,
+            parseChatTarget(state.selected?.replace("open-chat:", ""))
+          )
+          draw()
           break
         case "reset":
           clear()
@@ -1022,6 +1173,7 @@ function run(ui: Elements) {
           // Two messages in one field: the person says again where it goes.
           state.to =
             prompt.chat && !mixed ? { step: "chat", chat: prompt.chat } : null
+          state.found = ""
           state.asking = prompt.agentId !== null
           state.settingsOpen = false
           input.value = typed ? `${prompt.text} ${typed}` : prompt.text

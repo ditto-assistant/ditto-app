@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Send longer X posts from chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Approve X Premium long posts",
+          "description": "You can now send X posts longer than 280 characters from the draft approval card in Ditto Desktop."
+        }
+      ]
+    }
+  ]
+}

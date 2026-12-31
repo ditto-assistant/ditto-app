@@ -2188,6 +2188,48 @@ describe("applyQueueMessageEvent", () => {
     expect(state.runningCount).toBe(1)
   })
 
+  it("takes a message out of the queue while it is part of the running reply", () => {
+    let state = applyQueueMessageEvent(undefined, "main", queued("a"))
+    const joined = queued("a", { metadata: { joinedTurnID: "turn-1" } })
+    state = applyQueueMessageEvent(state, "main", joined)
+    expect(state.items).toEqual([])
+    expect(state.queuedCount).toBe(0)
+    expect(applyQueueMessages(undefined, "main", [joined]).items).toEqual([])
+    // One that failed keeps its row, for Retry.
+    const failed = { ...joined, status: "failed" }
+    expect(applyQueueMessages(undefined, "main", [failed]).items).toHaveLength(
+      1
+    )
+
+    // The reply ended without it: the backend clears the mark and runs it.
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({ type: "message", id: "a", status: "running", metadata: {} })
+    )
+    expect(state.items.map((m) => m.status)).toEqual(["running"])
+  })
+
+  it("names the turn that answered a joined message in a snapshot", () => {
+    const row = (id: string, metadata: Record<string, unknown>) => ({
+      type: "message",
+      id,
+      status: "completed",
+      metadata: { resultPairID: "pair-1", ...metadata },
+    })
+    const links = queueSnapshotCompletedPairs(
+      event({
+        type: "queue.messages.snapshot",
+        agentID: "main",
+        data: [row("own", {}), row("joined", { joinedTurnID: "own" })],
+      })
+    )
+    expect(links.map((link) => [link.turnID, link.joinedTurnID])).toEqual([
+      ["own", undefined],
+      ["joined", "own"],
+    ])
+  })
+
   it("reconciles an optimistic clientMessageID row with the server row", () => {
     // Optimistic echo carries only clientMessageID; the server row later adds a
     // real id but keeps the same clientMessageID — must NOT duplicate.

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage scheduled workflows in one place",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open schedules from the workflow page",
+          "description": "Scheduled workflows now open on the workflow’s full page, where you can see earlier runs, steps, status, and archive options alongside the schedule. Older schedule links lead to this page too, and the controls make it clearer when you’re resuming a workflow or retrying after a save fails."
+        }
+      ]
+    }
+  ]
+}

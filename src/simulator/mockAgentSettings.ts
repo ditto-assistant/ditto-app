@@ -84,7 +84,7 @@ export function isMockAgentSettingsPath(path: string): boolean {
   const pathname = new URL(path, "https://simulator.local").pathname
   return (
     /^\/api\/v3\/users\/[^/]+\/sessions\/[^/]+$/.test(pathname) ||
-    /^\/api\/v4\/users\/[^/]+\/thought-trains(?:\/\d+\/items(?:\/\d+)?)?$/.test(
+    /^\/api\/v4\/users\/[^/]+\/thought-trains(?:\/\d+\/items(?:\/\d+(?:\/content)?)?)?$/.test(
       pathname
     )
   )
@@ -134,7 +134,7 @@ export function handleMockAgentSettings(
   }
   readTrains()
   const match = url.pathname.match(
-    /\/thought-trains(?:\/(\d+)\/items(?:\/(\d+))?)?$/
+    /\/thought-trains(?:\/(\d+)\/items(?:\/(\d+)(\/content)?)?)?$/
   )!
   if (!match[1]) {
     if (method === "GET") return result(200, { thought_trains: trains })
@@ -154,7 +154,17 @@ export function handleMockAgentSettings(
       persistTrains()
       return result(201, parsed.data)
     }
-    if (method === "DELETE" && match[2]) {
+    if (method === "PATCH" && match[2] && match[3]) {
+      const item = train.items.find((row) => row.id === Number(match[2]))
+      if (item) {
+        item.label = String(body.label ?? "")
+        item.content = String(body.content ?? "")
+        persistTrains()
+      }
+      // Like the backend, which doesn't report a missing item here.
+      return result(204)
+    }
+    if (method === "DELETE" && match[2] && !match[3]) {
       const index = train.items.findIndex(
         (item) => item.id === Number(match[2])
       )

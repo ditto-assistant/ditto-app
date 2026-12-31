@@ -34,7 +34,14 @@ import {
   parsePrompt,
   parseSnapshot,
 } from "./model"
-import { appKey, frequentApps, matchScore, rankApps, recordUsage } from "./rank"
+import {
+  appKey,
+  chatKey,
+  frequentApps,
+  matchScore,
+  rankApps,
+  recordUsage,
+} from "./rank"
 import { spotlightConflict } from "./spotlight"
 import { parseStore } from "./store"
 import { buildView, type ViewInput } from "./view"
@@ -78,6 +85,7 @@ const view = (input: Partial<ViewInput>) =>
     files: [],
     to: null,
     chats: { apps: [], chats: [], loading: false },
+    openChats: null,
     apps,
     profiles: [],
     profileStep: null,
@@ -196,7 +204,7 @@ describe("launcher view", () => {
   it.each([
     { text: "xqzw" },
     { text: "summarize what changed in the repo since Monday" },
-    { files: [{ name: "a.png", size: 1 }] },
+    { files: [{ name: "a.png", size: 1, type: "" }] },
   ])("asks the main agent first for %o", (input) => {
     const result = view(input)
     expect(result.mode).toBe("prompt")
@@ -263,8 +271,13 @@ describe("launcher input from other windows", () => {
       usage: none,
       ran: [],
       nicknames: {},
+      fields: {},
     }
     expect(parseStore("nope")).toEqual(empty)
+    const field = { role: "AXTextArea", label: "message", id: "", bottom: 0.9 }
+    expect(
+      parseStore({ fields: { slack: field, claude: { role: "AXButton" } } })
+    ).toEqual({ ...empty, fields: { slack: field } })
     expect(
       parseStore({
         settings: { shortcut: "Command+Q" },
@@ -323,6 +336,73 @@ describe("sending to a chat", () => {
     expect(pick("slack")[0]).toEqual(["Slack", "Choose a chat"])
     expect(pick("maya", chats.apps[0])).toEqual([["Maya Chen", "Slack"]])
     expect(pick("nobody")).toEqual([])
+  })
+
+  const search = (text: string, more: Partial<ViewInput> = {}) =>
+    view({ text, chats, ...more })
+  const named = (text: string, more: Partial<ViewInput> = {}) =>
+    (
+      search(text, more).groups.find((group) => group.label === "Message")
+        ?.rows ?? []
+    ).map((row) => [row.title, row.detail, row.kind])
+
+  it("lists each app a person can be reached in when their name is typed", () => {
+    const { mode, groups } = search("maya")
+    expect(mode).toBe("search")
+    expect(groups[0].label).toBe("Message")
+    expect(named("maya")).toEqual([
+      ["Maya Chen", "Sends as @me", "Telegram"],
+      ["Maya Chen", "Sends as @me", "Slack"],
+    ])
+    expect(named("slack maya").map((row) => row[2])).toEqual(["Slack"])
+    // Enter and Tab write the message; neither sends the name.
+    const [row] = groups[0].rows
+    expect(row.action).toEqual({ type: "write-chat", chat: chats.chats[2] })
+    expect(row.tab?.action).toBe(row.action)
+  })
+
+  it("finds who a picture is for, and nothing that can't take one", () => {
+    const files = [{ name: "a.png", size: 1, type: "image/png" }]
+    expect(named("maya", { files })).toEqual(named("maya"))
+    const claude = { id: "/Applications/Claude.app", name: "Claude" }
+    const clock = { id: "/Applications/Clock.app", name: "Clock" }
+    const [first, ...others] = search("cl", {
+      files,
+      apps: [clock, claude],
+    }).groups
+    expect(first.rows.map((row) => row.action)).toEqual([
+      { type: "write-open-chat", app: claude },
+    ])
+    expect(first.rows[0].tab?.action).toEqual(first.rows[0].action)
+    expect(others.flatMap(({ rows }) => rows)[0].action.type).toBe("ask")
+  })
+
+  it("offers this Mac's chat apps for a message that is already written", () => {
+    const claude = { id: "/Applications/Claude.app", name: "Claude" }
+    const to = { step: "pick", app: null } as const
+    const labels = (text: string) =>
+      search(text, { to, apps: [claude] }).groups.map(({ label }) => label)
+    expect(labels("cla")[0]).toBe("Apps on this Mac")
+    expect(labels("").at(-1)).toBe("Apps on this Mac")
+    expect(labels("maya")).not.toContain("Apps on this Mac")
+  })
+
+  it("leaves apps and requests as they were", () => {
+    const slack = search("slack")
+    expect(slack.groups[0].rows[0].action.type).toBe("open-app")
+    expect(named("slack")).toEqual([])
+    // An app of the same name stays first.
+    const same = { ...chats, chats: [chat("Slack", "Safari")] }
+    expect(search("safari", { chats: same }).groups[0].label).toBe("Results")
+    expect(named("m")).toEqual([])
+    expect(named("ask maya about the launch")).toEqual([])
+    expect(search("ask maya about the launch").mode).toBe("prompt")
+  })
+
+  it("puts the app last used for a name first", () => {
+    const key = chatKey(chats.chats[1].id)
+    const usage = recordUsage(none, key, "maya", NOW)
+    expect(named("maya", { usage })[0][2]).toBe("Slack")
   })
 
   it("offers email only for a whole address", () => {

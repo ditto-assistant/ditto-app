@@ -4,6 +4,8 @@ import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
+import { saveDraft } from "@/lib/composerDrafts"
+import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { toast } from "@/lib/toast"
 
 const mockCreateThread = vi.fn()
@@ -31,6 +33,10 @@ vi.mock("@/lib/fetch", () => ({
 const mockTopSubjects = [
   { id: "top-1", subjectText: "Finance", description: "" },
 ]
+
+const [topError, setTopError] = createSignal<string | null>(null)
+const [topRows, setTopRows] = createSignal(mockTopSubjects)
+const refetchSubjects = vi.fn()
 
 const [mockQuery, setMockQuery] = createSignal<string | null>(null)
 const mockSearchState = {
@@ -102,15 +108,19 @@ vi.mock("@/components/ui/button", () => ({
     ref?: (button: HTMLButtonElement) => void
     children: JSX.Element
     onClick?: () => void
+    onKeyDown?: (event: KeyboardEvent) => void
     disabled?: boolean
     variant?: string
     size?: string
     type?: "button" | "submit" | "reset"
+    "aria-label"?: string
   }) => (
     <button
       ref={props.ref}
+      aria-label={props["aria-label"]}
       type={props.type ?? "button"}
       onClick={props.onClick}
+      onKeyDown={props.onKeyDown}
       disabled={props.disabled}
     >
       {props.children}
@@ -162,7 +172,9 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useTopSubjects", () => ({
   useTopSubjects: () => ({
     isLoading: () => false,
-    topSubjects: () => mockTopSubjects,
+    topSubjects: topRows,
+    error: topError,
+    refetch: refetchSubjects,
   }),
 }))
 
@@ -464,6 +476,9 @@ describe("NewThreadModal", () => {
     mockActiveThreadId = "main"
     mockKgID = ""
     mockOpeningContext = undefined
+    setTopRows(mockTopSubjects)
+    setTopError(null)
+    refetchSubjects.mockReset()
     mockFetch.mockReset()
     mockToolsEnabled.mockReset()
     mockRequestConfirmation.mockReset().mockResolvedValue(true)
@@ -882,6 +897,62 @@ describe("NewThreadModal", () => {
     }
   })
 
+  it("distinguishes a failed subject load from an empty list and preserves cached suggestions", () => {
+    setTopRows([])
+    render(() => <NewThreadModal />)
+    expect(screen.getByText(/Just name it/)).toBeVisible()
+    setTopError("unavailable")
+    flush()
+    expect(screen.queryByText(/Just name it/)).toBeNull()
+    expect(screen.getByText("Couldn't load subjects")).toBeVisible()
+    setTopRows(mockTopSubjects)
+    flush()
+    expect(screen.queryByText("Couldn't load subjects")).toBeNull()
+    expect(screen.getByRole("button", { name: "Finance" })).toBeVisible()
+  })
+
+  it("retries top subjects once and returns keyboard focus to search on recovery", async () => {
+    setTopRows([])
+    setTopError("unavailable")
+    let finish!: () => void
+    refetchSubjects.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <NewThreadModal />)
+    const retry = screen.getByRole("button", { name: "Try again" })
+    retry.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(retry, held)).toBe(false)
+    expect(fireEvent.keyDown(retry, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(retry, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.click(retry)
+    flush()
+    fireEvent.click(retry)
+    expect(refetchSubjects).toHaveBeenCalledTimes(1)
+    finish()
+    await vi.waitFor(() => expect(retry).not.toBeDisabled())
+    expect(retry).toHaveFocus()
+    refetchSubjects.mockImplementationOnce(async () => {
+      setTopError(null)
+      setTopRows(mockTopSubjects)
+    })
+    fireEvent.click(retry)
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("Search subjects or memories")).toHaveFocus()
+    )
+    expect(screen.getByRole("button", { name: "Finance" })).toBeVisible()
+  })
+
+  it("shows every top subject instead of cutting the list off", () => {
+    render(() => <NewThreadModal />)
+    const list = screen.getByRole("button", {
+      name: mockTopSubjects[0].subjectText,
+    }).parentElement
+    expect(list?.className).not.toMatch(/max-h-|overflow-/)
+  })
+
   it("keeps the search text after adding a subject from search results", async () => {
     render(() => <NewThreadModal />)
 
@@ -1094,6 +1165,88 @@ describe("NewThreadModal", () => {
     expect(document.activeElement).toBe(field)
   })
 
+  it("edits an added note by keyboard and keeps the others in place (DITTO-5123)", () => {
+    render(() => <NewThreadModal />)
+    const add = screen.getByLabelText("Add a note or instruction")
+    for (const text of ["Alpha", "Bravo"]) {
+      fireEvent.input(add, { target: { value: text } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      flush()
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Edit note Alpha" }))
+    flush()
+    const field = screen.getByRole("textbox", { name: "Edit note Alpha" })
+    // The Enter that pressed Edit doesn't add line breaks while it is held.
+    expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
+    fireEvent.input(field, { target: { value: "Alpha two" } })
+    flush()
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+    flush()
+    expect(field).not.toBeInTheDocument()
+    const edit = screen.getByRole("button", { name: "Edit note Alpha two" })
+    expect(edit).toHaveFocus()
+    // Holding it on doesn't open the note again.
+    expect(fireEvent.keyDown(edit, { key: "Enter", repeat: true })).toBe(false)
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Edit note/ })
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual(["Edit note Alpha two", "Edit note Bravo"])
+  })
+
+  it.each(["Escape", "Cancel"])(
+    "leaves one open note as it was on %s, and keeps the other open (DITTO-5132)",
+    (way) => {
+      render(() => <NewThreadModal />)
+      const add = screen.getByLabelText("Add a note or instruction")
+      for (const text of ["Alpha", "Bravo"]) {
+        fireEvent.input(add, { target: { value: text } })
+        flush()
+        fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+        flush()
+        fireEvent.click(
+          screen.getByRole("button", { name: `Edit note ${text}` })
+        )
+        flush()
+      }
+      // Each open field says which note it is, also while it is retyped.
+      const alpha = screen.getByRole("textbox", { name: "Edit note Alpha" })
+      const bravo = screen.getByRole("textbox", { name: "Edit note Bravo" })
+      for (const field of [alpha, bravo])
+        fireEvent.input(field, { target: { value: "Changed" } })
+      flush()
+      expect(alpha).toHaveAccessibleName("Edit note Alpha")
+      expect(screen.queryByRole("button", { name: /^Remove note/ })).toBeNull()
+
+      // Escape that ends an input method's word isn't a cancel.
+      fireEvent.keyDown(alpha, { key: "Escape", isComposing: true })
+      flush()
+      expect(alpha).toBeInTheDocument()
+
+      if (way === "Escape")
+        // Handled here, so the window doesn't close on it.
+        expect(fireEvent.keyDown(alpha, { key: "Escape" })).toBe(false)
+      else
+        fireEvent.click(
+          screen.getAllByRole("button", { name: "Cancel edit" })[0]!
+        )
+      flush()
+      expect(alpha).not.toBeInTheDocument()
+      const edit = screen.getByRole("button", { name: "Edit note Alpha" })
+      expect(edit).toHaveFocus()
+      expect(fireEvent.keyDown(edit, { key: "Escape", repeat: true })).toBe(
+        false
+      )
+      expect(fireEvent.keyDown(edit, { key: "Escape" })).toBe(true)
+      expect(
+        screen.getByRole("button", { name: "Remove note Alpha" })
+      ).toBeInTheDocument()
+      expect(bravo).toHaveValue("Changed")
+    }
+  )
+
   it.each(["Add", "Remove"])(
     "blocks Enter carried from %s note without blocking intentional line breaks",
     (action) => {
@@ -1193,6 +1346,24 @@ describe("NewThreadModal", () => {
     )
   })
 
+  it("refuses a name over 100 characters before creating (DITTO-5122)", async () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    const create = screen.getByRole("button", { name: "Create agent" })
+
+    fireEvent.input(name, { target: { value: "a".repeat(101) } })
+    flush()
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(name).toHaveAccessibleDescription(/characters or fewer/)
+    expect(create).toBeDisabled()
+
+    fireEvent.input(name, { target: { value: "a".repeat(100) } })
+    flush()
+    expect(name).not.toHaveAttribute("aria-invalid")
+    expect(create).toBeEnabled()
+  })
+
   it("asks for a name instead of creating an unnamed agent (DITTO-3766)", async () => {
     mockOpeningContext = "agent"
     render(() => <NewThreadModal />)
@@ -1236,6 +1407,48 @@ describe("NewThreadModal", () => {
     fireEvent.click(original)
     flush()
     expect(save).toBeDisabled()
+  })
+
+  it("shows a failed save in the window, and drops it once a save works (DITTO-5040)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent()
+    mockUpdateThread
+      .mockRejectedValueOnce(new Error("Failed to update thread"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(undefined)
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited" },
+    })
+    flush()
+    const save = screen.getByRole("button", { name: "Save changes" })
+    save.focus()
+
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update agentYour changes aren't saved yet."
+      )
+    )
+    expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+
+    // The next try starts clean, and says when the connection is the reason.
+    fireEvent.click(save)
+    flush()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/connection/i)
+    )
+
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+    flush()
+    expect(screen.queryByText("Failed to update agent")).toBeNull()
+    expect(toast.success).toHaveBeenCalledWith("Agent updated")
+    // A notification would wait until the window closed and then be wrong.
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it("lets a still-unnamed chat stay unnamed until the person types one", () => {
@@ -1350,6 +1563,167 @@ describe("NewThreadModal", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1)
   })
 
+  const savedNote = (item: object) =>
+    new Response(
+      JSON.stringify({
+        thought_trains: [
+          {
+            id: 42,
+            name: "Research",
+            items: [{ id: 2, item_type: "note", ...item }],
+          },
+        ],
+      })
+    )
+
+  it.each([
+    {
+      kind: "a note typed in the app",
+      item: {
+        reference_id: "note-1",
+        label: "Always cite sorces",
+        content: "Always cite sorces",
+      },
+      sent: { label: "Always cite sources", content: "Always cite sources" },
+    },
+    {
+      kind: "a note with its own label",
+      item: {
+        reference_id: "safety-rule:1",
+        label: "Safety rule",
+        content: "Always cite sorces",
+      },
+      sent: { label: "Safety rule", content: "Always cite sources" },
+    },
+    {
+      kind: "a note an agent saved in the label",
+      item: { reference_id: "standing-note:1", label: "Always cite sorces" },
+      sent: { label: "Always cite sources", content: "" },
+    },
+  ])("edits $kind in place and saves only that (DITTO-5123)", async (row) => {
+    mockEditingSession = editableAgent({ thought_train_id: 42 })
+    mockFetch
+      .mockResolvedValueOnce(savedNote(row.item))
+      .mockResolvedValueOnce(new Response("failed", { status: 503 }))
+      .mockResolvedValue(new Response(null, { status: 204 }))
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save changes" })
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit note Always cite sorces",
+      })
+    )
+    flush()
+    const field = screen.getByRole("textbox", {
+      name: "Edit note Always cite sorces",
+    })
+    expect(field).toHaveFocus()
+    expect(field).toHaveValue("Always cite sorces")
+    expect(save).toBeDisabled()
+
+    // The same text with spaces around it is not a change.
+    fireEvent.input(field, { target: { value: "Always cite sorces\n" } })
+    flush()
+    expect(save).toBeDisabled()
+    fireEvent.input(field, { target: { value: "Always cite sources\n" } })
+    flush()
+    expect(save).toBeEnabled()
+
+    // Saving takes what is typed, without pressing Done first.
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update Ditto"
+      )
+    )
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+    expect(screen.getByText("Always cite sources")).toBeInTheDocument()
+
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() => expect(mockUpdateThread).toHaveBeenCalledOnce())
+    const writes = mockFetch.mock.calls.slice(1)
+    expect(writes).toHaveLength(2)
+    for (const [url, options] of writes) {
+      expect(String(url)).toMatch(/\/thought-trains\/42\/items\/2\/content$/)
+      expect(options.method).toBe("PATCH")
+      expect(JSON.parse(options.body)).toEqual(row.sent)
+    }
+  })
+
+  it("keeps the other blank note invalid after finishing one edit", () => {
+    mockEditingSession = editableAgent({})
+    render(() => <NewThreadModal />)
+    const add = screen.getByLabelText("Add a note or instruction")
+    for (const text of ["Alpha", "Bravo"]) {
+      fireEvent.input(add, { target: { value: text } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Edit note " + text }))
+      flush()
+    }
+    const fields = screen.getAllByRole("textbox", { name: /^Edit note / })
+    for (const field of fields)
+      fireEvent.input(field, { target: { value: "" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    flush()
+    for (const field of fields)
+      expect(field).toHaveAttribute("aria-invalid", "true")
+    fireEvent.input(fields[0]!, { target: { value: "Alpha fixed" } })
+    flush()
+    fireEvent.click(screen.getAllByRole("button", { name: "Done" })[0]!)
+    flush()
+    expect(fields[0]).not.toBeInTheDocument()
+    expect(fields[1]).toHaveAttribute("aria-invalid", "true")
+    expect(fields[1]).toHaveAccessibleDescription(
+      "Write something, or cancel to keep the note as it was."
+    )
+  })
+
+  it("refuses an emptied note until it is written or canceled (DITTO-5123)", async () => {
+    mockEditingSession = editableAgent({ thought_train_id: 42 })
+    mockFetch
+      .mockResolvedValueOnce(
+        savedNote({ reference_id: "n", label: "Be brief", content: "Be brief" })
+      )
+      .mockResolvedValue(new Response(null, { status: 204 }))
+    render(() => <NewThreadModal />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit note Be brief" })
+    )
+    flush()
+    const field = screen.getByRole("textbox", { name: "Edit note Be brief" })
+    for (const button of ["Done", "Save changes"]) {
+      fireEvent.input(field, { target: { value: "Be" } })
+      flush()
+      expect(field).not.toHaveAttribute("aria-invalid")
+      fireEvent.input(field, { target: { value: "  " } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: button }))
+      flush()
+      expect(field).toHaveFocus()
+      expect(field).toHaveAttribute("aria-invalid", "true")
+      expect(field).toHaveAccessibleDescription(
+        "Write something, or cancel to keep the note as it was."
+      )
+    }
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove note Be brief" })
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    flush()
+    await vi.waitFor(() => expect(mockUpdateThread).toHaveBeenCalledOnce())
+    expect(mockFetch.mock.calls[1]![1].method).toBe("DELETE")
+  })
+
   it("keeps unavailable context visible as an error and disables saves until a successful retry", async () => {
     mockEditingSession = editableAgent({ thought_train_id: 42 })
     mockFetch.mockResolvedValueOnce(
@@ -1374,9 +1748,12 @@ describe("NewThreadModal", () => {
     retry.focus()
     fireEvent.click(retry)
     flush()
+    const loading = screen.getByText("Loading Ditto context...")
+    expect(loading).toHaveAttribute("role", "status")
     await vi.waitFor(() =>
       expect(screen.getByLabelText("Search subjects or memories")).toHaveFocus()
     )
+    expect(loading).not.toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Edited after retry" },
@@ -1400,6 +1777,11 @@ describe("NewThreadModal", () => {
     fireEvent.click(retry())
     flush()
     await vi.waitFor(() => expect(retry()).toHaveFocus())
+    expect(fireEvent.keyDown(retry(), { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    expect(fireEvent.keyDown(retry(), { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(retry(), { key: " " })).toBe(true)
 
     fireEvent.click(retry())
     flush()
@@ -1433,7 +1815,11 @@ describe("NewThreadModal", () => {
     mockKgID = "app_other_space"
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
-    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update Ditto"
+      )
+    )
     expect(mockFetch).not.toHaveBeenCalled()
     expect(mockUpdateThread).not.toHaveBeenCalled()
     expect(mockCreateCloseHandler).not.toHaveBeenCalled()
@@ -1525,7 +1911,11 @@ describe("NewThreadModal", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
-    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update Ditto"
+      )
+    )
     expect(mockUpdateThread).not.toHaveBeenCalled()
     expect(toast.success).not.toHaveBeenCalled()
     expect(mockCreateCloseHandler).not.toHaveBeenCalled()
@@ -1646,6 +2036,19 @@ describe("NewThreadModal", () => {
       expect(note).toHaveAccessibleDescription(
         "Add this note or clear it before saving."
       )
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(note, held)).toBe(false)
+      fireEvent.keyUp(note, { key: "Enter" })
+      expect(fireEvent.keyDown(note, { key: "Enter" })).toBe(true)
+      fireEvent.keyUp(note, { key: "Enter" })
+      const name = screen.getByRole("textbox", { name: "Agent name" })
+      name.focus()
+      fireEvent.keyDown(name, { key: "Enter" })
+      flush()
+      expect(note).toHaveFocus()
+      expect(fireEvent.keyDown(note, held)).toBe(false)
+      fireEvent.keyUp(note, { key: "Enter" })
+      expect(note).toHaveValue(draft)
       if (mode === "create") {
         fireEvent.click(screen.getByRole("button", { name: "Add note" }))
       } else {
@@ -1713,6 +2116,7 @@ describe("NewThreadModal", () => {
     await vi.waitFor(() =>
       expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith({
         title: "Research",
+        clientRequestID: expect.stringMatching(/^[0-9a-f-]{36}$/),
         thoughtTrainItems: [
           {
             type: "note",
@@ -2114,6 +2518,24 @@ describe("NewThreadModal", () => {
     expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
   })
 
+  it("keeps large agent labels inside the space between their icons", () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent()
+    render(() => <NewThreadModal />)
+    flush()
+    for (const row of [
+      screen.getByTestId("edit-agent-projects-button"),
+      screen.getByTestId("edit-agent-skills-button"),
+      screen.getByText("Tool permissions").closest("summary"),
+    ]) {
+      expect(row).toHaveClass("gap-[min(0.75rem,12px)]", "px-[min(1rem,16px)]")
+      expect(row?.querySelector(".flex-1")).toHaveClass(
+        "min-w-0",
+        "wrap-anywhere"
+      )
+    }
+  })
+
   it.each(["skills", "projects"])(
     "ignores Enter held when focus returns to the %s button",
     (kind) => {
@@ -2185,6 +2607,25 @@ describe("NewThreadModal", () => {
     flush()
     expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
     expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+  })
+
+  it("keeps Tool permissions open through repeated Enter", () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    flush()
+    const summary = screen.getByText("Tool permissions").closest("summary")
+    if (!summary) throw new Error("Missing Tool permissions summary")
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(summary, { key: "Enter", repeat }))
+        fireEvent.click(summary)
+      flush()
+    }
+    enter(false)
+    expect(summary.closest("details")).toHaveAttribute("open")
+    enter(true)
+    expect(summary.closest("details")).toHaveAttribute("open")
+    enter(false)
+    expect(summary.closest("details")).not.toHaveAttribute("open")
   })
 
   it("defers tool discovery until Tool permissions is opened when creating a new agent", () => {
@@ -2286,6 +2727,64 @@ describe("NewThreadModal", () => {
       "Creating Slowpoke is taking too long"
     )
     expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
+  })
+
+  it("doesn't call a creation failed when nobody could check it (DITTO-5034)", async () => {
+    mockOpeningContext = "agent"
+    mockCreateThread.mockRejectedValue(new CreationUnconfirmedError("offline"))
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Maybe" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
+    expect(vi.mocked(toast.error).mock.calls[0]![0]).toContain(
+      "It may still appear in your agents"
+    )
+  })
+
+  it("offers what was typed for an agent that could not be created (DITTO-5034)", async () => {
+    mockOpeningContext = "agent"
+    mockActiveThreadId = "existing-thread"
+    let rejectCreate!: (error: Error) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectCreate = reject
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Doomed" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+    const optimisticId = mockSetActiveThreadId.mock.calls[0]![0] as string
+    saveDraft(
+      {
+        accountVersion: 0,
+        uid: "user-123",
+        agentID: optimisticId,
+        kgID: "",
+        localOnly: true,
+      },
+      { prompt: "Half a thought", updatedAt: Date.now() }
+    )
+    rejectCreate(new Error("boom"))
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
+    expect(toast.error).toHaveBeenCalledWith(
+      "Failed to create agent",
+      expect.objectContaining({
+        action: expect.objectContaining({ label: "Copy message" }),
+      })
+    )
   })
 
   it("does not override activeThreadId when the user switches chats before creation settles", async () => {

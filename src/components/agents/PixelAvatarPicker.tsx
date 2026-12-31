@@ -85,6 +85,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
             size={previewSize()}
             pixelLook={{ color: props.color, shape: props.shape }}
             hideProp
+            still
           />
         </div>
       </Show>
@@ -97,7 +98,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
         <For each={PIXEL_SHAPES}>
           {(shape) => {
             const selected = () => props.shape === shape
-            const label = () => PIXEL_SHAPE_LABELS[shape]
+            const label = () => t(PIXEL_SHAPE_LABELS[shape])
             return (
               <button
                 type="button"
@@ -132,6 +133,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
                   size={34}
                   pixelLook={{ color: props.color, shape }}
                   hideProp
+                  still
                 />
               </button>
             )
@@ -148,7 +150,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
           {(color) => {
             const selected = () => props.color === color
             const palette = PIXEL_PALETTES[color]
-            const label = () => PIXEL_COLOR_LABELS[color]
+            const label = () => t(PIXEL_COLOR_LABELS[color])
             return (
               <button
                 type="button"

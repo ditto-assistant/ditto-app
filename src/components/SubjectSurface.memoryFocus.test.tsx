@@ -1,8 +1,15 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, expect, it, vi } from "vitest"
 import { SubjectBrowser } from "./SubjectSurface"
+import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { activeSubjectData, setActiveSubject } from "@/hooks/useHomeScreen"
 
 // An uncached memory open fetches first. While it loads, the card must keep
@@ -30,6 +37,7 @@ vi.mock("@/api/getSubjectWithMemories", () => ({
         description: "",
         timestamp: "",
       },
+      { pairId: "pair-2", title: "second", description: "", timestamp: "" },
     ],
     files: [],
   }),
@@ -103,7 +111,7 @@ it("keeps focus on a memory card while its memory loads", async () => {
   ))
 
   const card = await screen.findByRole("button", {
-    name: /^View memory: /,
+    name: "View memory: ask me about my hobbies",
   })
   card.focus()
   await fireEvent.click(card)
@@ -124,5 +132,38 @@ it("keeps focus on a memory card while its memory loads", async () => {
   flush()
   expect(card).not.toHaveAttribute("aria-disabled")
   expect(card).toHaveFocus()
+  client.clear()
+})
+
+it("drops a deleted memory's row and moves focus on", async () => {
+  setActiveSubject({ id: "hobbies", name: "Hobbies" })
+  flush()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Show when={activeSubjectData()}>
+        <SubjectBrowser onBack={() => setActiveSubject(null)} />
+      </Show>
+    </QueryClientProvider>
+  ))
+  const first = await screen.findByRole("button", {
+    name: "View memory: ask me about my hobbies",
+  })
+  first.focus()
+
+  dispatchMemoryUpdated({ memoryId: "pair-1", action: "deleted" })
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "View memory: second" })
+    ).toHaveFocus()
+  )
+  expect(first).not.toBeInTheDocument()
+
+  dispatchMemoryUpdated({ memoryId: "pair-2", action: "deleted" })
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Hobbies" })).toHaveFocus()
+  )
   client.clear()
 })

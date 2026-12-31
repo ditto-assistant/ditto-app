@@ -1442,7 +1442,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                     </Label>
                     <select
                       id="pay-with-tao-origin"
-                      class="border-input h-11 w-full rounded-md border bg-transparent px-3 text-sm"
+                      class="border-border h-11 w-full rounded-md border bg-transparent px-3 text-sm"
                       value={origin()}
                       onChange={(e) => setOrigin(e.currentTarget.value)}
                     >
@@ -2171,7 +2171,7 @@ const PhaseLine: Component<{
   </Show>
 )
 
-const CommandBlock: Component<{ command: string; testId?: string }> = (
+export const CommandBlock: Component<{ command: string; testId?: string }> = (
   props
 ) => {
   const t = useT()

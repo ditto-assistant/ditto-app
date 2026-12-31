@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get clearer workflow troubleshooting tips",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know what to check after a Code step fails",
+          "description": "When a workflow's Code step fails, its troubleshooting guidance now points you to check the step's code, so you know where to start."
+        }
+      ]
+    }
+  ]
+}

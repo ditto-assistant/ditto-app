@@ -19,12 +19,14 @@ import {
   chatProblem,
   type Destination,
   destinationGroup,
+  namedChats,
   pickerGroups,
 } from "./chats"
 import {
   frequentApps,
   habit,
   matchScore,
+  NAMED_SCORE,
   normalizeQuery,
   orderAgents,
   promptAgents,
@@ -34,7 +36,14 @@ import {
   runKey,
 } from "./rank"
 import { calculate } from "./calculate"
-import { commandMatch, isDue, rhythmText } from "./commands"
+import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
+import {
+  chatAppId,
+  openChatGroup,
+  type OpenChats,
+  openChatTab,
+  type OpenChatTarget,
+} from "./openChatView"
 import {
   linkGroup,
   parseLink,
@@ -56,7 +65,13 @@ export type RowAction =
   | { type: "ask"; agentId: string | null }
   | { type: "pick-app"; app: LauncherChatApp }
   | { type: "pick-chat"; chat: LauncherChat }
+  /** Found by name in the main search: the message comes next. */
+  | { type: "write-chat"; chat: LauncherChat }
   | { type: "send-chat"; chat: LauncherChat }
+  | { type: "write-open-chat"; app: LauncherApp }
+  /** From the picker, with the message already written. */
+  | { type: "pick-open-chat"; app: LauncherApp }
+  | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand }
   | { type: "settings" }
@@ -106,10 +121,12 @@ export interface ViewInput {
   asking: boolean
   /** The settings page is showing. */
   settingsOpen: boolean
-  files: readonly { name: string; size: number }[]
+  files: readonly { name: string; size: number; type: string }[]
   /** Set once Tab turned this into a message to a chat. */
   to: Destination | null
   chats: LauncherChats
+  /** What the app being written in lists, once it was read. */
+  openChats: OpenChats | null
   apps: readonly LauncherApp[]
   profiles: readonly LauncherProfile[]
   /** Set while choosing or naming a browser profile. */
@@ -195,7 +212,7 @@ function appRow(app: LauncherApp, profiles: readonly LauncherProfile[]): Row {
     icon: { type: "app", id: app.id },
     kind: "App",
     action: { type: "open-app", id: app.id },
-    tab: own ? profilesTab(app.id) : undefined,
+    tab: own ? profilesTab(app.id) : openChatTab(app),
   }
 }
 
@@ -203,7 +220,8 @@ function shellRow(command: ShellCommand, input: ViewInput): Row {
   const { line, every, terminal } = command
   const run = input.runs[line]
   let detail = every === null ? "" : `Usually every ${rhythmText(every)}`
-  if (run?.phase === "running") detail = "Running…"
+  if (run?.phase === "running")
+    detail = isSignIn(line) ? "Waiting for you to sign in…" : "Running…"
   else if (run?.phase === "done") detail = "Done"
   else if (run) detail = ["Didn’t finish", run.said].filter(Boolean).join(": ")
   return {
@@ -222,7 +240,9 @@ function dueCommands(input: ViewInput): ShellCommand[] {
   const chained = new Set(
     due.filter(({ parts }) => parts.length > 1).flatMap(({ parts }) => parts)
   )
-  return due.filter(({ line }) => !chained.has(line)).slice(0, DUE_SHOWN)
+  return due
+    .filter(({ line }) => !chained.has(line) && !input.runs[line])
+    .slice(0, DUE_SHOWN)
 }
 
 function rankCommands(input: ViewInput, query: string) {
@@ -362,13 +382,50 @@ function settingsView(input: ViewInput): View {
   return { mode: "settings", groups }
 }
 
+/** Apps on this Mac that take a message in their own window. */
+function withOpenApps(groups: Group[], input: ViewInput): Group[] {
+  const query = normalizeQuery(input.text)
+  // One that is connected to Ditto is there already.
+  const connected = new Set(input.chats.apps.map(({ name }) => name))
+  const apps = input.apps.filter(
+    (app) => chatAppId(app) && !connected.has(app.name)
+  )
+  const hits = rankApps(apps, query, input.usage, input.now, 4)
+  const found = query
+    ? hits.map(({ item }) => item)
+    : [...new Set([...frequentApps(apps, input.usage, input.now, 4), ...apps])]
+  if (!found.length) return groups
+  const here: Group = {
+    label: "Apps on this Mac",
+    rows: found.slice(0, 4).map((app) => ({
+      ...appRow(app, []),
+      kind: "Choose a chat",
+      action: { type: "pick-open-chat", app },
+      tab: undefined,
+    })),
+  }
+  return (hits[0]?.match ?? 0) >= NAMED_SCORE
+    ? [here, ...groups]
+    : [...groups, here]
+}
+
 export function buildView(input: ViewInput): View {
   if (input.settingsOpen) return settingsView(input)
   const { apps, agents, profiles, usage, now, to } = input
   if (input.profileStep)
     return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
   if (to?.step === "pick")
-    return { mode: "pick", groups: pickerGroups(to.app, input) }
+    return {
+      mode: "pick",
+      groups: to.app
+        ? pickerGroups(to.app, input)
+        : withOpenApps(pickerGroups(null, input), input),
+    }
+  if (to?.step === "open-chat")
+    return {
+      mode: "chat",
+      groups: openChatGroup(to.app, input.text, input.files, input.openChats),
+    }
   if (to) {
     const problem = chatProblem(to.chat, input.text, input.files)
     return {
@@ -382,7 +439,18 @@ export function buildView(input: ViewInput): View {
   if (!query && !input.asking && !hasFiles) {
     // Fewer without agents, so the line about them shows without scrolling.
     const shownApps = input.connected ? 8 : 4
+    const ran = (running: boolean) =>
+      input.commands
+        .filter(({ line }) => {
+          const run = input.runs[line]
+          return run && (run.phase === "running") === running
+        })
+        .map((command) => shellRow(command, input))
     const groups: Group[] = [
+      {
+        label: "Commands",
+        rows: ran(false),
+      },
       {
         label: "Time to run",
         rows: dueCommands(input).map((command) => shellRow(command, input)),
@@ -395,6 +463,8 @@ export function buildView(input: ViewInput): View {
             agentRow(agent, { type: "open-agent", id: agent.id })
           ),
       },
+      // Not first, where Return without looking would start it again.
+      { label: "Running", rows: ran(true) },
       {
         label: "Apps",
         rows: frequentApps(apps, usage, now, shownApps).map((app) =>
@@ -430,8 +500,20 @@ export function buildView(input: ViewInput): View {
   }
 
   const settings = settingsRow(input.settings)
-  const found = rankApps(apps, query, usage, now, MATCHES)
-  const scored = [
+  // With a file attached, only what can take it is worth finding.
+  const found = rankApps(
+    hasFiles ? apps.filter(chatAppId) : apps,
+    query,
+    usage,
+    now,
+    MATCHES
+  )
+  const toWrite = found.map((hit) => {
+    const action = { type: "write-open-chat", app: hit.item } as const
+    const tab = { label: "Write", action }
+    return { ...hit, row: { ...appRow(hit.item, []), action, tab } }
+  })
+  const toFind = () => [
     ...found.map((hit) => ({ ...hit, row: appRow(hit.item, profiles) })),
     ...profileHits(query, found[0], input),
     ...rankAgents(agents, query, usage, now, MATCHES).map((hit) => ({
@@ -445,6 +527,7 @@ export function buildView(input: ViewInput): View {
       return { row, match, score: match - 50 }
     }),
   ]
+  const scored = (hasFiles ? toWrite : toFind())
     .filter((hit) => hit.match > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, MATCHES)
@@ -452,7 +535,14 @@ export function buildView(input: ViewInput): View {
     label: "Results",
     rows: scored.map((hit) => hit.row),
   }
-  const best = Math.max(0, ...scored.map((hit) => hit.match))
+  const named = input.asking ? [] : namedChats(input)
+  const message: Group = { label: "Message", rows: named.map((hit) => hit.row) }
+  // Whichever was named better is what Enter opens. A tie stays with the app.
+  const byName =
+    (named[0]?.score ?? 0) > (scored[0]?.score ?? 0)
+      ? [message, matches]
+      : [matches, message]
+  const best = Math.max(0, ...[...scored, ...named].map((hit) => hit.match))
   const ask = askGroup(input)
 
   const answer = input.asking || hasFiles ? null : calculate(input.text)
@@ -488,8 +578,8 @@ export function buildView(input: ViewInput): View {
         ask,
       ].filter((group) => group.rows.length > 0),
     }
-  if (input.asking || hasFiles || readsAsPrompt(input.text, best)) {
-    const others = input.asking || hasFiles ? [] : [matches]
+  if (input.asking || (hasFiles && !query) || readsAsPrompt(input.text, best)) {
+    const others = input.asking ? [] : byName
     return {
       mode: "prompt",
       groups: [ask, ...others, resultGroup(input.results)].filter(
@@ -501,7 +591,7 @@ export function buildView(input: ViewInput): View {
   return {
     mode: "search",
     groups: [
-      matches,
+      ...byName,
       resultGroup(input.results),
       {
         label: "Ask",

@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   providers: [] as { provider: string; total: number; unread?: number }[],
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
     alias: "main",

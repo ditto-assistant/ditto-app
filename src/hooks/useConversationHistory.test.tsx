@@ -3921,6 +3921,130 @@ describe("remote stream ingestion", () => {
     flush()
   })
 
+  describe("a message sent while Ditto is replying", () => {
+    const reply = { streamID: "stream-1", turnID: "turn-1" }
+    const startReply = (get: () => ConversationContext) => {
+      get().startRemoteStream("main", "Look it up", "", reply)
+      flush()
+      get().appendRemoteStream("main", "Looking.", "", reply)
+      flush()
+    }
+    const ids = (get: () => ConversationContext) =>
+      get()
+        .messages()
+        .map((message) => message.id)
+    const parts = (get: () => ConversationContext) =>
+      (get().streamingAssistant()?.output ?? []).map((part) => [
+        part.type,
+        part.content,
+      ])
+    const joined = { id: "turn-2", clientMessageID: "cmid-2", content: "And B" }
+
+    it("moves from its own row into the reply, once", async () => {
+      const get = renderProvider()
+      startReply(get)
+      get().addCommandMessage(
+        [{ type: "text", content: "And B" }],
+        "main",
+        "turn-2"
+      )
+      await waitFor(() => expect(ids(get)).toContain("remote-turn-2"))
+
+      get().addRemoteUserMessage("main", joined, "", reply)
+      // The queue row says the same thing.
+      get().addRemoteUserMessage("main", joined, "", { turnID: "turn-1" })
+      get().appendRemoteStream("main", "Both done.", "", reply)
+      flush()
+
+      expect(parts(get)).toEqual([
+        ["text", "Looking."],
+        ["user_message", "And B"],
+        ["text", "Both done."],
+      ])
+      expect(ids(get)).toEqual(["remote-turn-1"])
+    })
+
+    it("never shows twice when it joins before its send is acknowledged", async () => {
+      const get = renderProvider()
+      startReply(get)
+      const input = [{ type: "text" as const, content: "And B" }]
+      get().addSendingCommandMessage(input, "main", "cmid-2")
+      await waitFor(() => expect(ids(get)).toContain("sending-cmid-2"))
+
+      get().addRemoteUserMessage("main", joined, "", reply)
+      flush()
+      expect(ids(get)).toEqual(["remote-turn-1"])
+      get().addCommandMessage(input, "main", "turn-2", {}, "cmid-2")
+      flush()
+      expect(ids(get)).toEqual(["remote-turn-1"])
+    })
+
+    it("gets its row back when it runs as its own turn after all", async () => {
+      const get = renderProvider()
+      startReply(get)
+      get().addCommandMessage(
+        [{ type: "text", content: "And B" }],
+        "main",
+        "turn-2"
+      )
+      get().addRemoteUserMessage("main", joined, "", reply)
+      flush()
+      expect(ids(get)).not.toContain("remote-turn-2")
+      get().releaseJoinedMessage("turn-2")
+      flush()
+      expect(ids(get)).toContain("remote-turn-2")
+    })
+
+    it("keeps its row when this device has no such reply on screen", async () => {
+      const get = renderProvider()
+      get().addCommandMessage(
+        [{ type: "text", content: "And B" }],
+        "main",
+        "turn-2"
+      )
+      get().addRemoteUserMessage("main", joined, "", reply)
+      flush()
+      await waitFor(() => expect(ids(get)).toContain("remote-turn-2"))
+    })
+
+    it("drops its row once a saved reply holds it", async () => {
+      const get = renderProvider()
+      get().addCommandMessage(
+        [{ type: "text", content: "And B" }],
+        "main",
+        "turn-2"
+      )
+      queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+        pages: [
+          {
+            items: [
+              {
+                id: "pair-1",
+                input: [{ type: "text", content: "Look it up" }],
+                output: [
+                  {
+                    type: "user_message",
+                    messageId: "turn-2",
+                    content: "And B",
+                  },
+                  { type: "text", content: "Both done." },
+                ],
+                timestamp: new Date(),
+                score: 0,
+                vector_distance: 0,
+                depth: 0,
+              },
+            ],
+            nextCursor: "",
+          },
+        ],
+        pageParams: [""],
+      })
+      flush()
+      await waitFor(() => expect(ids(get)).toEqual(["pair-1"]))
+    })
+  })
+
   it("draws a command send at send and renames that row on its acknowledgement", async () => {
     const get = renderProvider()
     const input = [{ type: "text" as const, content: "Draw me now" }]
