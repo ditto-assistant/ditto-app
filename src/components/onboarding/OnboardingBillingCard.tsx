@@ -10,7 +10,7 @@ import {
   Switch,
 } from "solid-js"
 import { getAutoTopUp, setupAutoTopUp, updateAutoTopUp } from "@/api/autoTopUp"
-import { FLAG_ONBOARDING_CARD_ASK } from "@/api/features"
+import { FLAG_ONBOARDING_CARD_TOP_UP } from "@/api/features"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
@@ -42,6 +42,7 @@ import {
   balanceAsDollars,
   CARD_ASK_AUTO_TOP_UP,
   cardAskAllowed,
+  cardAskFeeCents,
   cardAskStage,
   centsAsDollars,
   chargesNow,
@@ -152,10 +153,16 @@ export default function OnboardingBillingCard(props: {
     return next === "card" && settling() ? null : next
   }
   const balance = () => queryData(account)?.balance ?? 0
+  const feeCents = () => {
+    const config = queryData(autoTopUp)
+    return config ? cardAskFeeCents(config) : 0
+  }
+  const charge = () =>
+    centsAsDollars(CARD_ASK_AUTO_TOP_UP.amountCents + feeCents())
 
-  const half = useCachedRolloutHalf(FLAG_ONBOARDING_CARD_ASK)
+  const half = useCachedRolloutHalf(FLAG_ONBOARDING_CARD_TOP_UP)
   useFlagExposure(
-    FLAG_ONBOARDING_CARD_ASK,
+    FLAG_ONBOARDING_CARD_TOP_UP,
     () => props.uid,
     () => {
       if (!half() || !stage()) return undefined
@@ -217,6 +224,7 @@ export default function OnboardingBillingCard(props: {
       const updated = await updateAutoTopUp({
         enabled: true,
         ...CARD_ASK_AUTO_TOP_UP,
+        acceptProcessingFee: true,
       })
       queryClient.setQueryData(["autoTopUp", uid, "personal"], updated)
       void invalidateBillingQueries(queryClient, uid, [], {
@@ -287,7 +295,9 @@ export default function OnboardingBillingCard(props: {
                     <T>
                       When your balance is below <Var>{THRESHOLD}</Var>, Ditto
                       adds <Var>{REFILL}</Var> of credits so your work keeps
-                      going, up to <Var>{MONTHLY_CAP}</Var> a month.
+                      going. Each time, your card is charged{" "}
+                      <Var>{charge()}</Var> plus any tax, which includes a{" "}
+                      <Var>{centsAsDollars(feeCents())}</Var> processing fee.
                     </T>
                   </p>
                   <Show when={chargesNow(balance())}>
@@ -297,8 +307,8 @@ export default function OnboardingBillingCard(props: {
                     >
                       <T>
                         Your balance is <Var>{balanceAsDollars(balance())}</Var>
-                        , so your card is charged <Var>{REFILL}</Var> plus any
-                        tax as soon as you turn this on.
+                        , so the first <Var>{charge()}</Var> charge, plus any
+                        tax, happens as soon as you turn this on.
                       </T>
                     </p>
                   </Show>
@@ -309,7 +319,7 @@ export default function OnboardingBillingCard(props: {
                     <T>
                       By turning it on, you authorize Ditto to charge your saved
                       card automatically, including while you're away, up to{" "}
-                      <Var>{MONTHLY_CAP}</Var> each calendar month, tax
+                      <Var>{MONTHLY_CAP}</Var> each calendar month, fees and tax
                       included. Change it or turn it off anytime in Settings ›
                       Usage.
                     </T>
