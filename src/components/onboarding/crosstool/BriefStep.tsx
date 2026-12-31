@@ -207,7 +207,7 @@ export default function BriefStep(props: {
               value={draft().handoff}
               maxlength={LIMITS.handoff}
               rows={5}
-              class="min-h-28 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+              class="min-h-28 w-full rounded-md border border-border bg-transparent px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
               placeholder={t(msg("Paste a short summary of where you got to"))}
               onInput={(event) => update("handoff", event.currentTarget.value)}
             />

@@ -199,6 +199,12 @@ export const AutomationDetail: Component<{
                       ? t(msg("Pause workflow"))
                       : t(msg("Resume workflow"))
                   }
+                  onKeyDown={(event) => {
+                    // A held Enter would undo the change once the label flips.
+                    if (event.key === "Enter" && event.repeat) {
+                      event.preventDefault()
+                    }
+                  }}
                   onClick={() =>
                     setEnabled.mutate({ id: a().id, enabled: !a().enabled })
                   }
