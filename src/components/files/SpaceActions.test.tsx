@@ -146,6 +146,24 @@ describe("Space Library actions", () => {
       }
     )
   })
+  it("clears a copy conflict but keeps the typed path when switching Spaces", async () => {
+    mocks.request
+      .mockReset()
+      .mockRejectedValueOnce(new Error("Conflict", { cause: { status: 409 } }))
+    mount("copy")
+    const field = await screen.findByRole("textbox")
+    await fireEvent.input(field, { target: { value: "Notes/Plan" } })
+    await click("Create copy")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "that path is already taken"
+    )
+    await fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "" },
+    })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(field).toHaveValue("Notes/Plan")
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
   it("names a copy in the same Space after the name in the dialog", async () => {
     mocks.request.mockReset().mockResolvedValueOnce({
       id: "new",

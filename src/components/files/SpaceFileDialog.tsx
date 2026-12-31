@@ -284,6 +284,7 @@ export default function SpaceFileDialog(props: {
                   onChange={(event) => {
                     const kg = event.currentTarget.value
                     setDestination(kg)
+                    setError("")
                     if (!edited())
                       setNextPath(copyFieldValue(file, kg === source))
                   }}

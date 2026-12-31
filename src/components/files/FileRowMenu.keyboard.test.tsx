@@ -135,6 +135,26 @@ describe("choosing from the file row menu (DITTO-4466)", () => {
   beforeEach(() => ran.mockReset())
   afterEach(cleanup)
 
+  it.each(["Enter", " "])(
+    "ignores held Enter after Cancel and opens on a fresh %j",
+    async (key) => {
+      render(() => <FileRowMenu artifact={file} onOpen={() => ran("Open")} />)
+      const trigger = screen.getByRole("button", { name: /file actions for/i })
+      trigger.focus()
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(trigger, held)).toBe(false)
+      expect(fireEvent.keyDown(trigger, { ...held, isComposing: true })).toBe(
+        true
+      )
+      expect(fireEvent.keyDown(trigger, { ...held, keyCode: 229 })).toBe(true)
+      await fireEvent.keyUp(trigger, { key: "Enter" })
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(trigger).toHaveFocus()
+      await fireEvent.keyDown(trigger, { key })
+      expect(await screen.findByRole("menu")).toBeVisible()
+    }
+  )
+
   it("covers every item", async () => {
     await openMenu()
     expect(
