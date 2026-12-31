@@ -116,7 +116,8 @@ export function cutOut(
       out.set(data.subarray(from, from + 3), to)
       out[to + 3] = 255
     }
-  mend(out, side)
+  // A cloud is wider than it is tall, and was never a circle.
+  if (Math.min(wide, tall) > side * 0.95) mend(out, side)
   return { data: out, width: side, height: side }
 }
 

@@ -54,6 +54,16 @@ describe("cutting out a face", () => {
     expect(pixel(face, 0, 0)).toEqual([0, 0, 0, 0])
   })
 
+  it("leaves a shape that was never round as it is", () => {
+    const image = shot(100, 100, [
+      [44, 50, 28, 200],
+      [56, 50, 28, 200],
+    ])
+    const face = cutOut(image, area, 1)
+    expect([face?.width, face?.height]).toEqual([69, 69])
+    expect(pixel(face, 34, 3)?.[3]).toBe(0)
+  })
+
   it("finds nothing where there is no face", () => {
     expect(cutOut(shot(100, 100, []), area, 1)).toBeNull()
     expect(cutOut(shot(100, 100, [[50, 50, 6, 200]]), area, 1)).toBeNull()
