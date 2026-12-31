@@ -94761,6 +94761,18 @@
     "Refresh the latest message after deleting one": {
       "hash": "0058ba393d060362",
       "source": "Refresh the latest message after deleting one"
+    },
+    "Find your new agent if its reply is delayed": {
+      "hash": "afb10240d847ee20",
+      "source": "Find your new agent if its reply is delayed"
+    },
+    "If creating an agent takes longer than expected, Ditto now opens the new agent and keeps what you’ve typed. Your draft stays available even if the creation request fails, so you can copy it and try again.": {
+      "hash": "d02ecef7d338a169",
+      "source": "If creating an agent takes longer than expected, Ditto now opens the new agent and keeps what you’ve typed. Your draft stays available even if the creation request fails, so you can copy it and try again."
+    },
+    "Keep new agent drafts safe": {
+      "hash": "f3d1ae65140c0889",
+      "source": "Keep new agent drafts safe"
     }
   }
 }
