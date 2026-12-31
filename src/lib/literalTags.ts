@@ -28,17 +28,24 @@ const VOID = new Set(
   "area base col embed img input link meta param source track".split(" ")
 )
 
+// A link definition: `[text]: <my file.md> "Title"`, alone on its line.
+const DEFINITION =
+  / {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?(?:<[^<>\n]*>|[^\s<]\S*)(?:(?:[ \t]+|[ \t]*\n[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/
+    .source
+// Definitions can't sit inside a paragraph, so the first of a run follows the
+// start of the text, a blank line or a heading. Elsewhere they are plain text.
+const DEFINITIONS = `^(?<=(?<![\\s\\S])|^[ \\t]*\\n|^ {0,3}#{1,6}[ \\t][^\\n]*\\n)${DEFINITION}(?:\\n${DEFINITION})*`
+
 // Code (fenced, indented or inline) already shows its brackets, and a link
-// or a link definition may hold its address in them: `[text](<my file.md>)`,
-// `[text]: <my file.md>`.
+// may hold its address in them: `[text](<my file.md>)`.
 const SKIPPED =
-  /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|$)|(?:^[ \t]*\n|(?<![\s\S]))(?:(?: {4}|\t)[^\n]*(?:\n|(?![\s\S])))+|(?<![\\`])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|\]\(<[^<>\n]*>|^ {0,3}\[[^\]\n]+\]:[ \t]*\n?[ \t]*<[^<>\n]*>|\\[\s\S]/
+  /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|$)|(?:^[ \t]*\n|(?<![\s\S]))(?:(?: {4}|\t)[^\n]*(?:\n|(?![\s\S])))+|(?<![\\`])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|\]\(<[^<>\n]*>|\\[\s\S]/
     .source
 const TAG = /<(\/?)([a-z][\w-]*)(\s[^<>]*|\/)?>/.source
 
 export function literalTags(markdown: string): string {
   if (!markdown.includes("<")) return markdown
-  const tagOrSkipped = new RegExp(`${SKIPPED}|${TAG}`, "gim")
+  const tagOrSkipped = new RegExp(`${SKIPPED}|${DEFINITIONS}|${TAG}`, "gim")
   // The names that open and close somewhere in the text, outside code.
   const opened = new Set<string>()
   const closed = new Set<string>()

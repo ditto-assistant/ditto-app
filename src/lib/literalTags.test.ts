@@ -38,6 +38,7 @@ describe("literalTags", () => {
     "see <https://example.com> or <ada@example.com>",
     "[file](<my file.md>)",
     "See [file].\n\n[file]: <my file.md>",
+    '# Links\n[a]: https://a.com\n[file]: <my file.md> "Title"\n\n[file]',
     "`Map<plan>` and ``a ` <plan>``",
     "```html\n<plan>\n```",
     "~~~\n<plan>\n~~~\nafter",
@@ -82,11 +83,23 @@ describe("literalTags", () => {
     }
   })
 
+  it("keeps words after a label that is not a link definition", () => {
+    const words = "<first point>"
+    for (const text of [
+      `Key takeaways:\n[1]: ${words}`,
+      `Key takeaways:\n[1]: one\n[2]: ${words}`,
+      `[1]: ${words} and more`,
+    ])
+      expect(draw(text).textContent).toContain(words)
+  })
+
   it("is quick on long text", () => {
     const start = performance.now()
     literalTags("<a ".repeat(20000))
     literalTags("` ".repeat(5000) + "<plan>")
     literalTags("    x\n".repeat(20000))
+    literalTags("[a]: b\n".repeat(20000) + "<plan>")
+    literalTags("[a]:" + " ".repeat(20000) + "<plan>")
     expect(performance.now() - start).toBeLessThan(2000)
   })
 })
