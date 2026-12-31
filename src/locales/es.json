@@ -5,6 +5,8 @@
   " and ": " y ",
   " and more": " y más",
   "-{{count}} removed": "-{{count}} eliminados",
+  "New folder: {{name}}": "Carpeta nueva: {{name}}",
+  "Top level": "Nivel superior",
   "—": "—",
   "— needs setup": "— necesita configuración",
   "— roughly {0} more turns of headroom": "— aproximadamente {0} turnos más de margen",

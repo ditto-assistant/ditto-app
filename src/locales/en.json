@@ -5,6 +5,8 @@
   " and ": " and ",
   " and more": " and more",
   "-{{count}} removed": "-{{count}} removed",
+  "New folder: {{name}}": "New folder: {{name}}",
+  "Top level": "Top level",
   "—": "—",
   "— needs setup": "— needs setup",
   "— roughly {0} more turns of headroom": "— roughly {0} more turns of headroom",

@@ -8,6 +8,7 @@ import {
   onCleanup,
   Show,
   snapshot,
+  untrack,
 } from "solid-js"
 import {
   type AgentArtifact,
@@ -29,6 +30,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { createCopyFeedback } from "@/lib/createCopyFeedback"
+import { fileFolder } from "@/lib/filePreferences"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
@@ -47,6 +49,8 @@ import {
 export default function SpaceFileDialog(props: {
   file: AgentArtifact
   action: "copy" | "move"
+  /** Folders offered when moving; "" is the top level. */
+  folders?: readonly string[]
   /** The row's menu button, which asked for the dialog. */
   trigger?: () => HTMLElement | undefined
   onClose: () => void
@@ -71,6 +75,17 @@ export default function SpaceFileDialog(props: {
   const [resultName, setResultName] = createSignal("")
   const [resultTitle, setResultTitle] = createSignal("")
   const [edited, setEdited] = createSignal(false)
+  // Frozen, so a list refresh can't change the choices under an open menu.
+  const folders = [
+    ...new Set(["", fileFolder(file), ...untrack(() => props.folders ?? [])]),
+  ].sort((left, right) => left.localeCompare(right))
+  const nextFolder = () => fileFolder({ path: nextPath() })
+  const pickFolder = (folder: string) => {
+    const name = nextPath().slice(fileFolderPath(nextPath()).length)
+    setEdited(true)
+    setNextPath(folder ? `${folder}/${name}` : name)
+    setError("")
+  }
   const linkCopy = createCopyFeedback()
   const hintId = createUniqueId()
   let disposed = false
@@ -295,6 +310,30 @@ export default function SpaceFileDialog(props: {
               <Show when={graphs.isError}>
                 <p role="alert">{t(msg("Could not load your Spaces."))}</p>
               </Show>
+            </Show>
+            <Show when={!copying}>
+              <label class="grid min-w-0 gap-1.5 text-sm font-medium">
+                {t(msg("Folder"))}
+                <select
+                  class="h-11 w-full min-w-0 rounded-md border border-input bg-background px-2 text-base"
+                  disabled={busy()}
+                  value={nextFolder()}
+                  onChange={(event) => pickFolder(event.currentTarget.value)}
+                >
+                  <Show when={!folders.includes(nextFolder())}>
+                    <option value={nextFolder()} selected>
+                      {t(msg("New folder: {{name}}"), { name: nextFolder() })}
+                    </option>
+                  </Show>
+                  <For each={folders}>
+                    {(folder) => (
+                      <option value={folder} selected={nextFolder() === folder}>
+                        {folder || t(msg("Top level"))}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
             </Show>
             <label class="grid min-w-0 gap-1.5 text-sm font-medium">
               {t(msg("Folder and file name"))}

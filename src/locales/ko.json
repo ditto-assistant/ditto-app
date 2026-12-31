@@ -5,6 +5,8 @@
   " and ": " 및 ",
   " and more": " 외 추가",
   "-{{count}} removed": "-{{count}}개 삭제됨",
+  "New folder: {{name}}": "새 폴더: {{name}}",
+  "Top level": "최상위",
   "—": "—",
   "— needs setup": "— 설정 필요",
   "— roughly {0} more turns of headroom": "— 대략 {0}번 더 진행할 여유",

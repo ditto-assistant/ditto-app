@@ -5,6 +5,8 @@
   " and ": " e ",
   " and more": " e altro",
   "-{{count}} removed": "-{{count}} rimossi",
+  "New folder: {{name}}": "Nuova cartella: {{name}}",
+  "Top level": "Livello principale",
   "—": "—",
   "— needs setup": "— richiede configurazione",
   "— roughly {0} more turns of headroom": "— circa {0} turni di margine ancora disponibili",
