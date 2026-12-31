@@ -260,13 +260,23 @@ export class QuietRuns {
 /** Terminals that run a .command file they are asked to open. */
 export const TERMINALS = ["Terminal", "Ghostty", "iTerm"] as const
 
-/** The file a terminal opens: it runs the command and leaves a shell there. */
+/**
+ * The file a terminal opens: it runs the command and leaves a shell there, in
+ * the folder the command went to. Ctrl+C or a typo can end the shell that runs
+ * it, and then `$left` still exists and a new shell takes over.
+ */
 export const terminalScript = (line: string, shell: string) =>
   [
     "#!/bin/zsh",
     'rm -f -- "$0"',
     "cd ~",
-    `exec ${shell} -i -l -c ${quote(`${line}; exec ${shell} -i -l`)}`,
+    "left=$(mktemp)",
+    "trap : INT",
+    // On a line of its own, so a comment or "&" at the end stays the command's.
+    `${shell} -i -l -c ${quote(`${line}\n`)}"rm -f -- '$left'; exec ${shell} -i -l"`,
+    '[[ -e "$left" ]] || exit 0',
+    'rm -f -- "$left"',
+    `exec ${shell} -i -l`,
     "",
   ].join("\n")
 
