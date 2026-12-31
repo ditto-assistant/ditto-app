@@ -24,7 +24,13 @@ import { useCreateChatAgent } from "@/hooks/useChatAgents"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
-import { createNoteEdits, createNoteItem } from "@/components/threads/noteEdits"
+import {
+  createNoteEdits,
+  createNoteItem,
+  ignoreHeldEscape,
+  noteItemText,
+  onNoteEscape,
+} from "@/components/threads/noteEdits"
 import {
   ignoreHeldEnter,
   moveFocusFromPressed,
@@ -199,6 +205,11 @@ export default function NewAgentSheet(props: {
   const finishNote = (item: ThoughtTrainSeedItem): void => {
     if (finishNotes([item]))
       noteControl(item.referenceId, "[data-note-edit]")?.focus()
+  }
+  const cancelNote = (item: ThoughtTrainSeedItem): void => {
+    noteEdits.cancel(item.referenceId)
+    flush()
+    noteControl(item.referenceId, "[data-note-edit]")?.focus()
   }
 
   const memoryLabel = (id: string): string => {
@@ -434,22 +445,6 @@ export default function NewAgentSheet(props: {
                   <For each={notes()}>
                     {(item, index) => {
                       const id = item.referenceId
-                      const removeButton = () => (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            moveFocusFromPressed(event, { field: noteRef })
-                            setNotes((prev) =>
-                              prev.filter((_, i) => i !== index())
-                            )
-                          }}
-                          aria-label={t(msg("Remove note {{label}}"), {
-                            label: item.label,
-                          })}
-                        >
-                          <BrandIcon name="close" />
-                        </button>
-                      )
                       return (
                         <Show
                           when={noteEdits.text(id) !== undefined}
@@ -457,7 +452,10 @@ export default function NewAgentSheet(props: {
                             <li
                               class="agent-chip"
                               data-note-id={id}
-                              onKeyDown={ignoreHeldEnter}
+                              onKeyDown={(event) => {
+                                ignoreHeldEnter(event)
+                                ignoreHeldEscape(event)
+                              }}
                             >
                               <BrandIcon name="doc" />
                               <span>{item.label}</span>
@@ -471,15 +469,38 @@ export default function NewAgentSheet(props: {
                               >
                                 <BrandIcon name="edit" />
                               </button>
-                              {removeButton()}
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  moveFocusFromPressed(event, {
+                                    field: noteRef,
+                                  })
+                                  setNotes((prev) =>
+                                    prev.filter((_, i) => i !== index())
+                                  )
+                                }}
+                                aria-label={t(msg("Remove note {{label}}"), {
+                                  label: item.label,
+                                })}
+                              >
+                                <BrandIcon name="close" />
+                              </button>
                             </li>
                           }
                         >
-                          <li class="agent-note is-editing" data-note-id={id}>
+                          <li
+                            class="agent-note is-editing"
+                            data-note-id={id}
+                            onKeyDown={(event) =>
+                              onNoteEscape(event, () => cancelNote(item))
+                            }
+                          >
                             <input
                               type="text"
                               value={noteEdits.text(id) ?? ""}
-                              aria-label={t(msg("Edit note"))}
+                              aria-label={t(msg("Edit note {{label}}"), {
+                                label: noteItemText(item),
+                              })}
                               aria-invalid={
                                 noteEdits.isRefused(id) ? "true" : undefined
                               }
@@ -503,18 +524,27 @@ export default function NewAgentSheet(props: {
                             />
                             <button
                               type="button"
+                              aria-label={t(msg("Cancel edit"))}
+                              onClick={() => cancelNote(item)}
+                            >
+                              <T>Cancel</T>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => finishNote(item)}
                             >
                               <T>Done</T>
                             </button>
-                            {removeButton()}
                             <Show when={noteEdits.isRefused(id)}>
                               <p
                                 id={`agent-note-${id}-error`}
                                 role="alert"
                                 class="agent-note-error"
                               >
-                                <T>Write this note or remove it.</T>
+                                <T>
+                                  Write something, or cancel to keep the note as
+                                  it was.
+                                </T>
                               </p>
                             </Show>
                           </li>

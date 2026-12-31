@@ -9131,11 +9131,6 @@ button.search-result {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
-.agent-note svg {
-  width: 13px;
-  height: 13px;
-}
-
 .agent-note-error {
   grid-column: 1 / -1;
   margin: 0;

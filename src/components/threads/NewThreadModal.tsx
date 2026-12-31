@@ -31,7 +31,9 @@ import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
 import {
   createNoteEdits,
   createNoteItem,
+  ignoreHeldEscape,
   noteItemText,
+  onNoteEscape,
 } from "@/components/threads/noteEdits"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
@@ -1188,6 +1190,11 @@ export function NewThreadModal() {
     flush()
     noteControl(item.referenceId, "[data-note-edit]")?.focus()
   }
+  const cancelNote = (item: ThoughtTrainSeedItem) => {
+    noteEdits.cancel(item.referenceId)
+    flush()
+    noteControl(item.referenceId, "[data-note-edit]")?.focus()
+  }
 
   // The name starts with focus, but the avatar above it can appear or grow
   // afterwards and push it under the buttons. Keep it in view until the person
@@ -1704,7 +1711,10 @@ export function NewThreadModal() {
                   <div
                     ref={noteListRef}
                     class="space-y-1.5"
-                    onKeyDown={ignoreHeldEnter}
+                    onKeyDown={(event) => {
+                      ignoreHeldEnter(event)
+                      ignoreHeldEscape(event)
+                    }}
                   >
                     <For each={notes()}>
                       {(item, i) => {
@@ -1733,21 +1743,49 @@ export function NewThreadModal() {
                                   >
                                     <Pencil class="h-3.5 w-3.5" />
                                   </button>
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      focusAfterNoteAction(event)
+                                      setNotes((prev) =>
+                                        prev.filter((_, idx) => idx !== i())
+                                      )
+                                    }}
+                                    class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
+                                    aria-label={t(
+                                      msg("Remove note {{label}}"),
+                                      {
+                                        label: noteItemText(item),
+                                      }
+                                    )}
+                                  >
+                                    <X class="h-3.5 w-3.5" />
+                                  </button>
                                 </>
                               }
                             >
-                              <div class="min-w-0 flex-1 space-y-2">
+                              <div
+                                class="min-w-0 flex-1 space-y-2"
+                                onKeyDown={(event) =>
+                                  onNoteEscape(event, () => cancelNote(item))
+                                }
+                              >
                                 <Show when={noteEdits.isRefused(id)}>
                                   <p
                                     id={`thread-editor-note-${id}-error`}
                                     role="alert"
                                     class="text-sm text-destructive"
                                   >
-                                    <T>Write this note or remove it.</T>
+                                    <T>
+                                      Write something, or cancel to keep the
+                                      note as it was.
+                                    </T>
                                   </p>
                                 </Show>
                                 <textarea
-                                  aria-label={t(msg("Edit note"))}
+                                  aria-label={t(msg("Edit note {{label}}"), {
+                                    label: noteItemText(item),
+                                  })}
                                   aria-invalid={
                                     noteEdits.isRefused(id) ? "true" : undefined
                                   }
@@ -1768,7 +1806,15 @@ export function NewThreadModal() {
                                   }
                                   class="field-sizing-content max-h-80 min-h-24 w-full resize-y rounded-xl border border-input bg-background px-4 py-3 text-base leading-6 [overflow-wrap:anywhere] focus:outline-none focus:ring-2 focus:ring-ring"
                                 />
-                                <div class="flex justify-end">
+                                <div class="flex flex-wrap justify-end gap-2">
+                                  <Button
+                                    variant="ghost"
+                                    class="min-h-12"
+                                    aria-label={t(msg("Cancel edit"))}
+                                    onClick={() => cancelNote(item)}
+                                  >
+                                    <T>Cancel</T>
+                                  </Button>
                                   <Button
                                     variant="outline"
                                     class="min-h-12"
@@ -1779,21 +1825,6 @@ export function NewThreadModal() {
                                 </div>
                               </div>
                             </Show>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                focusAfterNoteAction(event)
-                                setNotes((prev) =>
-                                  prev.filter((_, idx) => idx !== i())
-                                )
-                              }}
-                              class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
-                              aria-label={t(msg("Remove note {{label}}"), {
-                                label: noteItemText(item),
-                              })}
-                            >
-                              <X class="h-3.5 w-3.5" />
-                            </button>
                           </div>
                         )
                       }}
