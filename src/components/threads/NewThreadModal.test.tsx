@@ -104,6 +104,7 @@ vi.mock("@/components/ui/button", () => ({
     ref?: (button: HTMLButtonElement) => void
     children: JSX.Element
     onClick?: () => void
+    onKeyDown?: (event: KeyboardEvent) => void
     disabled?: boolean
     variant?: string
     size?: string
@@ -113,6 +114,7 @@ vi.mock("@/components/ui/button", () => ({
       ref={props.ref}
       type={props.type ?? "button"}
       onClick={props.onClick}
+      onKeyDown={props.onKeyDown}
       disabled={props.disabled}
     >
       {props.children}
@@ -1444,6 +1446,11 @@ describe("NewThreadModal", () => {
     fireEvent.click(retry())
     flush()
     await vi.waitFor(() => expect(retry()).toHaveFocus())
+    expect(fireEvent.keyDown(retry(), { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    expect(fireEvent.keyDown(retry(), { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(retry(), { key: " " })).toBe(true)
 
     fireEvent.click(retry())
     flush()

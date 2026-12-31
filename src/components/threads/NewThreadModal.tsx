@@ -1616,6 +1616,7 @@ export function NewThreadModal() {
                 <Button
                   variant="outline"
                   ref={contextRetryRef}
+                  onKeyDown={preventRepeatedToggle}
                   onClick={(event) => {
                     const id = thoughtTrainId()
                     if (!id) return
