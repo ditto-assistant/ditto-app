@@ -2916,12 +2916,7 @@ function BotThreads(props: {
         aria-label={t(msg("Search {{name}} chats"), { name: title() })}
         onKeyDown={(event) => {
           // The mobile drawer takes Escape before the browser clears a search.
-          if (
-            !props.mobile ||
-            !agent() ||
-            event.key !== "Escape" ||
-            isComposingKey(event)
-          )
+          if (!props.mobile || event.key !== "Escape" || isComposingKey(event))
             return
           if (!event.currentTarget.value && !event.repeat) return
           event.preventDefault()
