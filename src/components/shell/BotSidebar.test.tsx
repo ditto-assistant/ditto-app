@@ -3806,7 +3806,9 @@ describe("BotSidebar", () => {
       page.resolve()
       await page.promise
       await new Promise(requestAnimationFrame)
-      expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus()
+      const returned = screen.getByRole("button", { name: "Try again" })
+      expect(returned).toHaveFocus()
+      checkReturnedEnter(returned)
     }
   )
 
