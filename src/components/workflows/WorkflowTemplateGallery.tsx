@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { msg, T, useT, Var } from "@/i18n"
+import { scrollEdges } from "@/lib/scrollEdges"
 import { cn } from "@/lib/utils"
 import { ConnectAppButton } from "./ConnectAppButton"
 import { helperText, sectionHeading, sectionStack } from "./WorkflowActions"
@@ -187,9 +188,7 @@ const ChipStrip: Component<{ label: string; children: JSX.Element }> = (
   let el: HTMLDivElement | undefined
   const measure = () => {
     if (!el) return
-    const left = el.scrollLeft
-    const room = el.scrollWidth - el.clientWidth
-    const next = { start: left > 1, end: room - left > 1 }
+    const next = scrollEdges(el)
     const prev = edges()
     if (prev.start !== next.start || prev.end !== next.end) setEdges(next)
   }

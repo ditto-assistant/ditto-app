@@ -1480,6 +1480,31 @@
   box-shadow: var(--shadow-surface);
 }
 
+/* More columns past an edge (watchTableEdges): fade it, so a table cut between
+   two columns doesn't look complete. */
+.markdown-content table:not(.markdown-table)[data-scroll-start],
+.markdown-content table:not(.markdown-table)[data-scroll-end] {
+  --table-fade-start: 0px;
+  --table-fade-end: 0px;
+  --table-fade: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--table-fade-start),
+    #000 calc(100% - var(--table-fade-end)),
+    transparent
+  );
+  -webkit-mask-image: var(--table-fade);
+  mask-image: var(--table-fade);
+}
+
+.markdown-content table:not(.markdown-table)[data-scroll-start] {
+  --table-fade-start: 2.5rem;
+}
+
+.markdown-content table:not(.markdown-table)[data-scroll-end] {
+  --table-fade-end: 2.5rem;
+}
+
 .markdown-content table:not(.markdown-table) thead {
   background: color-mix(in oklch, var(--muted) 82%, var(--primary) 18%);
 }

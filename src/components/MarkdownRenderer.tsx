@@ -20,6 +20,7 @@ import {
   type PlacedBlock,
   spliceTableRows,
 } from "@/lib/markdownBlocks"
+import { watchTableEdges } from "@/lib/scrollEdges"
 import { toast } from "@/lib/toast"
 import {
   externalImageLabel,
@@ -1145,12 +1146,15 @@ function MarkdownBlocks(props: {
   ) as HTMLDivElement
   // load does not bubble, so listen in the capture phase.
   element.addEventListener("load", markLoadedMarkdownImage, true)
+  const tableEdges = watchTableEdges(element)
+  onCleanup(tableEdges.stop)
   props.ref(element)
   let placed: PlacedBlock[] = []
   createRenderEffect(
     () => props.blocks,
     (next) => {
       placed = patchMarkdownBlocks(element, placed, next)
+      tableEdges.sync()
     }
   )
   return element

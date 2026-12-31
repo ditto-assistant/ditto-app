@@ -1,0 +1,65 @@
+/** On a watched table that has more columns past its left or right edge. */
+export const SCROLL_START_ATTRIBUTE = "data-scroll-start"
+export const SCROLL_END_ATTRIBUTE = "data-scroll-end"
+
+/** Whether a sideways scroller holds more past its left and right edges. */
+export function scrollEdges(element: HTMLElement) {
+  const left = element.scrollLeft
+  const room = element.scrollWidth - element.clientWidth
+  // Sub-pixel sizes can leave a fraction of a pixel at either end.
+  return { start: left > 1, end: room - left > 1 }
+}
+
+const markEdges = (table: HTMLElement) => {
+  const { start, end } = scrollEdges(table)
+  table.toggleAttribute(SCROLL_START_ATTRIBUTE, start)
+  table.toggleAttribute(SCROLL_END_ATTRIBUTE, end)
+}
+
+/**
+ * Marks each table in `container` that has more columns past an edge, so CSS
+ * can fade that edge: the scrollbar hides until used, and a table cut exactly
+ * between two columns otherwise looks complete. Call `sync` after the
+ * container's children change, and `stop` when it goes away.
+ */
+export function watchTableEdges(container: HTMLElement) {
+  const tables = container.getElementsByTagName("table")
+  const watched = new WeakSet<Element>()
+  let sizes: ResizeObserver | undefined
+
+  const watch = (element: Element | null) => {
+    if (!element || watched.has(element)) return
+    watched.add(element)
+    sizes?.observe(element)
+  }
+  const onScroll = (event: Event) => {
+    if (event.target instanceof HTMLTableElement) markEdges(event.target)
+  }
+  // scroll does not bubble, so listen in the capture phase.
+  container.addEventListener("scroll", onScroll, {
+    capture: true,
+    passive: true,
+  })
+
+  return {
+    sync() {
+      if (tables.length === 0 || typeof ResizeObserver === "undefined") return
+      sizes ??= new ResizeObserver((entries) => {
+        const resized = new Set(
+          entries.map((entry) => entry.target.closest("table"))
+        )
+        for (const table of resized) if (table) markEdges(table)
+      })
+      for (const table of tables) {
+        watch(table)
+        // The table's own box stops growing at the message's width; its first
+        // row is as wide as all its columns, and grows as a reply streams in.
+        watch(table.rows[0] ?? null)
+      }
+    },
+    stop() {
+      sizes?.disconnect()
+      container.removeEventListener("scroll", onScroll, { capture: true })
+    },
+  }
+}
