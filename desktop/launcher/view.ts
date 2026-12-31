@@ -58,6 +58,7 @@ import {
 import {
   chatAppId,
   openChatGroup,
+  openChatHits,
   type OpenChats,
   openChatTab,
   type OpenChatTarget,
@@ -91,9 +92,10 @@ export type RowAction =
   /** Found by name in the main search: the message comes next. */
   | { type: "write-chat"; chat: LauncherChat }
   | { type: "send-chat"; chat: LauncherChat }
-  | { type: "write-open-chat"; app: LauncherApp }
+  /** `target` is a chat of that app, when it was found by name. */
+  | { type: "write-open-chat"; app: LauncherApp; target?: OpenChatTarget }
   /** From the picker, with the message already written. */
-  | { type: "pick-open-chat"; app: LauncherApp }
+  | { type: "pick-open-chat"; app: LauncherApp; target?: OpenChatTarget }
   | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   /** `agentId` is where, when that is not what is open in Ditto. */
@@ -164,6 +166,8 @@ export interface ViewInput {
   chats: LauncherChats
   /** What the app being written in lists, once it was read. */
   openChats: OpenChats | null
+  /** What each app listed last, to find a chat or project by name. */
+  openLists: readonly OpenChats[]
   apps: readonly LauncherApp[]
   profiles: readonly LauncherProfile[]
   /** Set while choosing or naming a browser profile. */
@@ -483,6 +487,15 @@ function withOpenApps(groups: Group[], input: ViewInput): Group[] {
   const found = query
     ? hits.map(({ item }) => item)
     : [...new Set([...frequentApps(apps, input.usage, input.now, 4), ...apps])]
+  const chats: Group = {
+    label: "Chats on this Mac",
+    rows: openChatHits(query, input).map(({ row, app, target }) => ({
+      ...row,
+      action: { type: "pick-open-chat", app, target },
+      tab: undefined,
+    })),
+  }
+  if (chats.rows.length) groups = [chats, ...groups]
   if (!found.length) return groups
   const here: Group = {
     label: "Apps on this Mac",
@@ -555,6 +568,7 @@ function scopedInput(input: ViewInput, scope: ShownScope): ViewInput {
     ...input,
     agents: agentsIn(input.agents, scope),
     apps: [],
+    openLists: [],
     profiles: [],
     commands: [],
     music: null,
@@ -726,7 +740,8 @@ export function buildView(given: ViewInput): View {
       return { row, match, score: match - 50 }
     }),
   ]
-  const scored = (hasFiles ? toWrite : toFind())
+  const inApps = input.asking ? [] : openChatHits(query, input)
+  const scored = [...(hasFiles ? toWrite : toFind()), ...inApps]
     .filter((hit) => hit.match > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, MATCHES)

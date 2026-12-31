@@ -413,7 +413,9 @@ export async function sendToOpenChat(
       let before = ""
       const places = (found: Field[]) =>
         JSON.stringify(found.map(({ role, label, at }) => [role, label, at]))
-      const fields = await lookFor(4_000, (found, complete) => {
+      let title: Frame | undefined
+      const fields = await lookFor(4_000, (found, complete, view) => {
+        if (chat) title = readChats(view.elements, frame).title
         if (!complete) partial = found
         // A page that is still loading can be missing a box, so it has to look
         // the same twice.
@@ -427,7 +429,8 @@ export async function sendToOpenChat(
       // With part of the window missing, a better box could be too. Only one
       // that is known from before will do without asking.
       let field = fields
-        ? await chooseField(appId, fields, options)
+        ? ((title && boxUnder(title, fields, frame)) ??
+          (await chooseField(appId, fields, options)))
         : findKnown(partial, options.known[appId])
       let chosen = false
       if (!field) {
@@ -725,6 +728,18 @@ async function findWindow(call: Call, pid: number) {
     if (front) return front
   }
   return null
+}
+
+/**
+ * The box of the chat that was picked by name, and not the one of a thread that
+ * is open beside it. The chat's title is above its own box.
+ */
+function boxUnder(title: Frame, fields: Field[], window: Frame): Field | null {
+  const x = (title.x - window.x) / window.w
+  const under = fields
+    .filter(takesMessages)
+    .filter(({ at }) => at.x - 0.05 <= x && x <= at.x + at.w)
+  return under.length === 1 ? under[0] : null
 }
 
 async function chooseField(

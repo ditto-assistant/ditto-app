@@ -60,6 +60,7 @@ const view = (input: Partial<ViewInput>) =>
     to: null,
     chats: { apps: [], chats: [], loading: false },
     openChats: null,
+    openLists: [],
     apps,
     profiles: profiles(),
     profileStep: null,

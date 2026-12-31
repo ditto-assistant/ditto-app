@@ -1,6 +1,7 @@
 /** Which apps the bar can write in, and where in them a message can go. Pure. */
 import type { ListedChat } from "./chatList"
 import type { LauncherApp } from "./model"
+import { matchScore, NAMED_SCORE } from "./rank"
 import type { Group, Row } from "./view"
 
 /** A listed chat goes by its name, so a list that reorders can't swap it. */
@@ -104,6 +105,48 @@ export const openChatTab = (app: LauncherApp): Row["tab"] =>
   chatAppId(app)
     ? { label: "Send a message", action: { type: "write-open-chat", app } }
     : undefined
+
+const HITS = 4
+
+/** The chats and projects of the apps on this Mac that a search names. */
+export function openChatHits(
+  query: string,
+  input: { apps: readonly LauncherApp[]; openLists: readonly OpenChats[] }
+) {
+  if (query.length < 2) return []
+  return input.openLists
+    .flatMap(({ appId, chats, faces }) => {
+      const app = input.apps.find(({ id }) => id === appId)
+      if (!app || !chatAppId(app)) return []
+      return chats.map((chat) => {
+        const match = Math.max(
+          matchScore(query, chat.name),
+          // "claude garden" says which app is meant.
+          matchScore(query, `${app.name} ${chat.name}`) - 50
+        )
+        const target = chatTarget(chat)
+        const action = { type: "write-open-chat", app, target } as const
+        const face =
+          faces && Object.hasOwn(faces, chat.name) ? faces[chat.name] : ""
+        const row: Row = {
+          key: `found-chat:${app.id}:${target}`,
+          title: chat.name,
+          detail: chat.section,
+          icon: face
+            ? { type: "face", src: face }
+            : { type: "app", id: app.id },
+          kind: chat.project ? `${app.name} project` : app.name,
+          action,
+          tab: { label: "Write", action },
+        }
+        // An app or agent of the same name is what was meant.
+        return { app, target, row, match, score: match - 60 }
+      })
+    })
+    .filter(({ match }) => match >= NAMED_SCORE)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, HITS)
+}
 
 /** Pictures go through the clipboard, which holds only these for certain. */
 const PICTURES = new Set(["image/png", "image/jpeg", "image/webp"])

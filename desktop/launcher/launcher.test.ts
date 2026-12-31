@@ -93,6 +93,7 @@ const view = (input: Partial<ViewInput>) =>
     to: null,
     chats: { apps: [], chats: [], loading: false },
     openChats: null,
+    openLists: [],
     apps,
     profiles: [],
     profileStep: null,
@@ -469,6 +470,51 @@ describe("sending to a chat", () => {
     ])
     expect(first.rows[0].tab?.action).toEqual(first.rows[0].action)
     expect(others.flatMap(({ rows }) => rows)[0].action.type).toBe("ask")
+  })
+
+  it("finds a chat or project of an app by its name", () => {
+    const claude = { id: "/Applications/Claude.app", name: "Claude" }
+    const listed = (name: string, project = false) => ({
+      name,
+      project,
+      section: "Pinned",
+      nth: 0,
+    })
+    const given = {
+      apps: [claude],
+      openLists: [
+        {
+          appId: claude.id,
+          open: "",
+          chats: [listed("Rose garden", true), listed("Taxes")],
+        },
+        {
+          appId: "/Applications/Gone.app",
+          open: "",
+          chats: [listed("Garden")],
+        },
+      ],
+    }
+    const target = "chat:0:Rose garden"
+    const files = [{ name: "a.png", size: 1, type: "image/png" }]
+    for (const more of [{}, { files }]) {
+      const [row, ...others] = search("garden", { ...given, ...more }).groups[0]
+        .rows
+      expect(row).toMatchObject({
+        title: "Rose garden",
+        kind: "Claude project",
+      })
+      expect(row.action).toEqual({
+        type: "write-open-chat",
+        app: claude,
+        target,
+      })
+      expect(others).toEqual([])
+    }
+    const to = { step: "pick", app: null } as const
+    expect(search("garden", { ...given, to }).groups[0].rows[0].action).toEqual(
+      { type: "pick-open-chat", app: claude, target }
+    )
   })
 
   it("offers this Mac's chat apps for a message that is already written", () => {

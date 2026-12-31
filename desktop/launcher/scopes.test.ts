@@ -159,6 +159,7 @@ describe("the bar in a scope", () => {
       to: null,
       chats: { apps: [], chats: [], loading: false },
       openChats: null,
+      openLists: [],
       apps: [{ id: "/Applications/Helper.app", name: "Helper" }],
       profiles: [],
       profileStep: null,

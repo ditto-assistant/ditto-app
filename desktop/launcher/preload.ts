@@ -118,6 +118,7 @@ const state = {
   /** What found the app being written in, to go back to. */
   openChatSearch: "",
   openChats: null as OpenChats | null,
+  openLists: [] as OpenChats[],
   /** A message is on its way into another app. */
   openChatBusy: false,
   /** The name typed to find the chat being written to, to go back to. */
@@ -423,6 +424,7 @@ function run(ui: Elements) {
       to: state.to,
       chats: state.chats,
       openChats: state.openChats,
+      openLists: state.openLists,
       apps: state.apps,
       profiles: state.profiles,
       profileStep: state.profileSteps.at(-1)?.step ?? null,
@@ -1020,6 +1022,20 @@ function run(ui: Elements) {
     fit()
   }
 
+  const writeInApp = (
+    app: LauncherApp,
+    target: OpenChatTarget | undefined,
+    text: string
+  ) => {
+    // One that was found by name is picked already, in the list it came from.
+    const list = target && state.openLists.find(({ appId }) => appId === app.id)
+    state.openChats = list ?? null
+    state.selected = target ? `open-chat:${target}` : null
+    show({ step: "open-chat", app }, text)
+    highlight(true)
+    void invoke("open-chats", app.id)
+  }
+
   const act = async (action: RowAction, inTerminal = false) => {
     if (state.sending) return
     const query = input.value
@@ -1030,15 +1046,11 @@ function run(ui: Elements) {
         return ask(null, action.chat)
       case "write-open-chat":
         state.openChatSearch = query
-        state.openChats = null
-        show({ step: "open-chat", app: action.app }, "")
-        void invoke("open-chats", action.app.id)
+        writeInApp(action.app, action.target, "")
         return
       case "pick-open-chat":
         state.openChatSearch = ""
-        state.openChats = null
-        show({ step: "open-chat", app: action.app }, state.message)
-        void invoke("open-chats", action.app.id)
+        writeInApp(action.app, action.target, state.message)
         return
       case "send-open-chat":
         return sendOpenChat(action.app, action.target)
@@ -1504,6 +1516,10 @@ function run(ui: Elements) {
             state.openChats,
             parseChatTarget(state.selected?.replace("open-chat:", ""))
           )
+          draw()
+          break
+        case "open-lists":
+          state.openLists = message.lists
           draw()
           break
         case "reset":

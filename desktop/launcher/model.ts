@@ -250,6 +250,8 @@ export type LauncherPanelEvent =
   | { type: "music"; music: NowPlaying | null }
   /** What another app's window lists. Read on this Mac, and kept on it. */
   | { type: "open-chats"; listed: OpenChats }
+  /** What each app listed last, for the search. */
+  | { type: "open-lists"; lists: OpenChats[] }
   /** How much of the screen there is to grow into. */
   | { type: "room"; room: Size }
   /** `scope` is where the shortcut that opened it looks, if it was one. */
