@@ -97585,6 +97585,18 @@
     "Spreadsheet totals now include values entered as money or percentages, so calculations reflect the numbers you typed.": {
       "hash": "bfc1971c7a09e793",
       "source": "Spreadsheet totals now include values entered as money or percentages, so calculations reflect the numbers you typed."
+    },
+    "Customize agents more easily": {
+      "hash": "bc6a7e7f4508ee6c",
+      "source": "Customize agents more easily"
+    },
+    "Keep Customize actions visible": {
+      "hash": "055c194c61610e5e",
+      "source": "Keep Customize actions visible"
+    },
+    "The Customize actions remain visible when translated text takes up more space, so you can still finish updating your agent.": {
+      "hash": "76c6ca35a0cefd3d",
+      "source": "The Customize actions remain visible when translated text takes up more space, so you can still finish updating your agent."
     }
   }
 }
