@@ -164,7 +164,7 @@ function run(argv) {
   const wantCover = heard.song !== ask.song
   const more = wantCover || takes.includes(${REPEAT}) || takes.includes(${SHUFFLE})
     ? details(wantCover)
-    : { cover: null, repeat: 0, shuffle: 0 }
+    : { cover: "", repeat: 0, shuffle: 0 }
   delete heard.left
   return JSON.stringify({ ...heard, ...more, commands: takes, meant })
 }
@@ -209,7 +209,7 @@ const number = (value: unknown) => (Number.isInteger(value) ? Number(value) : 0)
 
 export function parseHeard(
   output: string
-): (Heard & { song: string; meant: boolean; coverKnown: boolean }) | null {
+): (Heard & { song: string; meant: boolean }) | null {
   const row = JSON.parse(output) as Record<string, unknown> | null
   const title = line(row?.title)
   // A page that makes a sound without saying what it is has nothing to show.
@@ -230,7 +230,6 @@ export function parseHeard(
       /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(cover)
         ? cover
         : "",
-    coverKnown: row.cover === null,
     song: row.song,
     meant: row.meant !== false,
   }
@@ -271,7 +270,7 @@ export class MusicPlayer {
     const takes = (command: number) => heard.commands.includes(command)
     return {
       appId: this.apps().find(({ name }) => name === heard.app)?.id ?? "",
-      appName: heard.app,
+      appName: heard.app || "Music",
       title: heard.title,
       artist: heard.artist,
       playing: heard.playing,
@@ -375,8 +374,9 @@ export class MusicPlayer {
       this.failed = false
       ok = !!heard?.meant
       // Another look may have replaced the cover that this one left out.
-      if (heard?.coverKnown && heard.song !== this.heard?.song) return ok
-      if (heard && !heard.coverKnown) {
+      const known = !!song && heard?.song === song
+      if (known && song !== this.heard?.song) return ok
+      if (heard && !known) {
         const same = heard.song === this.heard?.song
         this.coverTries = same ? this.coverTries + 1 : 1
         this.cover = heard.cover

@@ -58,7 +58,9 @@ export function nowPlayingRow(music: NowPlaying): Row {
     detail: music.artist,
     icon: music.art
       ? { type: "cover", src: music.art }
-      : { type: "app", id: music.appId },
+      : music.appId
+        ? { type: "app", id: music.appId }
+        : { type: "glyph", name: "play" },
     kind: music.appName,
     action: { type: "music", command: "toggle" },
     music,

@@ -64,7 +64,7 @@ describe("what is playing", () => {
   it("keeps the cover that a later look leaves out", async () => {
     const { music, mac, asked } = player(song("Tide"))
     await music.refresh()
-    mac.plays = song("Tide", { cover: null, playing: false })
+    mac.plays = song("Tide", { cover: "", playing: false })
     await music.refresh()
     expect(asked[1].song).toBe("Tide")
     expect(music.now).toMatchObject({ art: PNG, playing: false })
