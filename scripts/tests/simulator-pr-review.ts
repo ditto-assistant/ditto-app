@@ -2,6 +2,7 @@
 // No live GitHub access. Measure from click dispatch through row visibility.
 import assert from "node:assert/strict"
 import { chromium } from "playwright"
+import { assertLatestMessageClearsComposer } from "./transcriptClearance"
 
 const origin = process.env.SIMULATOR_URL
 if (!origin || !["localhost", "127.0.0.1"].includes(new URL(origin).hostname))
@@ -35,6 +36,10 @@ try {
       await rows.filter({ hasText: "Clear the active reminder" }).click()
       await page.getByText(/selected time zone is passed/).waitFor()
       await page.locator(".pr-code").first().waitFor()
+      // Short enough that the conversation has to scroll.
+      await page.setViewportSize({ width: size, height: 600 })
+      await assertLatestMessageClearsComposer(page, `PR chat ${size}px`)
+      await page.setViewportSize({ width: size, height: 809 })
       await button("Back to Code").click()
       await rows.first().waitFor()
     }
