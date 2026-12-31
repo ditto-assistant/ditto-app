@@ -134,6 +134,7 @@ import {
   deleteSimulatorConnectorMessage,
   deleteSimulatorConversation,
   editSimulatorConnectorMessage,
+  findSimulatorSession,
   listSimulatorConnectorMessages,
   listSimulatorConnectorSendOrigins,
   listSimulatorConversations,
@@ -8456,6 +8457,16 @@ const handleSimulatorRequest = (
       handled: true,
       status: updated ? 200 : 404,
       body: updated ?? { error: "Session not found" },
+    }
+  }
+  if (sessionMutationMatch?.[1] && method === "GET") {
+    const found = findSimulatorSession(
+      decodeURIComponent(sessionMutationMatch[1])
+    )
+    return {
+      handled: true,
+      status: found ? 200 : 404,
+      body: found ?? { error: "Session not found" },
     }
   }
   if (sessionMutationMatch && method === "GET") {

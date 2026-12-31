@@ -19,11 +19,14 @@ import {
   insertOptimisticAgentInCache,
   isOptimisticAgentCreationPending,
   isOptimisticAgentId,
+  keepComposerDraftOfFailedCreation,
   migrateOptimisticComposerDraft,
   registerOptimisticAgentCreation,
   removeOptimisticAgentFromCache,
   replaceOptimisticAgentInCache,
 } from "./optimisticAgentCreation"
+import { dedupeAgents } from "@/api/chatSidebar"
+import { createdSessionIdFor, creationRequestId } from "@/lib/optimisticAgentId"
 
 function makeAgent(overrides: Partial<ChatAgent> = {}): ChatAgent {
   return {
@@ -381,5 +384,48 @@ describe("optimisticAgentCreation", () => {
         localOnly: true,
       })
     ).toBeNull()
+  })
+
+  it("lists a new agent once while its placeholder is still there (DITTO-5034)", () => {
+    const optimisticId = createOptimisticAgentId()
+    const realId = createdSessionIdFor(creationRequestId(optimisticId)!)
+    const placeholder = buildOptimisticChatAgent({
+      optimisticId,
+      name: "Slowpoke",
+      kgId: "",
+    })
+    const real = { ...placeholder, id: realId, mainThreadId: realId }
+    const other = { ...placeholder, id: "other", mainThreadId: "other" }
+
+    expect(
+      dedupeAgents([real, placeholder, other]).map((agent) => agent.id)
+    ).toEqual([optimisticId, "other"])
+    expect(dedupeAgents([real, other]).map((agent) => agent.id)).toEqual([
+      realId,
+      "other",
+    ])
+  })
+
+  it("keeps what was typed for an agent that could not be created (DITTO-5034)", () => {
+    const optimisticId = createOptimisticAgentId()
+    const scope = { accountVersion: 1, uid: "user-1", kgID: "" }
+    saveDraft(
+      { ...scope, agentID: optimisticId, localOnly: true },
+      { prompt: "Half a thought", updatedAt: Date.now() }
+    )
+
+    expect(
+      keepComposerDraftOfFailedCreation(1, "user-1", "", optimisticId)
+    ).toBe("Half a thought")
+    expect(
+      readLocalDraft({
+        ...scope,
+        agentID: createdSessionIdFor(creationRequestId(optimisticId)!),
+      })?.prompt
+    ).toBe("Half a thought")
+    expect(
+      readLocalDraft({ ...scope, agentID: optimisticId, localOnly: true })
+        ?.prompt ?? ""
+    ).toBe("")
   })
 })
