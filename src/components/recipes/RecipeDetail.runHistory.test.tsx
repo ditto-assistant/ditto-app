@@ -372,3 +372,26 @@ describe("the Run now form", () => {
     expect(field.value).toBe("Boston")
   })
 })
+
+describe("opened by Run now on its row", () => {
+  it("starts with the inputs form open and its first field focused", async () => {
+    mocks.detail = undefined
+    const onInputsClosed = vi.fn()
+    show(vi.fn(), {
+      askInputs: true,
+      onInputsClosed,
+      recipe: {
+        ...recipe,
+        inputSchema: [{ name: "city", type: "string", required: true }],
+      } as unknown as Recipe,
+    })
+    flush()
+    await waitFor(() => expect(screen.getByLabelText(/city/i)).toHaveFocus())
+    expect(onInputsClosed).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    expect(screen.queryByLabelText(/city/i)).toBeNull()
+    expect(onInputsClosed).toHaveBeenCalled()
+  })
+})
