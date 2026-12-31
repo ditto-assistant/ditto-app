@@ -23,6 +23,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPinnedActions,
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
@@ -402,36 +403,38 @@ export const TransferAgentDialog: Component<{
           </Match>
         </Switch>
 
-        <DialogFailure failure={failure.current()} />
-        <DialogFooter class="gap-2">
-          <Button variant="outline" onClick={() => props.onOpenChange(false)}>
-            <T>Close</T>
-          </Button>
-          <Show when={ready() && !pending()}>
-            <Button
-              disabled={!effectiveTarget() || create.isPending}
-              onKeyDown={preventRepeatSubmit}
-              onClick={send}
-            >
-              <Send class="h-4 w-4" />
-              <Show when={create.isPending} fallback={<T>Send transfer</T>}>
-                <T>Sending…</T>
-              </Show>
+        <DialogPinnedActions>
+          <DialogFailure failure={failure.current()} />
+          <DialogFooter class="gap-2">
+            <Button variant="outline" onClick={() => props.onOpenChange(false)}>
+              <T>Close</T>
             </Button>
-          </Show>
-          <Show when={ready() && pending()}>
-            <Button
-              variant="outline"
-              disabled={cancel.isPending}
-              onKeyDown={preventRepeatSubmit}
-              onClick={cancelPending}
-            >
-              <Show when={cancel.isPending} fallback={<T>Cancel transfer</T>}>
-                <T>Cancelling…</T>
-              </Show>
-            </Button>
-          </Show>
-        </DialogFooter>
+            <Show when={ready() && !pending()}>
+              <Button
+                disabled={!effectiveTarget() || create.isPending}
+                onKeyDown={preventRepeatSubmit}
+                onClick={send}
+              >
+                <Send class="h-4 w-4" />
+                <Show when={create.isPending} fallback={<T>Send transfer</T>}>
+                  <T>Sending…</T>
+                </Show>
+              </Button>
+            </Show>
+            <Show when={ready() && pending()}>
+              <Button
+                variant="outline"
+                disabled={cancel.isPending}
+                onKeyDown={preventRepeatSubmit}
+                onClick={cancelPending}
+              >
+                <Show when={cancel.isPending} fallback={<T>Cancel transfer</T>}>
+                  <T>Cancelling…</T>
+                </Show>
+              </Button>
+            </Show>
+          </DialogFooter>
+        </DialogPinnedActions>
       </DialogContent>
     </Dialog>
   )

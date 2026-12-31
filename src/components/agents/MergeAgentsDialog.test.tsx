@@ -39,6 +39,7 @@ vi.mock("@/components/ui/dialog", () => {
     DialogContent: Wrap,
     DialogHeader: Wrap,
     DialogFooter: Wrap,
+    DialogPinnedActions: Wrap,
     DialogTitle: (props: { children?: JSX.Element }) => (
       <h2>{props.children}</h2>
     ),
