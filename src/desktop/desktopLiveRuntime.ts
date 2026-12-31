@@ -24,7 +24,7 @@ const MAX_FRONTMOST_TITLE = 120
 /** A single missed frame is normal; this many in a row means it can't see. */
 const FAILED_FRAMES_BEFORE_NOTICE = 3
 const CANNOT_SEE_NOTE =
-  "You cannot see the user's screen: macOS is not allowing it. Say so instead of guessing. computer_get_state can still read the text of a window."
+  "You cannot see the user's screen right now: capturing it keeps failing. Say so instead of guessing. computer_get_state can still read the text of a window."
 
 export interface DesktopLiveExtensionMessage {
   type: "image" | "context" | "client_tool_result"

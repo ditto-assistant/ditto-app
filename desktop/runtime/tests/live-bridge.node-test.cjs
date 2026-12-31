@@ -889,6 +889,26 @@ test("computer_get_state reads the text of the front window, or of a named one",
   assert.deepEqual(described.at(-1), [11, false]);
 });
 
+test("computer_get_state never guesses which window is in front", async () => {
+  const at = { layer: 0, z_index: null, bounds: { x: 0, y: 0, width: 800, height: 600 } };
+  const windows = [
+    { ...at, pid: 10, window_id: 2, app_name: "TextEdit", title: "notes.txt" },
+    { ...at, pid: 11, window_id: 3, app_name: "Google Chrome", title: "Sign in" },
+  ];
+  const live = fixture({ windows });
+  live.bridge.startSession();
+  const unknown = (await live.tool("computer_get_state", {})).result;
+  assert.equal(unknown.window, undefined);
+  assert.equal(unknown.windows.length, 2);
+  assert.match(unknown.textError, /which window is in front/);
+  const named = (await live.tool("computer_get_state", { window: "notes" })).result;
+  assert.equal(named.window.app, "TextEdit");
+
+  windows[1].z_index = 3;
+  const front = (await live.tool("computer_get_state", {})).result;
+  assert.equal(front.window.app, "Google Chrome");
+});
+
 test("a page described after Live ended is switched off again", async () => {
   const at = { layer: 0, bounds: { x: 0, y: 0, width: 800, height: 600 } };
   const live = fixture({ windows: [{ ...at, pid: 11, window_id: 3, app_name: "Chrome" }] });
