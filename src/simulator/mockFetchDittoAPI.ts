@@ -8879,6 +8879,9 @@ const handleSimulatorRequest = (
         target?: "email" | "workflow" | "update"
         until?: string
       }
+      // The server refuses a snooze without a time as well.
+      if (choice === "snooze" && !Date.parse(until ?? ""))
+        return { handled: true, status: 400, body: {} }
       sessionStorage.setItem(
         "sim-away-" + (target ? target + "-" : "") + (index ?? "summary"),
         choice === "snooze" ? `snooze ${until}` : choice
