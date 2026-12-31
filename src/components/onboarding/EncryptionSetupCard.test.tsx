@@ -146,7 +146,11 @@ vi.mock("@/components/modals/Settings/secrets/VaultSetupCard", () => ({
   },
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
-const sovereign = vi.hoisted(() => ({ enrolled: false, pending: false }))
+const sovereign = vi.hoisted(() => ({
+  enrolled: false,
+  pending: false,
+  failed: false,
+}))
 vi.mock("@/hooks/useSovereignMemory", async () => {
   const { useFeature } = await import("@/hooks/useFeatures")
   return {
@@ -156,7 +160,7 @@ vi.mock("@/hooks/useSovereignMemory", async () => {
         return !enabled() || sovereign.pending
       },
       get isSuccess() {
-        return enabled() && !sovereign.pending
+        return enabled() && !sovereign.pending && !sovereign.failed
       },
       get data() {
         return enabled() ? { enrolled: sovereign.enrolled } : undefined
@@ -495,7 +499,11 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
 
   describe("with sovereign_memory on (DITTO-4967)", () => {
     beforeEach(() => {
-      Object.assign(sovereign, { enrolled: false, pending: false })
+      Object.assign(sovereign, {
+        enrolled: false,
+        pending: false,
+        failed: false,
+      })
       setTestFlags({ inbox_first_setup: true, sovereign_memory: true })
     })
 
@@ -507,26 +515,29 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
       expect(patch.mutate).not.toHaveBeenCalled()
     })
 
-    it("does not skip before it knows whether the personal Space is sovereign", async () => {
-      sovereign.pending = true
-      encState.data = baseEncryption({
-        unifiedEncryptionAvailable: false,
-        canEnableEncryption: false,
-        enableBlockedReason: undefined,
-      })
-      inSetup()
-      const { unmount } = render(() => <EncryptionSetupCard />)
-      await Promise.resolve()
-      expect(patch.mutate).not.toHaveBeenCalled()
-      unmount()
-      sovereign.pending = false
-      render(() => <EncryptionSetupCard />)
-      await waitFor(() =>
-        expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
-          steps: { encryption: "skipped" },
+    it.each(["pending", "failed"] as const)(
+      "does not skip while the check for a sovereign personal Space is %s",
+      async (check) => {
+        sovereign[check] = true
+        encState.data = baseEncryption({
+          unifiedEncryptionAvailable: false,
+          canEnableEncryption: false,
+          enableBlockedReason: undefined,
         })
-      )
-    })
+        inSetup()
+        const { unmount } = render(() => <EncryptionSetupCard />)
+        await Promise.resolve()
+        expect(patch.mutate).not.toHaveBeenCalled()
+        unmount()
+        sovereign[check] = false
+        render(() => <EncryptionSetupCard />)
+        await waitFor(() =>
+          expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+            steps: { encryption: "skipped" },
+          })
+        )
+      }
+    )
 
     it("settles the step when main memory is already sovereign", async () => {
       sovereign.enrolled = true

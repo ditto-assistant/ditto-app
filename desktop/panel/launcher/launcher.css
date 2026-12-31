@@ -92,6 +92,10 @@ textarea {
   scrollbar-color: var(--rule) transparent;
   app-region: no-drag;
 }
+.is-terminal textarea {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 18px;
+}
 textarea::placeholder {
   color: var(--muted);
 }

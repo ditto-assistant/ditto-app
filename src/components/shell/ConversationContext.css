@@ -254,6 +254,30 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
+  /* Keeps a group reached by keyboard clear of the fade. */
+  scroll-padding-inline: 56px;
+}
+/* More groups past an edge (watchSideEdges): fade it, so a row cut between two
+   groups doesn't look complete. Two names are 28px apart, so the fade is twice
+   that to reach the last name even when the row is cut in the gap. */
+.library-groups:is([data-scroll-start], [data-scroll-end]) {
+  --groups-fade-start: 0px;
+  --groups-fade-end: 0px;
+  --groups-fade: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--groups-fade-start),
+    #000 calc(100% - var(--groups-fade-end)),
+    transparent
+  );
+  -webkit-mask-image: var(--groups-fade);
+  mask-image: var(--groups-fade);
+}
+.library-groups[data-scroll-start] {
+  --groups-fade-start: 56px;
+}
+.library-groups[data-scroll-end] {
+  --groups-fade-end: 56px;
 }
 .library-groups button {
   flex: none;

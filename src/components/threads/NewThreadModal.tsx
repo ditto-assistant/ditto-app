@@ -254,6 +254,10 @@ export function NewThreadModal() {
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
   const noteEdits = createNoteEdits()
   const [isSaving, setIsSaving] = createSignal(false)
+  // Saves the model picked in AgentModelField; null while none waits.
+  const [saveModel, setSaveModel] = createSignal<(() => Promise<void>) | null>(
+    null
+  )
   const [searchTerm, setSearchTerm] = createSignal("")
   const [noteText, updateNoteText] = createSignal("")
   const [noteNeedsAction, setNoteNeedsAction] = createSignal(false)
@@ -320,7 +324,8 @@ export function NewThreadModal() {
     !isEditingChat() &&
     agentNameTooLong(title()) &&
     !(isEditing() && title().trim() === savedFields().title)
-  const hasUnsavedEdits = () => {
+  const hasUnsavedEdits = () => !!saveModel() || hasEditsBesidesModel()
+  const hasEditsBesidesModel = () => {
     if (!isEditing()) return true
     const saved = savedFields()
     if (title().trim() !== saved.title) return true
@@ -600,6 +605,7 @@ export function NewThreadModal() {
     setAvatarCustomized(false)
     setCreateWithoutName(false)
     setFailure(null)
+    setSaveModel(null)
     setMatchedAgentId(null)
     setCapabilityDialog(null)
     setEditorKgID(undefined)
@@ -698,6 +704,7 @@ export function NewThreadModal() {
       if (!finishNotes(notes())) return
       flush()
     }
+    const onlyModelChanged = !hasEditsBesidesModel()
     const editing = isEditing()
     const editingChat = isEditingChat()
     // Saving disables the form, which drops focus from the control in use.
@@ -844,6 +851,13 @@ export function NewThreadModal() {
               }
             : {}),
         })
+        // Saved from here on: if the avatar or model fails below, discarding
+        // must not claim to undo these.
+        setSavedFields({
+          title: title().trim(),
+          details: details(),
+          tools: currentTools(),
+        })
         let avatarSaveFailed = false
         const targetAgentId = matchedAgentId()
         if (avatarChanged() && targetAgentId) {
@@ -872,11 +886,35 @@ export function NewThreadModal() {
           }
         }
         assertCurrent()
+        let modelError: unknown
+        try {
+          await saveModel()?.()
+        } catch (error) {
+          modelError = error ?? new Error("Could not save agent model")
+          console.warn("[agentModel]", error)
+        }
+        assertCurrent()
 
         track("threads", {
           action: "update",
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
+        if (modelError) {
+          // The picked model stays, so Save changes tries it again.
+          showSaveFailure(
+            t(
+              avatarSaveFailed
+                ? msg(
+                    "Saved agent details, but couldn’t update the avatar or model"
+                  )
+                : onlyModelChanged
+                  ? msg("Couldn't change this agent's model")
+                  : msg("Saved agent details, but couldn’t change the model")
+            ),
+            toUserFacingError(modelError, t).message
+          )
+          return
+        }
         if (avatarSaveFailed) {
           showSaveFailure(
             t(msg("Saved agent details, but couldn’t update the avatar"))
@@ -1580,6 +1618,7 @@ export function NewThreadModal() {
                       threadId={session().id}
                       kgId={activeKgID() ?? ""}
                       leave={requestClose}
+                      onPendingChange={(save) => setSaveModel(() => save)}
                       onMoved={() => {
                         const movedAgentId =
                           sessionAgentId(session()) || session().id

@@ -138,10 +138,6 @@ vi.mock("@/hooks/useChatAgents", () => ({
     data: { agents: mockAgents },
   }),
 }))
-vi.mock("@/lib/toast", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}))
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 vi.mock("@/components/model-preferences/ModelPicker", () => ({
   ModelPicker: (props: {
     defaultLabel?: string
@@ -181,13 +177,23 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: vi.fn(),
 }))
 
+/** What the editor's Save changes would run, null while nothing waits. */
+let savePending: (() => Promise<void>) | null = null
+
 function renderField(leave?: (open: () => void) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentModelField threadId="agent-1" kgId="" leave={leave} />
+      <AgentModelField
+        threadId="agent-1"
+        kgId=""
+        leave={leave}
+        onPendingChange={(save) => {
+          savePending = save
+        }}
+      />
     </QueryClientProvider>
   ))
 }
@@ -195,6 +201,7 @@ function renderField(leave?: (open: () => void) => void) {
 describe("AgentModelField", () => {
   beforeEach(() => {
     requests.length = 0
+    savePending = null
     stored = ""
     unavailable = false
     loadFailed = false
@@ -334,17 +341,42 @@ describe("AgentModelField", () => {
     }
   )
 
-  it("preserves focus moved elsewhere before the model save finishes", async () => {
+  it("keeps a picked model unsaved until the editor saves it (DITTO-5167)", async () => {
     renderField()
     fireEvent.click(await screen.findByRole("button", { name: "Change" }))
-    const pick = await screen.findByRole("button", { name: "Pick GPT-6" })
-    const move = screen.getByRole("button", { name: "Move…" })
-    pick.focus()
-    fireEvent.click(pick)
-    move.focus()
-    await waitFor(() => expect(pick).not.toBeInTheDocument())
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-    expect(move).toHaveFocus()
+    fireEvent.click(await screen.findByRole("button", { name: "Pick GPT-6" }))
+    await waitFor(() => expect(savePending).not.toBeNull())
+    expect(screen.getByTestId("agent-model-effective")).toHaveTextContent(
+      "GPT-6"
+    )
+    expect(requests.every((request) => request.method === "GET")).toBe(true)
+
+    // Going back to what is saved leaves nothing to save.
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Use account default" })
+    )
+    await waitFor(() => expect(savePending).toBeNull())
+    expect(screen.getByTestId("agent-model-source")).toHaveTextContent(
+      /^Account default$/
+    )
+    expect(requests.every((request) => request.method === "GET")).toBe(true)
+  })
+
+  it("keeps the picked model for another try when saving it fails", async () => {
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Pick GPT-6" }))
+    await waitFor(() => expect(savePending).not.toBeNull())
+    loadFailed = true
+    await expect(savePending!()).rejects.toThrow()
+    expect(savePending).not.toBeNull()
+    expect(screen.getByTestId("agent-model-effective")).toHaveTextContent(
+      "GPT-6"
+    )
+    loadFailed = false
+    await savePending!()
+    await waitFor(() => expect(savePending).toBeNull())
+    expect(stored).toBe("openai/gpt-6")
   })
 
   it("sets an override for this agent and clears it back to the account default", async () => {
@@ -361,6 +393,7 @@ describe("AgentModelField", () => {
         "GPT-6"
       )
     )
+    await savePending!()
     expect(requests).toContainEqual({
       url: expect.stringContaining("/api/v5/chat-agents/agent-1/model?kg="),
       method: "PUT",
@@ -378,6 +411,7 @@ describe("AgentModelField", () => {
         /^Account default$/
       )
     )
+    await savePending!()
     expect(requests.some((request) => request.method === "DELETE")).toBe(true)
     expect(screen.getByTestId("agent-model-effective")).toHaveTextContent(
       "Claude Opus 5.5"
@@ -411,9 +445,11 @@ describe("AgentModelField", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Pick GPT-6" }))
-    expect(requests.some((r) => r.method === "PUT")).toBe(false)
+    expect(savePending).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Pick DeepSeek TEE" }))
+    await waitFor(() => expect(savePending).not.toBeNull())
+    await savePending!()
     await waitFor(() =>
       expect(requests).toContainEqual({
         url: expect.stringContaining("/api/v5/chat-agents/agent-1/model?kg="),

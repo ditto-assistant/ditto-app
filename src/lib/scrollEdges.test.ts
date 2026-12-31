@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { watchBottomEdge, watchTableEdges } from "./scrollEdges"
+import { watchBottomEdge, watchSideEdges, watchTableEdges } from "./scrollEdges"
 
 let observed: Element[] = []
 let resize: (targets: Element[]) => void = () => {}
@@ -76,6 +76,31 @@ describe("watchTableEdges", () => {
     table.dispatchEvent(new Event("scroll"))
     expect(disconnect).toHaveBeenCalled()
     expect(marks(table)).toEqual([false, false])
+  })
+})
+
+describe("watchSideEdges", () => {
+  it("marks the edges a row goes on past, as it scrolls and gains items", async () => {
+    const row = document.createElement("div")
+    // jsdom has no layout.
+    Object.defineProperty(row, "clientWidth", { value: 340 })
+    Object.defineProperty(row, "scrollWidth", { value: 340, writable: true })
+    const stop = watchSideEdges(row)
+    expect(marks(row)).toEqual([false, false])
+
+    Object.assign(row, { scrollWidth: 476 })
+    row.append(document.createElement("button"))
+    await Promise.resolve()
+    expect(marks(row)).toEqual([false, true])
+
+    row.scrollLeft = 136
+    row.dispatchEvent(new Event("scroll"))
+    expect(marks(row)).toEqual([true, false])
+
+    stop()
+    row.scrollLeft = 0
+    row.dispatchEvent(new Event("scroll"))
+    expect(marks(row)).toEqual([true, false])
   })
 })
 

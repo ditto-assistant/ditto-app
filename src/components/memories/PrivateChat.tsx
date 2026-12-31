@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button"
 import ComposerFrame from "@/components/shell/ComposerFrame"
 import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
 import type { ComposerTextElement } from "@/lib/chat/composerField"
-import type { privateSession } from "@/lib/sovereign/privateSession"
+import {
+  LocalModelUnavailableError,
+  type privateSession,
+} from "@/lib/sovereign/privateSession"
 
 import {
   ApprovalRequired,
@@ -21,11 +24,33 @@ import { sovereignPlatform } from "@/hooks/useSovereignMemory"
 import { DittoBackendError } from "@/types/errors"
 type Session = Pick<ReturnType<typeof privateSession>, "ask" | "history">
 /** What a person can do about a failed chat: check this device, wait for the
- * model provider, or look at the paired desktop. */
-type Failure = "device" | "provider" | "desktop"
+ * model provider, look at the paired desktop, or fix the local model runtime. */
+type Failure =
+  | "device"
+  | "provider"
+  | "desktop"
+  | "local_model"
+  | "local_desktop_required"
+  | "local_context"
+  | "local_failed"
+  | "local_empty"
 // No provider that keeps nothing: found while asking, or in the check before it.
 const NO_PROVIDER = ["private_answer_unavailable", "sovereign_model_not_zdr"]
 function failureOf(error: unknown): Failure {
+  if (error instanceof LocalModelUnavailableError) {
+    switch (error.code) {
+      case "sovereign_local_desktop_required":
+        return "local_desktop_required"
+      case "sovereign_local_context_exceeded":
+        return "local_context"
+      case "sovereign_local_model_failed":
+        return "local_failed"
+      case "sovereign_local_empty_answer":
+        return "local_empty"
+      default:
+        return "local_model"
+    }
+  }
   if (error instanceof DesktopPaused) return "desktop"
   const code = error instanceof DittoBackendError ? error.payload.code : ""
   return code && NO_PROVIDER.includes(code) ? "provider" : "device"
@@ -161,6 +186,51 @@ export function SovereignConversation(props: {
         </div>
       </div>
       <div class="primary-compose-shell mx-auto w-full max-w-3xl p-3">
+        <Show when={failure() === "local_model"}>
+          <p role="alert">
+            <T>
+              Your local model runtime is not running. Start a downloaded local
+              model in Settings under Sovereign Memory, then send again. Ditto
+              never falls back to cloud models in local mode.
+            </T>
+          </p>
+        </Show>
+        <Show when={failure() === "local_desktop_required"}>
+          <p role="alert">
+            <T>
+              Local model answers require a compatible Ditto Desktop app. Open
+              or update Ditto Desktop on this device, then send again. Ditto
+              never falls back to cloud models in local mode.
+            </T>
+          </p>
+        </Show>
+        <Show when={failure() === "local_context"}>
+          <p role="alert">
+            <T>
+              This conversation exceeded your local model’s context limit. Start
+              a new thread or shorten your message, then send again. Ditto never
+              falls back to cloud models in local mode.
+            </T>
+          </p>
+        </Show>
+        <Show when={failure() === "local_failed"}>
+          <p role="alert">
+            <T>
+              Your local model returned an error while answering. Check the
+              local model runtime in Settings under Sovereign Memory and try
+              again. Ditto never falls back to cloud models in local mode.
+            </T>
+          </p>
+        </Show>
+        <Show when={failure() === "local_empty"}>
+          <p role="alert">
+            <T>
+              Your local model returned an empty reply. Try sending your message
+              again or switch local models in Settings under Sovereign Memory.
+              Ditto never falls back to cloud models in local mode.
+            </T>
+          </p>
+        </Show>
         <Show when={failure() === "desktop"}>
           <p role="alert">
             <T>

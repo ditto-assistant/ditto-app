@@ -1,5 +1,7 @@
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   BookOpen,
   Braces,
   ChevronDown,
@@ -2900,11 +2902,13 @@ export const RecipeForm: Component<{
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <p class="text-xs text-muted-foreground">
-            Click a step to edit it below. Hover the spine for the{" "}
-            <strong>+</strong> to add a step; drag a step's port onto another to
-            branch, loop, or fan out.
+            {t(
+              msg(
+                "Select a step to edit it. Use the + between two steps to add one there."
+              )
+            )}
           </p>
-          <div class="flex shrink-0 items-center gap-2">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
             <Show
               when={
                 projectedRunCost().agentic > 0 ||
@@ -2961,7 +2965,7 @@ export const RecipeForm: Component<{
                 type="button"
                 aria-label="Canvas view"
                 aria-pressed={density() === "canvas" ? "true" : "false"}
-                class={`rounded p-1 ${density() === "canvas" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+                class={`inline-flex items-center justify-center rounded p-1 ${density() === "canvas" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                 onClick={() => setDensity("canvas")}
               >
                 <LayoutGrid size={14} />
@@ -2970,7 +2974,7 @@ export const RecipeForm: Component<{
                 type="button"
                 aria-label="Compact list view"
                 aria-pressed={density() === "compact" ? "true" : "false"}
-                class={`rounded p-1 ${density() === "compact" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+                class={`inline-flex items-center justify-center rounded p-1 ${density() === "compact" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                 onClick={() => setDensity("compact")}
               >
                 <List size={14} />
@@ -3251,7 +3255,7 @@ const StepInspector: Component<{
             disabled={!props.canMove || props.index <= 0}
             onClick={() => props.onMove(-1)}
           >
-            ↑
+            <ArrowUp size={14} />
           </Button>
           <Button
             type="button"
@@ -3263,7 +3267,7 @@ const StepInspector: Component<{
             disabled={!props.canMove || props.index === props.total - 1}
             onClick={() => props.onMove(1)}
           >
-            ↓
+            <ArrowDown size={14} />
           </Button>
           <Button
             type="button"

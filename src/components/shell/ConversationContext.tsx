@@ -27,6 +27,7 @@ import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
+import { watchSideEdges } from "@/lib/scrollEdges"
 import {
   fileGroup,
   groupCounts,
@@ -52,6 +53,7 @@ export default function ConversationContext(props: {
   const t = useT()
   const [filter, setFilter] = createSignal("")
   const [limit, setLimit] = createSignal(4)
+  let groupRow: HTMLDivElement | undefined
   const links = () => props.view === "links"
   const stored = useAgentArtifactsInfinite(
     () => props.threadId,
@@ -64,6 +66,8 @@ export default function ConversationContext(props: {
     () => {
       setFilter("")
       setLimit(4)
+      // The same row now holds other groups: start at the picked "Recent".
+      if (groupRow) groupRow.scrollLeft = 0
     }
   )
   const loadWithFocus = async (
@@ -210,7 +214,13 @@ export default function ConversationContext(props: {
           onClick={followDesktopLink}
         >
           <Show when={groups().length > 1}>
-            <div class="library-groups">
+            <div
+              class="library-groups"
+              ref={(row) => {
+                groupRow = row
+                watchSideEdges(row)
+              }}
+            >
               <button
                 type="button"
                 aria-pressed={!filter() ? "true" : "false"}

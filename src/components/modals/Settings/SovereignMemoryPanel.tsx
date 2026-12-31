@@ -16,7 +16,9 @@ import SovereignRestoreForm from "@/components/sovereign/SovereignRestoreForm"
 import SovereignSpaces, {
   SovereignSpacesIntro,
 } from "@/components/sovereign/SovereignSpaces"
+import { SovereignLocalModelsCard } from "@/components/sovereign/SovereignLocalModelsCard"
 import { sovereignErrorMessage } from "@/components/sovereign/sovereignErrors"
+import type { SovereignInferenceMode } from "@/lib/sovereign/privateSession"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -100,6 +102,19 @@ export default function SovereignMemoryPanel() {
   const headingId = createUniqueId()
   const [spacesSetup, setSpacesSetup] = createSignal(false)
   const [revoking, setRevoking] = createSignal<string | null>(null)
+  const [inferenceModeOverride, setInferenceModeOverride] =
+    createSignal<SovereignInferenceMode | null>(null)
+  const desktopLocalAvailable = () =>
+    typeof window !== "undefined" &&
+    Boolean(window.dittoDesktop?.capabilities?.localModelsStatus)
+  const inferenceMode = createMemo<SovereignInferenceMode | undefined>(() => {
+    const override = inferenceModeOverride()
+    if (override) return override
+    const saved = localData()?.inferenceMode
+    if (saved) return saved
+    if (desktopLocalAvailable() && local.isPending) return undefined
+    return "cloud_zdr"
+  })
 
   const localDeviceId = () => localData()?.deviceId ?? null
   const devices = createMemo(() => {
@@ -232,7 +247,7 @@ export default function SovereignMemoryPanel() {
                   <T>Sovereign</T>
                 </Badge>
               </div>
-              <DataFlowContract />
+              <DataFlowContract inferenceMode={inferenceMode()} />
             </div>
           </Show>
           <Show when={localData()?.platform === "web"}>
@@ -422,6 +437,10 @@ export default function SovereignMemoryPanel() {
           >
             <EnclaveStatusCard status={statusData()!} />
           </Show>
+
+          <Show when={sovereign()}>
+            <SovereignLocalModelsCard onModeChange={setInferenceModeOverride} />
+          </Show>
         </Show>
       </section>
     </Show>
@@ -463,7 +482,7 @@ function ContractLine(props: {
 }
 
 /** The three-line Data Flow Contract: what holds keys, data and the model. */
-function DataFlowContract() {
+function DataFlowContract(props: { inferenceMode?: SovereignInferenceMode }) {
   const t = useT()
   return (
     <div class="space-y-2" data-testid="sovereign-data-flow">
@@ -487,11 +506,21 @@ function DataFlowContract() {
         testId="sovereign-flow-inference"
         icon={<Cpu class="size-4" aria-hidden="true" />}
         label={t(msg("Inference"))}
-        text={t(
-          msg(
-            "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from."
-          )
-        )}
+        text={
+          props.inferenceMode === "local"
+            ? t(
+                msg(
+                  "Local model mode is on. Private chats run strictly on this computer over loopback with zero cloud model calls."
+                )
+              )
+            : props.inferenceMode === "cloud_zdr"
+              ? t(
+                  msg(
+                    "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from."
+                  )
+                )
+              : t(msg("Checking inference mode…"))
+        }
       />
     </div>
   )

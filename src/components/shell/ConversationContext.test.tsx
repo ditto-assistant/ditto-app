@@ -205,6 +205,42 @@ describe("compact conversation details", () => {
       "https://example.com/ref"
     )
   })
+  it("starts the row of groups over when the tab changes", async () => {
+    mocks.messages = [
+      message({
+        input: [
+          {
+            type: "text",
+            content:
+              "https://a.com https://b.com [P](ditto://artifact/a/1) [Q](ditto://artifact/a/2)",
+          },
+          {
+            type: "text/csv",
+            content: "https://cdn.example/n.csv",
+            artifactId: "n",
+            originalFilename: "n.csv",
+          },
+        ],
+      }),
+    ]
+    const [view, setView] = createSignal<"files" | "links">("files")
+    const { container } = render(() => (
+      <ConversationContext threadId="main" view={view()} />
+    ))
+    const row = () => container.querySelector(".library-groups")!
+    row().scrollLeft = 80
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Spreadsheets 1" })
+    )
+    expect(row().scrollLeft).toBe(80)
+    setView("links")
+    flush()
+    expect(screen.getByRole("button", { name: "Recent" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(row().scrollLeft).toBe(0)
+  })
   it("lists stored files once beside the ones the messages mention", async () => {
     mocks.messages = [
       message({
