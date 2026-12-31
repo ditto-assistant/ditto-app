@@ -96397,6 +96397,26 @@
     "Run workflows with the information they need": {
       "hash": "404d2f56e16a7690",
       "source": "Run workflows with the information they need"
+    },
+    "A smoother way to start a conversation": {
+      "hash": "a7419cda7af9ca78",
+      "source": "A smoother way to start a conversation"
+    },
+    "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click.": {
+      "hash": "a97cbb01189e7423",
+      "source": "Click an agent in the sidebar and the message box is ready for your prompt, so you can begin typing without an extra click."
+    },
+    "Keep long launcher prompts in view": {
+      "hash": "220f9f9a76d1abc8",
+      "source": "Keep long launcher prompts in view"
+    },
+    "Start typing right after choosing an agent": {
+      "hash": "05401a28c40ade39",
+      "source": "Start typing right after choosing an agent"
+    },
+    "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing.": {
+      "hash": "52984420c9369745",
+      "source": "The Ditto Desktop launcher now grows to fit longer prompts, giving you more room to review what you’re writing."
     }
   }
 }
