@@ -1,4 +1,4 @@
-import { createSignal, onSettled, Show, untrack } from "solid-js"
+import { createMemo, Show, untrack } from "solid-js"
 import type { TodoEvent } from "@/api/todos"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -10,6 +10,7 @@ import { TodoAction } from "./TodoGlyph"
 import { parseScreenshot, ScreenshotPreview } from "./TodoScreenshot"
 import { ImportedEvent, LinkedText } from "./TodoSource"
 import { isComposingKey } from "@/lib/isComposingKey"
+import { todoDraft, updateCommentEdit } from "@/lib/todoDrafts"
 
 /** Cmd+Enter or Ctrl+Enter sends the form a comment field is in. */
 export function submitOnModEnter(
@@ -30,14 +31,14 @@ export function TodoActivityEntry(props: {
   todoId: string
   event: TodoEvent
   writable: boolean
-  onEditingChange: (active: boolean) => void
   onDelete: (commentId: string) => void
 }) {
   const t = useT()
   const { user } = useAuth()
-  const [editing, setEditing] = createSignal(false)
+  const uid = untrack(() => user()?.uid)
   const holdFocus = useFocusHold()
   let editAction: HTMLElement | undefined
+  let field: HTMLTextAreaElement | undefined
   const screenshot = () =>
     props.event.field === "comment" && props.graph.startsWith("app_")
       ? parseScreenshot(props.event.to)
@@ -46,9 +47,17 @@ export function TodoActivityEntry(props: {
     props.writable && !!user()?.uid && props.event.actorUid === user()?.uid
       ? props.event.commentId
       : undefined
-  const close = () => {
-    setEditing(false)
-    holdFocus(() => editAction)
+  // Kept outside the row, so leaving the to-do doesn't lose it.
+  const edit = createMemo(() => {
+    const id = ownComment()
+    return id ? todoDraft(uid, props.todoId).comments?.[id] : undefined
+  })
+  const open = () => {
+    const id = ownComment()
+    if (!id) return
+    const text = props.event.to ?? ""
+    updateCommentEdit(uid, props.todoId, id, () => ({ text, original: text }))
+    holdFocus(() => field, {})
   }
   const deleteAction = () => (
     <Show when={ownComment()}>
@@ -87,7 +96,7 @@ export function TodoActivityEntry(props: {
                   </span>
                 </Show>
               </div>
-              <Show when={!editing() && ownComment()}>
+              <Show when={!edit() && ownComment()}>
                 <div class="flex shrink-0">
                   {/* A screenshot comment holds only a file ID. */}
                   <Show when={!screenshot()}>
@@ -97,7 +106,7 @@ export function TodoActivityEntry(props: {
                       ref={(el) => {
                         editAction = el
                       }}
-                      onClick={() => setEditing(true)}
+                      onClick={open}
                     />
                   </Show>
                   {deleteAction()}
@@ -105,7 +114,7 @@ export function TodoActivityEntry(props: {
               </Show>
             </div>
             <Show
-              when={editing() && ownComment()}
+              when={edit() && ownComment()}
               fallback={
                 <Show
                   keyed
@@ -134,9 +143,12 @@ export function TodoActivityEntry(props: {
                 <CommentEditor
                   todoId={props.todoId}
                   commentId={commentId()}
-                  text={props.event.to ?? ""}
-                  onClose={close}
-                  onEditingChange={props.onEditingChange}
+                  draft={edit()?.text ?? ""}
+                  original={edit()?.original ?? ""}
+                  ref={(el) => {
+                    field = el
+                  }}
+                  onClose={() => holdFocus(() => editAction)}
                 />
               )}
             </Show>
@@ -162,36 +174,33 @@ export function TodoActivityEntry(props: {
 function CommentEditor(props: {
   todoId: string
   commentId: string
-  text: string
+  draft: string
+  original: string
+  ref: (el: HTMLTextAreaElement) => void
   onClose: () => void
-  onEditingChange: (active: boolean) => void
 }) {
-  onSettled(() => {
-    props.onEditingChange(true)
-    return () => props.onEditingChange(false)
-  })
   const t = useT()
   const { user } = useAuth()
   const expectedUserID = user()?.uid
   const edit = useEditTodoComment()
   const holdFocus = useFocusHold()
-  const original = untrack(() => props.text)
-  const [draft, setDraft] = createSignal(original)
-  let field: HTMLTextAreaElement | undefined
-  holdFocus(() => field, {})
+  const todoId = untrack(() => props.todoId)
+  const commentId = untrack(() => props.commentId)
+  const change = (next: Parameters<typeof updateCommentEdit>[3]) =>
+    updateCommentEdit(expectedUserID, todoId, commentId, next)
   const ready = () =>
-    !edit.isPending && !!draft().trim() && draft() !== original
+    !edit.isPending && !!props.draft.trim() && props.draft !== props.original
   const save = async (event: SubmitEvent) => {
     event.preventDefault()
     if (!expectedUserID || user()?.uid !== expectedUserID || !ready()) return
     const pressed = pressedControl()
+    const body = props.draft
     try {
-      await edit.mutate({
-        id: props.todoId,
-        commentId: props.commentId,
-        body: draft(),
-        expectedUserID,
-      })
+      await edit.mutate({ id: todoId, commentId, body, expectedUserID })
+      // Anything typed since, after leaving and coming back, stays open.
+      change((kept) =>
+        !kept || kept.text === body ? undefined : { ...kept, original: body }
+      )
       props.onClose()
     } catch {
       // The mutation reports the error. Keep the text for another try.
@@ -201,14 +210,15 @@ function CommentEditor(props: {
   return (
     <form class="space-y-2 pt-1" onSubmit={save}>
       <textarea
-        ref={(el) => {
-          field = el
-        }}
+        ref={props.ref}
         class="w-full rounded-md border p-2 text-sm"
         rows={3}
         aria-label={t(msg("Edit comment"))}
-        value={draft()}
-        onInput={(e) => setDraft(e.currentTarget.value)}
+        value={props.draft}
+        onInput={(e) => {
+          const text = e.currentTarget.value
+          change((kept) => kept && { ...kept, text })
+        }}
         onKeyDown={submitOnModEnter}
         readonly={edit.isPending}
       />
@@ -221,7 +231,10 @@ function CommentEditor(props: {
           type="button"
           variant="secondary"
           disabled={edit.isPending}
-          onClick={() => props.onClose()}
+          onClick={() => {
+            change(() => undefined)
+            props.onClose()
+          }}
         >
           <T>Cancel</T>
         </Button>

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { forgetTodoDrafts } from "@/lib/todoDrafts"
 import type { Todo } from "@/api/todos"
 import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import { requestTodoBoard } from "@/hooks/useHomeScreen"
@@ -153,6 +154,10 @@ vi.mock("@/hooks/useTodos", () => ({
   useAddTodoLink: () => ({ mutate: mocks.addLink, isPending: false }),
   useRemoveTodoLink: () => ({ mutate: mocks.removeLink, isPending: false }),
 }))
+
+afterEach(() => {
+  for (const uid of ["alice", "bob"]) forgetTodoDrafts(uid)
+})
 
 describe("groupTodos", () => {
   it("files every item under its status and an unknown status under open", () => {

@@ -57,6 +57,13 @@ import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 import { isComposingKey } from "@/lib/isComposingKey"
+import {
+  dropUntouchedEdits,
+  type TodoDraft,
+  todoDraft,
+  updateCommentEdit,
+  updateTodoDraft,
+} from "@/lib/todoDrafts"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
 // has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
@@ -353,13 +360,23 @@ function Board(props: {
   const holdFocus = useFocusHold()
   let heading: HTMLHeadingElement | undefined
   let newTodo: HTMLInputElement | undefined
-  const [draft, setDraft] = createSignal(
+  const { user } = useAuth()
+  const uid = untrack(() => user()?.uid)
+  // A pull request's own follow-up isn't the board's half-typed to-do.
+  const [followUp, setFollowUp] = createSignal(
     props.pull
       ? t(msg("Follow up on {{pr}}"), {
           pr: props.pull.replace("https://github.com/", ""),
         })
       : ""
   )
+  const newTodoKey = `new:${props.graph}`
+  const draft = () =>
+    props.pull ? followUp() : (todoDraft(uid, newTodoKey).title ?? "")
+  const setDraft = (title: string) => {
+    if (props.pull) setFollowUp(title)
+    else updateTodoDraft(uid, newTodoKey, (kept) => ({ ...kept, title }))
+  }
 
   const grouped = createMemo(() => groupTodos(visible()))
   // A filtered card with an unsaved edit, link or comment keeps its editor,
@@ -420,7 +437,8 @@ function Board(props: {
     },
     // Back in the box to correct or send again, unless the next one is there.
     onFailed: ({ title, notes }) => {
-      if (draft().trim()) return false
+      // A signed-out account's text must not be kept again.
+      if (user()?.uid !== uid || draft().trim()) return false
       setDraft(title)
       setPull(notes)
       return true
@@ -499,6 +517,7 @@ function Board(props: {
         const near = cardsNear(item)
         try {
           await remove.mutate({ id })
+          updateTodoDraft(uid, id, () => ({}))
         } catch {
           // notifyError in the hook shows the reason; the to-do is kept.
           return
@@ -1033,20 +1052,29 @@ function TodoCard(props: {
   const activeGraph = useActiveGraphState()
   const addLink = useAddTodoLink()
   const removeLink = useRemoveTodoLink()
-  const [expanded, setExpanded] = createSignal(props.detail)
-  const [editing, setEditing] = createSignal(false)
-  const [linking, setLinking] = createSignal(false)
-  const [url, setUrl] = createSignal("")
-  const [hasCommentDraft, setHasCommentDraft] = createSignal(false)
-  const [commentEditors, setCommentEditors] = createSignal(0)
-  const hasActivityDraft = () => hasCommentDraft() || commentEditors() > 0
+  const { user } = useAuth()
+  const uid = untrack(() => user()?.uid)
+  const cardKey = untrack(() => props.item.id)
+  const draft = createMemo(() => todoDraft(uid, cardKey))
+  const editing = () => !!draft().edit
+  const url = () => draft().link ?? ""
+  const setUrl = (link: string) =>
+    updateTodoDraft(uid, cardKey, (kept) => ({ ...kept, link }))
+  const hasActivityDraft = () => !!draft().comment || !!draft().comments
   const hasDraft = () =>
     props.writable && (editing() || !!url() || hasActivityDraft())
-  const cardKey = untrack(() => props.item.id)
+  // Text left here earlier is in view again (DITTO-5073).
+  const [expanded, setExpanded] = createSignal(
+    untrack(() => props.detail || hasDraft())
+  )
+  const [linking, setLinking] = createSignal(untrack(() => !!url()))
   createEffect(hasDraft, (active) => {
     props.onDraftChange(cardKey, active)
   })
-  onCleanup(() => props.onDraftChange(cardKey, false))
+  onCleanup(() => {
+    props.onDraftChange(cardKey, false)
+    dropUntouchedEdits(uid, cardKey)
+  })
   const [linkProblem, setLinkProblem] = createSignal<string>()
   let linkField: HTMLInputElement | undefined
   const holdFocus = useFocusHold()
@@ -1073,8 +1101,11 @@ function TodoCard(props: {
     const pressed = pressedControl()
     setLinkProblem(undefined)
     try {
-      await addLink.mutate({ id: props.item.id, url: value })
-      setUrl("")
+      await addLink.mutate({ id: cardKey, url: value })
+      // Anything typed since, after leaving and coming back, stays.
+      updateTodoDraft(uid, cardKey, (kept) =>
+        kept.link?.trim() === value ? { ...kept, link: undefined } : kept
+      )
       setLinking(false)
       holdFocus(() => linkAction)
     } catch (error) {
@@ -1313,11 +1344,7 @@ function TodoCard(props: {
                 : "hidden"
             }
           >
-            <IssueEditor
-              item={props.item}
-              editing={editing()}
-              onEditingChange={setEditing}
-            />
+            <IssueEditor item={props.item} />
             <TodoAction
               ref={(el) => {
                 linkAction = el
@@ -1426,10 +1453,6 @@ function TodoCard(props: {
       <Show when={expanded() || (props.writable && hasActivityDraft())}>
         <Activity
           hidden={!expanded()}
-          onDraftChange={setHasCommentDraft}
-          onEditingChange={(active) =>
-            setCommentEditors((n) => n + (active ? 1 : -1))
-          }
           graph={props.graph}
           id={props.item.id}
           writable={props.writable}
@@ -1444,21 +1467,18 @@ function Activity(props: {
   id: string
   writable: boolean
   hidden: boolean
-  onDraftChange: (active: boolean) => void
-  onEditingChange: (active: boolean) => void
 }) {
   const history = useTodoHistory(props.id)
   const { user } = useAuth()
   const expectedUserID = user()?.uid
   const comment = useCommentTodo()
-  const [draft, setDraft] = createSignal("")
-  createEffect(
-    () => !!draft(),
-    (active) => {
-      props.onDraftChange(active)
-    }
-  )
-  onCleanup(() => props.onDraftChange(false))
+  const todoId = untrack(() => props.id)
+  const draft = () => todoDraft(expectedUserID, todoId).comment ?? ""
+  const setDraft = (text: string) =>
+    updateTodoDraft(expectedUserID, todoId, (kept) => ({
+      ...kept,
+      comment: text,
+    }))
 
   const remove = useDeleteTodoComment()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -1491,6 +1511,7 @@ function Activity(props: {
           // The mutation reports the error; the comment is kept.
           return
         }
+        updateCommentEdit(expectedUserID, todoId, commentId, () => undefined)
         toast.success(t(msg("Comment deleted")))
         // Applies once the dialog has closed.
         holdFocus(() => list)
@@ -1508,9 +1529,13 @@ function Activity(props: {
       return
     // The Comment button is disabled while this runs.
     commentField?.focus()
+    const body = draft()
     try {
-      await comment.mutate({ id: props.id, body: draft(), expectedUserID })
-      setDraft("")
+      await comment.mutate({ id: todoId, body, expectedUserID })
+      // Anything typed since, after leaving and coming back, stays.
+      updateTodoDraft(expectedUserID, todoId, (kept) =>
+        kept.comment === body ? { ...kept, comment: undefined } : kept
+      )
     } catch {
       // The mutation reports the error and preserves the draft.
     }
@@ -1547,7 +1572,6 @@ function Activity(props: {
                 event={entry().event}
                 writable={props.writable}
                 onDelete={confirmDelete}
-                onEditingChange={props.onEditingChange}
               />
             )}
           </For>
@@ -1583,19 +1607,22 @@ function Activity(props: {
   )
 }
 
-function IssueEditor(props: {
-  item: Todo
-  editing: boolean
-  onEditingChange: (editing: boolean) => void
-}) {
+type TodoEdit = NonNullable<TodoDraft["edit"]>
+
+function IssueEditor(props: { item: Todo }) {
   const t = useT()
   const { user } = useAuth()
   const expectedUserID = user()?.uid
   const update = useUpdateTodo()
-  onCleanup(() => props.onEditingChange(false))
-  const [title, setTitle] = createSignal("")
-  const [notes, setNotes] = createSignal("")
-  const [base, setBase] = createSignal({ id: "", title: "", notes: "" })
+  const todoId = untrack(() => props.item.id)
+  const edit = createMemo(() => todoDraft(expectedUserID, todoId).edit)
+  const setEdit = (change: (edit: TodoEdit) => TodoEdit | undefined) =>
+    updateTodoDraft(expectedUserID, todoId, (kept) =>
+      kept.edit ? { ...kept, edit: change(kept.edit) } : kept
+    )
+  const base = () => edit()?.base ?? props.item
+  const title = () => edit()?.title ?? ""
+  const notes = () => edit()?.notes ?? ""
   const holdFocus = useFocusHold()
   let editAction: HTMLElement | undefined
   let titleField: HTMLTextAreaElement | undefined
@@ -1604,29 +1631,27 @@ function IssueEditor(props: {
   const begin = () => {
     openingTitle = true
     // A double-click presses Edit again. Keep what has been typed.
-    if (props.editing) {
+    if (edit()) {
       titleField?.focus()
       return
     }
-    const { id, title, notes } = props.item
-    setBase({ id, title, notes })
-    setTitle(title)
-    setNotes(notes)
-    props.onEditingChange(true)
+    const { title, notes } = props.item
+    updateTodoDraft(expectedUserID, todoId, (kept) => ({
+      ...kept,
+      edit: { title, notes, base: { title, notes } },
+    }))
     // Edit stays on the page, so focus isn't dropped: move it.
     flush()
     titleField?.focus()
   }
   const close = () => {
-    props.onEditingChange(false)
+    setEdit(() => undefined)
     holdFocus(() => editAction)
   }
   // While saving, the refreshed issue is this edit, not someone else's.
   const conflict = () =>
     !update.isPending &&
-    (base().id !== props.item.id ||
-      base().title !== props.item.title ||
-      base().notes !== props.item.notes)
+    (base().title !== props.item.title || base().notes !== props.item.notes)
   const changed = () => title() !== base().title || notes() !== base().notes
   const save = async (event: SubmitEvent) => {
     event.preventDefault()
@@ -1640,16 +1665,23 @@ function IssueEditor(props: {
     )
       return
     const pressed = pressedControl()
+    const saved = { title: title(), notes: notes() }
     try {
       await update.mutate({
-        id: base().id,
+        id: todoId,
         expectedUserID,
         patch: {
-          ...(title() !== base().title ? { title: title() } : {}),
-          ...(notes() !== base().notes ? { notes: notes() } : {}),
+          ...(saved.title !== base().title ? { title: saved.title } : {}),
+          ...(saved.notes !== base().notes ? { notes: saved.notes } : {}),
         },
       })
-      close()
+      // Anything typed since, after leaving and coming back, stays open.
+      setEdit((kept) =>
+        kept.title === saved.title && kept.notes === saved.notes
+          ? undefined
+          : { ...kept, base: saved }
+      )
+      holdFocus(() => editAction)
     } catch {
       // The mutation reports the error. Keep both fields for retry.
       holdFocus(() => pressed)
@@ -1663,13 +1695,13 @@ function IssueEditor(props: {
         icon="pencil"
         label={t(msg("Edit {{name}}"), { name: props.item.title })}
         hint={t(msg("Edit details"))}
-        expanded={props.editing}
+        expanded={!!edit()}
         ref={(el) => {
           editAction = el
         }}
         onClick={begin}
       />
-      <Show when={props.editing}>
+      <Show when={edit()}>
         <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
           <label class="block">
             <T>To-do title</T>
@@ -1681,7 +1713,10 @@ function IssueEditor(props: {
               rows={2}
               value={title()}
               readonly={update.isPending}
-              onInput={(e) => setTitle(e.currentTarget.value)}
+              onInput={(e) => {
+                const title = e.currentTarget.value
+                setEdit((kept) => ({ ...kept, title }))
+              }}
               onKeyDown={(event) => {
                 if (!event.repeat) openingTitle = false
                 else if (openingTitle) preventRepeatedEnter(event)
@@ -1698,7 +1733,10 @@ function IssueEditor(props: {
               rows={6}
               value={notes()}
               readonly={update.isPending}
-              onInput={(e) => setNotes(e.currentTarget.value)}
+              onInput={(e) => {
+                const notes = e.currentTarget.value
+                setEdit((kept) => ({ ...kept, notes }))
+              }}
             />
           </label>
           <Show when={conflict()}>
