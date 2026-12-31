@@ -95489,6 +95489,38 @@
     "Keep buttons visible when an error appears": {
       "hash": "2fdcaf15428bb26c",
       "source": "Keep buttons visible when an error appears"
+    },
+    "Catch schedule end times that have passed": {
+      "hash": "4dd9e7555fad47d2",
+      "source": "Catch schedule end times that have passed"
+    },
+    "In the agent Skills dialog, holding Enter while opening or closing an import or folder section no longer changes the section next to it.": {
+      "hash": "a2490e6d41484adb",
+      "source": "In the agent Skills dialog, holding Enter while opening or closing an import or folder section no longer changes the section next to it."
+    },
+    "Keep Skills sections open": {
+      "hash": "1842be9f297e6ba9",
+      "source": "Keep Skills sections open"
+    },
+    "Open saved pages at the top": {
+      "hash": "202b172ffcee6778",
+      "source": "Open saved pages at the top"
+    },
+    "Prevent held Enter from closing nearby sections": {
+      "hash": "978edb494f80a693",
+      "source": "Prevent held Enter from closing nearby sections"
+    },
+    "Smoother workflow scheduling": {
+      "hash": "6a4c3497ef52613b",
+      "source": "Smoother workflow scheduling"
+    },
+    "The schedule editor now flags an end time that has already passed, so you can correct it before saving.": {
+      "hash": "277aea5a5d22c787",
+      "source": "The schedule editor now flags an end time that has already passed, so you can correct it before saving."
+    },
+    "When you open a page saved from a workflow or recipe, it now starts at the top of the page.": {
+      "hash": "6557605bca1d29d1",
+      "source": "When you open a page saved from a workflow or recipe, it now starts at the top of the page."
     }
   }
 }
