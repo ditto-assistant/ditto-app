@@ -50,6 +50,7 @@ export type ArtifactActionCapabilities = {
    */
   canDownloadFile: boolean
   canPublish: boolean
+  canSmartName: boolean
 }
 
 export type ArtifactCapabilities = ArtifactViewerCapabilities &
@@ -569,6 +570,9 @@ export const artifactActionCapabilities = (
     // Publishable source kinds: markdown, HTML, image, and CSV. The share flow
     // renders CSV server-side as an HTML table (phase 3 of #1885).
     canPublish: markdownSource || sourceKind === "html" || image || csvSource,
+    // A bookmark is a saved exchange titled from its own message. The server
+    // refuses to name one, and it has no rename to fall back on.
+    canSmartName: !isBookmarkArtifact(artifact),
   }
 }
 
