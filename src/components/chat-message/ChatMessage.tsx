@@ -551,6 +551,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // A saved memory sits in the prompt slot, but nobody typed it: it reads from
   // the incoming side, under its source's mark (DITTO-4349).
   const isOwnSide = () => props.isUser && !isAgentMemory()
+  // Text from the message box. Agents and Ditto's own notices write Markdown.
+  const isTyped = () =>
+    isOwnSide() &&
+    props.messageOrigin !== "mcp" &&
+    !props.inference &&
+    !fromVoiceAgent() &&
+    !isDittoNotice({ source: props.source })
   // A connector transcript draws each message as its own bubble. Only the
   // reply's answer is bubbled (`.chat-answer-bubble`); its memories, Details
   // and cards sit unframed above it.
@@ -1242,6 +1249,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <Card
                     class={cn(
                       "chat-message-card min-w-0 max-w-full py-0",
+                      // The quote sits right above the text it belongs to.
+                      replyQuote() && "gap-0",
                       props.isUser
                         ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
                         : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
@@ -1266,7 +1275,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     </Show>
                     <Show when={replyQuote()}>
                       {(reply) => (
-                        <div class="px-3 pt-2.5 sm:px-4 -mb-1">
+                        <div class="px-3 pt-2.5 pb-0! sm:px-4">
                           <MessageReplyQuote
                             reply={reply()}
                             speakerLabel={props.replySpeakerLabel}
@@ -1347,6 +1356,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 keepsLiteralTags={isDittoNotice({
                                   source: props.source,
                                 })}
+                                typed={isTyped()}
                               />
                             }
                           >
@@ -1579,6 +1589,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                               <MarkdownRenderer
                                 math
                                 linkPreviews
+                                typed={isTyped()}
                                 class={
                                   isAssistantBubble() && !!props.content?.trim()
                                     ? "chat-answer-bubble"
@@ -1639,6 +1650,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         genUIEnabled={props.genUIEnabled}
                         kgID={props.kgID}
                         agentId={artifactOwnerAgentId()}
+                        typed={isTyped()}
                       />
                     </Show>
                     <Show
@@ -1669,7 +1681,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer math linkPreviews>
+                      <MarkdownRenderer math linkPreviews typed={isTyped()}>
                         {props.content}
                       </MarkdownRenderer>
                     </Show>

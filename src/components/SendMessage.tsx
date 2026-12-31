@@ -12042,6 +12042,7 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <ReplyPreview
                             text={target().preview || t(msg("Quoted message"))}
+                            typed={target().role === "user"}
                           />
                         </p>
                       </Show>
