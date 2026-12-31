@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep typed messages true to what you wrote",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve punctuation in sent messages and quotes",
+          "description": "Sent messages, replies, and edits now use the same formatting as the message composer. Markdown no longer changes characters in text such as “2*3*4”, “__init__.py”, and “src/**”, and spaced expressions like “2 * 3 * 4” no longer turn italic while you type."
+        }
+      ]
+    }
+  ]
+}
