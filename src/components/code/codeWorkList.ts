@@ -178,12 +178,19 @@ export function buildWorkItems(input: WorkInput): WorkItem[] {
   // One row per pull request, however many of the lists name it. The
   // conversation knows its thread, and a review request decides the state.
   const review = new Set((input.reviewRequested ?? []).map(prKey))
-  const seen = new Set<string>()
-  for (const pr of [
+  const prs = [
     ...(input.conversations ?? []),
     ...(input.reviewRequested ?? []),
     ...(input.authored ?? []),
-  ]) {
+  ]
+  // A conversation may not know when its pull request last changed.
+  const newest = new Map<string, number>()
+  for (const pr of prs) {
+    const id = prKey(pr)
+    newest.set(id, Math.max(newest.get(id) ?? 0, time(pr.updatedAt)))
+  }
+  const seen = new Set<string>()
+  for (const pr of prs) {
     const id = prKey(pr)
     if (seen.has(id)) continue
     seen.add(id)
@@ -203,7 +210,7 @@ export function buildWorkItems(input: WorkInput): WorkItem[] {
         title: pr.title,
         where: "cloud",
         repo: repoFor(pr.repository),
-        at: time(pr.updatedAt),
+        at: newest.get(id) ?? 0,
         source: { kind: "pr", pr },
       })
     )

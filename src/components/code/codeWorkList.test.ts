@@ -93,6 +93,14 @@ describe("buildWorkItems", () => {
     })
   })
 
+  it("dates a pull request by its newest copy", () => {
+    const [item] = buildWorkItems({
+      conversations: [pr({ updatedAt: "" })],
+      authored: [pr({ updatedAt: "2026-12-05T00:00:00Z" })],
+    })
+    expect(item.at).toBe(Date.parse("2026-12-05T00:00:00Z"))
+  })
+
   it("does not reopen a merged pull request that still lists a review request", () => {
     const [item] = buildWorkItems({
       reviewRequested: [pr({})],

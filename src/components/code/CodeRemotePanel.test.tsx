@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Host } from "@/api/sessionControl"
 import type { RemoteSessionRow } from "@/hooks/useRemoteSessionsDirectory"
@@ -186,5 +187,57 @@ describe("CodeRemotePanel", () => {
     ))
 
     expect(await screen.findByText(/No computers connected yet/)).toBeVisible()
+  })
+
+  const strip = () => {
+    const client = makeClient()
+    render(() => (
+      <QueryClientProvider client={client}>
+        <CodeConnectedHostsStrip />
+      </QueryClientProvider>
+    ))
+    return client
+  }
+
+  it("waits for remote sessions before saying nothing is connected", async () => {
+    let settle!: (value: { sessions: RemoteSessionRow[] }) => void
+    mocks.fetch.mockImplementation((url: string) =>
+      url === "/api/v5/hosts"
+        ? Promise.resolve({ hosts: [] })
+        : new Promise((resolve) => {
+            settle = resolve
+          })
+    )
+    const client = strip()
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.state.status)
+          .sort()
+      ).toEqual(["pending", "success"])
+    )
+    flush()
+    expect(screen.queryByText(/No computers connected yet/)).toBeNull()
+    settle({ sessions: [] })
+    expect(await screen.findByText(/No computers connected yet/)).toBeVisible()
+  })
+
+  it("offers a retry when computers cannot be loaded", async () => {
+    let failing = true
+    mocks.fetch.mockImplementation((url: string) => {
+      if (url !== "/api/v5/hosts") return Promise.resolve({ sessions: [] })
+      return failing
+        ? Promise.reject(new Error("down"))
+        : Promise.resolve({ hosts: [hostEntry()] })
+    })
+    strip()
+    const retry = await screen.findByRole("button", { name: "Retry" })
+    expect(screen.queryByText(/No computers connected yet/)).toBeNull()
+    failing = false
+    await fireEvent.click(retry)
+    expect(await screen.findByText("MacBook Pro")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
   })
 })

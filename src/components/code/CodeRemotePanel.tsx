@@ -96,7 +96,9 @@ export function CodeConnectedHostsStrip(): JSX.Element {
         when={
           hosts().length === 0 &&
           sessions().length === 0 &&
-          hostsState.hosts() !== undefined
+          hostsState.hosts() !== undefined &&
+          !directory.isPending() &&
+          !directory.query.isError
         }
       >
         <p class="code-remote-empty">
@@ -104,6 +106,19 @@ export function CodeConnectedHostsStrip(): JSX.Element {
             No computers connected yet. Connect one from Devices to run tasks on
             it and see its sessions here.
           </T>
+        </p>
+      </Show>
+
+      <Show when={hostsState.hosts() === undefined && hostsState.query.isError}>
+        <p class="code-remote-empty" role="status">
+          <T>Couldn’t load computers.</T>{" "}
+          <button
+            type="button"
+            class="code-link"
+            onClick={() => void hostsState.query.refetch()}
+          >
+            <T>Retry</T>
+          </button>
         </p>
       </Show>
 
