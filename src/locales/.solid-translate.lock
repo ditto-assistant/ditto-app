@@ -95517,6 +95517,62 @@
     "Prevent held Enter from closing nearby sections": {
       "hash": "978edb494f80a693",
       "source": "Prevent held Enter from closing nearby sections"
+    },
+    "A to-do’s page now shows its parent epic and the to-dos under it, so you can see related work without returning to the board.": {
+      "source": "A to-do’s page now shows its parent epic and the to-dos under it, so you can see related work without returning to the board.",
+      "hash": "505786b5f6f0d570"
+    },
+    "Catch schedule end times that have passed": {
+      "source": "Catch schedule end times that have passed",
+      "hash": "4dd9e7555fad47d2"
+    },
+    "Open saved pages at the top": {
+      "source": "Open saved pages at the top",
+      "hash": "202b172ffcee6778"
+    },
+    "Retry Space invitation lookups": {
+      "source": "Retry Space invitation lookups",
+      "hash": "a4a4cd63388a81ed"
+    },
+    "See how a to-do fits into its epic": {
+      "source": "See how a to-do fits into its epic",
+      "hash": "79655d9e4368a0e9"
+    },
+    "See when an invitation lookup fails": {
+      "source": "See when an invitation lookup fails",
+      "hash": "32bfdb1e845fdbb0"
+    },
+    "Settings now shows when a Space invitation lookup fails and lets you retry it.": {
+      "source": "Settings now shows when a Space invitation lookup fails and lets you retry it.",
+      "hash": "52fa9be5c1143ecf"
+    },
+    "Smoother workflow scheduling": {
+      "source": "Smoother workflow scheduling",
+      "hash": "6a4c3497ef52613b"
+    },
+    "The schedule editor now flags an end time that has already passed, so you can correct it before saving.": {
+      "source": "The schedule editor now flags an end time that has already passed, so you can correct it before saving.",
+      "hash": "277aea5a5d22c787"
+    },
+    "View an epic and its to-dos together": {
+      "source": "View an epic and its to-dos together",
+      "hash": "6082cfc681fee382"
+    },
+    "When you open a page saved from a workflow or recipe, it now starts at the top of the page.": {
+      "source": "When you open a page saved from a workflow or recipe, it now starts at the top of the page.",
+      "hash": "6557605bca1d29d1"
+    },
+    "Recognize chats by their own pictures": {
+      "hash": "2c10ddfb9252a702",
+      "source": "Recognize chats by their own pictures"
+    },
+    "See each chat's picture in the launcher": {
+      "hash": "0a08cb08b5e77450",
+      "source": "See each chat's picture in the launcher"
+    },
+    "The Ditto Desktop launcher now shows each chat's own picture, or its color when no picture is available, making chats easier to tell apart.": {
+      "hash": "36f9d4994e13dbf4",
+      "source": "The Ditto Desktop launcher now shows each chat's own picture, or its color when no picture is available, making chats easier to tell apart."
     }
   }
 }
