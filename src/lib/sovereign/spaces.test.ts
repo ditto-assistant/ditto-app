@@ -460,6 +460,31 @@ describe("an agent in a space", () => {
     })
   })
 
+  it("has no access when approvals disagree about its keys", async () => {
+    const setup = await setUp()
+    const { agent, grant } = await approved(setup)
+    const imposter = await newAgent()
+    const other = await buildAgentGrant({
+      uid,
+      device: (await setup.store.loadDevice(uid))!,
+      namespaceId: setup.namespaceId,
+      epoch: 1,
+      epochKey: randomBytes(32),
+      agent: { ...imposter.keys, agentId: agent.keys.agentId },
+    })
+    const real = grant()
+    await setup.relay.agentPush(
+      await agent.seal(real, setup.namespaceId, [{ id: "x", value: {} }])
+    )
+    for (const rows of [
+      [real, other],
+      [other, real],
+    ]) {
+      setup.relay.state.agents = rows
+      expect(await listSpaceAgents(setup.space)).toEqual([])
+    }
+  })
+
   it("is read again once it is approved again", async () => {
     const setup = await setUp()
     const state = await setup.store.loadState(uid)

@@ -226,7 +226,7 @@ export default function SovereignMemoryPanel() {
             <div class="space-y-3" data-testid="sovereign-main-memory">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h4 class="m-0 text-sm font-semibold">
-                  <T>Main memory</T>
+                  <T>Personal Space</T>
                 </h4>
                 <Badge variant="success" data-testid="sovereign-tier">
                   <T>Sovereign</T>

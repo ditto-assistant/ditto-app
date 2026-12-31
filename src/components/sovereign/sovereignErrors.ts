@@ -136,7 +136,6 @@ export function sovereignErrorMessage(
           )
         )
       case "unknown_space":
-      case "no_epoch_key":
         return t(
           msg(
             "This device doesn't have this space's keys yet. Open Ditto on the device where you made the space, then try again."

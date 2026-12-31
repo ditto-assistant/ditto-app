@@ -113,7 +113,7 @@ export function SovereignConversation(props: {
   return (
     <div class="flex min-h-0 flex-1 flex-col">
       <div class="mx-auto flex w-full max-w-3xl items-center justify-end gap-2 px-4 text-xs text-muted-foreground">
-        <T>Main memory</T>
+        <T>Personal Space</T>
         <Button size="sm" variant="ghost" onClick={props.lock}>
           <Show when={props.remote} fallback={<T>Lock</T>}>
             <T>Disconnect</T>

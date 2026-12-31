@@ -199,7 +199,9 @@ export default function EncryptionSetupCard() {
       if (!s) return null
       const st = memoryEncryptionStatus(s)
       if (st === "done" || st === "working") return "completed" as const
-      // Main memory is already sovereign, so there is nothing to add to it.
+      // The personal Space is already sovereign, so there is nothing to add to
+      // it. An answer is recorded once, so wait to know.
+      if (sovereignEnabled() && sovereignStatus.isPending) return null
       if (sovereignStatus.isSuccess && sovereignStatus.data?.enrolled)
         return "completed" as const
       if (!canStart(s)) return "skipped" as const

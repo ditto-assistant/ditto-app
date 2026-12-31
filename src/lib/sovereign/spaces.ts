@@ -129,7 +129,7 @@ export async function startSovereignSpace(
       // An earlier try got this far. The pull opens the key sealed to us.
       await pullAndMerge(ctx)
       const state = await ctx.store.loadState(ctx.uid)
-      if (!state.epochs[ns]) throw new VaultError("no_epoch_key")
+      if (!state.epochs[ns]) throw new VaultError("unknown_space")
       state.namespaces[ctx.kgId] = ns
       await ctx.store.saveState(ctx.uid, state)
     }
@@ -172,7 +172,7 @@ export async function openSpace(ctx: SpaceContext) {
   if (!namespaceId) return null
   const trusted = await trustedKeybag(ctx)
   const held = state.epochs[namespaceId]
-  if (!held) throw new VaultError("no_epoch_key")
+  if (!held) throw new VaultError("unknown_space")
   const agents = await verifiedAgents(
     ctx.uid,
     trusted.roster,

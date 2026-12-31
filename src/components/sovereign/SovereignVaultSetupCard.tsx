@@ -258,7 +258,14 @@ export default function SovereignVaultSetupCard(props: {
                 <T>Try again</T>
               </Button>
             </Show>
-            <Show when={status.isSuccess && statusData()?.enrolled === false}>
+            {/* Keys for spaces alone can't become the account's vault yet. */}
+            <Show
+              when={
+                status.isSuccess &&
+                statusData()?.enrolled === false &&
+                !statusData()?.spacesOnly
+              }
+            >
               <Button
                 type="button"
                 class="min-h-11"

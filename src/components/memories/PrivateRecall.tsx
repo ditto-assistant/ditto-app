@@ -61,7 +61,7 @@ export function PrivateRecall(props: {
   return (
     <section class="space-y-3 rounded-xl border border-border p-4">
       <h3 class="text-base font-semibold">
-        <T>Main memory</T>
+        <T>Personal Space</T>
       </h3>
       <Show when={enabled() !== undefined}>
         <p

@@ -146,14 +146,17 @@ vi.mock("@/components/modals/Settings/secrets/VaultSetupCard", () => ({
   },
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
-const sovereign = vi.hoisted(() => ({ enrolled: false }))
+const sovereign = vi.hoisted(() => ({ enrolled: false, pending: false }))
 vi.mock("@/hooks/useSovereignMemory", async () => {
   const { useFeature } = await import("@/hooks/useFeatures")
   return {
     useSovereignMemoryEnabled: () => useFeature("sovereign_memory"),
     useSovereignStatus: (enabled: () => boolean) => ({
+      get isPending() {
+        return !enabled() || sovereign.pending
+      },
       get isSuccess() {
-        return enabled()
+        return enabled() && !sovereign.pending
       },
       get data() {
         return enabled() ? { enrolled: sovereign.enrolled } : undefined
@@ -492,7 +495,7 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
 
   describe("with sovereign_memory on (DITTO-4967)", () => {
     beforeEach(() => {
-      sovereign.enrolled = false
+      Object.assign(sovereign, { enrolled: false, pending: false })
       setTestFlags({ inbox_first_setup: true, sovereign_memory: true })
     })
 
@@ -502,6 +505,27 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
       expect(screen.getByTestId("setup-encryption-start")).toBeInTheDocument()
       expect(document.body.textContent).not.toMatch(/sovereign/i)
       expect(patch.mutate).not.toHaveBeenCalled()
+    })
+
+    it("does not skip before it knows whether the personal Space is sovereign", async () => {
+      sovereign.pending = true
+      encState.data = baseEncryption({
+        unifiedEncryptionAvailable: false,
+        canEnableEncryption: false,
+        enableBlockedReason: undefined,
+      })
+      inSetup()
+      const { unmount } = render(() => <EncryptionSetupCard />)
+      await Promise.resolve()
+      expect(patch.mutate).not.toHaveBeenCalled()
+      unmount()
+      sovereign.pending = false
+      render(() => <EncryptionSetupCard />)
+      await waitFor(() =>
+        expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+          steps: { encryption: "skipped" },
+        })
+      )
     })
 
     it("settles the step when main memory is already sovereign", async () => {

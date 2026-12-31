@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { TranslateFn } from "@/i18n"
 import { DittoBackendError } from "@/types/errors"
+import { VaultError } from "@/lib/sovereign/vault"
 import { sovereignErrorMessage } from "./sovereignErrors"
 
 const t: TranslateFn = (key) => String(key)
@@ -49,4 +50,11 @@ describe("sovereignErrorMessage for relay codes", () => {
     expect(text).toBe(copy)
     expect(text).not.toContain("backend text")
   })
+})
+
+it("speaks of a space only for a space's own keys", () => {
+  const text = (code: "unknown_space" | "no_epoch_key") =>
+    sovereignErrorMessage(new VaultError(code), t, "Couldn't restore")
+  expect(text("unknown_space")).toContain("this space's keys")
+  expect(text("no_epoch_key")).toContain("Couldn't update your vault")
 })
