@@ -49,7 +49,10 @@ export function useKnowledgeGraphSharesToMe() {
     queryKey: knowledgeGraphSharesToMeQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/shared-with-me`,
     schema: KnowledgeGraphSharesToMeSchema,
+    // A 204 means no invitations. A failed read must reach the inbox.
     fallback: [],
+    fallbackOnError: () => false,
+    retry: false,
     ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
