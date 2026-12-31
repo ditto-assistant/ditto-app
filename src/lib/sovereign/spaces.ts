@@ -8,10 +8,12 @@ import {
   agentCheckCode,
   type AgentKeys,
   buildAgentGrant,
+  buildSpaceInfo,
   decodeConnectCode,
   SPACE_INFO_ID,
   type SpaceAgent,
   verifiedAgents,
+  verifiedSpaceInfo,
 } from "./agents"
 import {
   type Bytes,
@@ -131,14 +133,30 @@ export async function startSovereignSpace(
       state.namespaces[ctx.kgId] = ns
       await ctx.store.saveState(ctx.uid, state)
     }
-    const known = (await ctx.store.readMemories(ctx.uid)).some(
+    const info = (await ctx.store.readMemories(ctx.uid)).find(
       (memory) => memory.namespaceId === ns && memory.id === SPACE_INFO_ID
+    )
+    const known = await verifiedSpaceInfo(
+      ctx.uid,
+      root.identity.publicKey,
+      ns,
+      info?.value
     )
     // The owner's other devices can't work out which space this is.
     if (!known)
       await pushMemories({
         ...ctx,
-        ops: [{ id: SPACE_INFO_ID, value: { kgId: ctx.kgId } }],
+        ops: [
+          {
+            id: SPACE_INFO_ID,
+            value: await buildSpaceInfo(
+              ctx.uid,
+              root.identity.privateKey,
+              ns,
+              ctx.kgId
+            ),
+          },
+        ],
       })
     return { namespaceId: ns }
   } finally {
@@ -146,13 +164,13 @@ export async function startSovereignSpace(
   }
 }
 
-/** Everything about the space as it is now, after a pull. */
-async function currentSpace(ctx: SpaceContext) {
+/** The space as it is now, after a pull. Null until it has keys. */
+export async function openSpace(ctx: SpaceContext) {
   await pullAndMerge(ctx)
-  const trusted = await trustedKeybag(ctx)
   const state = await ctx.store.loadState(ctx.uid)
   const namespaceId = state.namespaces[ctx.kgId]
-  if (!namespaceId) throw new VaultError("unknown_space")
+  if (!namespaceId) return null
+  const trusted = await trustedKeybag(ctx)
   const held = state.epochs[namespaceId]
   if (!held) throw new VaultError("no_epoch_key")
   const agents = await verifiedAgents(
@@ -163,6 +181,12 @@ async function currentSpace(ctx: SpaceContext) {
     held.epoch
   )
   return { ...trusted, state, namespaceId, held, agents }
+}
+
+async function currentSpace(ctx: SpaceContext) {
+  const space = await openSpace(ctx)
+  if (!space) throw new VaultError("unknown_space")
+  return space
 }
 
 /** The agents with access to the space, by approvals that this device checked. */

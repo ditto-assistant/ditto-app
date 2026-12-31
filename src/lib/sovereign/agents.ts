@@ -45,6 +45,54 @@ import type { DeviceRecord, VaultState } from "./opfsStore"
 export const SPACE_INFO_PREFIX = "space-info:"
 export const SPACE_INFO_ID = SPACE_INFO_PREFIX + "v1"
 
+/** What the root key signs to say that a namespace is this space's. */
+const spaceInfoMessage = (uid: string, namespaceId: string, kgId: string) =>
+  bind(
+    "ditto.sovereign.space-info.v1",
+    utf8(uid),
+    fromHex(namespaceId),
+    utf8(kgId)
+  )
+
+/** The record that tells the owner's other devices which space this is. */
+export async function buildSpaceInfo(
+  uid: string,
+  identityKey: CryptoKey,
+  namespaceId: string,
+  kgId: string
+): Promise<{ kgId: string; signature: string }> {
+  const message = spaceInfoMessage(uid, namespaceId, kgId)
+  return { kgId, signature: toB64(await sign(identityKey, message)) }
+}
+
+/**
+ * The space a record names, if the root key signed it for this namespace.
+ * A device alone can't be believed: one that was removed since could have sent
+ * a space's memories into a namespace that its agent still reads.
+ */
+export async function verifiedSpaceInfo(
+  uid: string,
+  identityPub: Bytes,
+  namespaceId: string,
+  value: unknown
+): Promise<string | null> {
+  const info = value as { kgId?: unknown; signature?: unknown } | null
+  if (
+    typeof info?.kgId !== "string" ||
+    !info.kgId.startsWith("app_") ||
+    typeof info.signature !== "string"
+  )
+    return null
+  try {
+    const message = spaceInfoMessage(uid, namespaceId, info.kgId)
+    return (await verify(identityPub, fromB64(info.signature), message))
+      ? info.kgId
+      : null
+  } catch {
+    return null
+  }
+}
+
 /** `AddNamespaceMessage`: what a device signs to start a further space. */
 export const addNamespaceMessage = (
   uid: string,
@@ -147,20 +195,31 @@ export async function verifiedAgents(
   currentEpoch: number
 ): Promise<SpaceAgent[]> {
   const agents = new Map<string, SpaceAgent & { epoch: number }>()
+  // The sealed key isn't here to check against `keyHash`: the relay returns it
+  // to the agent alone, and the agent checks it.
+  const signed = async (grant: AgentGrantWire, grantor: RosterDevice) => {
+    try {
+      return (
+        !!grant.keyHash &&
+        toHex(fromB64(grant.namespaceId)) === namespaceId &&
+        (await verify(
+          fromB64(grantor.signPub),
+          fromB64(grant.signature),
+          agentGrantMessage(uid, { ...grant, keyHash: grant.keyHash })
+        ))
+      )
+    } catch {
+      return false // a malformed row must not hide the others
+    }
+  }
   for (const grant of grants) {
-    if (toHex(fromB64(grant.namespaceId)) !== namespaceId) continue
     const grantor = roster.devices.get(grant.grantorDeviceId)
     if (
       !grantor ||
-      !grant.keyHash ||
       !isDeviceId(grant.agentId) ||
       roster.devices.has(grant.agentId) ||
       grant.epoch > currentEpoch ||
-      !(await verify(
-        fromB64(grantor.signPub),
-        fromB64(grant.signature),
-        agentGrantMessage(uid, { ...grant, keyHash: grant.keyHash })
-      ))
+      !(await signed(grant, grantor))
     )
       continue
     const known = agents.get(grant.agentId)
@@ -206,22 +265,23 @@ export function withAgents(
   return { ...roster, devices }
 }
 
-/** Freeze what this device accepted from agents that lost their access. */
+/**
+ * Freeze what this device accepted from agents that lost their access. One that
+ * is approved again starts over, as a device does.
+ */
 export function recordAgentWatermarks(
   state: VaultState,
   namespaceId: string,
   agents: readonly SpaceAgent[]
 ) {
-  const removed = new Set(
-    agents.filter((agent) => !agent.active).map((agent) => agent.agentId)
-  )
-  for (const [key, receiver] of Object.entries(state.receivers))
-    if (
-      removed.has(receiver.deviceId) &&
-      key.startsWith(namespaceId + ":") &&
-      !(key in state.revokedCutoffs)
-    )
+  const active = new Map(agents.map((agent) => [agent.agentId, agent.active]))
+  for (const [key, receiver] of Object.entries(state.receivers)) {
+    if (!key.startsWith(namespaceId + ":")) continue
+    const access = active.get(receiver.deviceId)
+    if (access) delete state.revokedCutoffs[key]
+    else if (access === false && !(key in state.revokedCutoffs))
       state.revokedCutoffs[key] = receiver.nextSeq
+  }
 }
 
 // ---------------------------------------------------------------------------

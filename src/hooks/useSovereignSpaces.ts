@@ -17,18 +17,13 @@ import { withDeviceLock } from "@/lib/sovereign/deviceLock"
 import {
   type AgentApproval,
   approveSpaceAgent,
-  listSpaceAgents,
+  openSpace,
   removeSpaceAgent,
   type SpaceContext,
   startSovereignSpace,
 } from "@/lib/sovereign/spaces"
 import { type UnlockRequest, withVaultFactor } from "@/lib/sovereign/unlock"
-import {
-  loadVerifiedRoster,
-  pullAndMerge,
-  pushMemories,
-  unlockRoot,
-} from "@/lib/sovereign/vault"
+import { pullAndMerge, pushMemories, unlockRoot } from "@/lib/sovereign/vault"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useSecretMutation } from "@/lib/useSecretMutation"
 
@@ -87,21 +82,14 @@ export function useSovereignSpace(appID: Accessor<string>) {
       const uid = user()?.uid ?? ""
       const space = contextFor(uid, appID())
       return withDeviceLock(uid, async () => {
-        await pullAndMerge(space)
-        const state = await space.store.loadState(uid)
-        const ns = state.namespaces[space.kgId]
-        if (!ns) return { ready: false, memories: [], agents: [] }
-        const agents = await listSpaceAgents(space)
-        const device = await space.store.loadDevice(uid)
-        const { devices } = await loadVerifiedRoster(
-          await space.transport.keybag(),
-          uid,
-          device?.identityPub
-        )
+        const opened = await openSpace(space)
+        if (!opened) return { ready: false, memories: [], agents: [] }
+        const { namespaceId, agents } = opened
+        const { devices } = opened.roster
         const memories = (await space.store.readMemories(uid)).flatMap(
           (memory): SpaceMemory[] => {
             const text = memory.value?.text
-            return memory.namespaceId === ns &&
+            return memory.namespaceId === namespaceId &&
               !memory.deleted &&
               memory.id !== SPACE_INFO_ID &&
               typeof text === "string"
@@ -121,7 +109,9 @@ export function useSovereignSpace(appID: Accessor<string>) {
         return {
           ready: true,
           memories: memories.sort((a, b) => b.updatedAt - a.updatedAt),
-          agents: agents.map(({ agentId }) => ({ agentId })),
+          agents: agents
+            .filter((agent) => agent.active)
+            .map(({ agentId }) => ({ agentId })),
         }
       })
     },

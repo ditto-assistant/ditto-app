@@ -608,6 +608,7 @@ export function createMemoryRelay(uid: string) {
       for (const grant of req.agents ?? []) {
         const had = state.agents.some(
           (row) =>
+            row.namespaceId === grant.namespaceId &&
             row.agentId === grant.agentId &&
             row.epoch === current &&
             row.signPub === grant.signPub &&
@@ -772,6 +773,17 @@ export function createMemoryRelay(uid: string) {
     if (!grant) throw fail(403, "sovereign_agent_removed")
     if (!(await verifyEnvelopeSignature(envelope, bytes(grant.signPub))))
       throw fail(400, "sovereign_bad_signature")
+    if (envelope.epoch !== current) throw fail(409, "sovereign_stale_epoch")
+    const hash = toHex(await sha256(fromB64(raw)))
+    const sent = state.envelopes.filter(
+      (row) =>
+        row.namespaceId === envelope.namespaceId &&
+        row.epoch === current &&
+        row.deviceId === envelope.deviceId
+    )
+    if (sent.some((row) => row.seq === envelope.seq && row.sha256 === hash))
+      return // a retry
+    if (envelope.seq !== sent.length) throw fail(409, "sovereign_seq_conflict")
     cursor += 1
     state.envelopes.push({
       relayCursor: cursor,
@@ -782,7 +794,7 @@ export function createMemoryRelay(uid: string) {
       table: envelope.table,
       opKind: envelope.opKind,
       envelope: raw,
-      sha256: toHex(await sha256(fromB64(raw))),
+      sha256: hash,
     })
   }
   return { state, transport, agentPush }

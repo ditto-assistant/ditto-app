@@ -57,6 +57,7 @@ import {
   SPACE_INFO_ID,
   SPACE_INFO_PREFIX,
   verifiedAgents,
+  verifiedSpaceInfo,
   withAgents,
 } from "./agents"
 import { signMpcEnroll } from "./deviceProof"
@@ -889,20 +890,25 @@ function recordRevocationWatermarks(state: VaultState, roster: VerifiedRoster) {
  * out, so the device that made the space wrote it down. What is known here
  * already is never replaced.
  */
-function adoptSpaceInfo(
+async function adoptSpaceInfo(
+  device: DeviceRecord,
   state: VaultState,
   ns: string,
   incoming: readonly LocalMemory[]
 ) {
   if (Object.values(state.namespaces).includes(ns)) return
-  const kgId = incoming.find((memory) => memory.id === SPACE_INFO_ID)?.value
-    ?.kgId
-  if (
-    typeof kgId === "string" &&
-    kgId.startsWith("app_") &&
-    !Object.hasOwn(state.namespaces, kgId)
-  )
+  for (const memory of incoming) {
+    if (memory.id !== SPACE_INFO_ID) continue
+    const kgId = await verifiedSpaceInfo(
+      device.uid,
+      fromB64(device.identityPub),
+      ns,
+      memory.value
+    )
+    if (!kgId || Object.hasOwn(state.namespaces, kgId)) continue
     state.namespaces[kgId] = ns
+    return
+  }
 }
 
 export interface PullResult {
@@ -1078,7 +1084,7 @@ export async function pullAndMerge(input: {
         }
         after = page.nextCursor
       }
-      adoptSpaceInfo(state, ns, incoming)
+      await adoptSpaceInfo(device, state, ns, incoming)
       // Checkpoint each namespace: a later namespace failing must not send
       // this one back to its old cursor (and re-decrypt its history).
       // Usually nothing is new, or only this device's own last push came back.

@@ -10,6 +10,7 @@ import {
   buildAgentGrant,
   decodeConnectCode,
   encodeConnectCode,
+  recordAgentWatermarks,
   SPACE_INFO_ID,
 } from "./agents"
 import { fromB64, randomBytes, toB64 } from "./bytes"
@@ -193,6 +194,43 @@ describe("keys for sovereign spaces alone", () => {
     await pullAndMerge({ uid, transport: setup.transport, store })
     expect((await store.loadState(uid)).namespaces[other]).toBe(namespaceId)
   })
+
+  it("believe only the root key about which space is which", async () => {
+    const setup = await setUp()
+    const reader = createMemoryDeviceStore()
+    const other = `app_other_${uid}`
+    const { signature } = (await values(setup))[SPACE_INFO_ID]!
+    // A device that has not learned yet which space this is.
+    await restoreFromRecovery({
+      ...setup.space,
+      store: reader,
+      platform: "web",
+      code,
+    })
+    await reader.saveState(uid, {
+      ...(await reader.loadState(uid)),
+      namespaces: {},
+    })
+    // A trusted device points this space's keys at another space.
+    for (const value of [
+      { kgId: other },
+      { kgId: other, signature },
+      { kgId: other, signature: "not base64" },
+    ]) {
+      await pushMemories({
+        ...setup.space,
+        ops: [{ id: SPACE_INFO_ID, value }],
+      })
+      await pullAndMerge({ ...setup.space, store: reader })
+      expect((await reader.loadState(uid)).namespaces).toEqual({})
+    }
+    // Starting it again with the owner's code writes a good record.
+    await startSovereignSpace(setup.space, factor)
+    await pullAndMerge({ ...setup.space, store: reader })
+    expect((await reader.loadState(uid)).namespaces).toEqual({
+      [kgId]: setup.namespaceId,
+    })
+  })
 })
 
 describe("connect code", () => {
@@ -260,7 +298,7 @@ describe("an agent in a space", () => {
       ])
     )
     await pullAndMerge(setup.space)
-    expect((await values(setup))[SPACE_INFO_ID]).toEqual({ kgId })
+    expect((await values(setup))[SPACE_INFO_ID]).toMatchObject({ kgId })
     const store = createMemoryDeviceStore()
     await restoreFromRecovery({ ...setup.space, store, platform: "web", code })
     expect((await store.loadState(uid)).namespaces).toEqual({
@@ -306,6 +344,13 @@ describe("an agent in a space", () => {
     })
     setup.relay.state.agents = [row]
     expect(await listSpaceAgents(setup.space)).toEqual([])
+    // Nor does a malformed row hide the agents that are approved.
+    setup.relay.state.agents = [{ ...row, signature: "%" }]
+    const real = await approved(setup)
+    expect(
+      (await listSpaceAgents(setup.space)).map((agent) => agent.agentId)
+    ).toEqual([real.agent.keys.agentId])
+    setup.relay.state.agents = [row]
     // Neither is an approval for another space.
     const other = { ...setup.space, kgId: `app_other_${uid}` }
     await startSovereignSpace(other, factor)
@@ -374,12 +419,27 @@ describe("an agent in a space", () => {
       space: { ...setup.space, store: second },
     })
     expect(await listSpaceAgents(setup.space)).toHaveLength(2)
+    await setup.relay.agentPush(
+      await bySecond.agent.seal(bySecond.grant(), setup.namespaceId, [
+        { id: "kept", value: { n: 3 } },
+      ])
+    )
+    await pullAndMerge(setup.space)
     const lost = (await second.loadDevice(uid))!.deviceId
     await revokeDeviceAndRotate({ ...setup.space, targetDeviceId: lost })
     expect(
       (await listSpaceAgents(setup.space)).map((agent) => agent.agentId)
     ).toEqual([byFirst.agent.keys.agentId])
     expect(bySecond.grant().epoch).toBe(1)
+    // What it wrote stays, and does not stop a device that joins later.
+    const later = createMemoryDeviceStore()
+    await restoreFromRecovery({
+      ...setup.space,
+      store: later,
+      platform: "web",
+      code,
+    })
+    expect(await values(setup, later)).toMatchObject({ kept: { n: 3 } })
   })
 
   it("is removed even when the answer gets lost", async () => {
@@ -398,5 +458,22 @@ describe("an agent in a space", () => {
       a: { n: 1 },
       b: { n: 2 },
     })
+  })
+
+  it("is read again once it is approved again", async () => {
+    const setup = await setUp()
+    const state = await setup.store.loadState(uid)
+    const { agent } = await approved(setup)
+    const { agentId } = agent.keys
+    const key = `${setup.namespaceId}:1:${agentId}`
+    state.receivers[key] = { deviceId: agentId, nextSeq: 4 } as never
+    const access = (active: boolean) =>
+      recordAgentWatermarks(state, setup.namespaceId, [
+        { ...agent.keys, active, grantorDeviceId: "" },
+      ])
+    access(false)
+    expect(state.revokedCutoffs[key]).toBe(4)
+    access(true)
+    expect(state.revokedCutoffs).not.toHaveProperty(key)
   })
 })
