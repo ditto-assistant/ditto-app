@@ -486,10 +486,31 @@ describe("CustomizeAgentModal", () => {
         .querySelector(".pixel-avatar")!
         .getAttribute("data-pixel-prop")
     expect(prop()).toBe("toque")
+    const button = screen.getByRole("button", { name: "New clothes" })
+    const status = screen.getByRole("status")
+    const labels: Record<string, string> = {
+      none: "No accessories",
+      headset: "Headset with microphone",
+      readers: "Reading glasses",
+      beret: "Beret",
+      cansmax: "Over-ear headphones",
+      bowtie: "Bow tie",
+      scholar: "Graduation cap",
+      tie: "Necktie",
+      hoodie: "Hoodie",
+      toque: "Chef’s hat",
+      hardhat: "Hard hat",
+    }
+    expect(button).toHaveAttribute("aria-describedby", status.id)
+    expect(button).toHaveAccessibleDescription("Chef’s hat")
     const seen = new Set([prop()])
     for (let i = 1; i < PIXEL_PROPS.length; i++) {
       fireEvent.click(screen.getByTestId("customize-agent-new-clothes"))
       flush()
+      expect(screen.getByRole("status")).toBe(status)
+      const label = labels[prop()!]!
+      expect(status.textContent).toBe(label)
+      expect(button).toHaveAccessibleDescription(label)
       seen.add(prop())
     }
     expect(seen.size).toBe(PIXEL_PROPS.length)
@@ -527,6 +548,7 @@ describe("CustomizeAgentModal", () => {
     openCustomizeAgentModal(mainAgent)
     flush()
     expect(screen.queryByTestId("customize-agent-new-clothes")).toBeNull()
+    expect(screen.queryByRole("status")).toBeNull()
   })
 
   it("keeps Save disabled until the name, shape or color changes", () => {
