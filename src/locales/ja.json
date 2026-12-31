@@ -24100,5 +24100,11 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "{{percent}} of weekly usage": "週間使用量の{{percent}}",
+  "{{amount}} Ditto usage credits": "Ditto利用クレジット {{amount}}",
+  "Included in your plan": "プランに含まれています",
+  "Plan usage": "プラン使用量",
+  "Usage credits": "利用クレジット",
+  "Plan usage and usage credits": "プラン使用量と利用クレジット"
 }

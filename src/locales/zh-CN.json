@@ -24100,5 +24100,11 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "{{percent}} of weekly usage": "每周用量的 {{percent}}",
+  "{{amount}} Ditto usage credits": "{{amount}} Ditto 用量积分",
+  "Included in your plan": "包含在你的套餐中",
+  "Plan usage": "套餐用量",
+  "Usage credits": "用量积分",
+  "Plan usage and usage credits": "套餐用量和用量积分"
 }

@@ -24100,5 +24100,11 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "{{percent}} of weekly usage": "{{percent}} of weekly usage",
+  "{{amount}} Ditto usage credits": "{{amount}} Ditto usage credits",
+  "Included in your plan": "Included in your plan",
+  "Plan usage": "Plan usage",
+  "Usage credits": "Usage credits",
+  "Plan usage and usage credits": "Plan usage and usage credits"
 }

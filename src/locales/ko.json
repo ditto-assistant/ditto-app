@@ -24100,5 +24100,11 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "{{percent}} of weekly usage": "주간 사용량의 {{percent}}",
+  "{{amount}} Ditto usage credits": "Ditto 사용 크레딧 {{amount}}",
+  "Included in your plan": "요금제에 포함됨",
+  "Plan usage": "요금제 사용량",
+  "Usage credits": "사용 크레딧",
+  "Plan usage and usage credits": "요금제 사용량 및 사용 크레딧"
 }

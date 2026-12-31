@@ -24100,5 +24100,11 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "{{percent}} of weekly usage": "{{percent}} del uso semanal",
+  "{{amount}} Ditto usage credits": "{{amount}} créditos de uso de Ditto",
+  "Included in your plan": "Incluido en tu plan",
+  "Plan usage": "Uso del plan",
+  "Usage credits": "Créditos de uso",
+  "Plan usage and usage credits": "Uso del plan y créditos de uso"
 }

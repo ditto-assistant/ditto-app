@@ -96409,6 +96409,30 @@
     "Weekly usage, projected pace, and resource capacities.": {
       "hash": "fb15a6d394bedec6",
       "source": "Weekly usage, projected pace, and resource capacities."
+    },
+    "{{percent}} of weekly usage": {
+      "hash": "684bf789c9bd92d1",
+      "source": "{{percent}} of weekly usage"
+    },
+    "{{amount}} Ditto usage credits": {
+      "hash": "0a77886110d62cb7",
+      "source": "{{amount}} Ditto usage credits"
+    },
+    "Included in your plan": {
+      "hash": "262d7593174263d5",
+      "source": "Included in your plan"
+    },
+    "Plan usage": {
+      "hash": "eb55e9232d2a7503",
+      "source": "Plan usage"
+    },
+    "Usage credits": {
+      "hash": "fbc841b791a14110",
+      "source": "Usage credits"
+    },
+    "Plan usage and usage credits": {
+      "hash": "5cdc142a0ee33500",
+      "source": "Plan usage and usage credits"
     }
   }
 }

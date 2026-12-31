@@ -80,6 +80,21 @@ export function formatWeeklyRemaining(limit: {
 }
 
 /**
+ * A share of plan usage as a percentage, e.g. 0.123 -> "12.3%". Small shares
+ * keep two significant digits ("0.0036%") so a tiny charge never reads as 0%.
+ */
+export function formatUsageShare(share: number): string {
+  const percent = 100 * Math.max(0, share)
+  if (percent < 0.0001) return "<0.0001%"
+  const formatted = new Intl.NumberFormat("en-US", {
+    ...(percent < 1
+      ? { maximumSignificantDigits: 2 }
+      : { maximumFractionDigits: 1 }),
+  }).format(percent)
+  return `${formatted}%`
+}
+
+/**
  * Formats remaining duration until the next weekly reset (Monday 00:00 UTC),
  * e.g. "3d 4h", "5h 20m", "18m", or "<1m".
  */

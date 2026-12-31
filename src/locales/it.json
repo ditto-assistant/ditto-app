@@ -24100,5 +24100,11 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "{{percent}} of weekly usage": "{{percent}} dell'utilizzo settimanale",
+  "{{amount}} Ditto usage credits": "{{amount}} crediti di utilizzo Ditto",
+  "Included in your plan": "Incluso nel tuo piano",
+  "Plan usage": "Utilizzo del piano",
+  "Usage credits": "Crediti di utilizzo",
+  "Plan usage and usage credits": "Utilizzo del piano e crediti di utilizzo"
 }

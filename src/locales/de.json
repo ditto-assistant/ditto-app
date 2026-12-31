@@ -24100,5 +24100,11 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "{{percent}} of weekly usage": "{{percent}} der Wochennutzung",
+  "{{amount}} Ditto usage credits": "{{amount}} Ditto-Nutzungsguthaben",
+  "Included in your plan": "In deinem Tarif enthalten",
+  "Plan usage": "Tarifnutzung",
+  "Usage credits": "Nutzungsguthaben",
+  "Plan usage and usage credits": "Tarifnutzung und Nutzungsguthaben"
 }
