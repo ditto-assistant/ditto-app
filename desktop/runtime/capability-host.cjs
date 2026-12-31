@@ -27,6 +27,10 @@ const { LocalObsidian } = require("./src/obsidian-cli.cjs")
 const { ObsidianRelay } = require("./src/obsidian-relay.cjs")
 const { LocalHarness } = require("./src/local-harness.cjs")
 const { LocalHarnessRelay } = require("./src/local-harness-relay.cjs")
+const { LocalModelManager } = require("./src/local-model-manager.cjs")
+const { LocalModelRuntimeSupervisor } = require("./src/local-model-runtime.cjs")
+const { LocalRetrievalProvider } = require("./src/local-retrieval.cjs")
+const { SovereignLocalExecutor } = require("./src/sovereign-executor.cjs")
 const {
   detectLocalEnvironment,
   excerptEngineLabel,
@@ -211,9 +215,11 @@ const SIGNED_OUT_UID = "local"
 class CapabilityRuntime {
   constructor({
     home,
+    modelsRoot = null,
     execPath = process.execPath,
     piScript,
     harnessBinding,
+    codemodeSidecar = null,
     emit = () => {},
     Store = MemoryStore,
     openHarness = openRustHarness,
@@ -229,15 +235,21 @@ class CapabilityRuntime {
     gammaTransport = null,
     cloudPaused = () => false,
     localHarnessOptions = null,
+    localModelManager = null,
+    localModelRuntime = null,
     resolveBinary = binaryFor,
     writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
+    this.modelsRoot = modelsRoot
+      ? path.resolve(modelsRoot)
+      : path.join(path.dirname(this.home), "local-models")
     Object.assign(this, {
       execPath,
       piScript,
       harnessBinding,
+      codemodeSidecar,
       emit,
       Store,
       openHarness,
@@ -259,6 +271,21 @@ class CapabilityRuntime {
     this.removals = new Map()
     this.operations = new Set()
     this.closing = false
+    this.localModelManager =
+      localModelManager ||
+      new LocalModelManager({
+        modelsRoot: this.modelsRoot,
+        emit: (event) => this.emit(event),
+      })
+    this.localModelManager.startBackgroundUpdateChecks?.()
+    this.localModelRuntime =
+      localModelRuntime ||
+      new LocalModelRuntimeSupervisor({
+        emit: (event) => this.emit(event),
+      })
+    this.localRetrieval = new LocalRetrievalProvider({
+      modelManager: this.localModelManager,
+    })
     this.terminal = createTerminal((event) => {
       const [owner, ...rest] = event.key.split(":")
       if (owner !== this.active?.key.slice(0, 12)) return
@@ -338,6 +365,7 @@ class CapabilityRuntime {
     context.omnisynthRelay?.stop()
     context.obsidianRelay?.stop()
     context.localHarnessRelay?.stop()
+    context.sovereignExecutor?.cancel()
     if (this.active === context) {
       this.active = null
       if (!this.closing) this.syncChannelRelayLocalHarness()
@@ -403,6 +431,19 @@ class CapabilityRuntime {
       })
     }
     return context.localHarnessAdapter
+  }
+  sovereignExecutor(context) {
+    if (!context.sovereignExecutor) {
+      context.sovereignExecutor = new SovereignLocalExecutor({
+        localHarness: this.localHarness(context),
+        sidecarBinaryPath: this.codemodeSidecar || "",
+        retrievalProvider: this.localRetrieval,
+        emit: (event) => {
+          if (this.active === context) this.emit(event)
+        },
+      })
+    }
+    return context.sovereignExecutor
   }
   harness(context) {
     if (this.openHarness !== openRustHarness) {
@@ -1028,6 +1069,95 @@ class CapabilityRuntime {
           )
         return { saved: Boolean(saved), fallback: true }
       }
+      case "localModels.status":
+        return this.localModelManager.getStatus()
+      case "localModels.check-updates":
+        return this.localModelManager.checkForUpdates(
+          args[0] && typeof args[0] === "object" ? args[0] : {}
+        )
+      case "localModels.set-catalog-url":
+        return this.localModelManager.setCatalogUrl(args[0])
+      case "localModels.download":
+        return this.localModelManager.downloadModel(
+          args[0],
+          args[1] && typeof args[1] === "object" ? args[1] : {}
+        )
+      case "localModels.cancel-download":
+        return this.localModelManager.cancelDownload(args[0])
+      case "localModels.activate":
+        return this.localModelManager.activateModel(args[0], args[1] ?? null)
+      case "localModels.rollback":
+        return this.localModelManager.rollbackModel(args[0])
+      case "localModels.delete":
+        return this.localModelManager.deleteModel(args[0], args[1] ?? null)
+      case "localModels.runtime-status":
+        return this.localModelRuntime.status(
+          args[0] && typeof args[0] === "object" ? args[0] : {}
+        )
+      case "localModels.runtime-start": {
+        const opts = args[0] && typeof args[0] === "object" ? args[0] : {}
+        let target = null
+        if (typeof opts.modelId === "string" && opts.modelId.trim()) {
+          await this.localModelManager.activateModel(opts.modelId.trim())
+        }
+        target = await this.localModelManager.getActiveModel("executor")
+        if (!target) {
+          const err = new Error(
+            "Install a local 2B or 9B Sovereign model before starting the local runtime."
+          )
+          err.code = "sovereign_local_model_not_installed"
+          throw err
+        }
+        return this.localModelRuntime.start({
+          modelPath:
+            target.manifest.format === "gguf"
+              ? target.artifactPath
+              : target.dir,
+          modelId: target.modelId,
+          manifest: target.manifest,
+          engine: opts.engine || null,
+          port: opts.port,
+        })
+      }
+      case "localModels.runtime-stop":
+        return this.localModelRuntime.stop()
+      case "sovereignLocal.answer": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const rtStatus = await this.localModelRuntime.status({
+          probe: true,
+          externalBaseUrl: typeof req.baseUrl === "string" ? req.baseUrl : "",
+        })
+        const activeModel =
+          await this.localModelManager.getActiveModel("executor")
+        const baseUrl =
+          (typeof req.baseUrl === "string" && req.baseUrl.trim()) ||
+          rtStatus.baseUrl ||
+          activeModel?.manifest?.runtime?.base_url ||
+          ""
+        const model =
+          (typeof req.model === "string" && req.model.trim()) ||
+          rtStatus.servedModel ||
+          activeModel?.manifest?.runtime?.served_model ||
+          activeModel?.modelId ||
+          ""
+        return this.sovereignExecutor(context).execute({
+          ...req,
+          baseUrl,
+          model,
+        })
+      }
+      case "sovereignLocal.cancel":
+        return this.sovereignExecutor(context).cancel(args[0])
+      case "sovereignLocal.retrieval-status":
+        return this.localRetrieval.status()
+      case "sovereignLocal.rank-passages":
+        return this.localRetrieval.rankPassages(
+          args[0] && typeof args[0] === "object" ? args[0] : {}
+        )
+      case "sovereignLocal.pack-context":
+        return this.localRetrieval.packContext(
+          args[0] && typeof args[0] === "object" ? args[0] : {}
+        )
       case "t3.status":
         return this.t3.status()
       case "t3.threads":
@@ -1227,8 +1357,11 @@ class CapabilityRuntime {
       this.task?.settled,
       ...this.operations,
     ]).then(async () => {
+      await this.localModelManager?.close?.()
+      await this.localModelRuntime?.close?.()
       for (const context of this.accounts.values()) {
         context.browser?.close?.()
+        await context.sovereignExecutor?.close?.()
         await context.localHarnessAdapter?.close?.()
         const harness = await context.harness
         await harness?.close?.()

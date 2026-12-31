@@ -127,6 +127,7 @@ for (const sidecar of [
   "ditto-discord-sidecar.exe",
   "ditto-telegram-sidecar.exe",
   "ditto-security-key.exe",
+  "ditto-codemode-sidecar.exe",
 ]) {
   const fullPath = join(sidecarsDir, sidecar)
   assert.ok(

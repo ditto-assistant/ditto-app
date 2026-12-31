@@ -305,6 +305,23 @@ describe("Todos", () => {
       ]
     }
 
+    it("toggles only once when Enter is held", () => {
+      render(() => <Todos />)
+      const button = toggle()
+      const enter = (repeat: boolean) => {
+        if (fireEvent.keyDown(button, { key: "Enter", repeat }))
+          fireEvent.click(button)
+        flush()
+      }
+      enter(false)
+      expect(button).toHaveAttribute("aria-expanded", "true")
+      enter(true)
+      expect(button).toHaveAttribute("aria-expanded", "true")
+      fireEvent.keyUp(button, { key: "Enter" })
+      enter(false)
+      expect(button).toHaveAttribute("aria-expanded", "false")
+    })
+
     it("opens to move a to-do back or delete it", () => {
       mocks.confirm.mockClear()
       render(() => <Todos />)

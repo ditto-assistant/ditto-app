@@ -3062,6 +3062,28 @@ describe("the editor opened on a draft from a chat", () => {
     }
   )
 
+  it("does not close or reopen the workflow title on held Enter", async () => {
+    renderFromChat()
+    fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
+    flush()
+    await Promise.resolve()
+    const field = screen.getByLabelText("Workflow name")
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    flush()
+    expect(field).toHaveFocus()
+
+    fireEvent.input(field, { target: { value: "Monday digest" } })
+    flush()
+    fireEvent.keyDown(field, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    const title = screen.getByRole("button", { name: "Monday digest" })
+    expect(title).toHaveFocus()
+    expect(fireEvent.keyDown(title, held)).toBe(false)
+    expect(fireEvent.keyDown(title, { key: "Enter" })).toBe(true)
+  })
+
   it("keeps focus on the next control when leaving the workflow title", async () => {
     renderFromChat()
     fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))

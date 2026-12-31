@@ -54,7 +54,10 @@ const server = http.createServer((req, res) => {
     return;
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.end(PAGES[req.url] || "<title>Missing</title>");
+  const page = PAGES[req.url] || "<title>Missing</title>";
+  // A frame often arrives after the page around it has been parsed.
+  if (req.url === "/frame") setTimeout(() => res.end(page), 400);
+  else res.end(page);
 });
 
 const cases = {

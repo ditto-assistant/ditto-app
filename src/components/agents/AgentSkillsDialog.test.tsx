@@ -19,6 +19,7 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   imported: vi.fn(),
+  api: vi.fn(),
   closed: vi.fn(),
   refetch: vi.fn(),
   user: () => ({ uid: "user-a" }),
@@ -29,6 +30,17 @@ vi.mock("@/hooks/useAuth", () => ({
     user: () => mocks.user(),
     accountScopedStateVersion: () => 0,
   }),
+}))
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fetchDittoAPI")>()),
+  fetchDittoAPI: async (url: string) => {
+    try {
+      return { ok: await mocks.api(url) }
+    } catch (err) {
+      return { err }
+    }
+  },
+  fetchDittoAPIOrThrow: (url: string) => mocks.api(url),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.graph(),
@@ -75,6 +87,26 @@ vi.mock("@/api/agentSkills", async (importOriginal) => ({
 }))
 import { AgentSkillsDialog } from "./AgentSkillsDialog"
 
+/** Connectors with Gmail, Google Calendar, Ditto's Subnet and one MCP server. */
+function answerAppLookup(url: string) {
+  if (url.startsWith("/api/v5/connected-apps"))
+    return { apps: [{ id: "sn118", name: "Subnet 118" }] }
+  if (url.startsWith("/api/v5/branded-connectors"))
+    return { connectors: [{ id: "leadpoet", name: "Leadpoet" }] }
+  if (url.startsWith("/api/v2/mcp/servers"))
+    return { servers: [{ id: "1", name: "Team Wiki" }] }
+  const query = new URL(url, "https://test").searchParams.get("query") ?? ""
+  return {
+    apps: [
+      { slug: "gmail", name: "Gmail" },
+      { slug: "googlecalendar", name: "Google Calendar" },
+      { slug: "googlecalendar_beta", name: "Google Calendar Beta" },
+    ].filter((app) =>
+      app.name.toLowerCase().includes(query.toLowerCase().slice(0, 5))
+    ),
+  }
+}
+
 function show(drawerPriority = false) {
   render(() => (
     <QueryClientProvider client={new QueryClient()}>
@@ -93,6 +125,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.user = () => ({ uid: "user-a" })
   mocks.graph = () => ""
+  mocks.api.mockImplementation(async (url: string) => answerAppLookup(url))
   mocks.refetch.mockResolvedValue({ data: structuredClone(initial) })
 })
 afterEach(() => {
@@ -506,7 +539,7 @@ describe("AgentSkillsDialog", () => {
     mocks.save.mockImplementation((_agent, _kg, view) => Promise.resolve(view))
     show()
     await fireEvent.click(
-      await screen.findByLabelText("Available to this Ditto")
+      await screen.findByLabelText("Available to this agent")
     )
     await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
     expect(await screen.findByText("Saved")).toBeVisible()
@@ -576,6 +609,98 @@ describe("AgentSkillsDialog", () => {
         expect.any(AbortSignal)
       )
     )
+  })
+  const appsField = () =>
+    screen.findByLabelText("Required apps (comma separated)")
+  const saveApps = async (value: string) => {
+    mocks.save.mockImplementation((_agent, _kg, view) => Promise.resolve(view))
+    show()
+    await fireEvent.input(await appsField(), { target: { value } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+  }
+  const savedApps = async () => {
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+    return mocks.save.mock.calls[0]![2].skills[0].requiredApps
+  }
+  it("saves the apps people name, whatever Connectors calls them inside", async () => {
+    await saveApps(
+      "Google Calendar, google  calendar, JIRA, github, Subnet 118, Leadpoet, team wiki"
+    )
+    expect(await savedApps()).toEqual([
+      "googlecalendar",
+      "jira",
+      "github",
+      "sn118",
+      "leadpoet",
+      "team-wiki",
+    ])
+  })
+  it("names the apps it can't find and saves nothing", async () => {
+    await saveApps("Google Calendar, nosuchapp, <b>")
+    const field = await appsField()
+    await waitFor(() =>
+      expect(field).toHaveAccessibleDescription(
+        "Not found in Connectors: nosuchapp, <b>. Check the spelling, or remove what you don't need."
+      )
+    )
+    expect(field).toBeInvalid()
+    await waitFor(() => expect(field).toHaveFocus())
+    expect(field).toHaveValue("Google Calendar, nosuchapp, <b>")
+    expect(mocks.save).not.toHaveBeenCalled()
+    await fireEvent.input(field, { target: { value: "Google Calendar" } })
+    expect(field).toBeValid()
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    expect(await savedApps()).toEqual(["googlecalendar"])
+  })
+  it("opens the skill with the unknown app", async () => {
+    show()
+    await fireEvent.input(await appsField(), { target: { value: "nosuchapp" } })
+    await fireEvent.click(screen.getByRole("button", { name: "New skill" }))
+    await fireEvent.input(screen.getByLabelText("Markdown instructions"), {
+      target: { value: "Review notes" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await screen.findByText(/^Not found in Connectors: nosuchapp\./)
+    expect(await appsField()).toHaveValue("nosuchapp")
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+  it("doesn't look up apps that are already saved", async () => {
+    await saveApps("jira")
+    expect(await savedApps()).toEqual(["jira"])
+    expect(mocks.api).not.toHaveBeenCalled()
+  })
+  it("still saves slugs, but not names, while the app list is down", async () => {
+    mocks.api.mockRejectedValue(new TypeError("Failed to fetch"))
+    await saveApps("Google Calendar")
+    await screen.findByText(
+      "Couldn't check the required apps. Check your connection and try again."
+    )
+    expect(mocks.save).not.toHaveBeenCalled()
+    const field = await appsField()
+    const button = screen.getByRole("button", { name: "Save skills" })
+    await waitFor(() => expect(button).toBeEnabled())
+    await fireEvent.input(field, { target: { value: "googlecalendar" } })
+    await fireEvent.click(button)
+    expect(await savedApps()).toEqual(["googlecalendar"])
+  })
+  it("puts slugs in a download and names an unknown app instead", async () => {
+    const downloaded = vi
+      .spyOn(skillMarkdown, "downloadSkill")
+      .mockImplementation(() => {})
+    show()
+    const field = await appsField()
+    await fireEvent.input(field, { target: { value: "Google Calendar" } })
+    const button = screen.getByRole("button", { name: "Download SKILL.md" })
+    await fireEvent.click(button)
+    await waitFor(() =>
+      expect(downloaded).toHaveBeenCalledWith(
+        expect.objectContaining({ requiredApps: ["googlecalendar"] })
+      )
+    )
+    await fireEvent.input(field, { target: { value: "No Such App" } })
+    await fireEvent.click(button)
+    await waitFor(() => expect(field).toBeInvalid())
+    expect(downloaded).toHaveBeenCalledOnce()
   })
   it("retains folder edits and discard protection across a failed reload", async () => {
     initial.folders = [
@@ -650,7 +775,7 @@ describe("AgentSkillsDialog", () => {
         expect.any(AbortSignal)
       )
     )
-    await screen.findByText("Saved. Available to this Ditto in all its chats.")
+    await screen.findByText("Saved. Available to this agent in all its chats.")
   })
   it("keeps the edited draft when another writer has changed the revision", async () => {
     mocks.save.mockRejectedValue(
@@ -703,7 +828,7 @@ describe("AgentSkillsDialog", () => {
       screen.getByRole("button", { name: "Import as draft" })
     )
     await screen.findByText(
-      "Imported as a draft. Review it and save to add it to this Ditto."
+      "Imported as a draft. Review it and save to add it to this agent."
     )
     expect(screen.getByLabelText("Name")).toHaveValue("weekly-review")
     expect(mocks.save).not.toHaveBeenCalled()
@@ -772,7 +897,7 @@ describe("AgentSkillsDialog", () => {
     await pending.promise
     expect(fresh).toHaveValue("New draft")
     expect(
-      screen.queryByText("Saved. Available to this Ditto in all its chats.")
+      screen.queryByText("Saved. Available to this agent in all its chats.")
     ).toBeNull()
     expect(mocks.save).toHaveBeenCalledOnce()
   })
@@ -801,7 +926,7 @@ describe("AgentSkillsDialog", () => {
     complete({ ...initial, revision: 8 })
     await Promise.resolve()
     expect(
-      screen.queryByText("Saved. Available to this Ditto in all its chats.")
+      screen.queryByText("Saved. Available to this agent in all its chats.")
     ).not.toBeInTheDocument()
   })
 })

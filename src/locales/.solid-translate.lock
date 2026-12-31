@@ -1502,6 +1502,10 @@
       "hash": "3acb8ddd24c092b1",
       "source": "Add a step here"
     },
+    "Select a step to edit it. Use the + between two steps to add one there.": {
+      "hash": "eb05ebf9e9e6a9fb",
+      "source": "Select a step to edit it. Use the + between two steps to add one there."
+    },
     "Add account": {
       "hash": "ee7ee5830f091690",
       "source": "Add account"
@@ -32950,9 +32954,17 @@
       "hash": "e37cd5ab943914aa",
       "source": "Available for new work"
     },
-    "Available to this Ditto": {
-      "hash": "5000edb3f199f9be",
-      "source": "Available to this Ditto"
+    "Available to this agent": {
+      "hash": "656cd06406ce392f",
+      "source": "Available to this agent"
+    },
+    "Saved. Available to this agent in all its chats.": {
+      "hash": "b04723a398cf78f5",
+      "source": "Saved. Available to this agent in all its chats."
+    },
+    "Imported as a draft. Review it and save to add it to this agent.": {
+      "hash": "b30f600d758ba20f",
+      "source": "Imported as a draft. Review it and save to add it to this agent."
     },
     "Balance threshold (USD)": {
       "hash": "96ef9978840fd0d8",
@@ -33818,9 +33830,17 @@
       "hash": "0cd2b208dd68e3cd",
       "source": "Keep it here"
     },
-    "Keep the Markdown as reusable instructions for this Ditto. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead.": {
-      "hash": "2f2052d25d96fd30",
-      "source": "Keep the Markdown as reusable instructions for this Ditto. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead."
+    "Keep the Markdown as reusable instructions for this agent. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead.": {
+      "hash": "d09364006a89b4ce",
+      "source": "Keep the Markdown as reusable instructions for this agent. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead."
+    },
+    "Not found in Connectors: {{apps}}. Check the spelling, or remove what you don't need.": {
+      "hash": "1fe43300ca421316",
+      "source": "Not found in Connectors: {{apps}}. Check the spelling, or remove what you don't need."
+    },
+    "Couldn't check the required apps. Check your connection and try again.": {
+      "hash": "07b78d958fc16b46",
+      "source": "Couldn't check the required apps. Check your connection and try again."
     },
     "Keep the org cap equal to the included allowance": {
       "hash": "e3cfe894a19f9ddc",
@@ -44853,14 +44873,6 @@
     "This agent is set to {0}, which your plan can't use, so it runs on your account default.": {
       "hash": "566db402e794d35c",
       "source": "This agent is set to {0}, which your plan can't use, so it runs on your account default."
-    },
-    "This agent now uses {{model}}": {
-      "hash": "f8b51173a5c33b4e",
-      "source": "This agent now uses {{model}}"
-    },
-    "This agent now uses your account default": {
-      "hash": "b5ce84b53e7e9c94",
-      "source": "This agent now uses your account default"
     },
     "This grants access to your personal Space, which is private to you.": {
       "hash": "62428efe67d7e1da",
@@ -59574,9 +59586,17 @@
       "hash": "1a145dd7125ddedc",
       "source": "Save new password"
     },
+    "Saved agent details, but couldn’t change the model": {
+      "hash": "3d005a611d10b40a",
+      "source": "Saved agent details, but couldn’t change the model"
+    },
     "Saved agent details, but couldn’t update the avatar": {
       "hash": "66679de4039c7f09",
       "source": "Saved agent details, but couldn’t update the avatar"
+    },
+    "Saved agent details, but couldn’t update the avatar or model": {
+      "hash": "5f5e87579ea51494",
+      "source": "Saved agent details, but couldn’t update the avatar or model"
     },
     "Saving new website logins requires a vault passphrase for now. Set a passphrase with your recovery kit to add more.": {
       "hash": "c7c7edf9d7cbf47f",
@@ -96769,6 +96789,182 @@
     "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback.": {
       "hash": "43b86de98b05c369",
       "source": "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback."
+    },
+    "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "06cc79f461c5e8ba",
+      "source": "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "Model verified and installed, but couldn't save it as your selected local model.": {
+      "hash": "f72daf3d5e9fa410",
+      "source": "Model verified and installed, but couldn't save it as your selected local model."
+    },
+    "Switched active local model, but couldn't save your selection.": {
+      "hash": "33d984779bec8b80",
+      "source": "Switched active local model, but couldn't save your selection."
+    },
+    "All local models are up to date.": {
+      "hash": "d3af4548adab21a9",
+      "source": "All local models are up to date."
+    },
+    "Check for model updates": {
+      "hash": "5f62eb89d1051115",
+      "source": "Check for model updates"
+    },
+    "Checking inference mode…": {
+      "hash": "83972ed72f855d25",
+      "source": "Checking inference mode…"
+    },
+    "Cloud Zero-Data-Retention": {
+      "hash": "29946b89dc6b1f61",
+      "source": "Cloud Zero-Data-Retention"
+    },
+    "Couldn't check for model updates.": {
+      "hash": "330527abfc4863b6",
+      "source": "Couldn't check for model updates."
+    },
+    "Couldn't delete local model.": {
+      "hash": "bf41cdaa04c38855",
+      "source": "Couldn't delete local model."
+    },
+    "Local model removed, but couldn't clear your saved selection.": {
+      "hash": "9de3354c6a92280d",
+      "source": "Local model removed, but couldn't clear your saved selection."
+    },
+    "Couldn't roll back to previous model version.": {
+      "hash": "fcca4866a002cde8",
+      "source": "Couldn't roll back to previous model version."
+    },
+    "Couldn't save inference mode.": {
+      "hash": "5083f29a4a7433ed",
+      "source": "Couldn't save inference mode."
+    },
+    "Couldn't start local runtime. Install a model and a local engine (MLX or llama-server).": {
+      "hash": "a719852824bd8159",
+      "source": "Couldn't start local runtime. Install a model and a local engine (MLX or llama-server)."
+    },
+    "Couldn't switch active local model.": {
+      "hash": "3901fae876d0bd56",
+      "source": "Couldn't switch active local model."
+    },
+    "Downloadable Local Models (2B & 9B)": {
+      "hash": "b2d3f928f8d414a2",
+      "source": "Downloadable Local Models (2B & 9B)"
+    },
+    "Found {{count}} model update(s).": {
+      "hash": "2a6f436986bf34a6",
+      "source": "Found {{count}} model update(s)."
+    },
+    "Hardware profile: {{ram}} GB · {{format}}": {
+      "hash": "ed4f0d52323ffdcc",
+      "source": "Hardware profile: {{ram}} GB · {{format}}"
+    },
+    "Local loopback model runtime is running.": {
+      "hash": "057414052cd54ee6",
+      "source": "Local loopback model runtime is running."
+    },
+    "Local model (Zero cloud LLM)": {
+      "hash": "048a5205ab95de6e",
+      "source": "Local model (Zero cloud LLM)"
+    },
+    "Local model mode is on. Private chats run strictly on this computer over loopback with zero cloud model calls.": {
+      "hash": "999d4d0d0140ca65",
+      "source": "Local model mode is on. Private chats run strictly on this computer over loopback with zero cloud model calls."
+    },
+    "Local model removed from this device.": {
+      "hash": "69050376c44bdd7e",
+      "source": "Local model removed from this device."
+    },
+    "Local model runtime stopped.": {
+      "hash": "8c8c3c9abeeba98a",
+      "source": "Local model runtime stopped."
+    },
+    "Loopback runtime": {
+      "hash": "c33595ee7c5ef048",
+      "source": "Loopback runtime"
+    },
+    "Model download failed. Check connection and retry.": {
+      "hash": "f2866d87783f8c4e",
+      "source": "Model download failed. Check connection and retry."
+    },
+    "Model verified and installed.": {
+      "hash": "2ae6929186773880",
+      "source": "Model verified and installed."
+    },
+    "Optional Local Retrieval & Context Packing Models": {
+      "hash": "d2ef59d2dd7a66b7",
+      "source": "Optional Local Retrieval & Context Packing Models"
+    },
+    "Rollback": {
+      "hash": "c591f5574995c740",
+      "source": "Rollback"
+    },
+    "Rolled back to previous verified model revision.": {
+      "hash": "3b2a68c94bee1204",
+      "source": "Rolled back to previous verified model revision."
+    },
+    "Runs strictly on your computer over loopback with zero cloud LLM calls. Never silently falls back to cloud models.": {
+      "hash": "721b9943c5018779",
+      "source": "Runs strictly on your computer over loopback with zero cloud LLM calls. Never silently falls back to cloud models."
+    },
+    "Sends your message and relevant excerpts to a zero data retention cloud model provider.": {
+      "hash": "55848d4aa4997d26",
+      "source": "Sends your message and relevant excerpts to a zero data retention cloud model provider."
+    },
+    "Sovereign Inference Mode": {
+      "hash": "5b508bd6fc97e581",
+      "source": "Sovereign Inference Mode"
+    },
+    "Sovereign Inference Mode & Local Models": {
+      "hash": "e15442a883613e96",
+      "source": "Sovereign Inference Mode & Local Models"
+    },
+    "Sovereign local mode enabled. Private chats run strictly on this device.": {
+      "hash": "cbd230c97d8d5343",
+      "source": "Sovereign local mode enabled. Private chats run strictly on this device."
+    },
+    "Start runtime": {
+      "hash": "839284789c35bb42",
+      "source": "Start runtime"
+    },
+    "Stop runtime": {
+      "hash": "c0c27880142cb57d",
+      "source": "Stop runtime"
+    },
+    "Switched active local model.": {
+      "hash": "71fdcd8a86b906af",
+      "source": "Switched active local model."
+    },
+    "Switched to Cloud Zero-Data-Retention mode.": {
+      "hash": "c3b18c6d9ad5fe57",
+      "source": "Switched to Cloud Zero-Data-Retention mode."
+    },
+    "This conversation exceeded your local model’s context limit. Start a new thread or shorten your message, then send again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "035d79354736f086",
+      "source": "This conversation exceeded your local model’s context limit. Start a new thread or shorten your message, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "Use model": {
+      "hash": "cb1c1ca37393587b",
+      "source": "Use model"
+    },
+    "Verifying SHA-256…": {
+      "hash": "762a517a5a019794",
+      "source": "Verifying SHA-256…"
+    },
+    "Vision": {
+      "hash": "c587c2601ccfc456",
+      "source": "Vision"
+    },
+    "Your local model returned an empty reply. Try sending your message again or switch local models in Settings under Sovereign Memory. Ditto never falls back to cloud models in local mode.": {
+      "hash": "86bb7d27516600bd",
+      "source": "Your local model returned an empty reply. Try sending your message again or switch local models in Settings under Sovereign Memory. Ditto never falls back to cloud models in local mode."
+    },
+    "Your local model returned an error while answering. Check the local model runtime in Settings under Sovereign Memory and try again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "3594eba72b1a1b26",
+      "source": "Your local model returned an error while answering. Check the local model runtime in Settings under Sovereign Memory and try again. Ditto never falls back to cloud models in local mode."
+    },
+    "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "ca5842d6ff5e2616",
+      "source": "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode."
     },
     "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": {
       "hash": "765d8ef8df485cf8",

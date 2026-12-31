@@ -3760,6 +3760,7 @@ export const WorkflowEditor: Component<{
                       type="button"
                       class="group -mx-1 inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
                       aria-describedby="wf-title-hint"
+                      onKeyDown={ignoreHeldEnter}
                       onClick={startRename}
                     >
                       <span>{f.name.trim() || <T>New workflow</T>}</span>
@@ -3796,6 +3797,7 @@ export const WorkflowEditor: Component<{
                     }
                     if (e.key === "Enter" || e.key === "Escape") {
                       e.preventDefault()
+                      if (e.key === "Enter" && e.repeat) return
                       finishRename(e.key)
                     }
                   }}

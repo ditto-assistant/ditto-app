@@ -139,6 +139,64 @@ export const capabilitiesBridge = {
     uid: string,
     note: { sessionId?: string; prompt: string; response?: string }
   ) => call("localChat.save-memory", uid, note),
+  localModelsStatus: (uid: string) => call("localModels.status", uid),
+  localModelsCheckUpdates: (uid: string, opts?: { force?: boolean }) =>
+    call("localModels.check-updates", uid, opts),
+  localModelsSetCatalogUrl: (uid: string, url: string) =>
+    call("localModels.set-catalog-url", uid, url),
+  localModelsDownload: (
+    uid: string,
+    modelId: string,
+    opts?: { activate?: boolean }
+  ) => call("localModels.download", uid, modelId, opts),
+  localModelsCancelDownload: (uid: string, modelId: string) =>
+    call("localModels.cancel-download", uid, modelId),
+  localModelsActivate: (uid: string, modelId: string, revision?: string) =>
+    call("localModels.activate", uid, modelId, revision),
+  localModelsRollback: (uid: string, modelId: string) =>
+    call("localModels.rollback", uid, modelId),
+  localModelsDelete: (uid: string, modelId: string, revision?: string) =>
+    call("localModels.delete", uid, modelId, revision),
+  localModelsRuntimeStatus: (
+    uid: string,
+    opts?: { probe?: boolean; externalBaseUrl?: string }
+  ) => call("localModels.runtime-status", uid, opts),
+  localModelsRuntimeStart: (
+    uid: string,
+    opts?: { modelId?: string; engine?: string; port?: number }
+  ) => call("localModels.runtime-start", uid, opts),
+  localModelsRuntimeStop: (uid: string) =>
+    call("localModels.runtime-stop", uid),
+  sovereignLocalAnswer: (
+    uid: string,
+    request: {
+      runId?: string
+      question: string
+      thread?: string
+      approvedSearch?: string
+      history?: { question: string; answer: string }[]
+      passages?: string[]
+      artifacts?: Record<string, string>
+      images?: string[]
+      model?: string
+      baseUrl?: string
+      stream?: boolean
+      systemPrompt?: string
+      allowWebSearch?: boolean
+    }
+  ) => call("sovereignLocal.answer", uid, request),
+  sovereignLocalCancel: (uid: string, runId?: string) =>
+    call("sovereignLocal.cancel", uid, runId),
+  sovereignLocalRetrievalStatus: (uid: string) =>
+    call("sovereignLocal.retrieval-status", uid),
+  sovereignLocalRankPassages: (
+    uid: string,
+    request: { query: string; passages: string[]; limit?: number }
+  ) => call("sovereignLocal.rank-passages", uid, request),
+  sovereignLocalPackContext: (
+    uid: string,
+    request: { query: string; passages: string[]; budgetTokens?: number }
+  ) => call("sovereignLocal.pack-context", uid, request),
   videoStudioStatus: (uid: string) => call("videoStudio.status", uid),
   videoStudioSetEnabled: (uid: string, enabled: boolean) =>
     call("videoStudio.set-enabled", uid, enabled),

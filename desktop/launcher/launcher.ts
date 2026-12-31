@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
-import { learnCommands, mergeRuns } from "./commands"
+import { holdsSecret, isRunnable, learnCommands, mergeRuns } from "./commands"
 import { readAppHistory } from "./history"
 import { ListCache, type ListSource } from "./listCache"
 import type { FieldDescription, Frame } from "./messageField"
@@ -388,7 +388,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
 
   const ranCommand = async (line: string, at: number) => {
     // Turned off while it ran.
-    if (!store.settings.commands) return
+    if (!store.settings.commands || holdsSecret(line)) return
     await store.update({ ran: [...store.ran, { line, at }].slice(-1000) })
     await addToZshHistory(home, line, at).catch(commandsFailed)
     commandsStale = true
@@ -1008,6 +1008,15 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           options.logError("Could not finish a launcher command", error)
         )
         return true
+      }
+      case "run-typed": {
+        // The person's own words, so only ever in a terminal they can see.
+        const line = args[0]
+        if (!isRunnable(line)) return false
+        hide()
+        if (commands.some((command) => command.line === line))
+          remember(runKey(line), "")
+        return runInTerminal(line)
       }
       case "open-profile": {
         const [id, query, link] = args

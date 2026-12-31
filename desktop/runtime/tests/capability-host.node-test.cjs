@@ -593,3 +593,35 @@ test("a signed-in account reads the signed-out chats without losing its place", 
   assert.equal(relayStops, 0)
   assert.deepEqual(await host.call("localChat.history", "account-a"), empty)
 })
+
+test("switching accounts cancels active sovereignExecutor runs on the deactivated account without touching the new account", async (t) => {
+  const { host } = runtime(t)
+  await host.call("memory.status", "account-a")
+  const ctxA = host.account("account-a")
+  let cancelledA = 0
+  let cancelledB = 0
+  ctxA.sovereignExecutor = {
+    cancel() {
+      cancelledA += 1
+      return true
+    },
+    close() {},
+  }
+
+  // Switching to account-b deactivates account-a and cancels its sovereign executor runs.
+  await host.call("memory.status", "account-b")
+  assert.equal(cancelledA, 1)
+
+  const ctxB = host.account("account-b")
+  ctxB.sovereignExecutor = {
+    cancel() {
+      cancelledB += 1
+      return true
+    },
+    close() {},
+  }
+  // Subsequent calls for account-b do not cancel account-b's executor.
+  await host.call("memory.status", "account-b")
+  assert.equal(cancelledB, 0)
+  assert.equal(cancelledA, 1)
+})
