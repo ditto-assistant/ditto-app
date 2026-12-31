@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
+import { DittoHTTPError } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
@@ -734,6 +735,8 @@ export function useAgentTransfer(
     schema: AgentTransferSchema.nullable(),
     enabled: () => agentId().length > 0,
     fallback: null,
+    fallbackOnError: (error) =>
+      error instanceof DittoHTTPError && error.status === 404,
     staleTime: 15 * 1000,
     retry: false,
   })

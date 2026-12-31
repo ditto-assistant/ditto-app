@@ -11,9 +11,41 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.fetch }))
-import { useArtifactOwnerAgents } from "./useChatAgents"
+import { DittoHTTPError } from "@/types/errors"
+import { useAgentTransfer, useArtifactOwnerAgents } from "./useChatAgents"
 
 afterEach(cleanup)
+
+it.each([204, 404, 500])(
+  "handles a %i transfer lookup without mistaking a failure for an empty result",
+  async (status) => {
+    mocks.fetch.mockReset()
+    if (status === 204) mocks.fetch.mockResolvedValue(undefined)
+    else
+      mocks.fetch.mockRejectedValue(new DittoHTTPError(status, "Lookup failed"))
+    const client = new QueryClient()
+    function Transfer() {
+      const query = useAgentTransfer(() => "ops")
+      return (
+        <p>
+          {query.isError
+            ? "Failed"
+            : query.isSuccess && query.data === null
+              ? "Empty"
+              : "Pending"}
+        </p>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Transfer />
+      </QueryClientProvider>
+    ))
+    await screen.findByText(status === 500 ? "Failed" : "Empty")
+    client.clear()
+  }
+)
+
 it("keeps rejected owner lookups in the real query's retry UI without replacing the feed", async () => {
   mocks.fetch.mockRejectedValueOnce(new Error("Lookup failed"))
   mocks.fetch.mockResolvedValue({

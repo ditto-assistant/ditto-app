@@ -116,6 +116,9 @@ interface DittoQueryOptions<
 
   /** Fallback value if fetch/validation fails (prevents throwing) */
   fallback?: TData
+
+  /** Restrict fallback to expected errors. Empty successful responses still use fallback. */
+  fallbackOnError?: (error: unknown) => boolean
 }
 
 /**
@@ -238,8 +241,10 @@ export function useDittoQuery<
           // Optional transformation
           return options.transform ? options.transform(data) : (data as TData)
         } catch (error) {
-          // Return fallback if provided
-          if (options.fallback !== undefined) {
+          if (
+            options.fallback !== undefined &&
+            (options.fallbackOnError?.(error) ?? true)
+          ) {
             terminalFallbackKey = isTerminalPollError(error)
               ? serializedKey
               : null
