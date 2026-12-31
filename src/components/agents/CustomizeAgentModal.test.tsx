@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -94,6 +95,15 @@ const customAgent: ChatAgent = {
   metadata: { avatar: { color: "sky", shape: "tall" } },
   connections: [],
 }
+
+it("lets the footer actions wrap when translated labels need more room", () => {
+  const css = readFileSync(
+    "src/components/agents/CustomizeAgentModal.css",
+    "utf8"
+  )
+  const footer = css.match(/\.customize-agent-modal__footer\s*\{([^}]*)\}/)?.[1]
+  expect(footer).toMatch(/flex-wrap:\s*wrap;/)
+})
 
 describe("CustomizeAgentModal", () => {
   beforeEach(() => {
