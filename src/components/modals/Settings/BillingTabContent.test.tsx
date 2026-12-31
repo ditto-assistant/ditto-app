@@ -466,6 +466,41 @@ describe("BillingTabContent", () => {
     expect(within(summary).queryByText(/top-up/)).toBeNull()
   })
 
+  it.each([false, true])(
+    "describes a weekly plan as usage, not a credit amount (lifted=%s)",
+    (unlimitedActive) => {
+      mocks.billingSnapshot = {
+        billingModel: "flexible_credits",
+        planKey: "pro",
+        planName: "Pro",
+        status: "active",
+        flexibleAllowance: {
+          granted: 11_500_000_000,
+          used: 150_000_000,
+          reserved: 0,
+          remaining: 11_350_000_000,
+        },
+        weeklyLimit: {
+          remaining: 11_350_000_000,
+          totalLimit: 11_500_000_000,
+          unlimitedActive,
+        },
+      }
+      render(() => <BillingTabContent />)
+      flush()
+      const summary = screen.getByRole("region", { name: "Billing summary" })
+      expect(summary).toHaveTextContent(
+        unlimitedActive
+          ? "Weekly limit temporarily lifted"
+          : "99% of weekly usage left + "
+      )
+      expect(summary).not.toHaveTextContent("11.35B")
+      expect(
+        screen.queryByText(/Monthly included credits/)
+      ).not.toBeInTheDocument()
+    }
+  )
+
   it("puts plan selection before credit funding and collapsed usage controls, hiding empty usage", () => {
     const view = render(() => <BillingTabContent />)
     flush()

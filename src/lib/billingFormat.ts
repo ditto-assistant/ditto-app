@@ -70,6 +70,15 @@ export function formatCredits(creditUnits?: number, t?: TranslateFn): string {
   return t ? t(msg("{{amount}} credits"), { amount }) : `${amount} credits`
 }
 
+/** Share of this week's plan usage that is left, e.g. "99%". */
+export function formatWeeklyRemaining(limit: {
+  remaining: number
+  totalLimit: number
+}): string {
+  const share = (100 * limit.remaining) / Math.max(limit.totalLimit, 1)
+  return `${Math.max(0, Math.min(100, Math.round(share)))}%`
+}
+
 /**
  * Formats remaining duration until the next weekly reset (Monday 00:00 UTC),
  * e.g. "3d 4h", "5h 20m", "18m", or "<1m".

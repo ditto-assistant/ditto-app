@@ -49,6 +49,7 @@ import {
   formatCredits,
   formatDollarBalance,
   formatSubscriptionStatus,
+  formatWeeklyRemaining,
 } from "@/lib/billingFormat"
 import {
   getInitialBillingStoreEnvironment,
@@ -203,6 +204,15 @@ const WebBillingTabContent: Component<{
     if (topUp == null) return undefined
     const current = personalBilling.snapshot()
     const allowance = current?.flexibleAllowance
+    const weekly = current?.weeklyLimit
+    // Weekly plans are described as usage, never as a credit amount.
+    if (weekly)
+      return weekly.unlimitedActive
+        ? t(msg("Weekly limit temporarily lifted"))
+        : t(msg("{{percent}} of weekly usage left + {{topUp}} top-up"), {
+            percent: formatWeeklyRemaining(weekly),
+            topUp: formatCreditAmount(topUp),
+          })
     if (!allowance || !allowance.granted) return undefined
     return t(msg("{{plan}} plan + {{topUp}} top-up"), {
       plan: formatCreditAmount(allowance.remaining),
@@ -672,10 +682,17 @@ const WebBillingTabContent: Component<{
             label={t(msg("Usage & resource limits"))}
             title={<T>Usage &amp; resource limits</T>}
             description={
-              <T>
-                Monthly included credits, projected pace, and resource
-                capacities.
-              </T>
+              <Show
+                when={personalBilling.snapshot()?.weeklyLimit}
+                fallback={
+                  <T>
+                    Monthly included credits, projected pace, and resource
+                    capacities.
+                  </T>
+                }
+              >
+                <T>Weekly usage, projected pace, and resource capacities.</T>
+              </Show>
             }
           >
             <ResourceUsageCard embedded />

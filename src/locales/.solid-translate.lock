@@ -83954,14 +83954,6 @@
       "hash": "f25793c19146473e",
       "source": "{0} used · {1} reserved · {2} remaining"
     },
-    "6× the monthly usage of Plus": {
-      "hash": "e205d279ecba45a9",
-      "source": "6× the monthly usage of Plus"
-    },
-    "6× the weekly usage of Plus": {
-      "hash": "d260d35bee22a803",
-      "source": "6× the weekly usage of Plus"
-    },
     "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used.": {
       "hash": "83ef3436edfd184f",
       "source": "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used."
@@ -96341,6 +96333,26 @@
     "Use menus more easily on phones": {
       "hash": "a1f2fead4a3eea49",
       "source": "Use menus more easily on phones"
+    },
+    "{{percent}} of weekly usage left": {
+      "hash": "2d1574dad49ee897",
+      "source": "{{percent}} of weekly usage left"
+    },
+    "{{percent}} of weekly usage left + {{topUp}} top-up": {
+      "hash": "6db864d4e3e0ac68",
+      "source": "{{percent}} of weekly usage left + {{topUp}} top-up"
+    },
+    "{{ratio}}× the monthly usage of Plus": {
+      "hash": "cde92d198c1b4654",
+      "source": "{{ratio}}× the monthly usage of Plus"
+    },
+    "{{ratio}}× the weekly usage of Plus": {
+      "hash": "be289355ac7d4ef9",
+      "source": "{{ratio}}× the weekly usage of Plus"
+    },
+    "Weekly usage, projected pace, and resource capacities.": {
+      "hash": "fb15a6d394bedec6",
+      "source": "Weekly usage, projected pace, and resource capacities."
     }
   }
 }

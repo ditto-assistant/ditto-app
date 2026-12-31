@@ -110,6 +110,9 @@ const mocks = vi.hoisted(() => ({
   signOutAll: vi.fn(async () => {}),
   billingRefetchError: false,
   billingPlan: { planKey: "pro", planName: "Pro" },
+  weeklyLimit: undefined as
+    | { remaining: number; totalLimit: number; unlimitedActive: boolean }
+    | undefined,
   accountSessions: [
     {
       id: "rowan-session",
@@ -219,6 +222,9 @@ vi.mock("@/hooks/useResourceBilling", () => ({
         },
         periodEnd: "2099-01-01",
         flexibleAllowance: { remaining: 100 },
+        get weeklyLimit() {
+          return mocks.weeklyLimit
+        },
       },
     },
   }),
@@ -648,6 +654,30 @@ describe("Studio sidebar: the agents pane", () => {
       ).toBeVisible()
     } finally {
       mocks.billingPlan = previous
+    }
+  })
+  it.each([
+    {
+      weeklyLimit: { remaining: 99, totalLimit: 100, unlimitedActive: false },
+      shown: "99% of weekly usage left",
+    },
+    {
+      weeklyLimit: { remaining: 99, totalLimit: 100, unlimitedActive: true },
+      shown: "Weekly limit temporarily lifted",
+    },
+  ])("shows a weekly plan as usage: $shown", async ({ weeklyLimit, shown }) => {
+    mocks.weeklyLimit = weeklyLimit
+    try {
+      render(() => <StudioSidebar />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      const plan = await screen.findByRole("menuitem", { name: /^Pro/ })
+      expect(plan).toHaveTextContent(shown)
+      expect(plan).toHaveTextContent("2.5B top-up")
+      expect(plan).not.toHaveTextContent(/[Pp]lan credits/)
+    } finally {
+      mocks.weeklyLimit = undefined
     }
   })
   it("keeps the scoped plan when a background refresh fails", () => {
