@@ -68,10 +68,6 @@ export function SovereignSpacesIntro(props: {
         when={props.open}
         fallback={
           <>
-            <h4 class="flex items-center gap-1.5 text-sm font-semibold">
-              <Lock class="size-4" aria-hidden="true" />
-              <T>Sovereign spaces</T>
-            </h4>
             <p class="text-sm text-muted-foreground">
               <T>
                 Keep some memories in a space that only your devices, and the
@@ -211,10 +207,6 @@ export default function SovereignSpaces() {
         keyed
         fallback={
           <>
-            <h4 class="flex items-center gap-1.5 text-sm font-semibold">
-              <Lock class="size-4" aria-hidden="true" />
-              <T>Sovereign spaces</T>
-            </h4>
             <p class="text-xs text-muted-foreground">
               <T>
                 Only your devices and the agents you approve can read these

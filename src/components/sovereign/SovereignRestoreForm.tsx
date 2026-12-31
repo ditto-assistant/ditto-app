@@ -69,7 +69,7 @@ export default function SovereignRestoreForm(props: {
       <div class="flex items-center gap-2 text-sm font-semibold">
         <LifeBuoy class="size-4 shrink-0" aria-hidden="true" />
         <h4 class="m-0 text-sm font-semibold">
-          <T>Restore Sovereign Memory</T>
+          <T>Restore your vault</T>
         </h4>
       </div>
       <Show

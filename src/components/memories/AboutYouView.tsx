@@ -201,7 +201,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
       const scope = facts.scope()
       const toastId = toast(
         facts.sovereign()
-          ? t(msg("Removed from Sovereign Memory."))
+          ? t(msg("Removed from your vault."))
           : t(msg("Removed. Ditto won't use this any more.")),
         {
           action: removalId

@@ -96509,6 +96509,74 @@
     "Vault passphrase or recovery code": {
       "hash": "2df5a9298f3ac13d",
       "source": "Vault passphrase or recovery code"
+    },
+    "An earlier setup on this device didn't finish. Set up your vault in another browser or on another device, then add this one with your recovery PDF.": {
+      "hash": "7bda4d833bb061af",
+      "source": "An earlier setup on this device didn't finish. Set up your vault in another browser or on another device, then add this one with your recovery PDF."
+    },
+    "Copy your Personal Space conversations and current facts into your vault. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": {
+      "hash": "b2db6fc09a750dc7",
+      "source": "Copy your Personal Space conversations and current facts into your vault. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories."
+    },
+    "Couldn't unlock your vault": {
+      "hash": "fc806d1abbe99c69",
+      "source": "Couldn't unlock your vault"
+    },
+    "On your desktop, open this chat, unlock it and allow this device under Paired device access.": {
+      "hash": "4a2b70604b09f971",
+      "source": "On your desktop, open this chat, unlock it and allow this device under Paired device access."
+    },
+    "Removed from your vault.": {
+      "hash": "46f4dd2fbd93fd55",
+      "source": "Removed from your vault."
+    },
+    "This browser can't run the encryption your vault needs. Try Ditto Desktop or a current browser.": {
+      "hash": "ae1cc2ece4b54590",
+      "source": "This browser can't run the encryption your vault needs. Try Ditto Desktop or a current browser."
+    },
+    "This browser is too old to set up your vault safely. Update it, or use the Ditto app.": {
+      "hash": "422b53b0c47e0e33",
+      "source": "This browser is too old to set up your vault safely. Update it, or use the Ditto app."
+    },
+    "To protect your account, setting up your vault needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.": {
+      "hash": "f47735948075ef17",
+      "source": "To protect your account, setting up your vault needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed."
+    },
+    "Unable to verify your vault. Check your connection and unlock a trusted device.": {
+      "hash": "57dd06462c7fba70",
+      "source": "Unable to verify your vault. Check your connection and unlock a trusted device."
+    },
+    "You can also unlock your vault on this device.": {
+      "hash": "71a00c6dd984d7b4",
+      "source": "You can also unlock your vault on this device."
+    },
+    "Your account uses Ditto's earlier encryption, which a vault can't move yet. Nothing was changed.": {
+      "hash": "94b67e7807db87e3",
+      "source": "Your account uses Ditto's earlier encryption, which a vault can't move yet. Nothing was changed."
+    },
+    "Your desktop received this message but could not answer. On the desktop, check that this chat is open, unlocked and online, then send again.": {
+      "hash": "e8dc986ec8c5de3c",
+      "source": "Your desktop received this message but could not answer. On the desktop, check that this chat is open, unlocked and online, then send again."
+    },
+    "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up your vault.": {
+      "hash": "fa397666816cd232",
+      "source": "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up your vault."
+    },
+    "Your vault is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted.": {
+      "hash": "d0f9384039ee236c",
+      "source": "Your vault is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted."
+    },
+    "Couldn't set up your vault": {
+      "hash": "93950a90e1bbdd63",
+      "source": "Couldn't set up your vault"
+    },
+    "Restore your vault": {
+      "hash": "fa878906856c82ae",
+      "source": "Restore your vault"
+    },
+    "Sovereign": {
+      "hash": "a5d9c1443c88c95b",
+      "source": "Sovereign"
     }
   }
 }

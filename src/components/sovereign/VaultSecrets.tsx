@@ -56,10 +56,7 @@ export function VaultSecrets(props: {
             <Show
               when={
                 keyring.data?.legacyPasswordAllowed === false ||
-                (enabled() &&
-                  (keyring.data?.configured !== true ||
-                    !status.isSuccess ||
-                    status.data?.enrolled))
+                (enabled() && (!status.isSuccess || status.data?.enrolled))
               }
               fallback={props.children}
             >
@@ -77,22 +74,7 @@ export function VaultSecrets(props: {
                 >
                   <Show
                     when={status.data?.enrolled}
-                    fallback={
-                      <section class="space-y-4">
-                        <VaultIntro>
-                          <p>
-                            <T>
-                              Keep passwords, API keys, addresses and secure
-                              notes in your vault. To create it, set up
-                              Sovereign Memory first.
-                            </T>
-                          </p>
-                        </VaultIntro>
-                        <Button onClick={props.onSecurity}>
-                          <T>Set up your vault in Memory privacy</T>
-                        </Button>
-                      </section>
-                    }
+                    fallback={<T>Your vault is unavailable on this device.</T>}
                   >
                     <VaultItems uid={uid} onSecurity={props.onSecurity} />
                   </Show>

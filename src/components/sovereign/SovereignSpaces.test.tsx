@@ -152,9 +152,7 @@ async function createSpace(secret: string) {
 it("sets up keys for spaces alone, and keeps memories only this device can read", async () => {
   const code = await setUpKeys()
   // The account itself did not change.
-  expect(screen.getByTestId("sovereign-tier")).toHaveTextContent(
-    "Standard Protection"
-  )
+  expect(screen.queryByTestId("sovereign-main-memory")).toBeNull()
   expect(await server.relay!.transport.status()).toMatchObject({
     enrolled: false,
     spacesOnly: true,

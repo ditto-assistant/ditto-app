@@ -190,11 +190,7 @@ export default function SovereignVaultSetupCard(props: {
       .catch((err: unknown) => {
         if (disposed) return
         setError(
-          sovereignErrorMessage(
-            err,
-            t,
-            t(msg("Couldn't turn on Sovereign Memory"))
-          )
+          sovereignErrorMessage(err, t, t(msg("Couldn't set up your vault")))
         )
       })
   }

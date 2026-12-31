@@ -30,11 +30,7 @@ export function SovereignFactsUnlock(props: {
                 "That unlock method didn't open this vault. Try again or use your recovery PDF."
               )
             )
-          : sovereignErrorMessage(
-              err,
-              t,
-              t(msg("Couldn't unlock Sovereign Memory"))
-            )
+          : sovereignErrorMessage(err, t, t(msg("Couldn't unlock your vault")))
       )
     } finally {
       setBusy(false)
@@ -43,9 +39,7 @@ export function SovereignFactsUnlock(props: {
   return (
     <div class="space-y-3">
       <h2 class="font-semibold">
-        <Show when={props.vault} fallback={<T>Unlock Sovereign Memory</T>}>
-          <T>Unlock your vault</T>
-        </Show>
+        <T>Unlock your vault</T>
       </h2>
       <p class="text-sm text-muted-foreground">
         <Show

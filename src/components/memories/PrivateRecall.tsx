@@ -61,7 +61,7 @@ export function PrivateRecall(props: {
   return (
     <section class="space-y-3 rounded-xl border border-border p-4">
       <h3 class="text-base font-semibold">
-        <T>Sovereign Memory</T>
+        <T>Main memory</T>
       </h3>
       <Show when={enabled() !== undefined}>
         <p
@@ -78,10 +78,10 @@ export function PrivateRecall(props: {
       <Show when={enabled() === false}>
         <p class="text-sm text-muted-foreground">
           <T>
-            Copy your Personal Space conversations and current facts into
-            Sovereign Memory. This device will encrypt them, sync them and check
-            the downloaded copy. Originals stay on Ditto's servers, where Ditto
-            can still read them. Shared Spaces are unchanged. Ditto sends your
+            Copy your Personal Space conversations and current facts into your
+            vault. This device will encrypt them, sync them and check the
+            downloaded copy. Originals stay on Ditto's servers, where Ditto can
+            still read them. Shared Spaces are unchanged. Ditto sends your
             message, up to six recent exchanges and up to five relevant excerpts
             to a zero data retention model automatically. Your first search
             downloads a 30 MB model. Keep your recovery method safe. Ditto
@@ -110,11 +110,10 @@ export function PrivateRecall(props: {
       <Show when={enabled()}>
         <p>
           <T>
-            Sovereign Memory is on. Message Ditto as usual. Your unlocked device
-            finds relevant memories automatically, in every conversation.
-            Connected apps still save to Ditto's servers. Those memories are
-            copied here when you open a chat. The cloud originals are not
-            deleted.
+            Your vault is on. Message Ditto as usual. Your unlocked device finds
+            relevant memories automatically, in every conversation. Connected
+            apps still save to Ditto's servers. Those memories are copied here
+            when you open a chat. The cloud originals are not deleted.
           </T>
         </p>
         <div class="flex items-start justify-between gap-4">
@@ -194,8 +193,8 @@ export function PrivateRecall(props: {
       <Show when={error()}>
         <p role="alert">
           <T>
-            Unable to verify Sovereign Memory. Check your connection and unlock
-            a trusted device.
+            Unable to verify your vault. Check your connection and unlock a
+            trusted device.
           </T>
         </p>
         <Button variant="outline" onClick={() => void load()}>
