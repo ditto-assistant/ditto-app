@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Find and open the conversations you need",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse your ChatGPT chats from the Desktop launcher",
+          "description": "The launcher can now list chats from ChatGPT and open the conversation you choose. If ChatGPT needs to be brought into view first, the launcher lets you know and checks again once it is visible."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep workflow Try it results in view",
+          "description": "When Try it takes you to a required workflow field or its report, the page now stays scrolled to the relevant content instead of jumping back to its previous position."
+        }
+      ]
+    }
+  ]
+}

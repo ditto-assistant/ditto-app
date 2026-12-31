@@ -150,7 +150,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
   it("lets existing users keep individual access and reconsider without starting OAuth", () => {
     const summary = summarizeGoogleWorkspace([
       { ...makeGoogleApp("gmail", "Gmail"), connectionStatus: "connected" },
-      makeGoogleApp("googlesuper", "Google Super"),
+      makeGoogleApp("googlesuper", "Google"),
       makeGoogleApp("googlecalendar", "Google Calendar"),
     ])
     const bundle: GoogleWorkspaceBundle = {
@@ -170,7 +170,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     ))
     flush()
     const upgrade = () =>
-      screen.queryByRole("button", { name: "Add Google Super" })
+      screen.queryByRole("button", { name: "Connect all of Google" })
     expect(upgrade()).toBeTruthy()
     fireEvent.click(
       screen.getByRole("button", { name: "Keep individual services" })
@@ -178,7 +178,9 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     flush()
     expect(upgrade()).toBeNull()
     expect(screen.getByText("Gmail")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Show Google Super" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show one sign-in for all of Google" })
+    )
     flush()
     expect(upgrade()).toBeTruthy()
     expect(mocks.connectMutate).not.toHaveBeenCalled()
@@ -199,7 +201,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
         })
         const summary = summarizeGoogleWorkspace([
           makeGoogleApp("gmail", "Gmail"),
-          makeGoogleApp("googlesuper", "Google Super"),
+          makeGoogleApp("googlesuper", "Google"),
         ])
         const bundle: GoogleWorkspaceBundle = {
           summary: createMemo(() => summary),
@@ -227,7 +229,9 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
         fireEvent.click(
           screen.getByRole("button", {
             name:
-              slug === "gmail" ? /Connect 1 service/i : /Connect Google Super/i,
+              slug === "gmail"
+                ? /Connect 1 service/i
+                : /Connect all of Google/i,
           })
         )
         flush()
