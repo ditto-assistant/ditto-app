@@ -1485,6 +1485,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     if (messagesOwner !== uid) endMessagesSession()
     messagesOwner = uid || null
     activeDesktopUid = uid || null
+    launcher?.setAccount(uid || null)
     // The next account's own opt-in decides whether this computer advertises.
     sessionStart.settingsChanged()
     // The new active account's grants now decide what it may use.
@@ -1501,6 +1502,7 @@ desktopIdentityHandle = registerDesktopIdentity({
   onAccountSignedOut: () => {
     endMessagesSession()
     activeDesktopUid = null
+    launcher?.setAccount(null)
     sessionStart.settingsChanged()
     notifyConnectorAccessChanged()
     try {
@@ -1511,6 +1513,7 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountForgotten: async (uid) => {
     if (messagesOwner === uid) endMessagesSession()
+    void launcher?.forgetAccount(uid)
     void messagesWeb.forget(uid).catch(() => {
       logDesktopError(
         "Failed to remove Google Messages browser data",
@@ -2190,6 +2193,7 @@ const launcher =
         preload: join(desktopMainDir, "../preload/launcher.cjs"),
         computerHelper: computerHelperPath(),
         boxPicker: join(desktopMainDir, "boxes"),
+        cipher: safeStorage,
         computer: () => getSharedComputerService() as unknown as ChatComputer,
         askAccessibility: (onClose) => {
           void shell.openExternal(SYSTEM_SETTINGS_PANES.accessibility)

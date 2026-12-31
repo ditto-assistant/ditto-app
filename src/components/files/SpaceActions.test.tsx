@@ -52,6 +52,7 @@ const file = {
   agentId: "main",
   revision: 7,
   path: "report.md",
+  editable: true,
   title: "Report",
   kgId: "kg1",
 } as AgentArtifact
@@ -226,6 +227,21 @@ describe("Space Library actions", () => {
       await fireEvent.change(picker, { target: { value: "" } })
       expect(screen.getByRole("textbox")).toHaveValue("Report")
       expect(screen.getByRole("button", { name: "Move file" })).toBeEnabled()
+    })
+
+    it.each([
+      ["", "Enter a file name."],
+      ["Trips/Report/", "Remove the last /, or add a file name after it."],
+      ["Trips//Report", "Remove the extra /. Every folder needs a name."],
+      ["Report.html", "End the name with .md, or leave the ending out."],
+    ])("says what is wrong with %j", async (typed, hint) => {
+      mountMove()
+      const field = await screen.findByRole("textbox")
+      await fireEvent.input(field, { target: { value: typed } })
+      expect(field).toBeInvalid()
+      expect(field).toHaveAccessibleDescription(hint)
+      expect(screen.getByRole("button", { name: "Move file" })).toBeDisabled()
+      expect(screen.getByRole("dialog")).not.toHaveTextContent("Revision")
     })
 
     it("follows a typed folder and keeps a typed name", async () => {

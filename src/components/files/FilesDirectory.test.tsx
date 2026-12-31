@@ -104,6 +104,8 @@ const mocks = vi.hoisted(() => ({
   artifactsError: false,
   libraryError: false,
   driveItems: [] as LibraryItem[],
+  /** Drive is a source, even with no items in it. */
+  driveConnected: false,
   hideDriveItem: vi.fn(),
   docxEnabled: true,
   appDomainsEnabled: true,
@@ -148,14 +150,14 @@ vi.mock("@/hooks/useLibraryItems", () => ({
       return mocks.driveItems
     },
     sources: () => [],
-    available: () => mocks.driveItems.length > 0,
+    available: () => mocks.driveConnected || mocks.driveItems.length > 0,
     isError: () => {
       mocks.feed.revision()
       return mocks.libraryError
     },
     refetch: mocks.refetchLibrary,
     driveSource: () =>
-      mocks.driveItems.length
+      mocks.driveConnected || mocks.driveItems.length
         ? { enabled: true, itemCount: mocks.driveItems.length }
         : undefined,
     setFavorite: async () => {},
@@ -1563,6 +1565,38 @@ describe("FilesDirectory", () => {
       }
     )
 
+    it.each(["folders", "docs", "recents", "all"] as const)(
+      "ends the Drive folder's filter on leaving it for %s (DITTO-5159)",
+      (next) => {
+        mocks.driveConnected = true
+        const directory = setup()
+        directory.selectCategory("folders")
+        flush()
+        fireEvent.click(
+          screen.getByRole("button", { name: "Open Google Drive folder" })
+        )
+        flush()
+        expect(directory.sourceFilter()).toBe("google-drive")
+        expect(
+          screen.getByRole("heading", { name: "No Google Drive files yet" })
+        ).toBeInTheDocument()
+
+        directory.selectCategory(next)
+        flush()
+        expect(directory.sourceFilter()).toBe("all")
+        expect(directory.filtersActive()).toBe(false)
+      }
+    )
+
+    it("keeps a Drive filter that someone picked when the tab changes", () => {
+      mocks.driveConnected = true
+      const directory = setup()
+      directory.selectSourceFilter("google-drive")
+      directory.selectCategory("images")
+      flush()
+      expect(directory.sourceFilter()).toBe("google-drive")
+    })
+
     it("does not count or page Ditto files in a Drive-only listing", () => {
       mocks.driveItems = [
         LibraryItemSchema.parse({
@@ -2048,6 +2082,7 @@ describe("FilesDirectory", () => {
 
   beforeEach(() => {
     mocks.driveItems = []
+    mocks.driveConnected = false
     mocks.createArtifact.mockReset()
     mocks.createArtifact.mockImplementation(async (input) => ({
       ...artifact,

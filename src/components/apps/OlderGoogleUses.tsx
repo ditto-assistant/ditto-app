@@ -282,7 +282,7 @@ const OlderGoogleUseRow: Component<{
       case "rewriting":
         return t(msg("Rewriting its steps…"))
       case "trying":
-        return t(msg("Trying it. This can take a minute or two…"))
+        return t(msg("Trying it. Keep this open for a minute or two…"))
       case "saving":
         return t(msg("Saving…"))
       case "moved":

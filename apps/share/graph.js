@@ -8,8 +8,23 @@ const retry = document.getElementById("public-graph-retry")
 const buttons = document.querySelectorAll("[data-view-choice]")
 const narrow = matchMedia("(max-width: 799px)")
 let data, request, dispose, loading, chosen
+let search, searchTimer
 let mode = "notes"
 let chat = false
+
+// The server sends the newest notes and the total. Older servers send every
+// note and no total.
+const totalOf = (snapshot) => snapshot.total ?? snapshot.nodes.length
+const isPartial = (snapshot) => totalOf(snapshot) > snapshot.nodes.length
+function readyText() {
+  if (!data?.nodes.length) return "No public items yet."
+  if (!isPartial(data)) return ""
+  const shown = data.nodes.length.toLocaleString("en")
+  const total = totalOf(data).toLocaleString("en")
+  return mode === "map"
+    ? `Showing the newest ${shown} of ${total} notes.`
+    : `Showing the newest ${shown} of ${total} notes. Search covers all of them.`
+}
 
 export function enableChat(enabled) {
   chat = enabled
@@ -32,7 +47,7 @@ function update() {
   notes.hidden = view !== "notes" || !data?.nodes.length
   host.hidden = view !== "map" || !data?.nodes.length
   if (!host.hidden && !dispose) void mount(data)
-  else if (data?.nodes.length && retry.hidden) status.textContent = ""
+  else if (data?.nodes.length && retry.hidden) status.textContent = readyText()
 }
 
 function ensureRenderer(reload = false) {
@@ -70,7 +85,7 @@ async function mount(snapshot) {
     }
     if (snapshot !== data || host.hidden || dispose) return
     dispose = window.DittoSpaceGraph.mount(host, data)
-    status.textContent = ""
+    status.textContent = readyText()
   } catch {
     if (snapshot !== data || host.hidden) return
     host.hidden = true
@@ -98,17 +113,58 @@ const fileDetails = new Map(
     row.querySelector("div").textContent,
   ])
 )
+const readGraph = async (signal, query) => {
+  const params = new URLSearchParams({ handle: host.dataset.handle })
+  if (query) params.set("q", query)
+  const response = await fetch("/api/public/graph?" + params, {
+    signal,
+    cache: "no-store",
+    credentials: "omit",
+  })
+  if (!response.ok) throw new Error()
+  return response.json()
+}
+const empty = notes.querySelector("p")
+function stopSearch() {
+  clearTimeout(searchTimer)
+  search?.abort()
+  search = undefined
+}
+// Show matches from the loaded notes at once. When older notes were left out,
+// ask the server, which searches the whole Space.
 function filter() {
+  stopSearch()
   const query = input.value.trim().toLowerCase()
+  const matches = (data?.nodes ?? []).filter((node) =>
+    (node.title + " " + (node.description ?? "")).toLowerCase().includes(query)
+  )
+  showNotes(matches)
+  empty.textContent = "No matching notes."
+  if (!query || !data || !isPartial(data)) return
+  if (!matches.length) empty.textContent = "Searching…"
+  const { signal } = (search = new AbortController())
+  searchTimer = setTimeout(async () => {
+    try {
+      const found = await readGraph(signal, query)
+      if (signal.aborted) return
+      showNotes(found.nodes)
+      empty.textContent = "No matching notes."
+      if (isPartial(found)) {
+        empty.textContent = `Showing the newest ${found.nodes.length.toLocaleString("en")} of ${totalOf(found).toLocaleString("en")} matches.`
+        empty.hidden = false
+      }
+    } catch {
+      if (signal.aborted) return
+      empty.textContent =
+        "Older notes couldn’t be searched. Change the search to try again."
+      empty.hidden = false
+    }
+  }, 300)
+}
+function showNotes(nodes) {
   const list = notes.querySelector("ul")
   const fragment = document.createDocumentFragment()
-  for (const node of data?.nodes ?? []) {
-    if (
-      !(node.title + " " + (node.description ?? ""))
-        .toLowerCase()
-        .includes(query)
-    )
-      continue
+  for (const node of nodes) {
     const row = document.createElement("li")
     const link = document.createElement("a")
     let url
@@ -140,12 +196,13 @@ function filter() {
     fragment.append(row)
   }
   list.replaceChildren(fragment)
-  notes.querySelector("p").hidden = !!list.children.length
+  empty.hidden = !!list.children.length
 }
 
 let previous
 function hide() {
   request?.abort()
+  stopSearch()
   data = undefined
   host.hidden = notes.hidden = true
 }
@@ -155,13 +212,7 @@ async function load() {
   status.textContent = "Loading notes…"
   const { signal } = (request = new AbortController())
   try {
-    const response = await fetch(
-      "/api/public/graph?" +
-        new URLSearchParams({ handle: host.dataset.handle }),
-      { signal, cache: "no-store", credentials: "omit" }
-    )
-    if (!response.ok) throw new Error()
-    const next = await response.json()
+    const next = await readGraph(signal)
     if (signal.aborted) return
     if (JSON.stringify(previous) !== JSON.stringify(next)) {
       dispose?.()
@@ -176,11 +227,12 @@ async function load() {
       previous = next
     }
     data = next
+    // Hiding the page stops a running search.
+    if (isPartial(data) && input.value.trim()) filter()
     reconcileFiles(data)
-    document.getElementById("note-count").textContent = String(
-      data.nodes.length
-    )
-    status.textContent = data.nodes.length ? "" : "No public items yet."
+    document.getElementById("note-count").textContent =
+      totalOf(data).toLocaleString("en")
+    status.textContent = readyText()
     update()
   } catch {
     if (signal.aborted) return
@@ -196,7 +248,7 @@ for (const button of buttons)
     if (chosen !== "ask") mode = chosen
     if (data?.nodes.length) {
       retry.hidden = true
-      status.textContent = ""
+      status.textContent = readyText()
     }
     update()
   })
