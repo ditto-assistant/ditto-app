@@ -27,6 +27,7 @@ import {
   type SpotlightConflict,
 } from "./model"
 import {
+  keepChosen,
   openChatProblem,
   type OpenChats,
   type OpenChatTarget,
@@ -1085,6 +1086,8 @@ function run(ui: Elements) {
           // It is still on its way, and comes back here if it fails.
           if (state.sending) clear()
           doneListing()
+          // Another chat may be open by the time the bar is back.
+          state.openChats = null
           break
         case "shown":
           void findChats()
@@ -1096,7 +1099,11 @@ function run(ui: Elements) {
           requestAnimationFrame(() => void invoke("painted"))
           break
         case "open-chats":
-          state.openChats = message.listed
+          state.openChats = keepChosen(
+            message.listed,
+            state.openChats,
+            parseChatTarget(state.selected?.replace("open-chat:", ""))
+          )
           draw()
           break
         case "reset":

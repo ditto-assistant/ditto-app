@@ -204,6 +204,38 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         src,
       ])
     )
+  /** What each app listed last. Only in memory, like the faces. */
+  const lists = new Map<string, OpenChats>()
+  const reading = new Map<string, ReturnType<typeof readNow>>()
+  const readNow = async (chatApp: LauncherApp) => {
+    const read = await readOpenChats(chatApp, options.computer())
+    if (!read) return null
+    const { pictured, ...rest } = read
+    const list: OpenChats = { appId: chatApp.id, ...rest }
+    lists.set(chatApp.id, list)
+    return { list, pictured }
+  }
+  const readList = (chatApp: LauncherApp) => {
+    const read =
+      reading.get(chatApp.id) ??
+      readNow(chatApp).finally(() => reading.delete(chatApp.id))
+    reading.set(chatApp.id, read)
+    return read
+  }
+  let warmed = false
+  /**
+   * An app that is on another Space takes seconds to describe its window the
+   * first time. For the apps that were written in before, that happens as the
+   * bar opens. It asks for no permission.
+   */
+  const warmUp = async () => {
+    if (warmed || !apps.length) return
+    warmed = true
+    for (const row of apps) {
+      const id = chatAppId(row)
+      if (id && Object.hasOwn(store.fields, id)) await readList(row)
+    }
+  }
   /** Stops waiting for a permission. Set while one is asked for. */
   let permissionAsked: (() => void) | undefined
 
@@ -437,6 +469,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     window.show()
     if (process.platform !== "darwin") window.focus()
     if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
+    void warmUp()
     // macOS may not be allowed to show the notification that said so.
     if (finished) send({ type: "notice", text: `Finished: ${finished}` })
     finished = ""
@@ -669,18 +702,19 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       case "open-chats": {
         const chatApp = apps.find((row) => row.id === args[0])
         if (!chatApp || !chatAppId(chatApp)) return false
-        const read = await readOpenChats(chatApp, options.computer())
+        // Seen before: shown at once, without saying which one is open now.
+        const before = lists.get(chatApp.id)
+        if (before) {
+          listed = { ...before, open: "", faces: facesOf(chatApp.id) }
+          send({ type: "open-chats", listed })
+        }
+        const read = await readList(chatApp)
         // The bar may have moved on to another app meanwhile. It checks.
         if (!read) return false
-        const { pictured, ...chats } = read
-        const shown = {
-          appId: chatApp.id,
-          ...chats,
-          faces: facesOf(chatApp.id),
-        }
+        const shown = { ...read.list, faces: facesOf(chatApp.id) }
         listed = shown
         send({ type: "open-chats", listed })
-        if (!pictured) return true
+        if (!read.pictured) return true
         // The names come first: a picture of the window can take a while.
         void readFaces(chatApp, options.computer(), cutFaces).then((seen) => {
           if (!Object.keys(seen).length) return
@@ -704,12 +738,20 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const chatApp = apps.find((row) => row.id === appId)
         if (!chatApp || !chatAppId(chatApp)) return false
         if (!target || (target === "new" && !hasNewChat(chatApp))) return false
+        const list = listed?.appId === chatApp.id ? listed : null
+        // The open one was offered by name, so it goes to that one even if
+        // the app has moved on. Without a name it is whatever is open.
+        const named = list?.chats.filter(({ name }) => name === list.open) ?? []
         const chat =
-          target !== "current" && target !== "new"
-            ? listed?.appId === chatApp.id
-              ? findTarget(listed, target)
-              : undefined
-            : null
+          target === "new"
+            ? null
+            : target === "current"
+              ? named.length === 1
+                ? named[0]
+                : null
+              : list
+                ? findTarget(list, target)
+                : undefined
         if (chat === undefined) {
           send({
             type: "notice",
@@ -732,7 +774,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const opening =
           target === "new"
             ? shell.openExternal(newClaudeChat(text))
-            : target === "current" && !text
+            : target === "current" && !text && !chat
               ? shell.openPath(chatApp.id).then((problem) => {
                   if (problem) throw new Error(problem)
                 })
