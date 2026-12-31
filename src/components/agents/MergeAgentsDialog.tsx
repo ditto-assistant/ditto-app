@@ -1,3 +1,4 @@
+import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { Check, GitMerge } from "lucide-solid"
 import {
@@ -158,7 +159,8 @@ export const MergeAgentsDialog: Component<{
         <DialogHeader>
           <DialogTitle>
             <T>
-              Merge <Var>{sourceName()}</Var> into another agent
+              Merge <Var>{agentNameInSentence(sourceName())}</Var> into another
+              agent
             </T>
           </DialogTitle>
           <DialogDescription>
@@ -166,7 +168,7 @@ export const MergeAgentsDialog: Component<{
               msg(
                 "Everything in {{source}} moves to the agent you choose. Then {{source}} is removed for good. This can't be undone."
               ),
-              { source: sourceName() }
+              { source: agentNameInSentence(sourceName()) }
             )}
           </DialogDescription>
         </DialogHeader>

@@ -108,13 +108,41 @@ export async function reportRolloutExposure(
       expectedUserID: uid,
     }
   )
-  if (!result.err) return "done"
-  if (result.err.name === "AbortError") return "retry"
+  return reportOutcome(result.err)
+}
+
+const FlagExposureResponseSchema = z.object({ recorded: z.boolean() })
+
+/**
+ * Reports that uid got to the point where `flag`'s feature shows, and was
+ * shown it ("treatment") or not ("control"). For flags on a percentage
+ * rollout; the server ignores it for any other.
+ */
+export async function reportFlagExposure(
+  flag: string,
+  uid: string,
+  variant: RolloutVariant
+): Promise<"done" | "retry"> {
+  const result = await fetchDittoAPI(
+    `/api/v5/feature-flags/${encodeURIComponent(flag)}/exposure`,
+    FlagExposureResponseSchema,
+    {
+      method: "POST",
+      body: { variant, platform: exposurePlatform(), appVersion: APP_VERSION },
+      expectedUserID: uid,
+    }
+  )
+  return reportOutcome(result.err)
+}
+
+function reportOutcome(err: Error | undefined): "done" | "retry" {
+  if (!err) return "done"
+  if (err.name === "AbortError") return "retry"
   // A refusal (an old backend's 404 or HTML 200, an unknown rollout) will
   // refuse again; timeouts, 401, 429, 5xx and network failures are worth a
   // retry (the server keeps only the first exposure, so a repeat is safe).
-  if (result.err instanceof ResponseValidationError) return "done"
-  const status = getErrorStatus(result.err)
+  if (err instanceof ResponseValidationError) return "done"
+  const status = getErrorStatus(err)
   return status !== undefined &&
     status >= 400 &&
     status < 500 &&

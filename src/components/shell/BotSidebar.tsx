@@ -1,3 +1,4 @@
+import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { useAuth } from "@/hooks/useAuth"
 import { createMobileAgentPins } from "./mobileAgentPins"
@@ -1091,19 +1092,22 @@ export default function BotSidebar(props: {
     moveFocus?.()
     setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
-    toast.success(t(msg("{{name}} archived"), { name }), {
-      duration: 8_000,
-      action: {
-        label: t(msg("Undo")),
-        onClick: () => {
-          // The toast goes away with its focused button: go to the agent that
-          // comes back.
-          ignoreHeldKey()
-          holdFocusOnAgent([mainThreadOf(agent)], true)
-          void restoreAgent(agentId, kg)
+    toast.success(
+      t(msg("{{name}} archived"), { name: agentNameInSentence(name) }),
+      {
+        duration: 8_000,
+        action: {
+          label: t(msg("Undo")),
+          onClick: () => {
+            // The toast goes away with its focused button: go to the agent that
+            // comes back.
+            ignoreHeldKey()
+            holdFocusOnAgent([mainThreadOf(agent)], true)
+            void restoreAgent(agentId, kg)
+          },
         },
-      },
-    })
+      }
+    )
   }
 
   const newBot = (): void => {
@@ -1288,7 +1292,14 @@ export default function BotSidebar(props: {
                   onPointerUp={press.onPointerUp}
                   onPointerCancel={press.onPointerCancel}
                   onContextMenu={press.onContextMenu}
-                  onKeyDown={press.onKeyDown}
+                  onKeyDown={(event) => {
+                    // Archive can focus the next chat while Enter is still held.
+                    if (event.key === "Enter" && event.repeat) {
+                      event.preventDefault()
+                      return
+                    }
+                    press.onKeyDown(event)
+                  }}
                   onClick={(event) => {
                     if (longPress.consumeSuppressedClick(event)) return
                     openRecent(row.agent, session())

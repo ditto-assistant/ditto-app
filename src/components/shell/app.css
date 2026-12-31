@@ -3283,8 +3283,21 @@ button.search-result {
   transform: none;
 }
 
+/* A pull request, task or connected-chat header can sit above the transcript.
+   The transcript takes the height that is left: at a full 100% it ran past the
+   clipped stage by the header's height and hid the end of the chat. */
+.chat-transcript-layer {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-transcript-layer > * {
+  flex: none;
+}
+
 .chat-transcript-layer > .messages-container {
-  height: 100%;
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 .attention-surface {
@@ -9113,6 +9126,23 @@ button.search-result {
   cursor: default;
 }
 
+.agent-note.is-editing {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.agent-note svg {
+  width: 13px;
+  height: 13px;
+}
+
+.agent-note-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--app-font-meta);
+}
+
 .agent-footer {
   display: flex;
   justify-content: flex-end;
@@ -11012,6 +11042,9 @@ html.dark .mobile-sidebar-wave {
 
 .settings-page {
   display: grid;
+  /* An auto column grows with its content, so one long unbroken name would
+     push every row's buttons off screen instead of being cut. */
+  grid-template-columns: minmax(0, 1fr);
   width: min(100%, 920px);
   margin-inline: auto;
   gap: 24px;
@@ -11136,6 +11169,7 @@ html.dark .mobile-sidebar-wave {
 
 .settings-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -11181,6 +11215,7 @@ html.dark .mobile-sidebar-wave {
 
 .settings-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
 

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the model picker steady",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard shortcuts from closing the picker",
+          "description": "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place."
+        }
+      ]
+    }
+  ]
+}

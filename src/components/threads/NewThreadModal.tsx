@@ -2,6 +2,7 @@ import {
   Brain,
   FileText,
   Lightbulb,
+  Pencil,
   Search,
   Tag,
   X,
@@ -10,6 +11,7 @@ import {
   createEffect,
   createSignal,
   Errored,
+  flush,
   For,
   lazy,
   Loading,
@@ -26,6 +28,11 @@ import { cn } from "@/lib/utils"
 import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
+import {
+  createNoteEdits,
+  createNoteItem,
+  noteItemText,
+} from "@/components/threads/noteEdits"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
@@ -53,6 +60,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
 import {
+  ignoreHeldEnter,
   moveFocusFromPressed,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
@@ -104,6 +112,11 @@ import {
 } from "@/lib/optimisticAgentCreation"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { creationRequestId } from "@/lib/optimisticAgentId"
+import {
+  agentNameInSentence,
+  agentNameTooLong,
+  MAX_AGENT_NAME_LENGTH,
+} from "@/lib/agentNameLimit"
 import { isRequestTimeout } from "@/lib/requestDeadline"
 import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -237,6 +250,7 @@ export function NewThreadModal() {
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
+  const noteEdits = createNoteEdits()
   const [isSaving, setIsSaving] = createSignal(false)
   const [searchTerm, setSearchTerm] = createSignal("")
   const [noteText, updateNoteText] = createSignal("")
@@ -269,6 +283,14 @@ export function NewThreadModal() {
   const [originalItemIds, setOriginalItemIds] = createSignal<
     Map<string, number>
   >(new Map())
+  // What the server holds for each saved note, to send only changed ones.
+  const [savedNoteTexts, setSavedNoteTexts] = createSignal<
+    ReadonlyMap<string, string>
+  >(new Map())
+  const noteChanged = (item: ThoughtTrainSeedItem) => {
+    const saved = savedNoteTexts().get(item.referenceId)
+    return saved !== undefined && saved !== noteItemText(item)
+  }
 
   const isEditing = () => !!editingSession()
   // What the editor opened with, so Save changes is enabled only once the
@@ -291,6 +313,11 @@ export function NewThreadModal() {
   const nameMissing = () =>
     title().trim() === "" &&
     (isEditing() ? savedFields().title !== "" : createWithoutName())
+  // A name saved before the limit stays valid until the person changes it.
+  const nameTooLong = () =>
+    !isEditingChat() &&
+    agentNameTooLong(title()) &&
+    !(isEditing() && title().trim() === savedFields().title)
   const hasUnsavedEdits = () => {
     if (!isEditing()) return true
     const saved = savedFields()
@@ -303,6 +330,14 @@ export function NewThreadModal() {
     if (thoughtTrainId() !== (session?.metadata?.thought_train_id ?? null))
       return true
     if (hasSharedContext()) return false
+    if (
+      notes().some(
+        (item) =>
+          noteEdits.text(item.referenceId)?.trim() === "" ||
+          noteChanged(noteEdits.applied(item))
+      )
+    )
+      return true
     return !sameSet(
       allItems().map((item) => item.referenceId),
       [...originalItemIds().keys()]
@@ -336,8 +371,10 @@ export function NewThreadModal() {
       setMemories([])
       setNotes([])
       setNoteText("")
+      noteEdits.reset()
       setThoughtTrainId(null)
       setOriginalItemIds(new Map())
+      setSavedNoteTexts(new Map())
       setIsLoadingItems(false)
       setContextError(false)
       setDetails(
@@ -497,6 +534,9 @@ export function NewThreadModal() {
       setMemories(newMemories)
       setNotes(newNotes)
       setOriginalItemIds(idMap)
+      setSavedNoteTexts(
+        new Map(newNotes.map((item) => [item.referenceId, noteItemText(item)]))
+      )
     } catch (e) {
       console.error("Failed to load thought train items:", e)
       if (isCurrent()) setContextError(true)
@@ -638,7 +678,7 @@ export function NewThreadModal() {
       document.getElementById("thread-editor-name")?.focus()
       return
     }
-    if (nameMissing() || !hasUnsavedEdits()) return
+    if (nameMissing() || nameTooLong() || !hasUnsavedEdits()) return
     if (
       !isEditingChat() &&
       toolMode() === "custom" &&
@@ -651,6 +691,10 @@ export function NewThreadModal() {
       returningToNote = true
       noteRef?.focus()
       return
+    }
+    if (!isEditingChat() && !hasSharedContext()) {
+      if (!finishNotes(notes())) return
+      flush()
     }
     const editing = isEditing()
     const editingChat = isEditingChat()
@@ -733,8 +777,28 @@ export function NewThreadModal() {
             })
           }
           for (const item of items) {
-            if (originalItemIds().has(item.referenceId)) continue
+            const savedId = originalItemIds().get(item.referenceId)
+            if (savedId !== undefined && !noteChanged(item)) continue
             assertCurrent()
+            if (savedId !== undefined) {
+              const res = await fetchWithDittoHeaders(
+                `${trainURL}/${ttId}/items/${savedId}/content`,
+                {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    label: item.label,
+                    content: item.content ?? "",
+                  }),
+                }
+              )
+              if (!res.ok) throw new Error("Could not update agent context")
+              assertCurrent()
+              setSavedNoteTexts((previous) =>
+                new Map(previous).set(item.referenceId, noteItemText(item))
+              )
+              continue
+            }
             const res = await fetchWithDittoHeaders(
               `${trainURL}/${ttId}/items`,
               {
@@ -754,6 +818,10 @@ export function NewThreadModal() {
             setOriginalItemIds((previous) =>
               new Map(previous).set(item.referenceId, saved.id)
             )
+            if (item.type === "note")
+              setSavedNoteTexts((previous) =>
+                new Map(previous).set(item.referenceId, noteItemText(item))
+              )
           }
         }
         assertCurrent()
@@ -1009,7 +1077,7 @@ export function NewThreadModal() {
                   msg(
                     "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
                   ),
-                  { name: optimisticName }
+                  { name: agentNameInSentence(optimisticName) }
                 ),
                 { duration: 12_000, action: copyTyped }
               )
@@ -1068,11 +1136,57 @@ export function NewThreadModal() {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let noteRef: HTMLTextAreaElement | undefined
 
-  // Add, Remove and save validation can return focus before keyup.
+  // Add, Edit, Remove and save validation can return focus before keyup.
   let returningToNote = false
   const focusAfterNoteAction = (event: MouseEvent) => {
     returningToNote = event.detail === 0
     moveFocusFromPressed(event, { field: noteRef })
+  }
+  const onNoteKeyDown = (event: KeyboardEvent, finish: () => void) => {
+    if (!event.repeat) returningToNote = false
+    if (event.key !== "Enter" || isComposingKey(event)) return
+    if (returningToNote) {
+      event.preventDefault()
+      return
+    }
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault()
+      finish()
+    }
+  }
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let noteListRef: HTMLDivElement | undefined
+  const noteControl = <T extends HTMLElement>(id: string, selector: string) =>
+    noteListRef
+      ?.querySelector(`[data-note-id="${CSS.escape(id)}"]`)
+      ?.querySelector<T>(selector)
+  const editNote = (event: MouseEvent, item: ThoughtTrainSeedItem) => {
+    noteEdits.start(item)
+    flush()
+    const field = noteControl<HTMLTextAreaElement>(item.referenceId, "textarea")
+    field?.focus()
+    field?.setSelectionRange(field.value.length, field.value.length)
+    // After focus: leaving another note field clears this.
+    returningToNote = event.detail === 0
+  }
+  // False when one of them has nothing written; its field then has focus.
+  const finishNotes = (items: readonly ThoughtTrainSeedItem[]) => {
+    const result = noteEdits.finish(items)
+    if ("blankId" in result) {
+      noteControl(result.blankId, "textarea")?.focus()
+      returningToNote = true
+      return false
+    }
+    if (result.notes.size > 0)
+      setNotes((previous) =>
+        previous.map((item) => result.notes.get(item.referenceId) ?? item)
+      )
+    return true
+  }
+  const finishNote = (item: ThoughtTrainSeedItem) => {
+    if (!finishNotes([item])) return
+    flush()
+    noteControl(item.referenceId, "[data-note-edit]")?.focus()
   }
 
   // The name starts with focus, but the avatar above it can appear or grow
@@ -1093,6 +1207,18 @@ export function NewThreadModal() {
       NAME_CLEARANCE_PX -
       fieldsRef.getBoundingClientRect().bottom
     if (hidden > 0) fieldsRef.scrollTop += hidden
+  }
+  // An error under the name can open below the buttons, where no one sees why
+  // Save changes is off. Bring it into view once it is laid out.
+  const revealNameError = (error: HTMLElement) => {
+    requestAnimationFrame(() => {
+      if (!error.isConnected || !fieldsRef?.clientHeight) return
+      const hidden =
+        error.getBoundingClientRect().bottom +
+        NAME_CLEARANCE_PX -
+        fieldsRef.getBoundingClientRect().bottom
+      if (hidden > 0) fieldsRef.scrollTop += hidden
+    })
   }
   const layoutObserver =
     typeof ResizeObserver === "undefined"
@@ -1204,15 +1330,7 @@ export function NewThreadModal() {
   const addNote = () => {
     const text = noteText().trim()
     if (!text) return
-    setNotes((prev) => [
-      ...prev,
-      {
-        type: "note",
-        referenceId: crypto.randomUUID(),
-        label: text.slice(0, 50),
-        content: text,
-      },
-    ])
+    setNotes((prev) => [...prev, createNoteItem(text)])
     setNoteText("")
   }
 
@@ -1349,17 +1467,35 @@ export function NewThreadModal() {
                     void handleSave()
                   }
                 }}
-                aria-invalid={nameMissing() ? "true" : undefined}
+                aria-invalid={
+                  nameMissing() || nameTooLong() ? "true" : undefined
+                }
                 aria-describedby={
-                  nameMissing() ? "thread-editor-name-error" : undefined
+                  nameMissing() || nameTooLong()
+                    ? "thread-editor-name-error"
+                    : undefined
                 }
                 class={cn(
                   "min-h-12 w-full rounded-xl border border-input bg-background px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ring",
-                  nameMissing() && "border-destructive focus:ring-destructive"
+                  (nameMissing() || nameTooLong()) &&
+                    "border-destructive focus:ring-destructive"
                 )}
               />
+              <Show when={nameTooLong()}>
+                <p
+                  ref={revealNameError}
+                  id="thread-editor-name-error"
+                  role="alert"
+                  class="text-sm text-destructive"
+                >
+                  {t(msg("Use {{max}} characters or fewer."), {
+                    max: MAX_AGENT_NAME_LENGTH,
+                  })}
+                </p>
+              </Show>
               <Show when={nameMissing()}>
                 <p
+                  ref={revealNameError}
                   id="thread-editor-name-error"
                   role="alert"
                   class="text-sm text-destructive"
@@ -1546,18 +1682,7 @@ export function NewThreadModal() {
                     onBlur={() => {
                       returningToNote = false
                     }}
-                    onKeyDown={(event) => {
-                      if (!event.repeat) returningToNote = false
-                      if (event.key !== "Enter" || isComposingKey(event)) return
-                      if (returningToNote) {
-                        event.preventDefault()
-                        return
-                      }
-                      if (event.ctrlKey || event.metaKey) {
-                        event.preventDefault()
-                        addNote()
-                      }
-                    }}
+                    onKeyDown={(event) => onNoteKeyDown(event, addNote)}
                     class="min-h-24 w-full resize-y rounded-xl border border-input bg-background px-4 py-3 text-base leading-6 focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                   <div class="flex justify-end">
@@ -1576,31 +1701,102 @@ export function NewThreadModal() {
                   </div>
                 </div>
                 <Show when={notes().length > 0}>
-                  <div class="space-y-1.5">
+                  <div
+                    ref={noteListRef}
+                    class="space-y-1.5"
+                    onKeyDown={ignoreHeldEnter}
+                  >
                     <For each={notes()}>
-                      {(item, i) => (
-                        <div class="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3 text-sm leading-6">
-                          <FileText class="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-                          <span class="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
-                            {item.content || item.label}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              focusAfterNoteAction(event)
-                              setNotes((prev) =>
-                                prev.filter((_, idx) => idx !== i())
-                              )
-                            }}
-                            class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
-                            aria-label={t(msg("Remove note {{label}}"), {
-                              label: item.content || item.label,
-                            })}
+                      {(item, i) => {
+                        const id = item.referenceId
+                        return (
+                          <div
+                            data-note-id={id}
+                            class="flex items-start gap-3 max-sm:gap-1 rounded-xl border border-border bg-muted/30 p-3 text-sm leading-6"
                           >
-                            <X class="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
+                            <FileText class="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+                            <Show
+                              when={noteEdits.text(id) !== undefined}
+                              fallback={
+                                <>
+                                  <span class="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
+                                    {noteItemText(item)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    data-note-edit
+                                    onClick={(event) => editNote(event, item)}
+                                    class="-mr-2 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-sm:mr-0"
+                                    aria-label={t(msg("Edit note {{label}}"), {
+                                      label: noteItemText(item),
+                                    })}
+                                  >
+                                    <Pencil class="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              }
+                            >
+                              <div class="min-w-0 flex-1 space-y-2">
+                                <Show when={noteEdits.isRefused(id)}>
+                                  <p
+                                    id={`thread-editor-note-${id}-error`}
+                                    role="alert"
+                                    class="text-sm text-destructive"
+                                  >
+                                    <T>Write this note or remove it.</T>
+                                  </p>
+                                </Show>
+                                <textarea
+                                  aria-label={t(msg("Edit note"))}
+                                  aria-invalid={
+                                    noteEdits.isRefused(id) ? "true" : undefined
+                                  }
+                                  aria-describedby={
+                                    noteEdits.isRefused(id)
+                                      ? `thread-editor-note-${id}-error`
+                                      : undefined
+                                  }
+                                  value={noteEdits.text(id) ?? ""}
+                                  onInput={(event) =>
+                                    noteEdits.set(id, event.currentTarget.value)
+                                  }
+                                  onBlur={() => {
+                                    returningToNote = false
+                                  }}
+                                  onKeyDown={(event) =>
+                                    onNoteKeyDown(event, () => finishNote(item))
+                                  }
+                                  class="field-sizing-content max-h-80 min-h-24 w-full resize-y rounded-xl border border-input bg-background px-4 py-3 text-base leading-6 [overflow-wrap:anywhere] focus:outline-none focus:ring-2 focus:ring-ring"
+                                />
+                                <div class="flex justify-end">
+                                  <Button
+                                    variant="outline"
+                                    class="min-h-12"
+                                    onClick={() => finishNote(item)}
+                                  >
+                                    <T>Done</T>
+                                  </Button>
+                                </div>
+                              </div>
+                            </Show>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                focusAfterNoteAction(event)
+                                setNotes((prev) =>
+                                  prev.filter((_, idx) => idx !== i())
+                                )
+                              }}
+                              class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
+                              aria-label={t(msg("Remove note {{label}}"), {
+                                label: noteItemText(item),
+                              })}
+                            >
+                              <X class="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )
+                      }}
                     </For>
                   </div>
                 </Show>
@@ -2211,6 +2407,7 @@ export function NewThreadModal() {
                 isLoadingItems() ||
                 contextError() ||
                 nameMissing() ||
+                nameTooLong() ||
                 !hasUnsavedEdits() ||
                 (!isEditingChat() &&
                   toolMode() === "custom" &&

@@ -156,6 +156,9 @@ export const FLAG_TELEPORT_SESSION_HANDOFF = "teleport_session_handoff"
 // chain gamma with a wallet and spends it at Ditto for usage credits. The
 // chain-gamma endpoints answer 404 while it is off for the caller.
 export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+// Lock to subscribe (DITTO-5006): the Settings → Usage card that gives Plus or
+// Pro to someone who locks SN118 alpha. Its endpoints answer 404 while off.
+export const FLAG_ALPHA_LOCK_SUBSCRIPTIONS = "alpha_lock_subscriptions"
 // Weekly subscription credit limits (Plus and Pro): replaces monthly credit
 // buckets with fixed weekly limits resetting Mondays at 00:00 UTC. Ships OFF
 // globally by default; fails closed while flags are unresolved.
@@ -407,5 +410,11 @@ export const FLAG_ONBOARDING_CARD_TOP_UP = "onboarding_card_top_up"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
+  // The caller's half of every flag a percentage rollout decides for them; a
+  // flag that is on or off for any other reason is not listed.
+  rollouts: z
+    .record(z.string(), z.enum(["treatment", "control"]))
+    .optional()
+    .catch(undefined),
 })
 export type FeaturesResponse = z.infer<typeof FeaturesResponseSchema>

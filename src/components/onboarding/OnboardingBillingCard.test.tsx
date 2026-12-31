@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AutoTopUp } from "@/api/autoTopUp"
+import { FLAG_ONBOARDING_CARD_TOP_UP } from "@/api/features"
 import { peekCardAskHandoff } from "@/lib/billingHandoff"
 import type { Memory } from "@/types/memory"
 import { setTestFlags } from "@/test/featureFlags"
+import { resetFlagExposuresForTests } from "@/hooks/useFlagExposure"
 import { setConversationalOnboarding } from "./conversationalOnboardingState"
 import OnboardingBillingAsk from "./OnboardingBillingAsk"
 import OnboardingBillingCard from "./OnboardingBillingCard"
@@ -17,6 +19,7 @@ const api = vi.hoisted(() => ({
   getResourceSubscription: vi.fn(),
   patch: vi.fn(),
   notifyError: vi.fn(),
+  reportFlagExposure: vi.fn(),
   native: false,
   threadId: null as string | null,
 }))
@@ -28,6 +31,9 @@ vi.mock("@/api/autoTopUp", async (importOriginal) => ({
 }))
 vi.mock("@/api/resourceSubscriptions", () => ({
   getResourceSubscription: api.getResourceSubscription,
+}))
+vi.mock("@/api/featureRollouts", () => ({
+  reportFlagExposure: api.reportFlagExposure,
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: api.notifyError }))
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => api.native }))
@@ -109,7 +115,7 @@ const answer: Memory = {
 }
 
 let client: QueryClient
-const mount = (ui = () => <OnboardingBillingCard uid="u1" />) =>
+const mount = (ui = () => <OnboardingBillingCard uid="u1" offered />) =>
   render(() => (
     <QueryClientProvider client={client}>{ui()}</QueryClientProvider>
   ))
@@ -128,6 +134,8 @@ beforeEach(() => {
   api.getAutoTopUp.mockResolvedValue(off)
   api.getResourceSubscription.mockResolvedValue({ planKey: "free" })
   api.patch.mockResolvedValue({})
+  api.reportFlagExposure.mockResolvedValue("done")
+  resetFlagExposuresForTests()
   record.steps = { "chat-consent": "completed" }
   record.completedAt = new Date().toISOString()
   record.fetched = true
@@ -344,6 +352,60 @@ describe("OnboardingBillingAsk", () => {
   it("mounts the card in the person's own Main", async () => {
     mount(() => <OnboardingBillingAsk personal />)
     await waitFor(() => expect(card()).not.toBeNull())
+  })
+
+  describe("during a percentage rollout", () => {
+    const key = FLAG_ONBOARDING_CARD_TOP_UP
+    const reports = () => api.reportFlagExposure.mock.calls
+
+    it("reports the half with the card when the card shows", async () => {
+      setTestFlags({ [key]: true }, { [key]: "treatment" })
+      chat.messages = () => []
+      const first = mount(() => <OnboardingBillingAsk personal />)
+      await settle()
+      expect(reports()).toEqual([])
+      first.unmount()
+
+      chat.messages = () => [answer]
+      mount(() => <OnboardingBillingAsk personal />)
+      await waitFor(() => expect(card()).not.toBeNull())
+      expect(reports()).toEqual([[key, "u1", "treatment"]])
+    })
+
+    it("reports the half without it at the same moment, drawing nothing", async () => {
+      setTestFlags({}, { [key]: "control" })
+      chat.messages = () => []
+      const first = mount(() => <OnboardingBillingAsk personal />)
+      await settle()
+      expect(reports()).toEqual([])
+      first.unmount()
+
+      chat.messages = () => [answer]
+      const again = mount(() => <OnboardingBillingAsk personal />)
+      await waitFor(() => expect(reports()).toEqual([[key, "u1", "control"]]))
+      expect(card()).toBeNull()
+
+      // Once per page.
+      again.unmount()
+      mount(() => <OnboardingBillingAsk personal />)
+      await settle()
+      expect(reports()).toHaveLength(1)
+    })
+
+    it("never reports someone who would not be asked", async () => {
+      setTestFlags({}, { [key]: "control" })
+      api.getAutoTopUp.mockResolvedValue({ ...off, paymentMethodReady: true })
+      mount(() => <OnboardingBillingAsk personal />)
+      await waitFor(() => expect(api.getAutoTopUp).toHaveBeenCalled())
+      await settle()
+      expect(reports()).toEqual([])
+    })
+
+    it("reports nothing when the card is on for another reason", async () => {
+      mount(() => <OnboardingBillingAsk personal />)
+      await waitFor(() => expect(card()).not.toBeNull())
+      expect(reports()).toEqual([])
+    })
   })
 
   it.each([

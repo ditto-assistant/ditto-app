@@ -11,6 +11,7 @@
  */
 import { strict as assert } from "node:assert"
 import { chromium, type Page } from "playwright"
+import { assertLatestMessageClearsComposer } from "./transcriptClearance"
 
 const BASE = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
 const browser = await chromium.launch({ headless: true })
@@ -104,6 +105,7 @@ async function checkRouterFollowUps(viewport: {
   const feed = page.locator(".messages-scroll-view")
   await feed.getByText(/opened a pull request/).waitFor({ timeout: 30_000 })
   await page.waitForTimeout(800)
+  await assertLatestMessageClearsComposer(page, `Code task ${viewport.width}px`)
 
   const first = "Now make greet print the line in uppercase"
   const second = "Then add a docstring to greet"

@@ -12,9 +12,10 @@ const mocks = vi.hoisted(() => {
   return {
     send: vi.fn(),
     connections: [] as unknown[],
-    sessions: [] as unknown[],
+    kgID: "main",
   }
 })
+const [sessions, setSessions] = createSignal<Session[]>([])
 const [user, setUser] = createSignal<{ uid: string } | null>(null)
 
 vi.mock("@tanstack/solid-query", async (original) => ({
@@ -26,12 +27,15 @@ vi.mock("@/api/connectors", async (original) => ({
   sendConnectorMessage: mocks.send,
 }))
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user }) }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.kgID,
+}))
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: () => ({ sessions: () => [], isFetching: () => false }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreadSearch: () => ({
-    sessions: () => mocks.sessions,
+    sessions,
     isFetching: () => false,
   }),
 }))
@@ -190,7 +194,8 @@ describe("useLauncherChats", () => {
     setUser({ uid: "u" })
     setChannels({})
     mocks.connections = [connection()]
-    mocks.sessions = [session({ provider: "slack", connectionId: "c1" })]
+    mocks.kgID = "main"
+    setSessions([session({ provider: "slack", connectionId: "c1" })])
     mocks.send.mockReset().mockResolvedValue({ ok: {} })
     published.mockClear()
     channelSend.mockReset().mockResolvedValue({})
@@ -248,6 +253,49 @@ describe("useLauncherChats", () => {
     expect(titles()).toContain("desktop-local:telegram:r1")
   })
 
+  it("keeps who was found while the next letter's search runs", async () => {
+    const { result } = renderHook(() => useLauncherChats())
+    result.find("des", null)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+    // Each search starts out empty.
+    setSessions([])
+    result.find("desi", null)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+    // Closing the bar and typing the name again finds them at once.
+    result.done()
+    await settle()
+    result.find("des", null)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+  })
+
+  it("forgets who was found in another Space, account or long ago", async () => {
+    const now = vi.spyOn(Date, "now")
+    const { result } = renderHook(() => useLauncherChats())
+    const again = async (change: () => void) => {
+      setSessions([session({ provider: "slack", connectionId: "c1" })])
+      result.find("des", null)
+      await settle()
+      expect(titles()).toEqual(["s1"])
+      result.done()
+      setSessions([])
+      change()
+      await settle()
+      result.find("des", null)
+      await settle()
+      expect(titles()).toEqual([])
+      result.done()
+      await settle()
+    }
+    await again(() => (mocks.kgID = "other"))
+    await again(() => setUser({ uid: "v" }))
+    const later = Date.now() + 11 * 60_000
+    await again(() => now.mockReturnValue(later))
+    now.mockRestore()
+  })
+
   it("keeps a synced chat that belongs to another account", async () => {
     const synced = (account: string) =>
       session(
@@ -262,7 +310,7 @@ describe("useLauncherChats", () => {
     mocks.connections = [
       connection({ provider: "discord", desktopAccounts: ["dana", "work"] }),
     ]
-    mocks.sessions = [synced("dana"), synced("work")]
+    setSessions([synced("dana"), synced("work")])
     setChannels({ discord: { rows: [row()], status: signedIn("dana") } })
     const { result } = renderHook(() => useLauncherChats())
     result.find("", null)

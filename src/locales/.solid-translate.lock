@@ -31718,6 +31718,246 @@
       "hash": "0beca9ab52fc5ca6",
       "source": "Trying it once… nothing is posted or sent."
     },
+    "Alpha to lock in total": {
+      "hash": "32e20f6531724e5d",
+      "source": "Alpha to lock in total"
+    },
+    "Any alpha you locked is safe in your wallet, and Ditto checks again on its own every 15 minutes.": {
+      "hash": "bd8b402dc7448c5e",
+      "source": "Any alpha you locked is safe in your wallet, and Ditto checks again on its own every 15 minutes."
+    },
+    "Any alpha you locked is safe in your wallet. Try again in a few minutes.": {
+      "hash": "7b90367db2b5d670",
+      "source": "Any alpha you locked is safe in your wallet. Try again in a few minutes."
+    },
+    "Approve it in your wallet": {
+      "hash": "6020573a7fb117dd",
+      "source": "Approve it in your wallet"
+    },
+    "Change your lock": {
+      "hash": "0135e0b5387763ac",
+      "source": "Change your lock"
+    },
+    "Check my lock": {
+      "hash": "eeb0024ac12f500e",
+      "source": "Check my lock"
+    },
+    "Checking your lock": {
+      "hash": "7080463dd574b70e",
+      "source": "Checking your lock"
+    },
+    "Choose a lock": {
+      "hash": "985e4fdca911495f",
+      "source": "Choose a lock"
+    },
+    "Couldn't check your lock": {
+      "hash": "de6cc0fc56b8cdf3",
+      "source": "Couldn't check your lock"
+    },
+    "Couldn't lock your alpha": {
+      "hash": "ba98ffb07b38e52a",
+      "source": "Couldn't lock your alpha"
+    },
+    "Couldn't reach the Bittensor network": {
+      "hash": "cee21eaae50d64e4",
+      "source": "Couldn't reach the Bittensor network"
+    },
+    "Enter an amount of alpha.": {
+      "hash": "ae138fe36d93f899",
+      "source": "Enter an amount of alpha."
+    },
+    "Every place is taken right now. Check back later.": {
+      "hash": "9634f38c7186693a",
+      "source": "Every place is taken right now. Check back later."
+    },
+    "First link the coldkey that stakes your alpha, so Ditto knows the lock is yours.": {
+      "hash": "741bce1b0b47c848",
+      "source": "First link the coldkey that stakes your alpha, so Ditto knows the lock is yours."
+    },
+    "From your linked coldkey {0}, with {1} alpha locked now.": {
+      "hash": "92bebcba19aebfae",
+      "source": "From your linked coldkey {0}, with {1} alpha locked now."
+    },
+    "It was sent but isn't confirmed yet. Don't lock again: wait a few minutes, then use Check my lock.": {
+      "hash": "a3d66ac0d7bc1aa4",
+      "source": "It was sent but isn't confirmed yet. Don't lock again: wait a few minutes, then use Check my lock."
+    },
+    "Link the coldkey that holds the lock first.": {
+      "hash": "b72bdd62f7cb9ba4",
+      "source": "Link the coldkey that holds the lock first."
+    },
+    "Lock SN118 alpha with Ditto and get a plan with no monthly charge. The alpha stays in your wallet and keeps earning.": {
+      "hash": "e3e6142247b8ea0e",
+      "source": "Lock SN118 alpha with Ditto and get a plan with no monthly charge. The alpha stays in your wallet and keeps earning."
+    },
+    "Lock alpha to subscribe": {
+      "hash": "a6da3cb4ed13d0a6",
+      "source": "Lock alpha to subscribe"
+    },
+    "You pay for an organization, which needs Pro. Lock enough for Pro, then check again.": {
+      "hash": "c9ef1b4d7cfa2941",
+      "source": "You pay for an organization, which needs Pro. Lock enough for Pro, then check again."
+    },
+    "Lock from": {
+      "hash": "2908840d98ba1ee7",
+      "source": "Lock from"
+    },
+    "Lock with btcli": {
+      "hash": "84307689cba37d59",
+      "source": "Lock with btcli"
+    },
+    "Lock {0} alpha": {
+      "hash": "1f4ac8910361a1d4",
+      "source": "Lock {0} alpha"
+    },
+    "No lock with Ditto found on your linked wallets yet.": {
+      "hash": "2aa726d1b31f6d68",
+      "source": "No lock with Ditto found on your linked wallets yet."
+    },
+    "Not enough staked alpha": {
+      "hash": "b73a47787cbfdeae",
+      "source": "Not enough staked alpha"
+    },
+    "Nothing was locked. A wallet can hold one lock on the subnet at a time. Use another wallet, or move that lock to Ditto first.": {
+      "hash": "93e807417f1707bb",
+      "source": "Nothing was locked. A wallet can hold one lock on the subnet at a time. Use another wallet, or move that lock to Ditto first."
+    },
+    "Nothing was locked. Open the wallet extension that holds your linked coldkey, or use btcli.": {
+      "hash": "3fef115963c4b86a",
+      "source": "Nothing was locked. Open the wallet extension that holds your linked coldkey, or use btcli."
+    },
+    "Nothing was locked. This wallet stakes less SN118 alpha than that amount. Lower it, or stake more first.": {
+      "hash": "2ec5797996351fc2",
+      "source": "Nothing was locked. This wallet stakes less SN118 alpha than that amount. Lower it, or stake more first."
+    },
+    "Paid for by your locked alpha": {
+      "hash": "dd7fe4b86b26510c",
+      "source": "Paid for by your locked alpha"
+    },
+    "Run both commands with your linked coldkey, then use Check my lock. The second one makes the lock permanent, which a plan needs.": {
+      "hash": "ea3e810951de7604",
+      "source": "Run both commands with your linked coldkey, then use Check my lock. The second one makes the lock permanent, which a plan needs."
+    },
+    "That lock is smaller than the smallest plan needs.": {
+      "hash": "e9444f8b1679a34f",
+      "source": "That lock is smaller than the smallest plan needs."
+    },
+    "That lock unlocks over time. Make it permanent, then check again.": {
+      "hash": "443308c39062753b",
+      "source": "That lock unlocks over time. Make it permanent, then check again."
+    },
+    "That wallet isn't in this browser": {
+      "hash": "9142c574afa7c395",
+      "source": "That wallet isn't in this browser"
+    },
+    "That wallet pays for another account, or did in the last month. Use a different wallet.": {
+      "hash": "2a1bac82ea926834",
+      "source": "That wallet pays for another account, or did in the last month. Use a different wallet."
+    },
+    "The lock didn't go through": {
+      "hash": "24f688d8e150d6a8",
+      "source": "The lock didn't go through"
+    },
+    "The lock has no end date. You can start unlocking from your wallet at any time, but it is slow: about half is free after 90 days. Your plan ends when the lock falls below its amount.": {
+      "hash": "5448f282b2cad09b",
+      "source": "The lock has no end date. You can start unlocking from your wallet at any time, but it is slow: about half is free after 90 days. Your plan ends when the lock falls below its amount."
+    },
+    "The most you can lock for a plan is {{amount}} alpha.": {
+      "hash": "dec8b7a3c781ff27",
+      "source": "The most you can lock for a plan is {{amount}} alpha."
+    },
+    "The network refused it, so nothing was locked. Check that the wallet has a little TAO for the network fee.": {
+      "hash": "a59f3cddb7a4b95a",
+      "source": "The network refused it, so nothing was locked. Check that the wallet has a little TAO for the network fee."
+    },
+    "The smallest lock is {{amount}} alpha.": {
+      "hash": "220baf104a47af71",
+      "source": "The smallest lock is {{amount}} alpha."
+    },
+    "This lock is unlocking over time. The plan ends when it falls below that amount.": {
+      "hash": "245efd051efbb436",
+      "source": "This lock is unlocking over time. The plan ends when it falls below that amount."
+    },
+    "This wallet has a lock with someone else": {
+      "hash": "5d0a8e24a7a518ed",
+      "source": "This wallet has a lock with someone else"
+    },
+    "Too many checks": {
+      "hash": "8ba2ee1f1cd844a8",
+      "source": "Too many checks"
+    },
+    "Up to {0} alpha": {
+      "hash": "0faa76a1f9915637",
+      "source": "Up to {0} alpha"
+    },
+    "Wait a moment, then check your lock again.": {
+      "hash": "0fb01099f6ef0e0b",
+      "source": "Wait a moment, then check your lock again."
+    },
+    "Waiting for the network": {
+      "hash": "35dba3e57f9a8979",
+      "source": "Waiting for the network"
+    },
+    "You already have a plan, so your lock didn't start one.": {
+      "hash": "3974613341605334",
+      "source": "You already have a plan, so your lock didn't start one."
+    },
+    "You already have a plan. To switch, cancel it, then lock alpha once it has ended.": {
+      "hash": "3e88bcf1354b17d1",
+      "source": "You already have a plan. To switch, cancel it, then lock alpha once it has ended."
+    },
+    "You get {0} with {1} of usage a month.": {
+      "hash": "59813e9073f3be4f",
+      "source": "You get {0} with {1} of usage a month."
+    },
+    "Your lock may still go through": {
+      "hash": "70ea3970fa671e5d",
+      "source": "Your lock may still go through"
+    },
+    "Your lock pays for {0}": {
+      "hash": "f2dba292b905e8a8",
+      "source": "Your lock pays for {0}"
+    },
+    "locked": {
+      "hash": "14493f5f5470ed48",
+      "source": "locked"
+    },
+    "{0} alpha": {
+      "hash": "61e64854f39aefbb",
+      "source": "{0} alpha"
+    },
+    "{0} alpha locked from {1}, for {2} of usage a month. Keep at least {3} locked to keep this plan.": {
+      "hash": "6f93892ddc5d4ee1",
+      "source": "{0} alpha locked from {1}, for {2} of usage a month. Keep at least {3} locked to keep this plan."
+    },
+    "{0} more usage a month per extra {1}": {
+      "hash": "c5135afbca7d84ff",
+      "source": "{0} more usage a month per extra {1}"
+    },
+    "{0} of usage a month": {
+      "hash": "952c70a38d1cb5c5",
+      "source": "{0} of usage a month"
+    },
+    "{{plan}} is on.": {
+      "hash": "5dfa1fc66ae84892",
+      "source": "{{plan}} is on."
+    },
+    "Not enough TAO for the network fee": {
+      "hash": "7eda3f740caa3254",
+      "source": "Not enough TAO for the network fee"
+    },
+    "Nothing was locked. Add a little TAO to this wallet, then try again.": {
+      "hash": "6fa05d4da7e1c3b3",
+      "source": "Nothing was locked. Add a little TAO to this wallet, then try again."
+    },
+    "Your lock didn't start a plan. Wait a moment, then check your lock again.": {
+      "hash": "008e2df4619b1be7",
+      "source": "Your lock didn't start a plan. Wait a moment, then check your lock again."
+    },
+    "Your lock went through, but Ditto doesn't see it yet. Don't lock again: wait a few minutes, then use Check my lock.": {
+      "hash": "6c4f6f86fad78de1",
+      "source": "Your lock went through, but Ditto doesn't see it yet. Don't lock again: wait a few minutes, then use Check my lock."
+    },
     "Trying it runs it once now, without posting or sending anything. Free.": {
       "hash": "360f8d2278aa00a9",
       "source": "Trying it runs it once now, without posting or sending anything. Free."
@@ -53413,6 +53653,18 @@
     "Write this instruction or remove it.": {
       "hash": "2c0901574eefc663",
       "source": "Write this instruction or remove it."
+    },
+    "Edit note": {
+      "hash": "299e604ccff332f5",
+      "source": "Edit note"
+    },
+    "Edit note {{label}}": {
+      "hash": "6aef25e257b374f5",
+      "source": "Edit note {{label}}"
+    },
+    "Write this note or remove it.": {
+      "hash": "150cb5755d53920b",
+      "source": "Write this note or remove it."
     },
     "Write your handoff": {
       "hash": "54a5729cd75e2154",
@@ -95629,6 +95881,42 @@
     "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created.": {
       "hash": "f66c7379410fc096",
       "source": "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created."
+    },
+    "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place.": {
+      "source": "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place.",
+      "hash": "84fb22d000684f3e"
+    },
+    "Keep keyboard shortcuts from closing the picker": {
+      "source": "Keep keyboard shortcuts from closing the picker",
+      "hash": "f931df6826154112"
+    },
+    "Keep the model picker steady": {
+      "source": "Keep the model picker steady",
+      "hash": "cd7c0e34089d5b0f"
+    },
+    "Open TSV files as tables": {
+      "source": "Open TSV files as tables",
+      "hash": "01823fe5f71ef047"
+    },
+    "Preview tabular files": {
+      "source": "Preview tabular files",
+      "hash": "2d8f1349d3bd85d4"
+    },
+    "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns.": {
+      "source": "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns.",
+      "hash": "7f04aefed6d40490"
+    },
+    "Keep messages easier to read": {
+      "hash": "84d93f8ad9076c4c",
+      "source": "Keep messages easier to read"
+    },
+    "Preserve spacing and distinguish links": {
+      "hash": "92ba2eb14b8fe379",
+      "source": "Preserve spacing and distinguish links"
+    },
+    "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart.": {
+      "hash": "e05f8705059d6e65",
+      "source": "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart."
     }
   }
 }

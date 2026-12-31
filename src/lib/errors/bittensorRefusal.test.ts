@@ -184,3 +184,25 @@ describe("Pay with TAO error copy", () => {
     expect(nothing.message).not.toMatch(/browser/)
   })
 })
+
+describe("Lock to subscribe error copy", () => {
+  it.each([
+    "alpha_lock_unavailable",
+    "alpha_lock_chain_unavailable",
+    "alpha_lock_rate_limited",
+    "alpha_lock_failed",
+    "alpha_lock_other_hotkey",
+    "alpha_lock_not_enough_stake",
+    "alpha_lock_no_fee",
+    "alpha_lock_wallet_not_here",
+    "alpha_lock_wallet_timeout",
+    "alpha_lock_tx_failed",
+    "alpha_lock_tx_pending",
+  ])("%s has its own copy and never calls it a payment", (code) => {
+    const shown = toUserFacingError(backend(400, code))
+    expect(shown.title).not.toMatch(/something went wrong/i)
+    expect(`${shown.title} ${shown.message}`).not.toMatch(
+      /payment|paying|internal/i
+    )
+  })
+})
