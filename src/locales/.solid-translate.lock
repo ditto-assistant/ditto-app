@@ -94673,6 +94673,18 @@
     "Preserve asterisks in notification text": {
       "hash": "153d343352172d64",
       "source": "Preserve asterisks in notification text"
+    },
+    "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly.": {
+      "hash": "45bf924ac2cf6e9c",
+      "source": "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly."
+    },
+    "Make agent transfer cancellation more reliable": {
+      "hash": "58cdf996039cd6b0",
+      "source": "Make agent transfer cancellation more reliable"
+    },
+    "Prevent repeated cancellation attempts": {
+      "hash": "db533c32aacb7e3c",
+      "source": "Prevent repeated cancellation attempts"
     }
   }
 }
