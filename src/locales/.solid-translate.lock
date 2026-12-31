@@ -44846,14 +44846,6 @@
       "hash": "566db402e794d35c",
       "source": "This agent is set to {0}, which your plan can't use, so it runs on your account default."
     },
-    "This agent now uses {{model}}": {
-      "hash": "f8b51173a5c33b4e",
-      "source": "This agent now uses {{model}}"
-    },
-    "This agent now uses your account default": {
-      "hash": "b5ce84b53e7e9c94",
-      "source": "This agent now uses your account default"
-    },
     "This grants access to your personal Space, which is private to you.": {
       "hash": "62428efe67d7e1da",
       "source": "This grants access to your personal Space, which is private to you."
@@ -59566,9 +59558,17 @@
       "hash": "1a145dd7125ddedc",
       "source": "Save new password"
     },
+    "Saved agent details, but couldn’t change the model": {
+      "hash": "3d005a611d10b40a",
+      "source": "Saved agent details, but couldn’t change the model"
+    },
     "Saved agent details, but couldn’t update the avatar": {
       "hash": "66679de4039c7f09",
       "source": "Saved agent details, but couldn’t update the avatar"
+    },
+    "Saved agent details, but couldn’t update the avatar or model": {
+      "hash": "5f5e87579ea51494",
+      "source": "Saved agent details, but couldn’t update the avatar or model"
     },
     "Saving new website logins requires a vault passphrase for now. Set a passphrase with your recovery kit to add more.": {
       "hash": "c7c7edf9d7cbf47f",

@@ -208,11 +208,24 @@ vi.mock("@/components/agents/AgentProjectsDialog", () => ({
   ),
 }))
 
+const mockSaveModel = vi.fn(async () => {})
 vi.mock("@/components/threads/AgentModelField", () => ({
-  AgentModelField: (props: { threadId: string; kgId: string }) => (
-    <div data-testid="agent-model-field">
-      {props.threadId}|{props.kgId}
-    </div>
+  AgentModelField: (props: {
+    threadId: string
+    kgId: string
+    onPendingChange?: (save: (() => Promise<void>) | null) => void
+  }) => (
+    <>
+      <div data-testid="agent-model-field">
+        {props.threadId}|{props.kgId}
+      </div>
+      <button
+        type="button"
+        onClick={() => props.onPendingChange?.(mockSaveModel)}
+      >
+        Pick a model
+      </button>
+    </>
   ),
 }))
 
@@ -1407,6 +1420,49 @@ describe("NewThreadModal", () => {
     fireEvent.click(original)
     flush()
     expect(save).toBeDisabled()
+  })
+
+  it("saves a picked model with Save changes, and says in the window when that fails (DITTO-5167)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent()
+    mockUpdateThread.mockResolvedValue(undefined)
+    mockSaveModel.mockReset()
+    mockSaveModel.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save changes" })
+    expect(save).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "Pick a model" }))
+    flush()
+    expect(save).toBeEnabled()
+    expect(mockSaveModel).not.toHaveBeenCalled()
+
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't change this agent's model"
+      )
+    )
+    expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+
+    // With other edits, it says that those were saved.
+    mockSaveModel.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited" },
+    })
+    flush()
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Saved agent details, but couldn’t change the model"
+      )
+    )
+
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+    expect(mockSaveModel).toHaveBeenCalledTimes(3)
   })
 
   it("shows a failed save in the window, and drops it once a save works (DITTO-5040)", async () => {
