@@ -40,7 +40,13 @@ import {
 } from "./rank"
 import { calculate } from "./calculate"
 import { musicHits, nowPlayingRow } from "./music"
-import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
+import {
+  commandMatch,
+  isDue,
+  isSignIn,
+  rhythmText,
+  typedCommand,
+} from "./commands"
 import {
   chatAppId,
   openChatGroup,
@@ -61,6 +67,10 @@ import {
 export type RowAction =
   | { type: "open-app"; id: string }
   | { type: "run"; line: string; terminal: boolean }
+  /** Typed after "!", so it runs where its output shows. */
+  | { type: "run-typed"; line: string }
+  /** Puts a command in the field, to change it before it runs. */
+  | { type: "edit-command"; line: string }
   | { type: "open-profile"; id: string; url: string | null }
   | { type: "pick-profile"; appId: string }
   | { type: "name-profile"; id: string; nickname: string }
@@ -157,7 +167,14 @@ export interface ViewInput {
 }
 
 export interface View {
-  mode: "search" | "prompt" | "settings" | "pick" | "chat" | "profiles"
+  mode:
+    | "search"
+    | "prompt"
+    | "settings"
+    | "pick"
+    | "chat"
+    | "profiles"
+    | "terminal"
   groups: Group[]
 }
 
@@ -257,7 +274,11 @@ function dueCommands(input: ViewInput): ShellCommand[] {
     .slice(0, DUE_SHOWN)
 }
 
-function rankCommands(input: ViewInput, query: string) {
+function rankCommands(
+  input: ViewInput,
+  query: string,
+  limit = COMMAND_MATCHES
+) {
   return input.commands
     .map((command) => {
       const match = commandMatch(query, command)
@@ -280,7 +301,44 @@ function rankCommands(input: ViewInput, query: string) {
     })
     .filter(({ match }) => match > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, COMMAND_MATCHES)
+    .slice(0, limit)
+}
+
+/** What was typed after "!", then commands run before that it could become. */
+function terminalView(line: string, input: ViewInput): View {
+  const query = normalizeQuery(line)
+  const known = query
+    ? rankCommands(input, query, MATCHES).map(({ row }) => row)
+    : input.commands
+        .slice(0, MATCHES)
+        .map((command) => shellRow(command, input))
+  const rows = known
+    .filter(({ title }) => title !== line)
+    .map(
+      (row): Row => ({
+        ...row,
+        action: { type: "run-typed", line: row.title },
+        tab: {
+          label: "Edit",
+          action: { type: "edit-command", line: row.title },
+        },
+      })
+    )
+  const typed: Row = {
+    key: "typed-command",
+    title: line,
+    detail: "",
+    icon: { type: "glyph", name: "terminal" },
+    kind: "",
+    action: { type: "run-typed", line },
+    // As in a shell, Tab finishes what was started.
+    tab: rows[0] && { ...rows[0].tab!, label: "Complete" },
+  }
+  const groups: Group[] = [
+    { label: `Run in ${input.settings.terminal}`, rows: line ? [typed] : [] },
+    { label: "Run before", rows },
+  ]
+  return { mode: "terminal", groups: groups.filter((g) => g.rows.length > 0) }
 }
 
 const commandRow = ({ command, title, icon }: (typeof COMMANDS)[number]) => ({
@@ -446,6 +504,8 @@ export function buildView(input: ViewInput): View {
     }
   }
   const hasFiles = input.files.length > 0
+  const typed = input.asking || hasFiles ? null : typedCommand(input.text)
+  if (typed !== null) return terminalView(typed, input)
   const query = normalizeQuery(input.text)
 
   if (!query && !input.asking && !hasFiles) {

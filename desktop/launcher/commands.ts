@@ -74,7 +74,7 @@ export function partsOf(line: string): string[] {
   const text = line.trim()
   if (text.length < 3 || text.length > 200 || !/^[\x20-\x7e]+$/.test(text))
     return []
-  if (SECRETS.some((secret) => secret.test(text))) return []
+  if (holdsSecret(text)) return []
   // Pipes, redirects and the rest can hide a second program, so only plain
   // commands and plain chains are read.
   if (/[;|<>`#\\\n]|\$\(|(^|[^&])&([^&]|$)/.test(text)) return []
@@ -93,6 +93,26 @@ export function partsOf(line: string): string[] {
   })
   return usable ? parts.map((part) => part.replace(/\s+/g, " ").trim()) : []
 }
+
+/** Longer than anyone types, and short enough to pass to a shell. */
+const MAX_TYPED = 4000
+
+/** What follows "!" in the search field, or null when it isn't a command. */
+export function typedCommand(text: string): string | null {
+  const typed = text.trimStart()
+  return typed.startsWith("!") ? typed.slice(1).trim() : null
+}
+
+/** Whether a line can be handed to a terminal as it is. */
+export const isRunnable = (line: unknown): line is string =>
+  typeof line === "string" &&
+  !!line.trim() &&
+  line.length <= MAX_TYPED &&
+  // oxlint-disable-next-line no-control-regex
+  !/[\x00-\x08\x0b-\x1f\x7f]/.test(line)
+
+export const holdsSecret = (line: string) =>
+  SECRETS.some((secret) => secret.test(line))
 
 export const needsTerminal = (part: string) =>
   NEEDS_TERMINAL.has(programOf(part))
