@@ -1117,6 +1117,24 @@ describe("Shell desktop sidebar", () => {
     expect(expectDesktopLauncher()).toBeVisible()
   })
 
+  it("keeps the sidebar folded when closing Search returns focus before Enter is released", async () => {
+    window.localStorage.setItem("ditto.v2.desktopSidebarCollapsed", "true")
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    const toggle = screen.getByRole("button", { name: "Expand sidebar" })
+    await fireEvent.click(screen.getByRole("button", { name: "Search Ditto" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Close search" }))
+    await waitFor(() => expect(toggle).toHaveFocus())
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(toggle, held)).toBe(false)
+    expect(fireEvent.keyDown(toggle, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(toggle, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(toggle, { key: "Enter" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    if (fireEvent.keyDown(toggle, { key: "Enter" }))
+      await fireEvent.click(toggle, { detail: 0 })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+  })
+
   it("keeps the desktop sidebar toggle in the top bar, outside the sidebar, and folds the pane to an icon rail", async () => {
     window.localStorage.setItem("ditto.v2.desktopSidebarCollapsed", "true")
 

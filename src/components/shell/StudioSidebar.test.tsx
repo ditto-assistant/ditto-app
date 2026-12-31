@@ -439,6 +439,20 @@ const openMenu = async (trigger: HTMLElement) => {
 }
 
 describe("Studio sidebar: the agents pane", () => {
+  it("keeps Search closed when focus returns before Enter is released", async () => {
+    render(() => <StudioSidebar />)
+    const search = screen.getByRole("button", { name: "Search" })
+    search.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(search, held)).toBe(false)
+    expect(fireEvent.keyDown(search, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(search, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(search, { key: "Enter" })
+    if (fireEvent.keyDown(search, { key: "Enter" }))
+      await fireEvent.click(search, { detail: 0 })
+    expect(mocks.search).toHaveBeenCalledOnce()
+  })
+
   it("ignores Enter carried back to the phone apps launcher", async () => {
     render(() => <StudioSidebar mobile />)
     const launcher = screen.getByRole("button", { name: "Apps and tools" })
