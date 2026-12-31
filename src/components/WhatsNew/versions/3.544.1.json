@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read desktop windows more reliably",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Include content from embedded pages",
+          "description": "Desktop Live now waits for same-site frames that finish loading after the main page, so Ditto can include their text when reading a window. When macOS doesn't provide window stacking order, Live lists the open windows instead of guessing which one is in front."
+        }
+      ]
+    }
+  ]
+}
