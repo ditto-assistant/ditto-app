@@ -73,11 +73,17 @@ export function groupWorkflowTasks(jobs: readonly AgentJob[]): CodeTaskEntry[] {
 /** Group key for tasks that were started without a repository. */
 export const NO_REPO_KEY = "__no-repo__"
 
-export type CodeTaskView = "repo" | "list"
+/** How the one work list is ordered. */
+export type CodeListSort = "needs" | "recent" | "project" | "manual"
 export type CodeTaskSort = "recent" | "manual"
 
 export interface CodeTaskPrefs {
-  view: CodeTaskView
+  listSort: CodeListSort
+  /** Work item ids pinned to the top of the list, in the user's order. */
+  pinnedItems: string[]
+  /** The user's own order of work item ids, used when listSort is "manual". */
+  itemOrder: string[]
+  /** Project order, used when the list is sorted by project. */
   sort: CodeTaskSort
   /** Group keys the user folded. */
   collapsed: string[]
@@ -88,7 +94,9 @@ export interface CodeTaskPrefs {
 }
 
 const CODE_TASK_PREF_DEFAULTS: CodeTaskPrefs = {
-  view: "repo",
+  listSort: "needs",
+  pinnedItems: [],
+  itemOrder: [],
   sort: "recent",
   collapsed: [],
   pinned: [],
@@ -138,14 +146,24 @@ export function projectGroupRef(project: CodeProjectRef): CodeRepoRef {
   }
 }
 
-export interface CodeTaskGroup {
+export interface CodeGroup<T> {
   repo: CodeRepoRef
-  tasks: AgentJob[]
+  tasks: T[]
   /** Most recent activity of any task in the group, epoch ms (0 when empty). */
   lastActivityAt: number
   /** Tasks that are pending, running or waiting for approval. */
   activeCount: number
   pinned: boolean
+}
+
+export type CodeTaskGroup = CodeGroup<AgentJob>
+
+/** One thing to file under a project or repository. */
+export interface CodeGroupEntry<T> {
+  item: T
+  repo: CodeRepoRef
+  at: number
+  active: boolean
 }
 
 const ACTIVE_STATUSES: ReadonlySet<AgentJobStatus> = new Set([
@@ -158,8 +176,6 @@ export function isActiveCodeTask(job: Pick<AgentJob, "status">): boolean {
   return ACTIVE_STATUSES.has(job.status)
 }
 
-export type CodeTaskFilter = "all" | "active" | "attention" | "failed"
-
 export function codeTaskNeedsAttention(
   job: Pick<AgentJob, "status" | "canResume">
 ): boolean {
@@ -167,40 +183,6 @@ export function codeTaskNeedsAttention(
     job.status === "awaiting_approval" ||
     (job.status === "failed" && Boolean(job.canResume))
   )
-}
-
-export function filterCodeTasks(
-  tasks: readonly AgentJob[],
-  query: string,
-  filter: CodeTaskFilter,
-  projects?: ReadonlyMap<string, CodeProjectRef>
-): AgentJob[] {
-  const q = query.trim().toLowerCase()
-  return tasks.filter((job) => {
-    if (filter === "active" && !isActiveCodeTask(job)) return false
-    if (filter === "attention" && !codeTaskNeedsAttention(job)) return false
-    if (filter === "failed" && job.status !== "failed") return false
-    if (!q) return true
-    const title = codeTaskTitle(job, "").toLowerCase()
-    const prompt = (job.prompt ?? "").toLowerCase()
-    const repo = [...(job.repoUrls ?? []), job.repoUrl]
-      .filter((url): url is string => Boolean(url))
-      .map((url) => repoRefFromUrl(url).fullName.toLowerCase())
-      .join(" ")
-    const project =
-      (job.projectId
-        ? projects?.get(job.projectId)?.name
-        : ""
-      )?.toLowerCase() ?? ""
-    const harness = (job.harness ?? "").toLowerCase()
-    return (
-      title.includes(q) ||
-      prompt.includes(q) ||
-      repo.includes(q) ||
-      project.includes(q) ||
-      harness.includes(q)
-    )
-  })
 }
 
 /**
@@ -274,7 +256,7 @@ export function latestRunPerTask(jobs: readonly AgentJob[]): AgentJob[] {
 }
 
 /** A task's activity time: last update, falling back to creation. */
-function codeTaskActivityAt(job: AgentJob): number {
+export function codeTaskActivityAt(job: AgentJob): number {
   return (
     Date.parse(job.updatedAt) ||
     Date.parse(job.completedAt ?? "") ||
@@ -323,13 +305,40 @@ export function groupCodeTasksByRepo(
   jobs: readonly AgentJob[],
   options: GroupCodeTasksOptions
 ): CodeTaskGroup[] {
+  return groupByRepo(
+    sortCodeTasks(jobs)
+      .filter(isCodeTask)
+      .map((job) => ({
+        item: job,
+        repo: codeTaskRepoRef(job, options.projects),
+        at: codeTaskActivityAt(job),
+        active: isActiveCodeTask(job),
+      })),
+    options
+  )
+}
+
+/** The project a task belongs to, or its repository when it has none. */
+export function codeTaskRepoRef(
+  job: AgentJob,
+  projects?: ReadonlyMap<string, CodeProjectRef>
+): CodeRepoRef {
+  const project = job.projectId ? projects?.get(job.projectId) : undefined
+  return project ? projectGroupRef(project) : repoRefFromUrl(job.repoUrl)
+}
+
+/** Group anything that belongs to a project; entries keep their given order. */
+export function groupByRepo<T>(
+  entries: readonly CodeGroupEntry<T>[],
+  options: GroupCodeTasksOptions
+): CodeGroup<T>[] {
   const pinned = options.pinned ?? []
   const pinnedSet = new Set(pinned)
-  const groups = new Map<string, CodeTaskGroup>()
-  const ensure = (repo: CodeRepoRef): CodeTaskGroup => {
+  const groups = new Map<string, CodeGroup<T>>()
+  const ensure = (repo: CodeRepoRef): CodeGroup<T> => {
     const existing = groups.get(repo.key)
     if (existing) return existing
-    const group: CodeTaskGroup = {
+    const group: CodeGroup<T> = {
       repo,
       tasks: [],
       lastActivityAt: 0,
@@ -339,21 +348,11 @@ export function groupCodeTasksByRepo(
     groups.set(repo.key, group)
     return group
   }
-  const refFor = (job: AgentJob): CodeRepoRef => {
-    const project = job.projectId
-      ? options.projects?.get(job.projectId)
-      : undefined
-    return project ? projectGroupRef(project) : repoRefFromUrl(job.repoUrl)
-  }
-  for (const job of jobs) {
-    if (!isCodeTask(job)) continue
-    const group = ensure(refFor(job))
-    group.tasks.push(job)
-    group.lastActivityAt = Math.max(
-      group.lastActivityAt,
-      codeTaskActivityAt(job)
-    )
-    if (isActiveCodeTask(job)) group.activeCount += 1
+  for (const entry of entries) {
+    const group = ensure(entry.repo)
+    group.tasks.push(entry.item)
+    group.lastActivityAt = Math.max(group.lastActivityAt, entry.at)
+    if (entry.active) group.activeCount += 1
   }
   for (const repo of options.extraRepos ?? []) {
     if (repo.key !== NO_REPO_KEY) ensure(repo)
@@ -367,15 +366,14 @@ export function groupCodeTasksByRepo(
         0
     )
   }
-  for (const group of groups.values()) group.tasks = sortCodeTasks(group.tasks)
 
-  const byRecent = (left: CodeTaskGroup, right: CodeTaskGroup) =>
+  const byRecent = (left: CodeGroup<T>, right: CodeGroup<T>) =>
     right.lastActivityAt - left.lastActivityAt ||
     left.repo.fullName.localeCompare(right.repo.fullName)
   const manualIndex = new Map(
     (options.order ?? []).map((key, index) => [key, index])
   )
-  const byManual = (left: CodeTaskGroup, right: CodeTaskGroup) => {
+  const byManual = (left: CodeGroup<T>, right: CodeGroup<T>) => {
     const l = manualIndex.get(left.repo.key)
     const r = manualIndex.get(right.repo.key)
     if (l !== undefined && r !== undefined) return l - r
@@ -430,6 +428,13 @@ export function togglePinnedRepo(
     : [...pinned, key]
 }
 
+const LIST_SORTS: readonly CodeListSort[] = [
+  "needs",
+  "recent",
+  "project",
+  "manual",
+]
+
 const PREFS_KEY_PREFIX = "ditto:code-task-prefs"
 
 const prefsKey = (uid: string) =>
@@ -444,7 +449,9 @@ export function parseCodeTaskPrefs(raw: unknown): CodeTaskPrefs {
   if (!raw || typeof raw !== "object") return { ...CODE_TASK_PREF_DEFAULTS }
   const value = raw as Record<string, unknown>
   return {
-    view: value.view === "list" ? "list" : "repo",
+    listSort: LIST_SORTS.find((sort) => sort === value.listSort) ?? "needs",
+    pinnedItems: stringList(value.pinnedItems),
+    itemOrder: stringList(value.itemOrder),
     sort: value.sort === "manual" ? "manual" : "recent",
     collapsed: stringList(value.collapsed),
     pinned: stringList(value.pinned),

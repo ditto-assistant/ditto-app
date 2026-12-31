@@ -296,7 +296,6 @@ export function PersonalPullRequests(): JSX.Element {
   const saved = readQueue(queryClient, identity())
   let inbox: HTMLElement | undefined
   let restore = saved
-  const [focused, setFocused] = createSignal(saved?.focused ?? false)
   const [peopleOnly, setPeopleOnly] = createSignal(saved?.peopleOnly ?? false)
   const [kind, setKind] = createSignal<
     PersonalPullRequestKind | "conversations" | "archived"
@@ -342,12 +341,10 @@ export function PersonalPullRequests(): JSX.Element {
         setFilter(last.filter)
         setKind(last.kind)
         setPeopleOnly(last.peopleOnly)
-        setFocused(last.focused ?? false)
         return
       }
       clearQueue(queryClient)
       restore = undefined
-      setFocused(false)
       setPeopleOnly(false)
       setKind("review-requested")
       setPage(1)
@@ -600,7 +597,6 @@ export function PersonalPullRequests(): JSX.Element {
         filter: filter(),
         page: selectedPage,
         peopleOnly: peopleOnly(),
-        focused: focused(),
         threadId: opened.threadId,
         settledTop:
           inbox?.querySelectorAll(".personal-prs-list")[1]?.scrollTop ?? 0,
@@ -653,11 +649,6 @@ export function PersonalPullRequests(): JSX.Element {
     <section
       ref={inbox}
       class="personal-prs"
-      data-focused={
-        focused() && graph().status === "main" && connection()
-          ? "true"
-          : undefined
-      }
       aria-labelledby="personal-prs-title"
     >
       <div class="personal-prs-heading">
@@ -673,16 +664,6 @@ export function PersonalPullRequests(): JSX.Element {
         </div>
         <Show when={graph().status === "main" && connection()}>
           <div class="personal-prs-heading-meta">
-            <button
-              type="button"
-              class="code-link pr-expand"
-              aria-pressed={focused() ? "true" : "false"}
-              onClick={() => setFocused(!focused())}
-            >
-              <Show when={focused()} fallback={<T>Expand inbox</T>}>
-                <T>Show tasks</T>
-              </Show>
-            </button>
             <Show when={connection()?.githubLogin}>
               {(login) => (
                 <span class="personal-prs-account">

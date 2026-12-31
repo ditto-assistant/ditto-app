@@ -28,8 +28,10 @@ try {
     await page.goto(
       new URL("/code?simGitHub=ready&simRouting=url&simWire=1", origin).href
     )
+    // The full inbox opens from the list's menu, in place of the composer.
+    await button("More in Code").click()
+    await page.getByRole("menuitem", { name: "Pull request inbox" }).click()
     await rows.first().waitFor()
-    // Exercise the normal inbox with its task composer still mounted.
     // Resize between populated visits to cover mobile and desktop owners.
     for (const size of [width, 1280, width]) {
       await page.setViewportSize({ width: size, height: 809 })
@@ -43,7 +45,6 @@ try {
       await button("Back to Code").click()
       await rows.first().waitFor()
     }
-    await button("Expand inbox").click()
     await page.locator(".composer-shell-root").waitFor({ state: "hidden" })
     await button("Hide bots").click()
     await rows.first().click()
@@ -93,8 +94,6 @@ try {
       times.push(Math.round(performance.now() - start))
       assert.equal(await button("Show bots").count(), 1)
     }
-    await button("Show tasks").click()
-    await page.locator(".composer-shell-root").waitFor({ state: "visible" })
     const sorted = times.toSorted((a, b) => a - b)
     console.log(
       JSON.stringify({ width, times, medianMs: (sorted[4]! + sorted[5]!) / 2 })
@@ -128,7 +127,7 @@ try {
         .filter((r) => r.seq > seq && !r.end)
         .map((r) => r.path.split("?")[0])
     }, firstRequest)
-    for (const path of ["/projects", "/agent/jobs", "/sessions/active"]) {
+    for (const path of ["/projects", "/agent/jobs"]) {
       assert.ok(
         pending.some((p) => p?.endsWith(path)),
         "Expected pending " +

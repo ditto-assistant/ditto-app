@@ -683,11 +683,11 @@ it("advances in the displayed order and remembers an expanded inbox", async () =
       <PersonalPullRequests />
     </QueryClientProvider>
   ))
-  await fireEvent.click(await screen.findByText("Expand inbox"))
-  await fireEvent.click(screen.getByRole("button", { name: "Conversations" }))
+  await fireEvent.click(
+    await screen.findByRole("button", { name: "Conversations" })
+  )
   await fireEvent.click(await screen.findByText("First open"))
   await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("first"))
   const queue = readQueue(client, queueIdentity("alice", 1, mocks.connection()))
   expect(queue?.remaining.map((row) => row.number)).toEqual([12, 11])
-  expect(queue?.focused).toBe(true)
 })
