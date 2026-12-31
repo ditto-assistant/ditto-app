@@ -12052,7 +12052,12 @@ export default function SendMessage(props: SendMessageProps) {
                     {(img, idx) => {
                       const imageUrl = () => imageUrls()[idx()]
                       return (
-                        <div class="composer-attachment-thumb composer-attachment-thumb--image">
+                        <div
+                          class="composer-attachment-thumb composer-attachment-thumb--image focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                          role="group"
+                          tabindex={-1}
+                          aria-label={attachmentNames()[idx()]}
+                        >
                           <button
                             type="button"
                             aria-label={t(msg("Open {{name}}"), {
@@ -12070,10 +12075,7 @@ export default function SendMessage(props: SendMessageProps) {
                           <AttachmentUploadStatus
                             state={attachmentUploadState(img)}
                             deferred={attachmentUploadsDeferred()}
-                            name={getUploadLabel(
-                              img,
-                              t(msg("Image {{n}}"), { n: idx() + 1 })
-                            )}
+                            name={attachmentNames()[idx()] ?? ""}
                             onRetry={() => composerAttachmentUploads.retry(img)}
                           />
                           <Button
@@ -12095,12 +12097,20 @@ export default function SendMessage(props: SendMessageProps) {
                   {/* Document previews */}
                   <For each={documents()}>
                     {(doc, idx) => (
-                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                      <div
+                        class="composer-attachment-thumb composer-attachment-thumb--file focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        role="group"
+                        tabindex={-1}
+                        aria-label={attachmentNames()[images().length + idx()]}
+                      >
                         <FileText class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
                           state={attachmentUploadState(doc)}
                           deferred={attachmentUploadsDeferred()}
-                          name={doc.name}
+                          name={
+                            attachmentNames()[images().length + idx()] ??
+                            doc.name
+                          }
                           onRetry={() => composerAttachmentUploads.retry(doc)}
                         />
                         <Button
@@ -12130,12 +12140,25 @@ export default function SendMessage(props: SendMessageProps) {
                   {/* Audio previews */}
                   <For each={audios()}>
                     {(audio, idx) => (
-                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                      <div
+                        class="composer-attachment-thumb composer-attachment-thumb--file focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        role="group"
+                        tabindex={-1}
+                        aria-label={
+                          attachmentNames()[
+                            images().length + documents().length + idx()
+                          ]
+                        }
+                      >
                         <AudioLines class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
                           state={attachmentUploadState(audio)}
                           deferred={attachmentUploadsDeferred()}
-                          name={audio.name}
+                          name={
+                            attachmentNames()[
+                              images().length + documents().length + idx()
+                            ] ?? audio.name
+                          }
                           onRetry={() => composerAttachmentUploads.retry(audio)}
                         />
                         <Button

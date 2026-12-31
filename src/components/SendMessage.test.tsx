@@ -16973,7 +16973,9 @@ describe("SendMessage", () => {
         const uploads = mockUploadFile.mock.calls.length
 
         rejectBad = false
-        fireEvent.click(retryBtn)
+        retryBtn.focus()
+        fireEvent.click(retryBtn, { detail: 0 })
+        expect(screen.getByRole("group", { name: "bad.pdf" })).toHaveFocus()
         expect(
           await screen.findByLabelText("bad.pdf uploaded")
         ).toBeInTheDocument()
@@ -16982,6 +16984,36 @@ describe("SendMessage", () => {
           screen.getByTestId("composer-attachments").textContent
         ).not.toMatch(/ready to send/i)
         expect(mockUploadFile).toHaveBeenCalledTimes(uploads + 1)
+      })
+
+      it("numbers duplicate upload announcements and retries until a namesake is removed", async () => {
+        const first = createTestFile("report.pdf", "application/pdf")
+        const second = createTestFile("report.pdf", "application/pdf", 2048)
+        mockUploadFile.mockImplementation(async (file: File) =>
+          file.size === second.size
+            ? new Error("Failed to upload file: HTTP 403 - nope")
+            : {
+                downloadURL: "https://example.com/report.pdf",
+                filename: file.name,
+                contentType: file.type,
+              }
+        )
+        const { container } = renderSendMessage()
+        attachDocument(container, [first, second])
+
+        const failed = "Upload failed. Retry report.pdf (2 of 2)"
+        expect(await screen.findByLabelText(failed)).toBeInTheDocument()
+        const ready = "report.pdf (1 of 2) uploaded"
+        expect(await screen.findByLabelText(ready)).toBeInTheDocument()
+        const tray = screen.getByTestId("composer-attachments")
+        expect(tray).toHaveTextContent(ready)
+        expect(tray).toHaveTextContent(failed)
+
+        fireEvent.click(screen.getByLabelText("Remove report.pdf (1 of 2)"))
+        expect(
+          await screen.findByLabelText("Upload failed. Retry report.pdf")
+        ).toBeInTheDocument()
+        expect(tray).not.toHaveTextContent("(2 of 2)")
       })
 
       it("marks deferred uploads on the thumbnail when consent is not yet given", async () => {
