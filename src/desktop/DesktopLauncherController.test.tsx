@@ -25,8 +25,12 @@ const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
   student: false,
   sendToChat: vi.fn(),
+  enter: vi.fn(),
+  refresh: vi.fn(),
 }))
+const [openSpace, setOpenSpace] = createSignal("")
 const [user, setUser] = createSignal<{ uid: string } | null>(null)
+const [elsewhere, setElsewhere] = createSignal<string[]>([])
 let activeThread: string | null = null
 
 vi.mock("@solidjs/router", () => ({
@@ -42,6 +46,7 @@ vi.mock("@/components/shell/agentPane", () => ({
   mainThreadIdOf: (row: { mainThreadId: string }) => row.mainThreadId,
   useAgentPaneDirectory: () => ({
     primary: () => agent("main", "main"),
+    // The same agent is shared into both Spaces.
     others: () => [agent("research", "chat")],
   }),
 }))
@@ -55,8 +60,31 @@ vi.mock("@/contexts/LiveModeContext", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
     role: mocks.student ? "student" : "owner",
+    kgID: openSpace(),
+    ready: true,
+    label: "Personal Space",
   }),
 }))
+vi.mock("@/hooks/activeGraphParam", () => ({
+  setActiveGraphAlias: mocks.enter,
+}))
+vi.mock("./launcherSpaces", () => {
+  const spaces = [
+    { kgID: "", alias: "main", label: "Personal Space" },
+    { kgID: "kg-acme", alias: "acme/main", label: "Acme" },
+  ]
+  return {
+    useLauncherSpaces: () => ({
+      spaceOf: (kgID: string) => spaces.find((space) => space.kgID === kgID),
+      elsewhere: () =>
+        elsewhere().map((id) => ({
+          agent: agent(id, "chat"),
+          space: spaces[1],
+        })),
+      refresh: mocks.refresh,
+    }),
+  }
+})
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRecentArtifactsInfinite: () => ({ isPending: true }),
 }))
@@ -149,6 +177,14 @@ describe("DesktopLauncherController", () => {
       activeThread = id
     })
     mocks.openMainAgent.mockReset()
+    setOpenSpace("")
+    setElsewhere([])
+    mocks.refresh.mockReset()
+    mocks.enter.mockReset().mockImplementation(() => {
+      // A thread belongs to its Space, so leaving that closes it.
+      activeThread = null
+      setOpenSpace("kg-acme")
+    })
   })
   afterEach(() => {
     cleanup()
@@ -209,6 +245,47 @@ describe("DesktopLauncherController", () => {
     const { api } = mount()
     await vi.advanceTimersByTimeAsync(0)
     expect(api.publish).toHaveBeenLastCalledWith({ agents: [] })
+  })
+
+  const inAcme = JSON.stringify(["research", "kg-acme"])
+
+  it("reads the other Spaces when the bar opens, and names every Space", async () => {
+    const { api, emit } = mount()
+    emit({ type: "shown" })
+    expect(mocks.refresh).toHaveBeenCalledTimes(1)
+    setElsewhere(["research"])
+    await vi.advanceTimersByTimeAsync(0)
+    const here = { space: "Personal Space", elsewhere: false }
+    expect(api.publish).toHaveBeenLastCalledWith({
+      agents: [
+        expect.objectContaining({ id: "main", ...here }),
+        expect.objectContaining({ id: "research", ...here }),
+        expect.objectContaining({ id: inAcme, space: "Acme", elsewhere: true }),
+      ],
+    })
+  })
+
+  it("opens the agent's own Space before sending there", async () => {
+    const { api, prompt } = mount()
+    prompt(inAcme)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.enter).toHaveBeenCalledWith("acme/main")
+    expect(mocks.enter.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.openThread.mock.invocationCallOrder[0]
+    )
+    expect(mocks.submit).toHaveBeenCalledTimes(1)
+    expect(api.promptDone).toHaveBeenCalledWith("p", true, undefined)
+  })
+
+  it("sends nothing when that Space can't be opened", async () => {
+    // Held back, by an unsaved edit say.
+    mocks.enter.mockImplementation(() => {})
+    const { api, prompt } = mount()
+    prompt(inAcme)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    expect(mocks.submit).not.toHaveBeenCalled()
+    expect(api.promptDone).toHaveBeenCalledWith("p", false, expect.any(String))
   })
 
   it("sends text and files in the chosen agent's own chat", async () => {

@@ -70,7 +70,7 @@ vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
       apps: ["googlesuper", "gmail", "googlecalendar", "googledrive"].map(
         (slug, i) => ({
           slug,
-          name: ["Google Super", "Gmail", "Google Calendar", "Google Drive"][i],
+          name: ["Google", "Gmail", "Google Calendar", "Google Drive"][i],
           iconUrl: "",
           connections: [
             { id: slug, status: "ACTIVE", needsReconnect: card.stale },

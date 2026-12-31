@@ -208,14 +208,18 @@ export const rankApps = (
     limit
   )
 
-export const rankAgents = (
+/**
+ * Agents by name. A Space's name finds the agents in it too, and tells apart
+ * those that share a name ("research acme"), below any found by name alone.
+ */
+export function rankAgents(
   agents: readonly LauncherAgent[],
   query: string,
   usage: LauncherUsage,
   now: number,
   limit: number
-) =>
-  rank(
+): Ranked<LauncherAgent>[] {
+  const named = rank(
     agents,
     query,
     (agent) => ({ key: agentKey(agent.id), name: agent.name }),
@@ -223,6 +227,22 @@ export const rankAgents = (
     now,
     limit
   )
+  const found = new Set(named.map(({ item }) => item.id))
+  const bySpace = rank(
+    agents.filter((agent) => agent.space && !found.has(agent.id)),
+    query,
+    (agent) => ({
+      key: agentKey(agent.id),
+      name: `${agent.name} ${agent.space}`,
+    }),
+    usage,
+    now,
+    limit
+  )
+    .filter(({ match }) => match >= NAMED_SCORE)
+    .map((hit) => ({ ...hit, score: hit.score - hit.match + NAMED_SCORE }))
+  return [...named, ...bySpace].slice(0, limit)
+}
 
 /** With nothing typed: the apps opened most. Ones never opened are left out. */
 export function frequentApps(
@@ -273,9 +293,17 @@ export function orderAgents(
   )
 }
 
+/** In the open Space, or used from here before. */
+export const isAtHand = (
+  agent: LauncherAgent,
+  usage: LauncherUsage,
+  now: number
+): boolean => !agent.elsewhere || usageScore(usage, agentKey(agent.id), now) > 0
+
 /**
  * The agents to choose between for a prompt. The main agent is always first,
- * so Enter never sends to an agent that merely moved up the list.
+ * so Enter never sends to an agent that merely moved up the list. Those in
+ * other Spaces that were never used from here come last.
  */
 export function promptAgents(
   agents: readonly LauncherAgent[],
@@ -295,7 +323,8 @@ export function promptAgents(
   ).map((bare) => byId.get(bare.id)!)
   return [
     ...ordered.filter((agent) => agent.main),
-    ...ordered.filter((agent) => !agent.main),
+    ...ordered.filter((agent) => !agent.main && isAtHand(agent, usage, now)),
+    ...ordered.filter((agent) => !agent.main && !isAtHand(agent, usage, now)),
   ]
 }
 

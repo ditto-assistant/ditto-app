@@ -5,8 +5,8 @@
       "features": [
         {
           "type": "improved",
-          "title": "Connect Google Super or choose individual services",
-          "description": "Connect Gmail, Calendar, Drive, and more together with one Google Super sign-in, or select only the Google services you want to connect individually."
+          "title": "Connect all of Google or choose individual services",
+          "description": "Connect Gmail, Calendar, Drive, and more together with one Google sign-in, or select only the Google services you want to connect individually."
         }
       ]
     }

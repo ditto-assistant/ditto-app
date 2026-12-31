@@ -95,6 +95,34 @@ export function formatUsageShare(share: number): string {
 }
 
 /**
+ * What a charge on a weekly plan took: a share of the week's usage, Ditto usage
+ * credits from the balance, or both. Empty when it says neither.
+ */
+export function weeklyChargeParts(
+  charge: { planShare?: number; walletCredits?: number },
+  t: TranslateFn
+): string[] {
+  const credits = charge.walletCredits ?? 0
+  const parts: string[] = []
+  // A week that was already used up pays nothing, so only the credits show.
+  if (charge.planShare !== undefined && (charge.planShare > 0 || !credits)) {
+    parts.push(
+      t(msg("{{percent}} of weekly usage"), {
+        percent: formatUsageShare(charge.planShare),
+      })
+    )
+  }
+  if (credits > 0) {
+    parts.push(
+      t(msg("{{amount}} Ditto usage credits"), {
+        amount: formatCreditAmount(credits),
+      })
+    )
+  }
+  return parts
+}
+
+/**
  * Formats remaining duration until the next weekly reset (Monday 00:00 UTC),
  * e.g. "3d 4h", "5h 20m", "18m", or "<1m".
  */

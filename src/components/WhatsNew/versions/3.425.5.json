@@ -5,8 +5,8 @@
       "features": [
         {
           "type": "improved",
-          "title": "Choose Google Super or individual services",
-          "description": "When setting up email and calendar, you can now start with Google Super to connect Gmail, Calendar, Drive, and more in one sign-in, or choose just Gmail or Calendar. Connecting is optional."
+          "title": "Choose one Google sign-in or individual services",
+          "description": "When setting up email and calendar, you can now use one Google sign-in to connect Gmail, Calendar, Drive, and more, or choose just Gmail or Calendar. Connecting is optional."
         }
       ]
     }

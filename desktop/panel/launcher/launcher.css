@@ -247,6 +247,10 @@ button:focus-visible {
 }
 .row__kind {
   flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
 }

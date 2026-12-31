@@ -21,7 +21,7 @@ import { useAuth } from "@/hooks/useAuth"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
-import { formatCreditAmount, formatUsageShare } from "@/lib/billingFormat"
+import { weeklyChargeParts } from "@/lib/billingFormat"
 import { readableModelName } from "@/lib/model-display-names"
 import { formatSpendingUSD, TOKENS_PER_USD } from "@/lib/oauthSpendingConsent"
 import { formatDateTime } from "@/lib/time"
@@ -143,27 +143,12 @@ const ReceiptsSection: Component = () => {
           amount: formatSpendingUSD(TOKENS_PER_USD / 10_000),
         })
       : formatSpendingUSD(tokens)
-  // What a charge took: a share of the week's plan usage, Ditto usage credits,
-  // or both. A charge with neither was paid by an earlier monthly allowance.
+  // A charge with neither part was paid by an earlier monthly allowance.
   const chargeParts = (charge: {
     planShare?: number
     walletCredits?: number
   }): string[] => {
-    const parts: string[] = []
-    if (charge.planShare !== undefined) {
-      parts.push(
-        t(msg("{{percent}} of weekly usage"), {
-          percent: formatUsageShare(charge.planShare),
-        })
-      )
-    }
-    if ((charge.walletCredits ?? 0) > 0) {
-      parts.push(
-        t(msg("{{amount}} Ditto usage credits"), {
-          amount: formatCreditAmount(charge.walletCredits),
-        })
-      )
-    }
+    const parts = weeklyChargeParts(charge, t)
     return parts.length > 0 ? parts : [t(msg("Included in your plan"))]
   }
   const { user } = useAuth()
