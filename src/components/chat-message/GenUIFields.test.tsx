@@ -354,6 +354,60 @@ describe("GenUI field controls", () => {
     }
   )
 
+  describe("typing right after choosing Other", () => {
+    const style = (kind: GenUIInput["kind"], ...labels: string[]) => (
+      <GenUICard
+        value={cardWith([
+          input({
+            id: "style",
+            label: "Style",
+            kind,
+            allowOther: true,
+            options: options(...labels),
+          }),
+        ])}
+      />
+    )
+    afterEach(() => vi.unstubAllGlobals())
+
+    it.each([
+      ["radio", "radio", "Other"],
+      ["multiselect", "checkbox", "Something else"],
+    ] as const)("puts the cursor in the box of a %s", (kind, role, name) => {
+      const view = render(() => style(kind, "Ranch", "Two story"))
+      const other = view.getByRole(role, { name })
+      fireEvent.click(other, { detail: 1 })
+      expect(view.getByLabelText(/Style — other/)).toHaveFocus()
+    })
+
+    it("does it for a menu too, but not while arrow keys move through it", () => {
+      const view = render(() =>
+        style("select", "One", "Two", "Three", "Four", "Five", "Six")
+      )
+      const menu = view.getByRole("combobox")
+      menu.focus()
+      fireEvent.keyDown(menu, { key: "ArrowDown" })
+      fireEvent.change(menu, { target: { value: "__other__" } })
+      expect(menu).toHaveFocus()
+
+      fireEvent.change(menu, { target: { value: "one" } })
+      fireEvent.pointerDown(menu)
+      fireEvent.change(menu, { target: { value: "__other__" } })
+      expect(view.getByLabelText(/Style — other/)).toHaveFocus()
+    })
+
+    it("does not open the keyboard on a touch screen", () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query === "(pointer: coarse)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+      const view = render(() => style("radio", "Ranch", "Two story"))
+      fireEvent.click(view.getByRole("radio", { name: "Other" }), { detail: 1 })
+      expect(view.getByLabelText(/Style — other/)).not.toHaveFocus()
+    })
+  })
+
   it("holds a number to the bounds the card gave it", async () => {
     const seen = listen()
     const view = render(() => (

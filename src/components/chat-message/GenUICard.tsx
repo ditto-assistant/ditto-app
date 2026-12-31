@@ -61,10 +61,24 @@ const GenUIBillingControl = lazy(() =>
   }))
 )
 
-const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
+/**
+ * On a choice the round shows the pick and nothing else: a check, or empty.
+ * The status the model sent only says what started picked.
+ */
+const ItemMark: Component<{
+  item: GenUIItem
+  picked?: boolean
+  choice?: boolean
+}> = (props) => (
   <span
     class="gen-ui-item-mark"
-    data-status={props.item.status}
+    data-status={
+      props.choice
+        ? props.picked
+          ? "selected"
+          : "unselected"
+        : props.item.status
+    }
     aria-hidden="true"
   >
     <Switch fallback={<Info />}>
@@ -74,6 +88,7 @@ const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
       <Match when={props.picked}>
         <Check />
       </Match>
+      <Match when={props.choice}>{null}</Match>
       <Match when={props.item.status === "complete"}>
         <Check />
       </Match>
@@ -102,6 +117,8 @@ const GenUISectionView: Component<{
   section: GenUISection
   onItemActivate?: (itemId: string) => void
   selectable?: boolean
+  /** The items are choices, also once the card is sent and locked. */
+  choice?: boolean
   isSelected?: (itemId: string) => boolean
   onToggle?: (itemId: string) => void
 }> = (props) => (
@@ -148,7 +165,7 @@ const GenUISectionView: Component<{
             }
             const body = () => (
               <>
-                <ItemMark item={item} picked={picked()} />
+                <ItemMark item={item} picked={picked()} choice={props.choice} />
                 <span class="gen-ui-item-copy">
                   <strong>{item.label}</strong>
                   <Show when={item.description}>
@@ -494,6 +511,10 @@ export const GenUICard: Component<{
         : [...current, itemId],
     })
   }
+  // A card that arrives finished reports statuses, unless picks were made here.
+  const showsPicks = (): boolean =>
+    !["complete", "failed"].includes(props.value.state) ||
+    draft()?.picked !== undefined
   const hasChoiceSection = createMemo(() =>
     props.value.sections.some(isChoiceSection)
   )
@@ -915,6 +936,11 @@ export const GenUICard: Component<{
                       isChoiceSection(section) &&
                       !isResolved() &&
                       !sent()
+                    }
+                    choice={
+                      !props.value.billingControl &&
+                      isChoiceSection(section) &&
+                      showsPicks()
                     }
                     isSelected={(itemId) => pickedItems().includes(itemId)}
                     onToggle={togglePicked}
