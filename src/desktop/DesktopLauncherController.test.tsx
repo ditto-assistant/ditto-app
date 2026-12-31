@@ -5,6 +5,7 @@ import type {
   LauncherAppEvent,
   LauncherChat,
 } from "../../desktop/launcher/model"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import type { DittoDesktopLauncherAPI } from "@/types/desktop"
 
 const agent = (id: string, kind: string) => ({
@@ -359,6 +360,38 @@ describe("DesktopLauncherController", () => {
     expect(mocks.submit).not.toHaveBeenCalled()
     expect(api.promptDone).toHaveBeenCalledWith("p", false, expect.any(String))
   })
+
+  it.each([
+    ["is refused", false, 10],
+    ["comes too late", true, 6_000],
+  ])(
+    "stays in this account when the answer to an unsaved edit %s",
+    async (_name, leave, answeredAfter) => {
+      twoAccounts()
+      let answer = (_leave: boolean) => {}
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => new Promise((resolve) => (answer = resolve)),
+      })
+      try {
+        const { api, prompt } = mount()
+        prompt(inStudio)
+        await vi.advanceTimersByTimeAsync(answeredAfter)
+        answer(leave)
+        await vi.advanceTimersByTimeAsync(50)
+        // A refusal is reported at once, not after the whole wait.
+        expect(api.promptDone).toHaveBeenCalledWith(
+          "p",
+          false,
+          expect.any(String)
+        )
+        expect(mocks.switchAccount).not.toHaveBeenCalled()
+        expect(mocks.submit).not.toHaveBeenCalled()
+      } finally {
+        unregister()
+      }
+    }
+  )
 
   it("names the account of each agent once there are two", async () => {
     twoAccounts()

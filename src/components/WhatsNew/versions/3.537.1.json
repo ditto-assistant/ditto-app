@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep navigation and the launcher predictable",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clear mobile chat searches when you leave",
+          "description": "Closing the phone drawer or pressing Escape now clears your All chats search, so an old search won’t filter the list the next time you open it."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep memory topic navigation steady",
+          "description": "Holding Enter while moving between memory topics no longer disrupts keyboard navigation."
+        },
+        {
+          "type": "fixed",
+          "title": "Close the Desktop launcher reliably",
+          "description": "Escape and clicks outside the launcher now dismiss it consistently, including when you reopen it quickly."
+        }
+      ]
+    }
+  ]
+}

@@ -120,10 +120,13 @@ export function handleMockChatSidebar(
       kind: "chat",
       mainThreadId: `${other.id}-invoices-thread`,
     }
+    const q = (url.searchParams.get("q") ?? "").trim().toLowerCase()
+    const listed =
+      !url.searchParams.get("kg") && agent.name.toLowerCase().includes(q)
     return {
       handled: true,
       status: 200,
-      body: { agents: url.searchParams.get("kg") ? [] : [agent], sessions: [] },
+      body: { agents: listed ? [agent] : [], sessions: [] },
     }
   }
   if (userId !== SIMULATOR_USER_ID) {

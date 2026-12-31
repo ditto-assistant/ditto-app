@@ -88,10 +88,10 @@ body.is-dropping {
 [data-color="orange"] {
   --accent: light-dark(oklch(60% 0.17 45), oklch(76% 0.15 50));
 }
-body:not([data-color=""]) {
+body[data-color]:not([data-color=""]) {
   border-color: var(--accent);
 }
-body:not([data-color=""]) .bar {
+body[data-color]:not([data-color=""]) .bar {
   background: color-mix(in oklab, var(--accent) 24%, var(--canvas));
 }
 .scope {

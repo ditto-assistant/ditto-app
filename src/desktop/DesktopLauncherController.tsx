@@ -56,6 +56,7 @@ import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
 import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import {
+  afterPendingSurfaceLeave,
   deferSurfaceLeave,
   runAfterSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
@@ -319,9 +320,21 @@ export default function DesktopLauncherController() {
     )
     if (!account) return false
     const enter = () => auth.switchAccount(account.id)
-    // An unsaved edit asks first, and may hold the switch back.
-    if (!deferSurfaceLeave(() => void enter().catch(() => {}))) await enter()
-    if (!(await until(entered, OPEN_MS))) return false
+    // An unsaved edit asks first, and may hold the switch back. An answer that
+    // comes after this gave up must not switch accounts any more.
+    let waiting = true
+    const held = deferSurfaceLeave(() => {
+      if (waiting) void enter().catch(() => {})
+    })
+    const refused = new Promise<false>((resolve) => {
+      if (!held) return
+      const refuse = () => resolve(false)
+      if (!afterPendingSurfaceLeave(() => {}, refuse, refuse)) refuse()
+    })
+    if (!held) await enter()
+    const opened = await Promise.race([until(entered, OPEN_MS), refused])
+    waiting = false
+    if (!opened) return false
     // The Space of the account that was left has to be gone first.
     await new Promise((resolve) => setTimeout(resolve, 40))
     return true
