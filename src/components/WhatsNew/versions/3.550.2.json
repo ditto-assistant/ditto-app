@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize agent names",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep agent names within the allowed length",
+          "description": "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save."
+        }
+      ]
+    }
+  ]
+}
