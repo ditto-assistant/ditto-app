@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Tools open while navigating",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from closing Tools",
+          "description": "Holding Enter while opening a tool no longer toggles the Tools panel closed again."
+        }
+      ]
+    }
+  ]
+}
