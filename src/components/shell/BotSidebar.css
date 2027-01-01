@@ -278,6 +278,19 @@
   background: var(--app-sidebar-select-hover);
 }
 
+/* A row clips its own painting (content-visibility) and the pane clips at its
+   edge, so these focus rings are drawn inside the control. */
+html
+  .product-shell.studio-shell
+  .bot-sidebar
+  :is(.bot-row__open, .agent-row-menu):focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.bot-sidebar .bot-row__open:focus-visible {
+  border-radius: 12px;
+}
+
 .bot-row__open[aria-current="page"] .bot-row__name {
   font-weight: 600;
   color: var(--app-ink);
