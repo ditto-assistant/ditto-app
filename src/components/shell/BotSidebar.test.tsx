@@ -3818,11 +3818,28 @@ describe("BotSidebar", () => {
   })
 
   describe("Delete agent (DITTO-5295)", () => {
-    type Dialog = { content: string; onConfirm: () => Promise<void> }
+    type Dialog = {
+      title: string
+      content: string
+      onConfirm: () => Promise<void>
+    }
     const ask = (name: string): Dialog => {
       fireEvent.click(screen.getByRole("button", { name: `Delete ${name}` }))
       return mocks.confirm.mock.calls.at(-1)![0] as unknown as Dialog
     }
+
+    it("keeps long namesakes distinct in the permanent deletion title", () => {
+      const name = "Team · " + "😀".repeat(60)
+      mocks.agents = () => [agent("ops", { name }), agent("plan", { name })]
+      render(() => <BotSidebar />)
+      for (const id of ["ops", "plan"]) {
+        const { title } = ask(name + " · " + id)
+        expect(title).toContain("Team · ")
+        expect(title).toContain("… · " + id)
+        expect(title).not.toContain("\uFFFD")
+      }
+      expect(mocks.deleteThread).not.toHaveBeenCalled()
+    })
 
     it("asks first, then deletes in the agent's own Space and hides the row", async () => {
       const kgID = "app_work_user1"

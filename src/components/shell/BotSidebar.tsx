@@ -1172,7 +1172,8 @@ export default function BotSidebar(props: {
   const deleteAgent = (agent: ChatAgent): void => {
     // The answer can come after a switch: bind the write to the agent's Space.
     const kgID = agent.kgId || ""
-    const name = agentNameInSentence(agentName(agent))
+    const base = baseName(agent)
+    const name = agentNameInSentence(base, agentName(agent).slice(base.length))
     // The menu has just given focus back to the row. The dialog takes it next.
     const leaveAgent = planAgentRemoval(agent, true)
     showConfirmationDialog({
