@@ -60,5 +60,10 @@ describe("memory result metadata", () => {
   it("humanizes sources and hides identifier-like values", () => {
     expect(formatMemorySource("claude-code")).toBe("Claude Code")
     expect(formatMemorySource("a96d63c0ef9b")).toBe("Conversation")
+    expect(formatMemorySource("inference:ditto-code")).toBe("Ditto Code")
+    expect(formatMemorySource("inference:ditto-code-1a2b3c4d")).toBe(
+      "Ditto Code"
+    )
+    expect(formatMemorySource("inference:my-endpoint")).toBe("My Endpoint")
   })
 })

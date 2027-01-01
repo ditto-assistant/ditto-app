@@ -237,6 +237,27 @@ describe("memory detail presentation", () => {
     )
   })
 
+  it("names where a memory came from without codes or records", () => {
+    const sourceContext = '{"v":1,"kind":"chat","requestedModel":"ditto-auto"}'
+    state.nodeData = {
+      id: "router",
+      timestamp: new Date(),
+      source: "inference:ditto-code",
+      sourceContext,
+      input: [{ type: "text", content: "My question" }],
+      output: [{ type: "text", content: "My answer" }],
+    }
+    const { container } = render(() => <MemoryNodeModal />)
+    expect(screen.getByText("Ditto Code")).toBeInTheDocument()
+    expect(container).not.toHaveTextContent("inference:")
+    expect(container).not.toHaveTextContent("requestedModel")
+    // The message itself still reads the record.
+    expect(screen.getByTestId("response")).toHaveAttribute(
+      "data-context",
+      sourceContext
+    )
+  })
+
   it("does not discard a malformed imported envelope", () => {
     state.nodeData = {
       id: "bad",
