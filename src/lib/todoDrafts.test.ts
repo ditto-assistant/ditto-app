@@ -53,6 +53,7 @@ it.each([
   '{"alice/a":{"comment":1}}',
   '{"alice/a":{"edit":{"title":"x","notes":"y"}}}',
   '{"alice/a":{"comments":{"c":"x"}}}',
+  '{"alice/a":{"notAdded":[{"id":"1","todo":{}}]}}',
 ])("ignores a stored value it can't use: %s", async (stored) => {
   sessionStorage.setItem(KEY, stored)
   expect((await load()).todoDraft("alice", "a")).toEqual({})

@@ -548,7 +548,7 @@ function Board(props: {
     setNewKey("")
     setOffset(offset() + delta)
   }
-  const adds = useAddQueue({
+  const adds = useAddQueue(uid, newTodoKey, {
     onAdded: ({ projectKey }) => {
       if (project() === "+" && projectKey) setProject(projectKey)
       if (offset() > 0) {
@@ -559,8 +559,7 @@ function Board(props: {
     },
     // Back in the box to correct or send again, unless the next one is there.
     onFailed: ({ title, notes }) => {
-      // A signed-out account's text must not be kept again.
-      if (user()?.uid !== uid || draft().trim()) return false
+      if (draft().trim()) return false
       setDraft(title)
       setPull(notes)
       return true
