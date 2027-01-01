@@ -1137,10 +1137,21 @@ function run(ui: Elements) {
           say(notice)
         }
         return
-      case "play-playlist":
+      case "play-playlist": {
+        // What filters the list means nothing outside it: that stays cleared.
+        const typed = state.listSteps.length ? "" : query
         clear()
-        await invoke("play-playlist", action.appId, action.name, action.nth)
+        if (
+          await invoke("play-playlist", action.appId, action.name, action.nth)
+        )
+          return
+        if (typed && !input.value) {
+          const notice = ui.notice.textContent ?? ""
+          show(null, typed)
+          say(notice)
+        }
         return
+      }
       case "pick-playlist":
         state.playlistsOf = action.appId
         enterList({ step: "playlists", appId: action.appId })

@@ -151,6 +151,8 @@ function mac(change: Record<string, unknown> = {}) {
     minimized: false,
     /** How many times Enter does nothing, as it sometimes does. */
     deaf: 0,
+    /** How many times Enter is refused for another reason. */
+    refused: 0,
     results: [...songCard, ...rows],
     plays: true,
     accessibility: true,
@@ -200,6 +202,7 @@ function mac(change: Record<string, unknown> = {}) {
       case "computer_press_key":
         if (app.minimized)
           return { isError: true, code: "minimized_or_hidden_window" }
+        if (app.refused-- > 0) return { isError: true, code: "busy" }
         if (app.deaf-- > 0) return {}
         app.url = `/search?${new URLSearchParams({ q: app.box })}`
         return {}
@@ -285,6 +288,12 @@ describe("playing by name", () => {
       expect(await play({ song: "evening tide" })).toEqual({ played: true })
       expect(open).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it("leaves the app where it is when Enter is refused for another reason", async () => {
+    const { open, play } = mac({ refused: 1 })
+    expect(await play({ song: "evening tide" })).toEqual({ played: true })
+    expect(open).not.toHaveBeenCalled()
   })
 
   it("says what went wrong, and presses Play only once", async () => {

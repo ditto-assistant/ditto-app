@@ -132,7 +132,7 @@ export async function playIn(
         })
         const box = await lookFor(1_000, ({ search }) => search)
         if (!box) continue
-        const { isError, structuredContent } = await call("press_key", {
+        const { structuredContent } = await call("press_key", {
           ...target,
           element_token: box,
           key: "return",
@@ -141,7 +141,7 @@ export async function playIn(
         // A window that is minimized or hidden takes no keys.
         if (
           !opened &&
-          (isError || structuredContent?.code === "minimized_or_hidden_window")
+          structuredContent?.code === "minimized_or_hidden_window"
         ) {
           opened = true
           await open()
