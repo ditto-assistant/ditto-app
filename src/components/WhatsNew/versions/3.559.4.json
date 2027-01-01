@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "To-dos and live calls",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep to-dos that weren't added",
+          "description": "If Ditto can't add some to-dos, their text stays with your board when you reload or leave the page, so you can return to it."
+        },
+        {
+          "type": "improved",
+          "title": "Give people more time to finish speaking",
+          "description": "During a live call, Ditto waits through longer pauses when someone continues speaking, helping avoid replies that interrupt a thought."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep form focus highlights clear",
+          "description": "Focus highlights no longer run through field labels in to-do editing and agent creation."
+        }
+      ]
+    }
+  ]
+}

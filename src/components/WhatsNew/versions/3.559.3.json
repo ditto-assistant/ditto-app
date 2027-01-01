@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find archived agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell apart agents with similar names",
+          "description": "Archive notices now make it easier to distinguish agents when their names share a long matching beginning."
+        }
+      ]
+    }
+  ]
+}
