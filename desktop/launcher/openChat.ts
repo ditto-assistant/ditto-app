@@ -7,7 +7,13 @@
  */
 import { spawn } from "node:child_process"
 import type { PickableBox } from "./boxPicker"
-import { findChat, isOpen, type ListedChat, readChats } from "./chatList"
+import {
+  type ChatRow,
+  findChat,
+  isOpen,
+  type ListedChat,
+  readChats,
+} from "./chatList"
 import {
   attachedSince,
   attachments,
@@ -36,6 +42,8 @@ const LIMIT_MS = 30_000
 const PICTURE_MS = 10_000
 /** A new chat has this long to open, even if the app has to start first. */
 const START_MS = 15_000
+/** After it was opened, a chat app has this long to show its chats. */
+const OPEN_MS = 30_000
 /** How long someone gets to turn a permission on. */
 const PERMISSION_S = 180
 
@@ -82,6 +90,8 @@ export interface OpenChatOptions {
   chat?: ListedChat
   /** Opens a new chat with the message in it, in place of one that is there. */
   start?: () => Promise<void>
+  /** Opens the app, for when it is closed or has no window. */
+  open?: () => Promise<void>
   /** Pasted after the message, one at a time. */
   pictures?: readonly Uint8Array[]
   computer: () => ChatComputer
@@ -333,8 +343,44 @@ export async function sendToOpenChat(
         if (!window) await wait(300)
       }
     }
+    const { chat } = options
+    /** It was closed, so which conversation it opens with is a surprise. */
+    let opened = false
+    if (!window && !start && options.open) {
+      deadline += OPEN_MS
+      try {
+        await options.open()
+      } catch {
+        throw new Problem(`${app.name} could not be opened.`)
+      }
+      opened = true
+      // The first window can be a splash screen, and its page is empty at
+      // first, so each look starts from the window that is there by then.
+      const end = now() + OPEN_MS
+      for (let ready = false; !ready && now() < end; ) {
+        await wait(300)
+        pid = await findProcess(call, app)
+        window = pid ? await findWindow(call, pid) : null
+        if (!pid || !window) continue
+        page ??= pageOnDemand(computer, pid)
+        // A splash screen can be gone before it was looked at.
+        const state = await call("get_window_state", {
+          ...{ pid, window_id: window.id },
+          ...LOOK,
+        }).then(
+          ({ structuredContent }) => structuredContent,
+          (error: unknown) => {
+            if (error instanceof Problem) throw error
+          }
+        )
+        ready = chat
+          ? !!findChat(readChats(state?.elements, window.frame), chat)
+          : readFields(state?.elements, window.frame).length > 0
+        if (!ready) await page.need(state?.elements)
+      }
+    }
     if (!pid) throw new Problem(`${app.name} isn’t open. Open it first.`)
-    page = pageOnDemand(computer, pid)
+    page ??= pageOnDemand(computer, pid)
     if (!window) throw new Problem(`No window is open in ${app.name}.`)
     const { frame } = window
     const target = { pid, window_id: window.id }
@@ -376,7 +422,6 @@ export async function sendToOpenChat(
 
     // It has to be in front for its web page to take keys.
     await call("bring_to_front", target)
-    const { chat } = options
     if (chat) {
       const list = (seen: Look) => readChats(seen.elements, frame)
       const at = await lookFor(4_000, (_fields, _complete, seen) => {
@@ -385,13 +430,20 @@ export async function sendToOpenChat(
         return row ? { row, open: isOpen(listed, chat) } : null
       })
       if (!at) throw new Problem(`“${chat.name}” isn’t in ${app.name}’s list.`)
-      if (!at.open) {
-        await call("click", { ...target, element_token: at.row.token })
+      let row: ChatRow | null = at.open ? null : at.row
+      // An app that has just started can show a row before it takes a click.
+      for (let clicks = opened ? 3 : 1; row; clicks--) {
+        await call("click", { ...target, element_token: row.token })
         // Nothing is written until the app itself says that it is open.
-        const opened = await lookFor(6_000, (_fields, _complete, seen) =>
-          list(seen).open === chat.name ? true : null
-        )
-        if (!opened)
+        let again: ChatRow | undefined
+        const there = await lookFor(6_000, (_fields, _complete, seen) => {
+          const listed = list(seen)
+          again = findChat(listed, chat)
+          return listed.open === chat.name ? true : null
+        })
+        if (there) break
+        if (clicks > 1 && again) row = again
+        else
           throw new Problem(
             `Couldn’t open “${chat.name}”.${text ? " Nothing was sent." : ""}`
           )
@@ -536,8 +588,9 @@ export async function sendToOpenChat(
         giveBack()
       }
     }
-    // Someone who had to choose sees it land, and sends it themselves.
-    if (chosen) return { sent: false, placed: true }
+    // Someone who had to choose, or who could not know which conversation the
+    // app would open with, sees it land and sends it themselves.
+    if (chosen || (opened && !chat)) return { sent: false, placed: true }
     if (field) options.remember(appId, knownField(field))
 
     stage = "sent"
@@ -571,6 +624,42 @@ export interface Face {
   src: string
   /** Not just its color. */
   whole: boolean
+}
+
+/** An app's saved pictures are at most this many, and this long each. */
+const MAX_FACES = 120
+const MAX_FACE_LENGTH = 40_000
+
+/**
+ * Newer pictures on top of the ones from before. One that scrolls half out of
+ * view doesn't replace a whole one.
+ */
+export function mergeFaces(
+  before: Record<string, Face>,
+  seen: Record<string, Face>
+): Record<string, Face> {
+  const kept = Object.entries(before).filter(
+    ([name, { whole }]) =>
+      !Object.hasOwn(seen, name) || (whole && !seen[name].whole)
+  )
+  const keptNames = new Set(kept.map(([name]) => name))
+  const fresh = Object.entries(seen).filter(([name]) => !keptNames.has(name))
+  return Object.fromEntries([...fresh, ...kept].slice(0, MAX_FACES))
+}
+
+/** Saved pictures, as they were. */
+export function parseFaces(saved: unknown): Record<string, Face> | null {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return null
+  return Object.fromEntries(
+    Object.entries(saved).flatMap(([name, row]): [string, Face][] => {
+      const { src, whole } = (row ?? {}) as Partial<Record<keyof Face, unknown>>
+      return typeof src === "string" &&
+        src.length <= MAX_FACE_LENGTH &&
+        /^data:image\/png;base64,[\w+/=]+$/.test(src)
+        ? [[name, { src, whole: whole === true }]]
+        : []
+    })
+  )
 }
 
 /**

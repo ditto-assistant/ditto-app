@@ -50,7 +50,9 @@ import {
   type ChatComputer,
   type Face,
   holdClipboard,
+  mergeFaces,
   newClaudeChat,
+  parseFaces,
   readFaces,
   readOpenChats,
   sendToOpenChat,
@@ -249,21 +251,31 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let keepDraft = false
   /** The conversations the bar was last told an app has. */
   let listed: OpenChats | null = null
-  /** By app, then by name. Kept until Ditto quits, and never written down. */
-  const faces = new Map<string, Record<string, Face>>()
-  const facesOf = (appId: string) =>
-    Object.fromEntries(
-      Object.entries(faces.get(appId) ?? {}).map(([name, { src }]) => [
-        name,
-        src,
-      ])
-    )
   /** The lists taken from other apps. */
   const lists = new ListCache({
     dir: () => join(app.getPath("userData"), "launcher-lists"),
     cipher: options.cipher,
     logError: options.logError,
   })
+  /** Pictures of an app's chats. Saved too, so they show while it is closed. */
+  const picturesOf = (
+    chatApp: LauncherApp
+  ): ListSource<Record<string, Face>> => ({
+    key: `faces:${chatApp.id}`,
+    read: async () => {
+      const seen = await readFaces(chatApp, options.computer(), cutFaces)
+      return Object.keys(seen).length
+        ? mergeFaces(lists.peek(picturesOf(chatApp)) ?? {}, seen)
+        : null
+    },
+    parse: parseFaces,
+  })
+  const facesOf = (chatApp: LauncherApp) =>
+    Object.fromEntries(
+      Object.entries(lists.peek(picturesOf(chatApp)) ?? {}).map(
+        ([name, { src }]) => [name, src]
+      )
+    )
   /** The apps whose last look showed chats with pictures. */
   const pictured = new Set<string>()
   const chatsOf = (chatApp: LauncherApp): ListSource<OpenChats> => ({
@@ -312,7 +324,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       type: "open-lists",
       lists: apps.flatMap((row) => {
         const list = chatAppId(row) ? lists.peek(chatsOf(row)) : undefined
-        return list ? [{ ...list, open: "", faces: facesOf(row.id) }] : []
+        return list ? [{ ...list, open: "", faces: facesOf(row) }] : []
       }),
     })
   const playlistsOf = (musicApp: LauncherApp): ListSource<PlaylistList> => ({
@@ -1011,32 +1023,21 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const source = chatsOf(chatApp)
         const before = lists.peek(source)
         if (before) {
-          listed = { ...before, open: "", faces: facesOf(chatApp.id) }
+          listed = { ...before, open: "", faces: facesOf(chatApp) }
           send({ type: "open-chats", listed })
         }
         const read = await lists.refresh(source)
         // The bar may have moved on to another app meanwhile. It checks.
         if (!read || read === before || (read.hidden && before)) return false
-        const shown = { ...read, faces: facesOf(chatApp.id) }
+        const shown = { ...read, faces: facesOf(chatApp) }
         listed = shown
         send({ type: "open-chats", listed })
         if (!pictured.has(chatApp.id)) return true
         // The names come first: a picture of the window can take a while.
-        void readFaces(chatApp, options.computer(), cutFaces).then((seen) => {
-          if (!Object.keys(seen).length) return
-          const known = Object.entries(faces.get(chatApp.id) ?? {})
-          faces.set(chatApp.id, {
-            ...seen,
-            // One that scrolls half out of view doesn't replace a whole one.
-            ...Object.fromEntries(
-              known.filter(
-                ([name, { whole }]) =>
-                  !seen[name] || (whole && !seen[name].whole)
-              )
-            ),
-          })
+        void lists.refresh(picturesOf(chatApp)).then((seen) => {
+          if (!seen) return
           if (listed !== shown) return
-          listed = { ...shown, faces: facesOf(chatApp.id) }
+          listed = { ...shown, faces: facesOf(chatApp) }
           send({ type: "open-chats", listed })
         })
         return true
@@ -1109,6 +1110,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
               : await sendToOpenChat(chatApp, text, {
                   chat: chat ?? undefined,
                   start: target === "new" ? start : undefined,
+                  open: async () => {
+                    const problem = await shell.openPath(chatApp.id)
+                    if (problem) throw new Error(problem)
+                  },
                   pictures: pictures.map(({ bytes }) => bytes),
                   computer: options.computer,
                   pickField,
@@ -1528,7 +1533,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   )
 
   const forgetLists = () => {
-    faces.clear()
     listed = null
   }
 
