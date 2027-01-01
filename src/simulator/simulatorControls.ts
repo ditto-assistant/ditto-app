@@ -1749,8 +1749,7 @@ export function installSimulatorControls(
     changeWorkflowElsewhere: (id, change) => {
       changeSimulatorRecipeElsewhere(id, change)
     },
-    changeSkillsElsewhere: (agentId, change) =>
-      changeSimulatorSkillsElsewhere(agentId, change),
+    changeSkillsElsewhere: changeSimulatorSkillsElsewhere,
     failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
     failNextTermsAccept: (count = 1) => failNextSimulatorTermsAccepts(count),
     termsAcceptFailuresLeft: () => simulatorTermsAcceptFailuresLeft(),

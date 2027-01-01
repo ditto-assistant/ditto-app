@@ -1,6 +1,7 @@
 import {
   AgentSkillSchema,
   AgentSkillsSchema,
+  agentSkillsUrl,
   type AgentSkillsView,
 } from "@/api/agentSkills"
 import {
@@ -16,10 +17,13 @@ const catalogs = new Map<string, AgentSkillsView>()
 /** Saves an agent's skills as another tab would: this page isn't told. */
 export function changeSimulatorSkillsElsewhere(
   agentId: string,
-  change: (skills: AgentSkillsView["skills"]) => AgentSkillsView["skills"]
+  change: (skills: AgentSkillsView["skills"]) => AgentSkillsView["skills"],
+  kgId = ""
 ) {
-  const path = `/api/v5/chat-agents/${encodeURIComponent(agentId)}/skills`
-  const view = handleMockAgentSkills(path)?.body as AgentSkillsView
+  const path = agentSkillsUrl(agentId, kgId)
+  const read = handleMockAgentSkills(path)
+  if (read?.status !== 200) return read
+  const view = read.body as AgentSkillsView
   return handleMockAgentSkills(path, {
     method: "PUT",
     body: { skills: change(view.skills), revision: view.revision },
