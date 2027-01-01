@@ -25,8 +25,6 @@ const OPEN_MS = 15_000
 /** A search that was taken shows its page well within this. */
 const SEARCH_MS = 2_500
 const TIDAL_SEARCH_MS = 4_000
-/** TIDAL's address can change this long before its old results go. */
-const STALE_MS = 1_200
 const SEARCH_TRIES = 4
 const RESULTS_MS = 6_000
 /** Most songs start within two seconds of the press. */
@@ -306,7 +304,8 @@ export async function playIn(
         const id = best?.url ?? best?.label ?? ""
         const same = !!best && id === last
         last = id
-        if (id === old && now() - since < STALE_MS) return null
+        // TIDAL's address can change well before its old results go.
+        if (id === old && now() - since < searchMs) return null
         return same ? best.token : null
       })
       if (token) return token

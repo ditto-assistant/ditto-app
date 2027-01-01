@@ -411,7 +411,8 @@ describe("TIDAL", () => {
   it("waits for the results of the search before to go", async () => {
     const { play, pressed } = mac({
       url: "/search?q=old",
-      stale: 3,
+      // Two seconds and more.
+      stale: 15,
       results: {
         old: result("Old Song", "/track/1"),
         new: result("New Song", "/track/2"),
