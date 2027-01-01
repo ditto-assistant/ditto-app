@@ -1074,7 +1074,10 @@ export default function BotSidebar(props: {
    * Then run the result: focus moves to the same control on the next agent,
    * else the previous one, unless the person has moved elsewhere meanwhile.
    */
-  const planRemovalFocus = (agent: ChatAgent): (() => void) | undefined => {
+  const planRemovalFocus = (
+    agent: ChatAgent,
+    asked: boolean
+  ): (() => void) | undefined => {
     const active = document.activeElement
     const row = active?.closest(rowSelector)
     if (!active || !row || !sidebarRoot?.contains(row)) return
@@ -1084,7 +1087,9 @@ export default function BotSidebar(props: {
     if (index < 0 || threadIds[index] !== mainThreadOf(agent)) return
     const onMenu = !!active.closest(".agent-row-menu")
     return () => {
-      if (!isFocusDropped() && !row.contains(document.activeElement)) return
+      // A dialog that asked first still holds focus, and drops it on closing.
+      if (!asked && !isFocusDropped() && !row.contains(document.activeElement))
+        return
       holdFocusOnAgent(
         [...threadIds.slice(index + 1), ...threadIds.slice(0, index).reverse()],
         onMenu
@@ -1094,10 +1099,11 @@ export default function BotSidebar(props: {
   /**
    * For a write that takes the agent out of the pane. Call before the write,
    * and the result after it succeeds: hides the row, leaves the agent's pages
-   * and its open chat, and moves focus to a nearby agent.
+   * and its open chat, and moves focus to a nearby agent. `asked` when a dialog
+   * confirms the write in between.
    */
-  const planAgentRemoval = (agent: ChatAgent): (() => void) => {
-    const moveFocus = planRemovalFocus(agent)
+  const planAgentRemoval = (agent: ChatAgent, asked = false): (() => void) => {
+    const moveFocus = planRemovalFocus(agent, asked)
     const wasActive = isActive(agent)
     const listed = agents()
     const at = listed.findIndex((row) => row.id === agent.id)
@@ -1168,7 +1174,7 @@ export default function BotSidebar(props: {
     const kgID = agent.kgId || ""
     const name = agentNameInSentence(agentName(agent))
     // The menu has just given focus back to the row. The dialog takes it next.
-    const leaveAgent = planAgentRemoval(agent)
+    const leaveAgent = planAgentRemoval(agent, true)
     showConfirmationDialog({
       title: t(msg("Delete “{{name}}” forever?"), { name }),
       content:

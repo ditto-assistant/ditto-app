@@ -3838,6 +3838,29 @@ describe("BotSidebar", () => {
       expect(mocks.openMainAgent).toHaveBeenCalled()
     })
 
+    it("moves focus to the next agent once the dialog closes", async () => {
+      mocks.agents = () => [
+        agent("one", { name: "One" }),
+        agent("two", { name: "Two" }),
+      ]
+      render(() => <BotSidebar />)
+      screen.getByRole("button", { name: "Delete One" }).focus()
+      const dialog = ask("One")
+      const confirm = document.createElement("button")
+      document.body.append(confirm)
+      confirm.focus()
+      await dialog.onConfirm()
+      flush()
+      confirm.remove()
+      await waitFor(() =>
+        expect(
+          document.activeElement
+            ?.closest(".bot-row")
+            ?.querySelector("[data-agent-thread]")
+        ).toHaveAttribute("data-agent-thread", "two-main")
+      )
+    })
+
     it("closes the agent's All chats page", async () => {
       mocks.agents = () => [agent("one", { name: "One" })]
       render(() => <BotSidebar />)
