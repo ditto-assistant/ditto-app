@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "About you",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place when adding a fact",
+          "description": "After you add a fact in About you, focus now returns to the editor so you can continue updating your details without losing your place."
+        }
+      ]
+    }
+  ]
+}
