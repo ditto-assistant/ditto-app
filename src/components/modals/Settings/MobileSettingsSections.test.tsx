@@ -230,6 +230,32 @@ describe("mobile Settings section picker", () => {
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 
+  it.each(["Enter", " "])(
+    "ignores held %j across focus changes without selecting or reopening",
+    async (key) => {
+      const { trigger, change } = setup("models")
+      trigger.focus()
+      await fireEvent.keyDown(trigger, { key })
+      const general = await screen.findByRole("menuitemradio", {
+        name: "General",
+      })
+      await waitFor(() => expect(general).toHaveFocus())
+      expect(await fireEvent.keyDown(general, { key, repeat: true })).toBe(
+        false
+      )
+      expect(change).not.toHaveBeenCalled()
+      expect(trigger).toHaveAttribute("aria-expanded", "true")
+      await fireEvent.keyUp(general, { key })
+      await fireEvent.keyDown(general, { key })
+      expect(change).toHaveBeenCalledWith("preferences")
+      await waitFor(() => expect(trigger).toHaveFocus())
+      expect(await fireEvent.keyDown(trigger, { key, repeat: true })).toBe(
+        false
+      )
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+    }
+  )
+
   it.each(["ArrowDown", "pointer"])(
     "owns immediate Escape before autofocus after %s, ahead of the Settings hotkey",
     async (input) => {
