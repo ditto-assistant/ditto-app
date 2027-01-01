@@ -93,6 +93,27 @@ const mountView = () =>
   ))
 
 describe("AgentMemoryView", () => {
+  it("blocks only repeated Enter outside composition on memory navigation buttons", async () => {
+    mountView()
+    mount(() => <AgentMemoryRow agentId="a" onOpen={() => {}} />)
+    const buttons = [
+      await screen.findByRole("button", { name: /^Solar, 61/ }),
+      screen.getByRole("button", { name: "Back" }),
+      await screen.findByRole("button", { name: /^Memory/ }),
+    ]
+    const held = { key: "Enter", repeat: true }
+    for (const button of buttons) {
+      expect.soft(await fireEvent.keyDown(button, held)).toBe(false)
+      expect(
+        await fireEvent.keyDown(button, { ...held, isComposing: true })
+      ).toBe(true)
+      expect(await fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+      expect(await fireEvent.keyDown(button, { key: " ", repeat: true })).toBe(
+        true
+      )
+    }
+  })
+
   it("reads nothing until the active space is known", async () => {
     vi.useFakeTimers()
     try {
