@@ -3134,6 +3134,26 @@ describe("BotSidebar", () => {
     ).toContainElement(marker())
   })
 
+  it("opens only one new agent chat while Enter is held in history", () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const button = screen.getByRole("button", {
+      name: "New chat with Ops agent",
+    })
+    button.focus()
+    for (const repeat of [false, true]) {
+      if (fireEvent.keyDown(button, { key: "Enter", repeat })) {
+        fireEvent.click(button, { detail: 0 })
+      }
+    }
+    expect(mocks.openNewChat).toHaveBeenCalledTimes(1)
+    expect(mocks.openNewChat).toHaveBeenCalledWith({
+      agentId: "ops",
+      agentName: "Ops agent",
+    })
+  })
+
   it("refreshes the open history from the agent directory without losing the search", () => {
     const ops = agent("ops", { name: "Ops agent" })
     const [directory, setDirectory] = createSignal([ops])
