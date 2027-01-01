@@ -27,6 +27,21 @@ const fontSizePx = (body: string): number => {
   return Number(value)
 }
 
+it.each([
+  [".bot-primary__name", 20],
+  [".bot-row__name", 20],
+  [".bot-row__subtitle", 16],
+] as const)(
+  "scales %s with larger fonts while preserving desktop spacing",
+  (selector, height) => {
+    const body = ruleBody(botSidebar, `\n${selector}`)
+    const ratio = body.match(/line-height:\s*([\d.]+);/)?.[1]
+    expect(ratio).toBeDefined()
+    expect(Number(ratio) * fontSizePx(body)).toBeCloseTo(height)
+    expect(body).toContain("text-overflow: ellipsis")
+  }
+)
+
 it("gives namesake phone pins a separate wrapping suffix", () => {
   const mobileHome = read("src/components/shell/MobileHome.css")
   const base = ruleBody(mobileHome, ".home-pin__name-base")
