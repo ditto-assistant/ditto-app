@@ -596,7 +596,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
             }}
           >
             <div class="space-y-2">
-              <Label for="bittensor-coldkey">
+              <Label class="block" for="bittensor-coldkey">
                 <T>Coldkey address</T>
               </Label>
               <Input
@@ -802,7 +802,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
             }}
           >
             <div class="space-y-2">
-              <Label for="bittensor-coldkey">
+              <Label class="block" for="bittensor-coldkey">
                 <T>Coldkey address</T>
               </Label>
               <Input
@@ -980,7 +980,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                   </Button>
                 </div>
                 <div class="space-y-2">
-                  <Label for="bittensor-signature">
+                  <Label class="block" for="bittensor-signature">
                     <T>Signature</T>
                   </Label>
                   <Textarea

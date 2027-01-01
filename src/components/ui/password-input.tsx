@@ -32,7 +32,7 @@ export const PasswordInput = (props: PasswordInputProps) => {
   const t = useT()
   return (
     <div class="space-y-2">
-      <label for={props.id} class="text-sm font-medium text-foreground">
+      <label for={props.id} class="block text-sm font-medium text-foreground">
         {props.label}
       </label>
       <div class="relative w-full">

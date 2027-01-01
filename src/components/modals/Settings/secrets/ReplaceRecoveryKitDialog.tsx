@@ -168,7 +168,7 @@ export default function ReplaceRecoveryKitDialog(
                     <div class="space-y-1.5">
                       <label
                         for="replace-kit-passphrase"
-                        class="text-sm font-medium"
+                        class="mb-2 block text-sm font-medium"
                       >
                         <T>Vault passphrase</T>
                       </label>

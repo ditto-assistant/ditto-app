@@ -193,7 +193,10 @@ export default function RemoteSessionAccessDialog(props: {
           </Show>
         </section>
         <section class="space-y-2">
-          <label for="remote-session-person-search" class="text-sm font-medium">
+          <label
+            for="remote-session-person-search"
+            class="block text-sm font-medium"
+          >
             <T>Add a person</T>
           </label>
           <Input

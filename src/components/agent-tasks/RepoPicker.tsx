@@ -118,7 +118,7 @@ export function RepoPicker(props: RepoPickerProps) {
 
   return (
     <div class="space-y-1.5">
-      <label class="text-sm font-medium" for={inputId}>
+      <label class="mb-2 block text-sm font-medium" for={inputId}>
         <T>Repository (optional)</T>
       </label>
 

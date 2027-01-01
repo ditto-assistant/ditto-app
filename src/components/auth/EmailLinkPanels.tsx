@@ -222,7 +222,7 @@ export function EmailLinkConfirm(props: {
       <div class="space-y-2">
         <label
           for="email-link-confirm"
-          class="text-sm font-medium text-foreground"
+          class="block text-sm font-medium text-foreground"
         >
           <T>Email</T>
         </label>

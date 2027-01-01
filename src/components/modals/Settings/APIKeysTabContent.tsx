@@ -1030,7 +1030,10 @@ const APIKeysTabContent: Component<{
                         </For>
                         <Show when={providerAcceptsBaseUrl(provider())}>
                           <div class="space-y-1">
-                            <label class="text-sm" for="provider-base-url">
+                            <label
+                              class="mb-2 block text-sm"
+                              for="provider-base-url"
+                            >
                               <T>Base URL</T>
                             </label>
                             <Input

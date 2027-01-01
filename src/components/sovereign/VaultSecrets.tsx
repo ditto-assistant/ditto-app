@@ -572,9 +572,10 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                   })
                 }}
               >
-                <label>
+                <label class="block">
                   <T>Secret name</T>
                   <Input
+                    class="mt-2"
                     disabled={busy()}
                     required
                     maxlength={128}
@@ -583,9 +584,10 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                     onInput={(e) => setName(e.currentTarget.value)}
                   />
                 </label>
-                <label>
+                <label class="block">
                   <T>Secret value</T>
                   <Input
+                    class="mt-2"
                     disabled={busy()}
                     required
                     maxlength={8192}

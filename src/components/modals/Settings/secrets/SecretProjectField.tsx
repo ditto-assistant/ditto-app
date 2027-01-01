@@ -69,7 +69,7 @@ export default function SecretProjectField(props: {
 
   return (
     <div class="min-w-0 space-y-1.5">
-      <label for="secret-scope" class="text-sm font-medium">
+      <label for="secret-scope" class="mb-2 block text-sm font-medium">
         <T>Project</T>
       </label>
       <Show

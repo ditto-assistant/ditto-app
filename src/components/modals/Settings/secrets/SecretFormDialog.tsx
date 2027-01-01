@@ -664,7 +664,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1.5">
-              <label for="secret-name" class="text-sm font-medium">
+              <label for="secret-name" class="mb-2 block text-sm font-medium">
                 <T>Name</T>
               </label>
               <Input
@@ -714,7 +714,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
           <Show when={!isEdit() && isBot()}>
             <div class="space-y-1.5">
-              <label for="secret-bot-token" class="text-sm font-medium">
+              <label
+                for="secret-bot-token"
+                class="mb-2 block text-sm font-medium"
+              >
                 <T>Bot token</T>
               </label>
               <Input
@@ -734,7 +737,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
           <Show when={!isEdit() && !isBot()}>
             <div class="space-y-1.5">
-              <label for="secret-value" class="text-sm font-medium">
+              <label for="secret-value" class="mb-2 block text-sm font-medium">
                 <T>Value</T>
               </label>
               <Textarea
@@ -753,7 +756,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           </Show>
 
           <div class="space-y-1.5">
-            <label for="secret-description" class="text-sm font-medium">
+            <label
+              for="secret-description"
+              class="mb-2 block text-sm font-medium"
+            >
               <T>Note</T>
             </label>
             <Input
@@ -858,7 +864,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </fieldset>
 
             <div class="space-y-1.5">
-              <label for="secret-hosts" class="text-sm font-medium">
+              <label for="secret-hosts" class="mb-2 block text-sm font-medium">
                 <T>Allowed destinations</T>
               </label>
               <Input
@@ -882,7 +888,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               when={walletOnly() ? props.wallet : null}
               fallback={
                 <div class="space-y-1.5">
-                  <label for="secret-passphrase" class="text-sm font-medium">
+                  <label
+                    for="secret-passphrase"
+                    class="mb-2 block text-sm font-medium"
+                  >
                     <T>Vault passphrase</T>
                   </label>
                   <Input

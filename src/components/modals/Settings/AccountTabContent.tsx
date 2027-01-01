@@ -569,7 +569,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       </div>
       <div class="grid min-w-0 gap-3 sm:grid-cols-2">
         <div class="space-y-2">
-          <Label for={firstNameId}>
+          <Label class="block" for={firstNameId}>
             <T>First name</T>
           </Label>
           <Input
@@ -609,7 +609,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           <NameLimitHint id={firstNameHintId} value={profileForm.firstName} />
         </div>
         <div class="space-y-2">
-          <Label for={lastNameId}>
+          <Label class="block" for={lastNameId}>
             <T>Last name</T>
           </Label>
           <Input

@@ -469,7 +469,10 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
                 </div>
                 <Show when={choice() === "custom"}>
                   <div class="space-y-1 pt-1">
-                    <label for={customId} class="text-sm font-medium">
+                    <label
+                      for={customId}
+                      class="mb-2 block text-sm font-medium"
+                    >
                       <T>Alpha to lock in total</T>
                     </label>
                     <Input

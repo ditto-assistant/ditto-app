@@ -801,7 +801,10 @@ export default function ImportTabContent() {
         <Show when={!job()}>
           <Show when={selectedVendor() === "ditto"}>
             <div class="space-y-2">
-              <label for="passport-credential" class="text-sm font-medium">
+              <label
+                for="passport-credential"
+                class="block text-sm font-medium"
+              >
                 <T>Vault password or recovery code</T>
               </label>
               <input
@@ -833,7 +836,7 @@ export default function ImportTabContent() {
               <div class="space-y-3">
                 <label
                   for="passport-paste-json"
-                  class="text-xs font-medium text-muted-foreground"
+                  class="block text-xs font-medium text-muted-foreground"
                 >
                   <T>Paste JSON</T>
                 </label>

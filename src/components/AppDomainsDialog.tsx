@@ -526,7 +526,10 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
           when={mode() === "platform"}
           fallback={
             <form class="space-y-2" onSubmit={addCustom}>
-              <label class="text-sm font-medium" for="app-custom-domain-input">
+              <label
+                class="block text-sm font-medium"
+                for="app-custom-domain-input"
+              >
                 <T>Your domain</T>
               </label>
               <div class="flex gap-2">
@@ -636,7 +639,10 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
           }
         >
           <form class="space-y-2" onSubmit={claimPlatform}>
-            <label class="text-sm font-medium" for="app-platform-domain-input">
+            <label
+              class="block text-sm font-medium"
+              for="app-platform-domain-input"
+            >
               <T>Pick a free address</T>
             </label>
             <div class="flex gap-2">

@@ -111,7 +111,7 @@ const BrandedConnectorKeyForm: Component<{
         </Show>
       </p>
       <div class="space-y-2">
-        <label for={inputId} class="text-sm font-medium text-foreground">
+        <label for={inputId} class="block text-sm font-medium text-foreground">
           {t(msg("{{name}} API key"), { name: name() })}
         </label>
         <Input

@@ -595,7 +595,7 @@ const ServerForm: Component<{
   return (
     <form onSubmit={handleSubmit} class="space-y-4">
       <div class="space-y-2">
-        <label for="server-name" class="text-sm font-medium">
+        <label for="server-name" class="block text-sm font-medium">
           <T>Name *</T>
         </label>
         <Input
@@ -611,7 +611,7 @@ const ServerForm: Component<{
       </div>
 
       <div class="space-y-2">
-        <label for="server-description" class="text-sm font-medium">
+        <label for="server-description" class="block text-sm font-medium">
           <T>Description</T>
         </label>
         <Input
@@ -623,7 +623,7 @@ const ServerForm: Component<{
       </div>
 
       <div class="space-y-2">
-        <label for="server-url" class="text-sm font-medium">
+        <label for="server-url" class="block text-sm font-medium">
           <T>URL *</T>
         </label>
         <Input
@@ -683,7 +683,7 @@ const ServerForm: Component<{
       <Switch>
         <Match when={authType() === "bearer"}>
           <div class="space-y-2">
-            <label for="auth-bearer" class="text-sm font-medium">
+            <label for="auth-bearer" class="block text-sm font-medium">
               <T>Bearer Token</T>
             </label>
             <Input
@@ -700,7 +700,7 @@ const ServerForm: Component<{
         </Match>
         <Match when={authType() === "x-api-key"}>
           <div class="space-y-2">
-            <label for="auth-apikey" class="text-sm font-medium">
+            <label for="auth-apikey" class="block text-sm font-medium">
               <T>API key</T>
             </label>
             <Input
@@ -726,7 +726,7 @@ const ServerForm: Component<{
         </Match>
         <Match when={authType() === "custom"}>
           <div class="space-y-2">
-            <label for="auth-custom" class="text-sm font-medium">
+            <label for="auth-custom" class="block text-sm font-medium">
               <T>Custom Headers (JSON)</T>
             </label>
             <Textarea

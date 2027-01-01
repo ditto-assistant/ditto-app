@@ -632,7 +632,7 @@ export function ManagedWalletsCard() {
           class="flex flex-wrap items-end gap-2"
         >
           <div class="min-w-[200px] flex-1 space-y-1">
-            <Label for="managed-wallet-label" class="text-xs">
+            <Label for="managed-wallet-label" class="mb-2 block text-xs">
               <T>Create managed wallet on demand</T>
             </Label>
             <Input
@@ -896,7 +896,7 @@ export function ManagedWalletsCard() {
                 class="grid grid-cols-2 gap-2 sm:grid-cols-4"
               >
                 <div class="space-y-1">
-                  <Label class="text-[11px]">
+                  <Label class="mb-2 block text-[11px]">
                     <T>Auto-approve</T> (
                     {formatMicroUSD(lim().account.perPaymentThresholdMicros)})
                   </Label>
@@ -908,7 +908,7 @@ export function ManagedWalletsCard() {
                   />
                 </div>
                 <div class="space-y-1">
-                  <Label class="text-[11px]">
+                  <Label class="mb-2 block text-[11px]">
                     <T>Account daily</T> (
                     {formatMicroUSD(lim().account.dailyCapMicros)})
                   </Label>
@@ -920,7 +920,7 @@ export function ManagedWalletsCard() {
                   />
                 </div>
                 <div class="space-y-1">
-                  <Label class="text-[11px]">
+                  <Label class="mb-2 block text-[11px]">
                     <T>Account monthly</T> (
                     {formatMicroUSD(lim().account.monthlyCapMicros)})
                   </Label>
@@ -932,7 +932,7 @@ export function ManagedWalletsCard() {
                   />
                 </div>
                 <div class="space-y-1">
-                  <Label class="text-[11px]">
+                  <Label class="mb-2 block text-[11px]">
                     <T>Per-service daily</T> (
                     {formatMicroUSD(lim().account.perServiceDailyCapMicros)})
                   </Label>
@@ -956,7 +956,7 @@ export function ManagedWalletsCard() {
                   class="flex flex-wrap items-end gap-2 border-t border-border pt-2"
                 >
                   <div class="space-y-1">
-                    <Label class="text-[11px]">
+                    <Label class="mb-2 block text-[11px]">
                       <T>Selected wallet daily cap (inside account ceiling)</T>
                     </Label>
                     <Input

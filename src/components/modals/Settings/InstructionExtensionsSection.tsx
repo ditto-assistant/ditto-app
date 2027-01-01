@@ -399,7 +399,7 @@ export default function InstructionExtensionsSection() {
         <label
           id="instruction-scope-label"
           for="instruction-scope"
-          class="text-sm font-medium"
+          class="mb-2 block text-sm font-medium"
         >
           Apply to
         </label>
@@ -844,7 +844,10 @@ export default function InstructionExtensionsSection() {
                     Learn preferences from memories
                   </label>
                   <div class="space-y-1">
-                    <label for="instruction-frequency" class="text-sm">
+                    <label
+                      for="instruction-frequency"
+                      class="mb-2 block text-sm"
+                    >
                       Update frequency
                     </label>
                     <ThemedSelect
