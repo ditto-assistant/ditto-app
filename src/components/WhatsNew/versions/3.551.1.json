@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother message composer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "The @ menu closes after sending",
+          "description": "After you send a message, the @-mention menu now closes instead of staying open in the composer."
+        }
+      ]
+    }
+  ]
+}

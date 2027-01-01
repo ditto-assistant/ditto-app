@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Slack replies together",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open replies in a conversation thread",
+          "description": "Slack replies now appear behind a reply count on the message they answer. Open the count to read the thread beside the conversation, or over it on a narrow screen."
+        }
+      ]
+    }
+  ]
+}
