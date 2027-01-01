@@ -105,7 +105,8 @@ export const OlderGoogleUses: Component<{
   const hasSignIn = () =>
     props.apps.some(
       (app) =>
-        app.slug === GOOGLE_SUPER_SLUG && app.connectionStatus === "connected"
+        app.slug === GOOGLE_SUPER_SLUG &&
+        app.connections.some((connection) => connection.status === "ACTIVE")
     )
   const query = useDittoQuery({
     queryKey: ["older-google-uses"],
@@ -178,7 +179,7 @@ export const OlderGoogleUses: Component<{
       ...draft.spec,
       ifUnchangedSince: draft.updatedAt,
     })
-    if (disposed) return
+    if (disposed || user()?.uid !== uid) return
     if (result.err) return fail(use, result.err)
     track("apps", { action: "google_move_saved" })
     setMoved((all) => [...all, use])
@@ -201,7 +202,9 @@ export const OlderGoogleUses: Component<{
       if (!trying || !running?.draft || key !== running.use.id) return
       const { use, draft } = running
       if (phase === "done" && result) {
-        // A repaired try passed for another workflow than the one drafted.
+        // A repaired try passed for another workflow than the one drafted. The
+        // backend holds the draft to the tools the move calls for; nothing
+        // holds the repair to them, so it isn't saved unseen.
         if (result.status === "passed" && !result.repairedSpec) {
           void save(use, draft)
           return

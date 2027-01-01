@@ -185,8 +185,25 @@ describe("OlderGoogleUses", () => {
     expect(mocks.draft).not.toHaveBeenCalled()
   })
 
-  it("shows nothing without the one Google sign-in", () => {
+  it("doesn't save a repair that nobody has seen", async () => {
+    show(same)
+    press()
+    await waitFor(() => expect(mocks.start).toHaveBeenCalled())
+    mocks.settle({
+      status: "passed",
+      summary: "Found mail",
+      firstTry: { summary: "Found no mail." },
+      repairedSpec: draft.spec,
+    })
+    await screen.findByText(/Found no mail\./)
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+
+  it("shows nothing without an active account to move to", () => {
     show([same[1]])
+    expect(screen.queryByText("Inbox digest")).toBeNull()
+    cleanup()
+    show([app("googlesuper"), same[1]])
     expect(screen.queryByText("Inbox digest")).toBeNull()
   })
 })
