@@ -2,6 +2,10 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "{{count}} replies": {
+      "hash": "058b2c42c294f95e",
+      "source": "{{count}} replies"
+    },
     "{{count}}d": {
       "hash": "6022a29d9150706c",
       "source": "{{count}}d"
@@ -54,6 +58,10 @@
       "hash": "911b14a9b9aeba4a",
       "source": "Anywhere"
     },
+    "Close thread": {
+      "hash": "5110caa6ca6c3ef2",
+      "source": "Close thread"
+    },
     "Color for {{name}}": {
       "hash": "e1eb1595c66457e7",
       "source": "Color for {{name}}"
@@ -90,6 +98,10 @@
       "hash": "b06493f6c2a0920f",
       "source": "Couldn't refresh remote sessions. Showing their last known status."
     },
+    "Earlier messages in this thread aren't available here.": {
+      "hash": "4846bcf653277822",
+      "source": "Earlier messages in this thread aren't available here."
+    },
     "Enter another person's @username or email address.": {
       "hash": "e2e73848620f84c4",
       "source": "Enter another person's @username or email address."
@@ -118,6 +130,10 @@
       "hash": "e0dbf35ce6f4e948",
       "source": "It works in its own sandbox and opens a pull request when it's done."
     },
+    "Loading earlier messages…": {
+      "hash": "b8507b92eee1d99c",
+      "source": "Loading earlier messages…"
+    },
     "Loading your work…": {
       "hash": "1bc0bf3e19b4757d",
       "source": "Loading your work…"
@@ -145,6 +161,14 @@
     "My order": {
       "hash": "94ae00f8fb08f5c7",
       "source": "My order"
+    },
+    "New replies in {{count}} threads": {
+      "hash": "837345629eaf6934",
+      "source": "New replies in {{count}} threads"
+    },
+    "New replies in a thread": {
+      "hash": "14519dc59af0173a",
+      "source": "New replies in a thread"
     },
     "No computers connected yet. Connect one from Devices to run tasks on it and see its sessions here.": {
       "hash": "05cd23f016619e13",
@@ -213,6 +237,10 @@
     "Remove the shortcut for {{name}}": {
       "hash": "0829f424c7b10acc",
       "source": "Remove the shortcut for {{name}}"
+    },
+    "Reply in thread": {
+      "hash": "a236732715648b31",
+      "source": "Reply in thread"
     },
     "Router chats": {
       "hash": "55698c9610dc4054",
@@ -545,6 +573,10 @@
     "{{person}} with {{agent}}": {
       "source": "{{person}} with {{agent}}",
       "hash": "5b788b5cdb0f716d"
+    },
+    "View thread": {
+      "hash": "9c32230599cc4fa4",
+      "source": "View thread"
     },
     "What needs you": {
       "hash": "a96eb5fe6a8720e8",

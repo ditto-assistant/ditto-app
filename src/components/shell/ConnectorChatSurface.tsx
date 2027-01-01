@@ -88,6 +88,7 @@ import {
   FileText,
   Image as ImageIcon,
   Loader2,
+  MessageSquare,
   Play,
   Reply,
   SmilePlus,
@@ -171,6 +172,17 @@ import {
   filterConnectorParticipants,
   formatAttachmentSize,
 } from "@/lib/connectorChat"
+import {
+  type ConnectorReplyThread,
+  connectorThreadMessages,
+  connectorThreadRootId,
+  connectorUsesReplyThreads,
+  readSeenReplyThreads,
+  splitConnectorReplyThreads,
+  unseenReplyThreads,
+  withSeenReplyThread,
+  writeSeenReplyThreads,
+} from "@/lib/connectorReplyThreads"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import {
   connectorReactionCanAdd,
@@ -403,6 +415,12 @@ function clampMenuAxis(
 // ConnectorChatSkeleton, which ChatFeed loads with the app: this surface loads
 // on demand, and importing them here would split them out of the app
 // stylesheet and reorder the cascade (DITTO-2802).
+
+/** Most history one open thread will page through to find its first message. */
+const THREAD_ROOT_MAX_PAGES = 10
+/** A conversation this short after folding replies away loads another page. */
+const SHORT_CONVERSATION_ROWS = 12
+const SHORT_CONVERSATION_MAX_PAGES = 4
 
 interface ConnectorChatSurfaceProps {
   session: Session
@@ -1429,6 +1447,8 @@ const connectorReactionMode = (
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
+  /** Replies open a thread here instead of quoting in the composer. */
+  repliesInThread?: () => boolean
   provider?: () => string | undefined
   threadKind?: () => string | undefined
   onReply: (message: ConnectorMessage) => void
@@ -1475,6 +1495,44 @@ const ReplyQuote: Component<{
       <span class="connector-reply-text">
         {connectorQuotePreview(props.parent)}
       </span>
+    </button>
+  )
+}
+
+/** The way from a message into its Slack thread: "2 replies · 5:39 PM". */
+const ReplyThreadLink: Component<{
+  thread: ConnectorReplyThread
+  unseen: boolean
+  onOpen: () => void
+}> = (props) => {
+  const t = useT()
+  const label = () => {
+    // Without the root, older replies may not be loaded: claim no count.
+    if (!props.thread.complete) return t(msg("View thread"))
+    const count = props.thread.replies.length
+    return count === 1
+      ? t(msg("1 reply"))
+      : t(msg("{{count}} replies"), { count })
+  }
+  const lastReplyAt = () => {
+    const at = new Date(props.thread.replies.at(-1)?.sentAt ?? "")
+    return at.getTime() ? connectorTimeLabel(at) : ""
+  }
+  return (
+    <button
+      type="button"
+      class={["connector-thread-link", { "has-new": props.unseen }]}
+      onClick={() => props.onOpen()}
+      data-testid="reply-thread-link"
+    >
+      <MessageSquare size={14} aria-hidden="true" />
+      <span class="connector-thread-link-count">{label()}</span>
+      <Show when={props.unseen}>
+        <span class="connector-thread-link-new">{t(msg("New"))}</span>
+      </Show>
+      <Show when={props.thread.complete && lastReplyAt()}>
+        <span class="connector-thread-link-time">{lastReplyAt()}</span>
+      </Show>
     </button>
   )
 }
@@ -1946,7 +2004,11 @@ const MessageActions: Component<{
           <button
             type="button"
             class="connector-message-action"
-            aria-label={t(msg("Reply to this message"))}
+            aria-label={
+              props.actions.repliesInThread?.()
+                ? t(msg("Reply in thread"))
+                : t(msg("Reply to this message"))
+            }
             onClick={() => {
               close()
               props.actions.onReply(props.message)
@@ -2259,7 +2321,9 @@ const MessageActions: Component<{
                     props.actions.onReply(props.message)
                   }}
                 >
-                  {t(msg("Reply"))}
+                  {props.actions.repliesInThread?.()
+                    ? t(msg("Reply in thread"))
+                    : t(msg("Reply"))}
                 </button>
               </Show>
               <Show
@@ -2369,6 +2433,12 @@ const PlatformMessageRow: Component<{
   refreshDiscordUrl?: (url: string) => Promise<string | null>
   /** What sent this message, when an agent or workflow did. */
   sentBy?: ConnectorSendOrigin
+  /** The thread this message starts or belongs to, when it opens beside. */
+  replyThread?: ConnectorReplyThread
+  replyThreadUnseen?: boolean
+  onOpenReplyThread?: (rootId: string) => void
+  /** Inside a thread every row answers the same message: no quote. */
+  hideQuote?: boolean
 }> = (props) => {
   const t = useT()
   const item = () => props.item
@@ -3190,7 +3260,7 @@ const PlatformMessageRow: Component<{
             </Show>
           </div>
         </Show>
-        <Show when={item().message.replyToMessageId}>
+        <Show when={item().message.replyToMessageId && !props.hideQuote}>
           <ReplyQuote
             parent={props.parent}
             onJump={() => props.onJumpToParent(item().message.replyToMessageId)}
@@ -3264,6 +3334,15 @@ const PlatformMessageRow: Component<{
         <Show when={props.sentBy}>
           {(origin) => <ConnectorSentBy origin={origin()} />}
         </Show>
+        <Show when={props.replyThread}>
+          {(thread) => (
+            <ReplyThreadLink
+              thread={thread()}
+              unseen={!!props.replyThreadUnseen}
+              onOpen={() => props.onOpenReplyThread?.(thread().rootId)}
+            />
+          )}
+        </Show>
         {/* Inside the bubble column so the bar opens directly below the
             message (and its attachments), aligned with its bubble. */}
         <MessageActions
@@ -3287,18 +3366,80 @@ const isLocalSurface = (sessionID: string) =>
 // A local chat on this Mac and a cloud connector chat use different message
 // transports, and the body picks its transport during setup. Remount it when a
 // reused surface moves between the two kinds of session.
-const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => (
-  <Show
-    when={isLocalSurface(props.session.id)}
-    fallback={<ConnectorChatSurfaceBody {...props} />}
-  >
-    <ConnectorChatSurfaceBody {...props} />
-  </Show>
-)
+//
+// Where replies live in threads (Slack), an open thread is a second body over
+// the same message cache: beside the conversation when there is room, over it
+// when there is not.
+const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
+  const [openThread, setOpenThread] = createSignal<{
+    sessionID: string
+    rootId: string
+  } | null>(null)
+  const openRootId = () => {
+    const open = openThread()
+    return open && open.sessionID === props.session.id && !props.privateMode
+      ? open.rootId
+      : undefined
+  }
+  const openReplyThread = (rootId: string) =>
+    setOpenThread({ sessionID: props.session.id, rootId })
+  let layout: HTMLDivElement | undefined
+  const closeReplyThread = () => {
+    const rootId = openRootId()
+    setOpenThread(null)
+    flush()
+    // Back to the message the reader came from, for keyboard users.
+    if (rootId)
+      layout
+        ?.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(rootId)}"]`
+        )
+        ?.focus({ preventScroll: true })
+  }
+  return (
+    <div
+      ref={(element) => {
+        layout = element
+      }}
+      class={["connector-threads", { "has-open-thread": !!openRootId() }]}
+    >
+      <Show
+        when={isLocalSurface(props.session.id)}
+        fallback={
+          <ConnectorChatSurfaceBody
+            {...props}
+            openThreadRootId={openRootId()}
+            onOpenReplyThread={openReplyThread}
+          />
+        }
+      >
+        <ConnectorChatSurfaceBody {...props} />
+      </Show>
+      <Show when={openRootId()} keyed>
+        {(rootId) => (
+          <ConnectorChatSurfaceBody
+            session={props.session}
+            titleQualifier={props.titleQualifier}
+            externalDestinationToggle
+            threadRootId={rootId}
+            onCloseReplyThread={closeReplyThread}
+          />
+        )}
+      </Show>
+    </div>
+  )
+}
 
-const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
-  props
-) => {
+interface ConnectorChatBodyProps extends ConnectorChatSurfaceProps {
+  /** Shows only this thread, and sends into it. */
+  threadRootId?: string
+  onCloseReplyThread?: () => void
+  /** The thread open beside this conversation. */
+  openThreadRootId?: string
+  onOpenReplyThread?: (rootId: string) => void
+}
+
+const ConnectorChatSurfaceBody: Component<ConnectorChatBodyProps> = (props) => {
   const local = () => isLocalSurface(props.session.id)
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
@@ -3307,10 +3448,19 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     connectorReaderKey({
       accountVersion: accountScopedStateVersion(),
       uid: user()?.uid ?? "",
-      sessionID: props.session.id,
+      sessionID: composerOwnerID(),
     })
   const platform = () =>
     connectorPlatformForProvider(props.session.metadata?.provider)
+  /** Replies open in a thread instead of sitting in the conversation. */
+  const foldsReplies = () =>
+    !local() && connectorUsesReplyThreads(props.session.metadata?.provider)
+  // An open thread has its own draft and reading place, apart from the
+  // conversation beside it.
+  const composerOwnerID = () =>
+    props.threadRootId
+      ? `connector-thread:${JSON.stringify([props.session.id, props.threadRootId])}`
+      : props.session.id
   const compactConversation = () => {
     const metadata = props.session.metadata
     const kind = (
@@ -3431,6 +3581,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   // Edit and reply have separate submission paths. The original send's reply
   // context stays intact underneath the editor and returns on cancel or save.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
+  /** What the next message answers: the open thread, or the chosen message. */
+  const replyTargetId = (): string =>
+    props.threadRootId ?? replyTo()?.messageId ?? ""
   const [editing, setEditing] = createSignal<ConnectorMessage | null>(null)
   // Editing has its own text. The original composer remains intact underneath,
   // including live File objects and any original send still awaiting receipt.
@@ -3489,7 +3642,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     const text = draft().trim()
     const payload = JSON.stringify([
       text,
-      replyTo()?.messageId ?? "",
+      replyTargetId(),
       activeConnectorMentions(text, mentions()),
       attached.map((file) => [
         file.name,
@@ -3570,9 +3723,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const activeDraftUid = (): string | undefined =>
     user()?.uid ?? localGoogleMessagesDraftOwner() ?? undefined
   const composerDraft = useComposerDraft({
-    agentID: () => props.session.id,
-    // A local provider chat has no cloud thread to own its unsent draft.
-    localOnly: local(),
+    agentID: composerOwnerID,
+    // A local provider chat has no cloud thread to own its unsent draft, and
+    // neither has a Slack thread inside a conversation.
+    localOnly: local() || !!untrack(() => props.threadRootId),
     // Local Google Messages works without a Ditto sign-in; keep its unsent
     // draft strictly local and scoped to the paired local Google Messages id.
     anonymousOwnerID: localGoogleMessagesDraftOwner,
@@ -3581,7 +3735,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     kgID: () => null,
   })
   const editorDraft = useComposerDraft({
-    agentID: () => `connector-edit:${props.session.id}`,
+    agentID: () => `connector-edit:${composerOwnerID()}`,
     kgID: () => null,
     localOnly: true,
   })
@@ -3874,7 +4028,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       return
     if (
       captured &&
-      captured.scope.agentID === forSessionID &&
+      forSessionID === captured.sent.sessionID &&
       captured.scope.accountVersion === accountScopedStateVersion() &&
       isConnectorSendRejected(error, actionId, forSessionID)
     ) {
@@ -4662,9 +4816,51 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const [stableItemsSessionID, setStableItemsSessionID] = createSignal<
     string | null
   >(null)
+  const replyThreads = createMemo(() =>
+    foldsReplies() ? splitConnectorReplyThreads(thread.messages()) : undefined
+  )
+  const shownMessages = () =>
+    props.threadRootId
+      ? connectorThreadMessages(thread.messages(), props.threadRootId)
+      : (replyThreads()?.conversation ?? thread.messages())
+  const replyThreadOf = (message: ConnectorMessage) =>
+    props.threadRootId || !message.messageId
+      ? undefined
+      : replyThreads()?.threads.get(connectorThreadRootId(message))
+
+  // Which threads hold replies this device has not shown yet. A reply does not
+  // move the conversation, so without this nothing says where it landed.
+  const [seenThreads, setSeenThreads] = createSignal(
+    untrack(() => readSeenReplyThreads(user()?.uid ?? "", props.session.id))
+  )
+  createEffect(
+    () => ({
+      uid: user()?.uid ?? "",
+      sessionID: props.session.id,
+      open: replyThreads()?.threads.get(
+        props.openThreadRootId ?? props.threadRootId ?? ""
+      ),
+    }),
+    ({ uid, sessionID, open }) => {
+      if (props.threadRootId) return
+      const seen = readSeenReplyThreads(uid, sessionID)
+      const next = open ? withSeenReplyThread(seen, open) : seen
+      if (next !== seen) writeSeenReplyThreads(uid, sessionID, next)
+      setSeenThreads(next)
+    }
+  )
+  const unseenThreads = createMemo(() =>
+    props.threadRootId || props.privateMode
+      ? []
+      : unseenReplyThreads(
+          replyThreads()?.threads.values() ?? [],
+          seenThreads()
+        ).filter((thread) => thread.rootId !== props.openThreadRootId)
+  )
+
   createEffect(
     () => {
-      const next = buildConnectorChatItems(thread.messages()).map((item) => ({
+      const next = buildConnectorChatItems(shownMessages()).map((item) => ({
         ...item,
         kind: "platform" as const,
         id: JSON.stringify([
@@ -4720,6 +4916,55 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const [pinned, setPinned] = createSignal(true)
   const [showJumpToLatest, setShowJumpToLatest] = createSignal(false)
   const [dragging, setDragging] = createSignal(false)
+
+  // A root is older than its replies and history loads newest first, so a
+  // thread reads back to its root; a conversation whose newest page was mostly
+  // replies reads on until there is something to show. Both stop early.
+  const threadRootLoaded = () =>
+    !props.threadRootId ||
+    thread
+      .messages()
+      .some((message) => message.messageId === props.threadRootId)
+  let foldedPagesLoaded = 0
+  let foldedPagesSession = ""
+  const [threadRootUnavailable, setThreadRootUnavailable] = createSignal(false)
+  createEffect(
+    () => ({
+      sessionID: props.session.id,
+      wanted:
+        foldsReplies() &&
+        !thread.isPending() &&
+        !thread.isFetchingOlder() &&
+        (props.threadRootId
+          ? !threadRootLoaded()
+          : pinned() &&
+            (replyThreads()?.threads.size ?? 0) > 0 &&
+            shownMessages().length < SHORT_CONVERSATION_ROWS),
+      hasMore: thread.hasMore(),
+      loaded: thread.messages().length,
+    }),
+    ({ sessionID, wanted, hasMore }) => {
+      if (foldedPagesSession !== sessionID) {
+        foldedPagesSession = sessionID
+        foldedPagesLoaded = 0
+      }
+      if (!wanted) return
+      const limit = props.threadRootId
+        ? THREAD_ROOT_MAX_PAGES
+        : SHORT_CONVERSATION_MAX_PAGES
+      if (!hasMore || foldedPagesLoaded >= limit) {
+        setThreadRootUnavailable(true)
+        return
+      }
+      foldedPagesLoaded += 1
+      // Background reading: scrolling up offers the same page with its error.
+      void Promise.resolve(thread.fetchOlder()).catch(() => {
+        foldedPagesLoaded = limit
+        setThreadRootUnavailable(true)
+      })
+    }
+  )
+
   /**
    * Until this moment, follow the stream's growth to the bottom even if the
    * reader no longer counts as pinned. A just-sent message with an image grows
@@ -5383,6 +5628,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       whatsAppBackfill() === "loading" ||
       desktopDiscordHydrate() === "loading" ||
       olderLoadFailed ||
+      // A thread whose first message is loaded has nothing older to read.
+      (!!props.threadRootId && threadRootLoaded()) ||
       (!thread.hasMore() &&
         !props.hasOlderPrivateMessages &&
         !canRequestWhatsAppOlder() &&
@@ -5752,7 +5999,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   }
 
   const beginReply = (message: ConnectorMessage): void => {
+    if (foldsReplies() && !props.threadRootId) {
+      props.onOpenReplyThread?.(connectorThreadRootId(message))
+      return
+    }
     if (editing()) cancelEdit()
+    if (props.threadRootId) {
+      fieldRef?.focus()
+      return
+    }
     bumpComposerRevision()
     setEditing(null)
     setReplyTo(snapshot(message))
@@ -5824,6 +6079,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     threadKind: () =>
       props.session.metadata?.connectorThreadKind ||
       props.session.metadata?.threadKind,
+    repliesInThread: foldsReplies,
     onReply: beginReply,
     onReact: (message, emoji) =>
       thread.react(
@@ -6211,6 +6467,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     // composer is a no-op.
     if (!text && attached.length === 0) return
     const parent = replyTo()
+    const replyToMessageId = replyTargetId()
     const sentMentions = activeConnectorMentions(text, mentions())
     const capturedScope = composerDraft.scope()
     if (!capturedScope) return
@@ -6238,16 +6495,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         props.privateMode ||
         !composer().enabled ||
         revision !== composerRevision() ||
-        parent?.messageId !== replyTo()?.messageId ||
+        replyToMessageId !== replyTargetId() ||
         scope.uid !== activeDraftUid() ||
         scope.accountVersion !== accountScopedStateVersion() ||
-        scope.agentID !== props.session.id
+        scope.agentID !== composerOwnerID()
       )
         return
     }
     const payload = JSON.stringify([
       text,
-      parent?.messageId ?? "",
+      replyToMessageId,
       sentMentions,
       filePayload,
     ])
@@ -6273,18 +6530,19 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
     // A newer send supersedes the previous capture; its late receipt can no
     // longer reach the cleanup, so retire its merge record here.
-    const superseded = sentDrafts.get(scope.agentID)
+    const sendSessionID = props.session.id
+    const superseded = sentDrafts.get(sendSessionID)
     if (superseded) mergedFailedSends.delete(superseded.actionId)
-    sentDrafts.set(scope.agentID, {
+    sentDrafts.set(sendSessionID, {
       scope,
       actionId,
       principal: user(),
       sent: {
-        sessionID: scope.agentID,
+        sessionID: sendSessionID,
         actionId,
         text,
         files: [...attached],
-        replyToMessageId: parent?.messageId ?? "",
+        replyToMessageId,
         mentions: [...sentMentions],
       },
       replyTo: parent ? snapshot(parent) : null,
@@ -6292,7 +6550,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     thread.send(text, {
       files: attached,
       retryActionId: actionId,
-      replyToMessageId: parent?.messageId ?? "",
+      replyToMessageId,
       mentions: sentMentions,
     })
     // The optimistic bubble now shows the message, so the box empties at
@@ -6398,6 +6656,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`
   }
 
+  const composerPlaceholder = () =>
+    props.threadRootId
+      ? t(msg("Reply in thread"))
+      : connectorComposerPlaceholder(chatLabel())
+  // Opening a thread is usually to answer it. Not on touch, where focus would
+  // raise the keyboard over the replies.
+  onSettled(() => {
+    if (
+      untrack(() => props.threadRootId) &&
+      window.matchMedia?.("(hover: hover) and (pointer: fine)").matches
+    )
+      fieldRef?.focus({ preventScroll: true })
+  })
+
   const DestinationToggle = () => (
     <Show
       when={!local() && !props.privateMode && !props.externalDestinationToggle}
@@ -6417,11 +6689,31 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   return (
     <section
-      class="connector-chat relative"
-      aria-label={t(msg("Connected chat conversation"))}
-      data-testid="connector-chat"
+      class={["connector-chat relative", { "is-thread": !!props.threadRootId }]}
+      aria-label={
+        props.threadRootId
+          ? t(msg("Thread"))
+          : t(msg("Connected chat conversation"))
+      }
+      data-testid={props.threadRootId ? "connector-thread" : "connector-chat"}
       data-conversation-layout={compactConversation() ? "channel" : "bubble"}
     >
+      <Show when={props.threadRootId}>
+        <header class="connector-thread-header">
+          <div class="connector-thread-titles">
+            <h2>{t(msg("Thread"))}</h2>
+            <span>{chatLabel()}</span>
+          </div>
+          <button
+            type="button"
+            class="connector-thread-close"
+            aria-label={t(msg("Close thread"))}
+            onClick={() => props.onCloseReplyThread?.()}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+      </Show>
       <Show when={cloudDiscordDisplay()}>
         {(display) => (
           <header
@@ -6773,6 +7065,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             </button>
           </div>
         </Show>
+        <Show when={props.threadRootId && !threadRootLoaded()}>
+          <p class="connector-history-status" role="status">
+            {threadRootUnavailable()
+              ? t(msg("Earlier messages in this thread aren't available here."))
+              : t(msg("Loading earlier messages…"))}
+          </p>
+        </Show>
         <ol
           class="connector-transcript connector-chat-stream"
           data-platform={platform()}
@@ -6806,6 +7105,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         )}
                         actions={messageActions}
                         onJumpToParent={jumpToMessage}
+                        replyThread={replyThreadOf(item().message)}
+                        replyThreadUnseen={unseenThreads().some(
+                          (thread) =>
+                            thread.rootId ===
+                            connectorThreadRootId(item().message)
+                        )}
+                        onOpenReplyThread={props.onOpenReplyThread}
+                        hideQuote={!!props.threadRootId}
                         scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
                         localDiscord={
                           local() &&
@@ -6881,7 +7188,24 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         </ol>
       </div>
 
-      <Show when={replyProgressLabel()}>
+      <Show when={unseenThreads()[0]}>
+        {(newest) => (
+          <button
+            type="button"
+            class="connector-new-replies"
+            data-testid="new-thread-replies"
+            onClick={() => props.onOpenReplyThread?.(newest().rootId)}
+          >
+            <MessageSquare size={14} aria-hidden="true" />
+            {unseenThreads().length === 1
+              ? t(msg("New replies in a thread"))
+              : t(msg("New replies in {{count}} threads"), {
+                  count: unseenThreads().length,
+                })}
+          </button>
+        )}
+      </Show>
+      <Show when={!props.threadRootId && replyProgressLabel()}>
         {(label) => (
           <p
             class="connector-typing"
@@ -7380,8 +7704,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                   ref={setFieldRef}
                   class="connector-composer-field"
                   rows="1"
-                  placeholder={connectorComposerPlaceholder(chatLabel())}
-                  aria-label={connectorComposerPlaceholder(chatLabel())}
+                  placeholder={composerPlaceholder()}
+                  aria-label={composerPlaceholder()}
                   aria-invalid={groupMeTextInvalid() ? "true" : undefined}
                   aria-describedby={
                     groupMeFeedback() ? groupMeFeedbackID : undefined

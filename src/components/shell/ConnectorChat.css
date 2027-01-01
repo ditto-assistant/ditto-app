@@ -2213,3 +2213,162 @@ button.connector-attachment-state {
     --chat-feed-bottom-reserve: 18px;
   }
 }
+
+/* ----------------------------------------------------------- reply threads */
+
+/* Slack threads: the conversation, and the open thread beside it. Sized by the
+   chat's own width, because the sidebar takes a different share of the window
+   on every device. */
+.connector-threads {
+  container: connector-threads / inline-size;
+  position: relative;
+  display: flex;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.connector-threads > .connector-chat {
+  min-width: 0;
+}
+
+.connector-chat.is-thread {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: var(--background);
+}
+
+/* Covered, not removed: it keeps its scroll position and leaves the tab
+   order. */
+.connector-threads.has-open-thread > .connector-chat:not(.is-thread) {
+  visibility: hidden;
+}
+
+@container connector-threads (min-width: 820px) {
+  .connector-chat.is-thread {
+    position: relative;
+    inset: auto;
+    flex: 0 0 clamp(340px, 38%, 480px);
+    width: auto;
+    border-inline-start: 1px solid var(--border);
+  }
+
+  .connector-threads.has-open-thread > .connector-chat:not(.is-thread) {
+    visibility: visible;
+  }
+}
+
+.connector-thread-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.connector-thread-titles {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.connector-thread-titles h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.connector-thread-titles span {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-thread-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.connector-thread-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-top: 2px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.connector-thread-link-count {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.connector-thread-link-new {
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.connector-new-replies {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+  min-height: 36px;
+  margin: 4px 0;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.connector-thread-link:hover,
+.connector-thread-close:hover,
+.connector-new-replies:hover {
+  background: var(--muted);
+}
+
+.connector-thread-link:focus-visible,
+.connector-thread-close:focus-visible,
+.connector-new-replies:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .connector-thread-link,
+  .connector-new-replies {
+    min-height: 44px;
+  }
+}

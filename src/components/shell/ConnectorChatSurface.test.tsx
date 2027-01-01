@@ -5,6 +5,7 @@ import {
   render as renderBare,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush, onCleanup } from "solid-js"
@@ -73,6 +74,7 @@ const mocks = vi.hoisted(() => ({
   threadSending: false,
   attachmentFetch: vi.fn(),
   setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
+  threadSessionID: undefined as (() => string) | undefined,
   threadOnSendSuccess: undefined as ((sent: any) => void) | undefined,
   threadOnSendError: undefined as
     | ((
@@ -270,7 +272,7 @@ vi.mock("@/hooks/useConnectorSendOrigins", () => ({
 
 vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorMessages: (
-    _sessionID: unknown,
+    sessionID: () => string,
     opts?: {
       onSendSuccess?: (sent: any) => void
       onSendError?: (
@@ -282,6 +284,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       ) => unknown
     }
   ) => {
+    mocks.threadSessionID = sessionID
     mocks.threadOnSendSuccess = opts?.onSendSuccess
     mocks.threadOnSendError = opts?.onSendError
     return {
@@ -2179,6 +2182,162 @@ describe("ConnectorChatSurface Slack and Discord send parity", () => {
   })
 })
 
+describe("ConnectorChatSurface Slack reply threads", () => {
+  const slackSession = () =>
+    session({
+      metadata: {
+        source: "slack",
+        provider: "slack",
+        logoKey: "slack",
+        connector: "Slack",
+        chat: "Maya Chen",
+        threadKind: "dm",
+      },
+    })
+  const row = (id: string, minute: number, extra = {}) => ({
+    ...platformMessage,
+    id,
+    messageId: `D1:${id}`,
+    text: `text ${id}`,
+    sentAt: `2026-08-29T09:${String(minute).padStart(2, "0")}:00Z`,
+    ...extra,
+  })
+  const transcript = () => [
+    row("root", 0),
+    row("reply-1", 1, { replyToMessageId: "D1:root" }),
+    row("reply-2", 2, { replyToMessageId: "D1:root" }),
+    row("later", 3),
+  ]
+  const main = () => within(screen.getByTestId("connector-chat"))
+  const pane = () => within(screen.getByTestId("connector-thread"))
+  const sendIn = (scope: ReturnType<typeof pane>, text: string) => {
+    const box = scope.getByRole("textbox")
+    fireEvent.input(box, { target: { value: text } })
+    flush()
+    fireEvent.keyDown(box, { key: "Enter" })
+    flush()
+  }
+
+  beforeEach(() => {
+    mocks.connection.provider = "slack"
+    mocks.messages = transcript()
+  })
+
+  it("keeps replies out of the conversation and opens them from the parent", () => {
+    const open = slackSession()
+    render(() => <ConnectorChatSurface session={open} />)
+    expect(main().queryByText("text reply-1")).toBeNull()
+    expect(main().getByText("text later")).toBeInTheDocument()
+    const link = main().getByTestId("reply-thread-link")
+    expect(link).toHaveTextContent("2 replies")
+
+    fireEvent.click(link)
+    flush()
+    expect(pane().getByText("text root")).toBeInTheDocument()
+    expect(pane().getByText("text reply-1")).toBeInTheDocument()
+    expect(pane().getByText("text reply-2")).toBeInTheDocument()
+    expect(pane().queryByText("text later")).toBeNull()
+    expect(pane().queryByTestId("reply-quote")).toBeNull()
+
+    fireEvent.click(pane().getByRole("button", { name: "Close thread" }))
+    flush()
+    expect(screen.queryByTestId("connector-thread")).toBeNull()
+  })
+
+  it("sends each composer's message to its own place, with its own draft", () => {
+    const open = slackSession()
+    render(() => <ConnectorChatSurface session={open} />)
+    fireEvent.input(main().getByRole("textbox"), {
+      target: { value: "for the channel" },
+    })
+    flush()
+    fireEvent.click(main().getByTestId("reply-thread-link"))
+    flush()
+    expect(pane().getByRole("textbox")).toHaveValue("")
+
+    sendIn(pane(), "for the thread")
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("for the thread", {
+      files: [],
+      retryActionId: expect.any(String),
+      replyToMessageId: "D1:root",
+      mentions: [],
+    })
+    expect(main().getByRole("textbox")).toHaveValue("for the channel")
+
+    sendIn(main(), "for the channel")
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].replyToMessageId).toBe("")
+  })
+
+  it("brings a failed thread reply back into the thread", () => {
+    const open = slackSession()
+    render(() => <ConnectorChatSurface session={open} />)
+    fireEvent.click(main().getByTestId("reply-thread-link"))
+    flush()
+    sendIn(pane(), "will fail")
+    const [text, sent] = mocks.threadSend.mock.calls.at(-1)!
+    const sessionID = mocks.threadSessionID!()
+    mocks.threadOnSendError!(
+      text,
+      sessionID,
+      sent.retryActionId,
+      [],
+      new Error("offline")
+    )
+    flush()
+    expect(pane().getByRole("textbox")).toHaveValue("will fail")
+    expect(main().getByRole("textbox")).toHaveValue("")
+    sendIn(pane(), "will fail")
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1]).toMatchObject({
+      retryActionId: sent.retryActionId,
+      replyToMessageId: "D1:root",
+    })
+  })
+
+  it("replying to any message opens its thread instead of quoting it", () => {
+    const open = slackSession()
+    render(() => <ConnectorChatSurface session={open} />)
+    fireEvent.click(main().getAllByTestId("action-reply").at(-1)!)
+    flush()
+    expect(pane().getByText("text later")).toBeInTheDocument()
+    sendIn(pane(), "first reply")
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].replyToMessageId).toBe(
+      "D1:later"
+    )
+  })
+
+  it("points out a new reply until its thread is opened", async () => {
+    const [messages, setMessages] = createSignal(transcript())
+    mocks.messagesSource = messages
+    const open = slackSession()
+    render(() => <ConnectorChatSurface session={open} />)
+    expect(screen.queryByTestId("new-thread-replies")).toBeNull()
+
+    setMessages([
+      ...transcript(),
+      row("fresh", 4, {
+        replyToMessageId: "D1:root",
+        sentAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    ])
+    flush()
+    fireEvent.click(await screen.findByTestId("new-thread-replies"))
+    flush()
+    expect(pane().getByText("text fresh")).toBeInTheDocument()
+    expect(screen.queryByTestId("new-thread-replies")).toBeNull()
+    fireEvent.click(pane().getByRole("button", { name: "Close thread" }))
+    flush()
+    expect(screen.queryByTestId("new-thread-replies")).toBeNull()
+  })
+
+  it("leaves other platforms' replies quoted in the conversation", () => {
+    mocks.connection.provider = "telegram"
+    render(() => <ConnectorChatSurface session={session()} />)
+    expect(screen.getByText("text reply-1")).toBeInTheDocument()
+    expect(screen.getAllByTestId("reply-quote")).toHaveLength(2)
+    expect(screen.queryByTestId("reply-thread-link")).toBeNull()
+  })
+})
+
 /**
  * Sending files into the platform thread: the paste that starts it, the
  * attachment-only send that has no text to validate, and the guarantee that
@@ -3311,7 +3470,7 @@ describe("ConnectorChatSurface message actions", () => {
   )
 
   it("groups channel authors and times without replacing rows or losing reply actions", () => {
-    mocks.connection = { ...mocks.connection, provider: "slack" }
+    mocks.connection = { ...mocks.connection, provider: "discord" }
     mocks.messages = [
       theirMessage,
       {
@@ -3323,7 +3482,7 @@ describe("ConnectorChatSurface message actions", () => {
       myMessage,
     ]
     const initial = session({
-      metadata: { provider: "slack", threadKind: "channel" },
+      metadata: { provider: "discord", threadKind: "channel" },
     })
     const [current, setCurrent] = createSignal(initial)
     const { container } = render(() => (
@@ -3350,7 +3509,7 @@ describe("ConnectorChatSurface message actions", () => {
 
     setCurrent({
       ...initial,
-      metadata: { provider: "slack", threadKind: "dm" },
+      metadata: { provider: "discord", threadKind: "dm" },
     })
     flush()
     container.querySelectorAll(".connector-message").forEach((row, index) => {
