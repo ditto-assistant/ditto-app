@@ -517,7 +517,7 @@ function Board(props: {
   const typed = (title: string) => {
     const lines = pastedText === undefined ? undefined : pastedList(pastedText)
     pastedText = undefined
-    if (lines) setPasted({ title, lines })
+    setPasted(lines ? { title, lines } : undefined)
     setDraft(title)
   }
   const addable = () => valid() && !(parent() && !parentItem())
