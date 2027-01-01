@@ -34,17 +34,13 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useAccessibleKnowledgeGraphs: () => ({
-    isSuccess: true,
-    data: {
-      knowledgeGraphs: [
-        { kgID: "kg1", alias: "team", canWrite: true, canRead: true },
-        { kgID: "kg3", alias: "", canWrite: true, canRead: true },
-        { kgID: "kg2", alias: "viewer", canWrite: false, canRead: true },
-        { isMain: true, alias: "", canWrite: true, canRead: true },
-      ],
-    },
-  }),
+  useAccessibleKnowledgeGraphs: () => ({ isSuccess: true }),
+  useCachedAccessibleKnowledgeGraphs: () => () => [
+    { kgID: "kg1", alias: "team", canWrite: true, canRead: true },
+    { kgID: "kg3", alias: "", canWrite: true, canRead: true },
+    { kgID: "kg2", alias: "viewer", canWrite: false, canRead: true },
+    { isMain: true, alias: "", canWrite: true, canRead: true },
+  ],
 }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const file = {

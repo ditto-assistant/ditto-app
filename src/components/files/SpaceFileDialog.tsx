@@ -25,7 +25,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  useAccessibleKnowledgeGraphs,
+  useCachedAccessibleKnowledgeGraphs,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
@@ -33,7 +36,6 @@ import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { isConnectionError } from "@/lib/errors"
 import { fileFolder } from "@/lib/filePreferences"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
-import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 import { focusRowOrBeside } from "./fileRowFocus"
@@ -60,6 +62,9 @@ export default function SpaceFileDialog(props: {
   const t = useT()
   const { user } = useAuth()
   const graphs = useAccessibleKnowledgeGraphs()
+  // The query's own data waits on a refetch, which offline never answers: the
+  // Space stayed blank and "Create copy" disabled.
+  const cachedGraphs = useCachedAccessibleKnowledgeGraphs()
   const graph = useActiveGraphState()
   const client = useQueryClient()
   // Freeze the file, scope and revision the person saw when opening the dialog.
@@ -95,7 +100,7 @@ export default function SpaceFileDialog(props: {
     disposed = true
   })
   const choices = createMemo(() =>
-    (queryData(graphs)?.knowledgeGraphs ?? []).filter(
+    cachedGraphs().filter(
       (g) =>
         g.canWrite &&
         g.canRead &&
