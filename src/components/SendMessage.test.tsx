@@ -3104,13 +3104,43 @@ describe("history imports in the composer", () => {
     await waitFor(() => expect(mockDocuments[0]()[0]).toBe(note))
     pasteFiles([makeZip()])
     await waitFor(() =>
-      expect(toast.info).toHaveBeenCalledWith(
-        "Open a private Main chat in your Personal Space to import history."
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^Not supported: .+\.zip\. Supported types: .+ To import chat history, open a private Main chat/
+        ),
+        expect.anything()
       )
     )
+    expect(toast.info).not.toHaveBeenCalled()
     expect(mockDocuments[0]()).toHaveLength(1)
     expect(mockUploadFile).toHaveBeenCalledOnce()
     expect(mockUploadFile.mock.calls[0]![0]).toBe(note)
+    expect(chat.current()).toBeUndefined()
+  })
+
+  it("names an unreadable zip and a Markdown export separately in an agent's chat", async () => {
+    const { chat } = setup(null)
+    pasteFiles([
+      new File(["not a zip"], "photos.zip", { type: "application/zip" }),
+      new File(
+        ['{"vendor":"paste","memories":[{"prompt":"private"}]}'],
+        "history.md",
+        { type: "text/markdown" }
+      ),
+    ])
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^Not supported: photos\.zip\. Supported types: /
+        ),
+        expect.anything()
+      )
+    )
+    expect(toast.info).toHaveBeenCalledWith(
+      "Not attached: history.md. To import chat history, open a private Main chat in your Personal Space."
+    )
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockUploadFile).not.toHaveBeenCalled()
     expect(chat.current()).toBeUndefined()
   })
 
@@ -16676,7 +16706,7 @@ describe("SendMessage", () => {
         pasteFiles([createTestFile("setup.exe", "application/x-msdownload")])
         await vi.waitFor(() =>
           expect(toast.error).toHaveBeenCalledWith(
-            expect.stringContaining("not supported"),
+            expect.stringMatching(/^Not supported: setup\.exe\. /),
             { retention: "transient" }
           )
         )

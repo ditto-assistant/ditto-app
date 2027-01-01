@@ -20,6 +20,7 @@ import {
   XWriteApprovalCard,
 } from "./feedCards"
 import { parsePRCard, type PRCard } from "@/api/prPanel"
+import { isMarkdownFilename } from "@/lib/attachmentNames"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import { literalTags } from "@/lib/literalTags"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
@@ -4630,7 +4631,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const isMarkdownDocument = part.type === "text/markdown"
         // Plain text files are sent as Markdown but keep their own name.
         const isPlainTextFile =
-          isMarkdownDocument && /\.txt$/i.test(part.originalFilename ?? "")
+          isMarkdownDocument && !isMarkdownFilename(part.originalFilename)
         const isJSONDocument = part.type === "application/json"
         const isCsvDocument = part.type === "text/csv"
         const subtitle =
