@@ -3,7 +3,8 @@ import { dueAtForDay, dueDay, dueLabel } from "./todoDueDate"
 
 const tz = process.env.TZ
 afterEach(() => {
-  process.env.TZ = tz
+  if (tz === undefined) delete process.env.TZ
+  else process.env.TZ = tz
   vi.useRealTimers()
 })
 
