@@ -594,26 +594,23 @@ function AccountLanding(props: {
       })
     }
 
-    if (
+    // One entry, named and described as in Manage, however Google is connected.
+    const workspaceConnected =
       !googleWorkspace.isPending() &&
       !googleWorkspace.isError() &&
       isGoogleWorkspaceConnected(googleWorkspace.summary())
-    ) {
-      services.push({
-        id: "google-workspace",
-        label: t(msg("Google Workspace")),
-        detail: describeGoogleWorkspace(googleWorkspace.summary(), t),
-      })
-    }
-
-    if (!(google.isPending || google.isLoading) && googleData?.isConnected) {
-      const accountCount = googleData.accounts.length
+    const firstConnected =
+      !(google.isPending || google.isLoading) && !!googleData?.isConnected
+    if (workspaceConnected || firstConnected) {
+      const accountCount = googleData?.accounts.length ?? 0
       services.push({
         id: "google",
-        // Named as in Manage, where this connection is the legacy row.
-        label: t(msg("Google Workspace (legacy)")),
-        detail:
-          accountCount === 1
+        label: "Google",
+        detail: workspaceConnected
+          ? describeGoogleWorkspace(googleWorkspace.summary(), t, {
+              firstAccounts: googleData?.accounts.map(({ email }) => email),
+            })
+          : accountCount === 1
             ? t(msg("1 account"))
             : t(msg("{{count}} accounts"), { count: accountCount }),
       })

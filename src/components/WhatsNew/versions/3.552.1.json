@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Protect unsaved agent changes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review Publish changes before saving",
+          "description": "If you have unsaved text under Publish, Save changes now asks before discarding it. Choose to keep editing or save without those Publish changes."
+        }
+      ]
+    },
+    {
+      "title": "Manage agents from All chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Archive an agent without leaving its chats behind",
+          "description": "You can now archive an agent from its All chats view. Its chats remain available in Archive, and you can undo the action."
+        }
+      ]
+    }
+  ]
+}

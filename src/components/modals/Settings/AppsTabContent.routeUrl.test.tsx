@@ -352,9 +352,7 @@ describe("AppsTabContent app-detail URL synchronization", () => {
     setTestFlags({ app_page_urls: false })
     renderAppsTab()
     flush()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open Google Workspace" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Open Google" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Review Gmail" }))
     flush()
@@ -370,9 +368,7 @@ describe("AppsTabContent app-detail URL synchronization", () => {
   it("reviews a Google service on its own route when app pages have URLs", () => {
     renderAppsTab()
     flush()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open Google Workspace" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Open Google" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Review Gmail" }))
     flush()

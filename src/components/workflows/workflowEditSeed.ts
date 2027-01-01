@@ -6,6 +6,7 @@ import type {
   RecipeWriteSpec,
   WorkflowOutputRouting,
   WorkflowOwner,
+  WorkflowPlan,
 } from "@/api/recipes"
 import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
 import type { WorkflowBacking } from "./workflowSavePlan"
@@ -37,6 +38,8 @@ export interface WorkflowEditSeed {
   // Its description, which the simple editor does not show: saved back as
   // loaded rather than cleared.
   description?: string
+  // The plan its steps were assembled from, while it still has one.
+  plan?: WorkflowPlan
   // A branchy workflow opens the editor straight into its inline graph
   // editor, seeded with this spec.
   advancedSpec?: RecipeWriteSpec
@@ -211,6 +214,7 @@ export function workflowEditSeed(
     runsInChat: recipe.runsInChat === true,
     owner: effectiveOwner,
     outputRouting: recipe.outputRouting ?? undefined,
+    plan: recipe.plan ?? undefined,
     schedule: automation
       ? automationSchedule(automation)
       : ({ runMode: "manual" } as EditorSchedule),

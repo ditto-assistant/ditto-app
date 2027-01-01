@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Clearer image and agent previews",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep image filenames in previews",
+          "description": "Local image previews now keep the original filename, making it easier to recognize the image you’ve attached before sending."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep agent names consistent in mentions",
+          "description": "Sent mentions and mentions restored with a draft now show the agent’s actual name. Restored agent and people mentions appear as chips again, and a picked agent stays selected even when another agent has the same name."
+        }
+      ]
+    }
+  ]
+}

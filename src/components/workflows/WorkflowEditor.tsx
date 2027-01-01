@@ -132,6 +132,14 @@ import {
 } from "./technicalDetails"
 import { useWorkflowOutline } from "./useWorkflowOutline"
 import {
+  type DittoWords,
+  nameStands,
+  noWords,
+  rememberWords,
+  sentenceStands,
+  type WordedStep,
+} from "./wordsForSteps"
+import {
   DRAFT_TIMEOUT_MS,
   synthesisToWorkflowDraft,
   type WorkflowDraft,
@@ -326,7 +334,8 @@ export const WorkflowEditor: Component<{
   // The workflow is a guide: it runs as a conversation in a chat.
   seedRunsInChat?: boolean
   // The workflow's description. The simple editor has no field for it, so it
-  // is carried through a save: as loaded, or as the latest draft wrote it.
+  // is carried through a save: as loaded, or as the latest draft wrote it. One
+  // Ditto wrote goes once the steps are changed by hand (see dittoWords).
   seedDescription?: string
   // The plan a saved workflow's steps were assembled from, when it has one.
   seedPlan?: WorkflowPlan
@@ -420,7 +429,7 @@ export const WorkflowEditor: Component<{
       undefined
   )
   const draftDescription = (drafted: string | undefined) =>
-    drafted?.trim() ? drafted : description()
+    drafted?.trim() ? drafted : standingDescription()
   // A draft on its way into the graph editor, with the same rule: the graph
   // saves the spec it is given, so a draft with no description would clear
   // the workflow's.
@@ -443,6 +452,49 @@ export const WorkflowEditor: Component<{
         : "",
     expiresAt: props.seedSchedule?.expiresAt ?? "",
   })
+
+  // The names and sentences Ditto wrote for these steps. Once a step is
+  // changed by hand they can be about something it no longer does, and this
+  // editor has no field to correct them in, so they are neither shown nor
+  // saved from then on. Changing the step back brings them back. The steps of
+  // a saved workflow are known to be Ditto's only while it has its plan: the
+  // backend keeps one just as long as it assembles into these very steps.
+  const wordedSteps = (steps: WFStep[]): WordedStep[] =>
+    steps.map((s) => ({ ...s, kind: s.type }))
+  const [dittoWords, setDittoWords] = createSignal<DittoWords>(
+    untrack(() => {
+      if (props.existing && !props.seedPlan) return noWords
+      const graph = props.seedAdvancedSpec
+      return rememberWords(noWords, {
+        steps: graph?.steps ?? wordedSteps(snapshot(f.steps)),
+        sentences: [
+          props.seedPlan?.task,
+          props.existing
+            ? undefined
+            : (graph?.description ?? props.seedDescription),
+        ],
+      })
+    })
+  )
+  const rememberDraft = (
+    draft: WorkflowDraft,
+    before: RecipeWriteSpec | null,
+    task?: string
+  ) =>
+    setDittoWords((words) =>
+      rememberWords(
+        words,
+        { steps: draft.spec.steps, sentences: [draft.spec.description, task] },
+        before
+      )
+    )
+  // A step's name, for as long as it still says what the step does.
+  const stepName = (s: WFStep): string | undefined =>
+    nameStands(dittoWords(), { ...s, kind: s.type }) ? s.name : undefined
+  const standingDescription = () =>
+    sentenceStands(dittoWords(), description(), wordedSteps(f.steps))
+      ? description()
+      : undefined
 
   const isEdit = () => !!props.existing
   // A workflow that has been created and may be live. It changes only on Save;
@@ -1101,6 +1153,7 @@ export const WorkflowEditor: Component<{
           limits: kept[i]?.limits,
         })),
       }
+      rememberDraft(d, untrack(recipeSpec), reply.brief?.task ?? plan()?.task)
       // Keep the user's name if they've already set one; otherwise adopt the
       // drafted name.
       if (reply.name.trim() && !f.name.trim())
@@ -1544,13 +1597,14 @@ export const WorkflowEditor: Component<{
     runsInChat: inChat(),
     // Not shown here, so sent back as it stands: an update writes whatever
     // description it is given, and leaving it out cleared the workflow's.
-    description: description(),
+    // One the steps have moved on from is left out for just that reason.
+    description: standingDescription(),
     status: "active",
     // Identity and the settings this editor does not expose are carried
     // through by simpleStepsToSpec, so a simple edit cannot recreate a step,
     // strip its pre-authorized tools, reset its pinned model, or rename its
     // outputKey or drop its inputMapping.
-    steps: simpleStepsToSpec(f.steps),
+    steps: simpleStepsToSpec(f.steps.map((s) => ({ ...s, name: stepName(s) }))),
     edges: [],
     // Untouched inputs go back exactly as loaded (see editorInputsToSchema).
     inputSchema: editorInputsToSchema(f.inputs),
@@ -1619,9 +1673,13 @@ export const WorkflowEditor: Component<{
   })
   // What the workflow does in one sentence: the plan's, which a change made
   // through the plan rewrites and a saved workflow brings back with it.
+  // Not once the steps have moved on from it.
   const taskSentence = () => {
-    const task = keptPlan()?.task
-    return task?.trim() ? task : (plan()?.task ?? "")
+    const kept = keptPlan()?.task
+    const task = kept?.trim() ? kept : (plan()?.task ?? "")
+    return sentenceStands(dittoWords(), task, recipeSpec()?.steps ?? [])
+      ? task
+      : ""
   }
   // The plan, while it still says what the steps do (see runGenerate).
   function planNow(): WorkflowPlan | null {
@@ -1918,7 +1976,7 @@ export const WorkflowEditor: Component<{
   const comparableSteps = () =>
     advanced()
       ? (advHandle()?.spec().steps ?? [])
-      : f.steps.map((s) => ({ ...s, kind: s.type }))
+      : f.steps.map((s) => ({ ...s, name: stepName(s), kind: s.type }))
 
   // A fix Ditto found for the draft on screen. It is an offer: nothing here
   // applies it. It is only offered for the very draft that was tried (never
@@ -1967,6 +2025,7 @@ export const WorkflowEditor: Component<{
       description: untrack(description),
       graphOpenedOnChange,
     }
+    rememberDraft(fix.draft, untrack(recipeSpec))
     if (fix.draft.needsGraph || graph) {
       const h = advHandle()
       const spec = withDescription(fix.draft.spec)
@@ -3320,8 +3379,9 @@ export const WorkflowEditor: Component<{
 
   const stepCard = (step: WFStep, i: () => number) => {
     const n = () => i() + 1
-    const named = () => !!step.name?.trim()
-    const title = () => step.name?.trim() || t(msg("Step {{n}}"), { n: n() })
+    const named = () => !!stepName(step)?.trim()
+    const title = () =>
+      stepName(step)?.trim() || t(msg("Step {{n}}"), { n: n() })
     const titleId = `wf-step-title-${step.id}`
     const bodyId = `wf-step-body-${step.id}`
     const quietTools = () =>
@@ -3521,7 +3581,8 @@ export const WorkflowEditor: Component<{
                       earlier={f.steps.slice(0, i()).map((e, k) => ({
                         outputKey: e.outputKey,
                         name:
-                          e.name?.trim() || t(msg("Step {{n}}"), { n: k + 1 }),
+                          stepName(e)?.trim() ||
+                          t(msg("Step {{n}}"), { n: k + 1 }),
                       }))}
                     />
                   }
@@ -4354,7 +4415,9 @@ export const WorkflowEditor: Component<{
                 this sentence above it); the card is for while Ditto builds. */}
             <Show
               when={
-                generating() || outline.blocks().length === 0
+                generating() ||
+                (outline.blocks().length === 0 &&
+                  (!plan()?.task || taskSentence()))
                   ? plan()
                   : undefined
               }

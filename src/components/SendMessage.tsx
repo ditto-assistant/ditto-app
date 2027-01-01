@@ -345,6 +345,7 @@ import {
   useAgentMentionArtifacts,
 } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
@@ -3167,13 +3168,18 @@ export default function SendMessage(props: SendMessageProps) {
                 },
                 ...mergedRows,
               ]
+          const nameOf = (agent: ChatAgent) =>
+            agent.kind === "main"
+              ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+              : agent.name.trim() || agent.id
+          // Agents that share a name carry the sidebar's short code. A draft is
+          // saved as text, so the code also keeps the picked one after a reload.
+          const labels = agentDisplayLabels(list, nameOf)
           return list
             .map((agent) => ({
               agent,
-              displayName:
-                agent.kind === "main"
-                  ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
-                  : agent.name.trim() || agent.id,
+              name: nameOf(agent),
+              displayName: labels.get(agent.id) ?? nameOf(agent),
             }))
             .sort((a, b) => {
               const aCurrent =
@@ -3185,8 +3191,8 @@ export default function SendMessage(props: SendMessageProps) {
               if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
               return a.displayName.localeCompare(b.displayName)
             })
-            .map(({ agent, displayName }) => {
-              const token = agentMentionToken(displayName, agent.id)
+            .map(({ agent, name, displayName }) => {
+              const token = agentMentionToken(name, agent.id)
               const isCurrent =
                 agent.id === currentAgentThreadId ||
                 agent.mainThreadId === currentAgentThreadId
