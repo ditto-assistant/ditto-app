@@ -65,7 +65,7 @@ describe("neutral popup content in the shared drawer", () => {
     const affected = [
       ["agent-tasks/NewAgentModal.tsx", 4],
       ["agents/TransferAgentDialog.tsx", 1],
-      ["apps/GoogleWorkspaceBundle.tsx", 1],
+      ["apps/GoogleWorkspaceBundle.tsx", 2],
       ["AIDataConsentDetails.tsx", 1],
     ] as const
     for (const [path, count] of affected) {
