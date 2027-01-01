@@ -1696,9 +1696,11 @@ export function NewThreadModal() {
               </div>
             </Show>
 
-            {/* Title */}
-            <div class="space-y-1.5">
-              <label for="thread-editor-name" class="text-sm font-medium">
+            {/* Title. Each label is a block: on an inline label the space below
+                it does nothing, and the focus ring touched the words
+                (DITTO-5303). */}
+            <div class="space-y-2">
+              <label for="thread-editor-name" class="block text-sm font-medium">
                 {isEditingChat() ? (
                   <T>Chat name</T>
                 ) : isAgentEditor() ? (
@@ -1779,8 +1781,11 @@ export function NewThreadModal() {
             </div>
 
             <Show when={!isEditingChat()}>
-              <div class="space-y-1.5">
-                <label for="thread-editor-details" class="text-sm font-medium">
+              <div class="space-y-2">
+                <label
+                  for="thread-editor-details"
+                  class="block text-sm font-medium"
+                >
                   <T>Description</T>
                 </label>
                 <textarea
