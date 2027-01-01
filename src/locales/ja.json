@@ -21421,6 +21421,7 @@
   "This is taking longer than usual. It's still going, so there's no need to press again.": "通常より時間がかかっています。処理はまだ進行中なので、もう一度押す必要はありません。",
   "This is what Ditto knows about you right now, and it uses it in every chat. Correct anything that's wrong, or remove it.": "これは現在Dittoがあなたについて把握している内容で、すべてのチャットで使用されます。間違っている内容は修正するか、削除してください。",
   "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept.": "これはプロバイダーの説明によるものです。Ditto自身は確認しておらず、プロンプトが保持されるかどうかも確認できません。",
+  "This is your account default. Changing it affects every agent that has no model of its own.": "これはアカウントのデフォルトです。変更すると、独自のモデルが設定されていないすべてのエージェントに影響します。",
   "This is your only way to sign in": "これがサインインする唯一の方法です",
   "This isn't a web address. Try one like example.com/page.": "これはウェブアドレスではありません。example.com/page のような形式で入力してください。",
   "This isn't available on your account yet.": "これはまだあなたのアカウントでは利用できません。",

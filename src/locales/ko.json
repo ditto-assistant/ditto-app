@@ -21421,6 +21421,7 @@
   "This is taking longer than usual. It's still going, so there's no need to press again.": "평소보다 시간이 오래 걸리고 있습니다. 아직 진행 중이므로 다시 누르지 않아도 됩니다.",
   "This is what Ditto knows about you right now, and it uses it in every chat. Correct anything that's wrong, or remove it.": "현재 Ditto가 회원님에 대해 알고 있는 내용이며, 모든 채팅에서 이를 사용합니다. 잘못된 내용은 수정하거나 삭제하세요.",
   "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept.": "이는 제공업체가 밝힌 내용입니다. Ditto는 이를 직접 확인하지 않으며, 프롬프트가 보관되는지 여부도 확인할 수 없습니다.",
+  "This is your account default. Changing it affects every agent that has no model of its own.": "계정 기본값입니다. 변경하면 자체 모델이 없는 모든 에이전트에 적용됩니다.",
   "This is your only way to sign in": "이 방법만이 로그인할 수 있는 유일한 방법입니다",
   "This isn't a web address. Try one like example.com/page.": "웹 주소가 아닙니다. example.com/page와 같은 형식으로 입력해 보세요.",
   "This isn't available on your account yet.": "아직 회원님의 계정에서는 사용할 수 없습니다.",

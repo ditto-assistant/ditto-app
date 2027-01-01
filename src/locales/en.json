@@ -21421,6 +21421,7 @@
   "This is taking longer than usual. It's still going, so there's no need to press again.": "This is taking longer than usual. It's still going, so there's no need to press again.",
   "This is what Ditto knows about you right now, and it uses it in every chat. Correct anything that's wrong, or remove it.": "This is what Ditto knows about you right now, and it uses it in every chat. Correct anything that's wrong, or remove it.",
   "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept.": "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept.",
+  "This is your account default. Changing it affects every agent that has no model of its own.": "This is your account default. Changing it affects every agent that has no model of its own.",
   "This is your only way to sign in": "This is your only way to sign in",
   "This isn't a web address. Try one like example.com/page.": "This isn't a web address. Try one like example.com/page.",
   "This isn't available on your account yet.": "This isn't available on your account yet.",

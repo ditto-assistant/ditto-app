@@ -14,6 +14,7 @@ import {
   DEFAULT_MANUAL_REASONING,
   DEFAULT_PREFERENCES,
 } from "@/constants"
+import type { AgentModel } from "@/api/agentModel"
 import type { LLMModel } from "@/api/services"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
@@ -65,6 +66,12 @@ const mocks = vi.hoisted(() => ({
   },
   preferencesLoading: false,
   preferencesError: false,
+  // The model of the agent whose chat the picker was opened from.
+  agentView: undefined as AgentModel | undefined,
+  agentLoading: false,
+  agentError: false,
+  agentRefetch: vi.fn(),
+  saveAgentModel: vi.fn(),
   servicesOptions: undefined as
     | { teeOnly?: () => boolean; enabled?: () => boolean }
     | undefined,
@@ -244,6 +251,21 @@ vi.mock("@/hooks/useModelPreferences", () => ({
   },
 }))
 
+vi.mock("@/hooks/useAgentModel", () => ({
+  useAgentModel: (target: () => unknown) => {
+    const view = () => (target() ? mocks.agentView : undefined)
+    return {
+      view,
+      ownModel: () =>
+        view()?.source === "agent" ? mocks.agentView?.model : undefined,
+      isLoading: () => !!target() && mocks.agentLoading,
+      isError: () => !!target() && mocks.agentError,
+      refetch: mocks.agentRefetch,
+    }
+  },
+  useSaveAgentModel: () => mocks.saveAgentModel,
+}))
+
 vi.mock("@/hooks/useFusionModels", () => ({
   useFusionModels: () => ({
     enabled: () => mocks.fusionEnabled,
@@ -380,6 +402,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     mocks.keysInSetup = false
     mocks.flags = {}
     mocks.autoOnly = undefined
+    mocks.agentView = undefined
+    mocks.agentLoading = false
+    mocks.agentError = false
+    mocks.saveAgentModel.mockReset().mockResolvedValue(undefined)
     mocks.fusionEnabled = false
     mocks.fusionCanPersist = true
     mocks.fusionToggle.mockReset().mockReturnValue(true)
@@ -420,6 +446,105 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  const agent = { threadId: "agent-1", kgId: "" }
+  const agentView = (
+    agentModel: string,
+    extra: Partial<AgentModel> = {}
+  ): AgentModel => ({
+    model: agentModel || "ditto/auto",
+    accountModel: "ditto/auto",
+    agentModel,
+    source: agentModel ? "agent" : "account",
+    agentModelUnavailable: false,
+    agentId: "agent-1",
+    kgId: "",
+    ...extra,
+  })
+  const level = () =>
+    screen.getByTestId("auto-model-control").getAttribute("data-level")
+
+  it("shows and changes the agent's own model, not the account's", () => {
+    Object.assign(mocks.preferences, { mainModel: "ditto/auto" })
+    mocks.agentView = agentView("ditto/auto-thorough")
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} agent={agent} />)
+    expect(level()).toBe("thorough")
+    expect(screen.getByTestId("model-picker-scope")).toHaveTextContent(
+      "Set for this agent. Account default: Auto · Quick"
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+    flush()
+    expect(mocks.saveAgentModel).toHaveBeenLastCalledWith("ditto/auto-balanced")
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Alpha" }))
+    flush()
+    expect(mocks.saveAgentModel).toHaveBeenLastCalledWith(
+      "openrouter/model-alpha"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Use account default" }))
+    flush()
+    expect(mocks.saveAgentModel).toHaveBeenLastCalledWith("")
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+  })
+
+  it("leaves Fusion out while the agent has its own model", () => {
+    mocks.fusionEnabled = true
+    mocks.agentView = agentView("openrouter/model-beta")
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} agent={agent} />)
+    expect(
+      screen.queryByRole("switch", { name: "Toggle Fusion mode" })
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Alpha" }))
+    flush()
+    expect(mocks.fusionToggle).not.toHaveBeenCalled()
+    expect(mocks.saveAgentModel).toHaveBeenCalledWith("openrouter/model-alpha")
+  })
+
+  it("says it changes the account default for an agent without its own model", () => {
+    Object.assign(mocks.preferences, { mainModel: "ditto/auto" })
+    mocks.agentView = agentView("")
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} agent={agent} />)
+    expect(level()).toBe("quick")
+    expect(screen.getByTestId("model-picker-scope")).toHaveTextContent(
+      "This is your account default."
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Alpha" }))
+    flush()
+    expect(mocks.updatePreferences).toHaveBeenCalled()
+    expect(mocks.saveAgentModel).not.toHaveBeenCalled()
+  })
+
+  it("explains an agent model the plan can't use", () => {
+    mocks.agentView = agentView("openrouter/model-beta", {
+      model: "ditto/auto",
+      source: "account",
+      agentModelUnavailable: true,
+    })
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} agent={agent} />)
+    expect(screen.getByText(/This agent is set to/).textContent).toContain(
+      "Model Beta"
+    )
+  })
+
+  it("offers nothing to change until the agent's model is known", () => {
+    mocks.agentLoading = true
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} agent={agent} />)
+    expect(screen.getByText("Loading this agent's model…")).toBeTruthy()
+    expect(screen.queryByTestId("auto-model-control")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Alpha" }))
+    flush()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+  })
+
+  it("shows a failed save in the picker", async () => {
+    mocks.agentView = agentView("ditto/auto-thorough")
+    mocks.saveAgentModel.mockRejectedValue(new Error("down"))
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} agent={agent} />)
+    fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't change this agent's model"
+    )
   })
 
   it("falls back to the current Ditto Picks when the API returns none", () => {

@@ -13573,7 +13573,8 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   }
 
   .composer-model-drawer-panel .composer-reasoning-options {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    /* Never narrower than a name with its check ("Automatic" is the widest). */
+    grid-template-columns: repeat(3, minmax(max-content, 1fr));
     gap: 4px;
   }
 
