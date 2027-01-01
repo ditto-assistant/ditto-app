@@ -295,6 +295,25 @@ describe("ConversationalWelcome setup conversation", () => {
 
   const agreed = () => render(() => <ConversationalWelcome phase="agreed" />)
 
+  it("scrolls a new question into view, down to Skip setup (DITTO-5271)", async () => {
+    const original = Element.prototype.scrollIntoView
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      scrolled(this.getAttribute("data-testid"), options)
+    }
+    try {
+      agreed()
+      await screen.findByTestId("setup-inbox")
+      await waitFor(() =>
+        expect(scrolled).toHaveBeenCalledWith("onboarding-skip", {
+          block: "nearest",
+        })
+      )
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
   it("opens the provider keys in the chat when setup is asked for them, and Done puts them away", async () => {
     agreed()
     expect(screen.queryByTestId("setup-provider-keys")).toBeNull()
