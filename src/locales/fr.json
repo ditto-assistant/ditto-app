@@ -24695,5 +24695,9 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Skills were changed elsewhere": "Des compétences ont été modifiées ailleurs",
+  "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.": "Depuis que vous avez ouvert cette fenêtre, ceci a aussi été modifié ou supprimé ailleurs : {{names}}. L'enregistrement le remplace par votre version.",
+  "{{name}} (not in your version)": "{{name}} (absent de votre version)",
+  "Couldn't save skills. Check your connection and try again.": "Impossible d'enregistrer les compétences. Vérifiez votre connexion et réessayez."
 }

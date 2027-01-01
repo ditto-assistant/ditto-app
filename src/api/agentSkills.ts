@@ -40,6 +40,22 @@ export function agentSkillsUrl(agentId: string, kgId = "") {
   return `/api/v5/chat-agents/${encodeURIComponent(agentId)}/skills?kg=${encodeURIComponent(kgId)}`
 }
 
+export function getAgentSkills(
+  agentId: string,
+  kgId: string,
+  user: User,
+  signal?: AbortSignal
+) {
+  return fetchDittoAPIOrThrow(
+    agentSkillsUrl(agentId, kgId),
+    AgentSkillsSchema,
+    {
+      user,
+      signal,
+    }
+  )
+}
+
 export function saveAgentSkills(
   agentId: string,
   kgId: string,

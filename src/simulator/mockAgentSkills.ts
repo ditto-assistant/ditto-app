@@ -13,6 +13,19 @@ import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 const catalogs = new Map<string, AgentSkillsView>()
 
+/** Saves an agent's skills as another tab would: this page isn't told. */
+export function changeSimulatorSkillsElsewhere(
+  agentId: string,
+  change: (skills: AgentSkillsView["skills"]) => AgentSkillsView["skills"]
+) {
+  const path = `/api/v5/chat-agents/${encodeURIComponent(agentId)}/skills`
+  const view = handleMockAgentSkills(path)?.body as AgentSkillsView
+  return handleMockAgentSkills(path, {
+    method: "PUT",
+    body: { skills: change(view.skills), revision: view.revision },
+  })
+}
+
 export function handleMockAgentSkills(
   path: string,
   options: { method?: string; body?: unknown } = {}

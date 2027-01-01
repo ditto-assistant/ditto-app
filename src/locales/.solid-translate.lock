@@ -98789,6 +98789,22 @@
     "Keep your place when adding a fact": {
       "hash": "e58887f436518b8e",
       "source": "Keep your place when adding a fact"
+    },
+    "Skills were changed elsewhere": {
+      "hash": "37d09795da7669d7",
+      "source": "Skills were changed elsewhere"
+    },
+    "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.": {
+      "hash": "4be85a8e673c8d1f",
+      "source": "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version."
+    },
+    "{{name}} (not in your version)": {
+      "hash": "2ffc32bc30452eb2",
+      "source": "{{name}} (not in your version)"
+    },
+    "Couldn't save skills. Check your connection and try again.": {
+      "hash": "794765541d758a5d",
+      "source": "Couldn't save skills. Check your connection and try again."
     }
   }
 }

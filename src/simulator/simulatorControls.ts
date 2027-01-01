@@ -69,6 +69,7 @@ import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestFilePreview } from "@/lib/filePreview"
+import { changeSimulatorSkillsElsewhere } from "./mockAgentSkills"
 import { changeSimulatorRecipeElsewhere } from "./mockRecipes"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import { recordSimulatorConnection } from "./routes/onboarding"
@@ -546,6 +547,8 @@ declare global {
         id: string,
         change: { name?: string; description?: string; goals?: string[] }
       ) => void
+      /** Save an agent's skills as another tab would: this page isn't told. */
+      changeSkillsElsewhere: typeof changeSimulatorSkillsElsewhere
       /** Make the next `count` schedule saves fail (the workflow is created). */
       failNextScheduleSave: (count?: number) => void
       /** Make the next `count` Terms acceptances fail, for the consent error. */
@@ -1746,6 +1749,8 @@ export function installSimulatorControls(
     changeWorkflowElsewhere: (id, change) => {
       changeSimulatorRecipeElsewhere(id, change)
     },
+    changeSkillsElsewhere: (agentId, change) =>
+      changeSimulatorSkillsElsewhere(agentId, change),
     failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
     failNextTermsAccept: (count = 1) => failNextSimulatorTermsAccepts(count),
     termsAcceptFailuresLeft: () => simulatorTermsAcceptFailuresLeft(),

@@ -777,27 +777,150 @@ describe("AgentSkillsDialog", () => {
     )
     await screen.findByText("Saved. Available to this agent in all its chats.")
   })
-  it("keeps the edited draft when another writer has changed the revision", async () => {
-    mocks.save.mockRejectedValue(
+  describe("when the skills were saved elsewhere", () => {
+    const refused = () =>
       new DittoBackendError({
         status: 409,
         message: "skills changed; reload before saving",
       })
-    )
-    show()
-    await fireEvent.input(
-      await screen.findByLabelText("Markdown instructions"),
-      {
-        target: { value: "My unsaved instructions" },
-      }
-    )
-    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
-    await screen.findByText(
-      "Couldn't save skills. Skills changed; reload before saving"
-    )
-    expect(screen.getByLabelText("Markdown instructions")).toHaveValue(
-      "My unsaved instructions"
-    )
+    const prep = initial.skills[0]
+    const greeting = {
+      ...prep,
+      name: "greeting-style",
+      markdown: "Say hello",
+      requiredApps: [],
+    }
+    /** A server that holds these skills and refuses an older revision. */
+    const savedElsewhere = (skills: AgentSkillsView["skills"]) => {
+      let server = { ...initial, skills, revision: 8 }
+      mocks.api.mockImplementation(async (url: string) =>
+        url.includes("/skills") ? structuredClone(server) : answerAppLookup(url)
+      )
+      mocks.save.mockImplementation(
+        async (_agent, _kg, view: AgentSkillsView) => {
+          if (view.revision !== server.revision) throw refused()
+          server = { ...server, ...view, revision: server.revision + 1 }
+          return structuredClone(server)
+        }
+      )
+      return () => server.skills
+    }
+    const edit = async (markdown: string) => {
+      const field = await screen.findByLabelText("Markdown instructions")
+      await fireEvent.input(field, { target: { value: markdown } })
+    }
+    const saveSkills = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    const question = () =>
+      screen.findByRole("dialog", { name: "Skills were changed elsewhere" })
+
+    it("keeps both changes when they are to different skills", async () => {
+      const saved = savedElsewhere([greeting, prep])
+      show()
+      await edit("Mine")
+      await saveSkills()
+      await screen.findByText(/^Saved\./)
+      expect(saved()).toEqual([greeting, { ...prep, markdown: "Mine" }])
+      await screen.findByRole("button", { name: "greeting-style" })
+      // The open skill stays open, though it moved in the list.
+      expect(
+        screen.getByRole("button", { name: "meeting-prep" })
+      ).toHaveAttribute("aria-pressed", "true")
+      expect(screen.getByLabelText("Markdown instructions")).toHaveValue("Mine")
+      expect(
+        screen.getByLabelText("Required apps (comma separated)")
+      ).toHaveValue("jira")
+    })
+
+    it("opens another skill when the open one was removed elsewhere", async () => {
+      const saved = savedElsewhere([greeting])
+      show()
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "New skill" })
+      )
+      await edit("New")
+      await fireEvent.click(
+        screen.getByRole("button", { name: "meeting-prep" })
+      )
+      await saveSkills()
+      await screen.findByText(/^Saved\./)
+      expect(saved().map((skill) => skill.name)).toEqual([
+        "greeting-style",
+        "new-skill",
+      ])
+      await waitFor(() =>
+        expect(screen.getByLabelText("Name")).toHaveValue("greeting-style")
+      )
+      expect(
+        screen.getByLabelText("Required apps (comma separated)")
+      ).toHaveValue("")
+    })
+
+    it("asks when the same skill changed, and saves nothing on Keep editing", async () => {
+      const theirs = { ...prep, markdown: "Theirs" }
+      const saved = savedElsewhere([theirs])
+      show()
+      await edit("Mine")
+      await saveSkills()
+      const dialog = await question()
+      expect(dialog).toHaveTextContent("meeting-prep")
+      await fireEvent.click(
+        within(dialog).getByRole("button", { name: "Keep editing" })
+      )
+      const button = await screen.findByRole("button", { name: "Save skills" })
+      await waitFor(() => expect(button).toBeEnabled())
+      await waitFor(() => expect(button).toHaveFocus())
+      expect(saved()).toEqual([theirs])
+      expect(screen.getByLabelText("Markdown instructions")).toHaveValue("Mine")
+
+      // It asks again: the change elsewhere is still not in this window.
+      await saveSkills()
+      await fireEvent.click(
+        within(await question()).getByRole("button", {
+          name: "Replace with mine",
+        })
+      )
+      await screen.findByText(/^Saved\./)
+      expect(saved()).toEqual([{ ...prep, markdown: "Mine" }])
+    })
+
+    it("says which changed skill is not in this window", async () => {
+      savedElsewhere([{ ...prep, markdown: "Theirs" }])
+      show()
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Remove skill" })
+      )
+      await saveSkills()
+      expect(await question()).toHaveTextContent(
+        "meeting-prep (not in your version)"
+      )
+    })
+
+    it("keeps the draft when the newer skills can't be read", async () => {
+      savedElsewhere([greeting, prep])
+      mocks.api.mockRejectedValue(new Error("offline"))
+      show()
+      await edit("Mine")
+      await saveSkills()
+      await screen.findByText(/^Couldn't save skills\./)
+      expect(mocks.save).toHaveBeenCalledTimes(1)
+      expect(screen.getByLabelText("Markdown instructions")).toHaveValue("Mine")
+    })
+
+    it("stops after three refusals and keeps the draft", async () => {
+      savedElsewhere([prep])
+      mocks.save.mockImplementation(async () => {
+        throw refused()
+      })
+      show()
+      await edit("Mine")
+      await saveSkills()
+      await screen.findByText(
+        "Couldn't save skills. Skills changed; reload before saving"
+      )
+      expect(mocks.save).toHaveBeenCalledTimes(3)
+      expect(screen.getByLabelText("Markdown instructions")).toHaveValue("Mine")
+    })
   })
   it("says in plain words that an import failed", async () => {
     mocks.imported.mockRejectedValue(new TypeError("Failed to fetch"))

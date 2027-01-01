@@ -14,9 +14,11 @@ import {
   AgentSkillsSchema,
   agentSkillsUrl,
   type AgentSkillsView,
+  getAgentSkills,
   importAgentSkill,
   saveAgentSkills,
 } from "@/api/agentSkills"
+import { mergeAgentSkills } from "./mergeAgentSkills"
 import { appKey, findRequiredApps, isAppSlug } from "./requiredApps"
 import { skillFailureText, SkillNotice } from "./skillFailure"
 import { SpaceSkills } from "./SpaceSkills"
@@ -38,8 +40,10 @@ import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { downloadSkill, isSkillName } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { hasErrorStatus } from "@/types/errors"
 
 const APPS_LOOKUP_TIMEOUT_MS = 10_000
+const REQUEST_TIMEOUT_MS = 30_000
 
 /** Required apps that no app matches, for the field to name. */
 class UnknownAppsError extends Error {
@@ -70,7 +74,10 @@ export function AgentSkillsDialog(props: {
   const [draft, setDraft] = createStore<{ view: AgentSkillsView | null }>({
     view: null,
   })
+  // The saved skills this draft started from, to tell what was changed here.
+  let opened: AgentSkill[] = []
   const [selected, setSelected] = createSignal(-1)
+  let saveButton: HTMLButtonElement | undefined
   let dialog: HTMLElement | undefined
   let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
@@ -102,6 +109,10 @@ export function AgentSkillsDialog(props: {
   let requiredAppsInput: HTMLInputElement | undefined
   /** Slugs by what was typed. Apps the server already saved need no check. */
   const knownApps = new Map<string, string>()
+  const rememberSaved = (view: AgentSkillsView) => {
+    opened = structuredClone(snapshot(view.skills))
+    rememberSavedApps(view)
+  }
   const rememberSavedApps = (view: AgentSkillsView) => {
     for (const app of view.skills.flatMap((skill) => skill.requiredApps))
       knownApps.set(appKey(app), app)
@@ -138,7 +149,7 @@ export function AgentSkillsDialog(props: {
         : undefined,
     (view) => {
       if (!view || draft.view !== null) return
-      rememberSavedApps(view)
+      rememberSaved(view)
       setDraft((draft) => {
         draft.view = structuredClone(snapshot(view))
       })
@@ -231,6 +242,69 @@ export function AgentSkillsDialog(props: {
       extraDropped: (active) => active instanceof HTMLButtonElement,
     })
   }
+  // Cancels a request and stops waiting even if a transport ignores abort.
+  const withDeadline = async <T,>(
+    request: (signal: AbortSignal) => Promise<T>,
+    timeoutText: string
+  ) => {
+    const controller = new AbortController()
+    const deadline = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+    try {
+      return await abortable(controller.signal, () =>
+        request(controller.signal)
+      )
+    } catch (error) {
+      if (!controller.signal.aborted) throw error
+      throw new SkillNotice(timeoutText)
+    } finally {
+      clearTimeout(deadline)
+    }
+  }
+  /**
+   * The skills were saved elsewhere since they were opened here. Returns what
+   * to save so that both sets of changes stay, or undefined when a skill was
+   * changed in both places and the person chose to keep editing.
+   */
+  const mergeWithLatest = async (mine: AgentSkill[]) => {
+    const user = requirePrincipal()
+    const latest = await withDeadline(
+      (signal) => getAgentSkills(initialAgent, initialGraph, user, signal),
+      t(msg("Couldn't save skills. Check your connection and try again."))
+    )
+    requirePrincipal()
+    rememberSavedApps(latest)
+    const { skills, conflicts } = mergeAgentSkills({
+      mine,
+      opened,
+      latest: latest.skills,
+    })
+    if (conflicts.length > 0) {
+      const replace = await requestConfirmation({
+        drawerPriority: true,
+        title: t(msg("Skills were changed elsewhere")),
+        content: t(
+          msg(
+            "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version."
+          ),
+          {
+            names: conflicts
+              .map(({ name, goneHere }) =>
+                goneHere
+                  ? t(msg("{{name}} (not in your version)"), { name })
+                  : name
+              )
+              .join(", "),
+          }
+        ),
+        confirmLabel: t(msg("Replace with mine")),
+        cancelLabel: t(msg("Keep editing")),
+        variant: "destructive",
+      })
+      if (!replace) return
+      requirePrincipal()
+    }
+    return { ...latest, skills }
+  }
   const save = useMutation(() => ({
     // An offline mutation must not pause before the deadline starts.
     networkMode: "always" as const,
@@ -238,42 +312,60 @@ export function AgentSkillsDialog(props: {
     mutationFn: async () => {
       const user = requirePrincipal()
       if (!draft.view) throw new SkillNotice("Skills have not loaded")
-      const view = JSON.parse(JSON.stringify(draft.view)) as AgentSkillsView
-      view.skills = await withAppSlugs(view.skills)
-      requirePrincipal()
-      // Cancel the PUT and stop waiting even if a transport ignores abort.
-      // The server may already have accepted this revision. Never replay it.
-      const controller = new AbortController()
-      const deadline = setTimeout(() => controller.abort(), 30_000)
-      try {
-        return await abortable(controller.signal, () =>
-          saveAgentSkills(
-            initialAgent,
-            initialGraph,
-            view,
-            user,
-            controller.signal
-          )
-        )
-      } catch (error) {
-        if (!controller.signal.aborted) throw error
-        throw new SkillNotice(
-          t(
-            msg(
-              "Couldn't confirm whether skills were saved. Copy your changes before reloading saved skills."
+      let view = JSON.parse(JSON.stringify(draft.view)) as AgentSkillsView
+      const mine = await withAppSlugs(view.skills)
+      view.skills = mine
+      // Another save can land between reading the skills and writing them. The
+      // server refuses this one then, and it starts over from a new read.
+      for (let tries = 3; ; tries--) {
+        requirePrincipal()
+        try {
+          // The server may already have accepted a save that timed out. Never
+          // replay it.
+          return await withDeadline(
+            (signal) =>
+              saveAgentSkills(initialAgent, initialGraph, view, user, signal),
+            t(
+              msg(
+                "Couldn't confirm whether skills were saved. Copy your changes before reloading saved skills."
+              )
             )
           )
-        )
-      } finally {
-        clearTimeout(deadline)
+        } catch (error) {
+          if (tries <= 1 || !hasErrorStatus(error, 409)) throw error
+        }
+        const merged = await mergeWithLatest(mine)
+        if (!merged) return null
+        view = merged
       }
     },
     onSuccess: (view) => {
       if (!sameScope()) return
-      rememberSavedApps(view)
+      if (!view) {
+        // Back to editing. Save was disabled when the question closed, so it
+        // could not take focus back.
+        setMessage("")
+        scheduleRestoreFocusIfDropped(() => saveButton, {
+          extraDropped: (active) => active === dialog,
+        })
+        return
+      }
+      const open = current()?.name
+      rememberSaved(view)
       setDraft((draft) => {
         draft.view = view
       })
+      // Skills saved elsewhere can move the open one, change it or remove it.
+      let index = view.skills.findIndex((skill) => skill.name === open)
+      if (index < 0 && open && view.skills.length) index = 0
+      setSelected(index)
+      const apps = view.skills[index]?.requiredApps
+      const typed = requiredAppsText()
+        .split(",")
+        .filter((app) => app.trim())
+        .map((app) => knownApps.get(appKey(app)) ?? app.trim())
+      if (apps && [...new Set(typed)].join() !== apps.join())
+        setRequiredAppsText(apps.join(", "))
       setDirty(false)
       setMessage(
         view.skills.length && view.skills.every((skill) => skill.enabled)
@@ -507,7 +599,7 @@ export function AgentSkillsDialog(props: {
         setMessage("Couldn't load the saved skills. Try again.")
         return
       }
-      rememberSavedApps(result.data)
+      rememberSaved(result.data)
       setDraft((draft) => {
         draft.view = structuredClone(snapshot(result.data!))
       })
@@ -895,6 +987,9 @@ export function AgentSkillsDialog(props: {
             <T>Close</T>
           </Button>
           <Button
+            ref={(el: HTMLButtonElement) => {
+              saveButton = el
+            }}
             disabled={!draft.view || !dirty() || busy()}
             aria-busy={save.isPending ? "true" : "false"}
             onClick={submit}
