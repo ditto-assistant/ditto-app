@@ -2038,6 +2038,15 @@ describe("ThreadProvider", () => {
     ])
   })
 
+  it("deletes a thread in the Space it is given, not the open one (DITTO-5295)", async () => {
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: true })
+    const threads = renderThreadProvider()
+    await threads().deleteThread("one-main", { kgID: "app_work_user1" })
+    const [url, init] = threadMocks.fetchWithDittoHeaders.mock.calls.at(-1)!
+    expect(String(url)).toMatch(/\/sessions\/one-main\?kg=app_work_user1$/)
+    expect(init).toMatchObject({ method: "DELETE" })
+  })
+
   it.each([
     {
       action: "deleting",

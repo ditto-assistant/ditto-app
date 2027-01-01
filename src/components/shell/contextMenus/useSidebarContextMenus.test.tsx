@@ -1164,6 +1164,61 @@ describe("useSidebarContextMenus", () => {
     }
   )
 
+  it.each([
+    { who: "a custom agent", main: false, writable: true, offered: true },
+    { who: "Ditto", main: true, writable: true, offered: false },
+    { who: "a read-only Space", main: false, writable: false, offered: false },
+  ])(
+    "offers Delete agent for $who: $offered (DITTO-5295)",
+    ({ main, writable, offered }) => {
+      const onDelete = vi.fn()
+      canWriteSpace = writable
+      function Harness() {
+        const menus = useSidebarContextMenus()
+        return (
+          <button
+            type="button"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(
+                e,
+                main ? sampleMainAgent : sampleAgent,
+                { onArchive: vi.fn(), onDelete }
+              )
+            }
+          >
+            Agent
+          </button>
+        )
+      }
+      try {
+        render(() => (
+          <QueryClientProvider client={new QueryClient()}>
+            <AppTranslationProvider>
+              <ContextMenuProvider>
+                <Harness />
+              </ContextMenuProvider>
+            </AppTranslationProvider>
+          </QueryClientProvider>
+        ))
+        flush()
+        fireEvent.contextMenu(screen.getByRole("button", { name: "Agent" }), {
+          clientX: 40,
+          clientY: 160,
+        })
+        flush()
+        const item = screen.queryByRole("menuitem", { name: "Delete agent" })
+        expect(!!item).toBe(offered)
+        if (!item) return
+        expect(item).toHaveAttribute("data-danger", "true")
+        fireEvent.click(item)
+        flush()
+        expect(onDelete).toHaveBeenCalledTimes(1)
+      } finally {
+        canWriteSpace = true
+      }
+    }
+  )
+
   it("renders Archive agent and Archive chat as non-destructive and archives immediately with undo", async () => {
     const onArchiveAgent = vi.fn()
     const queryClient = new QueryClient()

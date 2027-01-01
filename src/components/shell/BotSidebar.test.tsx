@@ -132,6 +132,7 @@ const mocks = vi.hoisted(() => ({
   openModal: vi.fn(),
   fetchNextPage: vi.fn(),
   retry: vi.fn(),
+  deleteThread: vi.fn(async (_id: string, _options?: unknown) => {}),
   updateAgent: vi.fn(async () => ({})),
   confirm: vi.fn(),
   toastSuccess: vi.fn(),
@@ -255,6 +256,7 @@ vi.mock("@/hooks/useThreads", () => ({
     editingSession: () => mocks.editingSession(),
     setEditingSession: vi.fn(),
     updateThread: vi.fn(async () => {}),
+    deleteThread: mocks.deleteThread,
   }),
 }))
 vi.mock("@/hooks/useAgentShares", () => ({
@@ -347,6 +349,7 @@ vi.mock("./AgentRowMenu", () => ({
     newThread?: boolean
     onShowHistory?: () => void
     onArchive?: () => void
+    onDelete?: () => void
     onNewSection?: () => void
   }) => {
     mocks.rowMenuAgents.push(props.agent)
@@ -374,6 +377,12 @@ vi.mock("./AgentRowMenu", () => ({
           <button
             aria-label={`Archive ${props.agentName}`}
             onClick={() => props.onArchive?.()}
+          />
+        )}
+        {props.onDelete && (
+          <button
+            aria-label={`Delete ${props.agentName}`}
+            onClick={() => props.onDelete?.()}
           />
         )}
         {props.onNewSection && (
@@ -3788,6 +3797,93 @@ describe("BotSidebar", () => {
     )
   })
 
+  describe("Delete agent (DITTO-5295)", () => {
+    type Dialog = { content: string; onConfirm: () => Promise<void> }
+    const ask = (name: string): Dialog => {
+      fireEvent.click(screen.getByRole("button", { name: `Delete ${name}` }))
+      return mocks.confirm.mock.calls.at(-1)![0] as unknown as Dialog
+    }
+
+    it("asks first, then deletes in the agent's own Space and hides the row", async () => {
+      const kgID = "app_work_user1"
+      mocks.agents = () => [agent("one", { name: "One", kgId: kgID })]
+      render(() => <BotSidebar />)
+      const dialog = ask("One")
+      expect(mocks.deleteThread).not.toHaveBeenCalled()
+      expect(dialog.content).toContain("can't be undone")
+      expect(dialog.content).toContain("archive the agent instead")
+
+      await dialog.onConfirm()
+      flush()
+      expect(mocks.deleteThread).toHaveBeenCalledWith("one-main", { kgID })
+      expect(screen.queryByRole("button", { name: "Delete One" })).toBeNull()
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Agent deleted")
+    })
+
+    it("says an agent's other chats are kept", () => {
+      mocks.agents = () => [agent("one", { name: "One", threadCount: 3 })]
+      render(() => <BotSidebar />)
+      expect(ask("One").content).toContain("Its other chats are kept.")
+    })
+
+    it("opens Ditto when the deleted agent's chat was open", async () => {
+      mocks.agents = () => [agent("one", { name: "One" })]
+      mocks.activeThreadId = "one-main"
+      mocks.deleteThread.mockImplementationOnce(async () => {
+        mocks.activeThreadId = null
+      })
+      render(() => <BotSidebar />)
+      await ask("One").onConfirm()
+      flush()
+      expect(mocks.openMainAgent).toHaveBeenCalled()
+    })
+
+    it("moves focus to the next agent once the dialog closes", async () => {
+      mocks.agents = () => [
+        agent("one", { name: "One" }),
+        agent("two", { name: "Two" }),
+      ]
+      render(() => <BotSidebar />)
+      screen.getByRole("button", { name: "Delete One" }).focus()
+      const dialog = ask("One")
+      const confirm = document.createElement("button")
+      document.body.append(confirm)
+      confirm.focus()
+      await dialog.onConfirm()
+      flush()
+      confirm.remove()
+      await waitFor(() =>
+        expect(
+          document.activeElement
+            ?.closest(".bot-row")
+            ?.querySelector("[data-agent-thread]")
+        ).toHaveAttribute("data-agent-thread", "two-main")
+      )
+    })
+
+    it("closes the agent's All chats page", async () => {
+      mocks.agents = () => [agent("one", { name: "One" })]
+      render(() => <BotSidebar />)
+      setSidebarDrill({ kind: "agent", agent: mocks.agents()[0]! })
+      flush()
+      await ask("One").onConfirm()
+      flush()
+      expect(
+        screen.queryByRole("button", { name: "Back to agents" })
+      ).toBeNull()
+    })
+
+    it("keeps the agent and lets the dialog report a failure", async () => {
+      mocks.agents = () => [agent("one", { name: "One" })]
+      mocks.deleteThread.mockRejectedValueOnce(new Error("offline"))
+      render(() => <BotSidebar />)
+      await expect(ask("One").onConfirm()).rejects.toThrow("offline")
+      flush()
+      expect(screen.getByRole("button", { name: "Delete One" })).toBeVisible()
+      expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    })
+  })
+
   it("stays on All chats when archiving fails", async () => {
     mocks.agents = () => [agent("one", { name: "One" })]
     mocks.updateAgent.mockImplementationOnce(async () => {
@@ -3812,7 +3908,7 @@ describe("BotSidebar", () => {
         metadata: { sidebarApp: { placement: "apps", logoKey: "claude" } },
       },
     ],
-  ])("offers no Archive on All chats for %s", (_, over) => {
+  ])("offers no Archive or Delete on All chats for %s", (_, over) => {
     const shown = agent("x", over)
     mocks.agents = () => [shown]
     render(() => <BotSidebar />)
@@ -3820,6 +3916,7 @@ describe("BotSidebar", () => {
     flush()
     expect(screen.getByRole("button", { name: "Back to agents" })).toBeVisible()
     expect(screen.queryByRole("button", { name: /^Archive / })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull()
   })
 
   it("focuses the section name field every time it opens", async () => {
