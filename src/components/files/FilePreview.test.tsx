@@ -649,6 +649,128 @@ describe("FilePreview", () => {
     }
   )
 
+  describe("a stored file that can't be edited here", () => {
+    const pdf = {
+      ...artifact,
+      revision: 3,
+      title: "paper.pdf",
+      path: "docs/paper.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      editable: false,
+      content: "",
+      downloadURL: "https://cdn.example.com/paper.pdf",
+    }
+    const open = async (
+      file: typeof pdf & { metadata?: Record<string, unknown> },
+      canWrite = true
+    ) => {
+      mocks.activeGraphAccessor.mockReturnValue({
+        ready: true,
+        kgID: "",
+        canWrite,
+      })
+      mocks.read.data = { artifact: file, content: "", revision: 3 }
+      const onBack = vi.fn()
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          folders={() => ["", "Receipts"]}
+          onBack={onBack}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /more file actions/i })
+      )
+      return onBack
+    }
+    const actions = () =>
+      screen.getAllByRole("menuitem").map((item) => item.textContent)
+
+    it.each([
+      ["PDF", {}],
+      [
+        "recording",
+        { path: "a.mp3", fileType: "mp3", contentType: "audio/mpeg" },
+      ],
+      ["video", { path: "a.mp4", fileType: "mp4", contentType: "video/mp4" }],
+      [
+        "captions file",
+        { path: "a.srt", fileType: "srt", contentType: "application/x-subrip" },
+      ],
+    ])("offers the row's actions on an open %s", async (_, type) => {
+      await open({ ...pdf, ...type })
+      expect(actions()).toEqual(
+        expect.arrayContaining(["Rename", "Move to folder…", "Delete"])
+      )
+    })
+
+    it("renames it from its title and keeps its extension", async () => {
+      await open(pdf)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Rename paper.pdf" })
+      )
+      const input = screen.getByRole("textbox", { name: "File name" })
+      await fireEvent.input(input, { target: { value: "Thesis" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          path: "docs/Thesis.pdf",
+          title: "Thesis",
+          baseRevision: 3,
+        })
+      )
+    })
+
+    it("opens the move window with the Library's folders", async () => {
+      await open(pdf)
+      await fireEvent.click(
+        screen.getByRole("menuitem", { name: "Move to folder…" })
+      )
+      const dialog = within(await screen.findByTestId("space-file-dialog"))
+      expect(
+        within(dialog.getByRole("combobox", { name: "Folder" }))
+          .getAllByRole("option")
+          .map((option) => option.textContent)
+      ).toEqual(["Top level", "docs", "Receipts"])
+    })
+
+    it("deletes it after a confirmation and goes back", async () => {
+      const onBack = await open(pdf)
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      expect(mocks.remove).not.toHaveBeenCalled()
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Delete" })
+      )
+      expect(mocks.remove).toHaveBeenCalledExactlyOnceWith({
+        agentId: pdf.agentId,
+        artifactId: pdf.id,
+      })
+      await waitFor(() => expect(onBack).toHaveBeenCalledOnce())
+    })
+
+    it.each([
+      ["in a Space the person can only read", pdf, false],
+      [
+        "that belongs to a Ditto Code project",
+        { ...pdf, metadata: { projectDir: "site" } },
+        true,
+      ],
+    ])("offers none of them on a file %s", async (_, file, canWrite) => {
+      await open(file, canWrite)
+      expect(
+        screen.getByRole("button", { name: "File: paper.pdf" })
+      ).toBeDisabled()
+      for (const name of ["Rename", "Move to folder…", "Delete"])
+        expect(actions()).not.toContain(name)
+    })
+  })
+
   it("hides Download and Open in new tab actions for non-admin Space viewers on audio artifacts", async () => {
     mocks.activeKgIDAccessor.mockReturnValue("app_course_owner")
     mocks.canAdministerAccessor.mockReturnValue(false)
