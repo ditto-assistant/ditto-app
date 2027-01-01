@@ -1751,6 +1751,131 @@ const a_b = 1
     expect(reopens(editor)).toBe(`| Name |\n| --- |\n${row}`)
   })
 
+  const prices = "| Item | Price |\n| --- | ---: |\n| Tea | 3 |\n| Milk | 12 |"
+  const press = (editor: Editor, key: string) =>
+    editor.view.someProp("handleKeyDown", (handle) =>
+      handle(editor.view, new KeyboardEvent("keydown", { key }))
+    )
+  const putCursorAfter = (editor: Editor, text: string) =>
+    editor.commands.setTextSelection(textPosition(editor, text) + text.length)
+
+  it("aligns a row added with Tab like the rows above it", () => {
+    const editor = mount(prices)
+    putCursorAfter(editor, "12")
+    press(editor, "Tab")
+    editor.commands.insertContent("Bread")
+    press(editor, "Tab")
+    editor.commands.insertContent("4")
+    expect(reopens(editor)).toBe(`${prices}\n| Bread | 4 |`)
+    while (editor.can().undo()) editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe(prices)
+    while (editor.can().redo()) editor.commands.redo()
+    expect(reopens(editor)).toBe(`${prices}\n| Bread | 4 |`)
+  })
+
+  it.each([
+    ["Price", "| Item | Price |\n| --- | ---: |\n|  |  |\n| Tea | 3 |"],
+    ["3", "| Item | Price |\n| --- | ---: |\n| Tea | 3 |\n|  |  |"],
+  ])("aligns a row inserted below %s", (text, saved) => {
+    const editor = mount(prices)
+    putCursorAfter(editor, text)
+    editor.commands.addRowAfter()
+    expect(reopens(editor)).toBe(`${saved}\n| Milk | 12 |`)
+  })
+
+  it("aligns the rows that pasted cells add to a table", () => {
+    const editor = mount(prices)
+    putCursorAfter(editor, "Milk")
+    editor.view.pasteHTML(
+      "<table><tr><td>Oats</td><td>5</td></tr><tr><td>Rice</td><td>6</td></tr></table>",
+      new Event("paste") as ClipboardEvent
+    )
+    expect(reopens(editor)).toBe(
+      "| Item | Price |\n| --- | ---: |\n| Tea | 3 |\n| Oats | 5 |\n| Rice | 6 |"
+    )
+  })
+
+  it("keeps an aligned table as Markdown when a column is added or removed", () => {
+    const editor = mount(prices)
+    putCursorAfter(editor, "Tea")
+    editor.commands.addColumnAfter()
+    expect(reopens(editor)).toBe(
+      "| Item |  | Price |\n| --- | --- | ---: |\n| Tea |  | 3 |\n| Milk |  | 12 |"
+    )
+    editor.commands.deleteColumn()
+    reopens(editor)
+  })
+
+  it.each([
+    ["Return", ["Enter"], "Green", "Tea<br>Green"],
+    ["Return twice", ["Enter", "Enter"], "Green", "Tea<br><br>Green"],
+    ["Return and nothing more", ["Enter"], "", "Tea<br>"],
+    ["Return before a dash", ["Enter"], "- a", "Tea<br>\\- a"],
+    ["Return before a space", ["Enter"], " hot", "Tea<br> hot"],
+    ["Return before a tag", ["Enter"], "<br> | b", "Tea<br>\\<br> \\| b"],
+  ])("keeps a table as Markdown after %s in a cell", (_, keys, text, cell) => {
+    const editor = mount(prices)
+    putCursorAfter(editor, "Tea")
+    for (const key of keys) press(editor, key)
+    if (text) editor.view.dispatch(editor.state.tr.insertText(text))
+    const saved = documentEditorMarkdown(editor)
+    expect(saved).toBe(prices.replace("Tea", cell))
+    const reopened = mount(saved)
+    const lines = (from: Editor) =>
+      from.state.doc.textBetween(0, from.state.doc.content.size, "\n", "\n")
+    expect(lines(reopened)).toBe(lines(editor))
+    typeAfter(reopened, "Milk", "!")
+    expect(reopens(reopened)).toBe(saved.replace("Milk", "Milk!"))
+  })
+
+  it("keeps a line break typed inside bold text in a cell", () => {
+    const editor = mount("| A |\n| --- |\n| **bold** |")
+    editor.commands.setTextSelection(textPosition(editor, "bold") + 2)
+    editor.commands.setHardBreak()
+    expect(documentEditorMarkdown(editor)).toBe(
+      "| A |\n| --- |\n| **bo**<br>**ld** |"
+    )
+  })
+
+  it("writes a table saved as HTML as Markdown only once it is edited", () => {
+    const html =
+      '<table style=""><tbody><tr><th><p>Item</p></th><th style="text-align: right;"><p>Price</p></th></tr><tr><td><p>Tea</p><p>Green</p></td><td style="text-align: right;"><p>3</p></td></tr></tbody></table>'
+    const editor = mount(`${html}\n\nEnd`)
+    typeAfter(editor, "End", "!")
+    expect(reopens(editor)).toBe(`${html}\n\nEnd!`)
+    typeAfter(editor, "Green", "!")
+    expect(documentEditorMarkdown(editor)).toBe(
+      "| Item | Price |\n| --- | ---: |\n| Tea<br>Green! | 3 |\n\nEnd!"
+    )
+  })
+
+  it("keeps the alignment of a single cell", () => {
+    const editor = mount(prices)
+    putCursorAfter(editor, "Tea")
+    editor.commands.setTextAlign("center")
+    expect(documentEditorMarkdown(editor)).toMatch(/center[^>]*>Tea</)
+    editor.commands.setTextAlign("left")
+    expect(documentEditorMarkdown(editor)).toBe(prices)
+  })
+
+  it("shows line breaks in the cells of a Markdown table", () => {
+    const file = "| A |\n| --- |\n| one<br>**two<br/>three** and `<br>` |"
+    const editor = mount(file)
+    expect(editor.view.dom.querySelectorAll("td br")).toHaveLength(2)
+    expect(editor.view.dom.querySelector("td code")?.textContent).toBe("<br>")
+    typeAfter(editor, "A", "!")
+    expect(documentEditorMarkdown(editor)).toBe(
+      "| A! |\n| --- |\n| one<br>**two**<br>**three** and `<br>` |"
+    )
+  })
+
+  it("keeps a list inside a table cell", () => {
+    const editor = mount(prices)
+    putCursorAfter(editor, "Tea")
+    editor.commands.toggleBulletList()
+    expect(reopens(editor)).toMatch(/<table.*<ul>/s)
+  })
+
   it("keeps a table safe when a cell holds a backslash before a pipe", () => {
     const editor = mount("| Name |\n| --- |\n| cell |")
     editor.view.dispatch(
