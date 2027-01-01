@@ -65,6 +65,7 @@ import {
 } from "@/components/files/libraryModel"
 import { useLibraryItems } from "@/hooks/useLibraryItems"
 import {
+  agentTitleLabel,
   artifactMatchesCategory,
   artifactMatchesSource,
   buildAgentFilterOptions,
@@ -855,7 +856,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (isMainAgentID(id)) return mainAgentLabel(sessionTitles().get(id))
     const label = agentOptionByAgentId().get(id)?.label
     if (label && label !== agentIdLabel(id)) return label
-    return sessionTitles().get(id)
+    return agentTitleLabel(sessionTitles().get(id) ?? "") || undefined
   }
 
   const matchesAgent = (agentId: string): boolean => {

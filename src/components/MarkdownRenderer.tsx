@@ -796,18 +796,19 @@ marked.use({
     code({ text, lang }: { text: string; lang?: string }) {
       const language = normalizeCodeLanguage(lang)
       const languageClass = language || "text"
-      const languageLabel = language
-        ? `<div class="code-block-header"><span class="code-language-label">${escapeHtml(language)}</span></div>`
-        : ""
-      const escapedCode = escapeHtml(text)
-
-      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtmlAttribute(language)}"` : ""}>
-        ${languageLabel}
-        <div class="copy-button-container">
+      const copyButton = `<div class="copy-button-container">
           <button class="copy-button" title="Copy code" aria-label="Copy code to clipboard">
             <svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg>
           </button>
-        </div>
+        </div>`
+      // In the header when there is one, so both stay on the same line.
+      const top = language
+        ? `<div class="code-block-header"><span class="code-language-label">${escapeHtml(language)}</span>${copyButton}</div>`
+        : copyButton
+      const escapedCode = escapeHtml(text)
+
+      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtmlAttribute(language)}"` : ""}>
+        ${top}
         <div class="code-container">
           <pre><code class="language-${languageClass}">${escapedCode}</code></pre>
         </div>

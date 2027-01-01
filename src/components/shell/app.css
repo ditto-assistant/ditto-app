@@ -21697,7 +21697,12 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   .top-drawer-feedback-description {
   display: inline;
   padding: 0;
-  margin-inline-start: 0.35em;
+}
+/* On the title, so text that starts on its own line isn't indented. */
+#v2-top-drawer-root
+  .top-drawer-peek:not(.is-compact)
+  .top-drawer-feedback-heading:has(+ .top-drawer-feedback-description) {
+  margin-inline-end: 0.35em;
 }
 #v2-top-drawer-root .top-drawer-peek:not(.is-compact) .feedback-progress {
   width: 100%;

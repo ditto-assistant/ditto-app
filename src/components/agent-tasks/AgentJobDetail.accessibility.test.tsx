@@ -16,7 +16,23 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "actor" }) }),
 }))
 const jobEvents = vi.hoisted(() => ({ read: (): unknown[] => [] }))
+const files = vi.hoisted(() => ({
+  projects: [] as { projectDir: string; agentId: string }[],
+  artifacts: [] as { metadata: Record<string, unknown> }[],
+}))
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useRecentProjects: () => ({
+    isSuccess: true,
+    isRefetchError: false,
+    data: files.projects,
+  }),
+}))
 vi.mock("@/hooks/useAgentJobs", () => ({
+  useAgentJobArtifactsInfinite: () => ({
+    isSuccess: true,
+    isRefetchError: false,
+    data: { pages: [{ artifacts: files.artifacts, manifest: [] }] },
+  }),
   useAgentJobEvents: () => ({
     events: () => jobEvents.read(),
     isLoading: () => false,
@@ -218,6 +234,25 @@ describe("AgentJobDetail", () => {
     expect(screen.queryByRole("button", { name: "Usage" })).toBeNull()
     // Runtime stays on the status line.
     expect(screen.getByTestId("code-task-status")).toHaveTextContent("1m 15s")
+  })
+
+  it("offers the project only when this run made one", () => {
+    const button = () =>
+      screen.queryByRole("button", { name: "View project in Files" })
+    const ran = { ...completedAgentJob, agentId: "code" } as AgentJob
+    // Every code task shares an agent, so another task's project is no reason.
+    files.projects = [{ projectDir: "workspace-other", agentId: "code" }]
+    files.artifacts = []
+    renderDetail(ran)
+    expect(button()).toBeNull()
+    cleanup()
+
+    files.projects.push({ projectDir: "workspace-1", agentId: "code" })
+    files.artifacts = [{ metadata: { projectDir: "workspace-1" } }]
+    renderDetail(ran)
+    expect(button()).toBeInTheDocument()
+    files.projects = []
+    files.artifacts = []
   })
 
   it("names every control and keeps Delete in the task's menu", async () => {

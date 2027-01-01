@@ -2392,8 +2392,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       void waitForPaintFrame().then(() => {
         if (scope === feedKey() && transcriptShown())
           void jumpToReplyTarget({
-            pairID: question.pairId,
-            role: "assistant",
+            pairID: target.pairId,
+            role: question ? "assistant" : "user",
             question,
           })
       })

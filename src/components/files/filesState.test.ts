@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
+  agentTitleLabel,
   artifactMatchesCategory,
   artifactMatchesSource,
   buildAgentFilterOptions,
@@ -296,7 +297,38 @@ const chatAgent = (overrides: Partial<ChatAgent> = {}): ChatAgent =>
     ...overrides,
   }) as ChatAgent
 
+describe("agentTitleLabel", () => {
+  it.each([
+    ["inference:ditto-code", "Ditto Code"],
+    ["inference:ditto-code-0a1b2c3d", "Ditto Code"],
+    ["inference:work", "work"],
+    ["Launch", "Launch"],
+    ["ditto-code", "ditto-code"],
+    ["", ""],
+  ])("shows %j as %j", (title, label) => {
+    expect(agentTitleLabel(title)).toBe(label)
+  })
+})
+
 describe("buildAgentFilterOptions", () => {
+  it("names the Ditto Code endpoint, listed or known only by its thread", () => {
+    const listed = buildAgentFilterOptions({
+      mainLabel: "Ditto",
+      agents: [chatAgent({ id: "code", name: "inference:ditto-code" })],
+    })
+    const byThread = buildAgentFilterOptions({
+      mainLabel: "Ditto",
+      agents: [],
+      artifactAgentIds: ["code"],
+      sessionTitles: new Map([["code", "inference:ditto-code"]]),
+    })
+    for (const options of [listed, byThread])
+      expect(options.map((option) => option.label)).toEqual([
+        "Ditto",
+        "Ditto Code",
+      ])
+  })
+
   it("lists an agent the server knows even when it owns no loaded file", () => {
     const options = buildAgentFilterOptions({
       mainLabel: "Ditto",

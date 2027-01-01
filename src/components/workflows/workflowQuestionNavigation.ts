@@ -66,6 +66,21 @@ export function requestApprovalCard(
   })
 }
 
+/** Open the chat at one of its messages. False when it couldn't be asked for. */
+export function requestChatMessage(
+  target: RequestedThread,
+  pairId: string
+): boolean {
+  const uid = notificationScopeUserId()
+  if (!uid || !pairId) return false
+  requestThread({
+    graphId: target.graphId,
+    sessionId: target.sessionId,
+    message: { uid, pairId },
+  })
+  return true
+}
+
 /** Where a jump to an approval ends in the turn that holds it. */
 export function approvalJumpTarget(
   pair: HTMLElement,
@@ -104,20 +119,25 @@ export function consumeChatThreadRequest(
   kgID: string | undefined,
   uid: string | undefined
 ) {
-  if (!uid && requestedThread()?.question) return null
+  const place = (thread: RequestedThread | null) =>
+    thread?.question ?? thread?.message
+  if (!uid && place(requestedThread())) return null
   const target = consumeRequestedThreadForScope(kgID)
-  return target?.question && target.question.uid !== uid ? null : target
+  const at = place(target)
+  return at && at.uid !== uid ? null : target
 }
 
 /** One explicit jump may wait through the switch from the previous thread.
  * Leaving the destination while its history is loading abandons that jump. */
 export function deferQuestionJump(target: RequestedThread, from: string) {
   const question = target.question
-  if (!question) return null
-  const destination = `${question.uid}:${target.graphId}:${target.sessionId}`
+  const at = question ?? target.message
+  if (!at) return null
+  const destination = `${at.uid}:${target.graphId}:${target.sessionId}`
   let arrived = from === destination
   return {
     question,
+    pairId: at.pairId,
     action(scope: string, ready: boolean) {
       if (scope !== destination)
         return !arrived && scope === from ? "wait" : "cancel"

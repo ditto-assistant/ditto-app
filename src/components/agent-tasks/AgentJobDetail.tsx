@@ -28,11 +28,16 @@ import {
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useAgentJobArtifacts, useAgentJobEvents } from "@/hooks/useAgentJobs"
+import { useRecentProjects } from "@/hooks/useAgentArtifacts"
+import {
+  useAgentJobArtifacts,
+  useAgentJobArtifactsInfinite,
+  useAgentJobEvents,
+} from "@/hooks/useAgentJobs"
 import { msg, T, useT, Var } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
-import { findDocxJobArtifact } from "@/lib/taskArtifacts"
+import { findDocxJobArtifact, jobHasProject } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
 import { jobErrorLabel } from "./jobErrorLabel"
@@ -158,6 +163,28 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     docxArtifacts.isPending
       ? undefined
       : findDocxJobArtifact(queryData(docxArtifacts)?.artifacts ?? [])
+  // Files only has a project to show when the run saved files into one. The
+  // files are the ones "Files produced" lists, so both share one request.
+  const madeCode = () => !isDocx() && props.job.status === "completed"
+  const runFiles = useAgentJobArtifactsInfinite(() => props.job.id, madeCode)
+  const filesProjects = useRecentProjects({ enabled: madeCode })
+  const hasProject = createMemo(
+    () =>
+      madeCode() &&
+      jobHasProject(
+        props.job.agentId,
+        queryData(filesProjects) ?? [],
+        (queryData(runFiles)?.pages ?? []).flatMap((page) => page.artifacts)
+      )
+  )
+  // A project list read just before this run ended doesn't have its project.
+  createEffect(
+    () => props.job.status,
+    (status, previous) => {
+      if (previous && previous !== status && status === "completed")
+        void queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
+    }
+  )
   const { viewArtifact } = useArtifactViewer()
   const openCompletedDocx = () => {
     const artifact = completedDocx()
@@ -423,7 +450,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               </p>
             </div>
           </Show>
-          <Show when={props.job.status === "completed"}>
+          <Show
+            when={
+              props.job.status === "completed" && (isDocx() || hasProject())
+            }
+          >
             <div class="code-task-results">
               <Show
                 when={isDocx()}

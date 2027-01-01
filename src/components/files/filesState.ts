@@ -139,8 +139,19 @@ function agentGroupKey(agent: ChatAgent): string {
   return `connector:${name || provider || agent.id}`
 }
 
+/**
+ * A Router endpoint's agent and threads are titled "inference:<slug>" until
+ * someone names them. That is how they are stored, not a name to show. The
+ * built-in endpoint is Ditto Code ("ditto-code-<hash>" in a Space).
+ */
+export function agentTitleLabel(title: string): string {
+  const match = /^inference:\s*(.+)$/i.exec(title.trim())
+  if (!match?.[1]) return title.trim()
+  return /^ditto-code(-[0-9a-f]{8})?$/.test(match[1]) ? "Ditto Code" : match[1]
+}
+
 function agentGroupLabel(agent: ChatAgent): string {
-  return agent.name.trim() || `Agent ${agent.id.slice(-6)}`
+  return agentTitleLabel(agent.name) || `Agent ${agent.id.slice(-6)}`
 }
 
 /**
@@ -213,13 +224,13 @@ export function buildAgentFilterOptions(input: {
   for (const rawId of input.artifactAgentIds ?? []) {
     const agentId = normalizeAgentId(rawId)
     if (keyForAgentId.has(agentId)) continue
-    const title = input.sessionTitles?.get(agentId)?.trim()
+    const title = agentTitleLabel(input.sessionTitles?.get(agentId) ?? "")
     add(agentId, title || `Agent ${agentId.slice(-6)}`, agentId)
   }
 
   const selected = input.selectedId
   if (selected && !byKey.has(selected)) {
-    const title = input.sessionTitles?.get(selected)?.trim()
+    const title = agentTitleLabel(input.sessionTitles?.get(selected) ?? "")
     add(selected, title || `Agent ${selected.slice(-6)}`, selected)
   }
 

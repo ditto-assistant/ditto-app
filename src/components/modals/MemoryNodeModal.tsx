@@ -6,12 +6,13 @@ import {
   getMemoryLinkStore,
   setNodeData as setStoreNodeData,
 } from "@/hooks/useMemoryNodeViewer"
+import { useMemoryChat } from "@/hooks/useMemoryChat"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { msg, T, useT } from "@/i18n"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { getMemoryText } from "@/lib/memory-utils"
 import { connectorMemoryDisplay } from "@/lib/memory-display"
-import { parseConnectorSource } from "@/lib/connectorTranscript"
+import { requestChatMessage } from "../workflows/workflowQuestionNavigation"
 import ChatMessage from "../chat-message/ChatMessage"
 import { Button } from "../ui/button"
 import Modal from "./Modal"
@@ -27,7 +28,7 @@ export default function MemoryNodeModal() {
   // Use context nodeData if available, otherwise fall back to store nodeData
   // Store is used for memory links from MarkdownRenderer
   const nodeData = createMemo(() => viewer.nodeData() || store.nodeData)
-  const isRootNode = () => nodeData()?.depth === 0
+  const chat = useMemoryChat(nodeData)
   const connector = createMemo(() => {
     const memory = nodeData()
     return memory ? connectorMemoryDisplay(memory) : null
@@ -49,6 +50,13 @@ export default function MemoryNodeModal() {
     })
   )
 
+  const openChat = () => {
+    const from = chat()
+    const pairId = nodeData()?.id
+    if (!from || !pairId) return
+    if (requestChatMessage(from, pairId)) closeMemory()
+  }
+
   const handleDelete = () => {
     try {
       const data = nodeData()
@@ -66,11 +74,8 @@ export default function MemoryNodeModal() {
   return (
     <Modal
       id={ModalId.memoryNodeViewer}
-      title={
-        isRootNode() && !parseConnectorSource(nodeData()?.source)
-          ? t(msg("Your prompt"))
-          : t(msg("Memory"))
-      }
+      // Not "Your prompt": the reply is in the window too.
+      title={t(msg("Memory"))}
     >
       <div class="flex flex-col h-full w-full overflow-hidden relative">
         <Show
@@ -88,8 +93,25 @@ export default function MemoryNodeModal() {
         >
           {(data) => (
             <>
-              <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 max-h-[calc(100%-60px)]">
+              <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4">
                 <div class="flex flex-col gap-6 pb-8 w-full">
+                  <Show when={chat()}>
+                    {(from) => (
+                      <div class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 py-1.5 pl-2.5 pr-1.5 text-xs text-muted-foreground">
+                        <span class="min-w-0 wrap-anywhere">
+                          {t(msg("From {{name}}"), { name: from().name })}
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          class="text-xs pointer-coarse:min-h-11"
+                          onClick={openChat}
+                        >
+                          <T>Open chat</T>
+                        </Button>
+                      </div>
+                    )}
+                  </Show>
                   <Show when={data().source}>
                     <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground">
                       <span class="font-medium text-foreground/70">

@@ -136,10 +136,35 @@ function meaningfulTokens(query: string): string[] {
 }
 
 /**
+ * Lowercased text to look for words in. A name written as one word with
+ * capitals inside is added a second time with its parts separated, so "gpt"
+ * finds "ChatGPT" and "hub" finds "GitHub".
+ */
+function searchableText(text: string): string {
+  const parts = text.replace(/(\p{Ll})(?=\p{Lu})/gu, "$1 ")
+  return (parts === text ? text : `${text} ${parts}`).toLowerCase()
+}
+
+/**
+ * True when a word in `text` is `token` or begins with it. Letters in the
+ * middle of a word never count: "art" is not in "start", nor "line" in
+ * "pipeline" (DITTO-5227).
+ */
+function hasWordStart(text: string, token: string): boolean {
+  let at = text.indexOf(token)
+  while (at >= 0) {
+    if (at === 0 || !/[\p{L}\p{N}]$/u.test(text.slice(0, at))) return true
+    at = text.indexOf(token, at + 1)
+  }
+  return false
+}
+
+/**
  * Lightweight ranked search over the manifest. Additive scoring across
  * title / keywords / example queries / summary; a capability matches on ANY
  * token (OR semantics, NOT every token) so filler-heavy queries still surface
- * the right feature. Mirrors the backend `Manifest.Search` used for chat.
+ * the right feature. A token counts where a word begins with it, never in the
+ * middle of a word. Mirrors the backend `Manifest.Search` used for chat.
  */
 export function searchCapabilities(rawTerm: string, limit = 8): Capability[] {
   const tokens = meaningfulTokens(rawTerm)
@@ -148,23 +173,25 @@ export function searchCapabilities(rawTerm: string, limit = 8): Capability[] {
   const scored: { cap: Capability; score: number }[] = []
   for (const cap of manifest.capabilities) {
     const title = cap.title.toLowerCase()
-    const summary = cap.summary.toLowerCase()
+    const titleText = searchableText(cap.title)
+    const summary = searchableText(cap.summary)
     const keywords = cap.keywords.map((k) => k.toLowerCase())
-    const examples = cap.exampleQueries.map((q) => q.toLowerCase())
+    const keywordTexts = cap.keywords.map(searchableText)
+    const examples = cap.exampleQueries.map(searchableText)
 
     let score = 0
     for (const token of tokens) {
       let tokenScore = 0
       if (title === token) tokenScore = 100
       else if (title.startsWith(token)) tokenScore = 60
-      else if (title.includes(token)) tokenScore = 40
+      else if (hasWordStart(titleText, token)) tokenScore = 40
       if (keywords.some((k) => k === token))
         tokenScore = Math.max(tokenScore, 50)
-      else if (keywords.some((k) => k.includes(token)))
+      else if (keywordTexts.some((k) => hasWordStart(k, token)))
         tokenScore = Math.max(tokenScore, 25)
-      if (examples.some((q) => q.includes(token)))
+      if (examples.some((q) => hasWordStart(q, token)))
         tokenScore = Math.max(tokenScore, 20)
-      if (summary.includes(token)) tokenScore = Math.max(tokenScore, 10)
+      if (hasWordStart(summary, token)) tokenScore = Math.max(tokenScore, 10)
       score += tokenScore
     }
 

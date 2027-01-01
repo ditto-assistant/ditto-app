@@ -1465,7 +1465,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Approve access in the Google sign-in popup",
       "In chat, ask Ditto to draft or send an email — it'll show you before sending",
     ],
-    keywords: ["email", "google", "connect"],
+    keywords: ["email", "mail", "google", "connect"],
     requires: ["gmail-connected"],
   },
   {
