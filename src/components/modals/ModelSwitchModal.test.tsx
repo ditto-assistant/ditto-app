@@ -69,7 +69,7 @@ const mocks = vi.hoisted(() => ({
   // The model of the agent whose chat the picker was opened from.
   agentView: undefined as AgentModel | undefined,
   agentLoading: false,
-  agentError: false,
+  agentError: false as boolean | (() => boolean),
   agentRefetch: vi.fn(),
   saveAgentModel: vi.fn(),
   servicesOptions: undefined as
@@ -259,7 +259,11 @@ vi.mock("@/hooks/useAgentModel", () => ({
       ownModel: () =>
         view()?.source === "agent" ? mocks.agentView?.model : undefined,
       isLoading: () => !!target() && mocks.agentLoading,
-      isError: () => !!target() && mocks.agentError,
+      isError: () =>
+        !!target() &&
+        (typeof mocks.agentError === "function"
+          ? mocks.agentError()
+          : mocks.agentError),
       refetch: mocks.agentRefetch,
     }
   },
@@ -552,6 +556,47 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(mocks.agentRefetch).toHaveBeenCalled()
   })
+
+  it.each(["success", "failure", "moved"])(
+    "keeps model retry focus safe on %s",
+    async (outcome) => {
+      const [error, setError] = createSignal(true)
+      mocks.agentError = error
+      const pending = Promise.withResolvers<void>()
+      mocks.agentRefetch.mockImplementationOnce(() => {
+        setError(false)
+        return pending.promise
+      })
+      render(() => <ModelSwitchModal isOpen onClose={vi.fn()} agent={agent} />)
+      const retry = screen.getByRole("button", { name: "Retry" })
+      const scope = screen.getByTestId("model-picker-scope")
+      retry.focus()
+      await fireEvent.click(retry)
+      flush()
+      expect.soft(scope).toHaveFocus()
+      const search = screen.getByPlaceholderText("Search models")
+      if (outcome === "moved") search.focus()
+      setError(outcome !== "success")
+      flush()
+      pending.resolve()
+      await pending.promise
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      if (outcome === "failure") {
+        const again = screen.getByRole("button", { name: "Retry" })
+        expect.soft(again).toHaveFocus()
+        expect(
+          await fireEvent.keyDown(again, { key: "Enter", repeat: true })
+        ).toBe(false)
+        expect(
+          await fireEvent.keyDown(again, {
+            key: "Enter",
+            repeat: true,
+            isComposing: true,
+          })
+        ).toBe(true)
+      } else expect(outcome === "moved" ? search : scope).toHaveFocus()
+    }
+  )
 
   it("shows a failed save in the picker", async () => {
     mocks.agentView = agentView("ditto/auto-thorough")

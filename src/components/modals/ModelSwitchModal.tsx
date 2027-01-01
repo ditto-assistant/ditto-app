@@ -83,6 +83,7 @@ import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   expandModelsToFamilies,
@@ -744,12 +745,33 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     </div>
   )
 
+  let modelScope: HTMLDivElement | undefined
+  let modelRetry: HTMLButtonElement | undefined
+  const retryAgentModel = async (button: HTMLButtonElement) => {
+    // Retry disappears during loading. Keep a held Enter off model controls.
+    const scope = modelScope
+    if (document.activeElement === button) scope?.focus({ preventScroll: true })
+    await agentModel.refetch()
+    requestAnimationFrame(() => {
+      if (
+        scope?.isConnected &&
+        document.activeElement === scope &&
+        modelRetry?.isConnected
+      )
+        modelRetry.focus({ preventScroll: true })
+    })
+  }
+
   /** Whose model the picker shows and changes. */
   const AgentModelNote = () => (
     <div class="mb-2.5 space-y-1.5 text-xs text-muted-foreground">
       <div
         class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
         data-testid="model-picker-scope"
+        tabindex={-1}
+        ref={(element) => {
+          modelScope = element
+        }}
       >
         <Show
           when={!agentModel.isLoading()}
@@ -817,7 +839,18 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void agentModel.refetch()}
+            ref={(element: HTMLButtonElement) => {
+              modelRetry = element
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                event.repeat &&
+                !isComposingKey(event)
+              )
+                event.preventDefault()
+            }}
+            onClick={(event) => void retryAgentModel(event.currentTarget)}
           >
             <T>Retry</T>
           </Button>
