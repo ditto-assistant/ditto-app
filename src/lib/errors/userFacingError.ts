@@ -756,6 +756,21 @@ function classify(
       reportable: true,
     }
   }
+  // The plan can't pick this model by hand; credits would not change that.
+  // Before the 402 fallback below.
+  if (code === "model_upgrade_required") {
+    return {
+      title: t(msg("Your plan doesn't include this model")),
+      message: t(
+        msg(
+          "Picking a model needs Pro or your own provider key. Add a key to pick the models it runs, or upgrade to Pro to pick any model."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (
     status === 402 ||
     isOutOfCreditsErrorCode(code) ||

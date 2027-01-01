@@ -178,6 +178,19 @@ describe("toUserFacingError", () => {
   })
   // DITTO-1912: the Live Mode websocket frame names which wallet state
   // refused the call; the copy must not send a held wallet to billing.
+  it("explains a refused model as a plan limit, not missing credits (DITTO-5270)", () => {
+    const [res, body] = response(402, {
+      status: 402,
+      message: "model requires plan upgrade",
+      code: "model_upgrade_required",
+      action: "upgrade",
+      ref: "model-ref",
+    })
+    const ue = toUserFacingError(parseDittoErrorResponse(res, body))
+    expect(ue.title).toBe("Your plan doesn't include this model")
+    expect(ue.message).not.toMatch(/credits/i)
+    expect(ue.action).toBe("upgrade")
+  })
   it("explains a Space limit as a plan limit, not missing credits", () => {
     // The backend's errs.Public wire shape.
     const [res, body] = response(402, {
