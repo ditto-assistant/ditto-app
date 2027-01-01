@@ -41,6 +41,7 @@ import {
   matchScore,
   rankApps,
   recordUsage,
+  typoScore,
 } from "./rank"
 import { spotlightConflict } from "./spotlight"
 import { parseStore } from "./store"
@@ -222,6 +223,53 @@ describe("launcher ranking", () => {
     expect(first("cal")).toBe("Calendar")
     const key = appKey("/Applications/Calculator.app")
     expect(first("cal", recordUsage(none, key, "cal", NOW))).toBe("Calculator")
+  })
+
+  it.each([
+    ["chorm", "Google Chrome"],
+    ["chrmoe", "Google Chrome"],
+    ["hcrome", "Google Chrome"],
+    ["chromw", "Google Chrome"],
+    ["slakc", "Slack"],
+    ["calender", "Calendar"],
+    ["visaul studoi", "Visual Studio Code"],
+  ])("finds the app meant by %s", (query, name) => {
+    expect(first(query)).toBe(name)
+    const result = view({ text: query })
+    expect(result.mode).toBe("search")
+    expect(result.groups[0].rows[0].title).toBe(name)
+    // Asking Ditto stays one step away, for when it was no slip.
+    expect(result.groups.at(-1)?.rows[0].action.type).toBe("ask")
+  })
+
+  it("finds an agent by a misspelled name", () => {
+    expect(titles({ text: "reserach" })[0]).toBe("Research")
+  })
+
+  it.each([
+    "hello",
+    "thanks",
+    "good idea",
+    "chorm is slow, can you look at why",
+  ])("still asks Ditto for %s", (text) => {
+    expect(view({ text }).mode).toBe("prompt")
+  })
+
+  it("does not guess from a short word or a wrong first letter", () => {
+    expect(typoScore("test", "TextEdit")).toBe(0)
+    expect(typoScore("motion", "Notion")).toBe(0)
+    expect(typoScore("ntoe", "Notes")).toBeGreaterThan(0)
+  })
+
+  it("never guesses when something has that name", () => {
+    const named = [...apps, { id: "stack", name: "Stack" }]
+    const key = appKey("/Applications/Slack.app")
+    let usage = none
+    for (let i = 0; i < 50; i++) usage = recordUsage(usage, key, "", NOW)
+    const found = (query: string) =>
+      rankApps(named, query, usage, NOW, 5).map(({ item }) => item.name)
+    expect(found("stack")).toEqual(["Stack"])
+    expect(found("slakc")).toEqual(["Slack"])
   })
 
   it("gives up quickly on a name made of repeated words", () => {
