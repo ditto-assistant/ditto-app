@@ -2,7 +2,14 @@ import { CodeHandoff, LinkedText, SourceBadge, SourceBody } from "./TodoSource"
 import { ScreenshotUpload } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
 import { submitOnModEnter, TodoActivityEntry } from "./TodoActivityEntry"
-import { pressedControl, useFocusHold } from "./todoFocus"
+import {
+  type BoardSpot,
+  boardSpot,
+  isInView,
+  pressedControl,
+  returnToSpot,
+  useFocusHold,
+} from "./todoFocus"
 import { useAddQueue } from "./todoAddQueue"
 import { useStatusSaves } from "./todoStatusSaves"
 import { cn } from "@/lib/cn"
@@ -125,6 +132,21 @@ const cardCheckbox = (id: string) =>
     .getElementById(cardId(id))
     ?.querySelector<HTMLElement>('[role="checkbox"]')
 
+/** A board as it was left for one of its to-dos, to come back to. */
+type BoardPlace = {
+  uid: string | undefined
+  graph: string
+  filter: string
+  project: string
+  newKey: string
+  parent: string
+  offset: number
+  wontDo: boolean | undefined
+  /** IDs of the cards whose details were open. */
+  expanded: ReadonlySet<string>
+  spot: BoardSpot
+}
+
 const isIssueKey = (key: string) =>
   /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/.test(key)
 
@@ -149,10 +171,13 @@ export default function Todos() {
       issue: undefined,
       pull: undefined,
     })
+  // Kept while one of its to-dos is open (DITTO-5256).
+  let place: BoardPlace | undefined
   // To-dos pressed again while this page shows one issue or another Space.
   createEffect(
     todoBoardRequests,
     () => {
+      place = undefined
       if (untrack(() => params.space || params.issue || params.pull))
         setParams({ space: undefined, issue: undefined, pull: undefined })
     },
@@ -253,6 +278,15 @@ export default function Todos() {
             alias={selected()?.alias ?? ""}
             issue={target.issue}
             pull={target.pull}
+            place={
+              place?.uid === target.uid && place?.graph === target.id
+                ? place
+                : undefined
+            }
+            opening={issue}
+            onLeave={(left) => {
+              place = left
+            }}
             onBack={showBoard}
             writable={target.id === "main" || !!selected()?.canWrite}
           />
@@ -271,22 +305,28 @@ function Board(props: {
   writable: boolean
   issue: string
   pull?: string
+  /** The board as it was left, when coming back to it. */
+  place?: BoardPlace
+  /** The key of the to-do the page is on or going to. */
+  opening: () => string
+  onLeave: (place: BoardPlace) => void
   onBack: () => void
 }) {
   const t = useT()
+  const place = untrack(() => (props.issue ? undefined : props.place))
   const roomy = useMediaQuery(ROOMY)
-  const [offset, setOffset] = createSignal(0)
+  const [offset, setOffset] = createSignal(place?.offset ?? 0)
   const board = useTodos(props.graph, offset, props.issue)
   // A link whose key can't be a to-do's is missing without asking the server.
   const malformed = !!props.issue && !isIssueKey(props.issue)
   const single = useTodoIssue(props.graph, malformed ? "" : props.issue)
   const todos = props.issue ? single : board
   const [pull, setPull] = createSignal(props.pull)
-  const [project, setProject] = createSignal("")
-  const [newKey, setNewKey] = createSignal("")
+  const [project, setProject] = createSignal(place?.project ?? "")
+  const [newKey, setNewKey] = createSignal(place?.newKey ?? "")
   const [settings, setSettings] = createSignal(false)
-  const [filter, setFilter] = createSignal("")
-  const [parent, setParent] = createSignal("")
+  const [filter, setFilter] = createSignal(place?.filter ?? "")
+  const [parent, setParent] = createSignal(place?.parent ?? "")
   const items = createMemo(() => {
     if (todos.isError) return []
     if (!props.issue) return queryData(board)?.items ?? []
@@ -403,13 +443,42 @@ function Board(props: {
   })
   const { showConfirmationDialog } = useConfirmationDialog()
   let left = false
+  let page: HTMLDivElement | undefined
+  const expanded = new Set(place?.expanded)
+  // Cards drawn again later, such as in a new column, start folded as before.
+  let returning = !!place
   onCleanup(() => {
     left = true
+    untrack(() => {
+      if (props.issue) return
+      const opened = items().find((item) => item.key === props.opening())
+      props.onLeave({
+        uid,
+        graph: props.graph,
+        filter: filter(),
+        project: project(),
+        newKey: newKey(),
+        parent: parent(),
+        offset: offset(),
+        wontDo: wontDoToggled(),
+        expanded: new Set(expanded),
+        spot: boardSpot(page, opened && cardId(opened.id)),
+      })
+    })
   })
   // The same memory sheet About you opens from "See the memory".
   const memoryViewer = useMemoryViewer()
   const holdFocus = useFocusHold()
   let heading: HTMLHeadingElement | undefined
+  createEffect(
+    () => !!place && todos.isSuccess,
+    (loaded) => {
+      if (!loaded || !returning || !place || !page) return
+      returning = false
+      const target = returnToSpot(page, place.spot)
+      holdFocus(() => target() ?? heading)
+    }
+  )
   let newTodo: HTMLInputElement | undefined
   const { user } = useAuth()
   const uid = untrack(() => user()?.uid)
@@ -458,7 +527,7 @@ function Board(props: {
   )
   const total = () => active() + wontDo().length
   // Folded until opened, except that a search shows what it found there.
-  const [wontDoToggled, setWontDoToggled] = createSignal<boolean>()
+  const [wontDoToggled, setWontDoToggled] = createSignal(place?.wontDo)
   const wontDoOpen = () => wontDoToggled() ?? !!filter().trim()
 
   const droppedCards = createMemo(() =>
@@ -546,33 +615,50 @@ function Board(props: {
 
   // The cards to focus once this one is gone: the next in its column, then the
   // previous, then any other.
-  const cardsNear = (item: Todo) => {
-    const columns = grouped()
-    const column = columns[todoColumn(item.status)]
+  const neighbours = (item: Todo) => {
+    const column = grouped()[todoColumn(item.status)]
     const at = column.findIndex((i) => i.id === item.id)
     return [
       ...column.slice(at + 1),
       ...column.slice(0, Math.max(at, 0)).reverse(),
-      ...SECTIONS.flatMap((section) => columns[section.status]),
     ]
       .map((i) => i.id)
       .filter((id) => id !== item.id)
   }
-  const holdFocusOnCard = (ids: string[]) =>
+  const cardsNear = (item: Todo) => [
+    ...neighbours(item),
+    ...SECTIONS.flatMap((section) => grouped()[section.status])
+      .map((i) => i.id)
+      .filter((id) => id !== item.id),
+  ]
+  const holdFocusOnCard = (
+    ids: string[] | (() => string[]),
+    options?: { preventScroll?: boolean }
+  ) =>
     holdFocus(() => {
-      for (const id of ids) {
+      for (const id of typeof ids === "function" ? ids() : ids) {
         const checkbox = cardCheckbox(id)
         if (checkbox) return checkbox
       }
       return heading
-    })
+    }, options)
   const setStatus = async (item: Todo, status: TodoStatus) => {
     const { id } = item
     const near = cardsNear(item)
+    const beside = neighbours(item)
+    const byKeyboard = !!pressedControl()?.matches(":focus-visible")
     const saved = await statusSaves.set(id, status)
     if (!saved) return
-    // The card is drawn again in its new column.
-    holdFocusOnCard(saved === "dropped" && !props.issue ? near : [id, ...near])
+    // The card is drawn again in its new column. Focus follows it only where
+    // it can be seen: a long list's Done can be screens away (DITTO-5257).
+    holdFocusOnCard(
+      () => {
+        if (saved === "dropped" && !props.issue) return near
+        const moved = cardCheckbox(id)
+        return moved && isInView(moved) ? [id] : [...beside, id, ...near]
+      },
+      { preventScroll: !byKeyboard }
+    )
   }
 
   // Deleting is permanent and takes the to-dos under an epic with it.
@@ -635,6 +721,11 @@ function Board(props: {
       alias={props.alias}
       detail={!!props.issue}
       hidden={!matches().has(item().id)}
+      startExpanded={returning && expanded.has(item().id)}
+      onExpandedChange={(id, open) => {
+        if (open) expanded.add(id)
+        else expanded.delete(id)
+      }}
       onDraftChange={markDraft}
       item={item()}
       wanted={statusSaves.wanted(item().id)}
@@ -656,7 +747,12 @@ function Board(props: {
   )
 
   return (
-    <div class="flex justify-center">
+    <div
+      ref={(el) => {
+        page = el
+      }}
+      class="flex justify-center"
+    >
       <Card class="w-full max-w-6xl">
         <CardHeader>
           {/* Says where it goes: on phones the top bar has a back arrow of its
@@ -1232,6 +1328,9 @@ function preventRepeatedEnter(event: KeyboardEvent) {
 
 function TodoCard(props: {
   hidden: boolean
+  /** Its details were open when the board was left. */
+  startExpanded: boolean
+  onExpandedChange: (id: string, expanded: boolean) => void
   onDraftChange: (id: string, active: boolean) => void
   alias: string
   item: Todo
@@ -1267,9 +1366,12 @@ function TodoCard(props: {
     props.writable && (editing() || !!url() || hasActivityDraft())
   // Text left here earlier is in view again (DITTO-5073).
   const [expanded, setExpanded] = createSignal(
-    untrack(() => props.detail || hasDraft())
+    untrack(() => props.detail || props.startExpanded || hasDraft())
   )
   const [linking, setLinking] = createSignal(untrack(() => !!url()))
+  createEffect(expanded, (open) => {
+    props.onExpandedChange(cardKey, open)
+  })
   createEffect(hasDraft, (active) => {
     props.onDraftChange(cardKey, active)
   })
