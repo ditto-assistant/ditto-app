@@ -62,6 +62,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { todoLinkRefusal } from "@/lib/errors"
+import { typedLinkHref } from "@/components/artifacts/typedLinkHref"
 import { queryData } from "@/lib/queryData"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { shortenText } from "@/lib/shortenText"
@@ -1243,8 +1244,19 @@ function TodoCard(props: {
     if (!value) return
     const pressed = pressedControl()
     setLinkProblem(undefined)
+    const refuse = (problem: string) => {
+      setLinkProblem(problem)
+      if (pressed && document.activeElement === pressed) linkField?.focus()
+      else holdFocus(() => linkField)
+    }
+    // People leave out "https://". Only web pages can be linked here.
+    const href = typedLinkHref(value)
+    if (!href || !/^https?:/i.test(href)) {
+      refuse(t(msg("This isn't a web address. Try one like example.com/page.")))
+      return
+    }
     try {
-      await addLink.mutate({ id: cardKey, url: value })
+      await addLink.mutate({ id: cardKey, url: href })
       // Anything typed since, after leaving and coming back, stays.
       updateTodoDraft(uid, cardKey, (kept) =>
         kept.link?.trim() === value ? { ...kept, link: undefined } : kept
@@ -1256,9 +1268,7 @@ function TodoCard(props: {
       // in the hook reports anything else.
       const problem = todoLinkRefusal(error, t)
       if (problem) {
-        setLinkProblem(problem)
-        if (pressed && document.activeElement === pressed) linkField?.focus()
-        else holdFocus(() => linkField)
+        refuse(problem)
         return
       }
       holdFocus(() => pressed)
@@ -1547,6 +1557,8 @@ function TodoCard(props: {
             <Show when={linking()}>
               <form
                 class="order-last mt-2 flex w-full flex-wrap gap-2"
+                // submitLink says what is wrong; the browser's own bubble doesn't.
+                novalidate
                 onSubmit={submitLink}
                 onKeyDown={(event) => {
                   if (event.key !== "Escape" || isComposingKey(event)) return

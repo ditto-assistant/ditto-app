@@ -21325,6 +21325,7 @@
   "This limit caps what auto-top-up charges your card each calendar month (UTC), fees and tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": "이 한도는 수수료와 세금을 포함해 매월(UTC 기준) 자동 충전으로 카드에 청구할 수 있는 최대 금액을 정합니다. 남은 한도 내에서 전체 청구 금액을 감당할 수 있을 때만 충전됩니다. 이미 지갑에 있는 크레딧을 사용하는 데는 제한이 없습니다.",
   "This limit caps what auto-top-up charges your card each calendar month (UTC), tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": "이 한도는 세금을 포함하여 매월(UTC 기준) 자동 충전으로 카드에 청구되는 금액의 상한을 정합니다. 충전 금액 전액이 남은 한도 내에 들어갈 때만 충전이 실행됩니다. 지갑에 이미 있는 크레딧을 사용하는 데에는 제한이 없습니다.",
   "This link belongs to {0}, not your personal profile.": "이 링크는 귀하의 개인 프로필이 아닌 {0}에 속합니다.",
+  "This isn't a web address. Try one like example.com/page.": "웹 주소가 아닙니다. example.com/page와 같은 형식으로 입력해 보세요.",
   "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here.": "이 링크는 추가할 수 없습니다. 이슈, 풀 리퀘스트, 문서와 같은 웹페이지 또는 이 스페이스의 다른 할 일을 사용하세요. 이미지 파일, 회의 링크, 로그인 링크 및 기타 Ditto 페이지는 사용할 수 없습니다.",
   "This link doesn't go anywhere in Ditto.": "이 링크는 Ditto에서 연결되는 곳이 없습니다.",
   "This link has already been used or is no longer valid. Request a new email from Ditto.": "이 링크는 이미 사용되었거나 더 이상 유효하지 않습니다. Ditto에 새 이메일을 요청하세요.",

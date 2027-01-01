@@ -652,6 +652,49 @@ describe("Todos", () => {
     )
   })
 
+  it("adds https:// to a link typed without it, and refuses other text", async () => {
+    mocks.addLink.mockClear()
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [todo({ id: "k2", key: "LIFE-2", title: "Fix signup" })],
+    }
+    render(() => <Todos />)
+    expand("Fix signup")
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add link to Fix signup" })
+    )
+    flush()
+    const field = screen.getByLabelText("Link URL") as HTMLInputElement
+    const form = field.closest("form") as HTMLFormElement
+    // The browser must not stop the submit before the page can explain.
+    expect(form.noValidate).toBe(true)
+    const submit = async (text: string) => {
+      fireEvent.input(field, { target: { value: text } })
+      flush()
+      fireEvent.submit(form)
+      await new Promise((resolve) => setTimeout(resolve))
+      flush()
+    }
+
+    for (const text of ["notalink", "me@example.com", "/todos", "https://"]) {
+      await submit(text)
+      expect(field).toHaveAttribute("aria-invalid", "true")
+      expect(field).toHaveValue(text)
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This isn't a web address. Try one like example.com/page."
+      )
+    }
+    expect(mocks.addLink).not.toHaveBeenCalled()
+
+    await submit("github.com/acme/app/issues/1")
+    expect(mocks.addLink).toHaveBeenCalledExactlyOnceWith({
+      id: "k2",
+      url: "https://github.com/acme/app/issues/1",
+    })
+    expect(screen.queryByLabelText("Link URL")).toBeNull()
+  })
+
   it("never makes a non-http link navigable", () => {
     mocks.query.data = {
       extractionEnabled: false,
