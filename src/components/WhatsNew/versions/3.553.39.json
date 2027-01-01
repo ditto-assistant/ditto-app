@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Choose the model your agent uses",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See and change an agent's own model",
+          "description": "The Models window now shows the model used for the agent you're chatting with, rather than the account default. It also makes clear whether a choice changes that agent or your account, and avoids changing the model while the agent's setting is still unknown."
+        }
+      ]
+    },
+    {
+      "title": "Continue onboarding your way",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Get a response when you postpone Google setup",
+          "description": "Choosing “Maybe later” for Google setup now gets a reply from Ditto. Skipping setup on a phone also opens Ditto's chat so you can continue there."
+        }
+      ]
+    }
+  ]
+}
