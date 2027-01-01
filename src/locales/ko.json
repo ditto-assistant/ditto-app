@@ -21366,7 +21366,7 @@
   "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, description, and tool access here.": "이 Ditto는 다른 멤버가 소유한 컨텍스트를 사용합니다. 주제, 기억 및 메모는 해당 멤버가 관리합니다. 여기에서 이름, 설명 및 도구 액세스 권한을 편집할 수 있습니다.",
   "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, details, and tool access here.": "이 Ditto는 다른 멤버가 소유한 컨텍스트를 사용합니다. 주제, 기억 및 메모는 해당 멤버가 관리합니다. 여기에서 이름, 세부 정보 및 도구 액세스 권한을 편집할 수 있습니다.",
   "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": "이 문서에는 {{hosts}}의 이미지가 있습니다. PDF에 추가하려면 Ditto가 해당 사이트에서 이미지를 불러와야 합니다.",
-  "This document includes formatting that needs source editing. Open Source to edit it without losing content.": "이 문서에는 소스 편집이 필요한 서식이 포함되어 있습니다. 콘텐츠를 손실하지 않고 편집하려면 소스를 여세요.",
+  "This document can't be edited here without losing some of its formatting. Edit the file source instead.": "이 문서는 여기에서 편집하면 일부 서식이 손실됩니다. 대신 파일 소스를 편집하세요.",
   "This document is not ready yet. Try again in a moment.": "이 문서는 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.",
   "This document is too large for one edit. Select a smaller section.": "이 문서는 한 번에 편집하기에 너무 큽니다. 더 작은 섹션을 선택하세요.",
   "This document revision is saved in {0} and opens in Files.": "이 문서 개정본은 {0}에 저장되어 파일에서 열립니다.",

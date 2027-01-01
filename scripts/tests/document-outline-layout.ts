@@ -44,7 +44,7 @@ function fixture(v: Variant) {
     : '<div class="doc-toolbar doc-reading-toolbar" role="toolbar">Document tools</div>'
   const content = v.canvas
     ? `${toolbar}<div class="document-content-scroll doc-canvas">${page}</div>`
-    : `<p class="doc-compatibility" role="status">This document includes formatting that needs source editing.</p><div class="document-editor" style="display:flex;flex-direction:column;height:100%;min-height:0;overflow:auto"><div class="document-content-scroll">${page}</div><footer class="document-status">Document words</footer></div>`
+    : `<div class="doc-compatibility"><p role="status">This document can't be edited here without losing some of its formatting.</p><button type="button">Show file source</button></div><div class="document-editor" style="display:flex;flex-direction:column;height:100%;min-height:0;overflow:auto"><div class="document-content-scroll">${page}</div><footer class="document-status">Document words</footer></div>`
   const outline = v.open
     ? `<aside class="document-outline" aria-label="Outline"><div class="document-outline-heading">Outline</div><nav aria-label="Document outline"><ol><li><button>${heading}</button></li>${Array.from({ length: 36 }, (_, i) => `<li><button>Partner Note ${i + 1}</button></li>`).join("")}</ol></nav></aside>`
     : ""

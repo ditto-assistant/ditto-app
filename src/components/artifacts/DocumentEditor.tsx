@@ -48,6 +48,11 @@ export default function DocumentEditor(props: {
   onAssistantBridge?: (
     bridge: DocumentAssistantEditorBridge | undefined
   ) => void
+  /** Reports whether the page can only show this content, not edit it. */
+  onSourceOnlyChange?: (sourceOnly: boolean) => void
+  /** Opens the file source for editing. Leave it out for someone who can't
+   * edit the file: they get no note about how to edit it. */
+  onEditSource?: () => void
 }) {
   const t = useT()
   const { viewArtifact } = useArtifactViewer()
@@ -114,6 +119,7 @@ export default function DocumentEditor(props: {
         onSave: () => (props.canEdit ? props.onSave() : undefined),
       })
       setEditor(instance)
+      props.onSourceOnlyChange?.(false)
       props.onAssistantBridge?.(createDocumentAssistantEditorBridge(instance))
       countWords(instance)
       lastContent = props.content
@@ -122,6 +128,7 @@ export default function DocumentEditor(props: {
       // Never silently normalize content that this editor cannot represent.
       // Source mode remains available through the preview's existing control.
       setIncompatible(true)
+      props.onSourceOnlyChange?.(true)
     }
   }
   onSettled(initialize)
@@ -172,6 +179,7 @@ export default function DocumentEditor(props: {
         instance.destroy()
         setEditor(undefined)
         setIncompatible(true)
+        props.onSourceOnlyChange?.(true)
       }
     }
   )
@@ -211,13 +219,27 @@ export default function DocumentEditor(props: {
         when={!incompatible()}
         fallback={
           <>
-            <p class="doc-compatibility" role="status">
-              {t(
-                msg(
-                  "This document includes formatting that needs source editing. Open Source to edit it without losing content."
-                )
-              )}
-            </p>
+            <Show when={props.onEditSource}>
+              <div class="doc-compatibility">
+                <p role="status">
+                  {t(
+                    msg(
+                      "This document can't be edited here without losing some of its formatting. Edit the file source instead."
+                    )
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && event.repeat)
+                      event.preventDefault()
+                  }}
+                  onClick={() => props.onEditSource?.()}
+                >
+                  {t(msg("Show file source"))}
+                </button>
+              </div>
+            </Show>
             <MarkdownWysiwygEditor
               {...props}
               ariaLabel={t(msg("Document content"))}

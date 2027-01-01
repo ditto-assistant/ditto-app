@@ -21366,7 +21366,7 @@
   "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, description, and tool access here.": "此 Ditto 使用其他成员拥有的上下文。其主题、记忆和备注由该成员管理。你可以在此编辑其名称、描述和工具访问权限。",
   "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, details, and tool access here.": "此 Ditto 使用其他成员拥有的上下文。其主题、记忆和备注由该成员管理。你可以在此编辑其名称、详细信息和工具访问权限。",
   "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": "此文档包含来自 {{hosts}} 的图片。要将它们添加到 PDF，Ditto 需要从那里加载。",
-  "This document includes formatting that needs source editing. Open Source to edit it without losing content.": "此文档包含需要编辑源内容的格式。打开“源文件”进行编辑，以免丢失内容。",
+  "This document can't be edited here without losing some of its formatting. Edit the file source instead.": "在此处编辑此文档会丢失部分格式。请改为编辑文件源代码。",
   "This document is not ready yet. Try again in a moment.": "此文档尚未准备就绪。请稍后再试。",
   "This document is too large for one edit. Select a smaller section.": "此文档过大，无法一次编辑。请选择较小的部分。",
   "This document revision is saved in {0} and opens in Files.": "此文档修订版本已保存到 {0}，并在“文件”中打开。",

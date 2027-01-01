@@ -2602,6 +2602,55 @@ describe("FilePreview", () => {
     expect(mocks.update).not.toHaveBeenCalled()
   })
 
+  it("labels a document it can't edit on the page and leads to its source", async () => {
+    const content = "<p><mark>Preserve this highlight</mark></p>"
+    mocks.readAccessor.mockReturnValue({
+      ...mocks.read,
+      data: { artifact, content, revision: 3 },
+    })
+    renderPreview()
+
+    const note = (
+      await screen.findByText(/can't be edited here without losing/)
+    ).closest<HTMLElement>(".doc-compatibility")!
+    expect(screen.getByText("Read-only")).toBeVisible()
+    expect(screen.queryByText("Editing")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Edit with Ditto" })).toBeNull()
+
+    fireEvent.click(
+      within(note).getByRole("button", { name: "Show file source" })
+    )
+    await waitFor(() =>
+      expect(screen.getByDisplayValue(content)).not.toHaveAttribute("readonly")
+    )
+    expect(screen.queryByText("Read-only")).toBeNull()
+    expect(screen.getByText("Editing")).toBeVisible()
+    const back = screen.getByRole("button", { name: "Show visual editor" })
+    await waitFor(() => expect(back).toHaveFocus())
+
+    fireEvent.click(back)
+    expect(
+      await screen.findByText(/can't be edited here without losing/)
+    ).toBeVisible()
+    expect(screen.getByText("Read-only")).toBeVisible()
+  })
+
+  it("doesn't tell someone who can't edit the file how to edit it", async () => {
+    mocks.readAccessor.mockReturnValue({
+      ...mocks.read,
+      data: {
+        artifact: { ...artifact, editable: false },
+        content: "<p><mark>Preserve this highlight</mark></p>",
+        revision: 3,
+      },
+    })
+    renderPreview()
+
+    expect(await screen.findByText("Preserve this highlight")).toBeVisible()
+    expect(screen.getByText("Read-only")).toBeVisible()
+    expect(screen.queryByText(/can't be edited here/)).toBeNull()
+  })
+
   it.each(["initial", "replacement"])(
     "recovers the visual editor after an incompatible %s document",
     async (entry) => {
@@ -2629,7 +2678,7 @@ describe("FilePreview", () => {
       }
       expect(
         await screen.findByText(
-          /This document includes formatting that needs source editing\./
+          /This document can't be edited here without losing/
         )
       ).toBeVisible()
       expect(
@@ -2655,7 +2704,11 @@ describe("FilePreview", () => {
       expect(
         within(recovered).getByRole("heading", { name: "Compatible document" })
       ).toBeVisible()
-      expect(screen.queryByText(/includes formatting that needs/)).toBeNull()
+      expect(screen.queryByText(/can't be edited here/)).toBeNull()
+      expect(screen.queryByText("Read-only")).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Switch to reading mode" })
+      ).toBeVisible()
       expect(
         screen.queryByRole("button", { name: "Save" })
       ).not.toBeInTheDocument()

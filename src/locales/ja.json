@@ -21366,7 +21366,7 @@
   "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, description, and tool access here.": "このDittoは、別のメンバーが所有するコンテキストを使用しています。対象、メモリ、メモはそのメンバーが管理しています。ここで名前、説明、ツールへのアクセスを編集できます。",
   "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, details, and tool access here.": "このDittoは、別のメンバーが所有するコンテキストを使用しています。対象、メモリ、メモはそのメンバーが管理しています。ここで名前、詳細、ツールへのアクセスを編集できます。",
   "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": "このドキュメントには {{hosts}} の画像が含まれています。PDF に追加するには、Ditto がそこから画像を読み込む必要があります。",
-  "This document includes formatting that needs source editing. Open Source to edit it without losing content.": "このドキュメントには、ソースの編集が必要な書式が含まれています。内容を失わずに編集するには、［ソースを開く］を選択してください。",
+  "This document can't be edited here without losing some of its formatting. Edit the file source instead.": "このドキュメントをここで編集すると、書式の一部が失われます。代わりにファイルのソースを編集してください。",
   "This document is not ready yet. Try again in a moment.": "このドキュメントはまだ準備中です。しばらくしてからもう一度お試しください。",
   "This document is too large for one edit. Select a smaller section.": "このドキュメントは1回の編集には大きすぎます。より小さい範囲を選択してください。",
   "This document revision is saved in {0} and opens in Files.": "このドキュメントのリビジョンは{0}に保存されており、ファイルで開きます。",
