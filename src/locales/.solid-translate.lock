@@ -99389,6 +99389,22 @@
     "{{count}} Ditto Code tasks": {
       "hash": "f47a5f8289c47a8a",
       "source": "{{count}} Ditto Code tasks"
+    },
+    "Publishing {{name}}": {
+      "hash": "84a2e9533c0ded34",
+      "source": "Publishing {{name}}"
+    },
+    "{{name}} is live": {
+      "hash": "c2add20ccec225b5",
+      "source": "{{name}} is live"
+    },
+    "The link is on your clipboard.": {
+      "hash": "022fc514a7138df6",
+      "source": "The link is on your clipboard."
+    },
+    "This can take a minute. We'll tell you when it's live.": {
+      "hash": "0bdcf45c451bf741",
+      "source": "This can take a minute. We'll tell you when it's live."
     }
   }
 }

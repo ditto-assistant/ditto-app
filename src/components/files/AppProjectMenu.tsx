@@ -44,7 +44,16 @@ export default function AppProjectMenu(props: {
           disabled={deploying()}
           onSelect={() => void directory.publishProject(props.project)}
         >
-          {props.project.serviceURL ? <T>Publish changes</T> : <T>Publish</T>}
+          <Show
+            when={!deploying()}
+            fallback={
+              <span role="status">
+                <T>Publishing…</T>
+              </span>
+            }
+          >
+            {props.project.serviceURL ? <T>Publish changes</T> : <T>Publish</T>}
+          </Show>
         </DropdownMenuItem>
         <Show when={props.project.serviceURL && directory.appDomainsEnabled()}>
           <DropdownMenuItem

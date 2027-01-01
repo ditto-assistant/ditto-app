@@ -284,6 +284,19 @@ export async function copyDeployedAppLink(
 }
 
 /**
+ * Copies the link of an app that was just published, if anyone can open it.
+ * Nobody clicked Copy, so this stays quiet: false means that the browser
+ * refused, or that the app is (or may be) private to its Space.
+ */
+export async function copyPublishedAppLink(
+  serviceUrl: string
+): Promise<boolean> {
+  const target = await resolveDeployedAppTarget(serviceUrl)
+  if (!target || target.unverified || target.url !== serviceUrl) return false
+  return copyTextToClipboard(serviceUrl, { unprompted: true })
+}
+
+/**
  * Opens a deployed app outside Ditto. In a browser the tab is opened
  * synchronously (inside the click) so popup blockers allow it, then pointed at
  * the resolved URL. The desktop and mobile apps hand the resolved URL to the

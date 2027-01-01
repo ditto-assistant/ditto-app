@@ -15,7 +15,13 @@ import {
   snapshot,
   useContext,
 } from "solid-js"
-import { toast } from "@/lib/toast"
+import { toast, type ToastId } from "@/lib/toast"
+import {
+  copyDeployedAppLink,
+  copyPublishedAppLink,
+  openDeployedAppInNewTab,
+} from "@/lib/deployedAppUrl"
+import { queryClient } from "@/lib/queryClient"
 import { msg, useT } from "@/i18n"
 import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
@@ -632,8 +638,42 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return target !== null && publishingKeys.has(projectPublishKey(target))
   }
 
+  // Turns the "Publishing" notice into the finished one. It stays in the bell,
+  // and shows wherever in Ditto the person is by then. The id belongs to the
+  // account that published: after an account switch, toast drops the update.
+  const announcePublished = async (
+    id: ToastId,
+    name: string,
+    serviceUrl: string
+  ): Promise<void> => {
+    const announce = (linkCopied: boolean) =>
+      toast.success(t(msg("{{name}} is live"), { name }), {
+        id,
+        description: linkCopied
+          ? t(msg("The link is on your clipboard."))
+          : undefined,
+        retention: "history",
+        duration: 15_000,
+        action: serviceUrl
+          ? {
+              label: t(msg("Open app")),
+              onClick: () => void openDeployedAppInNewTab(serviceUrl, t),
+            }
+          : undefined,
+        cancel: serviceUrl
+          ? {
+              label: t(msg("Copy link")),
+              onClick: () => void copyDeployedAppLink(serviceUrl, t),
+            }
+          : undefined,
+      })
+    announce(false)
+    if (serviceUrl && (await copyPublishedAppLink(serviceUrl))) announce(true)
+  }
+
   const publishProjectTarget = async (
-    target: SiteAppDomainTarget
+    target: SiteAppDomainTarget,
+    name: string
   ): Promise<void> => {
     if (!projectScopeMatches(target)) return
     const key = projectPublishKey(target)
@@ -641,13 +681,33 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     publishingKeys.add(key)
     setPublishRevision((revision) => revision + 1)
     const workspaceLabel = activeGraph().label
+    const notice = toast.loading(t(msg("Publishing {{name}}"), { name }), {
+      description: t(
+        msg("This can take a minute. We'll tell you when it's live.")
+      ),
+      // Out of the way after a moment; it waits in the bell.
+      duration: 6000,
+    })
     try {
-      await redeployAgentApp(target.userId, target.projectDir, target.kgID)
-      if (!projectScopeMatches(target)) return
-      await projectsQuery.refetch()
-      if (projectScopeMatches(target)) toast.success(t(msg("App published")))
+      const { serviceUrl } = await redeployAgentApp(
+        target.userId,
+        target.projectDir,
+        target.kgID
+      )
+      if (user()?.uid !== target.userId) return
+      void announcePublished(notice, name, serviceUrl)
+      // An open preview of the project gets its Live app bar.
+      void queryClient.invalidateQueries({
+        queryKey: ["agent-artifact"],
+        predicate: (query) =>
+          (query.state.data as AgentArtifact | undefined)?.metadata
+            ?.projectDir === target.projectDir,
+      })
+      if (projectScopeMatches(target)) await projectsQuery.refetch()
     } catch (error) {
-      if (!projectScopeMatches(target)) return
+      if (user()?.uid !== target.userId) return
+      // notifyError files a notice of its own; it can't replace this one.
+      toast.dismiss(notice)
       notifyError(error, t, {
         operation: t(msg("Couldn't publish the app")),
         where: t(msg("Library")),
@@ -686,7 +746,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             toast.error(t(msg("This workspace is read-only.")))
             return false
           }
-          return publishProjectTarget(target)
+          return publishProjectTarget(target, name)
         },
       })
     } finally {
@@ -697,7 +757,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const publishProject = async (project: ProjectSummary): Promise<void> => {
     const target = appProjectTarget(project)
-    if (target) await publishProjectTarget(target)
+    if (target) await publishProjectTarget(target, project.name)
   }
 
   const openAppDomains = (project: ProjectSummary): void => {

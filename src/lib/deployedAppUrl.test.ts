@@ -83,7 +83,7 @@ function selectAccount(uid: string | null) {
 }
 const copyText = vi.fn()
 vi.mock("@/lib/clipboard", () => ({
-  copyTextToClipboard: (text: string) => copyText(text),
+  copyTextToClipboard: (...args: unknown[]) => copyText(...args),
 }))
 const t = ((text: string) => text) as unknown as Parameters<
   typeof import("./deployedAppUrl").openDeployedAppInNewTab
@@ -92,6 +92,7 @@ const t = ((text: string) => text) as unknown as Parameters<
 const {
   deployedAppServiceName,
   copyDeployedAppLink,
+  copyPublishedAppLink,
   forgetAllDeployedApps,
   forgetDeployedApp,
   openDeployedAppInNewTab,
@@ -635,5 +636,20 @@ describe("copyDeployedAppLink", () => {
     expect(toastInfo).toHaveBeenCalledWith(
       expect.stringContaining("private to its Space")
     )
+  })
+})
+
+describe("copyPublishedAppLink", () => {
+  it("copies a public app's link without taking the focus", async () => {
+    openDeployedApp.mockResolvedValue({ url: "x", access: "public" })
+    copyText.mockResolvedValue(true)
+    expect(await copyPublishedAppLink(RUN_APP)).toBe(true)
+    expect(copyText).toHaveBeenCalledWith(RUN_APP, { unprompted: true })
+  })
+
+  it("leaves the clipboard alone for an app its link can't open", async () => {
+    openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
+    expect(await copyPublishedAppLink(RUN_APP)).toBe(false)
+    expect(copyText).not.toHaveBeenCalled()
   })
 })

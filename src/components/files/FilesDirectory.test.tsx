@@ -115,6 +115,9 @@ const mocks = vi.hoisted(() => ({
   refetchArtifacts: vi.fn(),
   refetchProjects: vi.fn(),
   redeployApp: vi.fn(),
+  copyPublishedLink: vi.fn(async () => false),
+  openApp: vi.fn(),
+  copyLink: vi.fn(),
   projectRows: [] as ProjectSummary[],
   loadProject: vi.fn(),
   scope: (): {
@@ -252,6 +255,24 @@ vi.mock("@/hooks/useFeatures", () => ({
 vi.mock("@/api/agentJobs", async (original) => ({
   ...(await original<typeof import("@/api/agentJobs")>()),
   redeployAgentApp: mocks.redeployApp,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+    loading: vi.fn(),
+    dismiss: vi.fn(),
+  },
+}))
+
+vi.mock("@/lib/deployedAppUrl", async (original) => ({
+  ...(await original<typeof import("@/lib/deployedAppUrl")>()),
+  copyPublishedAppLink: mocks.copyPublishedLink,
+  openDeployedAppInNewTab: mocks.openApp,
+  copyDeployedAppLink: mocks.copyLink,
 }))
 
 vi.mock("@/lib/errors/errorInbox", async (importOriginal) => {
@@ -2567,7 +2588,7 @@ describe("FilesDirectory", () => {
         projectDir: "projects/second",
         serviceURL: "https://second.run.app",
       }
-      const pending = deferred()
+      const pending = Promise.withResolvers<{ serviceUrl: string }>()
       mocks.redeployApp.mockReturnValueOnce(pending.promise)
       const { directory } = mountDirectory()
 
@@ -2598,10 +2619,71 @@ describe("FilesDirectory", () => {
       await directory.publishProject(project)
       expect(mocks.redeployApp).toHaveBeenCalledTimes(2)
 
-      pending.resolve(null)
+      pending.resolve({ serviceUrl: "https://pilot.run.app" })
       await first
       flush()
       expect(directory.isProjectPublishing(project)).toBe(false)
+    })
+
+    it("says that a publish is running, then that it is live with its link", async () => {
+      const url = "https://pilot.run.app"
+      const pending = Promise.withResolvers<{ serviceUrl: string }>()
+      mocks.redeployApp.mockReturnValueOnce(pending.promise)
+      mocks.copyPublishedLink.mockResolvedValueOnce(true)
+      vi.mocked(toast.loading).mockReturnValueOnce("publishing")
+      const { directory } = mountDirectory()
+
+      const publishing = directory.publishProject(project)
+      expect(toast.loading).toHaveBeenCalledExactlyOnceWith(
+        `Publishing ${project.name}`,
+        expect.anything()
+      )
+      // The person moved to another workspace meanwhile: it still tells them.
+      mocks.scope = () => ({
+        uid: "user-1",
+        kgID: "other-space",
+        surface: "chat",
+      })
+      pending.resolve({ serviceUrl: url })
+      await publishing
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2))
+
+      const [title, options] = vi.mocked(toast.success).mock.calls[1]
+      expect(title).toBe(`${project.name} is live`)
+      expect(options).toMatchObject({
+        id: "publishing",
+        retention: "history",
+        description: "The link is on your clipboard.",
+      })
+      expect(mocks.copyPublishedLink).toHaveBeenCalledWith(url)
+      options?.action?.onClick?.(new MouseEvent("click"))
+      expect(mocks.openApp).toHaveBeenCalledWith(url, expect.anything())
+      options?.cancel?.onClick?.(new MouseEvent("click"))
+      expect(mocks.copyLink).toHaveBeenCalledWith(url, expect.anything())
+    })
+
+    it("doesn't claim a copied link when the browser refused it", async () => {
+      mocks.redeployApp.mockResolvedValueOnce({
+        serviceUrl: "https://pilot.run.app",
+      })
+      const { directory } = mountDirectory()
+      await directory.publishProject(project)
+      expect(toast.success).toHaveBeenCalledOnce()
+      expect(vi.mocked(toast.success).mock.calls[0][1]?.description).toBe(
+        undefined
+      )
+    })
+
+    it("keeps a finished publish from another account's notices", async () => {
+      const pending = Promise.withResolvers<{ serviceUrl: string }>()
+      mocks.redeployApp.mockReturnValueOnce(pending.promise)
+      const { directory } = mountDirectory()
+      const publishing = directory.publishProject(project)
+      mocks.scope = () => ({ uid: "user-2", kgID: "", surface: "files" })
+      pending.resolve({ serviceUrl: "https://pilot.run.app" })
+      await publishing
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(mocks.copyPublishedLink).not.toHaveBeenCalled()
     })
 
     it.each([
