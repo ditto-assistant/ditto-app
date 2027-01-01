@@ -44,6 +44,7 @@ import { archivedSessionsBaseKey, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { track } from "@/lib/analytics"
+import { agentDeleteFailure } from "@/lib/errors"
 import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -207,9 +208,9 @@ const ArchivedTabContent: Component = () => {
             entry: "settings_archive",
           })
           toast.success(t(msg("Agent deleted")))
-        } catch {
+        } catch (error) {
           releaseFocus?.()
-          toast.error(t(msg("Failed to delete agent")))
+          toast.error(agentDeleteFailure(error, t))
         }
       },
     })

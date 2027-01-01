@@ -39,7 +39,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { sharedChatAgent } from "@/components/threads/sharedChatAgent"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
-import { notifyError } from "@/lib/errors"
+import { agentDeleteFailure, notifyError } from "@/lib/errors"
 import {
   holdFocusWhileDropped,
   isFocusDropped,
@@ -1193,7 +1193,8 @@ export default function BotSidebar(props: {
       confirmLabel: t(msg("Delete forever")),
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
-      // A failure keeps the dialog open, with its own message and a retry.
+      // A failure keeps the dialog open, with this message and a retry.
+      failureMessage: (error) => agentDeleteFailure(error, t),
       onConfirm: async () => {
         await threads.deleteThread(mainThreadOf(agent), { kgID })
         leaveAgent()

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   updateThread: vi.fn(),
   deleteThread: vi.fn(),
+  toastError: vi.fn(),
   showConfirmationDialog: vi.fn(),
   state: {
     revision: (() => 0) as () => number,
@@ -155,7 +156,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
 vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
-    error: vi.fn(),
+    error: mocks.toastError,
   },
 }))
 
@@ -485,6 +486,37 @@ describe("ArchivedTabContent", () => {
     await waitFor(() =>
       expect(mocks.deleteThread).toHaveBeenCalledWith("agent-1")
     )
+  })
+
+  it.each([
+    [
+      new TypeError("Failed to fetch"),
+      "Couldn't delete the agent. Check your connection and try again.",
+    ],
+    [
+      new Error("Failed to delete thread"),
+      "Couldn't delete the agent. Try again.",
+    ],
+  ])("says what to do when a delete fails: %s", async (error, message) => {
+    mocks.state.archivedItems = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        status: "archived",
+        pinned: false,
+        metadata: null,
+        createdAt: "2026-05-12T12:00:00.000Z",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    mocks.deleteThread.mockRejectedValueOnce(error)
+    mocks.showConfirmationDialog.mockImplementation(({ onConfirm }) => {
+      onConfirm()
+    })
+    render(() => <ArchivedTabContent />)
+    await openDeleteAction()
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(message))
   })
 
   describe("keyboard focus once a row is gone (DITTO-4307)", () => {

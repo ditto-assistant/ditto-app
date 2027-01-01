@@ -22,6 +22,7 @@ export {
   errorActionLabel,
   errorPrimaryAction,
 } from "./notifyError"
+export { agentDeleteFailure } from "./agentDeleteFailure"
 export { todoLinkRefusal } from "./todoLinkRefusal"
 export { fileErrorNotification, userFacingErrorFromEntry } from "./errorInbox"
 export {
