@@ -79,7 +79,7 @@ export function useSaveAgentModel(target: Accessor<AgentModelTarget | null>) {
     if (!chat || !actor) return
     const key = [AGENT_MODEL_QUERY_KEY, chat.threadId, chat.kgId, actor.uid]
     const before = queryClient.getQueryData<AgentModel>(key)
-    if (!before) return
+    if (!before) throw new Error("The agent's model has not loaded")
     const save = ++latestSave
     void queryClient.cancelQueries({ queryKey: key })
     queryClient.setQueryData<AgentModel>(key, {

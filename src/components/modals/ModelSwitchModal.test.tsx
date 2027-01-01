@@ -537,6 +537,22 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
   })
 
+  it("offers Retry, and changes nothing, when the agent's model can't be loaded", () => {
+    mocks.agentError = true
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} agent={agent} />)
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't load this agent's model."
+    )
+    expect(screen.queryByText(/This is your account default/)).toBeNull()
+    expect(screen.queryByTestId("auto-model-control")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Alpha" }))
+    flush()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    expect(mocks.saveAgentModel).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(mocks.agentRefetch).toHaveBeenCalled()
+  })
+
   it("shows a failed save in the picker", async () => {
     mocks.agentView = agentView("ditto/auto-thorough")
     mocks.saveAgentModel.mockRejectedValue(new Error("down"))

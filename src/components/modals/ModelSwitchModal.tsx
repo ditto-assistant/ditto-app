@@ -167,12 +167,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const failure = createDialogFailure(() => props.isOpen)
   const userQuery = useUser()
   const resourceBilling = useResourceBilling(() => activeGraph().companyID)
+  const agentModelKnown = () => !agentModel.isLoading() && !agentModel.isError()
   const canWriteScope = () =>
     activeGraph().ready &&
     activeGraph().canWrite &&
     !!resourceBilling.snapshot() &&
     // Until it is known whose model this is, a pick could change the wrong one.
-    !agentModel.isLoading()
+    agentModelKnown()
   const savedKeys = useSavedKeys()
   // Pro and legacy pick anything; other plans pick Auto or a model their own
   // keys run (the backend lists only those).
@@ -761,12 +762,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           <Show
             when={agentModel.ownModel()}
             fallback={
-              <p>
-                <T>
-                  This is your account default. Changing it affects every agent
-                  that has no model of its own.
-                </T>
-              </p>
+              <Show when={!agentModel.isError()}>
+                <p>
+                  <T>
+                    This is your account default. Changing it affects every
+                    agent that has no model of its own.
+                  </T>
+                </p>
+              </Show>
             }
           >
             <p class="min-w-0">
@@ -915,7 +918,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           <Show when={props.agent}>
             <AgentModelNote />
           </Show>
-          <Show when={resourceBilling.snapshot() && !agentModel.isLoading()}>
+          <Show when={resourceBilling.snapshot() && agentModelKnown()}>
             <AutoModelControl
               class="mb-2.5"
               level={

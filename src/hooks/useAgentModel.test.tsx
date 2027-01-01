@@ -131,4 +131,10 @@ describe("useAgentModel", () => {
       expect(container).toHaveTextContent("ditto/auto-thorough")
     )
   })
+
+  it("refuses a save before the agent's model has loaded", async () => {
+    mount()
+    await expect(save("ditto/auto")).rejects.toThrow()
+    expect(server.puts).toEqual([])
+  })
 })
