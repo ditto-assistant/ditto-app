@@ -29,7 +29,7 @@ export interface PlayInput {
 }
 
 /** The apps Ditto can search and play in, by their name on disk. */
-const MUSIC_APPS = new Set(["YouTube Music"])
+const MUSIC_APPS = new Set(["YouTube Music", "TIDAL"])
 
 export const isMusicApp = (app: LauncherApp) => MUSIC_APPS.has(app.name)
 

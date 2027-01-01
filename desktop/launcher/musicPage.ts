@@ -1,10 +1,12 @@
 /**
- * Reading the window of YouTube Music, as Ditto's computer use driver reports
- * it. Pure. What the person's library holds stays on this Mac.
+ * Reading the window of a music app, as Ditto's computer use driver reports it.
+ * YouTube Music is read here and TIDAL in its own file. Pure. What the person's
+ * library holds stays on this Mac.
  */
 import type { Playlist } from "./playlists"
+import { readTidalPage } from "./tidalPage"
 
-interface Element {
+export interface Element {
   index: number
   parent: number
   role: string
@@ -14,17 +16,26 @@ interface Element {
   token: string
 }
 
+export interface ListedPlaylist extends Playlist {
+  /** The button that plays it, or empty when it has none now. */
+  play: string
+  /** Its own page, which can play it too. */
+  page?: { link: string; url: string }
+}
+
 export interface MusicPage {
   /** What was searched for, or null on any other page. */
   searched: string | null
   /** The box to search in. */
   search: string | null
   /** The button that plays the best result. */
-  best: { token: string; label: string } | null
-  /** Empty when the sidebar is folded, which doesn't list them. */
-  playlists: (Playlist & { play: string })[]
+  best: { token: string; label: string; url?: string } | null
+  /** Empty when the sidebar is folded and then doesn't list them. */
+  playlists: ListedPlaylist[]
   /** The switch that folds the sidebar away, which hides the playlists. */
   sidebar: { token: string; folded: boolean } | null
+  /** The playlist whose own page is open, and its Play button. */
+  open: { url: string; play: string | null } | null
 }
 
 const MAX_PLAYLISTS = 200
@@ -118,6 +129,8 @@ export function readMusicPage(elements: unknown): MusicPage {
   const all = parse(elements)
   const page = all.find(({ role }) => role === "AXWebArea")
   const searched = page ? searchOf(page.url) : null
+  if (page && /^https:\/\/[\w.-]+\.tidal\.com\//.test(page.url))
+    return readTidalPage(all, page.url, searched)
   const box = all.findIndex(({ role }) => role === "AXComboBox")
   // The only switch before the search box.
   const sidebar = all
@@ -131,5 +144,6 @@ export function readMusicPage(elements: unknown): MusicPage {
     sidebar: sidebar?.token
       ? { token: sidebar.token, folded: sidebar.value === "0" }
       : null,
+    open: null,
   }
 }
