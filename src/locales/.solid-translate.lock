@@ -99009,6 +99009,30 @@
     "New rows follow their columns’ alignment, and line breaks in cells stay within the Markdown table. Table cells also have consistent spacing around their text.": {
       "hash": "252fb0dda7808917",
       "source": "New rows follow their columns’ alignment, and line breaks in cells stay within the Markdown table. Table cells also have consistent spacing around their text."
+    },
+    "Keep your place in the Google service picker": {
+      "source": "Keep your place in the Google service picker",
+      "hash": "18efbbe7d693b585"
+    },
+    "Preserve focus and selections while choosing services": {
+      "source": "Preserve focus and selections while choosing services",
+      "hash": "fe7f665a1a776dd1"
+    },
+    "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress.": {
+      "source": "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress.",
+      "hash": "2c9ffb99678cf76c"
+    },
+    "Messages keep the text you typed": {
+      "hash": "585c3f590d7edaad",
+      "source": "Messages keep the text you typed"
+    },
+    "Preserve numbered lists and HTML codes": {
+      "hash": "9dec13fd31ef8964",
+      "source": "Preserve numbered lists and HTML codes"
+    },
+    "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them.": {
+      "hash": "7646d6d3f92dddce",
+      "source": "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them."
     }
   }
 }
