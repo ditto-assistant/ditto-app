@@ -188,7 +188,7 @@ export function AgentConnectionForm(props: {
       </Show>
       <Show when={!props.hideDuration}>
         <div class="space-y-1">
-          <Label>
+          <Label class="mb-2 block">
             <T>Expires</T>
           </Label>
           <div

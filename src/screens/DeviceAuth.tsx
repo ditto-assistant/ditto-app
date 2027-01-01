@@ -648,7 +648,7 @@ export default function DeviceAuth() {
             >
               <form onSubmit={handleSubmit} class="space-y-6">
                 <div class="space-y-2">
-                  <label for="device-code" class="text-sm font-medium">
+                  <label for="device-code" class="block text-sm font-medium">
                     <T>Device code</T>
                   </label>
                   <Input

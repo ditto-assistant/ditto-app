@@ -339,7 +339,10 @@ export default function RotatePassphraseDialog(
                 when={mode() === "passphrase"}
                 fallback={
                   <div class="space-y-1.5">
-                    <label for="recovery-code" class="text-sm font-medium">
+                    <label
+                      for="recovery-code"
+                      class="mb-2 block text-sm font-medium"
+                    >
                       <T>Recovery code</T>
                     </label>
                     <Input
@@ -360,7 +363,10 @@ export default function RotatePassphraseDialog(
                 }
               >
                 <div class="space-y-1.5">
-                  <label for="current-passphrase" class="text-sm font-medium">
+                  <label
+                    for="current-passphrase"
+                    class="mb-2 block text-sm font-medium"
+                  >
                     <T>Current passphrase</T>
                   </label>
                   <Input
@@ -375,7 +381,10 @@ export default function RotatePassphraseDialog(
               </Show>
 
               <div class="space-y-1.5">
-                <label for="new-passphrase" class="text-sm font-medium">
+                <label
+                  for="new-passphrase"
+                  class="mb-2 block text-sm font-medium"
+                >
                   <T>New passphrase</T>
                 </label>
                 <Input
@@ -394,7 +403,10 @@ export default function RotatePassphraseDialog(
               </div>
 
               <div class="space-y-1.5">
-                <label for="confirm-passphrase" class="text-sm font-medium">
+                <label
+                  for="confirm-passphrase"
+                  class="mb-2 block text-sm font-medium"
+                >
                   <T>Confirm new passphrase</T>
                 </label>
                 <Input

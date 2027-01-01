@@ -3243,7 +3243,7 @@ const LoginForm = (props: LoginFormProps) => {
                   <div class="space-y-2">
                     <label
                       for="login-reset-email"
-                      class="text-sm font-medium text-foreground"
+                      class="block text-sm font-medium text-foreground"
                     >
                       <T>Email</T>
                     </label>
@@ -3353,7 +3353,7 @@ const LoginForm = (props: LoginFormProps) => {
                         <div class="space-y-2">
                           <label
                             for="login-email"
-                            class="text-sm font-medium text-foreground"
+                            class="block text-sm font-medium text-foreground"
                           >
                             <T>Email</T>
                           </label>

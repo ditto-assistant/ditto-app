@@ -451,7 +451,7 @@ export const SignInSecuritySection: Component<{
           <Show when={mode() === "email"}>
             <form onSubmit={submitEmail} class="space-y-3 border-t pt-4">
               <div class="space-y-2">
-                <Label for="new-email">
+                <Label class="block" for="new-email">
                   <Show when={email()} fallback={<T>Email address</T>}>
                     <T>New email address</T>
                   </Show>

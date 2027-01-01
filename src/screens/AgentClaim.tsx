@@ -337,7 +337,10 @@ export default function AgentClaim() {
             >
               <form onSubmit={handleSubmit} class="space-y-6">
                 <div class="space-y-2">
-                  <label for="agent-claim-link" class="text-sm font-medium">
+                  <label
+                    for="agent-claim-link"
+                    class="block text-sm font-medium"
+                  >
                     <T>Claim link</T>
                   </label>
                   <div class="relative">

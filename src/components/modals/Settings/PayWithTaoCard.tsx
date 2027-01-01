@@ -1437,7 +1437,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                 </Show>
                 <Show when={mode() === "stake" && positions().length > 0}>
                   <div class="space-y-1">
-                    <Label for="pay-with-tao-origin">
+                    <Label class="mb-2 block" for="pay-with-tao-origin">
                       <T>Staked with</T>
                     </Label>
                     <select
@@ -2317,7 +2317,7 @@ const BtcliSection: Component<{
         </p>
         <CommandBlock command={btcliNewHotkeyCommand()} />
         <form class="space-y-2" onSubmit={(e) => void start(e)}>
-          <Label for="pay-with-tao-btcli-address">
+          <Label class="block" for="pay-with-tao-btcli-address">
             <T>2. Paste the payment key's address to link it:</T>
           </Label>
           <div class="flex gap-2">

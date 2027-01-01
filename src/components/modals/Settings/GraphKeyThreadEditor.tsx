@@ -98,7 +98,7 @@ const GraphKeyThreadEditor: Component<{
     >
       <div class="space-y-2">
         <div class="space-y-1">
-          <Label class="text-[11px]">
+          <Label class="mb-2 block text-[11px]">
             <T>Readable threads</T>
           </Label>
           <Input
@@ -112,7 +112,7 @@ const GraphKeyThreadEditor: Component<{
           />
         </div>
         <div class="space-y-1">
-          <Label class="text-[11px]">
+          <Label class="mb-2 block text-[11px]">
             <T>Writable threads</T>
           </Label>
           <Input

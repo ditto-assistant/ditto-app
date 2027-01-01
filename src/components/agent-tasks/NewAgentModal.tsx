@@ -253,7 +253,7 @@ export function SingleAgentTab(props: {
       </p>
 
       <div class="space-y-1.5">
-        <Label for={promptId}>
+        <Label class="mb-2 block" for={promptId}>
           <T>Task</T>
         </Label>
         <textarea
@@ -422,7 +422,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           </p>
 
           <div class="space-y-1.5">
-            <Label for={goalId}>
+            <Label class="mb-2 block" for={goalId}>
               <T>Goal</T>
             </Label>
             <textarea
@@ -446,7 +446,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           />
 
           <div class="space-y-1.5">
-            <label class="text-sm font-medium" for={maxParallelId}>
+            <label class="mb-2 block text-sm font-medium" for={maxParallelId}>
               <T>
                 Max parallel sub-agents: <Var>{maxParallel()}</Var>
               </T>

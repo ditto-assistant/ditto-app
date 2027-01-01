@@ -502,7 +502,10 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
             onSubmit={handleSignIn}
           >
             <div class="space-y-1">
-              <label class="text-xs font-medium" for="obsidian-email">
+              <label
+                class="mb-2 block text-xs font-medium"
+                for="obsidian-email"
+              >
                 <T>Obsidian account email</T>
               </label>
               <Input
@@ -516,7 +519,10 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
               />
             </div>
             <div class="space-y-1">
-              <label class="text-xs font-medium" for="obsidian-password">
+              <label
+                class="mb-2 block text-xs font-medium"
+                for="obsidian-password"
+              >
                 <T>Obsidian account password</T>
               </label>
               <Input
@@ -530,7 +536,10 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
             </div>
             <Show when={mfaRequired()}>
               <div class="space-y-1">
-                <label class="text-xs font-medium" for="obsidian-mfa">
+                <label
+                  class="mb-2 block text-xs font-medium"
+                  for="obsidian-mfa"
+                >
                   <T>2FA code</T>
                 </label>
                 <Input
@@ -592,7 +601,10 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
               }
             >
               <div class="space-y-1">
-                <label class="text-xs font-medium" for="obsidian-vault-select">
+                <label
+                  class="mb-2 block text-xs font-medium"
+                  for="obsidian-vault-select"
+                >
                   <T>Remote vault</T>
                 </label>
                 <select
@@ -620,7 +632,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
               >
                 <div class="space-y-1">
                   <label
-                    class="text-xs font-medium"
+                    class="mb-2 block text-xs font-medium"
                     for="obsidian-vault-password"
                   >
                     <T>Vault encryption password</T>

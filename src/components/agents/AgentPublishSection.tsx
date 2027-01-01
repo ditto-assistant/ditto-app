@@ -304,7 +304,10 @@ export const AgentPublishSection: Component<{
         </Show>
 
         <div class="space-y-1.5">
-          <label for="agent-publish-name" class="text-sm font-medium">
+          <label
+            for="agent-publish-name"
+            class="mb-2 block text-sm font-medium"
+          >
             <T>Public name</T>
           </label>
           <input
@@ -329,7 +332,10 @@ export const AgentPublishSection: Component<{
         </div>
 
         <div class="space-y-1.5">
-          <label for="agent-publish-description" class="text-sm font-medium">
+          <label
+            for="agent-publish-description"
+            class="mb-2 block text-sm font-medium"
+          >
             <T>Public description</T>
           </label>
           <textarea
@@ -360,7 +366,10 @@ export const AgentPublishSection: Component<{
         </div>
 
         <div class="space-y-1.5">
-          <label for="agent-publish-shared-note" class="text-sm font-medium">
+          <label
+            for="agent-publish-shared-note"
+            class="mb-2 block text-sm font-medium"
+          >
             <T>What this agent may share</T>
           </label>
           <textarea
@@ -401,7 +410,7 @@ export const AgentPublishSection: Component<{
         </div>
 
         <div class="space-y-1.5">
-          <label for="agent-publish-fee" class="text-sm font-medium">
+          <label for="agent-publish-fee" class="mb-2 block text-sm font-medium">
             <T>Fee per message (credits)</T>
           </label>
           <input
