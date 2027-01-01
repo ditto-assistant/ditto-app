@@ -315,6 +315,52 @@ describe("spreadsheet ranges", () => {
     editDimensions(book, "Sheet1", "row", 2, true)
     expect(sheet.getCell("A2").value).toBe("second")
   })
+  it("keeps column widths with their columns when one is inserted or deleted", async () => {
+    const book = newWorkbook(),
+      sheet = book.worksheets[0]
+    sheet.addRow(["a", "b", "c", "d"])
+    sheet.getColumn(3).width = 30
+    const widths = (count: number, from = sheet) =>
+      Array.from({ length: count }, (_, i) => from.getColumn(i + 1).width)
+
+    editDimensions(book, "Sheet1", "column", 2, false)
+    expect(sheet.getCell("D1").value).toBe("c")
+    expect(widths(6)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      30,
+      undefined,
+      undefined,
+    ])
+
+    editDimensions(book, "Sheet1", "column", 1, true)
+    expect(sheet.getCell("C1").value).toBe("c")
+    expect(widths(5)).toEqual([undefined, undefined, 30, undefined, undefined])
+
+    const restored = await readWorkbook(await writeWorkbook(book))
+    expect(widths(4, restored.worksheets[0])).toEqual([
+      undefined,
+      undefined,
+      30,
+      undefined,
+    ])
+
+    editDimensions(book, "Sheet1", "column", 3, true)
+    expect(widths(4)).toEqual([undefined, undefined, undefined, undefined])
+  })
+  it("keeps row heights with their rows when one is inserted or deleted", () => {
+    const book = newWorkbook(),
+      sheet = book.worksheets[0]
+    sheet.addRows([["first"], ["second"], ["third"]])
+    sheet.getRow(2).height = 40
+    const heights = () => [1, 2, 3, 4].map((row) => sheet.getRow(row).height)
+
+    editDimensions(book, "Sheet1", "row", 2, false)
+    expect(heights()).toEqual([undefined, undefined, 40, undefined])
+    editDimensions(book, "Sheet1", "row", 1, true)
+    expect(heights()).toEqual([undefined, 40, undefined, undefined])
+  })
   it("blocks structural edits when another sheet has references", () => {
     const book = newWorkbook()
     book.addWorksheet("Other").getCell("A1").value = { formula: "Sheet1!A1" }

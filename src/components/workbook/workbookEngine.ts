@@ -683,9 +683,25 @@ export function editDimensions(
     throw new Error("The worksheet is at its supported size limit.")
   if (axis === "row") {
     if (remove) sheet.spliceRows(index, 1)
-    else sheet.spliceRows(index, 0, [])
+    else {
+      sheet.spliceRows(index, 0, [])
+      // ExcelJS leaves the height of the row that was here on the new row.
+      const inserted = sheet.getRow(index) as { height?: number }
+      inserted.height = undefined
+    }
   } else {
-    if (remove) sheet.spliceColumns(index, 1)
-    else sheet.spliceColumns(index, 0, [])
+    // ExcelJS gives every column it moves a set width, so columns on the default
+    // width would shrink. Move the widths, set or not, along with their columns.
+    const widths = (sheet.columns ?? []).map((column) => column.width)
+    if (remove) {
+      sheet.spliceColumns(index, 1)
+      widths.splice(index - 1, 1)
+    } else {
+      sheet.spliceColumns(index, 0, [])
+      widths.splice(index - 1, 0, undefined)
+    }
+    sheet.columns.forEach((column, position) => {
+      column.width = widths[position]
+    })
   }
 }
