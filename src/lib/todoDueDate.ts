@@ -35,3 +35,13 @@ export function dueLabel(dueAt: string | undefined): string {
       : { year: "numeric" }),
   })
 }
+
+/** Whether a due date has passed or is today. `today` is a day as in `dueDay`. */
+export function dueUrgency(
+  dueAt: string | undefined,
+  today: string
+): "overdue" | "today" | undefined {
+  const day = dueDay(dueAt)
+  if (!day || day > today) return undefined
+  return day === today ? "today" : "overdue"
+}

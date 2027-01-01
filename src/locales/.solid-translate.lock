@@ -49746,6 +49746,14 @@
       "hash": "823aed6ed8746ae4",
       "source": "Ditto adds to-dos it finds in what you write and save. Each one shows the words it came from."
     },
+    "Due today": {
+      "hash": "19e82138c35ffb6f",
+      "source": "Due today"
+    },
+    "Overdue · {{date}}": {
+      "hash": "b85f92e1008972d2",
+      "source": "Overdue · {{date}}"
+    },
     "Due {{date}}": {
       "hash": "2f2619c3612712fa",
       "source": "Due {{date}}"

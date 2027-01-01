@@ -84,7 +84,8 @@ import {
   updateCommentEdit,
   updateTodoDraft,
 } from "@/lib/todoDrafts"
-import { dueAtForDay, dueDay, dueLabel } from "@/lib/todoDueDate"
+import { dueAtForDay, dueDay, dueLabel, dueUrgency } from "@/lib/todoDueDate"
+import { useToday } from "@/hooks/useToday"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
 // has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
@@ -315,6 +316,7 @@ function Board(props: {
   const t = useT()
   const place = untrack(() => (props.issue ? undefined : props.place))
   const roomy = useMediaQuery(ROOMY)
+  const today = useToday()
   const [offset, setOffset] = createSignal(place?.offset ?? 0)
   const board = useTodos(props.graph, offset, props.issue)
   // A link whose key can't be a to-do's is missing without asking the server.
@@ -728,6 +730,7 @@ function Board(props: {
       }}
       onDraftChange={markDraft}
       item={item()}
+      today={today()}
       wanted={statusSaves.wanted(item().id)}
       writable={editable()}
       childrenCount={childrenCount(item())}
@@ -1334,6 +1337,8 @@ function TodoCard(props: {
   onDraftChange: (id: string, active: boolean) => void
   alias: string
   item: Todo
+  /** Today's day, which decides whether the to-do is late. */
+  today: string
   /** The status just pressed, until it is saved. */
   wanted?: TodoStatus
   graph: string
@@ -1390,6 +1395,11 @@ function TodoCard(props: {
   // save, so the pressed one doesn't go away under the pointer.
   const shown = () => props.wanted ?? todoColumn(props.item.status)
   const ticked = () => shown() === "done"
+  // Only unfinished to-dos can be late.
+  const urgency = () =>
+    ticked() || shown() === "dropped"
+      ? undefined
+      : dueUrgency(props.item.dueAt, props.today)
   const openLinkForm = () => {
     setLinkProblem(undefined)
     setLinking(true)
@@ -1588,8 +1598,25 @@ function TodoCard(props: {
               </span>
             </Show>
             <Show when={dueLabel(props.item.dueAt)}>
-              <Badge variant="outline">
-                {t(msg("Due {{date}}"), { date: dueLabel(props.item.dueAt) })}
+              <Badge
+                variant={
+                  urgency() === "overdue"
+                    ? "destructive"
+                    : urgency() === "today"
+                      ? "warning"
+                      : "outline"
+                }
+                class="max-w-full shrink justify-start whitespace-normal"
+                data-testid="todo-due"
+              >
+                {urgency() === "today"
+                  ? t(msg("Due today"))
+                  : t(
+                      urgency() === "overdue"
+                        ? msg("Overdue · {{date}}")
+                        : msg("Due {{date}}"),
+                      { date: dueLabel(props.item.dueAt) }
+                    )}
               </Badge>
             </Show>
             <Show when={expanded() && props.item.origin === "extracted"}>
