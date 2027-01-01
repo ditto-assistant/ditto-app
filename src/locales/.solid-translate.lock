@@ -98721,6 +98721,14 @@
     "Smoother settings and chat history": {
       "hash": "e4abb8a6428b095c",
       "source": "Smoother settings and chat history"
+    },
+    "Keep changes made elsewhere": {
+      "hash": "4fdcd1bc13ca1c55",
+      "source": "Keep changes made elsewhere"
+    },
+    "Workflow edits now start from the latest saved version and preserve changes made elsewhere while you work. If the same part changed in both places, you can resolve the conflict before saving.": {
+      "hash": "42bd14f624d785ed",
+      "source": "Workflow edits now start from the latest saved version and preserve changes made elsewhere while you work. If the same part changed in both places, you can resolve the conflict before saving."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflows with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep changes made elsewhere",
+          "description": "Workflow edits now start from the latest saved version and preserve changes made elsewhere while you work. If the same part changed in both places, you can resolve the conflict before saving."
+        }
+      ]
+    }
+  ]
+}
