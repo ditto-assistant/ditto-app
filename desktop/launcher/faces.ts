@@ -1,6 +1,7 @@
 /**
  * Cutting the round picture of each bot or person out of a picture of the
- * app's window. Pure. The cut-outs live in memory and go only to the bar.
+ * app's window. Pure. The cut-outs stay on this Mac: they go to the bar and,
+ * sealed, to the launcher's saved lists.
  */
 import type { Frame } from "./messageField"
 
