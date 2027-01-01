@@ -207,7 +207,7 @@ describe("ChatMessage", () => {
     // Jordan speaks twice in a row: named once, second bubble is a continuation.
     expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
     expect(
-      screen.queryByRole("img", { name: "Ditto assistant message" })
+      screen.queryByRole("img", { name: "Message from Ditto" })
     ).not.toBeInTheDocument()
   })
 
@@ -268,7 +268,7 @@ describe("ChatMessage", () => {
       raw
     )
     expect(
-      screen.queryByRole("img", { name: "Ditto assistant message" })
+      screen.queryByRole("img", { name: "Message from Ditto" })
     ).not.toBeInTheDocument()
     expect(container.textContent).not.toContain("provider_user_id")
   })

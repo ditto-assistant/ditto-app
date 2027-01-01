@@ -15,6 +15,25 @@ export type ConversationPageParam =
       refreshSize?: number
     }
 
+/** Rows a history read asks for by default (see fetchConversationHistoryPage). */
+export const CONVERSATION_PAGE_SIZE = 5
+/** The most the server returns at once. */
+export const CONVERSATION_PAGE_SIZE_MAX = 20
+
+/**
+ * The size to ask for so that a refresh of `count` cached rows ends where they
+ * did: a smaller read needs several round trips, a larger one shifts every
+ * older page. Undefined for the default size.
+ */
+export function conversationRefreshSize(
+  count: number,
+  hasOlder: boolean
+): number | undefined {
+  if (count <= 0 || count > CONVERSATION_PAGE_SIZE_MAX) return
+  if (count > CONVERSATION_PAGE_SIZE) return count
+  return hasOlder && count < CONVERSATION_PAGE_SIZE ? count : undefined
+}
+
 export function oldestLoadedConversation(
   data: ConversationInfiniteData | undefined
 ): ConversationBoundary | undefined {
@@ -57,11 +76,14 @@ export function nextConversationPageParam(
   // refreshes. Never derive a cursor from a row ID.
   const cached = previous?.pages[pages.length]
   const lastID = lastPage.items.at(-1)?.id
-  if (cached?.nextCursor && lastID) {
+  if (cached && lastID) {
     const index = cached.items.findIndex((item) => item.id === lastID)
-    const remaining = cached.items.length - index - 1
-    if (remaining > 0 && remaining < 5)
-      return { cursor: lastPage.nextCursor, through, refreshSize: remaining }
+    const refreshSize = conversationRefreshSize(
+      cached.items.length - index - 1,
+      !!cached.nextCursor
+    )
+    if (refreshSize)
+      return { cursor: lastPage.nextCursor, through, refreshSize }
   }
   return { cursor: lastPage.nextCursor, through }
 }

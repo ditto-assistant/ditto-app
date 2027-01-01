@@ -67,6 +67,36 @@ describe("shared connection identity", () => {
     expect(screen.getByText("t•••••@example.com")).toBeInTheDocument()
   })
 
+  it("prevents held Enter from revealing an account email again after hiding it", async () => {
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{
+          id: "ca_a",
+          alias: "first@example.com",
+          status: "ACTIVE",
+        }}
+        fallbackLabel="Account"
+      />
+    ))
+    const toggle = screen.getByRole("button", { name: "Reveal account email" })
+    await fireEvent.click(toggle)
+    flush()
+    expect(toggle).toHaveAccessibleName("Hide account email")
+    expect(await fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+    await fireEvent.click(toggle)
+    flush()
+    const repeat = { key: "Enter", repeat: true }
+    expect(await fireEvent.keyDown(toggle, repeat)).toBe(false)
+    expect(
+      await fireEvent.keyDown(toggle, { ...repeat, isComposing: true })
+    ).toBe(true)
+    expect(await fireEvent.keyDown(toggle, { key: " ", repeat: true })).toBe(
+      true
+    )
+    expect(toggle).toHaveAccessibleName("Reveal account email")
+    expect(screen.queryByText("first@example.com")).not.toBeInTheDocument()
+  })
+
   it("resets email reveal when the account changes", () => {
     const [account, setAccount] = createSignal<ComposioConnection>({
       id: "ca_a",

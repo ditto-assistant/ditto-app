@@ -37,10 +37,12 @@ describe("ChatScroller", () => {
       const [key, setKey] = createSignal("a")
       const [fetching, setFetching] = createSignal(true)
       const [streaming, setStreaming] = createSignal(false)
+      const [locating, setLocating] = createSignal(false)
       render(() => (
         <ChatScroller
           resetKey={key()}
           loadingNewer={fetching()}
+          loadingOlder={locating()}
           isStreaming={streaming()}
         >
           <div>Cached reply</div>
@@ -73,6 +75,17 @@ describe("ChatScroller", () => {
       setStreaming(true)
       flush()
       tick(200)
+      expect(screen.queryByRole("status")).toBeNull()
+      // A jump to an older message says so even while a reply arrives.
+      setLocating(true)
+      flush()
+      expect(screen.queryByRole("status")).toBeNull()
+      tick(130)
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Loading older messages…"
+      )
+      setLocating(false)
+      flush()
       expect(screen.queryByRole("status")).toBeNull()
     } finally {
       vi.useRealTimers()

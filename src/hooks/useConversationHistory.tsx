@@ -97,8 +97,11 @@ import {
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
 import {
+  CONVERSATION_PAGE_SIZE,
+  CONVERSATION_PAGE_SIZE_MAX,
   type ConversationPageParam,
   conversationRefreshBoundary,
+  conversationRefreshSize,
   nextConversationPageParam,
   reachesConversationBoundary,
 } from "@/lib/conversationRefresh"
@@ -126,8 +129,6 @@ const CONVERSATION_GC_TIME_MS = 24 * 60 * 60 * 1000
 // return. A gap shorter than this leaves an open conversation "live": its
 // refresh runs without announcing that newer messages are loading.
 const CONVERSATION_LIVE_GAP_MS = 30 * 1000
-// Rows a history read asks for by default (see fetchConversationHistoryPage).
-const CONVERSATION_PAGE_SIZE = 5
 // Older cached pages a refresh reads alongside the head.
 const CONVERSATION_READ_AHEAD_PAGES = 3
 let anonymousRemoteStreamSequence = 0
@@ -446,7 +447,7 @@ interface ConversationContextType {
   hasUnrevealedPages: Accessor<boolean>
   fetchNextPage: () => Promise<void>
   /** Automatic paging must not cancel an in-flight conversation refresh. */
-  fetchNextPageIfIdle: (underfill?: boolean) => Promise<boolean>
+  fetchNextPageIfIdle: (underfill?: boolean, size?: number) => Promise<boolean>
   /**
    * The reader left before the older page arrived: abort that request and
    * keep the pages already held. A head refresh is never cancelled here.
@@ -1875,7 +1876,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           )
         : typeof param === "object" && param
           ? param.refreshSize
-          : undefined
+          : cursor &&
+              olderPageInFlight?.sessionID === sessionID &&
+              olderPageInFlight.graphID === graphID
+            ? olderPageInFlight.size
+            : undefined
     // An infinite query refreshes its pages one after another and commits them
     // together, so each older cached page held the newest message back by a
     // round trip. A page's cursor is the last row of the page before it, and a
@@ -1891,19 +1896,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         index++
       ) {
         const before = pages[index - 1]
-        // A page over the default size can end elsewhere on a refresh.
+        // A page over the server's limit can end elsewhere on a refresh.
         if (
           !before.items.length ||
           !before.nextCursor ||
-          (index > 1 && before.items.length > CONVERSATION_PAGE_SIZE)
+          (index > 1 && before.items.length > CONVERSATION_PAGE_SIZE_MAX)
         )
           break
         // The size nextConversationPageParam keeps for a short cached page.
         const { items, nextCursor } = pages[index]
-        const size =
-          nextCursor && items.length && items.length < CONVERSATION_PAGE_SIZE
-            ? items.length
-            : undefined
+        const size = conversationRefreshSize(items.length, !!nextCursor)
         const page = fetchConversationHistoryPage({
           refreshSize: size,
           uid,
@@ -2895,11 +2897,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   // The older page `loadMore` is waiting on; `cancelOlderPageFetch` marks it.
-  let olderPageInFlight: { cancelled: boolean } | undefined
+  let olderPageInFlight:
+    | { cancelled: boolean; graphID: string; sessionID: string; size?: number }
+    | undefined
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = async (
     throwOnError = false,
-    underfill = false
+    underfill = false,
+    size?: number
   ): Promise<boolean> => {
     const scopeKey = currentConversationScopeKey()
     const queryKey = conversationKeys.list(
@@ -2957,7 +2962,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Fetch from server AND increment visiblePageCount so new page is shown
     // (slice handles visiblePageCount > pages.length gracefully)
     setVisiblePageCount((prev) => prev + 1)
-    const attempt = { cancelled: false }
+    const attempt = {
+      cancelled: false,
+      graphID: activeConversationGraphID(),
+      sessionID: currentConversationSessionId(),
+      size,
+    }
     olderPageInFlight = attempt
     try {
       await query.fetchNextPage({ cancelRefetch: false, throwOnError })
@@ -2995,9 +3005,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return true
   }
 
-  const loadMoreIfIdle = async (underfill = false): Promise<boolean> => {
+  const loadMoreIfIdle = async (
+    underfill = false,
+    size?: number
+  ): Promise<boolean> => {
     if (isFetchingFeed()) return false
-    return loadMore(true, underfill)
+    return loadMore(true, underfill, size)
   }
 
   // DITTO-2802: an older page nobody will see is not worth finishing. Only a
@@ -3055,10 +3068,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       page.items.some((item) => item.id === oldestVisibleMessageId)
     )
     const keep = Math.max(SETTLED_FEED_PAGES, visiblePage + 1)
+    // A jump reads larger pages, so a few of them can hold as much.
+    const olderRows = pages
+      .slice(1)
+      .reduce((rows, page) => rows + page.items.length, 0)
     if (
       !feed ||
       visiblePage < 0 ||
-      Math.max(visiblePageCount(), pages.length) <= COLLAPSE_AFTER_PAGES ||
+      (Math.max(visiblePageCount(), pages.length) <= COLLAPSE_AFTER_PAGES &&
+        olderRows <= COLLAPSE_AFTER_PAGES * CONVERSATION_PAGE_SIZE) ||
       !retainNewestPages(feed, keep)
     )
       return false

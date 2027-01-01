@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep pasted profile names intact",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Review names before saving",
+          "description": "Pasting a long first or last name into your profile no longer cuts off the text before validation. You can review and edit the full name, with a clear limit shown if it is too long to save."
+        }
+      ]
+    }
+  ]
+}

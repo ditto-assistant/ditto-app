@@ -217,6 +217,8 @@ export function SettingsSectionSelector(props: {
             ["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)
           ) {
             event.preventDefault()
+            if (event.repeat && (event.key === "Enter" || event.key === " "))
+              return
             show(event.key === "ArrowUp")
           }
         }}
@@ -277,7 +279,7 @@ export function SettingsSectionSelector(props: {
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault()
-                          event.currentTarget.click()
+                          if (!event.repeat) event.currentTarget.click()
                         }
                       }}
                       onClick={() => {

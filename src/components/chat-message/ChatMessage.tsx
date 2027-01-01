@@ -964,7 +964,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           role="img"
           aria-label={
             !props.isUser
-              ? t(msg("Ditto assistant message"))
+              ? t(msg("Message from {{name}}"), {
+                  name: props.respondingAgent?.name || assistantDisplayName(),
+                })
               : isAgentMemory()
                 ? isDittoNotice({ source: props.source })
                   ? t(msg("Notification from Ditto"))

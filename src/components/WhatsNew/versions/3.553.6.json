@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat history loading under control",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated history requests",
+          "description": "Holding Enter while browsing chat history no longer triggers repeated loading requests."
+        }
+      ]
+    }
+  ]
+}
