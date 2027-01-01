@@ -46,9 +46,6 @@ html .file-preview.is-document .preview-title {
 .file-preview.is-document .preview-document-secondary {
   display: none;
 }
-.file-preview.is-document:has(.doc-compatibility) .preview-source-action {
-  display: flex;
-}
 html .preview-mobile-document-action {
   display: flex;
 }
@@ -514,9 +511,41 @@ html .file-preview .doc-page th {
   cursor: pointer;
 }
 .doc-compatibility {
-  padding: 12px 20px;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 20px;
   color: var(--app-muted);
   font-size: 13px;
+}
+.doc-compatibility button {
+  min-height: 36px;
+  border: 1px solid var(--app-line);
+  border-radius: 20px;
+  padding: 0 14px;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.doc-compatibility button:hover {
+  background: var(--app-raised);
+}
+.doc-compatibility button:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+/* The read-only page brings the chat panel's own padding, which left an empty
+   band under it. */
+.file-preview .doc-editor > .document-editor {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  background: var(--app-surface);
 }
 .doc-link-popover {
   width: min(340px, calc(100vw - 32px));
@@ -813,6 +842,9 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   display: inline;
 }
 @media (max-width: 899px), (pointer: coarse) {
+  .doc-compatibility button {
+    min-height: 44px;
+  }
   .doc-reading-zoom select,
   .doc-search-panel button,
   .doc-search-panel input,

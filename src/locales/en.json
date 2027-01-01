@@ -21385,7 +21385,7 @@
   "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, description, and tool access here.": "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, description, and tool access here.",
   "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, details, and tool access here.": "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, details, and tool access here.",
   "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.",
-  "This document includes formatting that needs source editing. Open Source to edit it without losing content.": "This document includes formatting that needs source editing. Open Source to edit it without losing content.",
+  "This document can't be edited here without losing some of its formatting. Edit the file source instead.": "This document can't be edited here without losing some of its formatting. Edit the file source instead.",
   "This document is not ready yet. Try again in a moment.": "This document is not ready yet. Try again in a moment.",
   "This document is too large for one edit. Select a smaller section.": "This document is too large for one edit. Select a smaller section.",
   "This document revision is saved in {0} and opens in Files.": "This document revision is saved in {0} and opens in Files.",

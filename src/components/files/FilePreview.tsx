@@ -290,6 +290,8 @@ export default function FilePreview(props: {
   const [draft, setDraft] = createSignal(props.target.artifact?.content || "")
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
+  // The page can show this document but not edit it; its source still can be.
+  const [sourceOnly, setSourceOnly] = createSignal(false)
   const [shareOpen, setShareOpen] = createSignal(false)
   const [domainsOpen, setDomainsOpen] = createSignal(false)
   const [discussionKey, setDiscussionKey] = createSignal<string | null>(null)
@@ -709,6 +711,7 @@ export default function FilePreview(props: {
         setViewMode("preview")
         // Cache acknowledgements and refetches must preserve the chosen mode.
         setIsEditing(true)
+        setSourceOnly(false)
         setRenaming(false)
         setSaveConflict(false)
         setSaveError("")
@@ -2077,6 +2080,19 @@ export default function FilePreview(props: {
     // artifact it was typed for and comes back when the assistant reopens.
     setAssistantPromptValue("")
   })
+  const pageReadOnly = () =>
+    !canEditContent() || (sourceOnly() && viewMode() === "preview")
+  const editSource = () => {
+    setIsEditing(true)
+    toggleViewModePreservingScroll()
+    // The note that was pressed goes away with the page. Its counterpart in
+    // the header stays, and leads back.
+    requestAnimationFrame(() =>
+      rootRef
+        ?.querySelector<HTMLElement>(".preview-source-action")
+        ?.focus({ preventScroll: true })
+    )
+  }
   const openAssistant = () => {
     const bridge = assistantBridge()
     if (!bridge || !canEditContent() || !isEditing()) return
@@ -2767,6 +2783,7 @@ export default function FilePreview(props: {
               displayKind() === "markdown" &&
               canEditContent() &&
               isEditing() &&
+              !pageReadOnly() &&
               viewMode() === "preview"
             }
           >
@@ -3002,7 +3019,7 @@ export default function FilePreview(props: {
 
         <div class="preview-actions">
           <Show when={displayKind() === "markdown" && canEditContent()}>
-            <Show when={isEditing() && status()}>
+            <Show when={(isEditing() || pageReadOnly()) && status()}>
               {(label) => (
                 <span
                   class="preview-status is-edit-status"
@@ -3019,6 +3036,8 @@ export default function FilePreview(props: {
                 </span>
               )}
             </Show>
+          </Show>
+          <Show when={displayKind() === "markdown" && !pageReadOnly()}>
             <button
               type="button"
               class="preview-edit-mode"
@@ -3042,8 +3061,11 @@ export default function FilePreview(props: {
               </span>
             </button>
           </Show>
-          <Show when={displayKind() === "markdown" && !canEditContent()}>
-            <span class="preview-edit-mode is-readonly">
+          <Show when={displayKind() === "markdown" && pageReadOnly()}>
+            <span
+              class="preview-edit-mode is-readonly"
+              title={t(msg("Read-only"))}
+            >
               <Eye size={17} aria-hidden="true" />
               <span class="preview-edit-mode__label">
                 {t(msg("Read-only"))}
@@ -3055,6 +3077,7 @@ export default function FilePreview(props: {
               displayKind() === "markdown" &&
               canEditContent() &&
               isEditing() &&
+              !pageReadOnly() &&
               viewMode() === "preview"
             }
           >
@@ -3078,7 +3101,8 @@ export default function FilePreview(props: {
                 "preview-action preview-source-action",
                 {
                   "is-active": viewMode() === "source",
-                  "preview-document-secondary": displayKind() === "markdown",
+                  "preview-document-secondary":
+                    displayKind() === "markdown" && !sourceOnly(),
                 },
               ]}
               aria-pressed={viewMode() === "source" ? "true" : "false"}
@@ -3551,6 +3575,8 @@ export default function FilePreview(props: {
                   imageHydrationToken={artifactImageHydrationToken()}
                   canEdit={canEditContent() && isEditing()}
                   showToolbar={canEditContent() && isEditing()}
+                  onSourceOnlyChange={setSourceOnly}
+                  onEditSource={canEditContent() ? editSource : undefined}
                   resolveArtifactImageURL={resolveArtifactImageURL}
                   loadArtifactImageURL={loadArtifactImageURL}
                 />

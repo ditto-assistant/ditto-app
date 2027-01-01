@@ -29998,9 +29998,9 @@
       "hash": "5f0edc06face38cd",
       "source": "This Ditto uses context owned by another member. Its subjects, memories, and notes are managed by that member. You can edit its name, details, and tool access here."
     },
-    "This document includes formatting that needs source editing. Open Source to edit it without losing content.": {
-      "hash": "c28f5092fc4996c0",
-      "source": "This document includes formatting that needs source editing. Open Source to edit it without losing content."
+    "This document can't be edited here without losing some of its formatting. Edit the file source instead.": {
+      "hash": "50969b4ab9c146d3",
+      "source": "This document can't be edited here without losing some of its formatting. Edit the file source instead."
     },
     "This file changed elsewhere. Choose which version to keep.": {
       "hash": "2520aafd101cd943",
