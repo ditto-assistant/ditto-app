@@ -486,8 +486,8 @@ describe("Models settings controls", () => {
       expect(
         screen.queryByRole("switch", { name: "Toggle Fusion mode" })
       ).toBeNull()
-      const auto = screen.getByRole("switch", { name: "Auto" })
-      expect(auto).toHaveAttribute("aria-checked", "true")
+      const auto = screen.getByRole("button", { name: "Auto" })
+      expect(auto).toHaveAttribute("aria-pressed", "true")
       expect(
         screen.getByText("Auto stays enabled on your plan.")
       ).toBeInTheDocument()
@@ -778,10 +778,10 @@ describe("Models settings controls", () => {
       mocks.desktop = desktop
       render(() => <ModelPreferencesModal />)
       flush()
-      const auto = screen.getByRole("switch", { name: "Auto" })
+      const auto = screen.getByRole("button", { name: "Auto" })
       const options = screen.getByRole("button", { name: "Model options" })
       expect(auto).toBeVisible()
-      expect(auto).toHaveAttribute("aria-checked", "false")
+      expect(auto).toHaveAttribute("aria-pressed", "false")
       expect(options).toHaveAttribute("aria-expanded", "false")
       expect(auto.closest("#model-setup-options")).toBeNull()
 
@@ -803,7 +803,7 @@ describe("Models settings controls", () => {
         hasNext: false,
         fetchingNext: false,
       })
-      expect(screen.getByRole("switch", { name: "Auto" })).toBe(auto)
+      expect(screen.getByRole("button", { name: "Auto" })).toBe(auto)
       expect(auto).toBeVisible()
       mocks.writeCatalog!({
         models: [],
@@ -812,18 +812,18 @@ describe("Models settings controls", () => {
         hasNext: false,
         fetchingNext: false,
       })
-      expect(screen.getByRole("switch", { name: "Auto" })).toBe(auto)
+      expect(screen.getByRole("button", { name: "Auto" })).toBe(auto)
       expect(auto).toBeVisible()
     }
   )
 
-  it("saves Auto levels, restores the choice on remount, and turns it off", () => {
+  it("saves Auto levels and restores the choice on remount", () => {
     mocks.updatePreferences({
       mainModel: DEFAULT_MANUAL_MODEL,
       reasoningEffort: DEFAULT_MANUAL_REASONING,
     })
     const view = render(() => <ModelPreferencesModal />)
-    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }))
     flush()
     expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
       mainModel: "ditto/auto-balanced",
@@ -845,27 +845,19 @@ describe("Models settings controls", () => {
     view.unmount()
     render(() => <ModelPreferencesModal />)
     flush()
-    expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
-      "aria-checked",
+    expect(screen.getByRole("button", { name: "Auto" })).toHaveAttribute(
+      "aria-pressed",
       "true"
     )
     expect(screen.getByRole("radio", { name: "Thorough" })).toHaveAttribute(
       "aria-checked",
       "true"
     )
-    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    // Tapping it again keeps it: a model from the list is what replaces it.
+    mocks.updatePreferences.mockClear()
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }))
     flush()
-    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
-      mainModel: DEFAULT_MANUAL_MODEL,
-      reasoningEffort: DEFAULT_MANUAL_REASONING,
-    })
-    expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
-      "aria-checked",
-      "false"
-    )
-    expect(
-      screen.queryByRole("radiogroup", { name: "How Auto chooses" })
-    ).toBeNull()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
   })
 
   it("renders each named action as one semantic button without nested buttons", () => {

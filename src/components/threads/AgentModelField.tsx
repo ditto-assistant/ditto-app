@@ -355,13 +355,12 @@ export const AgentModelField: Component<{
               <div class="space-y-3">
                 <AutoModelControl
                   // What the agent runs on, its own choice or the account's, so
-                  // the switch agrees with the row above.
+                  // the choice agrees with the row above.
                   level={autoLevelOf(current().model)}
-                  offByPickingModel
                   lockedToAuto={pickAccess() === "locked"}
                   teeOnly={teeOnly()}
                   onChange={(level) => {
-                    if (level) choose(autoModelId(level))
+                    choose(autoModelId(level))
                   }}
                   description={t(
                     msg("Ditto picks the model for each message to this agent")

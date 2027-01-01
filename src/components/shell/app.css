@@ -13548,10 +13548,10 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .composer-context-deck[data-layout="model"] {
     /* Deck chrome (padding + the 44px toolbar row) plus the drawer's own
        padding and section label, then 48px per reasoning row. The floor fits
-       the Model column (label + two-line "Choose model" button), which is
-       taller than a single reasoning row. */
+       the Model column (label, Auto and the two-line "Choose model" button),
+       which is taller than two reasoning rows. */
     height: min(
-      max(calc(112px + var(--app-model-drawer-rows, 2) * 48px), 180px),
+      max(calc(112px + var(--app-model-drawer-rows, 2) * 48px), 228px),
       52vh
     );
     max-height: min(52vh, 380px);
@@ -13640,6 +13640,23 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   align-items: center;
   column-gap: 9px !important;
   row-gap: 3px !important;
+}
+
+.composer-context-menu-item.composer-auto-choice {
+  display: grid !important;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  align-items: center;
+  column-gap: 9px !important;
+  font-weight: 600 !important;
+}
+
+.composer-auto-choice > .composer-model-choice-logo {
+  grid-row: 1;
+}
+
+.composer-context-menu-item[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default !important;
 }
 
 .composer-model-choice-logo {
@@ -14422,7 +14439,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   }
 
   /* A quiet disclosure row, not a heading: most people never open it. */
-  .product-shell .mobile-command-region .model-picker-payment-toggle {
+  .product-shell .mobile-command-region .model-picker-more-toggle {
     color: var(--app-muted, var(--muted-foreground));
     font-size: 13px;
     font-weight: 500;

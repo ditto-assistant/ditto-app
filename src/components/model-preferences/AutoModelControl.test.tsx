@@ -41,7 +41,7 @@ describe("AutoModelControl", () => {
     const change = vi.fn()
     render(() => <AutoModelControl level="quick" disabled onChange={change} />)
     flush()
-    const toggle = screen.getByRole("switch", { name: "Auto" })
+    const toggle = screen.getByRole("button", { name: "Auto" })
     expect(toggle).toHaveAttribute("aria-disabled", "true")
     expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
     const balanced = screen.getByRole("radio", { name: "Balanced" })
@@ -62,13 +62,18 @@ describe("AutoModelControl", () => {
     flush()
 
     // Named by its visible label (WCAG 2.5.3), described by the line under it.
-    const toggle = screen.getByRole("switch", { name: "Auto" })
+    const toggle = screen.getByRole("button", { name: "Auto" })
     expect(toggle).toHaveAccessibleDescription(
       "Ditto picks the model for each message"
     )
-    expect(toggle).toHaveAttribute("aria-checked", "false")
-    // The level choice is not offered until Auto is on.
-    expect(screen.queryByRole("radiogroup")).toBeNull()
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    // Every level is one tap away too, and none claims to be in use.
+    for (const radio of screen.getAllByRole("radio"))
+      expect(radio).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByRole("radio", { name: "Balanced" })).toHaveAttribute(
+      "tabindex",
+      "0"
+    )
 
     fireEvent.click(toggle)
     flush()
@@ -160,65 +165,77 @@ describe("AutoModelControl", () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it("turns off from any level", () => {
+  it("goes straight to a level while a model is in use", () => {
     const onChange = vi.fn()
-    render(() => <AutoModelControl level="balanced" onChange={onChange} />)
-    flush()
-
-    fireEvent.click(screen.getByRole("switch"))
-    flush()
-
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(undefined)
-  })
-
-  it("offers no off action where no model chosen is Auto too", () => {
-    const [level, setLevel] = createSignal<AutoLevel | undefined>("quick")
-    const onChange = vi.fn((next: AutoLevel | undefined) => setLevel(next))
+    const onPick = vi.fn()
     render(() => (
-      <AutoModelControl level={level()} onChange={onChange} offByPickingModel />
+      <AutoModelControl level={undefined} onChange={onChange} onPick={onPick} />
     ))
     flush()
-    const toggle = screen.getByRole("switch", { name: "Auto" })
 
-    // On, and said to be unavailable rather than removed: it keeps focus.
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-    expect(toggle).toHaveAttribute("aria-disabled", "true")
-    expect(toggle).not.toBeDisabled()
-    expect(toggle).toHaveAccessibleDescription(
-      /To use one model every time, pick it from the list\./
-    )
-
-    fireEvent.click(toggle)
-    flush()
-
-    expect(onChange).not.toHaveBeenCalled()
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-
-    // The level can still be changed.
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
     flush()
+
     expect(onChange).toHaveBeenCalledExactlyOnceWith("thorough")
+    expect(onPick).toHaveBeenCalledOnce()
   })
 
-  it("still turns Auto back on there once a model has been picked", () => {
+  it("is done after one tap, also when Auto was already in use, but never turns off", () => {
     const onChange = vi.fn()
+    const onPick = vi.fn()
+    render(() => (
+      <AutoModelControl level="quick" onChange={onChange} onPick={onPick} />
+    ))
+    flush()
+    const auto = screen.getByRole("button", { name: "Auto" })
+    expect(auto).toHaveAttribute("aria-pressed", "true")
+
+    fireEvent.click(auto)
+    flush()
+    expect(onPick).toHaveBeenCalledOnce()
+    expect(onChange).not.toHaveBeenCalled()
+
+    // Arrow keys try levels on the way to one, so they are not the last word.
+    fireEvent.keyDown(screen.getByRole("radio", { name: "Quick" }), {
+      key: "ArrowRight",
+    })
+    flush()
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("balanced")
+    expect(onPick).toHaveBeenCalledOnce()
+  })
+
+  it("does not finish a pick while access is pending", () => {
+    const onPick = vi.fn()
     render(() => (
       <AutoModelControl
         level={undefined}
-        onChange={onChange}
-        offByPickingModel
+        disabled
+        onChange={vi.fn()}
+        onPick={onPick}
       />
     ))
     flush()
-    const toggle = screen.getByRole("switch", { name: "Auto" })
-
-    expect(toggle).toHaveAttribute("aria-checked", "false")
-    expect(toggle).not.toHaveAttribute("aria-disabled")
-
-    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Quick" }))
     flush()
+    expect(onPick).not.toHaveBeenCalled()
+  })
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith("balanced")
+  it("leaves the explanations out when compact, except what TEE-only mode means", () => {
+    const [teeOnly, setTeeOnly] = createSignal(false)
+    render(() => (
+      <AutoModelControl
+        level="quick"
+        compact
+        teeOnly={teeOnly()}
+        onChange={vi.fn()}
+      />
+    ))
+    flush()
+    expect(screen.queryByText("How Auto works")).toBeNull()
+    setTeeOnly(true)
+    flush()
+    expect(screen.getByText(/TEE-only mode is active/)).toBeInTheDocument()
   })
 
   it("describes what it picks a model for when that is not a chat message", () => {
@@ -232,7 +249,7 @@ describe("AutoModelControl", () => {
     flush()
 
     expect(
-      screen.getByRole("switch", { name: "Auto" })
+      screen.getByRole("button", { name: "Auto" })
     ).toHaveAccessibleDescription(
       "Ditto picks the model each time this step runs"
     )

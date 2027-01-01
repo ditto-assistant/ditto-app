@@ -3843,14 +3843,11 @@ const StepModelField: Component<{
         <Show when={show()}>
           <AutoModelControl
             level={autoLevel()}
-            // No model chosen is Auto too, so the switch has no "off" to
-            // write: a step leaves Auto when a model is picked below.
-            offByPickingModel
             teeOnly={teeOnly()}
             lockedToAuto={!!modelBilling.snapshot() && autoOnly()}
             disabled={!modelBilling.snapshot() && !modelBilling.query.isError}
             onChange={(level) => {
-              if (level) props.onSelect(autoModelId(level))
+              props.onSelect(autoModelId(level))
             }}
             description={t(
               msg("Ditto picks the model each time this step runs")

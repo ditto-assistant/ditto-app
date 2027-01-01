@@ -315,7 +315,15 @@ import {
   CONVERSATION_START_HOME,
   type ConversationStart,
 } from "@/lib/conversationStart"
-import { isAutoModel } from "@/lib/autoModel"
+import {
+  AUTO_LEVEL_NAMES,
+  AUTO_LEVELS,
+  type AutoLevel,
+  autoLevelOf,
+  autoModelId,
+  DEFAULT_AUTO_LEVEL,
+  isAutoModel,
+} from "@/lib/autoModel"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
 import {
@@ -337,7 +345,8 @@ import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { manualModelAccess } from "@/api/billingResources"
 import { useSavedKeys } from "@/hooks/useKeyStorage"
-import { useAgentModel } from "@/hooks/useAgentModel"
+import { SiDittoRouter } from "@/lib/brand-icons"
+import { useAgentModel, useSaveAgentModel } from "@/hooks/useAgentModel"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -1873,6 +1882,41 @@ export default function SendMessage(props: SendMessageProps) {
         ? `Reasoning set to ${effort === "xhigh" ? "X-High" : effort}`
         : "Reasoning set to automatic"
     )
+  }
+  const saveAgentModel = useSaveAgentModel(agentModelTarget)
+  // Fusion answers in place of the chosen model, Auto included.
+  const currentAutoLevel = () =>
+    fusion.enabled() ? undefined : autoLevelOf(currentModelName())
+  // Until it is known whose model this is, a pick could change the wrong one.
+  const canChooseAuto = () =>
+    activeGraph().ready &&
+    activeGraph().canWrite &&
+    !preferences.isLoading &&
+    !preferences.isError &&
+    !agentModel.isLoading() &&
+    !agentModel.isError()
+  const chooseAuto = (level: AutoLevel) => {
+    if (!canChooseAuto()) return
+    if (currentAutoLevel() !== level) {
+      track("settings", { action: "update", context: "model" })
+      triggerHaptic(HapticPattern.Light)
+      if (agentModel.ownModel()) {
+        saveAgentModel(autoModelId(level)).catch((error: unknown) =>
+          notifyError(error, t, {
+            operation: t(msg("Couldn't change this agent's model")),
+            where: "composer.auto",
+          })
+        )
+      } else {
+        if (fusion.enabled()) fusion.setEnabled(false)
+        // Auto chooses how long to think, so no effort is left over.
+        preferences.updatePreferences({
+          mainModel: autoModelId(level),
+          reasoningEffort: "",
+        })
+      }
+    }
+    closeModelDrawer()
   }
   const currentModelAriaLabel = createMemo(() => {
     if (fusion.enabled() && fusion.count() > 0) {
@@ -12743,7 +12787,9 @@ export default function SendMessage(props: SendMessageProps) {
                     data-layout={composerLayout()}
                     style={{
                       "--app-model-drawer-rows": Math.ceil(
-                        (availableReasoningLevels().length + 1) / 3
+                        (currentAutoLevel() === undefined
+                          ? availableReasoningLevels().length + 1
+                          : AUTO_LEVELS.length) / 3
                       ),
                     }}
                     aria-hidden={composerLayout() === "idle" ? "true" : "false"}
@@ -12970,65 +13016,138 @@ export default function SendMessage(props: SendMessageProps) {
                       }
                       inert={composerLayout() !== "model" ? true : undefined}
                     >
-                      <div class="composer-model-drawer-section">
-                        <div class="composer-context-menu-label">
-                          Reasoning effort
-                        </div>
-                        <div
-                          class="composer-reasoning-options"
-                          role="group"
-                          aria-label="Reasoning effort"
-                        >
-                          <button
-                            type="button"
-                            role="menuitemradio"
-                            class="composer-context-menu-item"
-                            aria-checked={
-                              currentReasoningEffort() === "" ? "true" : "false"
-                            }
-                            tabindex={composerLayout() === "model" ? 0 : -1}
-                            onClick={() => {
-                              updateReasoningEffort("")
-                              closeModelDrawer()
-                            }}
+                      <Show
+                        when={currentAutoLevel() === undefined}
+                        fallback={
+                          <div class="composer-model-drawer-section">
+                            <div class="composer-context-menu-label">
+                              <T>How Auto chooses</T>
+                            </div>
+                            <div
+                              class="composer-reasoning-options"
+                              role="group"
+                              aria-label={t(msg("How Auto chooses"))}
+                            >
+                              <For each={AUTO_LEVELS}>
+                                {(level) => (
+                                  <button
+                                    type="button"
+                                    role="menuitemradio"
+                                    class="composer-context-menu-item"
+                                    aria-checked={
+                                      currentAutoLevel() === level
+                                        ? "true"
+                                        : "false"
+                                    }
+                                    aria-disabled={
+                                      canChooseAuto() ? undefined : "true"
+                                    }
+                                    tabindex={
+                                      composerLayout() === "model" ? 0 : -1
+                                    }
+                                    onClick={() => chooseAuto(level)}
+                                  >
+                                    <span>{t(AUTO_LEVEL_NAMES[level])}</span>
+                                    <Show when={currentAutoLevel() === level}>
+                                      <BrandIcon name="check" />
+                                    </Show>
+                                  </button>
+                                )}
+                              </For>
+                            </div>
+                          </div>
+                        }
+                      >
+                        <div class="composer-model-drawer-section">
+                          <div class="composer-context-menu-label">
+                            Reasoning effort
+                          </div>
+                          <div
+                            class="composer-reasoning-options"
+                            role="group"
+                            aria-label="Reasoning effort"
                           >
-                            <span>Automatic</span>
-                            <Show when={currentReasoningEffort() === ""}>
-                              <BrandIcon name="check" />
-                            </Show>
-                          </button>
-                          <For each={availableReasoningLevels()}>
-                            {(level) => (
-                              <button
-                                type="button"
-                                role="menuitemradio"
-                                class="composer-context-menu-item"
-                                aria-checked={
-                                  currentReasoningEffort() === level.value
-                                    ? "true"
-                                    : "false"
-                                }
-                                tabindex={composerLayout() === "model" ? 0 : -1}
-                                onClick={() => {
-                                  updateReasoningEffort(level.value)
-                                  closeModelDrawer()
-                                }}
-                              >
-                                <span>{level.label}</span>
-                                <Show
-                                  when={
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              class="composer-context-menu-item"
+                              aria-checked={
+                                currentReasoningEffort() === ""
+                                  ? "true"
+                                  : "false"
+                              }
+                              tabindex={composerLayout() === "model" ? 0 : -1}
+                              onClick={() => {
+                                updateReasoningEffort("")
+                                closeModelDrawer()
+                              }}
+                            >
+                              <span>Automatic</span>
+                              <Show when={currentReasoningEffort() === ""}>
+                                <BrandIcon name="check" />
+                              </Show>
+                            </button>
+                            <For each={availableReasoningLevels()}>
+                              {(level) => (
+                                <button
+                                  type="button"
+                                  role="menuitemradio"
+                                  class="composer-context-menu-item"
+                                  aria-checked={
                                     currentReasoningEffort() === level.value
+                                      ? "true"
+                                      : "false"
                                   }
+                                  tabindex={
+                                    composerLayout() === "model" ? 0 : -1
+                                  }
+                                  onClick={() => {
+                                    updateReasoningEffort(level.value)
+                                    closeModelDrawer()
+                                  }}
                                 >
-                                  <BrandIcon name="check" />
-                                </Show>
-                              </button>
-                            )}
-                          </For>
+                                  <span>{level.label}</span>
+                                  <Show
+                                    when={
+                                      currentReasoningEffort() === level.value
+                                    }
+                                  >
+                                    <BrandIcon name="check" />
+                                  </Show>
+                                </button>
+                              )}
+                            </For>
+                          </div>
                         </div>
-                      </div>
+                      </Show>
                       <div class="composer-model-drawer-section">
                         <div class="composer-context-menu-label">Model</div>
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          class="composer-context-menu-item composer-auto-choice"
+                          aria-checked={
+                            currentAutoLevel() === undefined ? "false" : "true"
+                          }
+                          aria-disabled={canChooseAuto() ? undefined : "true"}
+                          tabindex={composerLayout() === "model" ? 0 : -1}
+                          onClick={() =>
+                            chooseAuto(currentAutoLevel() ?? DEFAULT_AUTO_LEVEL)
+                          }
+                        >
+                          <span
+                            class="composer-model-choice-logo"
+                            aria-hidden="true"
+                          >
+                            <SiDittoRouter class="size-5" />
+                          </span>
+                          <span>
+                            <T>Auto</T>
+                          </span>
+                          <Show when={currentAutoLevel() !== undefined}>
+                            <BrandIcon name="check" />
+                          </Show>
+                        </button>
                         <button
                           type="button"
                           role="menuitem"
@@ -13043,25 +13162,34 @@ export default function SendMessage(props: SendMessageProps) {
                             class="composer-model-choice-logo"
                             aria-hidden="true"
                           >
-                            {getModelIcon(
-                              currentModelDisplayName(),
-                              currentModelDetails()?.provider as
-                                | Vendor
-                                | undefined,
-                              "size-5",
-                              currentModelName()
-                            ) ?? <Bot class="size-5" />}
+                            <Show
+                              when={currentAutoLevel() === undefined}
+                              fallback={<Bot class="size-5" />}
+                            >
+                              {getModelIcon(
+                                currentModelDisplayName(),
+                                currentModelDetails()?.provider as
+                                  | Vendor
+                                  | undefined,
+                                "size-5",
+                                currentModelName()
+                              ) ?? <Bot class="size-5" />}
+                            </Show>
                           </span>
                           <span class="composer-model-choice-name">
-                            {currentModelDisplayName()}
+                            {currentAutoLevel() === undefined
+                              ? currentModelDisplayName()
+                              : t(msg("Choose model"))}
                           </span>
                           <ChevronDown
                             class="composer-model-choice-chevron"
                             aria-hidden="true"
                           />
-                          <span class="composer-menu-value">
-                            <T>Choose model</T>
-                          </span>
+                          <Show when={currentAutoLevel() === undefined}>
+                            <span class="composer-menu-value">
+                              <T>Choose model</T>
+                            </span>
+                          </Show>
                         </button>
                       </div>
                     </div>
