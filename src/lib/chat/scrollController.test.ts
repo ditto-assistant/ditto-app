@@ -385,6 +385,21 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
+  it("publishes the live viewport height for the send buffer", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    createChatScrollController(el, content)
+    const published = () => el.style.getPropertyValue("--chat-viewport-height")
+    expect(published()).toBe("600px")
+    state.viewport = 320
+    resize()
+    expect(published()).toBe("320px")
+    // A hidden feed measures 0 and keeps the last real height.
+    state.viewport = 0
+    resize()
+    expect(published()).toBe("320px")
+  })
+
   it("keeps the prompt at its inset as the reply outgrows the viewport", () => {
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })
