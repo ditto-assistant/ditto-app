@@ -99241,6 +99241,18 @@
     "Spot to-dos that need attention": {
       "hash": "fe5185f22384e37a",
       "source": "Spot to-dos that need attention"
+    },
+    "Approve inbox and calendar access": {
+      "hash": "01380fac381278b8",
+      "source": "Approve inbox and calendar access"
+    },
+    "Choose what Ditto can read from Google": {
+      "hash": "3cdbd986d0cecae0",
+      "source": "Choose what Ditto can read from Google"
+    },
+    "When you connect a Google account, Ditto asks in chat before reading your inbox or calendar. This question also appears when you connect your account during setup.": {
+      "hash": "c4c25062136861ad",
+      "source": "When you connect a Google account, Ditto asks in chat before reading your inbox or calendar. This question also appears when you connect your account during setup."
     }
   }
 }
