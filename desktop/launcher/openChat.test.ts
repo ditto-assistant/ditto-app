@@ -8,8 +8,10 @@ import {
   accessibilityTurnedOn,
   type ChatComputer,
   holdClipboard,
+  mergeFaces,
   type OpenChatOptions,
   PAGE_HOLD_MS,
+  parseFaces,
   readFaces,
   readOpenChats,
   sendToOpenChat,
@@ -167,14 +169,22 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     chats: [] as string[],
     open: "",
     onClick: (name: string) => void (app.open = name),
+    /** Not running, or running with its window closed. */
+    closed: "" as "" | "app" | "window",
     ...change,
   }
   const running = { pid: PID, name: "Claude", launch_path: claude.id }
   const engine = (name: string, args: Record<string, any>): object => {
     switch (name) {
       case "list_apps":
-        return { apps: [{ pid: 0, name: "Slack" }, running] }
+        return {
+          apps: [
+            { pid: 0, name: "Slack" },
+            app.closed === "app" ? { ...running, pid: 0 } : running,
+          ],
+        }
       case "list_windows":
+        if (app.closed) return { windows: [] }
         return {
           windows: [
             // A small palette of the same app in front of its main window.
@@ -729,6 +739,62 @@ describe("sending to a chat from the app's own list", () => {
     expect(gone.keys).toEqual([])
   })
 
+  const openable = (it: ReturnType<typeof mac>) =>
+    vi.fn(async () => {
+      it.app.closed = ""
+    })
+
+  it("opens an app that is closed, or has no window, and goes to the chat", async () => {
+    for (const closed of ["app", "window"]) {
+      // It opens with another chat, and takes a while to list any.
+      const it = listing({ closed, emptyLooks: 30 })
+      const options = { ...it.options, open: openable(it) }
+      for (const text of ["", "hi"])
+        expect(
+          await sendToOpenChat(claude, text, {
+            ...options,
+            chat: chat("Hiring"),
+          })
+        ).toEqual({ sent: true })
+      expect(options.open).toHaveBeenCalledTimes(1)
+      expect(it.clicks).toEqual(["Hiring"])
+      expect(it.keys).toEqual(["cmd+v", "return"])
+    }
+  })
+
+  it("clicks again when an app that just started missed the first one", async () => {
+    const it = listing({ closed: "app" })
+    it.app.onClick = (name: string) => {
+      if (it.clicks.length === 2) it.app.open = name
+    }
+    const options = { ...it.options, open: openable(it), chat: chat("Hiring") }
+    expect(await sendToOpenChat(claude, "hi", options)).toEqual({ sent: true })
+    expect(it.clicks).toEqual(["Hiring", "Hiring"])
+    expect(it.keys).toEqual(["cmd+v", "return"])
+  })
+
+  it("leaves a message unsent in whatever chat a closed app opens with", async () => {
+    const it = mac([box()], { closed: "app" })
+    const options = { ...it.options, open: openable(it) }
+    expect(await sendToOpenChat(claude, "hi", options)).toEqual({
+      sent: false,
+      placed: true,
+    })
+    expect(it.keys).toEqual(["cmd+v"])
+  })
+
+  it("sends nothing when the app stays closed or the chat is gone from it", async () => {
+    const go = async (it: ReturnType<typeof mac>, open: () => Promise<void>) =>
+      sendToOpenChat(claude, "hi", { ...it.options, open, chat: chat("Gone") })
+    const stuck = listing({ closed: "app" })
+    expect(await go(stuck, async () => {})).toEqual(problem(/isn’t open/))
+    const missing = () => Promise.reject(new Error("no app"))
+    expect(await go(stuck, missing)).toEqual(problem(/could not be opened/))
+    const other = listing({ closed: "app" })
+    expect(await go(other, openable(other))).toEqual(problem(/isn’t in/))
+    expect([stuck.keys, other.keys, other.clicks]).toEqual([[], [], []])
+  })
+
   it("asks a silent app for its page once, waits, and lets it stop after", async () => {
     vi.useFakeTimers()
     try {
@@ -854,6 +920,37 @@ describe("the faces of listed chats", () => {
     screenRecording = false
     expect(await readFaces(claude, computer, cut)).toEqual({})
     expect(call).not.toHaveBeenCalled()
+  })
+})
+
+describe("saved faces", () => {
+  const face = (letter: string, whole = true) => ({
+    src: `data:image/png;base64,${letter}`,
+    whole,
+  })
+
+  it("keep a whole one over one that is cut off, and ones out of view", () => {
+    const before = { Ana: face("a"), Ben: face("b", false), Cy: face("c") }
+    const seen = { Ana: face("x", false), Ben: face("y"), Di: face("z") }
+    expect(mergeFaces(before, seen)).toEqual({
+      ...{ Ana: face("a"), Ben: face("y") },
+      ...{ Cy: face("c"), Di: face("z") },
+    })
+  })
+
+  it("come back as they were, without anything that is no picture", () => {
+    const faces = { Ana: face("a"), constructor: face("b", false) }
+    const saved = JSON.parse(JSON.stringify(faces))
+    expect(parseFaces(saved)).toEqual(faces)
+    expect(
+      parseFaces({
+        Ana: face("a"),
+        Ben: { src: "https://example.com/a.png", whole: true },
+        Cy: null,
+      })
+    ).toEqual({ Ana: face("a") })
+    expect(parseFaces([])).toBeNull()
+    expect(parseFaces(null)).toBeNull()
   })
 })
 
