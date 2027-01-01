@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Files",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Retry a file copy while offline",
+          "description": "If a copy fails while you’re offline, the Create copy dialog now keeps your Space selected and the action available, so you can try again when you’re ready."
+        }
+      ]
+    }
+  ]
+}

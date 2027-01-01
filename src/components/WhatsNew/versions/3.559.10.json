@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh the avatar preview when renaming an agent",
+          "description": "In Edit agent, the avatar preview now updates as you change the agent’s name, so you can see its new look before saving."
+        }
+      ]
+    }
+  ]
+}

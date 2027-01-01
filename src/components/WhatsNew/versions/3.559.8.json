@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read HTML files on your phone",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open HTML files as readable pages",
+          "description": "Full HTML pages saved in Markdown files now open as pages instead of code. Links within a page stay in the page, while web links open outside it."
+        }
+      ]
+    }
+  ]
+}
