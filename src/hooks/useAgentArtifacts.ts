@@ -1041,7 +1041,10 @@ export function useAgentArtifactRead(
   })
 }
 
-export function useCreateAgentArtifact() {
+/** `failOffline` works as it does for saving the content. */
+export function useCreateAgentArtifact(
+  options: { failOffline?: boolean } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1055,6 +1058,7 @@ export function useCreateAgentArtifact() {
   >()
 
   return useMutation(() => ({
+    networkMode: options.failOffline ? "always" : "online",
     mutationFn: (
       input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
     ) => {
@@ -1520,7 +1524,13 @@ export function useDeleteAgentArtifact(
     onError: (error, input) => {
       console.error("Failed to delete artifact:", error)
       const message = input.bookmark
-        ? t(msg("Couldn't remove the bookmark"))
+        ? isConnectionError(error)
+          ? t(
+              msg(
+                "Couldn't remove the bookmark. Check your connection and try again."
+              )
+            )
+          : t(msg("Couldn't remove the bookmark. Try again."))
         : hasErrorStatus(error, 409)
           ? input.retention
             ? t(msg("The file changed. Reopen it before moving it to Trash."))

@@ -369,6 +369,30 @@ describe("company artifact save acknowledgement", () => {
       else expect(origin).toMatchObject({ content: "Answer", revision: 1 })
     }
   )
+
+  it("reports a failed create at once without a connection when asked to", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    mocks.create.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    let mutation!: ReturnType<typeof useCreateAgentArtifact>
+    const Harness = () => {
+      mutation = useCreateAgentArtifact({ failOffline: true })
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    onlineManager.setOnline(false)
+    try {
+      await expect(
+        mutation.mutate({ agentId: "main", suppressErrorToast: true })
+      ).rejects.toThrow("Failed to fetch")
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it("updates matching list caches without copying content into another actor or graph", async () => {
     const keys = [
       ["agent-artifacts", "recent", "user-a", "app_company_owner", 20, ""],
