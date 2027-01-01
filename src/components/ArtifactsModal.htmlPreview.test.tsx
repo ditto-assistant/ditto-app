@@ -13,6 +13,7 @@ import {
   CROSS_ORIGIN_HTML_FRAME_SANDBOX,
   legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
+import { htmlFrameDocument } from "@/lib/artifactHtmlFrame"
 import { ArtifactBody } from "./ArtifactsModal"
 
 // The live frame loads whatever address watchDeployedAppUrl resolves
@@ -148,7 +149,7 @@ const expectLiveAppSandbox = (frame: HTMLIFrameElement) => {
 
 function expectOpaqueInlineFrame(frame: HTMLIFrameElement) {
   expectOpaqueSandbox(frame)
-  expect(frame.getAttribute("srcdoc")).toBe(PAYLOAD)
+  expect(frame.getAttribute("srcdoc")).toBe(htmlFrameDocument(PAYLOAD))
   expect(frame.hasAttribute("src")).toBe(false)
 }
 

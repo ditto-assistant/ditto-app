@@ -179,6 +179,7 @@ import {
   OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
+import { htmlFrameDocument } from "@/lib/artifactHtmlFrame"
 import { workbookSourceURL } from "@/lib/workbookArtifact"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -3924,7 +3925,7 @@ function ArtifactPreview(props: {
           class="html-preview"
           title={props.artifact.title || "HTML preview"}
           sandbox={OPAQUE_HTML_FRAME_SANDBOX}
-          srcdoc={storedHtml()}
+          srcdoc={htmlFrameDocument(storedHtml())}
         />
       </Match>
       {/* Pending until resolved: loading the stored URL first would flash the
