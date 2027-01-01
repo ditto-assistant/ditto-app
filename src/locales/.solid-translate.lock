@@ -86110,14 +86110,6 @@
       "source": "A voice preview now continues if a settings refresh briefly returns no voices while you’re searching.",
       "hash": "aaabd1ba64329da7"
     },
-    "Add a card": {
-      "source": "Add a card",
-      "hash": "be8f51d20dd8988c"
-    },
-    "Add a card for when your free credits run out?": {
-      "source": "Add a card for when your free credits run out?",
-      "hash": "a0d032f342fa0cd3"
-    },
     "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh.": {
       "source": "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh.",
       "hash": "083795a7bdbec14d"
@@ -86429,10 +86421,6 @@
     "Save workbooks and find text with the keyboard": {
       "source": "Save workbooks and find text with the keyboard",
       "hash": "583a13b7f8256371"
-    },
-    "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.": {
-      "source": "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.",
-      "hash": "ea62ccf9ee370984"
     },
     "See agent task updates with less waiting": {
       "source": "See agent task updates with less waiting",
@@ -99010,29 +98998,57 @@
       "hash": "252fb0dda7808917",
       "source": "New rows follow their columns’ alignment, and line breaks in cells stay within the Markdown table. Table cells also have consistent spacing around their text."
     },
+    "Add a credit card": {
+      "source": "Add a credit card",
+      "hash": "a658ea1603a5e07a"
+    },
+    "Free credits left": {
+      "source": "Free credits left",
+      "hash": "59ae3348c02ac4ff"
+    },
+    "Saving a credit card doesn't charge it. Next, you choose whether to turn on auto top-up. Stripe stores the card.": {
+      "source": "Saving a credit card doesn't charge it. Next, you choose whether to turn on auto top-up. Stripe stores the card.",
+      "hash": "e685e4a4a8cbc442"
+    },
+    "You can add a credit card for when they run out. It's optional.": {
+      "source": "You can add a credit card for when they run out. It's optional.",
+      "hash": "dd58936868ac0412"
+    },
+    "You can add a credit card to keep going. It's optional.": {
+      "source": "You can add a credit card to keep going. It's optional.",
+      "hash": "54dadf7352953855"
+    },
+    "You have free credits to use": {
+      "source": "You have free credits to use",
+      "hash": "c4643f2b01e93f50"
+    },
+    "Your free credits are used up": {
+      "source": "Your free credits are used up",
+      "hash": "253cf1d384e847a8"
+    },
     "Keep your place in the Google service picker": {
       "source": "Keep your place in the Google service picker",
       "hash": "18efbbe7d693b585"
+    },
+    "Messages keep the text you typed": {
+      "source": "Messages keep the text you typed",
+      "hash": "585c3f590d7edaad"
     },
     "Preserve focus and selections while choosing services": {
       "source": "Preserve focus and selections while choosing services",
       "hash": "fe7f665a1a776dd1"
     },
+    "Preserve numbered lists and HTML codes": {
+      "source": "Preserve numbered lists and HTML codes",
+      "hash": "9dec13fd31ef8964"
+    },
+    "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them.": {
+      "source": "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them.",
+      "hash": "7646d6d3f92dddce"
+    },
     "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress.": {
       "source": "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress.",
       "hash": "2c9ffb99678cf76c"
-    },
-    "Messages keep the text you typed": {
-      "hash": "585c3f590d7edaad",
-      "source": "Messages keep the text you typed"
-    },
-    "Preserve numbered lists and HTML codes": {
-      "hash": "9dec13fd31ef8964",
-      "source": "Preserve numbered lists and HTML codes"
-    },
-    "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them.": {
-      "hash": "7646d6d3f92dddce",
-      "source": "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them."
     }
   }
 }

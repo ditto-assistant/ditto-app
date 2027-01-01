@@ -243,7 +243,7 @@ export default function AgentMemoryView(props: {
         >
           <ArrowLeft size={18} aria-hidden="true" />
         </button>
-        <h2>
+        <h2 class={{ "agent-memory__overview-title": !group() }}>
           <Show
             when={group()}
             fallback={t(msg("{{name}}'s memory"), { name: props.name })}
