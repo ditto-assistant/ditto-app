@@ -123,6 +123,20 @@ describe("typed text in a sent message", () => {
     expect(sent("one\n<div>\ntwo").children).toHaveLength(1)
   })
 
+  it.each([
+    "[1]: https://example.com",
+    "See [1] and [docs][1].\n\n[1]: https://example.com",
+    '- item\n\n  [1]: https://example.com "Title"',
+  ])("shows the link line of %j", (text) => {
+    const element = sent(text)
+    expect(element.textContent).toContain("[1]: example.com")
+    const links = [...element.querySelectorAll("a")]
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://example.com",
+    ])
+    expect(sent(text, false).textContent).not.toContain("[1]:")
+  })
+
   it("keeps codes in a link's label", () => {
     const text = "see [a &amp; b](https://example.com/x) now"
     expect(sent(text).querySelector("a")?.textContent).toBe("a &amp; b")
