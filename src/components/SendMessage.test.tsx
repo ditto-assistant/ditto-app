@@ -8672,6 +8672,53 @@ describe("SendMessage", () => {
         expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
       })
 
+      it("picks Auto with one click and hands focus back", async () => {
+        const { deck, trigger } = renderModelDrawer()
+        fireEvent.click(trigger)
+        const drawer = within(deck).getByRole("menu", {
+          name: "Model context options",
+        })
+        const auto = within(drawer).getByRole("menuitemradio", { name: "Auto" })
+        expect(auto).toHaveAttribute("aria-checked", "false")
+        fireEvent.click(auto)
+        flush()
+
+        expect(mockUpdateModelPreferences).toHaveBeenCalledExactlyOnceWith({
+          mainModel: "ditto/auto-balanced",
+          reasoningEffort: "",
+        })
+        expect(deck).toHaveAttribute("data-layout", "context")
+        await waitFor(() => expect(trigger).toHaveFocus())
+      })
+
+      it("claims neither Auto nor a reasoning effort while the choice loads", () => {
+        mockModelPreferencesIsLoading = true
+        renderSendMessage()
+        const drawer = document.querySelector(
+          "#v2-composer-model-drawer"
+        ) as HTMLElement
+        const radios = Array.from(
+          drawer.querySelectorAll('[role="menuitemradio"]')
+        )
+        expect(radios.map((radio) => radio.textContent)).toEqual(["Auto"])
+        expect(radios[0]).toHaveAttribute("aria-checked", "false")
+        expect(radios[0]).toHaveAttribute("aria-disabled", "true")
+        fireEvent.click(radios[0]!)
+        flush()
+        expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
+      })
+
+      it("leaves Auto alone in a workspace that can't be changed", () => {
+        mockActiveGraph.state = { ...mockActiveGraph.state, canWrite: false }
+        const { deck, trigger } = renderModelDrawer()
+        fireEvent.click(trigger)
+        const auto = within(deck).getByRole("menuitemradio", { name: "Auto" })
+        expect(auto).toHaveAttribute("aria-disabled", "true")
+        fireEvent.click(auto)
+        flush()
+        expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
+      })
+
       it.each(["", "Keep this draft"])(
         "hands Choose model to the existing picker and restores its trigger with draft %j",
         async (draft) => {

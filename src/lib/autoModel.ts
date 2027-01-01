@@ -90,7 +90,7 @@ export function autoModelDetails(
   }
 }
 
-const AUTO_LEVEL_NAMES = {
+export const AUTO_LEVEL_NAMES = {
   quick: msg("Quick"),
   balanced: msg("Balanced"),
   thorough: msg("Thorough"),

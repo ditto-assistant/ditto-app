@@ -249,7 +249,7 @@ const AutoOnlyModelPreferences: Component<{
           teeOnly={teeOnly()}
           disabled={!props.canWrite()}
           onChange={(level) => {
-            if (props.canWrite() && level) auto.setLevel(level)
+            if (props.canWrite()) auto.setLevel(level)
           }}
         />
       </Show>
@@ -719,12 +719,15 @@ const ManualModelPreferences: Component<{
         </Show>
         <AutoModelControl
           class="mt-2"
-          level={autoModel.level()}
+          // Fusion answers in place of the chosen model, Auto included.
+          level={fusion.enabled() ? undefined : autoModel.level()}
+          savedLevel={autoModel.level()}
           teeOnly={teeOnly()}
           disabled={!props.canWrite()}
           onChange={(level) => {
             if (!props.canWrite()) return
             track("settings", { action: "update", context: "model" })
+            if (fusion.enabled()) fusion.setEnabled(false)
             autoModel.setLevel(level)
           }}
         />

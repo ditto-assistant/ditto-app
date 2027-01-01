@@ -172,7 +172,7 @@ describe("RecipeForm step model", () => {
       renderStep("openai/gpt-6-luna")
       fireEvent.click(screen.getByRole("button", { name: "Change" }))
       flush()
-      const auto = screen.getByRole("switch", { name: "Auto" })
+      const auto = screen.getByRole("button", { name: "Auto" })
       if (failed) expect(auto).not.toHaveAttribute("aria-disabled")
       else expect(auto).toHaveAttribute("aria-disabled", "true")
       expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
@@ -213,10 +213,13 @@ describe("RecipeForm step model", () => {
     renderStep("openai/gpt-6-luna")
     fireEvent.click(screen.getByRole("button", { name: "Change" }))
     flush()
-    expect(screen.getByRole("switch", { name: "Auto" })).not.toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Auto" })).not.toHaveAttribute(
       "aria-disabled"
     )
-    expect(screen.queryByRole("radio", { name: "Balanced" })).toBeNull()
+    expect(screen.getByRole("radio", { name: "Balanced" })).toHaveAttribute(
+      "aria-checked",
+      "false"
+    )
     expect(screen.getByText("openai/gpt-6-luna")).toBeTruthy()
     expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
     expect(
@@ -283,44 +286,42 @@ describe("RecipeForm step model", () => {
       expect(screen.queryByText("Auto · Thorough") !== null).toBe(failed)
     }
   )
-  it("has no switch that turns Auto off into Auto again", () => {
+  it("keeps Auto when it is tapped again", () => {
     renderStep()
     fireEvent.click(screen.getByRole("button", { name: "Change" }))
     flush()
-    const toggle = screen.getByRole("switch", { name: "Auto" })
+    const toggle = screen.getByRole("button", { name: "Auto" })
 
-    // No model chosen is Auto, so there is nothing for "off" to mean here.
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    // No model chosen is Auto.
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("radio", { name: "Balanced" })).toHaveAttribute(
       "aria-checked",
       "true"
     )
     fireEvent.click(toggle)
     flush()
-    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByText("Auto (default)")).toBeTruthy()
 
     // The level is still the step's to choose.
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
     flush()
     expect(screen.getByText("Auto · Thorough")).toBeTruthy()
-    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
   })
 
   it("lets a step with a picked model go back to Auto", () => {
     const { container } = renderStep("openai/gpt-6-luna")
     fireEvent.click(screen.getByRole("button", { name: "Change" }))
     flush()
-    const toggle = screen.getByRole("switch", { name: "Auto" })
+    const toggle = screen.getByRole("button", { name: "Auto" })
 
-    expect(toggle).toHaveAttribute("aria-checked", "false")
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
     expect(toggle).not.toHaveAttribute("aria-disabled")
     fireEvent.click(toggle)
     flush()
 
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(container.textContent).not.toContain("openai/gpt-6-luna")
     expect(screen.getAllByText(AUTO_COST).length).toBeGreaterThan(0)
   })

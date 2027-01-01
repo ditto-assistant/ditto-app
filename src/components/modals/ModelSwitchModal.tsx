@@ -270,18 +270,26 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [isEagerLoadingModels, setIsEagerLoadingModels] = createSignal(false)
   const [activeProviderFilter, setActiveProviderFilter] =
     createSignal<ProviderFilterID>("openrouter")
-  // The composer's sheet keeps payment and Fusion one tap away instead of
-  // above every model: most people never change them, and on a phone they
-  // pushed the first model below the fold.
+  // Provider, payment and Fusion stay one tap away instead of above every
+  // model: most people never change them, and they pushed the first model below
+  // the fold.
   const isDrawer = () => props.presentation === "drawer"
-  const [paymentOptionsToggled, setPaymentOptionsOpen] = createSignal(false)
+  const [moreOptionsToggled, setMoreOptionsOpen] = createSignal<
+    boolean | undefined
+  >()
   // Fusion turns every row into a checkbox, so its switch stays in view
   // while it is on.
-  const paymentOptionsPinned = () =>
+  const moreOptionsPinned = () =>
     fusion.enabled() && activeProviderFilter() === "openrouter"
-  const paymentOptionsOpen = () =>
-    paymentOptionsToggled() || paymentOptionsPinned()
-  const paymentOptionsId = "model-picker-payment-options"
+  // Someone here for their own keys or TEE models has to choose a provider, and
+  // a read-only workspace says why nothing can be changed.
+  const moreOptionsOpen = () =>
+    moreOptionsPinned() ||
+    (moreOptionsToggled() ??
+      (teeOnly() ||
+        modelAccess() === "own_keys" ||
+        (activeGraph().ready && !activeGraph().canWrite)))
+  const moreOptionsId = "model-picker-more-options"
 
   const userProfile = () => queryData(userQuery)
   const accessTier = () => effectivePlanTier(userProfile())
@@ -579,9 +587,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       model,
       () => {
         const applied = selectModel(model)
-        // The composer's sheet is in the way of the draft, so picking a model
-        // is the end of the errand. Callers decide what counts as a choice.
-        if (applied && options.close && isDrawer()) props.onClose()
+        // The picker is in the way of the draft, so picking a model is the end
+        // of the errand. Callers decide what counts as a choice.
+        if (applied && options.close) props.onClose()
       },
       { inUse: model.name === currentModelName() }
     )
@@ -814,7 +822,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 )
                 changeAgentModel("")
                 scheduleRestoreFocusIfDropped(() =>
-                  picker?.querySelector<HTMLElement>("[role='switch']")
+                  picker?.querySelector<HTMLElement>("[data-auto-option]")
                 )
               }}
             >
@@ -900,7 +908,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 : undefined
             }
           >
-            <DialogHeader class="model-picker-header gap-0 space-y-0 px-4 py-3 border-b sticky top-0 bg-background z-10">
+            <DialogHeader class="model-picker-header gap-0 space-y-0 px-4 py-3 border-b">
               <DialogTitle class="text-base font-semibold">
                 <T>Models</T>
               </DialogTitle>
@@ -944,44 +952,41 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   return (
     <>
       <PickerSurface>
-        <div class="model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
-          <Show when={!teeOnly()}>
-            <TrajectoryControl disabled={!canWriteScope()} />
+        <div class="model-picker-controls shrink-0 border-b px-3 py-2.5">
+          <Show when={resourceBilling.snapshot() && agentModelKnown()}>
+            <AutoModelControl
+              class="mb-2.5"
+              compact
+              // Fusion answers in place of the chosen model, Auto included.
+              level={
+                fusion.enabled()
+                  ? undefined
+                  : autoOnly()
+                    ? (currentAutoLevel() ?? DEFAULT_AUTO_LEVEL)
+                    : currentAutoLevel()
+              }
+              savedLevel={currentAutoLevel()}
+              lockedToAuto={autoOnly() || teeLockedToAuto()}
+              teeOnly={teeOnly()}
+              disabled={!canWriteScope()}
+              onChange={(level) => {
+                if (!canWriteScope()) return
+                track("settings", { action: "update", context: "model" })
+                if (agentModel.ownModel()) {
+                  changeAgentModel(autoModelId(level))
+                  return
+                }
+                if (fusion.enabled()) fusion.setEnabled(false)
+                autoModel.setLevel(level)
+              }}
+              onPick={props.onClose}
+            />
           </Show>
           <Show when={props.agent}>
             <AgentModelNote />
           </Show>
-          <Show when={resourceBilling.snapshot() && agentModelKnown()}>
-            <AutoModelControl
-              class="mb-2.5"
-              level={
-                autoOnly()
-                  ? (currentAutoLevel() ?? DEFAULT_AUTO_LEVEL)
-                  : currentAutoLevel()
-              }
-              // An agent leaves Auto by being given a model from the list.
-              offByPickingModel={!!agentModel.ownModel()}
-              lockedToAuto={
-                !!resourceBilling.snapshot() &&
-                (autoOnly() || teeLockedToAuto())
-              }
-              teeOnly={teeOnly()}
-              disabled={!canWriteScope()}
-              onChange={(level) => {
-                if (
-                  !canWriteScope() ||
-                  ((autoOnly() || teeLockedToAuto()) && !level)
-                ) {
-                  return
-                }
-                track("settings", { action: "update", context: "model" })
-                if (agentModel.ownModel()) {
-                  if (level) changeAgentModel(autoModelId(level))
-                  return
-                }
-                autoModel.setLevel(level)
-              }}
-            />
+          <Show when={!teeOnly()}>
+            <TrajectoryControl disabled={!canWriteScope()} />
           </Show>
           <Show when={teeOnly()}>
             <div
@@ -1086,91 +1091,80 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             <Show when={!isDrawer()}>
               <SearchField />
             </Show>
-            <div
-              class={cn(
-                "model-picker-providers flex gap-1.5 overflow-x-auto pb-0.5",
-                !isDrawer() && "mt-2"
-              )}
-              role="group"
-              aria-label={t(msg("Filter models by provider"))}
+            <button
+              type="button"
+              class="model-picker-more-toggle mt-1.5 flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-1 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              aria-expanded={moreOptionsOpen() ? "true" : "false"}
+              aria-controls={moreOptionsId}
+              // Fusion's switch has to stay reachable while every row is a
+              // checkbox, so the section cannot fold until Fusion is off.
+              // aria-disabled, not disabled, so the reason is still read.
+              aria-disabled={moreOptionsPinned() ? "true" : undefined}
+              onClick={() => {
+                if (moreOptionsPinned()) return
+                setMoreOptionsOpen(!moreOptionsOpen())
+              }}
             >
-              <For each={providerFilterOptions()}>
-                {(option) => (
-                  <button
-                    type="button"
-                    aria-pressed={
-                      activeProviderFilter() === option.id ? "true" : "false"
-                    }
-                    onClick={() => {
-                      setActiveProviderFilter(option.id)
-                      setKeyboardHighlightIndex(0)
-                    }}
-                    class={cn(
-                      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
-                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      activeProviderFilter() === option.id
-                        ? "border-primary bg-primary/10 text-foreground"
-                        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    )}
-                  >
-                    <span aria-hidden="true" class="h-3.5 w-3.5">
-                      {getModelIcon(option.id, option.id, "h-3.5 w-3.5")}
-                    </span>
-                    <span>{option.label}</span>
-                    <span
+              <span class="min-w-0 truncate">
+                {moreOptionsPinned()
+                  ? t(msg("Payment and Fusion · Fusion is on"))
+                  : !teeOnly() && !agentModel.ownModel()
+                    ? t(msg("Payment and Fusion"))
+                    : t(msg("Payment"))}
+              </span>
+              <span class="ml-auto shrink-0 font-normal text-muted-foreground">
+                {providerCatalogLabel(activeProviderFilter())}
+              </span>
+              <ChevronDown
+                class={cn(
+                  "size-4 shrink-0 transition-transform",
+                  moreOptionsOpen() && "rotate-180"
+                )}
+                aria-hidden="true"
+              />
+            </button>
+            <div id={moreOptionsId} hidden={!moreOptionsOpen()}>
+              <div
+                class="model-picker-providers flex gap-1.5 overflow-x-auto pb-0.5"
+                role="group"
+                aria-label={t(msg("Filter models by provider"))}
+              >
+                <For each={providerFilterOptions()}>
+                  {(option) => (
+                    <button
+                      type="button"
+                      aria-pressed={
+                        activeProviderFilter() === option.id ? "true" : "false"
+                      }
+                      onClick={() => {
+                        setActiveProviderFilter(option.id)
+                        setKeyboardHighlightIndex(0)
+                      }}
                       class={cn(
-                        "tabular-nums",
+                        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
+                        "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                         activeProviderFilter() === option.id
-                          ? "text-foreground/75"
-                          : "text-muted-foreground/75"
+                          ? "border-primary bg-primary/10 text-foreground"
+                          : "border-border bg-muted/20 text-muted-foreground hover:bg-muted hover:text-foreground"
                       )}
                     >
-                      {option.count}
-                    </span>
-                  </button>
-                )}
-              </For>
-            </div>
-            <Show when={isDrawer()}>
-              <button
-                type="button"
-                class="model-picker-payment-toggle mt-1.5 flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-1 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                aria-expanded={paymentOptionsOpen() ? "true" : "false"}
-                aria-controls={paymentOptionsId}
-                // Fusion's switch has to stay reachable while every row is a
-                // checkbox, so the section cannot fold until Fusion is off.
-                // aria-disabled, not disabled, so the reason is still read.
-                aria-disabled={paymentOptionsPinned() ? "true" : undefined}
-                onClick={() => {
-                  if (paymentOptionsPinned()) return
-                  setPaymentOptionsOpen(!paymentOptionsOpen())
-                }}
-              >
-                <span class="min-w-0 truncate">
-                  {paymentOptionsPinned()
-                    ? t(msg("Payment and Fusion · Fusion is on"))
-                    : !teeOnly() &&
-                        !agentModel.ownModel() &&
-                        activeProviderFilter() === "openrouter"
-                      ? t(msg("Payment and Fusion"))
-                      : t(msg("Payment"))}
-                </span>
-                <ChevronDown
-                  class={cn(
-                    "size-4 shrink-0 transition-transform",
-                    paymentOptionsOpen() && "rotate-180"
+                      <span
+                        aria-hidden="true"
+                        class="inline-flex size-3.5 items-center justify-center"
+                      >
+                        {getModelIcon(option.id, option.id, "h-3.5 w-3.5")}
+                      </span>
+                      <span>{option.label}</span>
+                      <span class="tabular-nums opacity-75">
+                        {option.count}
+                      </span>
+                    </button>
                   )}
-                  aria-hidden="true"
-                />
-              </button>
-            </Show>
-            <div
-              id={paymentOptionsId}
-              hidden={isDrawer() && !paymentOptionsOpen()}
-            >
+                </For>
+              </div>
               <ModelBillingSource
                 provider={activeProviderFilter()}
-                class={isDrawer() ? "mt-1" : "mt-3"}
+                class="mt-2"
                 onConfigureKey={props.onClose}
               />
               <Show
@@ -1200,7 +1194,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                     if (!canWriteScope() || modelAccess() !== "all") return
                     // Turning Fusion off from inside the folded section must
                     // not fold it under the switch that still has focus.
-                    if (fusion.enabled()) setPaymentOptionsOpen(true)
+                    if (fusion.enabled()) setMoreOptionsOpen(true)
                     fusion.setEnabled(!fusion.enabled())
                   }}
                 />

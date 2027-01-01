@@ -1318,15 +1318,12 @@ export const AutomationForm: Component<{
               <Show when={showModelPicker()}>
                 <AutoModelControl
                   level={autoLevel()}
-                  // No model chosen is Auto too, so the switch has no "off"
-                  // to write: a run leaves Auto when a model is picked below.
-                  offByPickingModel
                   teeOnly={teeOnly()}
                   lockedToAuto={
                     modelScopeReady() && !!modelBilling.snapshot() && autoOnly()
                   }
                   onChange={(level) => {
-                    if (level) setField("model", autoModelId(level))
+                    setField("model", autoModelId(level))
                   }}
                   description={t(
                     msg("Ditto picks the model each time this runs")

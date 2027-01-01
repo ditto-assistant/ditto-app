@@ -61,7 +61,7 @@ describe("V2 composer context style contract", () => {
       /\.composer-form-body:focus-within:is\([^)]*data-v2-composer-layout="model"[^)]*\)\s*\{\s*border-top-color: transparent;/
     )
     expect(desktopStyles).toMatch(
-      /\.composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(\s*max\(calc\(112px \+ var\(--app-model-drawer-rows, 2\) \* 48px\), 180px\),\s*52vh\s*\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--app-target-min\);/
+      /\.composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(\s*max\(calc\(112px \+ var\(--app-model-drawer-rows, 2\) \* 48px\), 228px\),\s*52vh\s*\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--app-target-min\);/
     )
     expect(desktopStyles).toMatch(
       /\.composer-context-deck\[data-layout="model"\][\s\S]*?\.composer-model-drawer-panel \{[\s\S]*?grid-area: 1 \/ 1;[\s\S]*?grid-template-columns: minmax\(0, 1\.25fr\) minmax\(0, 1fr\);/
