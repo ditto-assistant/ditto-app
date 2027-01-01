@@ -7675,6 +7675,27 @@ const handleSimulatorRequest = (
         connectionStatus: "available",
         maxConnections: 10,
       },
+      // A provider that needs an admin to install its app before anyone can
+      // sign in (DITTO-2063).
+      {
+        slug: "monday",
+        name: "Monday",
+        description: "Plan and track work on boards, items, and updates.",
+        setupInstructions:
+          "Before anyone can connect, an admin of your monday.com workspace has to install Composio.",
+        installUrl:
+          "https://auth.monday.com/oauth2/authorize?client_id=simulator&response_type=install",
+        categories: ["Project management"],
+        toolCount: 122,
+        triggerCount: 0,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/monday.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
       {
         slug: "linear",
         name: "Linear",
@@ -7810,14 +7831,16 @@ const handleSimulatorRequest = (
         )
       : established
     // Renamed accounts (PATCH …/connections/:id in routes/connectionsApps.ts).
-    const filtered = catalog.map(withSimulatorComposioAliases).filter(
-      (app) =>
-        (!slugs.size || slugs.has(app.slug)) &&
-        // Same rule as the backend: names, not descriptions.
-        (!query || catalogSearchRank(app, query) !== CATALOG_SEARCH_MISS) &&
-        (!status || app.connectionStatus === status) &&
-        (!category || app.categories.includes(category))
-    )
+    const filtered = catalog
+      .map((app) => withSimulatorComposioAliases(app))
+      .filter(
+        (app) =>
+          (!slugs.size || slugs.has(app.slug)) &&
+          // Same rule as the backend: names, not descriptions.
+          (!query || catalogSearchRank(app, query) !== CATALOG_SEARCH_MISS) &&
+          (!status || app.connectionStatus === status) &&
+          (!category || app.categories.includes(category))
+      )
     if (query)
       filtered.sort(
         (left, right) =>

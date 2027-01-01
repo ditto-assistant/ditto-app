@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
+import { AppInstallStep } from "@/components/apps/AppInstallStep"
 import { AccountReach } from "@/components/apps/ConnectionReach"
 import ConnectorLogo, {
   hasBundledBrandLogo,
@@ -486,9 +487,22 @@ function CardBody(props: {
         )}
       >
         {(app) => (
-          <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
-            <strong>{app.name}:</strong> {app.setupInstructions}
-          </p>
+          <Show
+            when={app.installUrl}
+            fallback={
+              <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+                <strong>{app.name}:</strong> {app.setupInstructions}
+              </p>
+            }
+          >
+            {(installUrl) => (
+              <AppInstallStep
+                class="mt-3"
+                name={app.name}
+                installUrl={installUrl()}
+              />
+            )}
+          </Show>
         )}
       </For>
       {/* A connect link means an account of the person's own. Said here,

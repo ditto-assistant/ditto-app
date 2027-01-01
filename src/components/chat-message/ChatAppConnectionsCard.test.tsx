@@ -146,6 +146,35 @@ it("labels setup guidance and hides it for connected apps", () => {
   expect(screen.queryByText("Already connected guidance")).toBeNull()
 })
 
+it("links the admin install an app needs before anyone can sign in", () => {
+  const installUrl =
+    "https://auth.monday.com/oauth2/authorize?client_id=x&response_type=install"
+  const served = (url: string) =>
+    parseChatAppDiscoveryApps({
+      kind: "chat_discovery",
+      showConnectActions: true,
+      apps: [
+        {
+          slug: "monday",
+          name: "Monday",
+          source: "composio",
+          connectionStatus: "needs_attention",
+          setupInstructions: "An admin must install it.",
+          installUrl: url,
+        },
+      ],
+    })
+  render(() => <ChatAppConnectionsCard apps={served(installUrl)} />)
+  expect(
+    screen.getByRole("link", { name: "Install in Monday" })
+  ).toHaveAttribute("href", installUrl)
+  // An unsafe link is dropped and the written steps stay.
+  expect(served("javascript:alert(1)")[0]).toMatchObject({
+    setupInstructions: "An admin must install it.",
+    installUrl: undefined,
+  })
+})
+
 it("shows connected apps beside available apps without an OAuth action", () => {
   const popup = vi.spyOn(window, "open").mockReturnValue(null)
   render(() => (
