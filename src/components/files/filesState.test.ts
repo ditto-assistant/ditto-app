@@ -6,6 +6,8 @@ import {
   artifactMatchesCategory,
   artifactMatchesSource,
   buildAgentFilterOptions,
+  codeRunBase,
+  groupCodeRuns,
   isLegacyAppArtifact,
   loadProjectEntrypoint,
   type ProjectSummary,
@@ -423,5 +425,72 @@ describe("buildAgentFilterOptions", () => {
     })
 
     expect(options.map((option) => option.label)).toEqual(["Ditto", "Here"])
+  })
+})
+
+describe("groupCodeRuns", () => {
+  const project = (
+    projectDir: string,
+    extra: Partial<ProjectSummary> = {}
+  ): ProjectSummary => ({
+    agentId: "main",
+    projectDir,
+    name: "ditto-app",
+    description: "",
+    projectType: "code",
+    entrypoint: "index.html",
+    repos: ["ditto-assistant/ditto-app"],
+    serviceURL: "",
+    fileCount: 1,
+    hasBackend: false,
+    createdAt: "",
+    updatedAt: "",
+    ...extra,
+  })
+  const job = "a5c786e3a70740649dc4085631bcc7c6"
+
+  it("folds every kind of run on a repository into one row, in place", () => {
+    const site = project("my-site", { projectType: "app", repos: [] })
+    const runs = [
+      project(`ditto-app-job-${job}`),
+      project(`ditto-app-workflow-${job}`),
+      project("ditto-app-1a2b3c4d", { agentId: "ditto-code" }),
+    ]
+    const rows = groupCodeRuns([runs[0], site, runs[1], runs[2]])
+    expect(rows).toEqual([
+      {
+        kind: "runs",
+        key: "runs:ditto-app",
+        name: "ditto-app",
+        folder: "ditto-app",
+        runs,
+      },
+      { kind: "project", key: "project:main:my-site", project: site },
+    ])
+  })
+
+  it("keeps a single run, and runs on different repositories, apart", () => {
+    const rows = groupCodeRuns([
+      project(`ditto-app-job-${job}`),
+      project(`backend-job-${job}`),
+    ])
+    expect(rows.map((row) => row.kind)).toEqual(["project", "project"])
+  })
+
+  it.each([
+    ["an app", project(`shop-job-${job}`, { projectType: "app" })],
+    ["a repository's own folder", project("ditto-app")],
+    [
+      "a dated folder without a repository",
+      project("notes-20261210", { repos: [] }),
+    ],
+  ])("does not take %s for a run", (_name, row) => {
+    expect(codeRunBase(row)).toBeNull()
+  })
+
+  it("knows the workspace of a task without a repository", () => {
+    expect(codeRunBase(project("workspace-1a2b3c4d", { repos: [] }))).toBe(
+      "workspace"
+    )
   })
 })

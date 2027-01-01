@@ -373,6 +373,78 @@ export function sortProjects(
   })
 }
 
+/**
+ * One row of the Projects folder: a project, or every run Ditto Code made on
+ * the same repositories.
+ */
+export type ProjectRow =
+  | { kind: "project"; key: string; project: ProjectSummary }
+  | {
+      kind: "runs"
+      key: string
+      name: string
+      /** The folder name the runs' own folders start with. */
+      folder: string
+      /** Two or more, in the order of the list they came from. */
+      runs: ProjectSummary[]
+    }
+
+/**
+ * The folder a code run was based on ("ditto-app"), or null for a project that
+ * is not a run. The backend gives each run a folder of its own so that runs
+ * never overwrite each other: `<base>-job-<id>`, `<base>-workflow-<id>`, or
+ * `<base>-<first 8 digits of the task id>`. The last one could also be a name
+ * somebody chose, so it only counts where the backend makes one: in a
+ * repository, or in the plain "workspace" folder.
+ */
+export function codeRunBase(project: ProjectSummary): string | null {
+  if (project.projectType !== "code") return null
+  const long = /^(.+)-(?:job|workflow)-[0-9a-f]{32}$/.exec(project.projectDir)
+  if (long) return long[1]
+  const short = /^(.+)-[0-9a-f]{8}$/.exec(project.projectDir)
+  if (!short) return null
+  return project.repos.length > 0 || short[1] === "workspace" ? short[1] : null
+}
+
+/**
+ * Folds the runs of each base folder into one row, which stands where its
+ * first run stood. A single run stays a plain project. Runs are not split by
+ * agent or repository owner: their own rows say both.
+ */
+export function groupCodeRuns(
+  projects: readonly ProjectSummary[]
+): ProjectRow[] {
+  const runsByBase = new Map<string, ProjectSummary[]>()
+  for (const project of projects) {
+    const base = codeRunBase(project)
+    if (base === null) continue
+    const runs = runsByBase.get(base)
+    if (runs) runs.push(project)
+    else runsByBase.set(base, [project])
+  }
+  const rows: ProjectRow[] = []
+  for (const project of projects) {
+    const base = codeRunBase(project)
+    const runs = base === null ? undefined : runsByBase.get(base)
+    if (base === null || !runs || runs.length < 2) {
+      rows.push({
+        kind: "project",
+        key: `project:${project.agentId}:${project.projectDir}`,
+        project,
+      })
+    } else if (runs[0] === project) {
+      rows.push({
+        kind: "runs",
+        key: `runs:${base}`,
+        name: project.name,
+        folder: base,
+        runs,
+      })
+    }
+  }
+  return rows
+}
+
 function basename(value: string): string {
   const normalized = value.replaceAll("\\", "/")
   return normalized.slice(normalized.lastIndexOf("/") + 1).toLowerCase()
