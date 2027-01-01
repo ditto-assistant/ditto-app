@@ -35606,6 +35606,10 @@
       "hash": "27ae5c6020cd5ccd",
       "source": "Your plan uses Auto to choose the model. Add your own provider key to pick its models, or upgrade to Pro to pick any model."
     },
+    "Your plan doesn't include this model": {
+      "hash": "b311b63f34e42e07",
+      "source": "Your plan doesn't include this model"
+    },
     "Your refill amount is below the current $25 minimum. Raise the refill amount to keep auto-top-up running.": {
       "hash": "aa1fc90987901eab",
       "source": "Your refill amount is below the current $25 minimum. Raise the refill amount to keep auto-top-up running."
@@ -56505,6 +56509,10 @@
     "Couldn't save your answer": {
       "hash": "c6c9651bbe0071cb",
       "source": "Couldn't save your answer"
+    },
+    "Couldn't save your model settings": {
+      "hash": "fc7d10b97b4573a7",
+      "source": "Couldn't save your model settings"
     },
     "Couldn't skip setup": {
       "hash": "1f7819fd8922ea7b",
