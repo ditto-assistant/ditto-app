@@ -100,6 +100,7 @@ import {
   addCreditsFixes,
   elapsedMs,
   emptyRunTone,
+  fanoutNote,
   findNextSteps,
   findSavedFiles,
   firstRunCheckSummary,
@@ -1648,6 +1649,7 @@ const StepRow: Component<{
   // "Show data" (the run's result is shown above, in full).
   const preview = createMemo(() => outputPreview(s().output))
   const tools = createMemo(() => stepToolNames(props.events))
+  const leftOut = createMemo(() => fanoutNote(props.events, t))
   const KindIcon = () => KIND_ICON[s().kind] ?? Sparkles
   const duration = () => {
     const ms = elapsedMs(
@@ -1697,6 +1699,14 @@ const StepRow: Component<{
               data-step-preview
             >
               {line()}
+            </span>
+          </Show>
+          <Show when={leftOut()}>
+            <span
+              class="mt-1 block wrap-anywhere text-xs leading-snug text-amber-700 dark:text-amber-400"
+              data-step-left-out
+            >
+              {leftOut()}
             </span>
           </Show>
           <span

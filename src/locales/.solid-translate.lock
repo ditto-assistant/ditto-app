@@ -94462,6 +94462,18 @@
       "hash": "8c128d9ca2f1c608",
       "source": "No step or input here is called “{{key}}”, so there is nothing to check."
     },
+    "No step or input here is called “{{key}}”, so this step will have no items to run for. Pick one from the list.": {
+      "hash": "d37dc9947151e483",
+      "source": "No step or input here is called “{{key}}”, so this step will have no items to run for. Pick one from the list."
+    },
+    "There was no list called “{{key}}”, so this step had nothing to run for.": {
+      "hash": "df6d0cab60d1145c",
+      "source": "There was no list called “{{key}}”, so this step had nothing to run for."
+    },
+    "Only the first {{ran}} of {{total}} items are included, because Max items is {{ran}}.": {
+      "hash": "a401231b3aae833f",
+      "source": "Only the first {{ran}} of {{total}} items are included, because Max items is {{ran}}."
+    },
     "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over.": {
       "hash": "c4768b6d462d110e",
       "source": "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over."
