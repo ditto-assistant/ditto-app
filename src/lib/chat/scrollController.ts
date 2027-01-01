@@ -389,6 +389,9 @@ export interface RevealOptions {
   smooth?: boolean
 }
 
+/** The scroller's live height, read by the send buffer in ChatFeed.css. */
+export const CHAT_VIEWPORT_HEIGHT_VAR = "--chat-viewport-height"
+
 const supportsNativeAnchoring = () =>
   typeof CSS !== "undefined" &&
   typeof CSS.supports === "function" &&
@@ -406,6 +409,20 @@ export function createChatScrollController(
   options: ControllerOptions = {}
 ): ChatScrollController {
   let restoreRun = 0
+  /* The latest turn sizes its send buffer from the live viewport height
+     (ChatFeed.css). It is measured here because a CSS size container on the
+     scroller would stop Chromium from anchoring it: any layout that also
+     touches something outside the feed (the composer's Stop button becoming
+     Send as a reply finishes) then moves the reader by whatever the feed
+     grew or shrank (DITTO-5196). */
+  let publishedHeight = 0
+  const publishViewportHeight = () => {
+    const height = element.clientHeight
+    if (height <= 0 || height === publishedHeight) return
+    publishedHeight = height
+    element.style.setProperty(CHAT_VIEWPORT_HEIGHT_VAR, `${height}px`)
+  }
+  publishViewportHeight()
   const reduced = () => options.reducedMotion?.() === true
 
   let lastClientHeight = element.clientHeight
@@ -698,6 +715,7 @@ export function createChatScrollController(
   element.addEventListener("scroll", onScroll, { passive: true })
   if (typeof ResizeObserver !== "undefined") {
     resizeObserver = new ResizeObserver(() => {
+      publishViewportHeight()
       const nextClientHeight = element.clientHeight
       const nextScrollHeight = element.scrollHeight
       const viewportShrank =

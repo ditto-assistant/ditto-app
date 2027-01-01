@@ -7833,6 +7833,91 @@ async function main() {
         },
       },
       {
+        // DITTO-5196: the recalled-memories card shrinks or goes away in the
+        // same frame as the composer's Stop button becomes Send. A reader who
+        // scrolled up into their own message must not move with it.
+        id: "reply-finish-holds-scrolled-up-reader",
+        prepare: async () => {
+          await page.addInitScript(() => {
+            localStorage.setItem("ditto-simulator-real-ws", "1")
+            window.__dittoSimReplyMarkdown = Array.from(
+              { length: 6 },
+              (_, index) =>
+                `Paragraph ${index + 1}. ${"The lamp turned slowly over the black water. ".repeat(8)}`
+            ).join("\n\n")
+          })
+        },
+        run: async () => {
+          const notes = Array.from(
+            { length: 60 },
+            (_, index) => `line ${index + 1} of my notes`
+          ).join("\n")
+          await sendMessage(page, notes)
+          const turn = page.locator(".message-pair[data-latest-turn]")
+          await turn.getByText("Paragraph 1.").waitFor({ timeout: 15_000 })
+          const card = turn.locator('[data-testid="recalled-memories"]')
+          const cardBefore = (await card.boundingBox())?.height ?? 0
+          if (cardBefore === 0) throw new Error("no recalled-memories card")
+          const feed = await page.locator(".messages-scroll-view").boundingBox()
+          if (!feed) throw new Error("missing .messages-scroll-view")
+          await page.mouse.move(
+            feed.x + feed.width / 2,
+            feed.y + feed.height / 2
+          )
+          await page.mouse.wheel(0, -300)
+          await page.waitForTimeout(400)
+          if ((await turn.getAttribute("data-streaming")) !== "true")
+            throw new Error("the reply finished before the reader scrolled up")
+          // Every frame from here to 600 ms after the finish.
+          const held = await page.evaluate(
+            () =>
+              new Promise<{ start: number; drift: number; top: number }>(
+                (resolve, reject) => {
+                  const view = document.querySelector<HTMLElement>(
+                    ".messages-scroll-view"
+                  )
+                  const row = view?.querySelector<HTMLElement>(
+                    ".message-pair[data-latest-turn]"
+                  )
+                  const prompt = row?.querySelector(".chat-message-row.is-user")
+                  if (!view || !row || !prompt)
+                    return reject(new Error("latest turn has no prompt"))
+                  const bottom = () =>
+                    prompt.getBoundingClientRect().bottom -
+                    view.getBoundingClientRect().top
+                  const start = bottom()
+                  const begun = performance.now()
+                  let drift = 0
+                  let finishedAt = 0
+                  const sample = () => {
+                    const now = performance.now()
+                    const moved = bottom() - start
+                    if (Math.abs(moved) > Math.abs(drift)) drift = moved
+                    if (!finishedAt && row.dataset.streaming !== "true")
+                      finishedAt = now
+                    if (finishedAt && now - finishedAt > 600)
+                      return resolve({ start, drift, top: view.scrollTop })
+                    if (now - begun > 20_000)
+                      return reject(new Error("the reply never finished"))
+                    requestAnimationFrame(sample)
+                  }
+                  sample()
+                }
+              )
+          )
+          const cardAfter = (await card.count())
+            ? ((await card.boundingBox())?.height ?? 0)
+            : 0
+          if (cardAfter >= cardBefore)
+            throw new Error("the card did not shrink, so nothing was tested")
+          if (Math.abs(held.drift) > 2)
+            throw new Error(
+              `the reader moved ${held.drift.toFixed(1)}px as the reply finished`
+            )
+          return { ...held, cardBefore, cardAfter }
+        },
+      },
+      {
         // A fast short reply must settle cleanly with no collapse jump and
         // without leaving an overly large full-viewport empty buffer below it.
         id: "short-reply-stays-lifted",
