@@ -99385,6 +99385,14 @@
     "Keep schedule fields blank until you fill them in": {
       "hash": "995e1fc41170dc32",
       "source": "Keep schedule fields blank until you fill them in"
+    },
+    "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one.": {
+      "hash": "ec759117433c8ae6",
+      "source": "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one."
+    },
+    "Start or continue T3 Code chats from the launcher": {
+      "hash": "711bba16b43811e9",
+      "source": "Start or continue T3 Code chats from the launcher"
     }
   }
 }
