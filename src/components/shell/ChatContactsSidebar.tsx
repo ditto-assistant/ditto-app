@@ -106,6 +106,7 @@ import {
   isMainAgentID,
 } from "@/lib/mainAgentIdentity"
 import { msg, T, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import {
   type MobileChatNavigationRequest,
   mobileChatNavigationScope,
@@ -1833,7 +1834,12 @@ function ContactResourceDisclosure(props: {
         if (event.currentTarget.open) setVisited(true)
       }}
     >
-      <summary>
+      <summary
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+            event.preventDefault()
+        }}
+      >
         {props.icon}
         {props.label}
       </summary>

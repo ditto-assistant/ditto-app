@@ -1776,6 +1776,25 @@ describe("ChatContactsSidebar", () => {
     expect(screen.getByText("Roadmap")).toBeVisible()
   })
 
+  it.each(["Assistant files", "Images"])(
+    "ignores held Enter on the %s disclosure outside composition",
+    async (name) => {
+      render(() => (
+        <ChatContactsSidebar detailContactId="ditto:main" embeddedDetails />
+      ))
+      const summary = await screen.findByText(name, { selector: "summary" })
+      const held = { key: "Enter", repeat: true }
+      expect(await fireEvent.keyDown(summary, held)).toBe(false)
+      expect(
+        await fireEvent.keyDown(summary, { ...held, isComposing: true })
+      ).toBe(true)
+      expect(await fireEvent.keyDown(summary, { key: "Enter" })).toBe(true)
+      expect(await fireEvent.keyDown(summary, { key: " ", repeat: true })).toBe(
+        true
+      )
+    }
+  )
+
   it("places the context footer after assistant files and Images", async () => {
     render(() => (
       <ChatContactsSidebar
