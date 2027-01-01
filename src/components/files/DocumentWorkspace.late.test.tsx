@@ -100,3 +100,52 @@ it("keeps a followed heading marked when it can't scroll to the top", async () =
   await scrolled()
   expect(marked()).toBe("Body")
 })
+
+it("follows a link to a heading in this document, except while editing", async () => {
+  render(() => (
+    <DocumentWorkspace>
+      <div class="document-content-scroll" data-testid="scroll">
+        <div class="document-page" data-testid="page">
+          <h1>Memo</h1>
+          <a href="#second-part" target="_blank" rel="noreferrer">
+            jump
+          </a>
+          <a href="#missing" target="_blank" rel="noreferrer">
+            nowhere
+          </a>
+          <a
+            href="https://example.com/#second-part"
+            target="_blank"
+            rel="noreferrer"
+          >
+            elsewhere
+          </a>
+          <h2>Second part</h2>
+        </div>
+      </div>
+    </DocumentWorkspace>
+  ))
+  const scroll = screen.getByTestId("scroll")
+  const heading = screen.getByRole("heading", { name: "Second part" })
+  vi.spyOn(heading, "getBoundingClientRect").mockReturnValue({
+    top: 900,
+  } as DOMRect)
+  const click = (name: string) => {
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true })
+    screen.getByText(name).dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  expect(click("nowhere")).toBe(true)
+  expect(scroll.scrollTop).toBe(0)
+  expect(click("elsewhere")).toBe(false)
+  expect(scroll.scrollTop).toBe(0)
+  expect(click("jump")).toBe(true)
+  expect(scroll.scrollTop).toBe(868)
+  expect(document.activeElement).toBe(heading)
+
+  scroll.scrollTop = 0
+  screen.getByTestId("page").setAttribute("contenteditable", "true")
+  expect(click("jump")).toBe(false)
+  expect(scroll.scrollTop).toBe(0)
+})
