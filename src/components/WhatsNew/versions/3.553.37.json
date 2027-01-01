@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Keep typed links in messages",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show link definition lines as written",
+          "description": "Sent messages now preserve Markdown link definition lines, so the link text and destination remain visible as you typed them."
+        }
+      ]
+    },
+    {
+      "title": "Make memory names easier to read",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep long names visible",
+          "description": "Long names are easier to see in memory headers and empty states."
+        }
+      ]
+    },
+    {
+      "title": "See your onboarding credit options",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Check your free credits and card option",
+          "description": "The onboarding billing card now shows the number of free credits remaining and presents the option to add a credit card more clearly."
+        }
+      ]
+    }
+  ]
+}

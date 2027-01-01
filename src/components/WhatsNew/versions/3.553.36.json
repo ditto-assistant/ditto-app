@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Messages keep the text you typed",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve numbered lists and HTML codes",
+          "description": "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them."
+        }
+      ]
+    }
+  ]
+}
