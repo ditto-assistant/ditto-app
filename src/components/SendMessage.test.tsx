@@ -6134,6 +6134,72 @@ describe("SendMessage", () => {
       expect(typed).toHaveAttribute("data-has-composer-mentions", "false")
     })
 
+    it("tells agents of the same name apart, in the menu and in a restored draft", async () => {
+      agentMentionsFeature.enabled = true
+      const agent = (id: string, name: string): ChatAgent => ({
+        id,
+        kind: "chat",
+        name,
+        mainThreadId: id,
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      })
+      realComposerQueries.set("chatAgents", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        isError: false,
+        isRefetchError: false,
+        dataUpdatedAt: 1,
+        data: {
+          agents: [
+            agent("agent-a1e6f2", "QA bot"),
+            agent("agent-2b1ccc", "QA bot"),
+            agent("agent-trip00", "Trip Planner"),
+          ],
+        },
+        refetch: () => Promise.resolve(),
+      }))
+      const view = renderSendMessage()
+      const typed = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(typed, { target: { value: "@", selectionStart: 1 } })
+      flush()
+      const agents = (
+        (mockRepoMentionPopover.mock.calls.at(-1)?.[0]?.items ?? []) as {
+          kind: string
+          label: string
+          token: string
+        }[]
+      ).filter((item) => item.kind === "agent")
+      expect(
+        Object.fromEntries(agents.map((item) => [item.label, item.token]))
+      ).toMatchObject({
+        "QA bot · a1e6f2": "@agent:qa-bot--agent-a1e6f2",
+        "QA bot · 2b1ccc": "@agent:qa-bot--agent-2b1ccc",
+        "Trip Planner": "@agent:trip-planner--agent-trip00",
+      })
+      view.unmount()
+
+      mockMessage[1]("Ask @QA bot · 2b1ccc today")
+      renderSendMessage()
+      await waitFor(() =>
+        expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
+          "data-has-composer-mentions",
+          "true"
+        )
+      )
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalled())
+      expect(JSON.stringify(mockPrompt.mock.calls.at(-1))).toContain(
+        "@agent:qa-bot--agent-2b1ccc"
+      )
+    })
+
     const cacheMentionSpaces = () => {
       mockCacheClient.setQueryData(
         ["accessibleKnowledgeGraphs", "test-user-123"],
