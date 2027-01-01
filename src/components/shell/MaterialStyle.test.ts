@@ -237,6 +237,20 @@ describe("V2 material style contract", () => {
     )
   })
 
+  it("keeps the fill of primary and destructive icon buttons", () => {
+    // Their icon color is meant for the fill: without it, it can't be seen.
+    const flattened = [
+      ...styles.matchAll(
+        /button:is\(\s*\.icon-action,\s*\[data-button-size="icon"\],\s*\[data-icon-only="true"\]\s*\)([^{}]*)\{([^}]*)\}/g
+      ),
+    ].filter(([, , body]) => body.includes("background: transparent"))
+
+    expect(flattened).toHaveLength(1)
+    expect(flattened[0][1].trim()).toBe(
+      ':not(:where([data-variant="default"], [data-variant="destructive"]))'
+    )
+  })
+
   it("keeps touch targets and focus feedback after flattening icon chrome", () => {
     expect(styles).toMatch(
       /\.product-shell \.composer-plus-slot button,[\s\S]*?width: var\(--app-composer-control\) !important;[\s\S]*?min-height: var\(--app-composer-control\) !important;/
