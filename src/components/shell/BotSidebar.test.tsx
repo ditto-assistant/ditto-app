@@ -3743,6 +3743,17 @@ describe("BotSidebar", () => {
       )
     })
 
+    it("keeps the suffix in the undo toast for long matching names", async () => {
+      const name = "😀".repeat(65)
+      mocks.agents = () => [agent("ops", { name }), agent("plan", { name })]
+      render(() => <BotSidebar />)
+      await archive(name + " · ops")
+      expect(button("Archive " + name)).toBeVisible()
+      expect(mocks.toastSuccess.mock.calls[0]?.[0]).toBe(
+        "😀".repeat(53) + "… · ops archived"
+      )
+    })
+
     it("moves on when the write's response already removed the row", async () => {
       // useUpdateChatAgent patches the cached list before mutate() resolves.
       const [list, setList] = createSignal(three())
