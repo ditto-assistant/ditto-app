@@ -97917,6 +97917,30 @@
     "Keep spreadsheet edits safe when renaming sheets": {
       "hash": "73d93be6b873b01e",
       "source": "Keep spreadsheet edits safe when renaming sheets"
+    },
+    "After you send a long message, chat now keeps more of the reply visible instead of placing it below the screen.": {
+      "hash": "e361ebcc2c8e153b",
+      "source": "After you send a long message, chat now keeps more of the reply visible instead of placing it below the screen."
+    },
+    "Keep mute controls within reach": {
+      "hash": "7254dbd9d0425ae7",
+      "source": "Keep mute controls within reach"
+    },
+    "Keep replies in view": {
+      "hash": "f03d1ce429455fce",
+      "source": "Keep replies in view"
+    },
+    "Mute controls for agent conversations now stay easier to reach on narrow screens.": {
+      "hash": "aaa21383c31466af",
+      "source": "Mute controls for agent conversations now stay easier to reach on narrow screens."
+    },
+    "Reach mute controls on narrow screens": {
+      "hash": "bc5cf582853b59de",
+      "source": "Reach mute controls on narrow screens"
+    },
+    "See replies after sending a long message": {
+      "hash": "cd95daeeac4c7fc6",
+      "source": "See replies after sending a long message"
     }
   }
 }
