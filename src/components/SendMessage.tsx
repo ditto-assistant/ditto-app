@@ -10524,8 +10524,17 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const handleImagePreviewClick = (imageUrl: string) => {
-    setMediaUrl(imageUrl)
+  const handleImagePreviewClick = (imageUrl: string, image: string | File) => {
+    if (image instanceof File) {
+      // The composer still owns the preview URL while the attachment is in the tray.
+      setMediaUrl(imageUrl, {
+        filename: image.name,
+        contentType: image.type,
+        sizeBytes: image.size,
+      })
+    } else {
+      setMediaUrl(imageUrl)
+    }
     track("media", { action: "view", context: "image" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
@@ -12135,7 +12144,9 @@ export default function SendMessage(props: SendMessageProps) {
                               name: attachmentNames()[idx()] ?? "",
                             })}
                             class="h-full w-full cursor-pointer rounded-[inherit] p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                            onClick={() => handleImagePreviewClick(imageUrl())}
+                            onClick={() =>
+                              handleImagePreviewClick(imageUrl(), img)
+                            }
                           >
                             <img
                               src={imageUrl()}
