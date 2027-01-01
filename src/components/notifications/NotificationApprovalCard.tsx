@@ -2,6 +2,7 @@ import { type Component, createSignal, createUniqueId, Show } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { Bot, ChevronDown, Monitor, Workflow } from "lucide-solid"
 import { msg, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import {
   type Notification,
   notificationPreviewText,
@@ -34,6 +35,7 @@ export const NotificationApprovalCard: Component<{
   link?: JSX.Element
 }> = (props) => {
   const t = useT()
+  let header: HTMLButtonElement | undefined
   const detailId = createUniqueId()
   const [open, setOpen] = createSignal(false)
   const review = () => props.entry.approval
@@ -68,6 +70,13 @@ export const NotificationApprovalCard: Component<{
       <button
         type="button"
         class="approval-card-head"
+        ref={(element) => {
+          header = element
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+            event.preventDefault()
+        }}
         data-unread={props.unread ? "true" : undefined}
         aria-expanded={open() ? "true" : "false"}
         aria-controls={detailId}
@@ -120,7 +129,16 @@ export const NotificationApprovalCard: Component<{
         </Show>
       </div>
       <Show when={review() && !open() && !props.entry.approvedAfterReading}>
-        <button type="button" class="approval-card-more" onClick={toggle}>
+        <button
+          type="button"
+          class="approval-card-more"
+          onClick={(event) => {
+            // Expanding removes this button. Keep keyboard focus on its toggle.
+            const focused = document.activeElement === event.currentTarget
+            toggle()
+            if (focused) header?.focus({ preventScroll: true })
+          }}
+        >
           {t(msg("Review details"))}
         </button>
       </Show>
