@@ -3636,6 +3636,23 @@ describe("SendMessage", () => {
     expect(switched).toBe(true)
   })
 
+  it("keeps the original filename for a local image preview without transferring blob ownership", () => {
+    const file = new File(["sample"], "holiday_photo.png", {
+      type: "image/png",
+    })
+    mockImages[1]([file])
+    renderSendMessage()
+    flush()
+    const preview = screen.getByRole("button", {
+      name: "Open holiday_photo.png",
+    })
+    fireEvent.click(preview)
+    expect(mockSetMediaUrl).toHaveBeenCalledWith(
+      preview.querySelector("img")!.getAttribute("src"),
+      { filename: file.name, contentType: file.type, sizeBytes: file.size }
+    )
+  })
+
   it("offers a focusable preview button for each unsent image attachment", () => {
     mockImages[1](["https://a.test/first.png", "https://a.test/second.png"])
     renderSendMessage()
