@@ -1,9 +1,11 @@
 import { z } from "zod"
+import { InstallUrlSchema } from "@/api/composio"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 
 const AppSchema = z.object({
   setupInstructions: z.string().optional(),
+  installUrl: InstallUrlSchema,
   slug: z.string().min(1).max(64),
   name: z.string().trim().min(1).max(200),
   source: z.enum(["ditto", "composio"]),

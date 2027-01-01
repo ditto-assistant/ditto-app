@@ -126,6 +126,7 @@ import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
+import { AppInstallStep } from "./AppInstallStep"
 import AppIcon from "./AppIcon"
 import { nativeAppIconURL, TEAMSNAP_ICON_URL } from "./nativeAppBranding"
 import {
@@ -2708,6 +2709,15 @@ export const AppCatalog: Component<{
                   {(name) => <span>{name}</span>}
                 </For>
               </div>
+              <Show when={app().installUrl}>
+                {(installUrl) => (
+                  <AppInstallStep
+                    class="mt-4"
+                    name={app().name}
+                    installUrl={installUrl()}
+                  />
+                )}
+              </Show>
               <p class="connection-preview-access">
                 <T>
                   Choose an account and review the requested access in the
@@ -3494,8 +3504,12 @@ const CatalogApp: Component<{
   const t = useT()
   const { user: catalogAuthUser } = useAuth()
   const connected = () => props.app.connectionStatus === "connected"
+  // With an install link the steps are in the connection's own panel, so the
+  // row keeps saying what the app does.
   const setupInstructions = () =>
-    connected() ? undefined : props.app.setupInstructions
+    connected() || props.app.installUrl
+      ? undefined
+      : props.app.setupInstructions
   const abandonedReconnect = () =>
     hasAbandonedReconnect(catalogAuthUser()?.uid, props.app)
   const needsAttention = () =>
@@ -3922,6 +3936,12 @@ const AccountManagerDialog: Component<{
             }}
           </For>
         </div>
+
+        <Show when={props.app.installUrl}>
+          {(installUrl) => (
+            <AppInstallStep name={props.app.name} installUrl={installUrl()} />
+          )}
+        </Show>
 
         <div class="flex min-w-0 flex-col gap-3 rounded-lg bg-muted/45 p-3 sm:p-4">
           <div>

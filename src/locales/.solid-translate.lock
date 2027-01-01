@@ -62370,6 +62370,18 @@
       "hash": "fb72a2833cf2fcb1",
       "source": "Copy link to this Space"
     },
+    "An admin of your {0} workspace has to install Composio, the service Ditto signs in through. This is needed once per workspace. If you're not an admin, send them the link.": {
+      "hash": "004548ded7249605",
+      "source": "An admin of your {0} workspace has to install Composio, the service Ditto signs in through. This is needed once per workspace. If you're not an admin, send them the link."
+    },
+    "First time in this workspace?": {
+      "hash": "4e331f83eda555a3",
+      "source": "First time in this workspace?"
+    },
+    "Install in {0}": {
+      "hash": "60fa474eb8b6f115",
+      "source": "Install in {0}"
+    },
     "Ditto Desktop now shows available updates and download progress beside Settings. Once an update is ready, choose Restart now or Later; Check for Updates also confirms when you are up to date.": {
       "hash": "cb145f5f8c46fc80",
       "source": "Ditto Desktop now shows available updates and download progress beside Settings. Once an update is ready, choose Restart now or Later; Check for Updates also confirms when you are up to date."

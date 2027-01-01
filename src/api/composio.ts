@@ -61,8 +61,16 @@ export const ComposioConnectionSchema = z.object({
 
 export type ComposioConnection = z.infer<typeof ComposioConnectionSchema>
 
+export const InstallUrlSchema = z
+  .url({ protocol: /^https$/ })
+  .optional()
+  .catch(undefined)
+
 export const ComposioAppSchema = z.object({
   setupInstructions: z.string().optional(),
+  // Where a workspace admin installs the provider's app before anyone can sign
+  // in. An unusable link is dropped, not the whole catalog.
+  installUrl: InstallUrlSchema,
   recommendationReason: z
     .enum(["mentioned", "workflow"])
     .optional()

@@ -461,6 +461,34 @@ describe("AppCatalog", () => {
     expect(screen.getByText(/Search and update pages/)).toBeVisible()
   })
 
+  it("offers the admin install before sign-in when an app needs one", () => {
+    const installUrl =
+      "https://auth.monday.com/oauth2/authorize?client_id=x&response_type=install"
+    const base = apps.find((app) => app.slug === "notion")!
+    const [catalog] = createSignal<ComposioApp[]>([
+      { ...base, setupInstructions: "An admin must install it.", installUrl },
+    ])
+    mocks.catalogState = catalog
+    render(() => <AppCatalog connectionDirectory />)
+    // The row still says what the app does; the step is beside Continue.
+    expect(screen.getByText(/Search and update pages/)).toBeVisible()
+    expect(screen.queryByRole("link", { name: "Install in Notion" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Connect Notion/ }))
+    flush()
+    const review = screen.getByRole("region", {
+      name: "Review Notion connection",
+    })
+    expect(
+      within(review).getByRole("link", { name: "Install in Notion" })
+    ).toHaveAttribute("href", installUrl)
+    expect(
+      within(review).getByRole("button", { name: "Copy link" })
+    ).toBeVisible()
+    expect(
+      within(review).getByRole("button", { name: "Continue to Notion" })
+    ).toBeEnabled()
+  })
+
   it("offers suggestions with every feature flag off (app_recommendations is retired)", () => {
     mocks.flagsOn = () => false
     render(() => <AppCatalog connectionDirectory />)
