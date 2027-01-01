@@ -124,6 +124,19 @@ export function chargesNow(balance: number): boolean {
   return balance < CARD_ASK_AUTO_TOP_UP.thresholdCents * CREDIT_UNITS_PER_CENT
 }
 
+/**
+ * The free credits left as a whole percentage, never 0 while some remain. Null
+ * when there is nothing to show: none left, or none were granted. Credits from
+ * elsewhere, such as a referral, can lift the balance past the grant.
+ */
+export function freeCreditsLeft(
+  balance: number,
+  granted: number
+): number | null {
+  if (balance <= 0 || granted <= 0) return null
+  return Math.min(100, Math.max(1, Math.floor((100 * balance) / granted)))
+}
+
 const usd = (cents: number, digits: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
