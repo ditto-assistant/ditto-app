@@ -414,7 +414,7 @@ describe("AgentPublishSection", () => {
 
   it("reports unsaved edits only for what the person typed", async () => {
     stored.public = true
-    let unsaved = false
+    let unsaved: "private" | "published" | null = null
     renderSection({
       onUnsavedChange: (next) => {
         unsaved = next
@@ -425,12 +425,28 @@ describe("AgentPublishSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }))
     await screen.findByRole("button", { name: "Publish agent" })
     expect(name).toHaveValue("Travel agent")
-    expect(unsaved).toBe(false)
+    expect(unsaved).toBeNull()
 
     fireEvent.input(name, { target: { value: "Trips" } })
     flush()
-    expect(unsaved).toBe(true)
+    expect(unsaved).toBe("private")
     fireEvent.click(screen.getByRole("button", { name: "Publish agent" }))
-    await waitFor(() => expect(unsaved).toBe(false))
+    await waitFor(() => expect(unsaved).toBeNull())
+  })
+
+  it("says when the unsaved edits belong to a published agent", async () => {
+    stored.public = true
+    // Returns its value, as a signal setter does.
+    const onUnsavedChange = vi.fn(
+      (unsaved: "private" | "published" | null) => unsaved
+    )
+    renderSection({ onUnsavedChange })
+    const name = await screen.findByLabelText("Public name")
+    fireEvent.input(name, { target: { value: "Trips" } })
+    flush()
+    expect(onUnsavedChange).toHaveBeenLastCalledWith("published")
+    fireEvent.input(name, { target: { value: "Travel agent" } })
+    flush()
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(null)
   })
 })

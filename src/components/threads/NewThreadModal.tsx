@@ -121,6 +121,7 @@ import {
 } from "@/lib/agentNameLimit"
 import { isRequestTimeout } from "@/lib/requestDeadline"
 import { CreationUnconfirmedError } from "@/lib/settleCreation"
+import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { isComposingKey } from "@/lib/isComposingKey"
 
 const LazyAgentProjectsDialog = lazy(() =>
@@ -577,12 +578,16 @@ export function NewThreadModal() {
   })
 
   // The Publish section saves on its own, so its edits are not part of
-  // hasUnsavedEdits (which decides what Save changes sends).
-  let publishUnsaved = false
+  // hasUnsavedEdits (which decides what Save changes sends). A private agent
+  // has nowhere to keep them: the server stores a public profile only while
+  // the agent is published.
+  const [publishUnsaved, setPublishUnsaved] = createSignal<
+    "private" | "published" | null
+  >(null, { ownedWrite: true })
   const hasUnsavedDraft = () => {
     if (isEditing()) {
       return (
-        publishUnsaved ||
+        publishUnsaved() !== null ||
         hasUnsavedEdits() ||
         (!isEditingChat() && noteText().trim() !== "")
       )
@@ -597,7 +602,19 @@ export function NewThreadModal() {
     )
   }
 
-  let confirmingDiscard = false
+  const publishHint = () => {
+    const unsaved = publishUnsaved()
+    if (!unsaved || hasUnsavedEdits()) return ""
+    return unsaved === "private"
+      ? t(
+          msg(
+            "What you typed under Publish is saved when you publish the agent."
+          )
+        )
+      : t(msg("Changes under Publish are saved with “Save publish settings”."))
+  }
+
+  let asking = false
   onCleanup(() => {
     disposed = true
   })
@@ -607,6 +624,7 @@ export function NewThreadModal() {
     setCreateWithoutName(false)
     setFailure(null)
     setSaveModel(null)
+    setPublishUnsaved(null)
     setMatchedAgentId(null)
     setCapabilityDialog(null)
     setEditorKgID(undefined)
@@ -614,49 +632,58 @@ export function NewThreadModal() {
     setEditingSession(null)
   }
 
-  const handleRequestClose = () => requestClose()
-  /** Closes after any discard confirmation, then runs `afterClose`. */
-  const requestClose = (afterClose?: () => void) => {
-    if (isSaving() || confirmingDiscard) return
-    if (!hasUnsavedDraft()) {
-      handleClose()
-      afterClose?.()
-      return
-    }
+  /**
+   * Asks before dropping typed text. False keeps the editor open, with focus
+   * back on the control in use.
+   */
+  const confirmLosing = async (question: {
+    title: string
+    content: string
+    confirmLabel: string
+  }): Promise<boolean> => {
     const returnFocusTarget =
       typeof document !== "undefined" &&
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null
-    confirmingDiscard = true
-    void requestConfirmation({
-      drawerPriority: true,
-      title: t(msg("Discard unsaved changes?")),
-      content: t(
-        isEditingChat()
-          ? msg("Your unsaved changes to this chat will be discarded.")
-          : isAgentEditor()
-            ? msg("Your unsaved changes to this agent will be discarded.")
-            : msg("Your unsaved changes to this Ditto will be discarded.")
-      ),
-      confirmLabel: t(msg("Discard changes")),
-      cancelLabel: t(msg("Keep editing")),
-      variant: "destructive",
-    })
-      .then((confirmed) => {
-        if (disposed) return
-        if (confirmed) {
-          handleClose()
-          afterClose?.()
-          return
-        }
-        if (returnFocusTarget?.isConnected) {
-          restoreFocusAfterModalClose(returnFocusTarget, { explicit: true })
-        }
+    asking = true
+    try {
+      const confirmed = await requestConfirmation({
+        ...question,
+        drawerPriority: true,
+        cancelLabel: t(msg("Keep editing")),
+        variant: "destructive",
       })
-      .finally(() => {
-        confirmingDiscard = false
-      })
+      if (disposed) return false
+      if (!confirmed && returnFocusTarget?.isConnected)
+        restoreFocusAfterModalClose(returnFocusTarget, { explicit: true })
+      return confirmed
+    } finally {
+      asking = false
+    }
+  }
+
+  const handleRequestClose = () => requestClose()
+  /** Closes after any discard confirmation, then runs `afterClose`. */
+  const requestClose = async (afterClose?: () => void) => {
+    if (isSaving() || asking) return
+    if (
+      hasUnsavedDraft() &&
+      !(await confirmLosing({
+        title: t(msg("Discard unsaved changes?")),
+        content: t(
+          isEditingChat()
+            ? msg("Your unsaved changes to this chat will be discarded.")
+            : isAgentEditor()
+              ? msg("Your unsaved changes to this agent will be discarded.")
+              : msg("Your unsaved changes to this Ditto will be discarded.")
+        ),
+        confirmLabel: t(msg("Discard changes")),
+      }))
+    )
+      return
+    handleClose()
+    afterClose?.()
   }
 
   createEffect(
@@ -680,7 +707,7 @@ export function NewThreadModal() {
   )
 
   const handleSave = async () => {
-    if (isSaving() || isLoadingItems() || contextError()) return
+    if (isSaving() || asking || isLoadingItems() || contextError()) return
     // Creating one anyway left a junk "New Thread" agent in the sidebar.
     if (!isEditing() && title().trim() === "") {
       setCreateWithoutName(true)
@@ -704,6 +731,26 @@ export function NewThreadModal() {
     if (!isEditingChat() && !hasSharedContext()) {
       if (!finishNotes(notes())) return
       flush()
+    }
+    // Saving closes the editor, and Publish text isn't part of what it saves.
+    const unsavedPublish = publishUnsaved()
+    if (unsavedPublish) {
+      // A held Enter must not go on to answer the question.
+      ignoreHeldKey()
+      const confirmed = await confirmLosing({
+        title: t(msg("Save without your Publish changes?")),
+        content: t(
+          unsavedPublish === "private"
+            ? msg(
+                "What you typed under Publish is saved only when you publish the agent. If you save now, it will be discarded."
+              )
+            : msg(
+                "Changes under Publish are saved with “Save publish settings”. If you save now, they will be discarded."
+              )
+        ),
+        confirmLabel: t(msg("Save without them")),
+      })
+      if (!confirmed) return
     }
     const onlyModelChanged = !hasEditsBesidesModel()
     const editing = isEditing()
@@ -1670,9 +1717,7 @@ export function NewThreadModal() {
                     <AgentPublishSection
                       agentId={sessionAgentId(session())}
                       leave={requestClose}
-                      onUnsavedChange={(unsaved) => {
-                        publishUnsaved = unsaved
-                      }}
+                      onUnsavedChange={setPublishUnsaved}
                     />
                     {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
                       Renders nothing unless the backend says it is available. */}
@@ -2476,12 +2521,28 @@ export function NewThreadModal() {
             )}
           </Show>
 
+          {/* Why Save changes is off while there is text under Publish. */}
+          <Show when={publishHint()}>
+            {(hint) => (
+              <p
+                id="thread-editor-publish-hint"
+                role="status"
+                class={cn(
+                  "shrink-0 bg-background px-5 pt-3 text-sm text-muted-foreground sm:px-6",
+                  !failure() && "border-t border-border"
+                )}
+              >
+                {hint()}
+              </p>
+            )}
+          </Show>
+
           {/* Footer */}
           <div
             data-slot="dialog-footer"
             class={cn(
               "flex shrink-0 gap-3 bg-background px-5 py-4 sm:px-6",
-              !failure() && "border-t border-border"
+              !failure() && !publishHint() && "border-t border-border"
             )}
           >
             <Button
@@ -2496,6 +2557,9 @@ export function NewThreadModal() {
             <Button
               type="submit"
               class="min-h-12 px-5"
+              aria-describedby={
+                publishHint() ? "thread-editor-publish-hint" : undefined
+              }
               disabled={
                 isSaving() ||
                 isLoadingItems() ||
