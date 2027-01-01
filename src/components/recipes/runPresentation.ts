@@ -657,6 +657,20 @@ export function hasBranching(recipe: Recipe | undefined): boolean {
   return recipe.edges.some((e) => e.kind !== "seq")
 }
 
+/**
+ * Whether a run is paused for another workflow. The server also pauses a run
+ * ("awaiting_child") while a Parallel step's items are worked on, and that is
+ * the run's own step, so it reads as running.
+ */
+export function waitsOnSubWorkflow(run: RecipeRun): boolean {
+  return (
+    run.status === "awaiting_child" &&
+    (run.stepRuns ?? []).some(
+      (s) => s.kind === "subrecipe" && s.status === "running"
+    )
+  )
+}
+
 export interface RunProgress {
   /** The step executing now, when one is. */
   current: RecipeStepRun | null

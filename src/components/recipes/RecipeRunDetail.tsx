@@ -126,6 +126,7 @@ import {
   toolLabel,
   triggerLabel,
   upcomingSteps,
+  waitsOnSubWorkflow,
 } from "./runPresentation"
 import { useRunClock } from "./runClock"
 import type { JSX } from "@solidjs/web"
@@ -692,7 +693,10 @@ export const RecipeRunDetail: Component<{
             {/* Live progress: which step is running right now. */}
             <Show
               when={
-                (r().status === "running" || r().status === "pending") &&
+                (r().status === "running" ||
+                  r().status === "pending" ||
+                  (r().status === "awaiting_child" &&
+                    !waitsOnSubWorkflow(r()))) &&
                 pending().length === 0
               }
             >
@@ -705,7 +709,7 @@ export const RecipeRunDetail: Component<{
               />
             </Show>
 
-            <Show when={r().status === "awaiting_child"}>
+            <Show when={waitsOnSubWorkflow(r())}>
               <div
                 class={cn(
                   "flex items-center gap-2 text-sm text-muted-foreground",
@@ -1457,7 +1461,7 @@ const RunStatusLine: Component<{
           <CirclePause size={16} class="text-[var(--status-warning)]" />
           <T>Waiting for your answer</T>
         </Match>
-        <Match when={props.run.status === "awaiting_child"}>
+        <Match when={waitsOnSubWorkflow(props.run)}>
           <Hourglass size={16} class="text-muted-foreground" />
           <T>Waiting on a sub-workflow</T>
         </Match>

@@ -1424,9 +1424,13 @@ export function ingestSocketNotification(
       name?: string
       status?: string
       kgId?: string
+      workflowId?: string | null
+      workflowSource?: object | null
     }
     const jobID = data.id || event.id
     if (!jobID) return
+    // One item of a workflow's Parallel step. The workflow sends the notice.
+    if (data.workflowId && data.workflowSource) return
     const status = data.status ?? ""
     upsertNotification({
       id: `job:${jobID}`,

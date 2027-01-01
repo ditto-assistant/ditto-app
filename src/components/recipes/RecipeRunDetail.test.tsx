@@ -425,6 +425,34 @@ describe("RecipeRunDetail", () => {
     ).toBe(true)
   })
 
+  // DITTO-5199: the server pauses a run for a Parallel step's items too.
+  it("says a run is running while its Parallel step works on items", () => {
+    mocks.run = run({
+      status: "awaiting_child",
+      finishedAt: null,
+      stepRuns: [
+        step({ kind: "script", name: "List fruit" }),
+        step({ id: "s2", kind: "fanout", name: "Shout", status: "running" }),
+      ],
+    })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    expect(screen.queryByText(/sub-workflow/)).toBeNull()
+    expect(screen.getByText(/Running…/)).toBeVisible()
+  })
+
+  it("says a run waits on a sub-workflow while another workflow runs", () => {
+    mocks.run = run({
+      status: "awaiting_child",
+      finishedAt: null,
+      stepRuns: [step({ kind: "subrecipe", status: "running" })],
+    })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    expect(screen.getByText("Waiting on a sub-workflow")).toBeVisible()
+    expect(
+      screen.getByText("Waiting for a sub-workflow to finish.")
+    ).toBeVisible()
+  })
+
   describe("a failed run", () => {
     // What a real preview run stored: the runner counts steps from zero.
     const RAW =
