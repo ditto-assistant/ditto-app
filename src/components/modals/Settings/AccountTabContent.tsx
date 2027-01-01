@@ -79,8 +79,8 @@ import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
 // Backend limit per name part (pkg/services/userapi/name.go,
-// maxUserNamePartRunes). Allow two UTF-16 units per code point in the
-// inputs, then enforce the code point limit before saving.
+// maxUserNamePartRunes). Native maxlength would truncate a pasted name
+// before we can trim surrounding spaces and count Unicode code points.
 const MAX_NAME_PART_LENGTH = 255
 const namePartTooLong = (value: string) =>
   [...value.trim()].length > MAX_NAME_PART_LENGTH
@@ -234,8 +234,7 @@ interface AccountEditFormProps {
   onAutoFocused?: () => void
 }
 
-// Shown once a name part reaches the limit (typing stops there), or exceeds it
-// when an older saved name is longer than the backend now accepts.
+// Show the hint at the limit and mark it as an error above the limit.
 const nameLimitShown = (value: string) =>
   [...value.trim()].length >= MAX_NAME_PART_LENGTH
 
@@ -583,7 +582,6 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             placeholder={t(msg("First name"))}
             value={profileForm.firstName}
             required
-            maxlength={MAX_NAME_PART_LENGTH * 2}
             aria-invalid={
               firstNameMissing() || namePartTooLong(profileForm.firstName)
                 ? "true"
@@ -623,7 +621,6 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             autocomplete="family-name"
             placeholder={t(msg("Last name"))}
             value={profileForm.lastName}
-            maxlength={MAX_NAME_PART_LENGTH * 2}
             aria-invalid={
               namePartTooLong(profileForm.lastName) ? "true" : undefined
             }
