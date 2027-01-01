@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage Google connections by account",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See Google once in Settings",
+          "description": "Google services are now grouped under one Google entry in Settings, with your connected Google accounts shown together. This makes it easier to manage the services and accounts you use with Ditto."
+        }
+      ]
+    }
+  ]
+}

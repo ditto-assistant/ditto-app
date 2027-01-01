@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow text in sync with step edits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Update descriptions when steps change",
+          "description": "When you change workflow steps, Ditto removes its old descriptions and step names instead of carrying them forward. Your own wording stays in place."
+        }
+      ]
+    }
+  ]
+}
