@@ -1240,6 +1240,16 @@ function classify(
       reportable: false,
     }
   }
+  // Ditto has no sign-in client for this app yet, so the 503 fallback's "try
+  // again in a moment" would be wrong.
+  if (code === "connector_oauth_not_configured") {
+    return {
+      title: t(msg("Something went wrong")),
+      message: t(msg("This app can't be connected right now.")),
+      retryable: false,
+      reportable: true,
+    }
+  }
   if (code === "connector_send_rejected") {
     return {
       title: t(msg("Nothing was sent")),
