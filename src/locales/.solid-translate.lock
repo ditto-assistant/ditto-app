@@ -78446,9 +78446,9 @@
       "source": "Finish setup before entering Ditto",
       "hash": "2fd37417df057d25"
     },
-    "Leave out the change you typed?": {
-      "source": "Leave out the change you typed?",
-      "hash": "bd52d8c281457017"
+    "Leave out what you typed?": {
+      "source": "Leave out what you typed?",
+      "hash": "12e3ad6bd6095123"
     },
     "It isn't in the workflow yet, because Ditto hasn't made the change.": {
       "source": "It isn't in the workflow yet, because Ditto hasn't made the change.",

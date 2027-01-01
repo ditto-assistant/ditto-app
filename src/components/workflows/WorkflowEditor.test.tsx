@@ -1709,7 +1709,7 @@ describe("the plan comes first", () => {
     pressSave("Create workflow")
     await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
     expect(state.confirm.mock.calls[0][0]).toMatchObject({
-      title: "Leave out the change you typed?",
+      title: "Leave out what you typed?",
       confirmLabel: "Create without it",
       cancelLabel: "Keep editing",
     })
@@ -1747,6 +1747,54 @@ describe("the plan comes first", () => {
     })
     expect(box).toHaveFocus()
     expect(state.promote).not.toHaveBeenCalled()
+  })
+
+  it("asks about everything typed at once, and again when more is added", async () => {
+    state.promote.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    renderRecap()
+    const outlineBox = typeOnOutline("Recap only meetings.")
+    const box = screen.getByLabelText("Describe a change, and Ditto makes it")
+    fireEvent.input(box, { target: { value: "make it shorter" } })
+    flush()
+    state.confirm.mockResolvedValue(true)
+    pressSave("Save workflow")
+    await screen.findByTestId("workflow-save-failure")
+    expect(state.confirm).toHaveBeenCalledTimes(1)
+    expect(outlineBox).toHaveValue("Recap only meetings.")
+
+    // More words since the answer: it is about those too now.
+    fireEvent.input(box, { target: { value: "make it shorter, and email it" } })
+    flush()
+    state.confirm.mockResolvedValue(false)
+    pressSave("Save workflow")
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(2))
+    expect(state.promote).toHaveBeenCalledTimes(1)
+  })
+
+  it("gives up a chat draft's change with Cancel, so nothing is left out unseen", async () => {
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        seedName="Morning recap"
+        seedSteps={[{ type: "agentic", goal: "Recap the day." }]}
+        onDone={() => {}}
+      />
+    ))
+    const reopen = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Change something…" }))
+      flush()
+      return screen.getByLabelText("What should change?")
+    }
+    const box = reopen()
+    fireEvent.input(box, { target: { value: "also email me" } })
+    flush()
+    fireEvent.click(
+      within(box.closest("div.rounded-xl") as HTMLElement).getByRole("button", {
+        name: "Cancel",
+      })
+    )
+    flush()
+    expect(reopen()).toHaveValue("")
   })
 
   it("asks before leaving with words typed on the outline", async () => {

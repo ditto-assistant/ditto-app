@@ -10835,7 +10835,7 @@
   "Keep each review tied to the same attempt": "各レビューを同じ試行に紐づける",
   "Keep earlier files available": "以前のファイルを引き続き利用可能にする",
   "Keep editing": "編集を続ける",
-  "Leave out the change you typed?": "入力した変更を含めずに進めますか？",
+  "Leave out what you typed?": "入力した内容を含めずに進めますか？",
   "It isn't in the workflow yet, because Ditto hasn't made the change.": "Dittoがまだ変更を反映していないため、ワークフローには含まれていません。",
   "Save without it": "含めずに保存",
   "Create without it": "含めずに作成",
