@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start or continue T3 Code chats from the launcher",
+          "description": "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one."
+        }
+      ]
+    }
+  ]
+}
