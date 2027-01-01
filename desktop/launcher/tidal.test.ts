@@ -1,11 +1,21 @@
 import { describe, expect, it, vi } from "vitest"
 import type { LauncherApp, NowPlaying } from "./model"
-import { playIn, readPlaylists, type Wanted } from "./musicApp"
+import { playIn, readPlaylists as read, type Wanted } from "./musicApp"
 import { readMusicPage } from "./musicPage"
 import type { ChatComputer } from "./openChat"
-import { playlistsTab, playQuery } from "./playlists"
+import {
+  parsePlaylists,
+  type PlaylistList,
+  playlistsTab,
+  playQuery,
+} from "./playlists"
 
 const tidal: LauncherApp = { id: "/Applications/TIDAL.app", name: "TIDAL" }
+const readPlaylists = (
+  app: LauncherApp,
+  computer: ChatComputer,
+  before?: PlaylistList
+) => read(app, computer, before, async () => {})
 const site = "https://desktop.tidal.com"
 
 interface Node {
@@ -53,6 +63,10 @@ function mac(change: Record<string, unknown> = {}) {
     loaded: "",
     /** Its page can't be read until it was on the screen once. */
     drawn: true,
+    /** How many playlists are loaded, of `lists`. The end loads two more. */
+    loads: 99,
+    lists: LISTS,
+    inFront: false,
     minimized: false,
     /** Looks for which the results of the search before stay. */
     stale: 0,
@@ -66,6 +80,7 @@ function mac(change: Record<string, unknown> = {}) {
   let shown: Record<string, any>[] = []
   let stale = { looks: 0, results: [] as Node[] }
   const pressed: string[] = []
+  const keys: string[] = []
 
   const draw = () => {
     const all: Record<string, unknown>[] = []
@@ -85,7 +100,7 @@ function mac(change: Record<string, unknown> = {}) {
     add({ role: "AXWebArea", label: "TIDAL", url: site + app.url }, 0)
     add(button(app.folded ? "Expand sidebar" : "Collapse sidebar"), 1)
     add(link("Home", "/"), 1)
-    for (const { name, items, path } of LISTS)
+    for (const { name, items, path } of app.lists.slice(0, app.loads))
       add(
         {
           ...link(`${name} ${items}`, path),
@@ -143,7 +158,16 @@ function mac(change: Record<string, unknown> = {}) {
     if (args.element_token && !at) return { isError: true }
     switch (name) {
       case "computer_list_apps":
-        return { apps: [{ pid: 4, name: tidal.name, launch_path: tidal.id }] }
+        return {
+          apps: [
+            {
+              pid: 4,
+              name: tidal.name,
+              launch_path: tidal.id,
+              active: app.inFront,
+            },
+          ],
+        }
       case "computer_list_windows":
         return {
           windows: [
@@ -162,6 +186,11 @@ function mac(change: Record<string, unknown> = {}) {
       case "computer_press_key": {
         if (app.minimized)
           return { isError: true, code: "minimized_or_hidden_window" }
+        keys.push(args.key)
+        if (args.key !== "return") {
+          if (args.key === "end") app.loads += 2
+          return {}
+        }
         const query = new URL(site + app.url).searchParams.get("q") ?? ""
         stale = { looks: app.stale, results: app.results[query] ?? [] }
         app.url = `/search?${new URLSearchParams({ q: app.box })}`
@@ -209,7 +238,7 @@ function mac(change: Record<string, unknown> = {}) {
       wait: async (ms) => void (clock += ms),
       now: () => clock,
     })
-  return { app, computer, draw, open, play, pressed }
+  return { app, computer, draw, keys, open, play, pressed }
 }
 const song = (title: string): NowPlaying => ({
   appId: tidal.id,
@@ -245,6 +274,58 @@ describe("TIDAL", () => {
         ],
       })
     }
+  })
+
+  const many = Array.from({ length: 5 }, (_, nth) => ({
+    name: `List ${nth}`,
+    items: "3 items",
+    path: `/playlist/${nth}`,
+  }))
+  const names = (list: PlaylistList | null) =>
+    list?.playlists.map(({ name }) => name)
+
+  it("loads the playlists the sidebar holds back, once", async () => {
+    const { computer, keys } = mac({ lists: many, loads: 2 })
+    const list = await readPlaylists(tidal, computer)
+    expect(names(list)).toEqual(many.map(({ name }) => name))
+    expect(list?.partial).toBeUndefined()
+    expect(keys).toEqual(["end", "end", "end", "home"])
+    await readPlaylists(tidal, computer, list!)
+    expect(keys).toHaveLength(4)
+  })
+
+  it("keeps what it knew when it can't load the rest", async () => {
+    const whole = await readPlaylists(tidal, mac({ lists: many }).computer)
+    for (const change of [{ inFront: true }, { minimized: true }]) {
+      const { computer, keys } = mac({ lists: many, loads: 2, ...change })
+      const list = await readPlaylists(tidal, computer, whole!)
+      expect(names(list)).toEqual(names(whole))
+      expect(list?.partial).toBe(true)
+      expect(parsePlaylists(JSON.parse(JSON.stringify(list)))).toEqual(list)
+      expect(keys).toEqual([])
+      // It is read in full once that is possible.
+      const later = mac({ lists: many, loads: 2 })
+      const again = await readPlaylists(tidal, later.computer, list!)
+      expect(again?.partial).toBeUndefined()
+      expect(later.keys).toContain("end")
+    }
+  })
+
+  it("loads more to play one further down", async () => {
+    for (const minimized of [false, true]) {
+      const { open, play, pressed } = mac({ lists: many, loads: 2, minimized })
+      expect(await play({ playlist: { name: "List 4", nth: 0 } })).toEqual({
+        played: true,
+      })
+      expect(pressed).toEqual(["/playlist/4"])
+      expect(open).toHaveBeenCalledTimes(minimized ? 1 : 0)
+    }
+    const { play, pressed } = mac({ lists: many, loads: 2 })
+    expect(await play({ playlist: { name: "Gone", nth: 0 } })).toEqual({
+      played: false,
+      problem: "That playlist isn’t in TIDAL now.",
+    })
+    expect(pressed).toEqual([])
   })
 
   it("plays a playlist from the sidebar, without leaving the page", async () => {

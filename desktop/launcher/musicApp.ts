@@ -11,11 +11,13 @@ import {
   type ComputerSession,
   findProcess,
   findWindow,
+  isInFront,
   LOOK,
   Problem,
   requirePermission,
+  type ToolResult,
 } from "./openChat"
-import type { Playlist, PlaylistList } from "./playlists"
+import { type Playlist, playlistKey, type PlaylistList } from "./playlists"
 
 const LIMIT_MS = 30_000
 /** The app has this long to start, or to come back to the screen. */
@@ -33,6 +35,50 @@ const PLAYS_MS = 6_000
 const SAME_SONG_MS = 2_000
 
 const NOT_STARTED = "That playlist didn’t start. It may be empty."
+
+/** TIDAL's sidebar loads this much more at its end, so it's 20 at a time. */
+const MAX_LOADS = 10
+const LOAD_MS = 1_500
+
+/**
+ * TIDAL lists the first playlists and loads more once the last one is reached,
+ * which a key does without bringing it forward. Goes on until `enough` or the
+ * end, then back to the top. `loaded` is false when the app took no key.
+ */
+async function loadMore(
+  first: MusicPage,
+  {
+    press,
+    look,
+    wait,
+    enough = () => false,
+  }: {
+    press: (token: string, key: string) => Promise<ToolResult>
+    look: () => Promise<MusicPage | null>
+    wait: (ms: number) => Promise<void>
+    enough?: (page: MusicPage) => boolean
+  }
+): Promise<{ page: MusicPage; loaded: boolean; code?: unknown }> {
+  let page = first
+  for (let loads = 0; loads < MAX_LOADS && !enough(page); loads++) {
+    const last = page.playlists.at(-1)?.page
+    if (!last) return { page, loaded: false }
+    const { isError, structuredContent } = await press(last.link, "end")
+    if (isError) return { page, loaded: false, code: structuredContent?.code }
+    const count = page.playlists.length
+    for (let waited = 0; waited < LOAD_MS; waited += 150) {
+      await wait(150)
+      const seen = await look()
+      // It can briefly list nothing while it draws.
+      if (seen && seen.playlists.length >= count) page = seen
+      if (page.playlists.length > count) break
+    }
+    if (page.playlists.length === count) break
+  }
+  const top = page.playlists[0]?.page
+  if (top && page !== first) await press(top.link, "home")
+  return { page, loaded: true }
+}
 
 export interface PlayOptions {
   computer: () => ChatComputer
@@ -142,12 +188,7 @@ export async function playIn(
         })
         const box = await lookFor(1_000, ({ search }) => search)
         if (!box) continue
-        const { structuredContent } = await call("press_key", {
-          ...target,
-          element_token: box,
-          key: "return",
-          delivery_mode: "background",
-        })
+        const { structuredContent } = await press(box, "return")
         // A window that is minimized or hidden takes no keys.
         if (
           !opened &&
@@ -162,6 +203,13 @@ export async function playIn(
       throw new Problem(`${app.name} didn’t search. Try again.`)
     }
 
+    const press = (token: string, key: string) =>
+      call("press_key", {
+        ...target,
+        element_token: token,
+        key,
+        delivery_mode: "background",
+      })
     let unfolded = false
     /** Leaves the sidebar the way the person had it. */
     const foldAgain = async () => {
@@ -180,9 +228,34 @@ export async function playIn(
         const { name, nth } = wanted.playlist
         const row = (page: MusicPage) =>
           page.playlists.find((one) => one.name === name && one.nth === nth)
-        const listed = await lookFor(4_000, (seen) =>
-          row(seen) || seen.sidebar?.folded ? seen : null
-        )
+        const list = () =>
+          lookFor(4_000, (seen) =>
+            row(seen) ||
+            seen.sidebar?.folded ||
+            seen.playlists.some(({ page }) => page)
+              ? seen
+              : null
+          )
+        let listed = await list()
+        if (listed && !row(listed) && listed.playlists.length) {
+          const more = {
+            press,
+            look,
+            wait,
+            enough: (at: MusicPage) => !!row(at),
+          }
+          const { code } = await loadMore(listed, more)
+          listed = await list()
+          // A window that is minimized or hidden takes no keys.
+          if (code === "minimized_or_hidden_window") {
+            await open()
+            listed = await list()
+            if (listed && !row(listed)) {
+              await loadMore(listed, more)
+              listed = await list()
+            }
+          }
+        }
         const own = listed && row(listed)
         if (own?.play) return own.play
         if (own?.page) {
@@ -280,11 +353,13 @@ export async function playIn(
 
 /**
  * The playlists the app lists in its sidebar, without bringing it forward or
- * asking for anything. Null when they can't be read.
+ * asking for anything. Null when they can't be read. `before` is the last list.
  */
 export async function readPlaylists(
   app: LauncherApp,
-  computer: ChatComputer
+  computer: ChatComputer,
+  before?: PlaylistList,
+  wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 ): Promise<PlaylistList | null> {
   if (computer.localPolicy?.status().localStopped) return null
   let session: ComputerSession | undefined
@@ -298,25 +373,55 @@ export async function readPlaylists(
     const pid = await findProcess(call, app)
     const window = pid ? await findWindow(call, pid) : null
     if (!pid || !window) return null
+    const target = { pid, window_id: window.id }
+    const look = async () =>
+      readMusicPage(
+        (await call("get_window_state", { ...LOOK, ...target }))
+          .structuredContent?.elements
+      )
+    const plain = ({ playlists }: MusicPage): Playlist[] =>
+      playlists.map(({ name, detail, nth }) => ({ name, detail, nth }))
     // The first looks can come back empty while Chrome starts describing it.
     for (let looks = 6; looks > 0; looks--) {
-      const { structuredContent: state } = await call("get_window_state", {
-        ...LOOK,
-        pid,
-        window_id: window.id,
-      })
-      const { playlists, sidebar } = readMusicPage(state?.elements)
-      if (playlists.length)
+      const page = await look()
+      if (page.playlists.length) {
+        let playlists = plain(page)
+        const known = before?.playlists ?? []
+        const whole =
+          !page.playlists[0].page ||
+          (known.length > 0 &&
+            !before?.partial &&
+            playlists.length >= known.length)
+        if (whole) return { appId: app.id, playlists }
+        // In front, a key would move the person's own place in it.
+        if (!(await isInFront(call, pid))) {
+          const more = await loadMore(page, {
+            press: (token, key) =>
+              call("press_key", {
+                ...target,
+                element_token: token,
+                key,
+                delivery_mode: "background",
+              }),
+            look,
+            wait,
+          })
+          playlists = plain(more.page)
+          if (more.loaded) return { appId: app.id, playlists }
+        }
+        // What was there before and isn't loaded now is most likely still there.
+        const listed = new Set(playlists.map((row) => playlistKey(app.id, row)))
         return {
           appId: app.id,
-          playlists: playlists.map(({ name, detail, nth }) => ({
-            name,
-            detail,
-            nth,
-          })),
+          playlists: [
+            ...playlists,
+            ...known.filter((row) => !listed.has(playlistKey(app.id, row))),
+          ],
+          partial: true,
         }
-      if (sidebar?.folded) return null
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      }
+      if (page.sidebar?.folded) return null
+      await wait(300)
     }
     return null
   } catch {

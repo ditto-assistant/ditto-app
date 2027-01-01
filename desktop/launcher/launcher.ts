@@ -317,7 +317,12 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     })
   const playlistsOf = (musicApp: LauncherApp): ListSource<PlaylistList> => ({
     key: `playlists:${musicApp.id}`,
-    read: () => readPlaylists(musicApp, options.computer()),
+    read: () =>
+      readPlaylists(
+        musicApp,
+        options.computer(),
+        lists.peek(playlistsOf(musicApp))
+      ),
     parse: parsePlaylists,
   })
   const tellPlaylists = () =>
