@@ -1677,6 +1677,93 @@ describe("the plan comes first", () => {
     expect(state.replan).not.toHaveBeenCalled()
   })
 
+  // A starter as the gallery opens it: Ditto's words about Ditto's steps.
+  const dinners = "Plans seven dinners, with one shopping list."
+  const renderDinners = (
+    over: Partial<Parameters<typeof WorkflowEditor>[0]> = {}
+  ) =>
+    render(() => (
+      <WorkflowEditor
+        seedName="Weekly meal plan"
+        seedDescription={dinners}
+        seedPlan={{ ...recapPlan(), task: dinners }}
+        seedSteps={[
+          { type: "script", name: "Recall what you eat", script: "return 1" },
+          {
+            type: "agentic",
+            name: "Plan seven dinners",
+            goal: "Plan seven dinners.",
+          },
+          { type: "agentic", name: "Send you the plan", goal: "Send it." },
+        ]}
+        onDone={() => {}}
+        {...over}
+      />
+    ))
+  const tellStep2 = (value: string) => {
+    fireEvent.input(screen.getByLabelText("Goal for step 2"), {
+      target: { value },
+    })
+    flush()
+  }
+
+  it("drops Ditto's words about a step once it is changed by hand", async () => {
+    renderDinners()
+    expect(screen.getByTestId("workflow-task")).toHaveTextContent(dinners)
+    tellStep2("Write one short poem about rain.")
+    fireEvent.click(screen.getByLabelText("Remove step 3"))
+    flush()
+    expect(screen.queryByTestId("workflow-task")).toBeNull()
+    expect(screen.queryByText("Plan seven dinners")).toBeNull()
+    expect(screen.getByText("Recall what you eat")).toBeInTheDocument()
+    fireEvent.submit(document.querySelector("form")!)
+    await waitFor(() => expect(state.promote).toHaveBeenCalled())
+    const spec = state.promote.mock.lastCall![0].spec as RecipeWriteSpec
+    expect(spec.description).toBeUndefined()
+    expect(spec.steps.map((s) => s.name)).toEqual([
+      "Recall what you eat",
+      "Step 2",
+    ])
+  })
+
+  it("brings Ditto's words back with the step they were about", () => {
+    renderDinners()
+    tellStep2("Write one short poem about rain.")
+    expect(screen.queryByText("Plan seven dinners")).toBeNull()
+    tellStep2("Plan seven dinners.")
+    expect(screen.getByText("Plan seven dinners")).toBeInTheDocument()
+    expect(screen.getByTestId("workflow-task")).toHaveTextContent(dinners)
+  })
+
+  it("keeps a saved workflow's words when nobody knows Ditto wrote them", async () => {
+    renderDinners({
+      existing: { recipeId: "r1" },
+      seedPlan: undefined,
+      seedDescription: "My own words.",
+    })
+    tellStep2("Write one short poem about rain.")
+    expect(screen.getByText("Plan seven dinners")).toBeInTheDocument()
+    fireEvent.submit(document.querySelector("form")!)
+    await waitFor(() => expect(state.promote).toHaveBeenCalled())
+    const { spec } = state.promote.mock.lastCall![0]
+    expect(spec.description).toBe("My own words.")
+    expect(spec.steps[1].name).toBe("Plan seven dinners")
+  })
+
+  it("keeps a description that isn't the plan's own sentence", async () => {
+    renderDinners({
+      existing: { recipeId: "r1" },
+      seedDescription: "My own words.",
+    })
+    tellStep2("Write one short poem about rain.")
+    expect(screen.queryByText("Plan seven dinners")).toBeNull()
+    fireEvent.submit(document.querySelector("form")!)
+    await waitFor(() => expect(state.promote).toHaveBeenCalled())
+    expect(state.promote.mock.lastCall![0].spec.description).toBe(
+      "My own words."
+    )
+  })
+
   it("keeps a declined change made on the outline out of the request box", async () => {
     renderRecap()
     state.replan.mockResolvedValueOnce(

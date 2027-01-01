@@ -88,6 +88,7 @@ const WorkflowEditDialog: Component<{
                 seedSteps={s().steps}
                 seedInputs={s().inputs}
                 seedDescription={s().description}
+                seedPlan={s().plan}
                 seedAdvancedSpec={s().advancedSpec}
                 seedSchedule={s().schedule}
                 seedRunsInChat={s().runsInChat}
