@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get clearer app sign-in guidance",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when app sign-in is not ready",
+          "description": "When an app's sign-in hasn't been set up, Ditto now explains that the connection isn't ready instead of suggesting you retry."
+        }
+      ]
+    }
+  ]
+}

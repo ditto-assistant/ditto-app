@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep files open in chat details",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep files open while pressing Enter",
+          "description": "If you keep Enter pressed while viewing chat details, an open file or image stays open, so you can continue viewing it without reopening it."
+        }
+      ]
+    },
+    {
+      "title": "Spot to-dos that need attention",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See overdue and due-today to-dos at a glance",
+          "description": "Overdue to-dos and to-dos due today now stand out in your to-do list, making it easier to see what needs attention."
+        }
+      ]
+    }
+  ]
+}
