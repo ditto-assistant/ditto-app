@@ -193,6 +193,18 @@ describe("OlderGoogleUses", () => {
     expect(mocks.draft).not.toHaveBeenCalled()
   })
 
+  it("drops the question when another person signs in meanwhile", async () => {
+    let answer = (_: boolean) => {}
+    mocks.confirm.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    show([same[0]])
+    press()
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalled())
+    mocks.signIn("user-2")
+    answer(true)
+    await mocks.confirm.mock.results[0].value
+    expect(mocks.draft).not.toHaveBeenCalled()
+  })
+
   it("doesn't save a repair that nobody has seen", async () => {
     show(same)
     press()

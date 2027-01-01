@@ -85,7 +85,7 @@ import {
   FLAG_PLAID_LOCAL_FIRST,
   FLAG_X_LOCAL_AUTH,
 } from "@/api/features"
-import { listOlderGoogleUses } from "@/api/googleMove"
+import { listOlderGoogleUses, olderGoogleInUse } from "@/api/googleMove"
 import { PlaidLocalPanel } from "./PlaidLocalPanel"
 import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
 import { SiInstagram, SiTwitter } from "@/lib/brand-icons"
@@ -549,15 +549,15 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const { showConfirmationDialog } = useConfirmationDialog()
   const { user } = useAuth()
   // After a Google app connects through the catalog, offer to retire the
-  // legacy Workspace connection, unless a workflow still uses it.
+  // legacy Workspace connection, unless a workflow or an agent still uses it.
   const recommendLegacyGoogleDisconnect = async () => {
     const accounts = googleAccounts().filter((a) => !a.youtubeAnalytics)
     const uid = user()?.uid
     if (accounts.length === 0 || !uid) return
-    // Removing a connection that a workflow still names would stop it. The
-    // Google dialog lists those workflows, each with its own move.
+    // Removing a connection that a workflow or an agent still names would stop
+    // it. The Google dialog lists them, each with its own move.
     const found = await listOlderGoogleUses(uid)
-    if (found.err || found.ok.uses.length > 0) return
+    if (found.err || olderGoogleInUse(found.ok)) return
 
     showConfirmationDialog({
       title: t(

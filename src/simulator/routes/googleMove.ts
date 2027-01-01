@@ -1,22 +1,34 @@
 /**
- * Workflows on older Google connections, and moving one to the one Google
+ * Workflows and agents on older Google connections, and moving one to the one Google
  * sign-in. Nothing here is saved: the move answers with a draft, which the app
  * tries (recipeRehearsals.ts) and then saves with the ordinary PATCH.
  */
-import type { OlderGoogleUse } from "@/api/googleMove"
+import type { OlderGoogleAgent, OlderGoogleUse } from "@/api/googleMove"
 import { reply, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
 
 let uses: OlderGoogleUse[] = []
+let agents: OlderGoogleAgent[] = []
 
 /** Set which workflows still use an older Google connection. */
 export function setSimulatorOlderGoogleUses(next: OlderGoogleUse[]) {
   uses = next
 }
 
+/** Set which agents still name older Google tools. */
+export function setSimulatorOlderGoogleAgents(next: OlderGoogleAgent[]) {
+  agents = next
+}
+
 export const googleMoveRoutes: SimulatorRoute[] = [
-  route("GET", `${USER}/google-connections/uses`, () => reply({ uses })),
+  route("GET", `${USER}/google-connections/uses`, () =>
+    reply({ uses, agents })
+  ),
+  route("POST", `${USER}/agents/:agentId/google-move`, ({ params }) => {
+    agents = agents.filter((agent) => agent.id !== params.agentId)
+    return reply({ renamed: [], left: [] })
+  }),
   route("POST", `${USER}/recipes/:recipeId/google-move`, ({ params }) => {
     const use = uses.find((candidate) => candidate.id === params.recipeId)
     if (!use)

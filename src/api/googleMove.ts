@@ -21,9 +21,26 @@ export const OlderGoogleUseSchema = z.object({
 })
 export type OlderGoogleUse = z.infer<typeof OlderGoogleUseSchema>
 
+/** An agent whose list of tools names older Google ones. */
+export const OlderGoogleAgentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  products: z.array(z.string()),
+  tools: z.array(z.string()),
+  /** Its template sets its tools, so they can't be moved here. */
+  template: z.boolean().optional().default(false),
+})
+export type OlderGoogleAgent = z.infer<typeof OlderGoogleAgentSchema>
+
 export const OlderGoogleUsesSchema = z.object({
   uses: z.array(OlderGoogleUseSchema),
+  agents: z.array(OlderGoogleAgentSchema).optional().default([]),
 })
+
+/** True while removing an older connection would take tools from something. */
+export const olderGoogleInUse = (
+  listed: z.infer<typeof OlderGoogleUsesSchema>
+): boolean => listed.uses.length > 0 || listed.agents.length > 0
 
 export const olderGoogleUsesPath = (userId: string) =>
   `${base(userId)}/google-connections/uses`
@@ -47,6 +64,18 @@ export const draftGoogleMove = (
   fetchDittoAPI(
     `${base(userId)}/recipes/${encodeURIComponent(recipeId)}/google-move`,
     GoogleMoveDraftSchema,
+    { method: "POST", body: { connectionId } }
+  )
+
+/** Renames the tools in an agent's list. This is saved at once. */
+export const moveAgentGoogleTools = (
+  userId: string,
+  agentId: string,
+  connectionId: string
+) =>
+  fetchDittoAPI(
+    `${base(userId)}/agents/${encodeURIComponent(agentId)}/google-move`,
+    z.object({ left: z.array(z.string()) }),
     { method: "POST", body: { connectionId } }
   )
 
