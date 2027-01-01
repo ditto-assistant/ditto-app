@@ -24,6 +24,7 @@ import {
   placeGroups,
   visibleLinks,
 } from "./topicMap"
+import { preventRepeatedEnter } from "./AgentMemoryRow"
 import "./AgentMemory.css"
 
 /** Topics drawn in one group. Search reaches the rest. */
@@ -237,6 +238,7 @@ export default function AgentMemoryView(props: {
             backButton = element
           }}
           aria-label={t(msg("Back"))}
+          onKeyDown={preventRepeatedEnter}
           onClick={goBack}
         >
           <ArrowLeft size={18} aria-hidden="true" />
@@ -372,6 +374,7 @@ export default function AgentMemoryView(props: {
                                     top: `${bubble().y - bubble().r}px`,
                                     width: `${bubble().r * 2}px`,
                                   }}
+                                  onKeyDown={preventRepeatedEnter}
                                   onClick={() => openGroup(item)}
                                 >
                                   <GroupPreview
