@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent changes when you leave Customize",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm before discarding unsaved changes",
+          "description": "If you changed an agent’s name or appearance, closing Customize, clicking outside, or choosing Cancel now asks before discarding your edits. Choose Keep editing to return to the control you were using."
+        }
+      ]
+    }
+  ]
+}
