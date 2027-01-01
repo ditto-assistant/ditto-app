@@ -13,6 +13,7 @@ import {
   markComposioAuthorizationReturned,
   releaseComposioAuthorization,
 } from "@/hooks/useComposioConnectionCompletion"
+import { asksBeforeScan } from "@/lib/connectorScan"
 import { msg, useT } from "@/i18n"
 import {
   type ComposioConnectWindow,
@@ -147,7 +148,7 @@ export function ChatComposioConnectButton(props: {
     }
     // Setup completes in personal Main even when its card lives in a draft.
     const replyTarget =
-      (props.slug === "gmail" || props.slug === "googlecalendar") && !wantsReply
+      asksBeforeScan(props.slug) && !wantsReply
         ? { threadId: "main", kgID: "" }
         : wantsReply
           ? {

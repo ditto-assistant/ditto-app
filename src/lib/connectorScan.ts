@@ -2,10 +2,16 @@ import { createSignal } from "solid-js"
 import { z } from "zod"
 import type { ComposioReplyTarget } from "@/api/composio"
 
+/** Connections that Ditto reads from only after the person says yes. */
+const SCAN_SLUGS = ["gmail", "googlecalendar", "googlesuper"] as const
+type ScanSlug = (typeof SCAN_SLUGS)[number]
+export const asksBeforeScan = (slug: string): slug is ScanSlug =>
+  (SCAN_SLUGS as readonly string[]).includes(slug)
+
 const offers = z.array(
   z.object({
     id: z.string().min(1),
-    slug: z.enum(["gmail", "googlecalendar"]),
+    slug: z.enum(SCAN_SLUGS),
     threadId: z.string(),
     kgID: z.string(),
     expires: z.number(),
@@ -53,12 +59,7 @@ export function offerScan(
 ) {
   const { slug, id, replyTarget: target } = pending
   // Old tabs may already have asked before OAuth. Never ask them twice.
-  if (
-    !target ||
-    target.gmailScan ||
-    pending.reconnect ||
-    (slug !== "gmail" && slug !== "googlecalendar")
-  )
+  if (!target || target.gmailScan || pending.reconnect || !asksBeforeScan(slug))
     return false
   const rows = scanOffers(uid)
   if (!rows.some((row) => row.id === id))

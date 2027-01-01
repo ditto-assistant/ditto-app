@@ -23175,6 +23175,7 @@
   "Wallet signature changed": "钱包签名已更改",
   "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit.": "钱包签名已验证，但 Ditto 无法解锁您的加密记忆。请重试，或使用您的恢复工具包。",
   "Wallet unlock verified — encrypted memory key opened.": "钱包解锁已验证——加密记忆密钥已打开。",
+  "Want me to look through your inbox and calendar?": "要我帮你查看一下收件箱和日历吗？",
   "Want me to take a look through your calendar?": "要我帮你查看一下日历吗？",
   "Want to add an email for backup or notifications? Totally optional.": "想要添加电子邮件以用于备份或接收通知吗？完全自愿。",
   "Want to do this again later? Save it as a workflow.": "想稍后再次执行此操作？将其保存为工作流。",

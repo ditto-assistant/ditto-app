@@ -282,6 +282,7 @@ it.each(["yes", "skip"] as const)(
 it.each([
   ["gmail", "gmailScan"],
   ["googlecalendar", "calendarScan"],
+  ["googlesuper", "googleScan"],
 ])("sends %s scan consent only on Go", async (slug, key) => {
   const target = { threadId: "main", kgID: "" }
   const base =

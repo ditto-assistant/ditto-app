@@ -268,7 +268,7 @@ it("does not move draft focus when a tile status changes", async () => {
   expect(draft).toHaveFocus()
 })
 
-it.each(["gmail", "googlecalendar"])(
+it.each(["gmail", "googlecalendar", "googlesuper"])(
   "opens %s OAuth immediately without requesting a scan",
   (slug) => {
     render(() => (

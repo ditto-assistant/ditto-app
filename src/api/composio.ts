@@ -391,6 +391,7 @@ export function completeComposioConnection(
         replyThreadId: replyTarget.threadId,
         replyKG: replyTarget.kgID,
         ...(slug === "googlecalendar" && scan ? { calendarScan: scan } : {}),
+        ...(slug === "googlesuper" && scan ? { googleScan: scan } : {}),
         ...(slug === "gmail" && (scan || replyTarget.gmailScan)
           ? { gmailScan: scan ?? replyTarget.gmailScan }
           : {}),
