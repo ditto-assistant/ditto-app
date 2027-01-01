@@ -687,6 +687,29 @@ describe("FilesDirectory", () => {
     )
   })
 
+  it("refuses a binary file with a text ending before sending it", async () => {
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [new File(["a\0b"], "trace.log")] },
+    })
+    await waitFor(() =>
+      expect(mocks.fileError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Couldn't upload trace.log",
+          message:
+            "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT.",
+          retryable: false,
+        }),
+        expect.anything()
+      )
+    )
+    expect(mocks.createArtifact).not.toHaveBeenCalled()
+  })
+
   it("confirms several uploads once and counts only the files that uploaded", async () => {
     mocks.createArtifact
       .mockResolvedValueOnce(artifact)
@@ -716,6 +739,12 @@ describe("FilesDirectory", () => {
   it.each([
     ["notes.txt", "text/plain", "markdown", "notes.txt.md"],
     ["data.json", "application/json", "markdown", "data.json.md"],
+    ["conf.yaml", "", "markdown", "conf.yaml.md"],
+    ["conf.YML", "application/x-yaml", "markdown", "conf.YML.md"],
+    ["Cargo.toml", "", "markdown", "Cargo.toml.md"],
+    ["server.log", "application/octet-stream", "markdown", "server.log.md"],
+    ["main.go", "", "markdown", "main.go.md"],
+    ["index.ts", "video/mp2t", "markdown", "index.ts.md"],
     ["page.htm", "text/html", "html", "page.htm.html"],
     ["unknown-mime.htm", "", "html", "unknown-mime.htm.html"],
   ])(

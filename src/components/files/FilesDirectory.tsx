@@ -46,7 +46,7 @@ import {
 } from "@/lib/docxFile"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import { isDocxFile } from "@/lib/utils"
-import { getErrorMessage } from "@/types/errors"
+import { DittoBackendError, getErrorMessage } from "@/types/errors"
 import {
   type LibraryPreferences,
   readLibraryPreferences,
@@ -126,6 +126,7 @@ import {
 } from "@/lib/filePreview"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { matchesSearchWords } from "@/lib/searchWords"
+import { TEXT_FILE_EXTENSIONS } from "@/lib/textFileTypes"
 import {
   readRecentFiles,
   recentFileAccessedAt,
@@ -1633,18 +1634,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         const isTextFile =
           !isWordDoc &&
           (file.type.startsWith("text/") ||
-            [
-              "css",
-              "csv",
-              "htm",
-              "html",
-              "js",
-              "json",
-              "md",
-              "ts",
-              "tsv",
-              "txt",
-            ].includes(extension?.toLowerCase() ?? ""))
+            TEXT_FILE_EXTENSIONS.has(extension?.toLowerCase() ?? ""))
         const textArtifactType =
           file.type === "text/html" ||
           ["html", "htm"].includes(extension?.toLowerCase() ?? "")
@@ -1753,8 +1743,17 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
           }
         } else {
           try {
+            const text = isTextFile ? await file.text() : ""
+            // A binary file with a text ending, such as a binary ".log".
+            if (text.includes("\0")) {
+              throw new DittoBackendError({
+                status: 400,
+                message: "The file's content isn't text",
+                code: "artifact_type_unsupported",
+              })
+            }
             const content = isTextFile
-              ? { content: await file.text() }
+              ? { content: text }
               : isWordDoc
                 ? { contentBase64: await encodeValidatedDocxFileInWorker(file) }
                 : {
