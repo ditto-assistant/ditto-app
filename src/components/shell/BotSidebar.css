@@ -84,7 +84,7 @@
   overflow: hidden;
   font-size: 15px;
   font-weight: 600;
-  line-height: 20px;
+  line-height: 1.3334;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -346,7 +346,7 @@
   color: var(--app-ink);
   font-size: 14px;
   font-weight: 500;
-  line-height: 20px;
+  line-height: 1.4286;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -372,7 +372,7 @@
   overflow: hidden;
   color: var(--app-muted);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 1.3334;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
