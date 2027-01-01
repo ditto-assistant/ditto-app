@@ -291,8 +291,10 @@
    (keyboard/composer) changes, and prepended history lands beyond the origin
    without moving what is on screen. Readers above the origin are held by
    native scroll anchoring (Chromium) or the controller's WebKit fallback.
-   container-type lets the latest turn size its compact send buffer in pure CSS
-   (cqh tracks the live scroller height; no measured buffer). */
+   Do not make this scroller, or anything around it, a size container: Chromium
+   then skips scroll anchoring in any layout that also touches something outside
+   the feed, and the reader jumps (DITTO-5196). The controller publishes the
+   live height as --chat-viewport-height instead. */
 .chat-scroll-view,
 .messages-scroll-view {
   display: flex;
@@ -301,7 +303,6 @@
   overflow-y: auto;
   overflow-x: hidden; /* Prevent horizontal scroll leak */
   position: relative;
-  container-type: size;
   overflow-anchor: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
@@ -410,10 +411,10 @@ html
   min-height: max(
     0px,
     min(
-      28cqh,
+      0.28 * var(--chat-viewport-height, 100dvh),
       220px,
       calc(
-        100cqh -
+        var(--chat-viewport-height, 100dvh) -
           var(
             --chat-feed-list-bottom-padding,
             var(--chat-feed-bottom-reserve, 0px)
