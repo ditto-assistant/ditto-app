@@ -98201,6 +98201,18 @@
     "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save.": {
       "hash": "0d6b7334bb918200",
       "source": "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save."
+    },
+    "Ask the launcher to play a song or playlist by name, without leaving what you’re doing. If the music app can’t start a playlist, the launcher lets you know and returns you to your request.": {
+      "hash": "4f50bce5ab08e569",
+      "source": "Ask the launcher to play a song or playlist by name, without leaving what you’re doing. If the music app can’t start a playlist, the launcher lets you know and returns you to your request."
+    },
+    "Play music from the Desktop launcher": {
+      "hash": "d774dc2a2762db86",
+      "source": "Play music from the Desktop launcher"
+    },
+    "Start a song or playlist by name": {
+      "hash": "1aed7a303edcd33c",
+      "source": "Start a song or playlist by name"
     }
   }
 }
