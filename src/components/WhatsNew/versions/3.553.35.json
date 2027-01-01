@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the Google service picker",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Preserve focus and selections while choosing services",
+          "description": "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress."
+        }
+      ]
+    }
+  ]
+}
