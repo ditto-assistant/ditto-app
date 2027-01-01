@@ -5,6 +5,10 @@ import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import { saveDraft } from "@/lib/composerDrafts"
+import {
+  failedAgentCreationFor,
+  forgetFailedAgentCreation,
+} from "@/lib/failedAgentCreation"
 import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { toast } from "@/lib/toast"
 
@@ -15,7 +19,11 @@ const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockRegisterThreadMetadata = vi.fn()
 const mockUnregisterThreadMetadata = vi.fn()
-const mockCreateCloseHandler = vi.fn(() => vi.fn())
+const mockCreateCloseHandler = vi.fn(() => () => {
+  mockModalOpen = false
+})
+const mockOpenModal = vi.fn()
+let mockModalOpen = true
 const mockTrack = vi.fn()
 const mockFocusMainInput = vi.fn()
 const mockFetch = vi.fn()
@@ -144,7 +152,12 @@ vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: 1 },
   useModal: () => ({
     createCloseHandler: mockCreateCloseHandler,
-    getModalState: () => ({ openingContext: mockOpeningContext }),
+    createOpenHandler:
+      (...args: unknown[]) =>
+      () =>
+        mockOpenModal(...args),
+    getModalState: () =>
+      mockModalOpen ? { openingContext: mockOpeningContext } : undefined,
   }),
 }))
 
@@ -495,7 +508,13 @@ describe("NewThreadModal", () => {
       .mockImplementation(async () => mockEditingSession?.metadata ?? {})
     mockSetEditingSession.mockReset()
     mockSetActiveThreadId.mockReset()
-    mockCreateCloseHandler.mockClear()
+    mockCreateCloseHandler.mockReset()
+    mockOpenModal.mockReset()
+    mockModalOpen = true
+    for (const kgID of ["", "team-kg"])
+      forgetFailedAgentCreation(
+        failedAgentCreationFor({ uid: "user-123", kgID, accountVersion: 0 })
+      )
     mockTrack.mockReset()
     mockFocusMainInput.mockReset()
     mockSidebarAgents = []
@@ -2877,48 +2896,189 @@ describe("NewThreadModal", () => {
     await Promise.resolve()
 
     expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
-    expect(toast.error).toHaveBeenCalledWith("Failed to create agent")
+    expect(mockOpenModal).toHaveBeenCalledExactlyOnceWith(1, undefined, "agent")
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it("sends a timed-out creation to the agent list (DITTO-4373)", async () => {
+  const nameField = () =>
+    screen.getByRole<HTMLInputElement>("textbox", { name: "Agent name" })
+  /** Creates an agent that fails, and waits for the form to be asked back. */
+  const failCreation = async (name: string, error: unknown) => {
     mockOpeningContext = "agent"
-    mockActiveThreadId = "existing-thread"
-    mockCreateThread.mockRejectedValue(
-      new DOMException("signal timed out", "TimeoutError")
-    )
+    mockCreateThread.mockRejectedValueOnce(error)
+    const view = render(() => <NewThreadModal />)
+    fireEvent.input(nameField(), { target: { value: name } })
+    flush()
+    return {
+      create: async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+        flush()
+        view.unmount()
+        await vi.waitFor(() => expect(mockOpenModal).toHaveBeenCalled())
+        mockModalOpen = true
+      },
+    }
+  }
+  const createdRequestId = (call: number) =>
+    mockCreateThread.mock.calls[call]![0].clientRequestID as string
 
-    render(() => <NewThreadModal />)
-    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
-      target: { value: "Slowpoke" },
+  it("brings back everything typed when creation fails (DITTO-5280)", async () => {
+    const { create } = await failCreation(
+      "Doomed",
+      new TypeError("Failed to fetch")
+    )
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Plans my trips" },
+    })
+    fireEvent.input(screen.getByLabelText("Add a note or instruction"), {
+      target: { value: "Window seats only" },
     })
     flush()
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+    flush()
+    await create()
+
+    const second = render(() => <NewThreadModal />)
+    flush()
+    expect(nameField().value).toBe("Doomed")
+    expect(
+      screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Description" })
+        .value
+    ).toBe("Plans my trips")
+    expect(screen.getByText("Window seats only")).toBeTruthy()
+    const alert = screen.getByRole("alert")
+    expect(alert.textContent).toContain("Failed to create agent")
+    expect(alert.textContent).toContain("Check your connection and try again.")
+    expect(toast.error).not.toHaveBeenCalled()
+
+    // A refused or lost request made nothing: this is a new one.
+    mockCreateThread.mockResolvedValueOnce({ id: "real", title: "Doomed" })
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
     flush()
+    expect(createdRequestId(1)).not.toBe(createdRequestId(0))
+    second.unmount()
 
-    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
-    expect(vi.mocked(toast.error).mock.calls[0]![0]).toContain(
-      "Creating Slowpoke is taking too long"
-    )
-    expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
+    mockModalOpen = true
+    render(() => <NewThreadModal />)
+    flush()
+    expect(nameField().value).toBe("")
   })
 
-  it("doesn't call a creation failed when nobody could check it (DITTO-5034)", async () => {
-    mockOpeningContext = "agent"
-    mockCreateThread.mockRejectedValue(new CreationUnconfirmedError("offline"))
+  it("forgets the kept text once it is discarded (DITTO-5280)", async () => {
+    await (await failCreation("Doomed", new Error("boom"))).create()
+    const second = render(() => <NewThreadModal />)
+    flush()
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Nothing was lost. Try again in a moment."
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await vi.waitFor(() => expect(mockModalOpen).toBe(false))
+    second.unmount()
 
+    mockModalOpen = true
     render(() => <NewThreadModal />)
-    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
-      target: { value: "Maybe" },
-    })
+    flush()
+    expect(nameField().value).toBe("")
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps the text out of another Space (DITTO-5280)", async () => {
+    await (await failCreation("Doomed", new Error("boom"))).create()
+    mockKgID = "team-kg"
+    render(() => <NewThreadModal />)
+    flush()
+    expect(nameField().value).toBe("")
+  })
+
+  it("explains a timed-out creation in the form (DITTO-4373)", async () => {
+    mockActiveThreadId = "existing-thread"
+    const { create } = await failCreation(
+      "Slowpoke",
+      new DOMException("signal timed out", "TimeoutError")
+    )
+    await create()
+    expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Creating Slowpoke is taking too long"
+    )
+  })
+
+  it("repeats an unconfirmed creation with the same id, so it can't make two (DITTO-5280)", async () => {
+    const offline = () =>
+      new CreationUnconfirmedError("offline", {
+        cause: new TypeError("Failed to fetch"),
+      })
+    await (await failCreation("Maybe", offline())).create()
+    const second = render(() => <NewThreadModal />)
+    flush()
+    const alert = screen.getByRole("alert")
+    expect(alert.textContent).toContain(
+      "Couldn't confirm that Maybe was created"
+    )
+    expect(alert.textContent).toContain("look for it in your agents")
+
+    mockOpenModal.mockClear()
+    mockCreateThread.mockRejectedValueOnce(offline())
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+    second.unmount()
+    expect(createdRequestId(1)).toBe(createdRequestId(0))
+    await vi.waitFor(() => expect(mockOpenModal).toHaveBeenCalled())
+
+    // Other details are another agent.
+    mockModalOpen = true
+    mockCreateThread.mockResolvedValueOnce({ id: "real", title: "Maybe 2" })
+    render(() => <NewThreadModal />)
+    fireEvent.input(nameField(), { target: { value: "Maybe 2" } })
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
     flush()
+    expect(createdRequestId(2)).not.toBe(createdRequestId(0))
+  })
+
+  it("starts empty when the unconfirmed agent turned up after all (DITTO-5280)", async () => {
+    await (
+      await failCreation("Maybe", new CreationUnconfirmedError("offline"))
+    ).create()
+    mockSidebarAgents = [
+      {
+        id: `created-${createdRequestId(0)}`,
+        kind: "chat",
+        name: "Maybe",
+        metadata: {},
+        kgId: "",
+      },
+    ]
+    render(() => <NewThreadModal />)
+    flush()
+    expect(nameField().value).toBe("")
+  })
+
+  it("doesn't open a window over what the person moved on to (DITTO-5280)", async () => {
+    mockOpeningContext = "agent"
+    let rejectCreate!: (error: Error) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectCreate = reject
+        })
+    )
+    render(() => <NewThreadModal />)
+    fireEvent.input(nameField(), { target: { value: "Doomed" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+    mockActiveThreadId = "other-agent-thread"
+    rejectCreate(new Error("boom"))
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
-    expect(vi.mocked(toast.error).mock.calls[0]![0]).toContain(
-      "It may still appear in your agents"
-    )
+    expect(mockOpenModal).not.toHaveBeenCalled()
+    const options = vi.mocked(toast.error).mock.calls[0]![1]!
+    expect(options.action).toMatchObject({ label: "Open form" })
+    options.action!.onClick!(new MouseEvent("click"))
+    expect(mockOpenModal).toHaveBeenCalledOnce()
   })
 
   it("offers what was typed for an agent that could not be created (DITTO-5034)", async () => {
@@ -2957,6 +3117,7 @@ describe("NewThreadModal", () => {
       "Failed to create agent",
       expect.objectContaining({
         action: expect.objectContaining({ label: "Copy message" }),
+        cancel: expect.objectContaining({ label: "Open form" }),
       })
     )
   })

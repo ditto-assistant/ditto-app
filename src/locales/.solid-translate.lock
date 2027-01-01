@@ -99289,6 +99289,18 @@
     "See when a document is read-only": {
       "hash": "8d175057e94af907",
       "source": "See when a document is read-only"
+    },
+    "Open form": {
+      "hash": "a662dce97a1270eb",
+      "source": "Open form"
+    },
+    "Couldn't confirm that {{name}} was created": {
+      "hash": "7f44c209c04beb5c",
+      "source": "Couldn't confirm that {{name}} was created"
+    },
+    "Check your connection, then look for it in your agents before trying again.": {
+      "hash": "84db461c8f933884",
+      "source": "Check your connection, then look for it in your agents before trying again."
     }
   }
 }
