@@ -192,7 +192,7 @@ const SecretsTabContent: Component = () => {
             (!user()?.uid || setupRequested() !== user()?.uid)
           }
         >
-          <SettingsGroup title={<T>Logins and keys</T>}>
+          <SettingsGroup title={<T>Logins and keys</T>} bodyClass="space-y-4">
             <p class="text-sm text-muted-foreground">
               <T>
                 You only need to set up Secrets if you want Ditto to use a login

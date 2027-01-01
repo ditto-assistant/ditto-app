@@ -2129,6 +2129,35 @@ html
   }
 }
 
+/* The three Connectors tabs share one title and tab strip, so their content
+   keeps the strip's gutters: 32px, or 16px where the strip narrows (see
+   SettingsPageTabs.css). The workspace already caps how wide both get. */
+@media (min-width: 560px) {
+  .studio-shell
+    .studio-settings-layout[data-space="connections"]
+    .settings-route
+    > .settings-page:is(.settings-apps-content, .settings-mcp-page) {
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
+    padding-inline: 32px;
+  }
+  .studio-shell
+    .studio-settings-layout[data-space="connections"]
+    .settings-mcp-page
+    :is(.settings-group-heading, .mcp-url-hero-head) {
+    padding-inline: 0;
+  }
+}
+@media (min-width: 560px) and (max-width: 700px) {
+  .studio-shell
+    .studio-settings-layout[data-space="connections"]
+    .settings-route
+    > .settings-page:is(.settings-apps-content, .settings-mcp-page) {
+    padding-inline: 16px;
+  }
+}
+
 .studio-shell .instructions-page {
   font-size: var(--app-font-control, 0.875rem);
 }
