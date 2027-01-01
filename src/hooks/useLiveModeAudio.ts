@@ -4,6 +4,7 @@ import ortWasmModuleUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url"
 import ortWasmBinaryUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
+import { LiveModePauseHold } from "./liveModePauseHold"
 import { LiveModeVadGate, type LiveModeVadGateEvent } from "./liveModeVadGate"
 
 type LiveModeCaptureMode = "client_vad" | "continuous"
@@ -44,6 +45,7 @@ const LIVE_MODE_VAD_MAX_PRE_ROLL_FRAMES = Math.ceil(
   LIVE_MODE_VAD_PRE_SPEECH_PAD_MS / LIVE_MODE_VAD_FRAME_MS
 )
 const LIVE_MODE_VAD_POSITIVE_SPEECH_THRESHOLD = 0.6
+const LIVE_MODE_VAD_NEGATIVE_SPEECH_THRESHOLD = 0.45
 const LIVE_MODE_MAX_TRACK_RECOVERIES_PER_WINDOW = 3
 const LIVE_MODE_TRACK_RECOVERY_WINDOW_MS = 30_000
 const LIVE_MODE_TRACK_RECOVERY_DELAY_MS = 300
@@ -146,6 +148,12 @@ export function useLiveModeAudio(
   let playing = false
   let muted = false
   let playbackEndedAt = Number.NEGATIVE_INFINITY
+  // Outlives a capture, so a reconnect or the next call keeps what it learned.
+  const pauseHold = new LiveModePauseHold({
+    frameMs: LIVE_MODE_VAD_FRAME_MS,
+    speechThreshold: LIVE_MODE_VAD_POSITIVE_SPEECH_THRESHOLD,
+    quietThreshold: LIVE_MODE_VAD_NEGATIVE_SPEECH_THRESHOLD,
+  })
 
   function playbackRecentlyAudible(): boolean {
     return (
@@ -474,6 +482,7 @@ export function useLiveModeAudio(
           handlers.onActivityStart?.()
           break
         case "activity_end":
+          pauseHold.endTurn()
           handlers.onActivityEnd?.()
           break
         case "audio":
@@ -514,6 +523,8 @@ export function useLiveModeAudio(
       LIVE_MODE_BARGE_IN
     )
     attempt.gate = gate
+    pauseHold.forgetCurrentPause()
+    let appliedHoldMs = pauseHold.holdMs
 
     const vad = await MicVAD.new({
       model: "v5",
@@ -527,8 +538,8 @@ export function useLiveModeAudio(
         }
       },
       positiveSpeechThreshold: LIVE_MODE_VAD_POSITIVE_SPEECH_THRESHOLD,
-      negativeSpeechThreshold: 0.45,
-      redemptionMs: 600,
+      negativeSpeechThreshold: LIVE_MODE_VAD_NEGATIVE_SPEECH_THRESHOLD,
+      redemptionMs: appliedHoldMs,
       // Bound uncertain background sound without timing out continuous speech.
       maxSpeechPauseMs: 1800,
       preSpeechPadMs: LIVE_MODE_VAD_PRE_SPEECH_PAD_MS,
@@ -569,13 +580,19 @@ export function useLiveModeAudio(
           return
         }
         updateAmplitudeFromFrame(frame)
+        const probability = speechProbability(probabilities)
         emitVadGateEvents(
           attempt,
           gate.handleFrame(frame, {
-            speechProbability: speechProbability(probabilities),
+            speechProbability: probability,
             playbackActive: playbackRecentlyAudible(),
           })
         )
+        pauseHold.handleFrame(probability ?? 0, gate.isSpeechActive())
+        if (pauseHold.holdMs !== appliedHoldMs) {
+          appliedHoldMs = pauseHold.holdMs
+          attempt.vad?.setOptions({ redemptionMs: appliedHoldMs })
+        }
       },
       onSpeechRealStart: () => {
         if (!isCurrent(attempt) || attempt.gate !== gate || muted) return
@@ -888,6 +905,7 @@ export function useLiveModeAudio(
         emitVadGateEvents(capture, capture.gate.commitPendingSpeech())
       // Gate and detector must agree before immediate unmute resumes capture.
       capture?.vad?.resetSpeech()
+      pauseHold.forgetCurrentPause()
       setAmplitude(0)
     }
 
