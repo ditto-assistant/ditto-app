@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Switch to open Chrome profiles",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Go to a profile’s open window",
+          "description": "Choose a Chrome profile in the launcher to switch to its open window when available. If the profile has no open window or switching isn’t available, Ditto opens it as before."
+        }
+      ]
+    }
+  ]
+}

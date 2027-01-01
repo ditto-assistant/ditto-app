@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Browse your Library",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See repository runs together",
+          "description": "Ditto Code runs for the same repository now appear in one Projects row, which opens in place."
+        },
+        {
+          "type": "improved",
+          "title": "Load more files as you scroll",
+          "description": "Library lists fetch more files as you scroll, and Projects automatically searches through additional pages."
+        }
+      ]
+    }
+  ]
+}

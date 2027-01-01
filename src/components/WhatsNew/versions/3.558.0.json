@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Choose Auto more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pick Auto with one tap",
+          "description": "Tap Auto or one of its reasoning levels to select it and close the picker. On desktop, Auto is also available from the model button menu, and choosing it turns Fusion off so Auto handles your replies."
+        },
+        {
+          "type": "improved",
+          "title": "Keep your Auto reasoning level",
+          "description": "When you leave Fusion and return to Auto, your saved reasoning level is restored. The composer waits until it can identify the active model before showing model or reasoning choices."
+        }
+      ]
+    }
+  ]
+}

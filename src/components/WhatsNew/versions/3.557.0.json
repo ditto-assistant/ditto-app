@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Play TIDAL from the launcher",
+      "features": [
+        {
+          "type": "new",
+          "title": "Find and play TIDAL music",
+          "description": "Browse your TIDAL playlists and songs in the launcher and start playback from there. The launcher loads every playlist and avoids playing stale results while a new search is still loading."
+        }
+      ]
+    }
+  ]
+}
