@@ -30,6 +30,27 @@ describe("splitTextLinks", () => {
       ["https://a.com/d", "https://b.com"],
     ],
     ["请看https://a.com/d。谢谢", ["https://a.com/d"]],
+    ["www.a.com?q=https://b.com", ["https://www.a.com?q=https://b.com"]],
+    [
+      "See https://a.com/doc and www.example.org.",
+      ["https://a.com/doc", "https://www.example.org"],
+    ],
+    [
+      "(www.a.com/x?y=1#z), WWW.b.co.uk:8080, www.c.com's",
+      [
+        "https://www.a.com/x?y=1#z",
+        "https://WWW.b.co.uk:8080",
+        "https://www.c.com",
+      ],
+    ],
+    [
+      "请看www.a.com谢谢 www.müller.de/ä",
+      ["https://www.a.com", "https://www.müller.de/ä"],
+    ],
+    [
+      "https://www.a.com/?next=www.b.com",
+      ["https://www.a.com/?next=www.b.com"],
+    ],
   ])("finds the addresses in %j", (text, expected) => {
     expect(links(text)).toEqual(expected)
   })
@@ -38,14 +59,17 @@ describe("splitTextLinks", () => {
     "",
     "no address here",
     "javascript:alert(1) data:text/html,x mailto:a@b.com ftp://a.com file:///etc",
-    "javascript://https:/x ditto://chat/1 example.com www.example.com",
+    "javascript://https:/x ditto://chat/1 example.com",
+    "www. www.example www...com me@www.a.com ftp://www.a.com a.www.b.com",
     "https:// http://... xhttps://a.com http://%",
   ])("leaves %j as text", (text) => {
     expect(links(text)).toEqual([])
   })
 
-  it("keeps every character of the text", () => {
-    const text = "  a https://a.com/x.\n\n(https://b.com) http://% end "
+  it.each([
+    "  a https://a.com/x.\n\n(https://b.com) www.c.com, http://% end ",
+    "www.a.com?q=https://b.com/www.c.com end",
+  ])("keeps every character of %j", (text) => {
     expect(
       splitTextLinks(text)
         .map((part) => part.text)
