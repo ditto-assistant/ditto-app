@@ -62370,6 +62370,18 @@
       "hash": "fb72a2833cf2fcb1",
       "source": "Copy link to this Space"
     },
+    "An admin of your {0} workspace has to install Composio, the service Ditto signs in through. This is needed once per workspace. If you're not an admin, send them the link.": {
+      "hash": "004548ded7249605",
+      "source": "An admin of your {0} workspace has to install Composio, the service Ditto signs in through. This is needed once per workspace. If you're not an admin, send them the link."
+    },
+    "First time in this workspace?": {
+      "hash": "4e331f83eda555a3",
+      "source": "First time in this workspace?"
+    },
+    "Install in {0}": {
+      "hash": "60fa474eb8b6f115",
+      "source": "Install in {0}"
+    },
     "Ditto Desktop now shows available updates and download progress beside Settings. Once an update is ready, choose Restart now or Later; Check for Updates also confirms when you are up to date.": {
       "hash": "cb145f5f8c46fc80",
       "source": "Ditto Desktop now shows available updates and download progress beside Settings. Once an update is ready, choose Restart now or Later; Check for Updates also confirms when you are up to date."
@@ -99038,17 +99050,65 @@
       "source": "Your free credits are used up",
       "hash": "253cf1d384e847a8"
     },
-    "An admin of your {0} workspace has to install Composio, the service Ditto signs in through. This is needed once per workspace. If you're not an admin, send them the link.": {
-      "hash": "004548ded7249605",
-      "source": "An admin of your {0} workspace has to install Composio, the service Ditto signs in through. This is needed once per workspace. If you're not an admin, send them the link."
+    "Keep your place in the Google service picker": {
+      "source": "Keep your place in the Google service picker",
+      "hash": "18efbbe7d693b585"
     },
-    "First time in this workspace?": {
-      "hash": "4e331f83eda555a3",
-      "source": "First time in this workspace?"
+    "Messages keep the text you typed": {
+      "source": "Messages keep the text you typed",
+      "hash": "585c3f590d7edaad"
     },
-    "Install in {0}": {
-      "hash": "60fa474eb8b6f115",
-      "source": "Install in {0}"
+    "Preserve focus and selections while choosing services": {
+      "source": "Preserve focus and selections while choosing services",
+      "hash": "fe7f665a1a776dd1"
+    },
+    "Preserve numbered lists and HTML codes": {
+      "source": "Preserve numbered lists and HTML codes",
+      "hash": "9dec13fd31ef8964"
+    },
+    "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them.": {
+      "source": "Sent messages now show numbered list markers and HTML character codes as you typed them, instead of changing or hiding them.",
+      "hash": "7646d6d3f92dddce"
+    },
+    "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress.": {
+      "source": "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress.",
+      "hash": "2c9ffb99678cf76c"
+    },
+    "Check your free credits and card option": {
+      "hash": "2dcdda847fe1c6f1",
+      "source": "Check your free credits and card option"
+    },
+    "Keep long names visible": {
+      "hash": "c7981116f404c6ef",
+      "source": "Keep long names visible"
+    },
+    "Keep typed links in messages": {
+      "hash": "9069eb3fe76e5ab3",
+      "source": "Keep typed links in messages"
+    },
+    "Long names are easier to see in memory headers and empty states.": {
+      "hash": "bece63d95f4366e2",
+      "source": "Long names are easier to see in memory headers and empty states."
+    },
+    "Make memory names easier to read": {
+      "hash": "32b0931baba31b08",
+      "source": "Make memory names easier to read"
+    },
+    "See your onboarding credit options": {
+      "hash": "937834a045fc4d4f",
+      "source": "See your onboarding credit options"
+    },
+    "Sent messages now preserve Markdown link definition lines, so the link text and destination remain visible as you typed them.": {
+      "hash": "328bc21359a469f5",
+      "source": "Sent messages now preserve Markdown link definition lines, so the link text and destination remain visible as you typed them."
+    },
+    "Show link definition lines as written": {
+      "hash": "a92f3e92ba62b78f",
+      "source": "Show link definition lines as written"
+    },
+    "The onboarding billing card now shows the number of free credits remaining and presents the option to add a credit card more clearly.": {
+      "hash": "92e8f5beb4b62f35",
+      "source": "The onboarding billing card now shows the number of free credits remaining and presents the option to add a credit card more clearly."
     }
   }
 }
