@@ -540,6 +540,34 @@ function resolveSourceChatKg(userId: string, sessionId: string): string {
   return normalizeRecipeKg(userId, raw)
 }
 
+/** GET …/recipes/{id}/callers: the live workflows that run one as a step. */
+export function handleMockRecipeCallers(
+  path: string
+): { handled: true; status: number; body: unknown } | undefined {
+  const match = path.match(
+    /^\/api\/v2\/users\/([^/]+)\/recipes\/([^/?]+)\/callers$/
+  )
+  if (!match) return
+  hydrate()
+  const userId = decodeURIComponent(match[1])
+  const id = decodeURIComponent(match[2])
+  seedRecipes(userId)
+  if (recipes.get(id)?.userId !== userId)
+    return { handled: true, status: 404, body: { error: "Recipe not found" } }
+  const callers = [...recipes.values()]
+    .filter(
+      (recipe) =>
+        recipe.userId === userId &&
+        recipe.id !== id &&
+        !recipe.archivedAt &&
+        recipe.steps?.some(
+          (step) => step.kind === "subrecipe" && step.control?.recipeId === id
+        )
+    )
+    .map(({ id, name }) => ({ id, name }))
+  return { handled: true, status: 200, body: { callers } }
+}
+
 /** Minimal stateful CRUD, so UI draft/exit tests exercise real recipe schemas. */
 export function handleMockRecipes(
   path: string,

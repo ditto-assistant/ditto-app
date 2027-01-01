@@ -56,7 +56,7 @@ import {
   takeOverSimulatorComputer,
   updateSimulatorLocalHost,
 } from "./mockComputersState"
-import { handleMockRecipes } from "./mockRecipes"
+import { handleMockRecipeCallers, handleMockRecipes } from "./mockRecipes"
 import {
   simulatorReferralClaim,
   simulatorReferralCodeInfo,
@@ -3171,7 +3171,8 @@ const handleSimulatorRequest = (
   }
   const agentSettings = handleMockAgentSettings(path, options)
   if (agentSettings) return agentSettings
-  const recipe = handleMockRecipes(path, options)
+  const recipe =
+    handleMockRecipeCallers(path) ?? handleMockRecipes(path, options)
   if (recipe) {
     const deletedId =
       method === "DELETE" && recipe.status === 200

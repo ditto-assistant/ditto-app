@@ -6,6 +6,7 @@ import { useDeleteScheduledWorkflow } from "@/hooks/useRecipes"
 import { msg, useT } from "@/i18n"
 import { deleteWorkflowText } from "./deleteWorkflowText"
 import { keepsWorkflow } from "./recipeSchedules"
+import { useWorkflowCallersWarning } from "./useWorkflowCallersWarning"
 
 /** Ask, then delete a scheduled workflow, from its list row or its own page. */
 export function useDeleteWorkflowDialog() {
@@ -14,7 +15,9 @@ export function useDeleteWorkflowDialog() {
   const deleteSchedule = useDeleteAutomation()
   const deleteWorkflow = useDeleteScheduledWorkflow()
 
-  return (
+  const callersWarning = useWorkflowCallersWarning()
+
+  return async (
     target: {
       automation: Automation
       recipe: Recipe | undefined
@@ -53,12 +56,17 @@ export function useDeleteWorkflowDialog() {
       })
       return
     }
+    // Only when the workflow itself goes: other workflows may run it as a step.
+    const warning = scheduleOnly ? "" : await callersWarning(recipeId)
+    if (warning === null) return
+    const draftText = () =>
+      t(msg("Delete {{label}}?"), { label: t(msg("this draft")) })
     showConfirmationDialog({
       title: t(msg("Delete workflow")),
       content:
         status === "draft"
-          ? t(msg("Delete {{label}}?"), { label: t(msg("this draft")) })
-          : deleteWorkflowText(t, name, 1),
+          ? [draftText(), warning].filter(Boolean).join(" ")
+          : deleteWorkflowText(t, name, 1, warning),
       confirmLabel: t(msg("Delete")),
       variant: "destructive",
       onConfirm: () => run(remove),

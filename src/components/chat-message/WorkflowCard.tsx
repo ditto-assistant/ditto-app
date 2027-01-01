@@ -58,6 +58,7 @@ import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import type { InputParam, RecipeRun } from "@/api/recipes"
 import { inputLabel } from "@/components/workflows/workflowInputs"
+import { useWorkflowCallersWarning } from "@/components/workflows/useWorkflowCallersWarning"
 import { inputsToCollect, parseInput } from "./workflowInputs"
 import { GenUIField } from "./GenUIFields"
 import {
@@ -180,7 +181,19 @@ export const WorkflowCard: Component<{
   const [starting, setStarting] = createSignal(false)
   const delRecipe = useDeleteRecipe()
   const [editing, setEditing] = createSignal(false)
-  const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  // The user and workflow the open question is about: it goes away when the
+  // card shows another one, which Delete would act on.
+  const [confirmingScope, setConfirmingScope] = createSignal("")
+  const confirmingDelete = () => confirmingScope() === recipeScope()
+  const callersWarning = useWorkflowCallersWarning()
+  const [brokenCallers, setBrokenCallers] = createSignal("")
+  const askToDelete = async () => {
+    const scope = recipeScope()
+    const warning = await callersWarning(props.card.recipeId)
+    if (warning === null || recipeScope() !== scope) return
+    setBrokenCallers(warning)
+    setConfirmingScope(scope)
+  }
   const [deleting, setDeleting] = createSignal(false)
   // Schedules this card deleted, or found already gone, by id. Only these are
   // hidden while the list catches up: another schedule for the same workflow
@@ -650,6 +663,7 @@ export const WorkflowCard: Component<{
                         deleted. Try again.
                       </T>
                     </Show>
+                    <Show when={brokenCallers()}> {brokenCallers()}</Show>
                   </p>
                   <ActionRow class="mt-2">
                     <DeleteAction disabled={deleting()} onClick={onDelete}>
@@ -659,7 +673,7 @@ export const WorkflowCard: Component<{
                     </DeleteAction>
                     <SecondaryAction
                       disabled={deleting()}
-                      onClick={() => setConfirmingDelete(false)}
+                      onClick={() => setConfirmingScope("")}
                     >
                       <T>Keep it</T>
                     </SecondaryAction>
@@ -767,7 +781,7 @@ export const WorkflowCard: Component<{
                       <T>Edit</T>
                     </SecondaryAction>
                   </Show>
-                  <DeleteAction onClick={() => setConfirmingDelete(true)}>
+                  <DeleteAction onClick={askToDelete}>
                     <T>Delete</T>
                   </DeleteAction>
                 </Show>
