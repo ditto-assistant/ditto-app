@@ -565,17 +565,28 @@ describe("AccountTabContent", () => {
       const field = screen.getByRole("textbox", { name }) as HTMLInputElement
       expect(screen.queryByTestId("settings-name-limit")).toBeNull()
 
-      // A browser applies maxlength in UTF-16 units before firing input.
+      // Native maxlength clips UTF-16 units before the form can trim spaces.
+      const paste = (value: string) =>
+        fireEvent.input(field, {
+          target: {
+            value:
+              field.maxLength < 0 ? value : value.slice(0, field.maxLength),
+          },
+        })
       const full = "𐐀".repeat(255)
-      await fireEvent.input(field, {
-        target: { value: full.slice(0, field.maxLength) },
-      })
-      expect(field).toHaveValue(full)
+      const padded = `  ${full}  `
+      await paste(padded)
+      expect(field).toHaveValue(padded)
       const hint = screen.getByTestId("settings-name-limit")
       expect(hint).toHaveTextContent("Use 255 characters or fewer.")
       expect(hint).toHaveClass("text-muted-foreground")
       expect(field).toHaveAttribute("aria-describedby", hint.id)
       expect(field).not.toHaveAttribute("aria-invalid")
+
+      const overLimit = full + "𐐀"
+      await paste(overLimit)
+      expect(field).toHaveValue(overLimit)
+      expect(field).toHaveAttribute("aria-invalid", "true")
 
       await fireEvent.input(field, { target: { value: "x".repeat(256) } })
       expect(field).toHaveAttribute("aria-invalid", "true")
