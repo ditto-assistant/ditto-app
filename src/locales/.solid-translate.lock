@@ -98977,6 +98977,26 @@
     "When you come back from a to-do, your search, project, page, open details, scroll position, and focus are restored. If checking a card moves it out of view, focus stays on the board by moving to a nearby card.": {
       "hash": "5c2c327c6fd5c3fc",
       "source": "When you come back from a to-do, your search, project, page, open details, scroll position, and focus are restored. If checking a card moves it out of view, focus stays on the board by moving to a nearby card."
+    },
+    "Confirm Customize changes with confidence": {
+      "hash": "49809b268dfcfb94",
+      "source": "Confirm Customize changes with confidence"
+    },
+    "Desktop components used for connected services include updates that address known security vulnerabilities.": {
+      "hash": "aa6da4d6f6705d3a",
+      "source": "Desktop components used for connected services include updates that address known security vulnerabilities."
+    },
+    "In Customize, holding Enter while responding to the discard confirmation no longer repeats the action or reverses your navigation.": {
+      "hash": "15c314fce7577ecb",
+      "source": "In Customize, holding Enter while responding to the discard confirmation no longer repeats the action or reverses your navigation."
+    },
+    "Prevent repeated discard actions": {
+      "hash": "4572dd37303fad75",
+      "source": "Prevent repeated discard actions"
+    },
+    "Update desktop components": {
+      "hash": "7532e1e1ee257898",
+      "source": "Update desktop components"
     }
   }
 }
