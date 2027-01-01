@@ -45,6 +45,19 @@ describe("MobileAgentMenu", () => {
     }
   )
 
+  it("lets a long notification label wrap without shrinking the unread count", async () => {
+    const { trigger } = setup()
+    trigger.focus()
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
+    await screen.findByRole("menuitem", { name: /^Notifications/ })
+    expect(screen.getByText("Notifications")).toHaveClass(
+      "min-w-0",
+      "wrap-anywhere"
+    )
+    expect(screen.getByText("3")).toHaveClass("shrink-0")
+  })
+
   it("keeps unread status discoverable and hands history off after the menu closes", async () => {
     const { trigger, onHistory, onOpen } = setup()
     await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })

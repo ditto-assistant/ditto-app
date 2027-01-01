@@ -2980,8 +2980,14 @@ export const HippiusBucketArtifactViewer: Component<{
     !isHtmlWrappedArtifact(artifact, draftContent())
   const activeViewMode = (artifact: AgentArtifact): ViewMode =>
     shouldAutoEditArtifact(artifact) ? "edit" : viewMode()
+  // The draft is filled by an effect whose writes can be held while a fetch
+  // runs. Until then it is empty or still holds the previous file.
+  const draftIsLoaded = () =>
+    !!props.artifact && loadedSignature().startsWith(`${props.artifact.id}:`)
   const isDirty = () =>
-    !!actionArtifact()?.editable && draftContent() !== savedContent()
+    !!actionArtifact()?.editable &&
+    draftIsLoaded() &&
+    draftContent() !== savedContent()
   const isSaving = () => updateContent.isPending
   const canStartEdit = () =>
     !!props.artifact &&
@@ -3011,6 +3017,7 @@ export const HippiusBucketArtifactViewer: Component<{
       toast.error(t(msg("Cannot save a truncated file")))
       return
     }
+    const viewedId = props.artifact?.id ?? artifact.id
     try {
       const updated = await updateContent.mutate({
         agentId: artifact.agentId,
@@ -3021,7 +3028,7 @@ export const HippiusBucketArtifactViewer: Component<{
       })
       props.onSaved(updated, draftContent())
       setLoadedSignature(
-        `${updated.id}:${updated.revision}:${draftContent().length}`
+        `${viewedId}:${updated.revision}:${draftContent().length}`
       )
     } catch (error) {
       console.error("Failed to save Hippius artifact:", error)
@@ -3542,7 +3549,10 @@ export const HippiusBucketArtifactViewer: Component<{
                     <ArtifactBody
                       artifact={artifact()}
                       contentArtifact={actionArtifact()}
-                      readLoading={bodyLoading() && !draftContent()}
+                      readLoading={
+                        (bodyLoading() && !draftContent()) ||
+                        (!props.loading && !draftIsLoaded())
+                      }
                       readError={props.error}
                       viewMode={activeViewMode(artifact())}
                       content={draftContent()}
@@ -4527,6 +4537,12 @@ export const ArtifactsWorkspace: Component<{
     string | null
   >(null)
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
+  // The file whose text is in the draft. The draft is filled by an effect, and
+  // Solid holds those writes while a fetch is running, so for a while after a
+  // file is selected the draft is still empty or still holds the previous file.
+  const [draftLoadedArtifactId, setDraftLoadedArtifactId] = createSignal<
+    string | null
+  >(null)
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
   const [draftBaseRevision, setDraftBaseRevision] = createSignal(0)
   // Set when an autosave fails with a 409 revision conflict (someone else
@@ -5111,6 +5127,8 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
+    // Save what was just typed before the draft turns to the next file.
+    if (artifact.id !== selectedArtifactId()) flushAutosave()
     preserveListScroll(() => {
       if (shouldTrack) {
         track("artifacts", { action: "select", type: artifact.artifactType })
@@ -5776,6 +5794,11 @@ export const ArtifactsWorkspace: Component<{
   // Conflicts are per-artifact: switching files clears any pending banner.
   const conflictArtifactKey = createMemo(() => selectedArtifactId())
 
+  const draftIsLoaded = () => {
+    const id = selectedArtifactId()
+    return !!id && draftLoadedArtifactId() === id
+  }
+
   const currentDraftSignature = () => {
     const artifact = selectedArtifact()
     if (!artifact) return ""
@@ -5805,6 +5828,7 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const isDirty = () =>
+    draftIsLoaded() &&
     (contentIsDirty() || metadataIsDirty()) &&
     currentDraftSignature() !== lastSavedDraftSignature()
   const isSaving = () => updateContent.isPending || renameArtifact.isPending
@@ -6059,6 +6083,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftPath(read.artifact.path)
       setDraftContent(read.content)
       setDraftSourceArtifactId(read.artifact.id)
+      setDraftLoadedArtifactId(read.artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
       setDraftBaseRevision(read.revision)
@@ -7024,6 +7049,9 @@ ${instruction}`
       return
     void handleSave({ auto: true })
   }
+
+  // Closing the window within the autosave delay must not drop the last words.
+  onCleanup(() => flushAutosave())
 
   const navigateBackToBrowser = () => {
     flushAutosave()
@@ -8475,7 +8503,9 @@ ${instruction}`
             artifactAssistantBusy() ||
             (isDocxArtifact(artifact) && artifactAssistantDocxJobRunning())
           const artifactBodyReadLoading = () =>
-            readQuery.isLoading || (readQuery.isFetching && !selectedRead())
+            readQuery.isLoading ||
+            (readQuery.isFetching && !selectedRead()) ||
+            (!!selectedRead() && !draftIsLoaded())
           const artifactAssistantEmptyText = () =>
             isImageArtifact(artifact)
               ? t(msg("Ask Ditto to edit this image"))
@@ -9157,7 +9187,7 @@ ${instruction}`
                             onClick={() =>
                               handleCopy(draftContent(), t(msg("Markdown")))
                             }
-                            disabled={readQuery.isLoading && !draftContent()}
+                            disabled={!draftIsLoaded()}
                             class="hidden md:inline-flex"
                           >
                             <Copy class="h-4 w-4" />
@@ -9683,9 +9713,7 @@ ${instruction}`
                               )}
                             >
                               <DropdownMenuItem
-                                disabled={
-                                  readQuery.isLoading && !draftContent()
-                                }
+                                disabled={!draftIsLoaded()}
                                 onSelect={() =>
                                   handleCopy(draftContent(), t(msg("Markdown")))
                                 }
@@ -9810,7 +9838,14 @@ ${instruction}`
                       }
                       content={draftContent()}
                       attachment={selectedRead()?.attachment}
-                      setContent={updateDraftContent}
+                      setContent={(value) => {
+                        // An editor that is going away can still report its text.
+                        if (
+                          selectedArtifactId() === artifact.id &&
+                          draftIsLoaded()
+                        )
+                          updateDraftContent(value)
+                      }}
                       onSave={async () => {
                         await handleSave()
                       }}
@@ -10421,6 +10456,7 @@ ${instruction}`
         setDraftPath("")
         setDraftContent("")
         setDraftSourceArtifactId(null)
+        setDraftLoadedArtifactId(null)
         setDraftSourceSignature("")
         setLastSavedDraftSignature("")
         setDraftBaseRevision(0)
@@ -10440,6 +10476,7 @@ ${instruction}`
         setDraftPath(artifact.path)
         setDraftContent("")
         setDraftSourceArtifactId(artifact.id)
+        setDraftLoadedArtifactId(selectedRead() ? artifact.id : null)
         setDraftSourceSignature(signature)
         setLastSavedDraftSignature(signature)
         setDraftBaseRevision(artifact.revision)
@@ -10462,8 +10499,14 @@ ${instruction}`
           read.content
         )
         const currentSignature = currentDraftSignature()
+        const firstLoad = artifactChanged || !draftIsLoaded()
+        // Renamed while the text was still loading: keep the new name.
+        const keepName =
+          !artifactChanged &&
+          firstLoad &&
+          currentSignature !== draftSourceSignature()
         const reconciliation = reconcileArtifactEditorRead({
-          artifactChanged,
+          artifactChanged: firstLoad,
           draftSourceSignature: draftSourceSignature(),
           currentDraftSignature: currentSignature,
           nextSourceSignature,
@@ -10480,7 +10523,7 @@ ${instruction}`
         }
 
         if (
-          !artifactChanged &&
+          !firstLoad &&
           editHistory()?.future.length &&
           currentSignature === nextSourceSignature
         ) {
@@ -10490,16 +10533,16 @@ ${instruction}`
           return
         }
 
-        setDraftTitle(read.artifact.title)
-        setDraftPath(read.artifact.path)
+        if (!keepName) {
+          setDraftTitle(read.artifact.title)
+          setDraftPath(read.artifact.path)
+        }
         setDraftContent(read.content)
         setDraftSourceArtifactId(artifact.id)
+        setDraftLoadedArtifactId(artifact.id)
         setDraftSourceSignature(nextSourceSignature)
         setLastSavedDraftSignature(nextSourceSignature)
-        if (
-          artifactChanged ||
-          editHistory()?.current.artifactId !== artifact.id
-        ) {
+        if (firstLoad || editHistory()?.current.artifactId !== artifact.id) {
           resetEditHistory({
             artifactId: artifact.id,
             title: read.artifact.title,
@@ -10521,6 +10564,7 @@ ${instruction}`
         setDraftPath(artifact.path)
         setDraftContent("")
         setDraftSourceArtifactId(artifact.id)
+        setDraftLoadedArtifactId(null)
         setDraftSourceSignature(signature)
         setLastSavedDraftSignature(signature)
         setDraftBaseRevision(artifact.revision)
@@ -10552,15 +10596,15 @@ ${instruction}`
       selectedArtifact()?.editable,
       selectedRead(),
     ],
-    () => {
+    ([dirty, saving, error, truncated, conflict, editable, read]) => {
       if (
-        !isDirty() ||
-        isSaving() ||
-        readQuery.error ||
-        selectedIsTruncated() ||
-        saveConflict() ||
-        !selectedArtifact()?.editable ||
-        !selectedRead()
+        !dirty ||
+        saving ||
+        error ||
+        truncated ||
+        conflict ||
+        !editable ||
+        !read
       ) {
         return
       }

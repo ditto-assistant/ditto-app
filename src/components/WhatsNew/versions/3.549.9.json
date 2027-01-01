@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent edits up to date",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save only the agent details you changed",
+          "description": "Edit agent now updates only fields you changed and applies metadata changes to the latest saved details. This helps prevent an editor left open from overwriting updates made elsewhere."
+        }
+      ]
+    }
+  ]
+}
