@@ -1,5 +1,6 @@
 /** What plays on this Mac, as rows in the launcher. Pure; nowPlaying.ts asks macOS. */
 import type { MusicCommand, NowPlaying } from "./model"
+import { playlistsTab } from "./playlists"
 import type { Row } from "./view"
 
 export const MUSIC_COMMANDS: readonly MusicCommand[] = [
@@ -87,6 +88,7 @@ export function nowPlayingRow(music: NowPlaying): Row {
         : { type: "glyph", name: "play" },
     kind: music.appName,
     action: { type: "music", command: "toggle" },
+    tab: playlistsTab({ id: music.appId, name: music.appName }),
     music,
   }
 }

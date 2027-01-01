@@ -37,7 +37,7 @@ import {
 } from "./openChatView"
 import { isRunnable, typedCommand } from "./commands"
 import { commandGlyph, commandTitle, musicKeys, offered } from "./music"
-import type { ProfileStep } from "./profiles"
+import type { PlaylistList } from "./playlists"
 import { normalizeQuery } from "./rank"
 import { agentsIn, EVERYWHERE, type ShownScope } from "./scopes"
 import {
@@ -47,7 +47,13 @@ import {
   LAUNCHER_SIZE,
   type Size,
 } from "./size"
-import { buildView, type Row, type RowAction, type View } from "./view"
+import {
+  buildView,
+  type ListStep,
+  type Row,
+  type RowAction,
+  type View,
+} from "./view"
 
 const GLYPHS = {
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4.5 4.5",
@@ -78,8 +84,8 @@ const NO_CHATS: LauncherChats = { apps: [], chats: [], loading: false }
 const state = {
   apps: [] as LauncherApp[],
   profiles: [] as LauncherProfile[],
-  /** Choosing or naming a browser profile, with what to go back to. */
-  profileSteps: [] as { step: ProfileStep; text: string }[],
+  /** The lists opened over the search, each with what to go back to. */
+  listSteps: [] as { step: ListStep; text: string }[],
   snapshot: null as LauncherSnapshot | null,
   scopes: [] as ShownScope[],
   /**
@@ -118,6 +124,9 @@ const state = {
   openChatSearch: "",
   openChats: null as OpenChats | null,
   openLists: [] as OpenChats[],
+  playlists: [] as PlaylistList[],
+  /** The app whose playlists are being read. */
+  playlistsOf: "",
   /** A message is on its way into another app. */
   openChatBusy: false,
   /** The name typed to find the chat being written to, to go back to. */
@@ -357,7 +366,10 @@ function run(ui: Elements) {
                   ? "Run"
                   : selected.action.type === "music" && state.music
                     ? commandTitle(selected.action.command, state.music)
-                    : "Choose"
+                    : selected.action.type === "play-song" ||
+                        selected.action.type === "play-playlist"
+                      ? "Play"
+                      : "Choose"
     const hint = (key: string, text: string) => {
       const node = element("span")
       node.append(element("kbd", "", key), document.createTextNode(text))
@@ -376,7 +388,7 @@ function run(ui: Elements) {
       hints.push(hint("⌘E", "Nickname"))
     if (view.mode === "search" && !input.value && !state.selected)
       hints.push(hint("!", "Terminal"))
-    if (["pick", "profiles", "scopes"].includes(view.mode))
+    if (["pick", "profiles", "playlists", "scopes"].includes(view.mode))
       hints.push(hint("esc", "Back"))
     else if (tab) {
       // Not said twice when Enter does the same.
@@ -424,9 +436,10 @@ function run(ui: Elements) {
       chats: state.chats,
       openChats: state.openChats,
       openLists: state.openLists,
+      playlists: state.playlists,
       apps: state.apps,
       profiles: state.profiles,
-      profileStep: state.profileSteps.at(-1)?.step ?? null,
+      listStep: state.listSteps.at(-1)?.step ?? null,
       agents: state.snapshot?.agents ?? [],
       connected: state.snapshot !== null,
       results:
@@ -513,6 +526,18 @@ function run(ui: Elements) {
       )
     if (view.mode === "profiles" && rows.length === 0 && input.value)
       ui.list.append(element("div", "empty", "No profile by that name"))
+    if (view.mode === "playlists" && rows.length === 0)
+      ui.list.append(
+        element(
+          "div",
+          "empty",
+          state.playlistsOf
+            ? "Looking for your playlists…"
+            : input.value
+              ? "No playlist by that name"
+              : "No playlists found. Open the app once and try again."
+        )
+      )
     if (view.mode === "scopes" && rows.length === 0)
       ui.list.append(element("div", "empty", "No space by that name"))
     const looking = view.mode === "search" || view.mode === "prompt"
@@ -528,8 +553,9 @@ function run(ui: Elements) {
     if (state.scoping !== null) return "Choose where to look"
     if (state.settingsOpen) return "Choose a shortcut"
     if (state.dictation !== "off") return "Listening…"
-    const step = state.profileSteps.at(-1)?.step
+    const step = state.listSteps.at(-1)?.step
     if (step?.step === "pick") return "Find a profile"
+    if (step?.step === "playlists") return "Find a playlist"
     if (step?.step === "name") return "Nickname"
     if (to?.step === "chat")
       return `Message ${to.chat.title} on ${to.chat.app.name}`
@@ -618,7 +644,7 @@ function run(ui: Elements) {
     clearTimeout(searchTimer)
     clearTimeout(nameTimer)
     const query = normalizeQuery(input.value)
-    if (state.profileSteps.length || state.scoping !== null) return
+    if (state.listSteps.length || state.scoping !== null) return
     if (state.to) {
       if (state.to.step === "pick")
         searchTimer = setTimeout(() => void findChats(), 120)
@@ -641,7 +667,7 @@ function run(ui: Elements) {
     state.scoping === null &&
     !state.asking &&
     !state.settingsOpen &&
-    !state.profileSteps.length &&
+    !state.listSteps.length &&
     typedCommand(input.value) === null &&
     (couldBeName(input.value) || normalizeQuery(input.value).length === 1)
 
@@ -702,16 +728,16 @@ function run(ui: Elements) {
     show(state.previous, state.message)
   }
 
-  const enterProfiles = (step: ProfileStep, text = "") => {
-    state.profileSteps.push({ step, text: input.value })
+  const enterList = (step: ListStep, text = "") => {
+    state.listSteps.push({ step, text: input.value })
     state.selected = null
     input.value = text
     edited()
     input.select()
   }
 
-  const leaveProfiles = () => {
-    const last = state.profileSteps.pop()
+  const leaveList = () => {
+    const last = state.listSteps.pop()
     if (!last) return
     input.value = last.text
     edited()
@@ -722,8 +748,8 @@ function run(ui: Elements) {
     }
   }
   /** Out of the profiles altogether, for something else to use the field. */
-  const closeProfiles = () => {
-    while (state.profileSteps.length) leaveProfiles()
+  const closeLists = () => {
+    while (state.listSteps.length) leaveList()
   }
 
   const closeScopes = () => {
@@ -737,7 +763,7 @@ function run(ui: Elements) {
     if (state.scoping !== null) return closeScopes()
     if (state.sending || state.dictation !== "off" || ui.scope.hidden) return
     while (state.to?.step === "pick") back()
-    closeProfiles()
+    closeLists()
     state.settingsOpen = false
     state.scoping = input.value
     state.selected = `scope:${state.scope?.id ?? EVERYWHERE}`
@@ -750,7 +776,7 @@ function run(ui: Elements) {
   const setScope = (id: string) => {
     if (state.sending) return
     closeScopes()
-    closeProfiles()
+    closeLists()
     while (state.to?.step === "pick") back()
     const scope = state.scopes.find((one) => one.id === id) ?? null
     if (scope?.id === state.scope?.id) return
@@ -798,7 +824,7 @@ function run(ui: Elements) {
   const attach = async (picked: File[]) => {
     if (state.sending) return
     closeScopes()
-    closeProfiles()
+    closeLists()
     for (const file of picked) {
       if (files.length >= MAX_FILES) {
         say(`Up to ${MAX_FILES} files at a time`)
@@ -836,7 +862,7 @@ function run(ui: Elements) {
     input.value = ""
     input.readOnly = false
     state.sending = null
-    state.profileSteps = []
+    state.listSteps = []
     state.scoping = null
     state.to = null
     doneListing()
@@ -875,7 +901,7 @@ function run(ui: Elements) {
     closeScopes()
     // What is said is the message, not the name of a chat.
     while (state.to?.step === "pick") back()
-    closeProfiles()
+    closeLists()
     if (state.dictation === "off") {
       dictationBase = input.value.trim()
       say("")
@@ -997,7 +1023,7 @@ function run(ui: Elements) {
     const notice = ui.notice.textContent ?? ""
     const typed = input.value
     const mixed = !!typed || files.length > 0
-    closeProfiles()
+    closeLists()
     state.openChatSearch = kept.search
     // The picked chat has to be there to stay picked. Another one may be open.
     if (!state.openChats && kept.openChats)
@@ -1014,7 +1040,7 @@ function run(ui: Elements) {
   }
 
   const openSettings = () => {
-    closeProfiles()
+    closeLists()
     state.settingsOpen = true
     state.selected = null
     draw()
@@ -1101,12 +1127,44 @@ function run(ui: Elements) {
         clear()
         await invoke("open-profile", action.id, query, action.url)
         return
+      case "play-song":
+        clear()
+        if (await invoke("play-song", action.appId, action.song)) return
+        // It didn't play, so what was typed comes back with the reason.
+        if (!input.value) {
+          const notice = ui.notice.textContent ?? ""
+          show(null, query)
+          say(notice)
+        }
+        return
+      case "play-playlist": {
+        // What filters the list means nothing outside it: that stays cleared.
+        const typed = state.listSteps.length ? "" : query
+        clear()
+        if (
+          await invoke("play-playlist", action.appId, action.name, action.nth)
+        )
+          return
+        if (typed && !input.value) {
+          const notice = ui.notice.textContent ?? ""
+          show(null, typed)
+          say(notice)
+        }
+        return
+      }
+      case "pick-playlist":
+        state.playlistsOf = action.appId
+        enterList({ step: "playlists", appId: action.appId })
+        await invoke("playlists", action.appId)
+        if (state.playlistsOf === action.appId) state.playlistsOf = ""
+        draw()
+        return
       case "pick-profile":
-        enterProfiles({ step: "pick", appId: action.appId })
+        enterList({ step: "pick", appId: action.appId })
         return
       case "name-profile":
         if (await invoke("name-profile", action.id, action.nickname))
-          leaveProfiles()
+          leaveList()
         else say("That profile is gone from Chrome")
         return
       case "open-agent":
@@ -1173,7 +1231,7 @@ function run(ui: Elements) {
       say("")
       draw()
       fit()
-    } else if (state.profileSteps.length) leaveProfiles()
+    } else if (state.listSteps.length) leaveList()
     else if (state.to) back()
     else if (input.value || files.length || state.asking) {
       clear()
@@ -1195,7 +1253,7 @@ function run(ui: Elements) {
       input.selectionStart === input.value.length &&
       input.selectionEnd === input.value.length
     const row = selectedRow()
-    const step = state.profileSteps.at(-1)?.step
+    const step = state.listSteps.at(-1)?.step
     const tab = tabOf(row)
     let handled = true
     // With a chat chosen, no key sends the message anywhere else.
@@ -1247,14 +1305,14 @@ function run(ui: Elements) {
     ) {
       const { id } = row.action
       const nickname = state.profiles.find((one) => one.id === id)?.nickname
-      enterProfiles({ step: "name", id }, nickname)
+      enterList({ step: "name", id }, nickname)
     } else if (
       (event.key === "Backspace" || event.key === "ArrowLeft") &&
       !input.value &&
       !event.repeat &&
       step
     )
-      leaveProfiles()
+      leaveList()
     else if (
       (event.key === "Backspace" || event.key === "ArrowLeft") &&
       !input.value &&
@@ -1294,10 +1352,10 @@ function run(ui: Elements) {
       if (event.repeat || state.dictation !== "off") {
         // Held down, it would run through the picker and choose for you.
       } else if (event.shiftKey) {
-        if (step) leaveProfiles()
+        if (step) leaveList()
         else if (state.to) back()
       } else if (step) {
-        if (step.step === "pick") move(1)
+        if (step.step !== "name") move(1)
       } else if (tab) {
         void act(tab.action)
       } else if (state.scoping !== null) {
@@ -1519,6 +1577,10 @@ function run(ui: Elements) {
           state.openLists = message.lists
           draw()
           break
+        case "playlists":
+          state.playlists = message.lists
+          draw()
+          break
         case "reset":
           state.scope = null
           clear()
@@ -1537,7 +1599,7 @@ function run(ui: Elements) {
           }
           if (state.sending) clear()
           while (state.to?.step === "pick") back()
-          closeProfiles()
+          closeLists()
           const typed = input.value
           const mixed = !!typed || files.length > 0
           // Two messages in one field: the person says again where it goes.

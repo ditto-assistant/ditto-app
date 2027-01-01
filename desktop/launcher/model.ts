@@ -5,6 +5,7 @@
  */
 
 import type { OpenChats } from "./openChatView"
+import type { PlaylistList } from "./playlists"
 import type { FieldDescription } from "./messageField"
 import {
   EVERYWHERE,
@@ -252,6 +253,8 @@ export type LauncherPanelEvent =
   | { type: "open-chats"; listed: OpenChats }
   /** What each app listed last, for the search. */
   | { type: "open-lists"; lists: OpenChats[] }
+  /** The playlists of each music app. Read on this Mac, and kept on it. */
+  | { type: "playlists"; lists: PlaylistList[] }
   /** How much of the screen there is to grow into. */
   | { type: "room"; room: Size }
   /** `scope` is where the shortcut that opened it looks, if it was one. */
