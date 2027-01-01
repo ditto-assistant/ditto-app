@@ -10,6 +10,7 @@ import type {
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
 import {
+  acknowledgeAgentArtifactSave,
   agentArtifactDetailQueryKey,
   agentArtifactKeys,
   useCreateAgentArtifact,
@@ -424,5 +425,56 @@ describe("company artifact save acknowledgement", () => {
         ],
       })
     )
+  })
+})
+
+describe("artifact lists after one file is read", () => {
+  const listKey = agentArtifactKeys.infiniteList(
+    "main",
+    "user-a",
+    { surface: "bookmarks", compact: true },
+    1000,
+    "::app_company_owner"
+  )
+  const loadedAt = Date.now() - 5_000
+  const seed = (items: AgentArtifact[]) => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(
+      listKey,
+      {
+        pages: [{ items, page: 1, pageSize: 1000, total: items.length }],
+        pageParams: [1],
+      },
+      { updatedAt: loadedAt }
+    )
+    return queryClient
+  }
+  const refresh = (queryClient: QueryClient) =>
+    acknowledgeAgentArtifactSave(
+      queryClient,
+      { ...artifact(2), title: "Renamed" },
+      "user-a",
+      "app_company_owner"
+    )
+
+  it("still counts a list as outdated when it lacks a new file", () => {
+    const queryClient = seed([{ ...artifact(1), id: "another-file" }])
+    void queryClient.invalidateQueries({ queryKey: listKey })
+    refresh(queryClient)
+    const state = queryClient.getQueryState(listKey)
+    expect(state?.isInvalidated).toBe(true)
+    expect(state?.dataUpdatedAt).toBe(loadedAt)
+  })
+
+  it("updates the file's row without calling the list just loaded", () => {
+    const queryClient = seed([artifact(1)])
+    void queryClient.invalidateQueries({ queryKey: listKey })
+    refresh(queryClient)
+    const state = queryClient.getQueryState<{
+      pages: { items: AgentArtifact[] }[]
+    }>(listKey)
+    expect(state?.data?.pages[0].items[0].title).toBe("Renamed")
+    expect(state?.isInvalidated).toBe(true)
+    expect(state?.dataUpdatedAt).toBe(loadedAt)
   })
 })

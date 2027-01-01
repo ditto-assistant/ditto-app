@@ -28542,6 +28542,70 @@
       "hash": "5e8284d30d66a561",
       "source": "Runs workflow {{id}}"
     },
+    "Choose a workflow": {
+      "hash": "b900afa8e97c3f0e",
+      "source": "Choose a workflow"
+    },
+    "Workflow not found": {
+      "hash": "9da5ec489f63052f",
+      "source": "Workflow not found"
+    },
+    "The workflow chosen before": {
+      "hash": "09cee646b74f9435",
+      "source": "The workflow chosen before"
+    },
+    "Workflow to call": {
+      "hash": "bca15d2e255b4a5b",
+      "source": "Workflow to call"
+    },
+    "Couldn't load your workflows.": {
+      "hash": "f2e2b28c2ae1fc0a",
+      "source": "Couldn't load your workflows."
+    },
+    "The workflow this step calls can't be found, so the run will stop here. Choose another one.": {
+      "hash": "9518b953048515a1",
+      "source": "The workflow this step calls can't be found, so the run will stop here. Choose another one."
+    },
+    "“{{name}}” is archived, so the run will stop here. Restore it or choose another one.": {
+      "hash": "5e43e5a1e9c74787",
+      "source": "“{{name}}” is archived, so the run will stop here. Restore it or choose another one."
+    },
+    "“{{name}}” runs as a chat, so a step can't call it. Choose another one.": {
+      "hash": "5dd43bf150dd9c61",
+      "source": "“{{name}}” runs as a chat, so a step can't call it. Choose another one."
+    },
+    "“{{name}}” is still a draft, so the run will stop here. Finish it or choose another one.": {
+      "hash": "117414388d50edc3",
+      "source": "“{{name}}” is still a draft, so the run will stop here. Finish it or choose another one."
+    },
+    "There is no other workflow here to call yet. Create one first, then choose it here.": {
+      "hash": "506b59ae3e66e3bb",
+      "source": "There is no other workflow here to call yet. Create one first, then choose it here."
+    },
+    "What it gets": {
+      "hash": "2069c580f45e0b5b",
+      "source": "What it gets"
+    },
+    "For each input, pick one of this workflow's inputs or an earlier step's result.": {
+      "hash": "b253b2a5d6289fd7",
+      "source": "For each input, pick one of this workflow's inputs or an earlier step's result."
+    },
+    "(required)": {
+      "hash": "89db19f651b18285",
+      "source": "(required)"
+    },
+    "No step or input here is called “{{key}}”, so this gets no value. Pick one from the list.": {
+      "hash": "e72bc87a154df19d",
+      "source": "No step or input here is called “{{key}}”, so this gets no value. Pick one from the list."
+    },
+    "The workflow it calls has no such input.": {
+      "hash": "68083ba280bb1136",
+      "source": "The workflow it calls has no such input."
+    },
+    "{{name}}: the workflow it calls needs a value for “{{input}}”.": {
+      "hash": "0ac019a5455e50c5",
+      "source": "{{name}}: the workflow it calls needs a value for “{{input}}”."
+    },
     "Runtime limit: {0} hours": {
       "hash": "3855b701dd2b90cb",
       "source": "Runtime limit: {0} hours"
@@ -48813,6 +48877,26 @@
     "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.": {
       "source": "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.",
       "hash": "deb081ec69bce4c1"
+    },
+    "Started by another workflow": {
+      "hash": "8eefebc26150ff2e",
+      "source": "Started by another workflow"
+    },
+    "{{name}} runs it as a step and will fail without it.": {
+      "hash": "8b57f4bf27be21a8",
+      "source": "{{name}} runs it as a step and will fail without it."
+    },
+    "These workflows run it as a step and will fail without it: {{names}}.": {
+      "hash": "cb022b329d6bd703",
+      "source": "These workflows run it as a step and will fail without it: {{names}}."
+    },
+    "These workflows run it as a step and will fail without it: {{names}} and {{count}} more.": {
+      "hash": "723307144a9f8535",
+      "source": "These workflows run it as a step and will fail without it: {{names}} and {{count}} more."
+    },
+    "Ditto couldn't check whether other workflows run it.": {
+      "hash": "299bcd69661befea",
+      "source": "Ditto couldn't check whether other workflows run it."
     },
     "Keep Home readable on small screens": {
       "source": "Keep Home readable on small screens",
@@ -97633,26 +97717,6 @@
     "See the right options for bookmarked messages": {
       "hash": "90de5f020bc3de6b",
       "source": "See the right options for bookmarked messages"
-    },
-    "Started by another workflow": {
-      "hash": "8eefebc26150ff2e",
-      "source": "Started by another workflow"
-    },
-    "{{name}} runs it as a step and will fail without it.": {
-      "hash": "8b57f4bf27be21a8",
-      "source": "{{name}} runs it as a step and will fail without it."
-    },
-    "These workflows run it as a step and will fail without it: {{names}}.": {
-      "hash": "cb022b329d6bd703",
-      "source": "These workflows run it as a step and will fail without it: {{names}}."
-    },
-    "These workflows run it as a step and will fail without it: {{names}} and {{count}} more.": {
-      "hash": "723307144a9f8535",
-      "source": "These workflows run it as a step and will fail without it: {{names}} and {{count}} more."
-    },
-    "Ditto couldn't check whether other workflows run it.": {
-      "hash": "299bcd69661befea",
-      "source": "Ditto couldn't check whether other workflows run it."
     },
     "Clearer sharing and navigation": {
       "source": "Clearer sharing and navigation",

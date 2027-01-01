@@ -101,7 +101,12 @@ import {
 import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
-import { runTriggerLabel, stepKindLabel } from "./recipeLabels"
+import {
+  calledWorkflowText,
+  runTriggerLabel,
+  stepKindLabel,
+} from "./recipeLabels"
+import { createWorkflowDirectory, knownWorkflow } from "./workflowDirectory"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
 import { isOneTimeDone } from "@/components/workflows/runBudget"
 import { waitsForCreator } from "@/components/workflows/workflowAttention"
@@ -328,7 +333,17 @@ export const RecipeDetail: Component<{
       },
       inputParams().map((p) => p.name)
     ).map(humanizeInputName)
-  const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
+  // The workflows this one calls, so that its steps can name them.
+  const calledIds = createMemo(() =>
+    (recipe().steps ?? []).flatMap((s) =>
+      s.kind === "subrecipe" && s.control?.recipeId ? [s.control.recipeId] : []
+    )
+  )
+  const directory = createWorkflowDirectory(calledIds)
+  const workflowName = (id: string) => knownWorkflow(directory.find(id))?.name
+  const canvasNodes = createMemo(() =>
+    recipeToCanvasNodes(recipe(), t, workflowName)
+  )
   const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe(), t))
   // The flow diagram earns its space only when the workflow branches, loops
   // or runs steps side by side; a straight line is fully told by the list.
@@ -785,6 +800,9 @@ export const RecipeDetail: Component<{
         {/* Flow — the same canvas as the editor, read-only (linear draws as a
             simple vertical spine). One step has no flow to draw; the Steps list
             below already shows it. */}
+        <Show when={calledIds().length > 0}>
+          <directory.Source />
+        </Show>
         <Show when={branches()}>
           <section class={sectionStack}>
             <h4 class={sectionHeading}>
@@ -889,7 +907,15 @@ export const RecipeDetail: Component<{
                     <p class={cn("mt-1 line-clamp-2", helperText)}>
                       <Show
                         when={s.kind === "agentic" || s.kind === "decision"}
-                        fallback={stepDescription(s, t)}
+                        fallback={
+                          s.kind === "subrecipe"
+                            ? calledWorkflowText(
+                                s.control?.recipeId,
+                                t,
+                                workflowName
+                              )
+                            : stepDescription(s, t)
+                        }
                       >
                         <GoalText
                           text={stepDescription(s, t)}

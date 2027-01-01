@@ -1015,13 +1015,24 @@ export const nextImageEditVersionsForSelection = (
     : [artifact]
 }
 
-const getBookmarkTitle = (artifact: AgentArtifact) =>
-  truncateText(
-    metadataString(artifact, "userMessage") ||
-      metadataString(artifact, "assistantMessage") ||
-      artifact.title,
-    64
-  ) || "Saved conversation"
+/**
+ * The bookmark's own title comes first: it starts as the message and a rename
+ * changes only it. The server falls back to the conversation id for an untitled
+ * bookmark, which says nothing, so the message is shown then.
+ */
+export const getBookmarkTitle = (artifact: AgentArtifact) => {
+  const title = artifact.title.trim()
+  const named = title !== metadataString(artifact, "conversationId")
+  return (
+    truncateText(
+      (named && title) ||
+        metadataString(artifact, "userMessage") ||
+        metadataString(artifact, "assistantMessage") ||
+        title,
+      64
+    ) || "Saved conversation"
+  )
+}
 
 const getBookmarkPreview = (artifact: AgentArtifact) =>
   truncateText(
@@ -2327,6 +2338,19 @@ export const canBeginHippiusPublish = (options: {
   loading: boolean
   hasNativeArtifact: boolean
 }) => !options.loading || options.hasNativeArtifact
+
+/** Room for Smart name, a readable path and the document tools side by side. */
+const VIEWER_HEADER_ONE_LINE_WIDTH = 760
+
+/** A 404 with nothing loaded. Content already on screen may hold unsaved edits. */
+export const artifactSelectionIsGone = (options: {
+  error: unknown
+  isFetching: boolean
+  hasContent: boolean
+}) =>
+  !options.isFetching &&
+  !options.hasContent &&
+  hasErrorStatus(options.error, 404)
 
 export type LoadableQueryData<T> = {
   isLoading: boolean
@@ -4680,6 +4704,9 @@ export const ArtifactsWorkspace: Component<{
       // don't run the file-artifact infinite query for it. That's what used to
       // page through every project file (per agent) and spam /artifacts.
       enabled: () => filter() !== "projects" && !isHippiusWorkspace(),
+      // Files sent in chat reach the list without a change made here, so
+      // opening the window or a tab always checks for them.
+      staleTime: 0,
     }
   )
   const isAllConversationsList = () =>
@@ -4824,6 +4851,13 @@ export const ArtifactsWorkspace: Component<{
     if (read?.artifact.id !== selectedArtifactId()) return null
     return read
   }
+  // The window reopens on the file it last showed, which may be deleted since.
+  const selectionIsGone = () =>
+    artifactSelectionIsGone({
+      error: readQuery.error,
+      isFetching: readQuery.isFetching,
+      hasContent: !!selectedRead(),
+    })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
     const read = selectedRead()
@@ -8382,6 +8416,20 @@ ${instruction}`
     </aside>
   )
 
+  const [viewerHeaderIsNarrow, setViewerHeaderIsNarrow] = createSignal(false)
+  let viewerHeaderObserver: ResizeObserver | undefined
+  onCleanup(() => viewerHeaderObserver?.disconnect())
+  const watchViewerHeaderWidth = (header: HTMLElement) => {
+    if (typeof ResizeObserver === "undefined") return
+    viewerHeaderObserver?.disconnect()
+    viewerHeaderObserver = new ResizeObserver(([entry]) =>
+      setViewerHeaderIsNarrow(
+        entry.contentRect.width < VIEWER_HEADER_ONE_LINE_WIDTH
+      )
+    )
+    viewerHeaderObserver.observe(header)
+  }
+
   const viewerPane = (className = "") => (
     <section
       class={cn(
@@ -8438,7 +8486,10 @@ ${instruction}`
           >
             <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
               <Show
-                when={readQuery.error}
+                when={
+                  readQuery.error &&
+                  !(selectionIsGone() && artifactsQuery.isFetching)
+                }
                 fallback={
                   <>
                     <Loader2 class="h-5 w-5 animate-spin" />
@@ -8510,11 +8561,20 @@ ${instruction}`
             isImageArtifact(artifact)
               ? t(msg("Ask Ditto to edit this image"))
               : t(msg("Ask Ditto to edit this file"))
+          // Smart name, the path and the document tools don't fit on one line
+          // in a narrow pane, so the tools move to a second line there.
+          const wrapsHeader = () =>
+            viewerHeaderIsNarrow() &&
+            !isSidebarContext() &&
+            !isReaderMode() &&
+            shouldShowDocumentChrome(artifact, draftContent())
           return (
             <>
               <div
+                ref={watchViewerHeaderWidth}
                 class={cn(
                   "flex shrink-0 border-b border-border/70 px-3 py-0 md:h-[52px] md:items-center md:px-4",
+                  wrapsHeader() && "md:h-auto md:py-2",
                   isSidebarContext() &&
                     "md:h-auto md:min-h-[88px] md:items-stretch md:py-2"
                 )}
@@ -8522,6 +8582,7 @@ ${instruction}`
                 <div
                   class={cn(
                     "flex min-h-0 min-w-0 flex-1 flex-col items-stretch gap-1 md:flex-row md:items-center md:gap-4",
+                    wrapsHeader() && "md:flex-col md:items-stretch md:gap-1",
                     isSidebarContext() &&
                       "md:flex-col md:items-stretch md:gap-2"
                   )}
@@ -8532,7 +8593,14 @@ ${instruction}`
                       isSidebarContext() && "md:w-full"
                     )}
                   >
-                    <div class="flex min-w-0 flex-1 items-center gap-2 text-[11px] leading-4 text-muted-foreground">
+                    <div
+                      class={cn(
+                        "flex items-center gap-2 text-[11px] leading-4 text-muted-foreground",
+                        shouldShowDocumentChrome(artifact, draftContent())
+                          ? "shrink-0"
+                          : "min-w-0 flex-1"
+                      )}
+                    >
                       <Show when={usesSinglePaneFlow() && !isReaderMode()}>
                         <Button
                           size="sm"
@@ -10372,6 +10440,7 @@ ${instruction}`
       readQuery.isFetching,
       readQuery.error,
       listIsLoading(),
+      artifactsQuery.isFetching,
       shouldAutoSelectFirstItem(),
     ],
     () => {
@@ -10405,10 +10474,15 @@ ${instruction}`
       // opened (right pane stuck on "Pick a file to preview").
       if (filter() === "projects") return
 
+      // Pick again below once the list is current: its newest file may have
+      // replaced the deleted one.
+      const pickAgain = selectionIsGone() && !artifactsQuery.isFetching
+
       // A direct file link can select an image while the Docs list is empty.
       // Keep the independently loaded selection before reconciling list filters.
       if (
         selectedKey &&
+        !pickAgain &&
         (readQuery.isLoading ||
           readQuery.isFetching ||
           readQuery.error ||
