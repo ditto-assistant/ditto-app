@@ -99697,6 +99697,38 @@
     "Retry a file copy while offline": {
       "hash": "87c770cc411dd620",
       "source": "Retry a file copy while offline"
+    },
+    "Edit agents": {
+      "source": "Edit agents",
+      "hash": "8955c57d707698fe"
+    },
+    "In Edit agent, the avatar preview now updates as you change the agent’s name, so you can see its new look before saving.": {
+      "source": "In Edit agent, the avatar preview now updates as you change the agent’s name, so you can see its new look before saving.",
+      "hash": "47b64d32e6f17210"
+    },
+    "Choose agents when forwarding a message": {
+      "hash": "766f4d1b75220393",
+      "source": "Choose agents when forwarding a message"
+    },
+    "Clearer bookmark errors": {
+      "hash": "d395432566e28d5a",
+      "source": "Clearer bookmark errors"
+    },
+    "If saving or removing a conversation bookmark fails, you’ll now see one helpful message suggesting you check your connection or try again. Saving also reports connection problems instead of waiting silently.": {
+      "hash": "26b3cd7e363c085d",
+      "source": "If saving or removing a conversation bookmark fails, you’ll now see one helpful message suggesting you check your connection or try again. Saving also reports connection problems instead of waiting silently."
+    },
+    "The “Send to another agent” menu now lists agents only, making it easier to choose where to forward a message.": {
+      "hash": "fe6d661c2669f89a",
+      "source": "The “Send to another agent” menu now lists agents only, making it easier to choose where to forward a message."
+    },
+    "The Connectors pages now line up with their headings and tabs. The Add server fields and Set up Secrets button also have more consistent spacing.": {
+      "hash": "ffe21347cf286ce7",
+      "source": "The Connectors pages now line up with their headings and tabs. The Add server fields and Set up Secrets button also have more consistent spacing."
+    },
+    "Tidier connector settings": {
+      "hash": "4b546cb1c11f7b6b",
+      "source": "Tidier connector settings"
     }
   }
 }

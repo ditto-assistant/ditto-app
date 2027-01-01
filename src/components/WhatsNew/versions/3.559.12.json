@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tidier connector settings",
+          "description": "The Connectors pages now line up with their headings and tabs. The Add server fields and Set up Secrets button also have more consistent spacing."
+        }
+      ]
+    }
+  ]
+}
