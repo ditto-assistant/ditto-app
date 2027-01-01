@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Refresh suggestions for pasted to-do lists",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid using outdated split suggestions",
+          "description": "After you edit a pasted list, Ditto no longer applies a split suggestion based on the list’s earlier text."
+        }
+      ]
+    }
+  ]
+}
