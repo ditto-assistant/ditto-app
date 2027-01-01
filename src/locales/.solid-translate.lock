@@ -99629,6 +99629,26 @@
     "To-dos and live calls": {
       "hash": "8f8361197ea9de33",
       "source": "To-dos and live calls"
+    },
+    "After a confirmation fails, holding Enter no longer retries the action again. You can review the failure before choosing whether to try again.": {
+      "hash": "b45ea965533a571e",
+      "source": "After a confirmation fails, holding Enter no longer retries the action again. You can review the failure before choosing whether to try again."
+    },
+    "Keep failed confirmation actions from repeating": {
+      "hash": "03d65b60038142b3",
+      "source": "Keep failed confirmation actions from repeating"
+    },
+    "Keep to-do actions together on phones": {
+      "hash": "bde7294139e0ba50",
+      "source": "Keep to-do actions together on phones"
+    },
+    "The Try again and Remove actions now stay together in the to-do list on smaller screens, making them easier to find and use.": {
+      "hash": "1147490090988f4a",
+      "source": "The Try again and Remove actions now stay together in the to-do list on smaller screens, making them easier to find and use."
+    },
+    "To-dos and confirmations": {
+      "hash": "d8add2ce192b9d78",
+      "source": "To-dos and confirmations"
     }
   }
 }
