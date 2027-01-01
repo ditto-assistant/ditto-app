@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Navigate documents and tasks more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Follow links to headings in a document",
+          "description": "Links to headings within a Library document now take you to that heading in Reading mode, instead of opening the document again in a new tab."
+        },
+        {
+          "type": "improved",
+          "title": "See task part statuses and return to the task",
+          "description": "Task details now show the status of each part and provide a clear way back to the task. Parts that are simply out of view are no longer shown as pending."
+        }
+      ]
+    }
+  ]
+}

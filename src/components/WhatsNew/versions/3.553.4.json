@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add links to to-dos more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Enter a web address without https://",
+          "description": "When you add a link to a to-do, Ditto now adds https:// if you leave it out and explains when the text isn't a valid web address."
+        }
+      ]
+    }
+  ]
+}
