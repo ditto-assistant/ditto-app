@@ -204,6 +204,23 @@ describe("AutoModelControl", () => {
     expect(onPick).toHaveBeenCalledOnce()
   })
 
+  it("goes back to the saved level, not the default, when Auto was set aside", () => {
+    const onChange = vi.fn()
+    render(() => (
+      <AutoModelControl
+        level={undefined}
+        savedLevel="quick"
+        onChange={onChange}
+      />
+    ))
+    flush()
+    const auto = screen.getByRole("button", { name: "Auto" })
+    expect(auto).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(auto)
+    flush()
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("quick")
+  })
+
   it("does not finish a pick while access is pending", () => {
     const onPick = vi.fn()
     render(() => (

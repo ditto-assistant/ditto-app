@@ -8691,6 +8691,23 @@ describe("SendMessage", () => {
         await waitFor(() => expect(trigger).toHaveFocus())
       })
 
+      it("claims neither Auto nor a reasoning effort while the choice loads", () => {
+        mockModelPreferencesIsLoading = true
+        renderSendMessage()
+        const drawer = document.querySelector(
+          "#v2-composer-model-drawer"
+        ) as HTMLElement
+        const radios = Array.from(
+          drawer.querySelectorAll('[role="menuitemradio"]')
+        )
+        expect(radios.map((radio) => radio.textContent)).toEqual(["Auto"])
+        expect(radios[0]).toHaveAttribute("aria-checked", "false")
+        expect(radios[0]).toHaveAttribute("aria-disabled", "true")
+        fireEvent.click(radios[0]!)
+        flush()
+        expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
+      })
+
       it("leaves Auto alone in a workspace that can't be changed", () => {
         mockActiveGraph.state = { ...mockActiveGraph.state, canWrite: false }
         const { deck, trigger } = renderModelDrawer()

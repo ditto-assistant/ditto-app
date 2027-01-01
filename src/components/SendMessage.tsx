@@ -1884,16 +1884,20 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
   const saveAgentModel = useSaveAgentModel(agentModelTarget)
+  // While the agent's model loads, currentModelName() is the account's.
+  const isModelChoiceKnown = () =>
+    !preferences.isLoading && !agentModel.isLoading()
+  const savedAutoLevel = () =>
+    isModelChoiceKnown() ? autoLevelOf(currentModelName()) : undefined
   // Fusion answers in place of the chosen model, Auto included.
   const currentAutoLevel = () =>
-    fusion.enabled() ? undefined : autoLevelOf(currentModelName())
+    fusion.enabled() ? undefined : savedAutoLevel()
   // Until it is known whose model this is, a pick could change the wrong one.
   const canChooseAuto = () =>
     activeGraph().ready &&
     activeGraph().canWrite &&
-    !preferences.isLoading &&
+    isModelChoiceKnown() &&
     !preferences.isError &&
-    !agentModel.isLoading() &&
     !agentModel.isError()
   const chooseAuto = (level: AutoLevel) => {
     if (!canChooseAuto()) return
@@ -13058,67 +13062,77 @@ export default function SendMessage(props: SendMessageProps) {
                           </div>
                         }
                       >
-                        <div class="composer-model-drawer-section">
-                          <div class="composer-context-menu-label">
-                            Reasoning effort
-                          </div>
-                          <div
-                            class="composer-reasoning-options"
-                            role="group"
-                            aria-label="Reasoning effort"
-                          >
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              class="composer-context-menu-item"
-                              aria-checked={
-                                currentReasoningEffort() === ""
-                                  ? "true"
-                                  : "false"
-                              }
-                              tabindex={composerLayout() === "model" ? 0 : -1}
-                              onClick={() => {
-                                updateReasoningEffort("")
-                                closeModelDrawer()
-                              }}
+                        <Show
+                          when={isModelChoiceKnown()}
+                          fallback={
+                            <div
+                              class="composer-model-drawer-section"
+                              aria-busy="true"
+                            />
+                          }
+                        >
+                          <div class="composer-model-drawer-section">
+                            <div class="composer-context-menu-label">
+                              Reasoning effort
+                            </div>
+                            <div
+                              class="composer-reasoning-options"
+                              role="group"
+                              aria-label="Reasoning effort"
                             >
-                              <span>Automatic</span>
-                              <Show when={currentReasoningEffort() === ""}>
-                                <BrandIcon name="check" />
-                              </Show>
-                            </button>
-                            <For each={availableReasoningLevels()}>
-                              {(level) => (
-                                <button
-                                  type="button"
-                                  role="menuitemradio"
-                                  class="composer-context-menu-item"
-                                  aria-checked={
-                                    currentReasoningEffort() === level.value
-                                      ? "true"
-                                      : "false"
-                                  }
-                                  tabindex={
-                                    composerLayout() === "model" ? 0 : -1
-                                  }
-                                  onClick={() => {
-                                    updateReasoningEffort(level.value)
-                                    closeModelDrawer()
-                                  }}
-                                >
-                                  <span>{level.label}</span>
-                                  <Show
-                                    when={
+                              <button
+                                type="button"
+                                role="menuitemradio"
+                                class="composer-context-menu-item"
+                                aria-checked={
+                                  currentReasoningEffort() === ""
+                                    ? "true"
+                                    : "false"
+                                }
+                                tabindex={composerLayout() === "model" ? 0 : -1}
+                                onClick={() => {
+                                  updateReasoningEffort("")
+                                  closeModelDrawer()
+                                }}
+                              >
+                                <span>Automatic</span>
+                                <Show when={currentReasoningEffort() === ""}>
+                                  <BrandIcon name="check" />
+                                </Show>
+                              </button>
+                              <For each={availableReasoningLevels()}>
+                                {(level) => (
+                                  <button
+                                    type="button"
+                                    role="menuitemradio"
+                                    class="composer-context-menu-item"
+                                    aria-checked={
                                       currentReasoningEffort() === level.value
+                                        ? "true"
+                                        : "false"
                                     }
+                                    tabindex={
+                                      composerLayout() === "model" ? 0 : -1
+                                    }
+                                    onClick={() => {
+                                      updateReasoningEffort(level.value)
+                                      closeModelDrawer()
+                                    }}
                                   >
-                                    <BrandIcon name="check" />
-                                  </Show>
-                                </button>
-                              )}
-                            </For>
+                                    <span>{level.label}</span>
+                                    <Show
+                                      when={
+                                        currentReasoningEffort() === level.value
+                                      }
+                                    >
+                                      <BrandIcon name="check" />
+                                    </Show>
+                                  </button>
+                                )}
+                              </For>
+                            </div>
                           </div>
-                        </div>
+                        </Show>
                       </Show>
                       <div class="composer-model-drawer-section">
                         <div class="composer-context-menu-label">Model</div>
@@ -13132,7 +13146,7 @@ export default function SendMessage(props: SendMessageProps) {
                           aria-disabled={canChooseAuto() ? undefined : "true"}
                           tabindex={composerLayout() === "model" ? 0 : -1}
                           onClick={() =>
-                            chooseAuto(currentAutoLevel() ?? DEFAULT_AUTO_LEVEL)
+                            chooseAuto(savedAutoLevel() ?? DEFAULT_AUTO_LEVEL)
                           }
                         >
                           <span

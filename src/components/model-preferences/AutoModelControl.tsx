@@ -15,6 +15,11 @@ interface AutoModelControlProps {
   /** The level Auto is set to, or undefined when a model is picked instead. */
   level: AutoLevel | undefined
   /**
+   * The level Auto goes back to when something else answers for now (Fusion)
+   * but Auto is still what is saved.
+   */
+  savedLevel?: AutoLevel
+  /**
    * Called with the level to run Auto at. There is no "off": the person leaves
    * Auto by picking a model.
    */
@@ -64,6 +69,7 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
   // says "Auto" reaches it (WCAG 2.5.3); the line under it describes it.
   const labelId = createUniqueId()
   const descriptionId = createUniqueId()
+  const startLevel = () => props.level ?? props.savedLevel ?? DEFAULT_AUTO_LEVEL
   const choose = (level: AutoLevel) => {
     if (props.disabled || props.level === level) return
     triggerHaptic(VibrationPatterns.Success)
@@ -112,7 +118,7 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
         // Not `disabled`: it stays focusable, so focus is not lost when access
         // is checked again.
         aria-disabled={props.disabled ? "true" : undefined}
-        onClick={() => pick(props.level ?? DEFAULT_AUTO_LEVEL)}
+        onClick={() => pick(startLevel())}
         class={cn(
           "flex min-h-12 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
           props.disabled ? "cursor-default" : "hover:bg-primary/5"
@@ -184,9 +190,7 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                 aria-disabled={props.disabled ? "true" : undefined}
                 aria-checked={props.level === option ? "true" : "false"}
                 title={t(LEVEL_DESCRIPTIONS[option])}
-                tabindex={
-                  (props.level ?? DEFAULT_AUTO_LEVEL) === option ? 0 : -1
-                }
+                tabindex={startLevel() === option ? 0 : -1}
                 onClick={() => pick(option)}
                 onKeyDown={(event) => onRadioKeyDown(event, index())}
                 class={cn(

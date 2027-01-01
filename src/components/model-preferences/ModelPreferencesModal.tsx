@@ -721,6 +721,7 @@ const ManualModelPreferences: Component<{
           class="mt-2"
           // Fusion answers in place of the chosen model, Auto included.
           level={fusion.enabled() ? undefined : autoModel.level()}
+          savedLevel={autoModel.level()}
           teeOnly={teeOnly()}
           disabled={!props.canWrite()}
           onChange={(level) => {

@@ -965,6 +965,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                     ? (currentAutoLevel() ?? DEFAULT_AUTO_LEVEL)
                     : currentAutoLevel()
               }
+              savedLevel={currentAutoLevel()}
               lockedToAuto={autoOnly() || teeLockedToAuto()}
               teeOnly={teeOnly()}
               disabled={!canWriteScope()}
