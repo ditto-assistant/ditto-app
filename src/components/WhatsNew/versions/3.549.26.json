@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow parallel workflow runs more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep parallel items out of notifications",
+          "description": "Notifications now show the workflow run without listing each item from a parallel step, and the run stays marked as running while that work is in progress."
+        }
+      ]
+    }
+  ]
+}
