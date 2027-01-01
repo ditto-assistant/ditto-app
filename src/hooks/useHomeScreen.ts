@@ -533,6 +533,8 @@ export interface RequestedThread {
     | { runId: string; stepRunId: string; approvalId?: undefined }
     | { approvalId: string; runId?: undefined; stepRunId?: undefined }
   )
+  /** The message to show, when it isn't a question. */
+  message?: { uid: string; pairId: string }
   graphId: string
   sessionId: string
 }

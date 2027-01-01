@@ -1279,6 +1279,7 @@ export const simulatorSearchMemories: Array<
       },
     ],
     timestamp: "2026-07-02T15:04:05Z",
+    sessionID: "main",
   },
   {
     id: "memory-search-2",

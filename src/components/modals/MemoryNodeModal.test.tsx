@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { MemoryChat } from "@/hooks/useMemoryChat"
 import type { Memory } from "@/types/memory"
 import type { TranscriptMessage } from "@/lib/connectorTranscript"
 import ConnectorTranscript from "../chat-message/ConnectorTranscript"
@@ -9,6 +10,16 @@ const state = vi.hoisted(() => ({
   nodeData: null as Memory | null,
 }))
 const close = vi.hoisted(() => vi.fn())
+const chat = vi.hoisted(() => ({
+  from: undefined as MemoryChat | undefined,
+  open: vi.fn(() => true),
+}))
+vi.mock("@/hooks/useMemoryChat", () => ({
+  useMemoryChat: () => () => chat.from,
+}))
+vi.mock("../workflows/workflowQuestionNavigation", () => ({
+  requestChatMessage: chat.open,
+}))
 vi.mock("@/hooks/useMemoryNodeViewer", () => ({
   createMemoryNodeViewer: () => ({
     nodeData: () => null,
@@ -79,7 +90,11 @@ import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import MemoryNodeModal from "./MemoryNodeModal"
 import type { JSX } from "@solidjs/web"
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  chat.from = undefined
+  vi.clearAllMocks()
+})
 
 describe("memory detail presentation", () => {
   it("renders imported peers with actual authorship, not a Ditto response or serialized fields", () => {
@@ -122,6 +137,39 @@ describe("memory detail presentation", () => {
     expect(screen.queryByTestId("response")).not.toBeInTheDocument()
     expect(container.textContent).not.toContain("provider_user_id")
     expect(container.textContent).not.toContain("never an author")
+  })
+
+  it("names the chat a message is from and opens it at that message", () => {
+    state.nodeData = {
+      id: "pair",
+      depth: 0,
+      timestamp: new Date(),
+      input: [{ type: "text", content: "Hi" }],
+      output: [{ type: "text", content: "Hello" }],
+    }
+    chat.from = { name: "Trip Planner", graphId: "", sessionId: "trip" }
+    render(() => <MemoryNodeModal />)
+    expect(screen.getByRole("heading", { name: "Memory" })).toBeInTheDocument()
+    expect(screen.getByText("From Trip Planner")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
+    expect(close).toHaveBeenCalledOnce()
+    expect(chat.open).toHaveBeenCalledWith(chat.from, "pair")
+  })
+
+  it("stays open when the chat can't be opened", () => {
+    state.nodeData = { id: "pair", timestamp: new Date(), output: [] }
+    chat.from = { name: "Trip Planner", graphId: "", sessionId: "trip" }
+    chat.open.mockReturnValueOnce(false)
+    render(() => <MemoryNodeModal />)
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
+    expect(chat.open).toHaveBeenCalledOnce()
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it("offers no chat for a memory that wasn't said in one", () => {
+    state.nodeData = { id: "pair", timestamp: new Date(), output: [] }
+    render(() => <MemoryNodeModal />)
+    expect(screen.queryByRole("button", { name: "Open chat" })).toBeNull()
   })
 
   it("retains attachment-only imported memories", () => {

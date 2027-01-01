@@ -128,6 +128,8 @@ export interface Memory {
   // The graph this memory is in; "" is the person's main graph. Absent when
   // the read didn't say.
   kgID?: string
+  // The chat this memory is from ("main" is the person's own main chat).
+  sessionID?: string
   // Client-only: the reply failed after part of it streamed. The partial
   // answer stays where the reader saw it, with a Retry, until the server's
   // copy of the conversation replaces it.
