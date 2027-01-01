@@ -9,6 +9,7 @@ import {
   GitMerge,
   Move,
   Send,
+  Trash2,
   Volume2,
 } from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
@@ -620,6 +621,8 @@ export function useSidebarContextMenus() {
       onShowHistory?: () => void
       onHide?: () => void
       onArchive?: () => void
+      /** Must ask before it deletes: the item itself runs at once. */
+      onDelete?: () => void
       onNavigate?: () => void
       onMoved?: () => void
       newThread?: boolean
@@ -1091,6 +1094,18 @@ export function useSidebarContextMenus() {
               icon: () => <Archive size={15} />,
               onSelect: () => options.onArchive?.(),
             },
+            ...(options.onDelete && canWriteAgentSpace()
+              ? [
+                  {
+                    kind: "item" as const,
+                    id: "delete-agent",
+                    label: t(msg("Delete agent")),
+                    icon: () => <Trash2 size={15} />,
+                    danger: true,
+                    onSelect: () => options.onDelete?.(),
+                  },
+                ]
+              : []),
           ]
         : []),
     ]

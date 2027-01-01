@@ -339,12 +339,16 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
   {
     tab: "archived",
     category: "chat",
-    summary: "View, restore, or permanently delete archived conversations.",
+    summary:
+      "View, restore, or permanently delete archived agents and conversations.",
     exampleQueries: [
       "restore an archived chat",
       "where are my old conversations",
     ],
-    howTo: ["Open Chats → Archive", "Restore or delete past conversations"],
+    howTo: [
+      "Open Settings → Archived",
+      "Select Unarchive to restore one, or ••• → Delete forever to remove it for good",
+    ],
   },
   {
     tab: "ditto-code",
@@ -1644,6 +1648,35 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "code",
       "download",
       "share",
+    ],
+  },
+  {
+    id: "action.remove-agent",
+    title: "Delete or archive an agent",
+    summary:
+      "Remove an agent you made. Delete agent permanently removes the agent and its messages. Archive agent only takes it out of your list and keeps everything, so you can restore it later.",
+    category: "chat",
+    kind: "action",
+    deepLink: "/chat/archive",
+    exampleQueries: [
+      "how do I delete you",
+      "delete a custom agent",
+      "remove an agent I created",
+      "get rid of an agent",
+      "archive an agent",
+    ],
+    howTo: [
+      "Find the agent in the sidebar's agent list",
+      "On a phone, touch and hold the agent. On a computer, select ••• next to its name or right-click it",
+      "Choose Delete agent, then Delete forever to confirm",
+      "To keep its messages, choose Archive agent instead. Restore it later from Settings → Archived",
+      "If the menu has no Delete agent, update the app, or archive the agent and then choose ••• → Delete forever in Settings → Archived",
+    ],
+    keywords: ["agent", "bot", "delete", "remove", "archive", "custom agent"],
+    constraints: [
+      "Deleting an agent can't be undone. It also removes what Ditto remembers from that agent's messages.",
+      "Ditto itself, the main agent, can't be deleted or archived.",
+      "In a shared Space, only people who can edit the Space can delete its agents.",
     ],
   },
   {

@@ -301,7 +301,11 @@ interface ThreadContextType {
   clearPinError: (sessionId: string) => void
   /** Monotonic per-thread pin write sequence in the active scope. */
   pinWriteSequence: (sessionId: string) => number
-  deleteThread: (sessionId: string) => Promise<void>
+  /** `kgID` is the thread's Space when it may not be the open one. */
+  deleteThread: (
+    sessionId: string,
+    options?: { kgID?: string }
+  ) => Promise<void>
   /**
    * Drop every loaded copy of a thread the server has already retired (moving
    * a conversation back empties and retires the chat it was in). Sends nothing.
@@ -2435,10 +2439,13 @@ export function ThreadProvider(props: {
     queryClient.invalidateQueries({ queryKey, exact: true, refetchType })
   }
 
-  const deleteThread = async (sessionId: string): Promise<void> => {
+  const deleteThread: ThreadContextType["deleteThread"] = async (
+    sessionId,
+    options
+  ) => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
-    const kgID = activeKgID()
+    const kgID = options?.kgID ?? activeKgID()
     if (kgID === undefined) throw new Error("Workspace scope is not resolved")
     const response = await fetchWithDittoHeaders(
       sessionEndpoint(uid, kgID, sessionId),
@@ -2456,6 +2463,8 @@ export function ThreadProvider(props: {
       setActiveThreadIdSignal(null) // back to main thread
     }
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    // Agent pickers list agents from here; a deleted main thread is its agent.
+    queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
     refreshArchivedSessions(kgID, uid, { removedId: sessionId })
     // Drop only the deleted thread's feed; every other thread's cache is still
     // valid and refetching all of them made the next few switches cold.

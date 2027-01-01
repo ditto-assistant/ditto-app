@@ -50,6 +50,8 @@ export default function AgentRowMenu(props: {
   onShowHistory?: () => void
   /** Offer "Archive agent" (never for Ditto, the main agent). */
   onArchive?: () => void
+  /** Offer "Delete agent" (never for Ditto, the main agent). */
+  onDelete?: () => void
   /** Called after the agent is moved to another Space. */
   onMoved?: () => void
   sections?: { id: string; name: string }[]
@@ -78,6 +80,7 @@ export default function AgentRowMenu(props: {
       canCustomize: !!props.agent,
       onShowHistory: props.onShowHistory,
       onArchive: props.onArchive,
+      onDelete: props.onDelete,
       onNavigate: props.onNavigate,
       onMoved: props.onMoved,
       sections: props.sections,

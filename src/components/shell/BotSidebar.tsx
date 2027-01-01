@@ -63,6 +63,7 @@ import { isFoldedChat } from "@/lib/foldedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
 import { useFeature } from "@/hooks/useFeatures"
 import { useChatSections } from "@/hooks/useChatSections"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useInlineActionConfirm } from "@/hooks/useInlineActionConfirm"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -84,6 +85,7 @@ import {
   formatChatTimeDistance,
   timestampMs,
 } from "@/lib/chatTimeDistance"
+import { track } from "@/lib/analytics"
 import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { toast } from "@/lib/toast"
 import {
@@ -302,6 +304,7 @@ export default function BotSidebar(props: {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
+  const { showConfirmationDialog } = useConfirmationDialog()
   const contextMenus = useSidebarContextMenus()
   onSettled(() => {
     const activeBridge =
@@ -399,7 +402,7 @@ export default function BotSidebar(props: {
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()
   const archivingAgentIds = new Set<string>()
-  // Hidden at once on archive, before the directory refetch lands.
+  // Hidden at once on archive or delete, before the directory refetch lands.
   const [archived, setArchived] = createSignal<ReadonlySet<string>>(new Set())
   const others = createMemo(() =>
     pane.others().filter((agent) => !archived().has(agent.id))
@@ -1066,12 +1069,12 @@ export default function BotSidebar(props: {
     })
   }
   /**
-   * Archiving removes the row that holds focus. Call before the write: its
+   * Archiving or deleting removes the row that holds focus. Call before the write: its
    * response can drop the row from the agent list before the caller resumes.
    * Then run the result: focus moves to the same control on the next agent,
    * else the previous one, unless the person has moved elsewhere meanwhile.
    */
-  const planArchiveFocus = (agent: ChatAgent): (() => void) | undefined => {
+  const planRemovalFocus = (agent: ChatAgent): (() => void) | undefined => {
     const active = document.activeElement
     const row = active?.closest(rowSelector)
     if (!active || !row || !sidebarRoot?.contains(row)) return
@@ -1088,6 +1091,34 @@ export default function BotSidebar(props: {
       )
     }
   }
+  /**
+   * For a write that takes the agent out of the pane. Call before the write,
+   * and the result after it succeeds: hides the row, leaves the agent's pages
+   * and its open chat, and moves focus to a nearby agent.
+   */
+  const planAgentRemoval = (agent: ChatAgent): (() => void) => {
+    const moveFocus = planRemovalFocus(agent)
+    const wasActive = isActive(agent)
+    const listed = agents()
+    const at = listed.findIndex((row) => row.id === agent.id)
+    const nearby = [
+      ...listed.slice(at + 1),
+      ...listed.slice(0, Math.max(at, 0)).reverse(),
+    ].map(mainThreadOf)
+    return () => {
+      moveFocus?.()
+      setArchivedFlag(agent.id, true)
+      const drill = sidebarDrill()
+      if (drill?.kind === "agent" && drill.agent.id === agent.id) {
+        // Removed from its All chats page, which goes away with the agent.
+        leaveDrill()
+        holdFocusOnAgent(nearby, true)
+      }
+      // Deleting also clears the selection, so its chat may not read as open.
+      if (isActive(agent) || (wasActive && !threads.activeThreadId()))
+        surfaces.openMainAgent()
+    }
+  }
   // Archive, not delete: the agent leaves the pane and its chats stay in
   // Archive, so it can come back immediately via Undo or from Archived.
   const archiveAgent = async (agent: ChatAgent): Promise<void> => {
@@ -1100,13 +1131,7 @@ export default function BotSidebar(props: {
     archivingAgentIds.add(agentId)
     // A held Enter must not go on to press the control that gets focus next.
     ignoreHeldKey()
-    const moveFocus = planArchiveFocus(agent)
-    const listed = agents()
-    const at = listed.findIndex((row) => row.id === agentId)
-    const nearby = [
-      ...listed.slice(at + 1),
-      ...listed.slice(0, Math.max(at, 0)).reverse(),
-    ].map(mainThreadOf)
+    const leaveAgent = planAgentRemoval(agent)
     try {
       await updateAgent.mutate({
         agentId,
@@ -1118,15 +1143,7 @@ export default function BotSidebar(props: {
     } finally {
       archivingAgentIds.delete(agentId)
     }
-    moveFocus?.()
-    setArchivedFlag(agentId, true)
-    const drill = sidebarDrill()
-    if (drill?.kind === "agent" && drill.agent.id === agentId) {
-      // Archived from its All chats page, which goes away with the agent.
-      leaveDrill()
-      holdFocusOnAgent(nearby, true)
-    }
-    if (isActive(agent)) surfaces.openMainAgent()
+    leaveAgent()
     toast.success(
       t(msg("{{name}} archived"), { name: agentNameInSentence(name) }),
       {
@@ -1143,6 +1160,40 @@ export default function BotSidebar(props: {
         },
       }
     )
+  }
+
+  // Permanent, unlike Archive, so it asks first and names the way to keep it.
+  const deleteAgent = (agent: ChatAgent): void => {
+    // The answer can come after a switch: bind the write to the agent's Space.
+    const kgID = agent.kgId || ""
+    const name = agentNameInSentence(agentName(agent))
+    // The menu has just given focus back to the row. The dialog takes it next.
+    const leaveAgent = planAgentRemoval(agent)
+    showConfirmationDialog({
+      title: t(msg("Delete “{{name}}” forever?"), { name }),
+      content:
+        agent.threadCount > 1
+          ? t(
+              msg(
+                "This agent, the messages in its main chat and what Ditto remembers from them will be permanently deleted. Its other chats are kept. This can't be undone. To keep everything, archive the agent instead."
+              )
+            )
+          : t(
+              msg(
+                "This agent, its messages and what Ditto remembers from them will be permanently deleted. This can't be undone. To keep them, archive the agent instead."
+              )
+            ),
+      confirmLabel: t(msg("Delete forever")),
+      cancelLabel: t(msg("Cancel")),
+      variant: "destructive",
+      // A failure keeps the dialog open, with its own message and a retry.
+      onConfirm: async () => {
+        await threads.deleteThread(mainThreadOf(agent), { kgID })
+        leaveAgent()
+        track("threads", { action: "delete_forever", entry: "agent_menu" })
+        toast.success(t(msg("Agent deleted")))
+      },
+    })
   }
 
   const newBot = (): void => {
@@ -1387,6 +1438,7 @@ export default function BotSidebar(props: {
               agent: agent(),
             }),
           onArchive: () => archiveAgent(agent()),
+          onDelete: () => deleteAgent(agent()),
           onNavigate: props.onNavigate,
           onMoved: () => {
             const drill = sidebarDrill()
@@ -1548,6 +1600,7 @@ export default function BotSidebar(props: {
               }}
               onBeforeOpen={dropPendingOpen}
               onArchive={(agent) => void archiveAgent(agent)}
+              onDelete={deleteAgent}
               canArchive={canOpenAgentMenu}
               onNavigate={props.onNavigate}
               isStreaming={isThreadStreaming}
@@ -2254,6 +2307,7 @@ export default function BotSidebar(props: {
                                       })
                                     }
                                     onArchive={() => archiveAgent(agent())}
+                                    onDelete={() => deleteAgent(agent())}
                                     sections={sections.sections()}
                                     sectionId={group().id || undefined}
                                     onNewSection={
@@ -2643,6 +2697,8 @@ function BotThreads(props: {
   onBeforeOpen?: () => void
   /** Archives the agent whose chats these are; on success the page closes. */
   onArchive: (agent: ChatAgent) => void
+  /** Asks, then deletes that agent; on success the page closes. */
+  onDelete: (agent: ChatAgent) => void
   canArchive: (agent: ChatAgent) => boolean
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean
@@ -2935,6 +2991,11 @@ function BotThreads(props: {
                 onArchive={
                   archivable(current())
                     ? () => props.onArchive(current())
+                    : undefined
+                }
+                onDelete={
+                  archivable(current())
+                    ? () => props.onDelete(current())
                     : undefined
                 }
                 newThread={!threadsFolded()}
