@@ -98873,6 +98873,74 @@
     "Choose…": {
       "hash": "7ca41615c19be38d",
       "source": "Choose…"
+    },
+    "Avoid repeated navigation when holding Enter": {
+      "source": "Avoid repeated navigation when holding Enter",
+      "hash": "102a1e8f02c22b91"
+    },
+    "Confirm before discarding unsaved changes": {
+      "source": "Confirm before discarding unsaved changes",
+      "hash": "17d7a361d9bef922"
+    },
+    "Holding Enter while opening or leaving an agent’s memory no longer triggers navigation more than once.": {
+      "source": "Holding Enter while opening or leaving an agent’s memory no longer triggers navigation more than once.",
+      "hash": "fcb2e2dabbcd9b92"
+    },
+    "If you changed an agent’s name or appearance, closing Customize, clicking outside, or choosing Cancel now asks before discarding your edits. Choose Keep editing to return to the control you were using.": {
+      "source": "If you changed an agent’s name or appearance, closing Customize, clicking outside, or choosing Cancel now asks before discarding your edits. Choose Keep editing to return to the control you were using.",
+      "hash": "bf2a6879b5a038f5"
+    },
+    "Keep agent changes when you leave Customize": {
+      "source": "Keep agent changes when you leave Customize",
+      "hash": "a39751e85c5b24d6"
+    },
+    "Keep agent memory navigation steady": {
+      "source": "Keep agent memory navigation steady",
+      "hash": "2bc194233557c16a"
+    },
+    "Keep agent skills saved in other places": {
+      "source": "Keep agent skills saved in other places",
+      "hash": "58ed44e1da0618f9"
+    },
+    "Preserve skills when saving an agent": {
+      "source": "Preserve skills when saving an agent",
+      "hash": "7b843e3d1b3ae2e0"
+    },
+    "Saving changes to an agent’s skills no longer removes skills you saved elsewhere.": {
+      "source": "Saving changes to an agent’s skills no longer removes skills you saved elsewhere.",
+      "hash": "5dfa86edaa3e4463"
+    },
+    "See distinct agent names in chat details and memory": {
+      "source": "See distinct agent names in chat details and memory",
+      "hash": "286bd49b7c8f0b1e"
+    },
+    "When agents in the same Space share a name, chat details and the agent memory view now include a distinguishing label so you can tell which agent you’re viewing.": {
+      "source": "When agents in the same Space share a name, chat details and the agent memory view now include a distinguishing label so you can tell which agent you’re viewing.",
+      "hash": "b791a2f83d515a6d"
+    },
+    "After choosing Keep editing in Customize, focus now returns to the control you were using, even while the drawer is sliding back into view.": {
+      "hash": "cb7c722a5a0da8cf",
+      "source": "After choosing Keep editing in Customize, focus now returns to the control you were using, even while the drawer is sliding back into view."
+    },
+    "Keep focus on the control you were editing": {
+      "hash": "2efb3daaf5f23323",
+      "source": "Keep focus on the control you were editing"
+    },
+    "Return to your changes in Customize": {
+      "hash": "84005d726bf3eb46",
+      "source": "Return to your changes in Customize"
+    },
+    "Run workflows with your answers": {
+      "hash": "2f5baf336b57d604",
+      "source": "Run workflows with your answers"
+    },
+    "Use the values entered in Run now": {
+      "hash": "33c2fa8b98502033",
+      "source": "Use the values entered in Run now"
+    },
+    "Workflows now use the answers you enter in the Run now form. Invalid numbers stop the run with a message, and a cleared answer tells you which usual value the run will use. You can also leave yes-or-no questions unanswered.": {
+      "hash": "a1ae73fb5bcf0362",
+      "source": "Workflows now use the answers you enter in the Run now form. Invalid numbers stop the run with a message, and a cleared answer tells you which usual value the run will use. You can also leave yes-or-no questions unanswered."
     }
   }
 }
