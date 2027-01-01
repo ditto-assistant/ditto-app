@@ -1,4 +1,5 @@
 import { agentNameInSentence } from "@/lib/agentNameLimit"
+import { countRepeatedNames } from "@/lib/attachmentRemoval"
 import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { useAuth } from "@/hooks/useAuth"
 import { createMobileAgentPins } from "./mobileAgentPins"
@@ -668,6 +669,27 @@ export default function BotSidebar(props: {
   const sectionDeleteConfirm = useInlineActionConfirm(
     () => kgID() || "personal"
   )
+  // Number the full directory in Move to order, even before every row mounts.
+  const sectionLabels = createMemo(() => {
+    const directory = sections.sections()
+    const names = countRepeatedNames(directory.map((section) => section.name))
+    const labels = new Map<string, string>()
+    const used = new Set<string>()
+    directory.forEach((section, index) => {
+      const { name, n, total } = names[index]!
+      let label =
+        total > 1
+          ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
+          : name
+      // A literal section name can also match a numbered label.
+      while (used.has(label)) label += ` · ${index + 1}`
+      used.add(label)
+      labels.set(section.id, label)
+    })
+    return labels
+  })
+  const sectionLabel = (section: { id: string; name: string }) =>
+    sectionLabels().get(section.id) ?? section.name
   const armedSectionDeleteLabel = createMemo(() => {
     for (const section of sections.sections()) {
       if (sectionDeleteConfirm.isArmed(section.id)) {
@@ -675,7 +697,7 @@ export default function BotSidebar(props: {
           msg(
             "Confirm delete section {{name}}. Press again to delete, or press Escape to cancel."
           ),
-          { name: section.name }
+          { name: sectionLabel(section) }
         )
       }
     }
@@ -1861,12 +1883,15 @@ export default function BotSidebar(props: {
             </div>
             <For each={mountedGroups()} keyed={(group) => group.id}>
               {(group) => (
-                <section aria-label={group().name || t(msg("Agents"))}>
+                <section aria-label={sectionLabel(group()) || t(msg("Agents"))}>
                   <Show when={group().name}>
                     <div class="bot-heading">
                       {/* Named directly: its rename button and field would
                           otherwise replace the section name. */}
-                      <h4 class="bot-heading__label" aria-label={group().name}>
+                      <h4
+                        class="bot-heading__label"
+                        aria-label={sectionLabel(group())}
+                      >
                         <Show
                           when={group().id && editingSection() === group().id}
                           fallback={
@@ -1877,7 +1902,7 @@ export default function BotSidebar(props: {
                               <button
                                 type="button"
                                 aria-label={t(msg("Rename {{name}}"), {
-                                  name: group().name,
+                                  name: sectionLabel(group()),
                                 })}
                                 onKeyDown={(event) => {
                                   // Holding Enter after saving must not reopen the editor.
@@ -1958,10 +1983,10 @@ export default function BotSidebar(props: {
                           aria-label={
                             sectionDeleteConfirm.isArmed(group().id)
                               ? t(msg("Confirm delete section {{name}}"), {
-                                  name: group().name,
+                                  name: sectionLabel(group()),
                                 })
                               : t(msg("Delete section {{name}}"), {
-                                  name: group().name,
+                                  name: sectionLabel(group()),
                                 })
                           }
                           title={
@@ -2019,7 +2044,7 @@ export default function BotSidebar(props: {
                   </Show>
                   <ul
                     class="bot-list"
-                    aria-label={group().name || t(msg("Agents"))}
+                    aria-label={sectionLabel(group()) || t(msg("Agents"))}
                   >
                     <For each={group().threadIds}>
                       {(threadId) => {
