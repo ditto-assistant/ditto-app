@@ -24710,5 +24710,9 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Skills were changed elsewhere": "Las habilidades se cambiaron en otro lugar",
+  "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.": "Desde que abriste esta ventana, esto también se cambió o se eliminó en otro lugar: {{names}}. Al guardar, se reemplaza con tu versión.",
+  "{{name}} (not in your version)": "{{name}} (no está en tu versión)",
+  "Couldn't save skills. Check your connection and try again.": "No se pudieron guardar las habilidades. Comprueba tu conexión e inténtalo de nuevo."
 }

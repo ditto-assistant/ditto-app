@@ -24710,5 +24710,9 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Skills were changed elsewhere": "Skills were changed elsewhere",
+  "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.": "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.",
+  "{{name}} (not in your version)": "{{name}} (not in your version)",
+  "Couldn't save skills. Check your connection and try again.": "Couldn't save skills. Check your connection and try again."
 }

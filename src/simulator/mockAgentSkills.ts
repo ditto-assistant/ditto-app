@@ -1,6 +1,7 @@
 import {
   AgentSkillSchema,
   AgentSkillsSchema,
+  agentSkillsUrl,
   type AgentSkillsView,
 } from "@/api/agentSkills"
 import {
@@ -12,6 +13,22 @@ import { simulatorSessionAgentId } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 const catalogs = new Map<string, AgentSkillsView>()
+
+/** Saves an agent's skills as another tab would: this page isn't told. */
+export function changeSimulatorSkillsElsewhere(
+  agentId: string,
+  change: (skills: AgentSkillsView["skills"]) => AgentSkillsView["skills"],
+  kgId = ""
+) {
+  const path = agentSkillsUrl(agentId, kgId)
+  const read = handleMockAgentSkills(path)
+  if (read?.status !== 200) return read
+  const view = read.body as AgentSkillsView
+  return handleMockAgentSkills(path, {
+    method: "PUT",
+    body: { skills: change(view.skills), revision: view.revision },
+  })
+}
 
 export function handleMockAgentSkills(
   path: string,

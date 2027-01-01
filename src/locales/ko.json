@@ -24710,5 +24710,9 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Skills were changed elsewhere": "스킬이 다른 곳에서 변경되었습니다",
+  "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.": "이 창을 연 뒤 다른 곳에서도 다음 항목이 변경되거나 삭제되었습니다: {{names}}. 저장하면 내 버전으로 바뀝니다.",
+  "{{name}} (not in your version)": "{{name}}(내 버전에 없음)",
+  "Couldn't save skills. Check your connection and try again.": "스킬을 저장하지 못했습니다. 연결을 확인하고 다시 시도하세요."
 }

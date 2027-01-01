@@ -24710,5 +24710,9 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Skills were changed elsewhere": "Le competenze sono state modificate altrove",
+  "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.": "Da quando hai aperto questa finestra, anche questo è stato modificato o rimosso altrove: {{names}}. Salvando, viene sostituito con la tua versione.",
+  "{{name}} (not in your version)": "{{name}} (non nella tua versione)",
+  "Couldn't save skills. Check your connection and try again.": "Impossibile salvare le competenze. Controlla la connessione e riprova."
 }
