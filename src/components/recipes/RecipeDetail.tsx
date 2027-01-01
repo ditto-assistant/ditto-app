@@ -484,7 +484,7 @@ export const RecipeDetail: Component<{
                 seedSteps={seed.steps}
                 seedInputs={seed.inputs}
                 seedDescription={seed.description}
-                seedPlan={snapshot().plan ?? undefined}
+                seedPlan={seed.plan}
                 seedAdvancedSpec={seed.advancedSpec}
                 seedSchedule={seed.schedule}
                 seedRunsInChat={seed.runsInChat}
