@@ -38,8 +38,20 @@ const chatOf = (fields: Partial<Memory>) =>
 beforeEach(() => {
   state.kgID = ""
   state.agents = [
-    { id: "main", kind: "main", name: "Main Ditto", mainThreadId: "main" },
-    { id: "trip", kind: "custom", name: "Trip Planner", mainThreadId: "t-1" },
+    {
+      id: "main",
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "main",
+      metadata: { avatar: { color: "rose", shape: "ears" } },
+    },
+    {
+      id: "trip",
+      kind: "custom",
+      name: "Trip Planner",
+      mainThreadId: "t-1",
+      metadata: { avatar: { color: "coral", shape: "robot" } },
+    },
   ]
   state.sessions = [{ id: "t-2", agentId: "trip" }]
 })
@@ -47,13 +59,28 @@ beforeEach(() => {
 describe("the chat a memory is from", () => {
   it("names the agent, for its main chat and its other ones", () => {
     const from = { name: "Trip Planner", graphId: "" }
-    expect(chatOf({ sessionID: "t-1" })).toEqual({ ...from, sessionId: "t-1" })
-    expect(chatOf({ sessionID: "t-2" })).toEqual({ ...from, sessionId: "t-2" })
+    expect(chatOf({ sessionID: "t-1" })).toMatchObject({
+      ...from,
+      sessionId: "t-1",
+    })
+    expect(chatOf({ sessionID: "t-2" })).toMatchObject({
+      ...from,
+      sessionId: "t-2",
+    })
     expect(chatOf({ sessionID: "t-1", source: "realtime" })).toBeDefined()
   })
 
   it("calls the main agent by the name people see", () => {
     expect(chatOf({ sessionID: "main" })?.name).toBe("Ditto")
+  })
+
+  it("looks like the agent does in its chat", () => {
+    const trip = { look: { color: "coral", shape: "robot" } }
+    expect(chatOf({ sessionID: "t-1" })).toMatchObject(trip)
+    expect(chatOf({ sessionID: "t-2" })).toMatchObject(trip)
+    expect(chatOf({ sessionID: "main" })).toMatchObject({
+      look: { color: "rose", shape: "ears" },
+    })
   })
 
   it("finds a Space's main chat under either of its names", () => {
@@ -64,6 +91,7 @@ describe("the chat a memory is from", () => {
         kind: "main",
         name: "Team Ditto",
         mainThreadId: "main:space",
+        metadata: {},
       },
     ]
     const main = {
@@ -71,8 +99,10 @@ describe("the chat a memory is from", () => {
       graphId: "space",
       sessionId: "main:space",
     }
-    expect(chatOf({ kgID: "space", sessionID: "main" })).toEqual(main)
-    expect(chatOf({ kgID: "space", sessionID: "main:space" })).toEqual(main)
+    expect(chatOf({ kgID: "space", sessionID: "main" })).toMatchObject(main)
+    expect(chatOf({ kgID: "space", sessionID: "main:space" })).toMatchObject(
+      main
+    )
   })
 
   it("says nothing for what was saved elsewhere or can't be opened", () => {

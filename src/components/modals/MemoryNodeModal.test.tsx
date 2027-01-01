@@ -55,6 +55,7 @@ vi.mock("../chat-message/ChatMessage", () => ({
     kgID?: string
   }) => {
     const agent = useThinkingAgentName()
+    const look = useContext(TypingPixelLookContext)
     return props.connectorMessages ? (
       <>
         <div data-testid="imported" data-graph={props.kgID} />
@@ -76,6 +77,7 @@ vi.mock("../chat-message/ChatMessage", () => ({
         data-graph={props.kgID}
         data-context={props.sourceContext}
         data-agent={agent()}
+        data-color={look().color}
       >
         {props.content}
       </div>
@@ -89,10 +91,20 @@ vi.mock("../chat-message/MessagePartsRenderer", () => ({
     </div>
   ),
 }))
+import { useContext } from "solid-js"
+import { resolvePixelLookForThread } from "../live/livePixelLook"
+import { TypingPixelLookContext } from "../pixel3d/PixelTyping"
 import { useThinkingAgentName } from "../chat-message/thinkingAgentContext"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import MemoryNodeModal from "./MemoryNodeModal"
 import type { JSX } from "@solidjs/web"
+
+const tripChat: MemoryChat = {
+  name: "Trip Planner",
+  look: { ...resolvePixelLookForThread(null, [], [], ""), color: "coral" },
+  graphId: "",
+  sessionId: "trip",
+}
 
 afterEach(() => {
   cleanup()
@@ -151,13 +163,17 @@ describe("memory detail presentation", () => {
       input: [{ type: "text", content: "Hi" }],
       output: [{ type: "text", content: "Hello" }],
     }
-    chat.from = { name: "Trip Planner", graphId: "", sessionId: "trip" }
+    chat.from = tripChat
     render(() => <MemoryNodeModal />)
     expect(screen.getByRole("heading", { name: "Memory" })).toBeInTheDocument()
     expect(screen.getByText("From Trip Planner")).toBeInTheDocument()
     expect(screen.getByTestId("response")).toHaveAttribute(
       "data-agent",
       "Trip Planner"
+    )
+    expect(screen.getByTestId("response")).toHaveAttribute(
+      "data-color",
+      "coral"
     )
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
     expect(close).toHaveBeenCalledOnce()
@@ -166,7 +182,7 @@ describe("memory detail presentation", () => {
 
   it("stays open when the chat can't be opened", () => {
     state.nodeData = { id: "pair", timestamp: new Date(), output: [] }
-    chat.from = { name: "Trip Planner", graphId: "", sessionId: "trip" }
+    chat.from = tripChat
     chat.open.mockReturnValueOnce(false)
     render(() => <MemoryNodeModal />)
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
