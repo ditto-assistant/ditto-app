@@ -184,7 +184,8 @@ export default function WorkbookEditor(props: {
   let dragging = false
   let draggedRange = false
   const [rowStart, setRowStart] = createSignal(1)
-  const [input, setInput] = createSignal("")
+  // Text being typed in the value bar. It counts only while `editing`.
+  const [draft, setDraft] = createSignal("")
   const [editing, setEditing] = createSignal(false)
   const [assistant, setAssistant] = createSignal(false)
   const [outline, setOutline] = createSignal(false)
@@ -297,6 +298,13 @@ export default function WorkbookEditor(props: {
       ? String(result)
       : safeCellText(cell)
   }
+  /**
+   * What the value bar shows: the text being typed, or else what the selected
+   * cell holds now. Never a stored copy of the cell, which a sort or a deleted
+   * row would leave behind, and the next edit would then write back.
+   */
+  const input = () =>
+    editing() ? draft() : editText(selected().row, selected().column)
   /** The option a dropdown cell holds: "$5" as it looks, or its bare value. */
   const dropdownValue = () => {
     const { row, column } = selected()
@@ -428,9 +436,10 @@ export default function WorkbookEditor(props: {
   }
   const commit = () => {
     if (!editing()) return
+    const typed = draft()
     setEditing(false)
-    const literal = input().startsWith("'")
-    let next = parseCellInput(input())
+    const literal = typed.startsWith("'")
+    let next = parseCellInput(typed)
     // As in Excel, 60 typed over a percentage is 60%, and 0.6 is too.
     if (
       typeof next === "number" &&
@@ -443,7 +452,7 @@ export default function WorkbookEditor(props: {
       !literal && typeof next === "string" && next.startsWith("=")
     if (
       typeof selectedCell().value === "number" &&
-      input() === cellEditText(selectedCell())
+      typed === cellEditText(selectedCell())
     )
       return
     if (
@@ -465,7 +474,6 @@ export default function WorkbookEditor(props: {
         .some((option) => option.toLowerCase() === String(next).toLowerCase())
     ) {
       failEdit(rule.error || "Choose one of this cell's dropdown values.")
-      setInput(cellEditText(selectedCell()))
       return
     }
     mutate(() =>
@@ -487,7 +495,6 @@ export default function WorkbookEditor(props: {
   const cancelEdit = (event: KeyboardEvent) => {
     const wasEditing = editing()
     setEditing(false)
-    setInput(editText(selected().row, selected().column))
     setRowStart(Math.floor((selected().row - 1) / 100) * 100 + 1)
     // Leaving the formula bar commits, so the edit has to be gone first.
     flush()
@@ -503,9 +510,12 @@ export default function WorkbookEditor(props: {
     setRangeEnd({ row, column })
     if (extend) return
     setSelected({ row, column })
-    setInput(editText(row, column))
   }
-  /** Move the selection by a step and put focus on the cell it lands on. */
+  /**
+   * Move the selection by a step and put focus on the cell it lands on. When
+   * extending, the far end moves and focus stays on the first cell, unless that
+   * cell is on another page of rows.
+   */
   const moveSelection = (
     from: { row: number; column: number },
     rows: number,
@@ -517,11 +527,20 @@ export default function WorkbookEditor(props: {
     select(row, column, extend)
     if (row < rowStart() || row >= rowStart() + 100)
       setRowStart(Math.floor((row - 1) / 100) * 100 + 1)
-    queueMicrotask(() =>
-      document
-        .querySelector<HTMLButtonElement>(".workbook-grid .is-selected")
-        ?.focus()
-    )
+    queueMicrotask(() => {
+      const first = document.querySelector<HTMLElement>(
+        ".workbook-grid .is-selected"
+      )
+      if (!extend) {
+        first?.focus()
+        return
+      }
+      const end = document.querySelector<HTMLElement>(
+        ".workbook-grid .is-range-end"
+      )
+      ;(first ?? end)?.focus({ preventScroll: true })
+      end?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+    })
   }
   const jumpToRange = (text: string) => {
     const next = parseRangeAddress(text)
@@ -628,7 +647,6 @@ export default function WorkbookEditor(props: {
       setSelected({ row: 1, column: 1 })
       setRangeEnd({ row: 1, column: 1 })
       setRowStart(1)
-      setInput("")
       setFilterText("")
     })
   }
@@ -643,7 +661,6 @@ export default function WorkbookEditor(props: {
     setRangeEnd({ row: 1, column: 1 })
     setFilterText("")
     setRowStart(1)
-    setInput(editText(1, 1))
   }
   const undo = () => {
     if (loading() || !hydrated() || !canWrite()) return
@@ -662,7 +679,7 @@ export default function WorkbookEditor(props: {
       currentSheet().views?.[0]?.state === "frozen" &&
         !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
     )
-    setInput(editText(selected().row, selected().column))
+    setEditing(false)
   }
   const redo = () => {
     if (loading() || !hydrated() || !canWrite()) return
@@ -681,7 +698,7 @@ export default function WorkbookEditor(props: {
       currentSheet().views?.[0]?.state === "frozen" &&
         !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
     )
-    setInput(editText(selected().row, selected().column))
+    setEditing(false)
   }
   const replace = async (workbook: ExcelJS.Workbook, filename: string) => {
     if (replacementPending) return
@@ -743,9 +760,8 @@ export default function WorkbookEditor(props: {
         setProposal(null)
         setMessages([])
         setError("")
+        setEditing(false)
         changed()
-        flush()
-        setInput(editText(1, 1))
       }
     } catch {
       if (!disposed && scope() === startedScope)
@@ -1064,7 +1080,7 @@ export default function WorkbookEditor(props: {
     if (!mutate(() => applyEdits(book(), candidate.edits))) return
     setProposal(null)
     setApplied(true)
-    setInput(editText(selected().row, selected().column))
+    setEditing(false)
   }
   const formatRange = (action: (cell: ExcelJS.Cell) => void) => {
     commit()
@@ -1093,7 +1109,8 @@ export default function WorkbookEditor(props: {
       cell.font = { ...cell.font, [property]: enabled }
     })
   }
-  const clearRange = () =>
+  const clearRange = () => {
+    setEditing(false)
     mutate(() => {
       const r = range()
       const edits = []
@@ -1105,8 +1122,8 @@ export default function WorkbookEditor(props: {
             value: null,
           })
       applyEdits(book(), edits)
-      setInput("")
     })
+  }
   const pasteGrid = (text: string) => {
     if (!text) return
     commit()
@@ -1123,7 +1140,6 @@ export default function WorkbookEditor(props: {
         row: Math.max(...cells.map((cell) => Number(cell.row))),
         column: Math.max(...cells.map((cell) => Number(cell.col))),
       })
-      setInput(editText(selected().row, selected().column))
     })
   }
   const sortRange = (descending: boolean) => {
@@ -1260,8 +1276,8 @@ export default function WorkbookEditor(props: {
                 ? "Saved locally"
                 : "Local workbook"
       )
+      setEditing(false)
       flush()
-      setInput(editText(1, 1))
     } catch (cause) {
       if (key !== scope() || requestVersion !== restoreVersion) return
       console.error(
@@ -1851,7 +1867,6 @@ export default function WorkbookEditor(props: {
                   setSelected({ row: 1, column: 1 })
                   setRangeEnd({ row: 1, column: 1 })
                   setRowStart(1)
-                  setInput(summary.getCell("A1").text)
                   setFreezeFirstRow(true)
                   setFilterText("")
                 })
@@ -2069,7 +2084,7 @@ export default function WorkbookEditor(props: {
           value={input()}
           disabled={loading()}
           onInput={(event) => {
-            setInput(event.currentTarget.value)
+            setDraft(event.currentTarget.value)
             setEditing(true)
           }}
           onBlur={commit}
@@ -2120,7 +2135,7 @@ export default function WorkbookEditor(props: {
             aria-label="Cell dropdown value"
             value={dropdownValue()}
             onChange={(event) => {
-              setInput(event.currentTarget.value)
+              setDraft(event.currentTarget.value)
               setEditing(true)
               commit()
             }}
@@ -2264,6 +2279,9 @@ export default function WorkbookEditor(props: {
                                 "is-selected":
                                   selected().row === row &&
                                   selected().column === column,
+                                "is-range-end":
+                                  rangeEnd().row === row &&
+                                  rangeEnd().column === column,
                               }}
                               style={{
                                 "background-color":
@@ -2368,11 +2386,13 @@ export default function WorkbookEditor(props: {
                                 if (delta[event.key]) {
                                   event.preventDefault()
                                   const [r, c] = delta[event.key]
+                                  const extend =
+                                    event.key !== "Tab" && event.shiftKey
                                   moveSelection(
-                                    { row, column },
+                                    extend ? rangeEnd() : { row, column },
                                     r,
                                     c,
-                                    event.key !== "Tab" && event.shiftKey
+                                    extend
                                   )
                                 } else if (
                                   event.key === "Enter" ||
@@ -2392,7 +2412,7 @@ export default function WorkbookEditor(props: {
                                 ) {
                                   event.preventDefault()
                                   select(row, column)
-                                  setInput(event.key)
+                                  setDraft(event.key)
                                   setEditing(true)
                                   document
                                     .querySelector<HTMLInputElement>(
@@ -2405,7 +2425,6 @@ export default function WorkbookEditor(props: {
                                 ) {
                                   event.preventDefault()
                                   clearRange()
-                                  setInput("")
                                 }
                               }}
                             >

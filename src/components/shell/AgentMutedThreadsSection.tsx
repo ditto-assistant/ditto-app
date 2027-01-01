@@ -10,6 +10,7 @@ import {
 } from "@/hooks/useThreadMutes"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
+import { ignoreHeldEnter } from "@/lib/restoreFocusIfDropped"
 
 const SOURCE_OPTIONS = [
   { value: "slack", label: "Slack" },
@@ -149,6 +150,7 @@ export const AgentMutedThreadsSection: Component<{
             <button
               type="button"
               class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+              onKeyDown={ignoreHeldEnter}
               aria-expanded={showAudit() ? "true" : "false"}
               onClick={() => setShowAudit((open) => !open)}
             >
@@ -160,6 +162,7 @@ export const AgentMutedThreadsSection: Component<{
             <button
               type="button"
               class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+              onKeyDown={ignoreHeldEnter}
               aria-expanded={showAddForm() ? "true" : "false"}
               onClick={() => {
                 setFormError(null)

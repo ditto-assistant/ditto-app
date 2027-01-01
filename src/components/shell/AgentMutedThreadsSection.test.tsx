@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentMutedThreadsSection } from "./AgentMutedThreadsSection"
@@ -78,6 +78,27 @@ describe("AgentMutedThreadsSection", () => {
     setFlagOn(true)
     renderSection(false)
     expect(screen.queryByTestId("agent-muted-threads")).toBeNull()
+  })
+
+  it.each(["Audit", "Mute"])("toggles %s only once per Enter press", (name) => {
+    setFlagOn(true)
+    mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+    mocks.listThreadMuteAudit.mockResolvedValue({ ok: [] })
+    renderSection(true)
+    const button = screen.getByRole("button", { name })
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(button, { key: "Enter", repeat }))
+        fireEvent.click(button)
+      flush()
+    }
+    enter(false)
+    expect(button).toHaveAttribute("aria-expanded", "true")
+    enter(true)
+    expect(button).toHaveAttribute("aria-expanded", "true")
+    fireEvent.keyUp(button, { key: "Enter" })
+    enter(false)
+    expect(button).toHaveAttribute("aria-expanded", "false")
+    expect(mocks.muteThread).not.toHaveBeenCalled()
   })
 
   it("lists muted threads and allows immediate unmute", async () => {
