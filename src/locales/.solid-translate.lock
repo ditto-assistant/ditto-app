@@ -99389,6 +99389,82 @@
     "{{count}} Ditto Code tasks": {
       "hash": "f47a5f8289c47a8a",
       "source": "{{count}} Ditto Code tasks"
+    },
+    "Browse your Library": {
+      "source": "Browse your Library",
+      "hash": "75bc53a674c4b2e5"
+    },
+    "Choose a Chrome profile in the launcher to switch to its open window when available. If the profile has no open window or switching isn’t available, Ditto opens it as before.": {
+      "source": "Choose a Chrome profile in the launcher to switch to its open window when available. If the profile has no open window or switching isn’t available, Ditto opens it as before.",
+      "hash": "7150b6e5c45b4351"
+    },
+    "Choose a listed chat in the launcher to open its app and go straight to the chat, even if the app was closed or had no window. Saved chat pictures remain visible while the app is closed.": {
+      "source": "Choose a listed chat in the launcher to open its app and go straight to the chat, even if the app was closed or had no window. Saved chat pictures remain visible while the app is closed.",
+      "hash": "18fd28012545ec17"
+    },
+    "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one.": {
+      "source": "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one.",
+      "hash": "ec759117433c8ae6"
+    },
+    "Ditto Code runs for the same repository now appear in one Projects row, which opens in place.": {
+      "source": "Ditto Code runs for the same repository now appear in one Projects row, which opens in place.",
+      "hash": "d2b6280fa64f3130"
+    },
+    "Find apps even with a typo": {
+      "source": "Find apps even with a typo",
+      "hash": "fdc54236184df595"
+    },
+    "Find apps in the launcher": {
+      "source": "Find apps in the launcher",
+      "hash": "5a74f13257a4daa6"
+    },
+    "Go to a profile’s open window": {
+      "source": "Go to a profile’s open window",
+      "hash": "f5ffbdf939f80654"
+    },
+    "If no app or agent matches what you typed, the launcher now also checks for close spellings, making typos less likely to send your text to Ditto as a prompt.": {
+      "source": "If no app or agent matches what you typed, the launcher now also checks for close spellings, making typos less likely to send your text to Ditto as a prompt.",
+      "hash": "8d20a8d51590af65"
+    },
+    "Library lists fetch more files as you scroll, and Projects automatically searches through additional pages.": {
+      "source": "Library lists fetch more files as you scroll, and Projects automatically searches through additional pages.",
+      "hash": "77804f821ec8981f"
+    },
+    "Load more files as you scroll": {
+      "source": "Load more files as you scroll",
+      "hash": "cc0bf96c66208887"
+    },
+    "Open chats even when their app is closed": {
+      "source": "Open chats even when their app is closed",
+      "hash": "725f2515c9498890"
+    },
+    "Open chats from the launcher": {
+      "source": "Open chats from the launcher",
+      "hash": "875fab46e03c677c"
+    },
+    "See repository runs together": {
+      "source": "See repository runs together",
+      "hash": "c6960d9f27c4979e"
+    },
+    "Start or continue T3 Code chats from the launcher": {
+      "source": "Start or continue T3 Code chats from the launcher",
+      "hash": "711bba16b43811e9"
+    },
+    "Switch to open Chrome profiles": {
+      "source": "Switch to open Chrome profiles",
+      "hash": "f82856628f65ea1f"
+    },
+    "Browse your TIDAL playlists and songs in the launcher and start playback from there. The launcher loads every playlist and avoids playing stale results while a new search is still loading.": {
+      "hash": "708c9b20eef0b419",
+      "source": "Browse your TIDAL playlists and songs in the launcher and start playback from there. The launcher loads every playlist and avoids playing stale results while a new search is still loading."
+    },
+    "Find and play TIDAL music": {
+      "hash": "6dbd2f099febe7b6",
+      "source": "Find and play TIDAL music"
+    },
+    "Play TIDAL from the launcher": {
+      "hash": "43e541987f97a6c3",
+      "source": "Play TIDAL from the launcher"
     }
   }
 }
