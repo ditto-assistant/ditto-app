@@ -98337,6 +98337,98 @@
     "What you typed under Publish is saved when you publish the agent.": {
       "hash": "d51093b038c47ae8",
       "source": "What you typed under Publish is saved when you publish the agent."
+    },
+    "A smoother message composer": {
+      "source": "A smoother message composer",
+      "hash": "51bd5bc8fbb4f200"
+    },
+    "After you send a message, the @-mention menu now closes instead of staying open in the composer.": {
+      "source": "After you send a message, the @-mention menu now closes instead of staying open in the composer.",
+      "hash": "2eefa36f587bc15f"
+    },
+    "Ask the launcher to play a song or playlist by name, without leaving what you’re doing. If the music app can’t start a playlist, the launcher lets you know and returns you to your request.": {
+      "source": "Ask the launcher to play a song or playlist by name, without leaving what you’re doing. If the music app can’t start a playlist, the launcher lets you know and returns you to your request.",
+      "hash": "4f50bce5ab08e569"
+    },
+    "Bring an agent’s Google tools together": {
+      "source": "Bring an agent’s Google tools together",
+      "hash": "659898af8c4119f6"
+    },
+    "Clearer image and agent previews": {
+      "source": "Clearer image and agent previews",
+      "hash": "6aa11760e525d266"
+    },
+    "Keep agent names consistent in mentions": {
+      "source": "Keep agent names consistent in mentions",
+      "hash": "18814015edb31ac4"
+    },
+    "Keep image filenames in previews": {
+      "source": "Keep image filenames in previews",
+      "hash": "313b6bcd26a501de"
+    },
+    "Local image previews now keep the original filename, making it easier to recognize the image you’ve attached before sending.": {
+      "source": "Local image previews now keep the original filename, making it easier to recognize the image you’ve attached before sending.",
+      "hash": "829c1ebc8e148b2c"
+    },
+    "Move an agent’s Google tools to one Google sign-in with a single action. Ditto keeps an older Google connection if an agent still uses it, so those tools remain available.": {
+      "source": "Move an agent’s Google tools to one Google sign-in with a single action. Ditto keeps an older Google connection if an agent still uses it, so those tools remain available.",
+      "hash": "bc180a47ba829cc1"
+    },
+    "Move tools to one Google sign-in": {
+      "source": "Move tools to one Google sign-in",
+      "hash": "21f5da4a4fac431a"
+    },
+    "Play music from the Desktop launcher": {
+      "source": "Play music from the Desktop launcher",
+      "hash": "d774dc2a2762db86"
+    },
+    "Sent mentions and mentions restored with a draft now show the agent’s actual name. Restored agent and people mentions appear as chips again, and a picked agent stays selected even when another agent has the same name.": {
+      "source": "Sent mentions and mentions restored with a draft now show the agent’s actual name. Restored agent and people mentions appear as chips again, and a picked agent stays selected even when another agent has the same name.",
+      "hash": "8c613a2bdc2f821f"
+    },
+    "Start a song or playlist by name": {
+      "source": "Start a song or playlist by name",
+      "hash": "1aed7a303edcd33c"
+    },
+    "The @ menu closes after sending": {
+      "source": "The @ menu closes after sending",
+      "hash": "ad825c956ccea0a6"
+    },
+    "Archive an agent without leaving its chats behind": {
+      "hash": "f71e1535251852ce",
+      "source": "Archive an agent without leaving its chats behind"
+    },
+    "If you have unsaved text under Publish, Save changes now asks before discarding it. Choose to keep editing or save without those Publish changes.": {
+      "hash": "90ad76252f3da73f",
+      "source": "If you have unsaved text under Publish, Save changes now asks before discarding it. Choose to keep editing or save without those Publish changes."
+    },
+    "Keep Slack replies together": {
+      "hash": "416d17a556b6d6c5",
+      "source": "Keep Slack replies together"
+    },
+    "Manage agents from All chats": {
+      "hash": "e1fa5309652a8ce7",
+      "source": "Manage agents from All chats"
+    },
+    "Open replies in a conversation thread": {
+      "hash": "36cfe8ab3d540612",
+      "source": "Open replies in a conversation thread"
+    },
+    "Protect unsaved agent changes": {
+      "hash": "7c3b42108580cdd5",
+      "source": "Protect unsaved agent changes"
+    },
+    "Review Publish changes before saving": {
+      "hash": "58cf7e27e3c05834",
+      "source": "Review Publish changes before saving"
+    },
+    "Slack replies now appear behind a reply count on the message they answer. Open the count to read the thread beside the conversation, or over it on a narrow screen.": {
+      "hash": "c3127d191eb30fb7",
+      "source": "Slack replies now appear behind a reply count on the message they answer. Open the count to read the thread beside the conversation, or over it on a narrow screen."
+    },
+    "You can now archive an agent from its All chats view. Its chats remain available in Archive, and you can undo the action.": {
+      "hash": "bba2d1a3ab458780",
+      "source": "You can now archive an agent from its All chats view. Its chats remain available in Archive, and you can undo the action."
     }
   }
 }

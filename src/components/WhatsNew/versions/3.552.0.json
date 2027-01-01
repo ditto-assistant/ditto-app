@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bring an agent’s Google tools together",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Move tools to one Google sign-in",
+          "description": "Move an agent’s Google tools to one Google sign-in with a single action. Ditto keeps an older Google connection if an agent still uses it, so those tools remain available."
+        }
+      ]
+    }
+  ]
+}
