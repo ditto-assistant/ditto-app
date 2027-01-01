@@ -181,6 +181,11 @@
   width: 100%;
   text-align: left;
 }
+.workbook-sidebar > button.workbook-add-sheet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 @media (max-width: 600px) {
   .workbook-tabs > span {
     display: none;
@@ -572,8 +577,9 @@
   .workbook-sheet-tabs button {
     min-height: 44px;
   }
-  .workbook-row-navigation {
-    display: none;
+  .workbook-row-navigation button {
+    min-width: 44px;
+    min-height: 44px;
   }
   .workbook-selection-stats {
     width: 100%;

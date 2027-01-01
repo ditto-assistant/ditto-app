@@ -954,6 +954,74 @@ describe("Workbook editor persistence and permissions", () => {
     flush()
     expect(screen.getByRole("table", { name: "Sheet3 sheet" })).toBeVisible()
   })
+  describe("renaming a sheet", () => {
+    const field = () => screen.getByRole("textbox", { name: "New sheet name" })
+    const sidebar = () =>
+      within(document.querySelector<HTMLElement>(".workbook-sidebar")!)
+    const rename = async (name: string, withEnter = false) => {
+      await fireEvent.input(field(), { target: { value: name } })
+      flush()
+      if (withEnter) await fireEvent.keyDown(field(), { key: "Enter" })
+      else
+        await fireEvent.click(
+          sidebar().getByRole("button", { name: "Rename current sheet" })
+        )
+      flush()
+    }
+    const open = async () => {
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      await fireEvent.click(
+        previewBar().getByRole("button", { name: "Workbook sheets" })
+      )
+      flush()
+      await fireEvent.click(
+        sheetTabs().getByRole("button", { name: "Add sheet" })
+      )
+      flush()
+    }
+    const pressed = (name: string) =>
+      expect(sheetTabs().getByRole("button", { name })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      )
+
+    it("shows the new name at once in the tabs and the panel, also on Enter", async () => {
+      await open()
+      await rename("Plans", true)
+      pressed("Plans")
+      expect(sidebar().getByRole("button", { name: "Plans" })).toBeVisible()
+      expect(sheetTabs().queryByRole("button", { name: "Sheet2" })).toBeNull()
+      expect(field()).toHaveValue("")
+      await rename("plans")
+      pressed("plans")
+      await fireEvent.click(
+        toolbar().getByRole("button", { name: "Undo workbook changes" })
+      )
+      flush()
+      // Still the second sheet, not a jump to the first.
+      pressed("Plans")
+    })
+
+    it("keeps the next change after a refused one", async () => {
+      await open()
+      await rename("sheet1")
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Another sheet is already named “Sheet1”. Choose another name."
+      )
+      pressed("Sheet2")
+      expect(field()).toHaveValue("sheet1")
+      const bold = toolbar().getByRole("button", { name: "Bold selected cell" })
+      await fireEvent.click(bold)
+      flush()
+      expect(bold).toHaveAttribute("aria-pressed", "true")
+      await rename("sheet1")
+      await rename("Plans")
+      pressed("Plans")
+      expect(screen.queryByRole("alert")).toBeNull()
+    })
+  })
+
   it("preserves dirty drafts when replacement is cancelled and replaces only on confirmation", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
