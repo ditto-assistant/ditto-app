@@ -179,6 +179,111 @@ describe("installConnectionRecovery", () => {
     await advance(60_000)
     expect(checkReachable).not.toHaveBeenCalled()
   })
+
+  it("does not arm a recovery timer when an ineligible query fails with a connection error", async () => {
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout")
+    try {
+      await setup(undefined, { refetchOnReconnect: false })
+      const recoveryTimers = timeoutSpy.mock.calls.filter(
+        ([, delay]) => delay === 5_000 || delay === 10_000 || delay === 15_000
+      )
+      expect(recoveryTimers).toHaveLength(0)
+    } finally {
+      timeoutSpy.mockRestore()
+    }
+  })
+
+  it("does not retry remaining waiting queries if uninstall runs mid-retry loop", async () => {
+    const client = newClient()
+    uninstall = installConnectionRecovery(client, checkReachable)
+    client.setQueryData(["read-a"], "old")
+    client.setQueryData(["read-b"], "old")
+    let callsA = 0
+    const queryFnA = vi.fn(async () => {
+      callsA += 1
+      if (callsA === 1) throw new TypeError("Failed to fetch")
+      uninstall?.()
+      return "new-a"
+    })
+    const queryFnB = vi.fn(async () => {
+      if (down) throw new TypeError("Failed to fetch")
+      return "new-b"
+    })
+    const Both = () => {
+      const a = useQuery(() => ({ queryKey: ["read-a"], queryFn: queryFnA }))
+      const b = useQuery(() => ({ queryKey: ["read-b"], queryFn: queryFnB }))
+      return (
+        <p>
+          {a.isError ? "err" : "ok"}-{b.isError ? "err" : "ok"}
+        </p>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Both />
+      </QueryClientProvider>
+    ))
+    down = true
+    void client.refetchQueries()
+    await advance(0)
+    expect(queryFnA).toHaveBeenCalledTimes(1)
+    expect(queryFnB).toHaveBeenCalledTimes(1)
+
+    down = false
+    await advance(5_000)
+    expect(queryFnA).toHaveBeenCalledTimes(2)
+    expect(queryFnB).toHaveBeenCalledTimes(1)
+  })
+
+  it("resets backoff when waiters vanish before an unreachable check settles", async () => {
+    const client = newClient()
+    let resolveCheck!: (err: Error) => void
+    const deferredCheck = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          resolveCheck = reject
+        })
+    )
+    uninstall = installConnectionRecovery(client, deferredCheck)
+    client.setQueryData(["read"], "old")
+    let mode: "connection" | "http" = "connection"
+    const queryFn = vi.fn(async () => {
+      if (mode === "connection") throw new TypeError("Failed to fetch")
+      throw new DittoHTTPError(500, "HTTP 500")
+    })
+    mount(client, queryFn)
+    void client.refetchQueries({ queryKey: ["read"] })
+    await advance(0)
+
+    // First reachability check starts at 5s.
+    await advance(5_000)
+    expect(deferredCheck).toHaveBeenCalledTimes(1)
+
+    // While check is in flight, query error becomes an HTTP 500 (0 waiting queries).
+    mode = "http"
+    void client.refetchQueries({ queryKey: ["read"] })
+    await advance(0)
+
+    // Unreachable check settles with 0 waiting queries: must reset backoff and not arm timer.
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout")
+    try {
+      resolveCheck(new TypeError("Failed to fetch"))
+      await advance(0)
+      const recoveryTimers = timeoutSpy.mock.calls.filter(
+        ([, delay]) => delay === 5_000 || delay === 10_000 || delay === 15_000
+      )
+      expect(recoveryTimers).toHaveLength(0)
+    } finally {
+      timeoutSpy.mockRestore()
+    }
+
+    // A later unrelated connection failure should start at 5s (not 10s).
+    mode = "connection"
+    void client.refetchQueries({ queryKey: ["read"] })
+    await advance(0)
+    await advance(5_000)
+    expect(deferredCheck).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe("checkServerReady", () => {

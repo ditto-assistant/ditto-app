@@ -67,6 +67,7 @@ export function installConnectionRecovery(
   let timer: ReturnType<typeof setTimeout> | undefined
   let check: AbortController | undefined
   let failedChecks = 0
+  let uninstalled = false
 
   const waiting = () =>
     cache
@@ -84,7 +85,16 @@ export function installConnectionRecovery(
   const paused = () => !focusManager.isFocused() || !onlineManager.isOnline()
 
   const schedule = () => {
-    if (timer !== undefined || check || paused()) return
+    // TLA+ (Init -> query0DetachObserver -> query0FailsConnection): do not arm
+    // a recovery timer when uninstalled or when no query is eligible to retry.
+    if (
+      uninstalled ||
+      timer !== undefined ||
+      check ||
+      paused() ||
+      waiting().length === 0
+    )
+      return
     const delay =
       CHECK_DELAYS_MS[Math.min(failedChecks, CHECK_DELAYS_MS.length - 1)]
     timer = setTimeout(() => {
@@ -113,12 +123,23 @@ export function installConnectionRecovery(
     if (check !== current) return
     check = undefined
     if (!reachable) {
+      // TLA+ (Init -> query0FailsConnection -> tickClock -> fireRetryTimer ->
+      // query0FailsHttp -> checkRejectsUnreachable): reset backoff instead of
+      // rescheduling when all waiters disappeared while the probe was in flight.
+      if (waiting().length === 0) {
+        failedChecks = 0
+        return
+      }
       failedChecks += 1
       schedule()
       return
     }
     failedChecks = 0
     for (const query of waiting()) {
+      // TLA+ (Init -> query0FailsConnection -> query1FailsConnection -> tickClock ->
+      // fireRetryTimer -> checkResolvesReachableMidUninstall): stop retrying
+      // remaining queries if an earlier query's refetch triggers uninstall/pause.
+      if (uninstalled || paused()) break
       retries.set(query, (retries.get(query) ?? 0) + 1)
       query.onOnline()
     }
@@ -140,6 +161,7 @@ export function installConnectionRecovery(
     // `failedChecks` stays, so switching windows during a long outage doesn't
     // bring back the quickest checks.
     if (waiting().length > 0) schedule()
+    else failedChecks = 0
   }
 
   const unsubscribe = [
@@ -171,6 +193,7 @@ export function installConnectionRecovery(
   resume()
 
   return () => {
+    uninstalled = true
     unsubscribe.forEach((off) => off())
     stop()
   }

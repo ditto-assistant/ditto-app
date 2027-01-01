@@ -128,4 +128,51 @@ describe("refreshAfterCheckout", () => {
     await settle(2_000)
     expect(screen.getByTestId("balance")).toHaveTextContent("129")
   })
+
+  it("does not arm a zombie timer if stop() runs synchronously during billing invalidation", async () => {
+    const off = client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.query.queryKey[0] === "resourceSubscription"
+      ) {
+        stop?.()
+      }
+    })
+    try {
+      start()
+      await settle(1)
+      expect(readUser).toHaveBeenCalledTimes(1)
+      await settle(total)
+      expect(readUser).toHaveBeenCalledTimes(1)
+    } finally {
+      off()
+    }
+  })
+
+  it("does not invalidate billing queries when the balance read fails", async () => {
+    readUser.mockRejectedValueOnce(new Error("offline"))
+    start()
+    await settle(1)
+    expect(readUser).toHaveBeenCalledTimes(1)
+    expect(readPlan).not.toHaveBeenCalled()
+  })
+
+  it("keeps polling when refetchQueries itself rejects", async () => {
+    const original = client.refetchQueries.bind(client)
+    const spy = vi
+      .spyOn(client, "refetchQueries")
+      .mockRejectedValueOnce(new Error("refetch boom"))
+      .mockImplementation(original)
+    try {
+      readUser.mockResolvedValue({ balance: 129 })
+      start()
+      await settle(1)
+      expect(readUser).not.toHaveBeenCalled()
+      await settle(2_000)
+      expect(screen.getByTestId("balance")).toHaveTextContent("129")
+      expect(readUser).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })
