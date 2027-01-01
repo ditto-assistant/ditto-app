@@ -73,6 +73,7 @@ import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { msg, Plural, useT } from "@/i18n"
 import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { matchesSearchWords } from "@/lib/searchWords"
 import {
   holdFocusWhileDropped,
   ignoreHeldEnter,
@@ -741,12 +742,9 @@ function LibraryFolders(props: {
   // The search box stays in the toolbar on every tab, so the Folders tab
   // narrows its cards by the same query instead of ignoring it.
   const visibleFolders = createMemo(() => {
-    const term = directory.query().trim().toLocaleLowerCase()
-    if (!term) return folders()
+    const query = directory.query()
     return folders().filter((folder) =>
-      [t(folder.label), t(folder.detail)].some((text) =>
-        text.toLocaleLowerCase().includes(term)
-      )
+      matchesSearchWords(`${t(folder.label)} ${t(folder.detail)}`, query)
     )
   })
   return (

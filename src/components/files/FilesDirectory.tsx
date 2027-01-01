@@ -124,6 +124,7 @@ import {
   persistFileSelection,
 } from "@/lib/filePreview"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { matchesSearchWords } from "@/lib/searchWords"
 import {
   readRecentFiles,
   recentFileAccessedAt,
@@ -713,10 +714,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     )
   }
 
-  const matchesQuery = (value: string): boolean => {
-    const term = query().trim().toLowerCase()
-    return !term || value.toLowerCase().includes(term)
-  }
+  const matchesQuery = (value: string): boolean =>
+    matchesSearchWords(value, query())
 
   const fetchedArtifacts = (): AgentArtifact[] => {
     if (artifactsQuery.isPending) return []
