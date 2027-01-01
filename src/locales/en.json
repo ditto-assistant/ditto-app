@@ -656,6 +656,7 @@
   "{0} seats": "{0} seats",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.": "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared usage. Replacing a member does not replenish credits.": "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared usage. Replacing a member does not replenish credits.",
+  "{0} seats are included. Each additional seat costs {1} per month and adds to your shared weekly usage. Replacing a member does not add more.": "{0} seats are included. Each additional seat costs {1} per month and adds to your shared weekly usage. Replacing a member does not add more.",
   "{0} selected": "{0} selected",
   "{0} shared": "{0} shared",
   "{0} shared this app with you. You're not part of {1}; the app receives only what's listed below.": "{0} shared this app with you. You're not part of {1}; the app receives only what's listed below.",

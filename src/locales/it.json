@@ -656,6 +656,7 @@
   "{0} seats": "{0} posti",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.": "Sono inclusi {0} utenti. Ogni utente aggiuntivo costa {1} al mese e aggiunge {2} alla quota mensile condivisa. La sostituzione di un membro non reintegra i crediti.",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared usage. Replacing a member does not replenish credits.": "Sono inclusi {0} posti. Ogni posto aggiuntivo costa {1} al mese e aggiunge {2} di utilizzo condiviso. La sostituzione di un membro non reintegra i crediti.",
+  "{0} seats are included. Each additional seat costs {1} per month and adds to your shared weekly usage. Replacing a member does not add more.": "Sono inclusi {0} posti. Ogni posto aggiuntivo costa {1} al mese e aumenta l'utilizzo settimanale condiviso. Sostituire un membro non lo aumenta.",
   "{0} selected": "{0} selezionati",
   "{0} shared": "{0} condivisi",
   "{0} shared this app with you. You're not part of {1}; the app receives only what's listed below.": "{0} ha condiviso questa app con te. Non fai parte di {1}; l'app riceve solo ciò che è elencato di seguito.",

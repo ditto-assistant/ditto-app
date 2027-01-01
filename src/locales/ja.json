@@ -656,6 +656,7 @@
   "{0} seats": "{0} 席",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.": "{0}席が含まれています。追加の1席ごとに月額{1}がかかり、共有の月間利用枠に{2}が追加されます。メンバーを入れ替えてもクレジットは補充されません。",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared usage. Replacing a member does not replenish credits.": "{0} 席が含まれています。追加の席ごとに月額 {1} がかかり、共有使用量が {2} 追加されます。メンバーを入れ替えてもクレジットは補充されません。",
+  "{0} seats are included. Each additional seat costs {1} per month and adds to your shared weekly usage. Replacing a member does not add more.": "{0}席が含まれています。追加の1席ごとに月額{1}がかかり、共有の週間使用量が増えます。メンバーを入れ替えても増えません。",
   "{0} selected": "{0}件選択済み",
   "{0} shared": "{0}件共有済み",
   "{0} shared this app with you. You're not part of {1}; the app receives only what's listed below.": "{0}がこのアプリをあなたと共有しました。あなたは{1}のメンバーではありません。アプリが受け取るのは以下に記載された情報のみです。",

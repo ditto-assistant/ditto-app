@@ -30,7 +30,7 @@ function usePlanCost(
   return (millicents: number): string => {
     const week = weeklyLimit()?.totalLimit ?? 0
     if (week <= 0) return amount(millicents)
-    return t(msg("{{percent}} of a week's usage"), {
+    return t(msg("{{percent}} of weekly usage"), {
       percent:
         millicents > 0
           ? formatUsageShare((millicents * CREDITS_PER_MILLICENT) / week)

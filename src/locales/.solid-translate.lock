@@ -63090,6 +63090,10 @@
       "source": "{0} each month · {1} seats",
       "hash": "bdd106d4f48d9047"
     },
+    "{0} seats are included. Each additional seat costs {1} per month and adds to your shared weekly usage. Replacing a member does not add more.": {
+      "source": "{0} seats are included. Each additional seat costs {1} per month and adds to your shared weekly usage. Replacing a member does not add more.",
+      "hash": "6bb6b03aabb448ac"
+    },
     "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.": {
       "source": "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.",
       "hash": "711b7477692dac10"

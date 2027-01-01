@@ -68,12 +68,12 @@ describe("costs on a weekly plan", () => {
       useDollarCost()(100_000),
       useEstimatedCost()(1),
     ])
-      expect(text).toBe("50% of a week's usage")
+      expect(text).toBe("50% of weekly usage")
   })
 
   it("keeps a tiny cost apart from none", () => {
     const cost = useCreditCost()
-    expect(cost(0)).toBe("0% of a week's usage")
+    expect(cost(0)).toBe("0% of weekly usage")
     expect(cost(0.01)).not.toBe(cost(0))
     expect(cost(0.01)).not.toMatch(/credit|\$/)
     expect(useEstimatedCost()(0)).toBe("Free")
@@ -82,6 +82,6 @@ describe("costs on a weekly plan", () => {
   it("reads the person's own plan for work the Space doesn't pay", () => {
     expect(useCreditCost("personal")(100_000)).toBe("1B credits")
     state.plans = { acme: {}, me: weekly(4_000_000_000) }
-    expect(useCreditCost("personal")(100_000)).toBe("25% of a week's usage")
+    expect(useCreditCost("personal")(100_000)).toBe("25% of weekly usage")
   })
 })
