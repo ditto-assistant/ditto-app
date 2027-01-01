@@ -45,6 +45,23 @@ export default function SetupConversation(props: {
   const nameStep = useSetupNameStep()
   const emailStep = useSetupEmailStep()
 
+  // Each question adds to the chat, and on a phone the name and email answers
+  // already fill it: the next card was left under the composer (DITTO-5271).
+  // Skip setup is always last, so showing it shows the whole question.
+  let skipButton: HTMLButtonElement | undefined
+  const question = () => {
+    if (nameStep.holding()) return nameStep.awaiting() ? "name" : undefined
+    if (emailStep.holding()) return emailStep.awaiting() ? "email" : undefined
+    return "inbox"
+  }
+  createEffect(question, (asked) => {
+    if (!asked) return
+    const frame = requestAnimationFrame(() =>
+      skipButton?.scrollIntoView?.({ block: "nearest" })
+    )
+    return () => cancelAnimationFrame(frame)
+  })
+
   return (
     <>
       <SetupNameStep state={nameStep} />
@@ -71,6 +88,9 @@ export default function SetupConversation(props: {
         type="button"
         class="ditto-welcome__skip"
         data-testid="onboarding-skip"
+        ref={(el) => {
+          skipButton = el
+        }}
         onClick={() => props.onSkip()}
       >
         <T>Skip setup</T>

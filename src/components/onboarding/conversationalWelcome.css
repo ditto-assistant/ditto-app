@@ -271,6 +271,8 @@
 .ditto-welcome__skip {
   align-self: flex-start;
   min-height: 32px;
+  /* Scrolled into view, it stops above the composer, not behind it. */
+  scroll-margin-bottom: var(--chat-feed-bottom-reserve, 72px);
   margin: -4px 0 0 32px;
   padding: 0 4px;
   border: 0;

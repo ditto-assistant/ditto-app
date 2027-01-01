@@ -329,6 +329,12 @@ export const ALLOWED: Allowed[] = [
     reason: "the onboarding screen",
   },
   {
+    file: "src/components/onboarding/SetupConversation.tsx",
+    kind: "scrollIntoView",
+    receiver: "skipButton",
+    reason: "the home surface, which scrolls the setup chat",
+  },
+  {
     file: "src/components/workflows/SuggestedWorkflows.tsx",
     kind: "scrollIntoView",
     receiver: "row",
