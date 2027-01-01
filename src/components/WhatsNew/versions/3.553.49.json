@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Google sign-in on narrow screens",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep sign-in options visible",
+          "description": "Google Workspace sign-in options now wrap on narrow screens, making them easier to read and select without horizontal overflow."
+        }
+      ]
+    }
+  ]
+}

@@ -99305,6 +99305,62 @@
     "Check your connection, then look for it in your agents before trying again.": {
       "hash": "84db461c8f933884",
       "source": "Check your connection, then look for it in your agents before trying again."
+    },
+    "Assistant replies now show footnote references as raised numbers and collect their notes in a numbered list, including while a reply is streaming. Messages you write keep the Markdown exactly as typed. Nested quotes are also centered without leaving extra space beside the copy button.": {
+      "source": "Assistant replies now show footnote references as raised numbers and collect their notes in a numbered list, including while a reply is streaming. Messages you write keep the Markdown exactly as typed. Nested quotes are also centered without leaving extra space beside the copy button.",
+      "hash": "25e1d99078a81564"
+    },
+    "Keep keyboard focus safe during a retry": {
+      "source": "Keep keyboard focus safe during a retry",
+      "hash": "6c559bfaacb2280c"
+    },
+    "Read footnotes in replies": {
+      "source": "Read footnotes in replies",
+      "hash": "bf9999a85ddda715"
+    },
+    "Retry loading an agent model safely": {
+      "source": "Retry loading an agent model safely",
+      "hash": "a0765024506e0f71"
+    },
+    "See footnotes as references and notes": {
+      "source": "See footnotes as references and notes",
+      "hash": "fc1afc4c6a62413e"
+    },
+    "When you activate Retry with the keyboard, focus moves to a stable area while the button is temporarily unavailable, so holding Enter can't activate another model control. Focus returns to Retry when the request finishes if you haven't moved elsewhere.": {
+      "source": "When you activate Retry with the keyboard, focus moves to a stable area while the button is temporarily unavailable, so holding Enter can't activate another model control. Focus returns to Retry when the request finishes if you haven't moved elsewhere.",
+      "hash": "14b4f281dcdd28aa"
+    },
+    "Google Workspace sign-in options now wrap on narrow screens, making them easier to read and select without horizontal overflow.": {
+      "hash": "a6ba9a55016e89c2",
+      "source": "Google Workspace sign-in options now wrap on narrow screens, making them easier to read and select without horizontal overflow."
+    },
+    "If creating an agent fails, the New agent form returns with your entered details so you can correct them or try again.": {
+      "hash": "29d11d76d839afaa",
+      "source": "If creating an agent fails, the New agent form returns with your entered details so you can correct them or try again."
+    },
+    "Keep sign-in options visible": {
+      "hash": "83621a0be1e86258",
+      "source": "Keep sign-in options visible"
+    },
+    "Keep your form available when creation fails": {
+      "hash": "f6d930fc9d3311af",
+      "source": "Keep your form available when creation fails"
+    },
+    "On a weekly plan, coding tasks, workflows, automations, and cost estimates now show how much of your weekly usage they use instead of credit or dollar amounts.": {
+      "hash": "9219780a9748eb59",
+      "source": "On a weekly plan, coding tasks, workflows, automations, and cost estimates now show how much of your weekly usage they use instead of credit or dollar amounts."
+    },
+    "Recover an agent form after an error": {
+      "hash": "26b55e3b6cb3dd0f",
+      "source": "Recover an agent form after an error"
+    },
+    "See weekly usage for covered work": {
+      "hash": "715974f3ff323289",
+      "source": "See weekly usage for covered work"
+    },
+    "Use Google sign-in on narrow screens": {
+      "hash": "242a680e983fa282",
+      "source": "Use Google sign-in on narrow screens"
     }
   }
 }
