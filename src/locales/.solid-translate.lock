@@ -34,6 +34,10 @@
       "hash": "21876888a2c880b4",
       "source": "A file with this name already exists. Choose another name and try again."
     },
+    "Add {{count}} to-dos": {
+      "hash": "525eef64c9638abd",
+      "source": "Add {{count}} to-dos"
+    },
     "Add ⌥ or ⌃ to those keys.": {
       "hash": "77ab887341a54181",
       "source": "Add ⌥ or ⌃ to those keys."
@@ -841,6 +845,10 @@
     "View, pause or revoke the computers on this account, and approve new ones.": {
       "source": "View, pause or revoke the computers on this account, and approve new ones.",
       "hash": "ead209d0afd702b4"
+    },
+    "You pasted {{count}} lines. Add each one as its own to-do, or press Add to keep them as one.": {
+      "hash": "17a350ff9508cb3d",
+      "source": "You pasted {{count}} lines. Add each one as its own to-do, or press Add to keep them as one."
     },
     "You've shared with many email addresses in a short time. Try again in an hour.": {
       "hash": "6587d0c768099de4",

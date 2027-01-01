@@ -6,6 +6,7 @@ import { originalIssue, type TodoSource } from "@/api/todos"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
+import { cn } from "@/lib/cn"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { notifyError } from "@/lib/errors"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
@@ -356,8 +357,8 @@ export function CodeHandoff(props: {
   )
 }
 
-/** Plain text whose http(s) addresses open in a new tab. */
-export function LinkedText(props: { text: string }) {
+/** Plain text whose web addresses open in a new tab. */
+export function LinkedText(props: { text: string; linkClass?: string }) {
   const parts = createMemo(() => splitTextLinks(props.text))
   return (
     <For each={parts()} keyed={false}>
@@ -365,7 +366,10 @@ export function LinkedText(props: { text: string }) {
         <Show when={part().href} fallback={part().text}>
           {(href) => (
             <a
-              class="rounded-sm text-foreground underline underline-offset-2 hover:no-underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              class={cn(
+                "rounded-sm text-foreground underline underline-offset-2 hover:no-underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden",
+                props.linkClass
+              )}
               href={href()}
               target="_blank"
               rel="noopener noreferrer"

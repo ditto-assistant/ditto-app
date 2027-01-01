@@ -489,3 +489,63 @@ it.each([
   await screen.findByText("Next one")
   expect(server.rows.at(-1)).not.toHaveProperty("parentId")
 })
+
+const paste = (text: string, joined: string) => {
+  const box = screen.getByLabelText<HTMLInputElement>("New to-do")
+  box.focus()
+  fireEvent.paste(box, { clipboardData: { getData: () => text } })
+  // A one-line box gets the lines joined, as the browser does it.
+  type(box, joined)
+  return box
+}
+
+it("offers the lines of a pasted list as separate to-dos (DITTO-5240)", async () => {
+  const box = paste("- milk\n- eggs\n- bread\n", "- milk - eggs - bread ")
+  expect(added()).toEqual([])
+  press("button", "Add 3 to-dos")
+  expect(box.value).toBe("")
+  expect(document.activeElement === box).toBe(true)
+  // Newest is on top, so the last line goes first.
+  await waitFor(() => expect(added()).toEqual(["bread", "eggs", "milk"]))
+  expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull()
+})
+
+it("still adds a pasted list as one to-do", async () => {
+  const box = paste("milk\neggs", "milk eggs")
+  expect(screen.getByText(/^You pasted 2 lines/)).toBeTruthy()
+  fireEvent.submit(box.closest("form")!)
+  flush()
+  await waitFor(() => expect(added()).toEqual(["milk eggs"]))
+  expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull()
+})
+
+it("drops the offer once the pasted text is edited", () => {
+  const box = paste("milk\neggs", "milk eggs")
+  type(box, "milk eggs and bread")
+  expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull()
+  paste("one line", "one line")
+  expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull()
+})
+
+it("keeps text already in the box with the first line", async () => {
+  const box = screen.getByLabelText<HTMLInputElement>("New to-do")
+  type(box, "Buy ")
+  box.setSelectionRange(4, 4)
+  paste("milk\neggs", "Buy milk eggs")
+  press("button", "Add 2 to-dos")
+  await waitFor(() => expect(added()).toEqual(["eggs", "Buy milk"]))
+})
+
+it("links addresses in a title without opening the card (DITTO-5241)", async () => {
+  submit("Read https://example.com/a and www.example.org")
+  const link = await screen.findByRole("link", { name: "www.example.org" })
+  expect(link.getAttribute("href")).toBe("https://www.example.org")
+  expect(link.getAttribute("target")).toBe("_blank")
+  expect(
+    screen.getByRole("link", { name: "https://example.com/a" })
+  ).toBeTruthy()
+  const details = screen.getByRole("button", { name: /^Details for Read/ })
+  fireEvent.click(link)
+  flush()
+  expect(details.getAttribute("aria-expanded")).toBe("false")
+})

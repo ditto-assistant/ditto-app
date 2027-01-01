@@ -1,4 +1,4 @@
-import { CodeHandoff, SourceBadge, SourceBody } from "./TodoSource"
+import { CodeHandoff, LinkedText, SourceBadge, SourceBody } from "./TodoSource"
 import { ScreenshotUpload } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
 import { submitOnModEnter, TodoActivityEntry } from "./TodoActivityEntry"
@@ -63,6 +63,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { todoLinkRefusal } from "@/lib/errors"
 import { typedLinkHref } from "@/components/artifacts/typedLinkHref"
+import { pastedList } from "@/lib/pastedList"
 import { queryData } from "@/lib/queryData"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { shortenText } from "@/lib/shortenText"
@@ -494,25 +495,53 @@ function Board(props: {
       return true
     },
   })
-  const add = (event: SubmitEvent) => {
-    event.preventDefault()
-    const title = draft()
-    if (!title.trim() || !canAdd() || !valid() || (parent() && !parentItem()))
-      return
+  // The box holds one line, so the browser joins a pasted list into one title.
+  // Offer its lines as separate to-dos for as long as that title is unchanged.
+  const [pasted, setPasted] = createSignal<{ title: string; lines: string[] }>()
+  const pastedLines = () => {
+    const list = pasted()
+    return list && list.title === draft() ? list.lines : undefined
+  }
+  let pastedText: string | undefined
+  const notePaste = (
+    event: ClipboardEvent & { currentTarget: HTMLInputElement }
+  ) => {
+    const box = event.currentTarget
+    // With what it is pasted into: "Buy " and "milk, eggs" on two lines start
+    // with "Buy milk".
+    pastedText =
+      box.value.slice(0, box.selectionStart ?? undefined) +
+      (event.clipboardData?.getData("text/plain") ?? "") +
+      box.value.slice(box.selectionEnd ?? box.value.length)
+  }
+  const typed = (title: string) => {
+    const lines = pastedText === undefined ? undefined : pastedList(pastedText)
+    pastedText = undefined
+    if (lines) setPasted({ title, lines })
+    setDraft(title)
+  }
+  const addable = () => valid() && !(parent() && !parentItem())
+  const send = (titles: readonly string[]) => {
+    if (!canAdd() || !addable()) return
     const projectKey = key() || parentItem()?.projectKey
     const notes = pull()
     // The box is ready for the next to-do while this one saves (DITTO-4462).
     newTodo?.focus()
     setDraft("")
+    setPasted(undefined)
     setPull(undefined)
     setFilter("")
-    adds.add({
-      title,
+    const shared = {
       ...(notes ? { notes } : {}),
       ...(projectKey ? { projectKey } : {}),
       ...(props.graph === "main" ? {} : { graph: props.graph }),
       ...(parent() ? { parentId: parent() } : {}),
-    })
+    }
+    for (const title of titles) adds.add({ title, ...shared })
+  }
+  const add = (event: SubmitEvent) => {
+    event.preventDefault()
+    if (draft().trim()) send([draft()])
   }
 
   // The cards to focus once this one is gone: the next in its column, then the
@@ -837,17 +866,12 @@ function Board(props: {
                     class="min-w-36 flex-1"
                     placeholder={t(msg("Add a to-do"))}
                     value={draft()}
-                    onInput={(e) => {
-                      setDraft(e.currentTarget.value)
-                    }}
+                    onPaste={notePaste}
+                    onInput={(e) => typed(e.currentTarget.value)}
                   />
                   <Button
                     type="submit"
-                    disabled={
-                      !draft().trim() ||
-                      !valid() ||
-                      (!!parent() && !parentItem())
-                    }
+                    disabled={!draft().trim() || !addable()}
                   >
                     <Show
                       when={adds.saving() && !draft().trim()}
@@ -858,6 +882,44 @@ function Board(props: {
                   </Button>
                 </div>
               </form>
+              <div
+                class={
+                  pastedLines()
+                    ? "flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/60 p-4"
+                    : "sr-only"
+                }
+                data-testid="todo-split"
+              >
+                {/* Stays mounted so the offer is announced. */}
+                <p class="min-w-36 flex-1 text-sm" role="status">
+                  <Show when={pastedLines()}>
+                    {(lines) =>
+                      t(
+                        msg(
+                          "You pasted {{count}} lines. Add each one as its own to-do, or press Add to keep them as one."
+                        ),
+                        { count: lines().length }
+                      )
+                    }
+                  </Show>
+                </p>
+                <Show when={pastedLines()}>
+                  {(lines) => (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!addable()}
+                      // The board puts the newest first: sent last to first,
+                      // they end up in the order of the list.
+                      onClick={() => send(lines().toReversed())}
+                    >
+                      {t(msg("Add {{count}} to-dos"), {
+                        count: lines().length,
+                      })}
+                    </Button>
+                  )}
+                </Show>
+              </div>
               <Show when={adds.failed().length > 0}>
                 <section
                   aria-labelledby="todos-not-added"
@@ -1325,12 +1387,14 @@ function TodoCard(props: {
                 {
                   "text-muted-foreground line-through":
                     ticked() || shown() === "dropped",
-                  // The whole title is one press away, under Details.
-                  "line-clamp-6": !expanded(),
+                  // The whole title is one press away, under Details. A link
+                  // reached by keyboard must not be in the hidden part.
+                  "line-clamp-6 has-[a:focus-visible]:line-clamp-none":
+                    !expanded(),
                 },
               ]}
             >
-              {props.item.title}
+              <LinkedText text={props.item.title} linkClass="text-inherit" />
             </p>
             {/* On the card itself, so a mistaken press is quick to take back. */}
             <Show when={dropped() && props.writable}>
