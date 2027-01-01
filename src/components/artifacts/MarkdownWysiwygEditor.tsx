@@ -122,7 +122,9 @@ const underscoreEmphasisPattern = new RegExp(
   "gu"
 )
 
-const inlineMarkdownToEditableHtml = (value: string) => {
+const editableCellBreakHtml = '<br data-markdown-cell-break="">'
+
+const inlineMarkdownToEditableHtml = (value: string, inTableCell = false) => {
   const protectedHtml: string[] = []
   let longestTokenPrefixRun = 0
   let currentTokenPrefixRun = 0
@@ -314,7 +316,13 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     return result
   }
 
-  const html = escapeEditableHtml(escapedMarkdown)
+  const escaped = escapeEditableHtml(escapedMarkdown)
+  // A Markdown table row is one line, so its line breaks are written as <br>.
+  const html = (
+    inTableCell
+      ? escaped.replace(/&lt;br\s*\/?&gt;/gi, editableCellBreakHtml)
+      : escaped
+  )
     .replace(/&lt;u&gt;([^<\n]+)&lt;\/u&gt;/gi, (_, text: string) =>
       protect(`${underlineOpenTag}${text}${underlineCloseTag}`)
     )
@@ -570,7 +578,7 @@ const markdownTableToEditableHtml = (rows: string[]) => {
       const alignmentAttributes = alignment
         ? ` data-markdown-alignment="${alignment}" style="text-align: ${alignment}"`
         : ""
-      return `<th class="markdown-table-header"${alignmentAttributes}>${inlineMarkdownToEditableHtml(cell)}</th>`
+      return `<th class="markdown-table-header"${alignmentAttributes}>${inlineMarkdownToEditableHtml(cell, true)}</th>`
     })
     .join("")
   const body = bodyRows
@@ -580,7 +588,7 @@ const markdownTableToEditableHtml = (rows: string[]) => {
         const alignmentAttributes = alignment
           ? ` data-markdown-alignment="${alignment}" style="text-align: ${alignment}"`
           : ""
-        return `<td class="markdown-table-cell"${alignmentAttributes}>${inlineMarkdownToEditableHtml(row[index] ?? "")}</td>`
+        return `<td class="markdown-table-cell"${alignmentAttributes}>${inlineMarkdownToEditableHtml(row[index] ?? "", true)}</td>`
       })
       return `<tr class="markdown-table-row">${cells.join("")}</tr>`
     })
@@ -1017,6 +1025,8 @@ const markdownTextFromNode = (node: Node): string => {
     return `${delimiter}${childText}${delimiter}`
   }
   if (tagName === "input") return ""
+  if (tagName === "br" && node.hasAttribute("data-markdown-cell-break"))
+    return "<br>"
   if (tagName === "br")
     return node.closest("[data-markdown-standard]") ? "  \n" : "\n"
   return childText

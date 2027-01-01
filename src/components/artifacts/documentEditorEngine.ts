@@ -8,7 +8,7 @@ import {
   type Schema,
   Slice,
 } from "@tiptap/pm/model"
-import { closeHistory } from "@tiptap/pm/history"
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history"
 import {
   EditorState,
   Plugin,
@@ -1362,8 +1362,70 @@ const parseMarkdown = (schema: Schema, markdown: string): ProseMirrorNode[] =>
 const parseHTML = (schema: Schema, html: string): ProseMirrorNode[] =>
   children(parseBlocks(schema, editorHTML(html)))
 
-/** The node without spaces at the end of its lines, which Markdown drops. */
-const withoutEndSpaces = (node: ProseMirrorNode): ProseMirrorNode => {
+const isTableCell = (node: ProseMirrorNode): boolean =>
+  ["tableCell", "tableHeader"].includes(node.type.name)
+
+/** How a cell's text is aligned, or undefined if its paragraphs differ. */
+const cellAlignment = (cell: ProseMirrorNode): string | null | undefined => {
+  const alignments = new Set(
+    children(cell).map(
+      (block): string | null =>
+        block.attrs.textAlign ??
+        cell.attrs.align ??
+        cell.attrs.textAlign ??
+        null
+    )
+  )
+  return alignments.size === 1 ? [...alignments][0] : undefined
+}
+
+const startSpaces = (node: ProseMirrorNode): string =>
+  /^[ \t]*/.exec(node.firstChild?.text ?? "")![0]
+
+const markdownCells = new WeakMap<ProseMirrorNode, ProseMirrorNode>()
+
+/**
+ * A table cell as a Markdown row can hold it: one paragraph with line breaks,
+ * aligned by its column. A cell that needs more than that stays as it is.
+ */
+const markdownCell = (cell: ProseMirrorNode): ProseMirrorNode => {
+  const known = markdownCells.get(cell)
+  if (known) return known
+  const align = cellAlignment(cell)
+  const blocks = children(cell)
+  let result = cell
+  if (
+    align !== undefined &&
+    blocks.every(
+      (block) => block.type.name === "paragraph" && !block.attrs.lineHeight
+    )
+  ) {
+    const lineBreak = cell.type.schema.nodes.hardBreak!
+    const content = blocks.flatMap((block, index) => [
+      ...(index ? [lineBreak.create()] : []),
+      ...children(block).map((part) =>
+        part.type === lineBreak ? lineBreak.create() : part
+      ),
+    ])
+    const text = blocks[0]!.type.create(null, content)
+    result = cell.type.create(
+      // Left is how a column without an alignment is shown.
+      {
+        ...cell.attrs,
+        align: null,
+        textAlign: align === "left" ? null : align,
+      },
+      // A row has spaces around every cell, so its own are not kept.
+      text.cut(startSpaces(text).length)
+    )
+  }
+  markdownCells.set(cell, result)
+  return result
+}
+
+/** The node without what Markdown drops, such as spaces at the end of lines. */
+const withoutEndSpaces = (original: ProseMirrorNode): ProseMirrorNode => {
+  const node = isTableCell(original) ? markdownCell(original) : original
   if (!node.isTextblock)
     return node.childCount
       ? node.copy(Fragment.from(children(node).map(withoutEndSpaces)))
@@ -1424,36 +1486,55 @@ const documentSource = (editor: Editor): DocumentMarkdownSource | null => {
   return original.source
 }
 
+const cellTexts = new WeakMap<ProseMirrorNode, string | null>()
+
+/** A cell's text for a Markdown row, or null if it needs more than that. */
+const cellText = (cell: ProseMirrorNode): string | null => {
+  const known = cellTexts.get(cell)
+  if (known !== undefined) return known
+  const find = (): string | null => {
+    const content = markdownCell(cell)
+    const paragraph = content.firstChild
+    if (content.childCount !== 1 || paragraph?.type.name !== "paragraph")
+      return null
+    const lines: ProseMirrorNode[][] = [[]]
+    for (const part of children(paragraph))
+      if (part.type.name === "hardBreak") lines.push([])
+      else lines.at(-1)!.push(part)
+    const texts: string[] = []
+    for (const line of lines) {
+      const node = paragraph.type.create(null, line)
+      const spaces = startSpaces(node)
+      const blank = line.every((part) => part.isText && !part.text!.trim())
+      const text = blank ? "" : plainText(node.cut(spaces.length))
+      // A backslash before a pipe would no longer keep the pipe in its cell.
+      if (text === null || /\n|\\\|/.test(text)) return null
+      texts.push(spaces + text.replace(/\|/g, "\\|"))
+    }
+    return texts.join("<br>").trim()
+  }
+  const text = find()
+  cellTexts.set(cell, text)
+  return text
+}
+
 /** A table as Markdown rows, or null if they would not reopen the same. */
 const markdownTable = (node: ProseMirrorNode): string | null => {
   const rows: string[] = []
-  for (let row = 0; row < node.childCount; row += 1) {
-    const cells: string[] = []
-    for (let column = 0; column < node.child(row).childCount; column += 1) {
-      const cell = node.child(row).child(column)
-      if (cell.childCount !== 1 || cell.child(0).type.name !== "paragraph")
-        return null
-      const text = cell.child(0).childCount
-        ? plainText(cell.child(0))?.trim()
-        : ""
-      // A backslash before a pipe would no longer keep the pipe in its cell.
-      if (text === undefined || /\n|\\\|/.test(text)) return null
-      cells.push(text.replace(/\|/g, "\\|"))
-    }
+  for (const row of children(node)) {
+    const cells = children(row).map(cellText)
+    if (cells.includes(null)) return null
     rows.push(`| ${cells.join(" | ")} |`)
   }
-  const separators: string[] = []
-  node.firstChild?.forEach((cell) => {
-    const align = cell.attrs.textAlign
-    separators.push(
-      align === "center"
-        ? ":---:"
-        : align === "right"
-          ? "---:"
-          : align === "left"
-            ? ":---"
-            : "---"
-    )
+  const separators = children(node.firstChild!).map((cell) => {
+    const align = cellAlignment(cell)
+    return align === "center"
+      ? ":---:"
+      : align === "right"
+        ? "---:"
+        : align === "left"
+          ? ":---"
+          : "---"
   })
   rows.splice(1, 0, `| ${separators.join(" | ")} |`)
   const markdown = rows.join("\n")
@@ -1728,6 +1809,70 @@ const contentSignature = (html: string): string => {
   return JSON.stringify([text, images, links, structure, formatting])
 }
 
+/** The table around the cursor and where it starts. */
+const tableAround = (
+  state: EditorState
+): { table: ProseMirrorNode; pos: number } | null => {
+  const { $from } = state.selection
+  for (let depth = $from.depth; depth > 0; depth -= 1)
+    if ($from.node(depth).type.name === "table")
+      return { table: $from.node(depth), pos: $from.before(depth) }
+  return null
+}
+
+/**
+ * New rows are aligned like the rows they were added to. The editor creates
+ * their cells without an alignment, however the row was added.
+ */
+const TableRowAlignment = Extension.create({
+  name: "tableRowAlignment",
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      appendTransaction: (transactions, before, after) => {
+        if (
+          !transactions.some((transaction) => transaction.docChanged) ||
+          transactions.some(isHistoryTransaction)
+        )
+          return null
+        const grown = tableAround(after)
+        const old = grown && tableAround(before)
+        if (
+          !old ||
+          old.pos !== grown.pos ||
+          old.table.childCount >= grown.table.childCount
+        )
+          return null
+        const known = new Set(children(old.table))
+        const rows = children(grown.table)
+        const isBody = (row: ProseMirrorNode) =>
+          row.firstChild?.type.name === "tableCell"
+        const transaction = after.tr
+        let rowPos = grown.pos + 1
+        rows.forEach((row, index) => {
+          let cellPos = rowPos + 1
+          rowPos += row.nodeSize
+          if (known.has(row)) return
+          const others = [
+            ...rows.slice(0, index).reverse(),
+            ...rows.slice(index + 1),
+          ].filter((other) => known.has(other))
+          const like = others.find(isBody) ?? others[0]
+          children(row).forEach((cell, column) => {
+            const neighbor = like?.maybeChild(column)
+            const align = neighbor && cellAlignment(neighbor)
+            if (align && cellAlignment(cell) === null)
+              // A cell of an opened file has its alignment in both.
+              for (const name of ["align", "textAlign"])
+                transaction.setNodeAttribute(cellPos, name, align)
+            cellPos += cell.nodeSize
+          })
+        })
+        return transaction.docChanged ? transaction : null
+      },
+    }),
+  ],
+})
+
 export function createDocumentEditor(options: DocumentEditorOptions): Editor {
   const html = documentEditorHTML(options.markdown)
   const editor = new Editor({
@@ -1757,6 +1902,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
         types: ["heading", "paragraph", "tableCell", "tableHeader"],
       }),
       TableKit.configure({ table: { resizable: false } }),
+      TableRowAlignment,
       TaskList,
       TaskItem.configure({ nested: true }),
       DocumentMetadata,
@@ -1988,7 +2134,7 @@ export function parseDocumentEditorContent(
         "This line spacing is not supported by the document editor."
       )
     if (
-      ["tableCell", "tableHeader"].includes(node.type.name) &&
+      isTableCell(node) &&
       (node.attrs.colspan !== 1 || node.attrs.rowspan !== 1)
     )
       throw new DocumentEditorCompatibilityError(

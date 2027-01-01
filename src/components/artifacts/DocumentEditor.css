@@ -387,6 +387,7 @@ html .file-preview .doc-page p {
   margin: 0 0 12px;
 }
 html .file-preview .doc-page li > p,
+html .file-preview .doc-page :is(td, th) > p,
 html .file-preview .doc-page ul[data-type="taskList"] > li > div > p {
   margin: 0;
 }
