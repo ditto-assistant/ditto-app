@@ -8,13 +8,15 @@ import {
   Layers,
   StopCircle,
 } from "lucide-solid"
-import { createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import { isWorkflowRunning } from "@/hooks/useAgentWorkflows"
 import { msg, T, useT, Var } from "@/i18n"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
 import { WorkflowStatusBadge } from "./AgentWorkflowCard"
+import { StatusBadge } from "./StatusBadge"
+import { type WorkflowPart, workflowParts } from "./workflowParts"
 
 interface AgentWorkflowDetailProps {
   workflow: AgentWorkflow
@@ -44,13 +46,41 @@ function StatCard(props: { label: string; value: string; icon?: any }) {
   )
 }
 
+/** What the part has cost, or the estimate until that is known. */
+function PartCost(props: { part: WorkflowPart }) {
+  const estimate = () =>
+    props.part.status === "not_started"
+      ? undefined
+      : props.part.task.estimate?.costMillicents
+  return (
+    <Show
+      when={props.part.spentMillicents != null}
+      fallback={
+        <Show when={estimate() != null}>
+          <span class="shrink-0 text-[11px] text-muted-foreground">
+            <T>
+              est. <Var>{formatCost(estimate() ?? 0)}</Var>
+            </T>
+          </span>
+        </Show>
+      }
+    >
+      <span class="shrink-0 text-[11px] text-muted-foreground">
+        <T>
+          <Var>{formatCost(props.part.spentMillicents ?? 0)}</Var> spent
+        </T>
+      </span>
+    </Show>
+  )
+}
+
 export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   const t = useT()
   const [acting, setActing] = createSignal(false)
   const isRunning = () => isWorkflowRunning(props.workflow.status)
   const isAwaitingApproval = () => props.workflow.status === "awaiting_approval"
   const plan = () => props.workflow.plan
-  const subtasks = () => plan()?.subTasks ?? []
+  const parts = createMemo(() => workflowParts(props.workflow))
 
   const handleApprove = async () => {
     if (!props.canMutate || acting()) return
@@ -148,57 +178,54 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
       </Show>
 
       {/* Sub-agents */}
-      <Show when={subtasks().length > 0}>
+      <Show when={parts().length > 0}>
         <CollapsibleSection
           title={t(msg("Parts ({{count}})"), {
-            count: subtasks().length,
+            count: parts().length,
           })}
           defaultExpanded
         >
           <div class="flex flex-col gap-2">
-            <For each={subtasks()}>
-              {(st, i) => {
-                const jobId = () => props.workflow.jobIds[i()] ?? undefined
+            <For each={parts()} keyed={false}>
+              {(part) => {
+                const open = () => {
+                  const id = part().jobId
+                  if (id) props.onSelectJob?.(id)
+                }
                 return (
                   <div
                     class="rounded-lg border border-border/60 bg-muted/20 p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                    role={jobId() ? "button" : undefined}
-                    tabindex={jobId() ? 0 : undefined}
-                    onClick={() => {
-                      const id = jobId()
-                      if (id) props.onSelectJob?.(id)
-                    }}
+                    data-part-job-id={part().jobId}
+                    role={part().jobId ? "button" : undefined}
+                    tabindex={part().jobId ? 0 : undefined}
+                    onClick={open}
                     onKeyDown={(e) => {
                       if (e.key !== "Enter" && e.key !== " ") return
-                      const id = jobId()
-                      if (!id) return
+                      if (!part().jobId) return
                       e.preventDefault()
-                      props.onSelectJob?.(id)
+                      open()
                     }}
-                    style={{ cursor: jobId() ? "pointer" : "default" }}
+                    style={{ cursor: part().jobId ? "pointer" : "default" }}
                   >
                     <div class="flex items-center justify-between gap-2">
-                      <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
-                        {st.label}
-                      </span>
-                      <Show when={st.estimate?.costMillicents != null}>
-                        <span class="text-[11px] text-muted-foreground">
-                          <T>
-                            est.{" "}
-                            <Var>
-                              {formatCost(st.estimate?.costMillicents ?? 0)}
-                            </Var>
-                          </T>
+                      <div class="flex min-w-0 flex-wrap items-center gap-2">
+                        <span class="min-w-0 break-words rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                          {part().task.label}
                         </span>
-                      </Show>
+                        <Show when={part().status}>
+                          {(status) => <StatusBadge status={status()} />}
+                        </Show>
+                      </div>
+                      <PartCost part={part()} />
                     </div>
                     <p class="mt-1.5 text-[12px] leading-snug text-foreground/80">
-                      {st.prompt}
+                      {part().task.prompt}
                     </p>
-                    <Show when={jobId()}>
+                    <Show when={part().jobId}>
                       <p class="mt-1.5 text-[10px] font-mono text-muted-foreground">
                         <T>
-                          job <Var>{jobId()?.slice(0, 8)}</Var> — click to open
+                          job <Var>{part().jobId?.slice(0, 8)}</Var> — click to
+                          open
                         </T>
                       </p>
                     </Show>

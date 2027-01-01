@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { AgentJobStatusSchema } from "@/api/agentJobs"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 
@@ -64,6 +65,15 @@ export const AgentWorkflowStatusSchema = z.enum([
 ])
 export type AgentWorkflowStatus = z.infer<typeof AgentWorkflowStatusSchema>
 
+/** What the single-workflow read says about each job the workflow started. */
+export const AgentWorkflowJobSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  status: AgentJobStatusSchema,
+  actualMillicents: z.number(),
+})
+export type AgentWorkflowJob = z.infer<typeof AgentWorkflowJobSchema>
+
 export const AgentWorkflowSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -76,6 +86,8 @@ export const AgentWorkflowSchema = z.object({
     .array(z.string())
     .nullable()
     .transform((v) => v ?? []),
+  // Absent in lists, and when the server couldn't read them.
+  jobs: z.array(AgentWorkflowJobSchema).nullish(),
   estimatedMillicents: z.number(),
   actualMillicents: z.number(),
   actualInputTokens: z.number(),

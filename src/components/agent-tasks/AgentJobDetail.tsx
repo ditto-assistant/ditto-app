@@ -45,6 +45,8 @@ interface AgentJobDetailProps {
   job: AgentJob
   canMutate: boolean
   onBack: () => void
+  /** Where Back leads, when that isn't the task list. */
+  backLabel?: string
   onApprove: (jobId: string) => Promise<void>
   /** Opens a delete confirmation; deletion + closing this view happen on confirm. */
   onDelete: (jobId: string) => Promise<void>
@@ -252,7 +254,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       <TaskBarFrame
         job={props.job}
         title={codeTaskTitle(props.job, t(msg("Task")))}
-        backLabel={t(msg("Back to tasks"))}
+        backLabel={props.backLabel ?? t(msg("Back to tasks"))}
         onBack={props.onBack}
         below={
           <Show when={props.job.threadId}>
