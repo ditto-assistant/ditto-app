@@ -98117,6 +98117,78 @@
     "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete.": {
       "hash": "3e1fb77e227d22df",
       "source": "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete."
+    },
+    "Choose the right sidebar section": {
+      "source": "Choose the right sidebar section",
+      "hash": "a80272fd94835c52"
+    },
+    "If loading more files fails, files you already loaded stay visible so you can keep working with them.": {
+      "source": "If loading more files fails, files you already loaded stay visible so you can keep working with them.",
+      "hash": "b22b0fc916bf64aa"
+    },
+    "Keep actions distinct for sections with matching names": {
+      "source": "Keep actions distinct for sections with matching names",
+      "hash": "9e41e5b7a72d3d6e"
+    },
+    "Keep earlier files available": {
+      "source": "Keep earlier files available",
+      "hash": "b7a518b169da1ff3"
+    },
+    "Keep loaded files visible if more fail to load": {
+      "source": "Keep loaded files visible if more fail to load",
+      "hash": "4ce6eef65d6478db"
+    },
+    "When sidebar sections share a name with each other or a built-in group, their actions now stay associated with the correct section.": {
+      "source": "When sidebar sections share a name with each other or a built-in group, their actions now stay associated with the correct section.",
+      "hash": "c0cd8466feedacac"
+    },
+    "Change or remove a to-do’s due date": {
+      "hash": "68ab6668654630d1",
+      "source": "Change or remove a to-do’s due date"
+    },
+    "Get clearer upload feedback": {
+      "hash": "5b18b83729b8aa8d",
+      "source": "Get clearer upload feedback"
+    },
+    "Know when a file type isn’t supported": {
+      "hash": "87e366208cafbf7c",
+      "source": "Know when a file type isn’t supported"
+    },
+    "Manage due dates for to-dos": {
+      "hash": "a1a42f14b6fe86c4",
+      "source": "Manage due dates for to-dos"
+    },
+    "Manage files from their preview": {
+      "hash": "6d74592ca6aa1be4",
+      "source": "Manage files from their preview"
+    },
+    "Move workflows to Google sign-in": {
+      "hash": "cdcacd7030ce3a8b",
+      "source": "Move workflows to Google sign-in"
+    },
+    "Rename, move, or delete open files": {
+      "hash": "5d5225ab233ce02e",
+      "source": "Rename, move, or delete open files"
+    },
+    "Settings lists workflows that still use an older Google connection. Choose Move to try a workflow with your current Google sign-in and save the change only if the test succeeds.": {
+      "hash": "1b82583a77a491bd",
+      "source": "Settings lists workflows that still use an older Google connection. Choose Move to try a workflow with your current Google sign-in and save the change only if the test succeeds."
+    },
+    "Update workflows to use your Google connection": {
+      "hash": "950adf48272d3ee6",
+      "source": "Update workflows to use your Google connection"
+    },
+    "When you upload a file type the Library can’t store, Ditto now explains that the type isn’t supported instead of asking you to retry.": {
+      "hash": "6cf64f6399b6499d",
+      "source": "When you upload a file type the Library can’t store, Ditto now explains that the type isn’t supported instead of asking you to retry."
+    },
+    "You can now manage an open PDF, recording, or video directly from its preview, using the same actions available for its file row.": {
+      "hash": "544925382f3fa885",
+      "source": "You can now manage an open PDF, recording, or video directly from its preview, using the same actions available for its file row."
+    },
+    "You can now set, change, or clear a due date on a to-do, with dates handled consistently in your local time zone.": {
+      "hash": "6f51aa9d67d51cb6",
+      "source": "You can now set, change, or clear a due date on a to-do, with dates handled consistently in your local time zone."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep earlier files available",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep loaded files visible if more fail to load",
+          "description": "If loading more files fails, files you already loaded stay visible so you can keep working with them."
+        }
+      ]
+    }
+  ]
+}

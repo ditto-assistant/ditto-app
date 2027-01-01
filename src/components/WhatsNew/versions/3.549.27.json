@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose the right sidebar section",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep actions distinct for sections with matching names",
+          "description": "When sidebar sections share a name with each other or a built-in group, their actions now stay associated with the correct section."
+        }
+      ]
+    }
+  ]
+}

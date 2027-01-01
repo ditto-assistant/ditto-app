@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Manage files from their preview",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Rename, move, or delete open files",
+          "description": "You can now manage an open PDF, recording, or video directly from its preview, using the same actions available for its file row."
+        }
+      ]
+    },
+    {
+      "title": "Get clearer upload feedback",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Know when a file type isn’t supported",
+          "description": "When you upload a file type the Library can’t store, Ditto now explains that the type isn’t supported instead of asking you to retry."
+        }
+      ]
+    }
+  ]
+}
