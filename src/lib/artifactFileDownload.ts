@@ -3,6 +3,7 @@ import { downloadBlob, normalizeFilename } from "@/lib/artifactDownloads"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { dittoAPIRequestURL, isDittoAPIURL } from "@/lib/pdfPreview"
 import { isDesktopApp } from "@/lib/platform"
+import { TEXT_FILE_EXTENSIONS } from "@/lib/textFileTypes"
 import { extensionForMimeType } from "@/lib/utils"
 import { mayBeWorkbookRecord } from "@/lib/workbookArtifact"
 
@@ -60,8 +61,17 @@ const extensionForArtifact = (
 // document's path must end in its own type: "notes.txt" is stored as
 // "notes.txt.md". CSV and HTML are left out, because ".csv.md" and ".html.md"
 // are documents that wrap that content rather than the file itself.
-const importedTextName =
-  /^(.+(\.(?:css|ini|js|json|jsx|log|py|sh|sql|srt|toml|ts|tsv|tsx|txt|vtt|xml|ya?ml)))\.md$/i
+const unwrappedExtensions = new Set(["csv", "htm", "html", "md"])
+const importedExtensions = [...TEXT_FILE_EXTENSIONS, "srt", "vtt"].filter(
+  (extension) => !unwrappedExtensions.has(extension)
+)
+const importedTextName = new RegExp(
+  `^(.+(\\.(?:${importedExtensions.join("|")})))\\.md$`,
+  "i"
+)
+
+// Imported files that read as prose and open in the document editor.
+const proseExtensions = new Set([".markdown", ".txt"])
 
 /** The extension an imported text file had (".txt"), or "" for other names. */
 export const importedTextExtension = (storedName: string): string =>
@@ -70,7 +80,7 @@ export const importedTextExtension = (storedName: string): string =>
 /**
  * True for an imported file whose line breaks and indentation carry meaning,
  * such as "data.json.md": a rich-text editor would run its lines together and
- * rewrite it on save. Plain ".txt" files stay documents. A file that Ditto
+ * rewrite it on save. ".txt" and ".markdown" files stay documents. A file that Ditto
  * stored as one fenced code block already reads as code there.
  */
 export const isImportedCodeFile = (
@@ -80,7 +90,7 @@ export const isImportedCodeFile = (
   const extension = importedTextExtension(storedName).toLowerCase()
   return (
     !!extension &&
-    extension !== ".txt" &&
+    !proseExtensions.has(extension) &&
     !content.trimStart().startsWith("```")
   )
 }

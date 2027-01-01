@@ -10,6 +10,7 @@ import {
   isPdfArtifact,
   isSpreadsheetArtifact,
 } from "@/lib/artifactTypes"
+import { TEXT_FILE_EXTENSIONS } from "@/lib/textFileTypes"
 
 /**
  * File-type glyphs for Ditto's own files. Kept free of component imports so
@@ -17,49 +18,19 @@ import {
  * cycle through the list component.
  */
 const WRAPPED_FILE_EXTENSIONS = new Set([
+  ...TEXT_FILE_EXTENSIONS,
   "7z",
-  "c",
-  "cpp",
-  "css",
-  "csv",
-  "go",
-  "h",
-  "hpp",
-  "htm",
-  "html",
-  "java",
-  "js",
   "jpeg",
   "jpg",
-  "json",
-  "jsx",
-  "kt",
-  "log",
-  "mjs",
   "pdf",
-  "php",
   "png",
   "ppt",
   "pptx",
-  "py",
   "rar",
-  "rb",
-  "rs",
-  "scss",
-  "sh",
-  "sql",
   "svg",
-  "swift",
   "tiff",
-  "toml",
-  "ts",
-  "tsx",
-  "txt",
   "xls",
   "xlsx",
-  "xml",
-  "yaml",
-  "yml",
   "webp",
   "zip",
 ])
@@ -94,6 +65,7 @@ const FILE_ICON_BY_EXTENSION: Partial<Record<string, IconName>> = {
   jpeg: "file-image",
   jpg: "file-image",
   less: "file-css",
+  log: "file-text",
   m4a: "file-audio",
   markdown: "file-md",
   md: "file-md",
@@ -130,38 +102,6 @@ const FILE_ICON_BY_EXTENSION: Partial<Record<string, IconName>> = {
   zip: "file-zip",
 }
 
-const CODE_EXTENSIONS = new Set([
-  "bash",
-  "c",
-  "cjs",
-  "cpp",
-  "cs",
-  "go",
-  "h",
-  "hpp",
-  "java",
-  "js",
-  "json",
-  "jsonl",
-  "jsx",
-  "kt",
-  "kts",
-  "mjs",
-  "php",
-  "py",
-  "rb",
-  "rs",
-  "sh",
-  "sql",
-  "swift",
-  "toml",
-  "ts",
-  "tsx",
-  "vue",
-  "yaml",
-  "yml",
-])
-
 export function artifactIcon(
   artifact: AgentArtifact,
   category: FileCategory
@@ -192,7 +132,7 @@ export function artifactIcon(
 
   const extensionIcon = FILE_ICON_BY_EXTENSION[extension]
   if (extensionIcon) return extensionIcon
-  if (CODE_EXTENSIONS.has(extension)) return "file-code"
+  if (TEXT_FILE_EXTENSIONS.has(extension)) return "file-code"
   const declaredTypeIcon = FILE_ICON_BY_EXTENSION[fileType]
   if (declaredTypeIcon) return declaredTypeIcon
 
