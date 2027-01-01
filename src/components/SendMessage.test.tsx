@@ -4116,6 +4116,31 @@ describe("SendMessage", () => {
     fireEvent.keyDown(textarea, { key: "Escape" })
     expect(mockCancelMessageEdit).toHaveBeenCalled()
   })
+  it.each([
+    ["Return", "What is in @screen"],
+    ["the Send button", "What is in @screen"],
+    ["Return", "/missing"],
+  ])("closes the picker when %s sends %s", async (how, text) => {
+    realComposerQueries.set("threadSkills", () => ({
+      status: "success",
+      isSuccess: true,
+      isPending: false,
+      data: { scope: { kgId: "" }, skills: [] },
+    }))
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    fireEvent.input(textarea, { target: { value: text } })
+    const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+    await waitFor(() => expect(picker().visible).toBe(true))
+    expect(picker().items).toHaveLength(0)
+    if (how === "Return") fireEvent.keyDown(textarea, { key: "Enter" })
+    else fireEvent.click(screen.getByRole("button", { name: "Send message" }))
+    await waitFor(() => expect(textarea).toHaveValue(""))
+    await waitFor(() => expect(picker().visible).toBe(false))
+    // The next "@" opens it again.
+    fireEvent.input(textarea, { target: { value: "@" } })
+    await waitFor(() => expect(picker().visible).toBe(true))
+  })
   it.each([true, false])(
     "uses the pending agent's skill policy (allowed=%s)",
     async (allowed) => {

@@ -198,7 +198,8 @@ const view = (input: Partial<ViewInput>) =>
     runs: {},
     music: null,
     profiles: [],
-    profileStep: null,
+    listStep: null,
+    playlists: [],
     now: NOW,
     ...input,
   })

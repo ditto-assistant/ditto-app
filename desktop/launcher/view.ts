@@ -72,6 +72,17 @@ import {
   profilesTab,
   type ProfileStep,
 } from "./profiles"
+import {
+  playGroup,
+  playlistGroups,
+  playlistHits,
+  type PlaylistList,
+  playlistsTab,
+  type PlaylistStep,
+} from "./playlists"
+
+/** A list to choose from that opened over the search. */
+export type ListStep = ProfileStep | PlaylistStep
 
 export type RowAction =
   | { type: "open-app"; id: string }
@@ -85,6 +96,10 @@ export type RowAction =
   | { type: "name-profile"; id: string; nickname: string }
   | { type: "copy"; text: string }
   | { type: "music"; command: MusicCommand }
+  /** Searches for it in the app and plays the best match. */
+  | { type: "play-song"; appId: string; song: string }
+  | { type: "play-playlist"; appId: string; name: string; nth: number }
+  | { type: "pick-playlist"; appId: string }
   | { type: "open-agent"; id: string }
   | { type: "ask"; agentId: string | null }
   | { type: "pick-app"; app: LauncherChatApp }
@@ -170,8 +185,10 @@ export interface ViewInput {
   openLists: readonly OpenChats[]
   apps: readonly LauncherApp[]
   profiles: readonly LauncherProfile[]
-  /** Set while choosing or naming a browser profile. */
-  profileStep: ProfileStep | null
+  /** What each music app listed last. */
+  playlists: readonly PlaylistList[]
+  /** Set while choosing or naming a browser profile, or choosing a playlist. */
+  listStep: ListStep | null
   agents: readonly LauncherAgent[]
   /** A signed-in Ditto window is telling the bar about its agents. */
   connected: boolean
@@ -194,6 +211,7 @@ export interface View {
     | "pick"
     | "chat"
     | "profiles"
+    | "playlists"
     | "scopes"
     | "terminal"
   groups: Group[]
@@ -262,7 +280,7 @@ function appRow(app: LauncherApp, profiles: readonly LauncherProfile[]): Row {
     icon: { type: "app", id: app.id },
     kind: "App",
     action: { type: "open-app", id: app.id },
-    tab: own ? profilesTab(app.id) : openChatTab(app),
+    tab: own ? profilesTab(app.id) : (playlistsTab(app) ?? openChatTab(app)),
   }
 }
 
@@ -572,6 +590,7 @@ function scopedInput(input: ViewInput, scope: ShownScope): ViewInput {
     profiles: [],
     commands: [],
     music: null,
+    playlists: [],
     chats: { apps: [], chats: [], loading: false },
     // Ditto searches the Space that is open in it.
     results: scope.open ? input.results : [],
@@ -602,8 +621,10 @@ export function buildView(given: ViewInput): View {
     ? scopedInput(given, scope)
     : { ...given, agents: agentsIn(given.agents, null) }
   const { apps, agents, profiles, usage, now, to } = input
-  if (input.profileStep)
-    return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
+  const step = input.listStep
+  if (step?.step === "playlists")
+    return { mode: "playlists", groups: playlistGroups(step, input) }
+  if (step) return { mode: "profiles", groups: profileGroups(step, input) }
   if (to?.step === "pick")
     return {
       mode: "pick",
@@ -734,6 +755,7 @@ export function buildView(given: ViewInput): View {
     })),
     ...rankCommands(input, query),
     ...musicHits(query, input.music),
+    ...playlistHits(query, input),
     ...[...commands, settings].map((row) => {
       const match = matchScore(query, row.title)
       // An app or agent of the same name is what was meant.
@@ -793,6 +815,23 @@ export function buildView(given: ViewInput): View {
       groups: [
         linkGroup(link, input),
         matches,
+        resultGroup(input.results),
+        ask,
+      ].filter((group) => group.rows.length > 0),
+    }
+  const play = input.asking || hasFiles ? null : playGroup(input)
+  if (play)
+    return {
+      mode: "search",
+      groups: [
+        play,
+        ...byName.map((group) => ({
+          ...group,
+          // A playlist it found is in the first group already.
+          rows: group.rows.filter(
+            ({ key }) => !play.rows.some((row) => row.key === key)
+          ),
+        })),
         resultGroup(input.results),
         ask,
       ].filter((group) => group.rows.length > 0),

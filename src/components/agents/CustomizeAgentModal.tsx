@@ -36,6 +36,7 @@ import {
   closeCustomizeAgentModal,
   customizeAgentTarget,
 } from "./customizeAgentModalState"
+import { agentNameTooLong, MAX_AGENT_NAME_LENGTH } from "@/lib/agentNameLimit"
 import { isComposingKey } from "@/lib/isComposingKey"
 import "./CustomizeAgentModal.css"
 
@@ -121,6 +122,9 @@ export function CustomizeAgentModal() {
     return isMain() ? trimmed || "Main Ditto" : trimmed
   }
   const nameChanged = () => nextName() !== initialName()
+  // Legacy names over the limit must not block avatar-only updates.
+  const nameTooLong = () => nameChanged() && agentNameTooLong(name())
+  const nameError = () => nameInvalid() || nameTooLong()
   // A rename can change automatic role colors and shapes. Derive the look
   // a name-only save would produce, then overlay just the user's picks.
   const defaultLook = createMemo(() => {
@@ -173,7 +177,7 @@ export function CustomizeAgentModal() {
   // Save stays disabled until something actually changed, and (for regular
   // agents) while the name is empty, matching the Edit agent dialog.
   const canSave = createMemo(() => {
-    if (saving() || !target()) return false
+    if (saving() || !target() || nameTooLong()) return false
     if (!isMain() && name().trim().length === 0) return false
     return nameChanged() || avatarChanged()
   })
@@ -328,9 +332,8 @@ export function CustomizeAgentModal() {
             }
             value={name()}
             readonly={saving()}
-            maxlength={120}
-            aria-invalid={nameInvalid() ? "true" : undefined}
-            aria-describedby={nameInvalid() ? nameErrorId : undefined}
+            aria-invalid={nameError() ? "true" : undefined}
+            aria-describedby={nameError() ? nameErrorId : undefined}
             onInput={(event) => {
               const value = event.currentTarget.value
               setName(value)
@@ -354,9 +357,13 @@ export function CustomizeAgentModal() {
             }}
           />
 
-          <Show when={nameInvalid()}>
-            <p id={nameErrorId} class="text-xs text-destructive">
-              {t(msg("Please choose a different name for Ditto"))}
+          <Show when={nameError()}>
+            <p id={nameErrorId} role="alert" class="text-xs text-destructive">
+              {nameTooLong()
+                ? t(msg("Use {{max}} characters or fewer."), {
+                    max: MAX_AGENT_NAME_LENGTH,
+                  })
+                : t(msg("Please choose a different name for Ditto"))}
             </p>
           </Show>
 

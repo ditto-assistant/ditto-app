@@ -64,6 +64,13 @@ import {
   parseChatTarget,
   parseOpenChats,
 } from "./openChatView"
+import { playIn, readPlaylists, type Wanted } from "./musicApp"
+import {
+  isMusicApp,
+  MAX_SONG,
+  parsePlaylists,
+  type PlaylistList,
+} from "./playlists"
 import { watchKeyboard } from "./keyboard"
 import { isMusicCommand } from "./music"
 import { MusicPlayer, type RunScript } from "./nowPlaying"
@@ -276,6 +283,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
    */
   const warmUp = async () => {
     tellLists()
+    tellPlaylists()
+    for (const row of apps.filter(isMusicApp))
+      if (lists.peek(playlistsOf(row))) await learnPlaylists(row, CHATS_MS)
     for (const row of apps) {
       const id = chatAppId(row)
       const source = chatsOf(row)
@@ -295,6 +305,64 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         return list ? [{ ...list, open: "", faces: facesOf(row.id) }] : []
       }),
     })
+  const playlistsOf = (musicApp: LauncherApp): ListSource<PlaylistList> => ({
+    key: `playlists:${musicApp.id}`,
+    read: () => readPlaylists(musicApp, options.computer()),
+    parse: parsePlaylists,
+  })
+  const tellPlaylists = () =>
+    send({
+      type: "playlists",
+      lists: apps
+        .filter(isMusicApp)
+        .flatMap((row) => lists.peek(playlistsOf(row)) ?? []),
+    })
+  const learnPlaylists = async (musicApp: LauncherApp, freshMs = 0) => {
+    await lists.refresh({ ...playlistsOf(musicApp), freshMs })
+    tellPlaylists()
+  }
+  /** Goes up with each thing to play, so only the last one is pressed. */
+  let plays = 0
+  /** Plays it behind the closed bar, which comes back if that fails. */
+  const play = async (
+    musicApp: LauncherApp,
+    wanted: Wanted
+  ): Promise<boolean> => {
+    const turn = ++plays
+    const outcome = await playIn(musicApp, wanted, {
+      computer: options.computer,
+      open: async () => {
+        const problem = await shell.openPath(musicApp.id)
+        if (problem) throw new Error(problem)
+      },
+      playing: async () => {
+        await music.refresh()
+        return music.now
+      },
+      current: () => turn === plays && !options.isQuitting(),
+    })
+    // The name of what was asked for is nobody else's business.
+    options.log?.(
+      `launcher play in ${musicApp.name}: ${outcome.played ? "playing" : outcome.needsPermission ? "no permission" : "failed"}`
+    )
+    if (outcome.played) {
+      remember(appKey(musicApp.id), "")
+      void learnPlaylists(musicApp, CHATS_MS)
+      return true
+    }
+    // Something else was asked for since, and that one answers.
+    if (turn !== plays) return true
+    if (outcome.needsPermission) {
+      askAccessibility({
+        why: "Ditto needs Accessibility to play music in other apps",
+        then: () => void play(musicApp, wanted),
+      })
+      return true
+    }
+    show()
+    send({ type: "notice", text: outcome.problem })
+    return false
+  }
   /** Stops waiting for a permission. Set while one is asked for. */
   let permissionAsked: (() => void) | undefined
 
@@ -624,7 +692,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
    * back with the message once it is. Sending still takes an Enter: another
    * conversation may be open by then.
    */
-  const askAccessibility = () => {
+  const askAccessibility = ({
+    why = "Ditto needs Accessibility to write in other apps",
+    then = () => {
+      show()
+      send({ type: "notice", text: "Ready. Press Enter to send" })
+    },
+  }: { why?: string; then?: () => void } = {}) => {
     permissionAsked?.()
     keepDraft = true
     clearTimeout(resetTimer)
@@ -635,19 +709,21 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       closeCard?.()
       if (permissionAsked === stop) permissionAsked = undefined
     }
-    const finish = (text: string) => {
+    const finish = (next: () => void) => {
       if (!waiting) return
       stop()
-      show()
-      send({ type: "notice", text })
+      next()
     }
     permissionAsked = stop
     closeCard = options.askAccessibility(() =>
-      finish("Ditto needs Accessibility to write in other apps")
+      finish(() => {
+        show()
+        send({ type: "notice", text: why })
+      })
     )
     void accessibilityTurnedOn(options.computer(), {
       current: () => waiting && !options.isQuitting(),
-    }).then((on) => (on ? finish("Ready. Press Enter to send") : stop()))
+    }).then((on) => (on ? finish(then) : stop()))
   }
 
   const refreshSpotlight = async () => {
@@ -850,6 +926,50 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           text: music.now
             ? "Could not change what is playing. Try again."
             : "Nothing is playing now.",
+        })
+        return false
+      }
+      case "play-song":
+      case "play-playlist": {
+        const [appId, name, nth] = args
+        const musicApp = apps.find((row) => row.id === appId)
+        if (!musicApp || !isMusicApp(musicApp)) return false
+        if (typeof name !== "string" || !name.trim() || /\n/.test(name))
+          return false
+        if (operation === "play-song") {
+          if (name.length > MAX_SONG) return false
+          hide()
+          return play(musicApp, { song: name })
+        }
+        // Only one that was listed.
+        const listed = lists
+          .peek(playlistsOf(musicApp))
+          ?.playlists.find((row) => row.name === name && row.nth === nth)
+        if (!listed) return false
+        hide()
+        return play(musicApp, {
+          playlist: { name: listed.name, nth: listed.nth },
+        })
+      }
+      case "playlists": {
+        const musicApp = apps.find((row) => row.id === args[0])
+        if (!musicApp || !isMusicApp(musicApp)) return false
+        tellPlaylists()
+        await learnPlaylists(musicApp)
+        if (lists.peek(playlistsOf(musicApp))) return true
+        const computer = options.computer()
+        const allowed = await computer.status().then(
+          ({ accessibility }) => accessibility,
+          () => true
+        )
+        if (allowed || computer.localPolicy?.status().localStopped) return false
+        hide()
+        askAccessibility({
+          why: "Ditto needs Accessibility to read your playlists",
+          then: () => {
+            show()
+            void learnPlaylists(musicApp)
+          },
         })
         return false
       }
