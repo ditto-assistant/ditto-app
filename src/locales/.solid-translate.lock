@@ -81978,6 +81978,10 @@
       "hash": "6b7ae5b9d91e8cd5",
       "source": "Paste an issue, PR or to-do link"
     },
+    "This isn't a web address. Try one like example.com/page.": {
+      "hash": "550c8d444973dd54",
+      "source": "This isn't a web address. Try one like example.com/page."
+    },
     "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here.": {
       "hash": "4053c2669a6acaba",
       "source": "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here."

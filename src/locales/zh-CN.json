@@ -21325,6 +21325,7 @@
   "This limit caps what auto-top-up charges your card each calendar month (UTC), fees and tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": "此上限规定自动充值每个日历月（UTC）从您的卡中扣款的最高金额，包括费用和税费。只有在剩余额度足以支付全部费用时，才会进行充值。使用钱包中已有的积分不受限制。",
   "This limit caps what auto-top-up charges your card each calendar month (UTC), tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": "此上限限制自动充值每个日历月（UTC，含税）从你的银行卡扣取的金额。只有在完整充值金额不超过剩余额度时，才会执行充值。使用钱包中已有的额度不受限制。",
   "This link belongs to {0}, not your personal profile.": "此链接属于 {0}，而非您的个人资料。",
+  "This isn't a web address. Try one like example.com/page.": "这不是网址。请输入类似 example.com/page 的网址。",
   "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here.": "无法添加此链接。请使用网页（如问题、拉取请求或文档），或此 空间 中的其他待办事项。图片文件、会议链接、登录链接和其他 Ditto 页面在此处无法使用。",
   "This link doesn't go anywhere in Ditto.": "此链接在 Ditto 中无法跳转到任何位置。",
   "This link has already been used or is no longer valid. Request a new email from Ditto.": "此链接已被使用或不再有效。请向 Ditto 请求一封新邮件。",

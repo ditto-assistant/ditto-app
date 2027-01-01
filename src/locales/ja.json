@@ -21325,6 +21325,7 @@
   "This limit caps what auto-top-up charges your card each calendar month (UTC), fees and tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": "この上限により、手数料と税金を含め、暦月（UTC）ごとに自動チャージでカードに請求できる金額が制限されます。残りの上限額で請求額全額をまかなえる場合にのみ、チャージが実行されます。ウォレット内の既存のクレジットの利用は制限されません。",
   "This limit caps what auto-top-up charges your card each calendar month (UTC), tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": "この上限は、税金を含めて、自動チャージが各暦月（UTC）にカードへ請求できる金額を制限します。残りの上限額にチャージ料金の全額が収まる場合にのみ、チャージが実行されます。ウォレットにすでにあるクレジットの利用は制限されません。",
   "This link belongs to {0}, not your personal profile.": "このリンクは {0} のものであり、あなたの個人プロフィールのものではありません。",
+  "This isn't a web address. Try one like example.com/page.": "これはウェブアドレスではありません。example.com/page のような形式で入力してください。",
   "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here.": "このリンクは追加できません。課題、プルリクエスト、ドキュメントなどのウェブページか、このスペース内の別のToDoを使用してください。画像ファイル、会議リンク、サインインリンク、その他のDittoのページは使用できません。",
   "This link doesn't go anywhere in Ditto.": "このリンクはDitto内ではどこにも移動しません。",
   "This link has already been used or is no longer valid. Request a new email from Ditto.": "このリンクはすでに使用されたか、無効になっています。Dittoから新しいメールをリクエストしてください。",
