@@ -20,10 +20,16 @@ import { Clipboard } from "@capacitor/clipboard"
  *
  * Never throws — callers can rely on the boolean result alone.
  *
+ * Pass `unprompted` for a copy that no click asked for: it skips the fallback
+ * that briefly moves the focus, which would interrupt someone who is typing.
+ *
  * @returns true if the text was copied (or there was nothing to copy),
  *          false if every strategy failed.
  */
-export async function copyTextToClipboard(text: string): Promise<boolean> {
+export async function copyTextToClipboard(
+  text: string,
+  options: { unprompted?: boolean } = {}
+): Promise<boolean> {
   // Nothing to copy is a successful no-op, not a failure — callers surface
   // `false` to the user as a copy error.
   if (!text) return true
@@ -55,7 +61,7 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 
   // Strategy 3: legacy execCommand fallback.
-  return legacyCopy(text)
+  return options.unprompted ? false : legacyCopy(text)
 }
 
 function legacyCopy(text: string): boolean {

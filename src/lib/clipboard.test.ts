@@ -203,4 +203,11 @@ describe("copyTextToClipboard", () => {
     selection?.removeAllRanges()
     document.body.removeChild(paragraph)
   })
+
+  it("never moves the focus for a copy that no click asked for", async () => {
+    stubClipboard({ writeText: vi.fn().mockRejectedValue(new Error("no")) })
+    const exec = stubExecCommand(() => true)
+    expect(await copyTextToClipboard("x", { unprompted: true })).toBe(false)
+    expect(exec).not.toHaveBeenCalled()
+  })
 })
