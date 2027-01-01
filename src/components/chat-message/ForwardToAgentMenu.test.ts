@@ -95,6 +95,36 @@ describe("forwardTargets", () => {
     )
   })
 
+  it("never offers Router endpoints, Ditto Code or app inboxes stored as chat agents", () => {
+    const targets = forwardTargets({
+      kgID: "",
+      agents: [
+        ...agents,
+        agent({
+          id: "external:inference-abcdef012345",
+          name: "inference:ditto-code",
+          mainThreadId: "external:inference-abcdef012345",
+        }),
+        agent({
+          id: "legacy-code",
+          name: "ditto-code",
+          mainThreadId: "t-legacy-code",
+        }),
+        agent({
+          id: "other-apps",
+          name: "Other apps",
+          mainThreadId: "t-other-apps",
+          metadata: { mcpAutoCreated: true, mcpInbox: true },
+        }),
+      ],
+      main,
+      currentAgentId: "research",
+      codeAgentIds: new Set(["legacy-code"]),
+      ...labels,
+    })
+    expect(targets.map((target) => target.agentId)).toEqual(["main", "writer"])
+  })
+
   it("leaves Main out when the message is already in Main's chat", () => {
     const targets = forwardTargets({
       kgID: "",
