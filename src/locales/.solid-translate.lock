@@ -98189,6 +98189,18 @@
     "You can now set, change, or clear a due date on a to-do, with dates handled consistently in your local time zone.": {
       "hash": "6f51aa9d67d51cb6",
       "source": "You can now set, change, or clear a due date on a to-do, with dates handled consistently in your local time zone."
+    },
+    "Customize agent names": {
+      "hash": "867cadd211cba944",
+      "source": "Customize agent names"
+    },
+    "Keep agent names within the allowed length": {
+      "hash": "07c622f3d9701583",
+      "source": "Keep agent names within the allowed length"
+    },
+    "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save.": {
+      "hash": "0d6b7334bb918200",
+      "source": "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save."
     }
   }
 }
