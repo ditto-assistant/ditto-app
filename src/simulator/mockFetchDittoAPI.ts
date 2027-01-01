@@ -1,3 +1,4 @@
+import { matchesSearchWords } from "@/lib/searchWords"
 import { agentHandoffApprovalRow } from "./agentHandoffFixture"
 import { chatOverflowApprovalRow } from "./chatOverflowFixture"
 import {
@@ -8937,7 +8938,7 @@ const handleSimulatorRequest = (
   if (path.startsWith("/api/v5/artifacts/recent") && method === "GET") {
     const url = new URL(path, "http://simulator.local")
     const limit = Number(url.searchParams.get("limit") ?? "100") || 100
-    const q = (url.searchParams.get("q") ?? "").toLowerCase()
+    const q = url.searchParams.get("q") ?? ""
     const includeConnectors =
       url.searchParams.get("includeConnectorThreads") !== "false"
     const kind = url.searchParams.get("kind") ?? ""
@@ -8957,8 +8958,7 @@ const handleSimulatorRequest = (
           return false
         if (projectParam === "false" && simulatorArtifactProjectDir(artifact))
           return false
-        if (!q) return true
-        return `${artifact.title} ${artifact.path}`.toLowerCase().includes(q)
+        return matchesSearchWords(`${artifact.title} ${artifact.path}`, q)
       })
       .slice()
       // Mirror the backend's ORDER BY updated_at DESC, id DESC exactly. A
@@ -9273,21 +9273,19 @@ const handleSimulatorRequest = (
       100
     )
     const artifactType = params.get("artifactType") ?? ""
-    // Mirrors backend#2320: case-insensitive substring over title, path, and
-    // original filename, applied to the page AND the total.
-    const q = (params.get("q") ?? "").trim().toLowerCase()
+    // Like the server: every typed word in title, path and original filename,
+    // applied to the page AND the total.
+    const q = params.get("q") ?? ""
     const fileType = params.get("fileType") ?? ""
     const contentType = params.get("contentType") ?? ""
     const exactPath = params.get("path") ?? ""
     const projectDir = params.get("projectDir") ?? ""
     const filteredArtifacts = simulatorArtifacts.filter((artifact) => {
       if (
-        q &&
-        ![artifact.title, artifact.path, artifact.originalFilename]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase()
-          .includes(q)
+        !matchesSearchWords(
+          `${artifact.title} ${artifact.path} ${artifact.originalFilename ?? ""}`,
+          q
+        )
       ) {
         return false
       }
