@@ -98789,6 +98789,66 @@
     "Keep your place when adding a fact": {
       "hash": "e58887f436518b8e",
       "source": "Keep your place when adding a fact"
+    },
+    "Common formats such as YAML, TOML, logs, and Go source files are now recognized as text, so you can upload and view them instead of having them treated as unsupported binary files.": {
+      "source": "Common formats such as YAML, TOML, logs, and Go source files are now recognized as text, so you can upload and view them instead of having them treated as unsupported binary files.",
+      "hash": "172de77b3102ca48"
+    },
+    "Find your open chat": {
+      "source": "Find your open chat",
+      "hash": "12ddd92ddbdc6223"
+    },
+    "Get another answer from a workflow": {
+      "source": "Get another answer from a workflow",
+      "hash": "98ea394dede853d7"
+    },
+    "Open and upload more text and code files": {
+      "source": "Open and upload more text and code files",
+      "hash": "a331a5245b407ae3"
+    },
+    "Run unanswered workflows again": {
+      "source": "Run unanswered workflows again",
+      "hash": "f1a425250736f457"
+    },
+    "See which chat is open in custom sections": {
+      "source": "See which chat is open in custom sections",
+      "hash": "3f215cfc2c39a0f5"
+    },
+    "The sidebar now highlights the chat you're viewing even when it appears in a custom section, making it easier to keep track of your place.": {
+      "source": "The sidebar now highlights the chat you're viewing even when it appears in a custom section, making it easier to keep track of your place.",
+      "hash": "c73c0608f4dbc158"
+    },
+    "When no AI provider could answer during a workflow run, its run page now offers Run again so you can retry without opening the workflow editor.": {
+      "source": "When no AI provider could answer during a workflow run, its run page now offers Run again so you can retry without opening the workflow editor.",
+      "hash": "1cb1821808fb6ce9"
+    },
+    "Work with more file types": {
+      "source": "Work with more file types",
+      "hash": "12ede3d7252bf5d7"
+    },
+    "Memory search results now show a readable source and context, so you can tell whether a detail came from a conversation or a connected service without decoding internal labels.": {
+      "hash": "e14929ffcca087ed",
+      "source": "Memory search results now show a readable source and context, so you can tell whether a detail came from a conversation or a connected service without decoding internal labels."
+    },
+    "Read memory sources in search": {
+      "hash": "1161a4d81f65b0f6",
+      "source": "Read memory sources in search"
+    },
+    "See readable source details in memory results": {
+      "hash": "a687a535ca919587",
+      "source": "See readable source details in memory results"
+    },
+    "See why a file wasn't attached": {
+      "hash": "ed09ee1f754d6781",
+      "source": "See why a file wasn't attached"
+    },
+    "Understand file attachments": {
+      "hash": "1c5b397de407a53d",
+      "source": "Understand file attachments"
+    },
+    "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files.": {
+      "hash": "e1a3c174167ef79e",
+      "source": "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files."
     }
   }
 }
