@@ -37,6 +37,11 @@ export const OlderGoogleUsesSchema = z.object({
   agents: z.array(OlderGoogleAgentSchema).optional().default([]),
 })
 
+/** True while removing an older connection would take tools from something. */
+export const olderGoogleInUse = (
+  listed: z.infer<typeof OlderGoogleUsesSchema>
+): boolean => listed.uses.length > 0 || listed.agents.length > 0
+
 export const olderGoogleUsesPath = (userId: string) =>
   `${base(userId)}/google-connections/uses`
 

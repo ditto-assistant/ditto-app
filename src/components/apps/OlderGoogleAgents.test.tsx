@@ -9,7 +9,7 @@ import {
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposioApp } from "@/api/composio"
-import { OlderGoogleUsesSchema } from "@/api/googleMove"
+import { olderGoogleInUse, OlderGoogleUsesSchema } from "@/api/googleMove"
 import { DittoHTTPError } from "@/types/errors"
 import { OlderGoogleAgents } from "./OlderGoogleAgents"
 
@@ -159,5 +159,12 @@ describe("OlderGoogleAgents", () => {
 
   it("reads an answer from before agents were listed", () => {
     expect(OlderGoogleUsesSchema.parse({ uses: [] }).agents).toEqual([])
+  })
+
+  it("counts an agent, a template's too, as using the older connection", () => {
+    const listed = (agents: unknown[]) =>
+      OlderGoogleUsesSchema.parse({ uses: [], agents })
+    expect(olderGoogleInUse(listed([{ ...agent, template: true }]))).toBe(true)
+    expect(olderGoogleInUse(listed([]))).toBe(false)
   })
 })
