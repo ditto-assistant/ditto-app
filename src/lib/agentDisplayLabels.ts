@@ -1,9 +1,7 @@
-import type { ChatAgent } from "@/api/chatAgents"
-
 /** Keep overlapping agent names distinct without changing the underlying agents. */
-export function agentDisplayLabels(
-  agents: readonly ChatAgent[],
-  nameOf: (agent: ChatAgent) => string
+export function agentDisplayLabels<T extends { id: string }>(
+  agents: readonly T[],
+  nameOf: (agent: T) => string
 ): ReadonlyMap<string, string> {
   const names = new Map<string, string>()
   for (const agent of agents) names.set(agent.id, nameOf(agent))
