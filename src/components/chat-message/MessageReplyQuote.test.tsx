@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { fireEvent, render } from "@solidjs/testing-library"
+import { formatMessageReplyPreview } from "@/lib/messageReply"
 import MessageReplyQuote from "./MessageReplyQuote"
 
 describe("MessageReplyQuote", () => {
@@ -34,6 +35,21 @@ describe("MessageReplyQuote", () => {
 
     fireEvent.click(button)
     expect(onJump).toHaveBeenCalledWith({ pairID: "pair-1", role: "assistant" })
+  })
+
+  it("shows HTML codes and tags a person typed", () => {
+    const typed = "What does &nbsp; or &lt;br&gt; or <br> mean? AT&T"
+    const { container } = render(() => (
+      <MessageReplyQuote
+        reply={{
+          pairID: "pair-1",
+          role: "user",
+          available: true,
+          preview: formatMessageReplyPreview(typed),
+        }}
+      />
+    ))
+    expect(container.textContent).toContain(typed)
   })
 
   it("renders a non-interactive unavailable notice without source text", () => {

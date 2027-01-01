@@ -46,7 +46,7 @@ import {
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
-import { TypedTextTokenizer } from "@/lib/typedMarkdown"
+import { typedListMarker, TypedTextTokenizer } from "@/lib/typedMarkdown"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { useAgentMentionName } from "@/hooks/useAgentMentionName"
@@ -489,15 +489,17 @@ const sanitizeLinkTextNode = (node: Node): string => {
 // link renderer calls renderLinkText → parseInline → link renderer → ...
 const linkTextParser = new Marked({ gfm: true, breaks: true })
 
-export const renderLinkText = (text: string) => {
-  const parsedText = linkTextParser.parseInline(text) as string
+const sanitizeLinkText = (html: string) => {
   const template = document.createElement("template")
-  template.innerHTML = parsedText
+  template.innerHTML = html
 
   return Array.from(template.content.childNodes)
     .map((node) => sanitizeLinkTextNode(node))
     .join("")
 }
+
+export const renderLinkText = (text: string) =>
+  sanitizeLinkText(linkTextParser.parseInline(text) as string)
 
 export const getAccessibleLinkText = (text: string) => {
   const template = document.createElement("template")
@@ -750,8 +752,9 @@ const withDittoLinksDisabled = <T,>(run: () => T): T => {
 // hover or long press) and a link alone in its paragraph as a full preview
 // card, while non-chat surfaces render the exact plain anchor HTML as before.
 let linkPreviewsEnabled = false
-// Set while rendering text a person typed: indents and runs of spaces show,
-// and a bare link shows its path as well as its site.
+// Set while rendering text a person typed: indents, runs of spaces, HTML codes
+// and list numbers show as typed, and a bare link shows its path as well as its
+// site.
 let typedText = false
 const withTypedText = <T,>(run: () => T): T => {
   const previous = typedText
@@ -857,24 +860,41 @@ marked.use({
         standaloneLinkParagraph = false
       }
     },
+    list({ items, ordered }: Tokens.List) {
+      if (!typedText || !ordered) return false
+      // Each item keeps its own number: "2. 5. 9." answers questions 2, 5, 9.
+      const markers = items.map((item) => typedListMarker(item.raw) ?? "")
+      const body = items.map((item, index) => {
+        const marker = markers[index]!
+        const number = Number.parseInt(marker, 10)
+        // The browser writes "5."; "5)" and "05." are spelled out.
+        const style =
+          marker === `${number}.`
+            ? ""
+            : ` style="list-style-type: '${marker} '"`
+        return `<li value="${number}"${style}>${this.parser.parse(item.tokens)}</li>\n`
+      })
+      // Markers hang in the list's indent, which fits two digits.
+      const widest = Math.max(...markers.map((marker) => marker.length))
+      const indent =
+        widest > 3 ? ` style="padding-left: ${widest * 0.6 + 0.3}em"` : ""
+      return `<ol${indent}>\n${body.join("")}</ol>\n`
+    },
     text(token: Tokens.Text | Tokens.Escape) {
+      if (!typedText) return false
       // Only a list item's own line is a text block with inline tokens.
-      return typedText && "tokens" in token && token.tokens
+      return "tokens" in token && token.tokens
         ? `<span class="typed-text">${this.parser.parseInline(token.tokens)}</span>`
-        : false
+        : escapeHtml(token.text)
     },
     html({ text, block }: Tokens.HTML | Tokens.Tag) {
       return block ? renderSafeStyledHtml(text) : renderSafeInlineHtmlTag(text)
     },
-    link({
-      href,
-      title,
-      text,
-    }: {
-      href: string
-      title?: string | null
-      text: string
-    }) {
+    link({ href, title, text, tokens }: Tokens.Link) {
+      const labelHtml = () =>
+        typedText
+          ? sanitizeLinkText(this.parser.parseInline(tokens))
+          : renderLinkText(text)
       const contextMention = href.match(
         /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory|workflow|agent|user|space)\/(.+)$/
       )
@@ -930,7 +950,7 @@ marked.use({
       }
       // Disallowed schemes (javascript:, data:, ...) render as plain text.
       if (!isSafeLinkHref(href ?? "")) {
-        return renderLinkText(text)
+        return labelHtml()
       }
       if (linkPreviewsEnabled && isPreviewableLinkUrl(href)) {
         const escapedHref = escapeHtmlAttribute(href)
@@ -957,7 +977,7 @@ marked.use({
         // is drawn by our own CSS, so showing a reply loads nothing.
         const icon = `<span class="chat-inline-link-icon" aria-hidden="true"></span>`
         const label = customLabel
-          ? renderLinkText(text)
+          ? labelHtml()
           : escapeHtml(fallback.domain || href)
         const tail =
           typedText && !customLabel && !fallback.intentBadge
@@ -980,7 +1000,7 @@ marked.use({
       }
       // Regular links - open in new tab
       const escapedHref = href ? escapeHtmlAttribute(href) : ""
-      const renderedText = renderLinkText(text)
+      const renderedText = labelHtml()
       const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
       return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer"${escapedTitle}>${renderedText}</a>`
     },
@@ -1090,7 +1110,9 @@ export const renderMarkdownBlocks = (
 ) => {
   const run = () => {
     const preprocessed = decorateContextMentionsForMarkdown(
-      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
+      typed
+        ? source
+        : sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
     )
     const { blocks: tokens, lexInline } = lexBlocks(
       preprocessed,
