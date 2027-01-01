@@ -9,6 +9,7 @@ import {
 } from "@/components/shell/AppIcons"
 import {
   createEffect,
+  createMemo,
   createSignal,
   Errored,
   flush,
@@ -259,15 +260,25 @@ export function NewThreadModal() {
 
   const [title, setTitle] = createSignal("")
   const [details, setDetails] = createSignal("")
-  const [avatarColor, setAvatarColor] = createSignal<PixelColor>("sky")
-  const [avatarShape, setAvatarShape] = createSignal<PixelShape>("round")
+  const [pickedColor, setAvatarColor] = createSignal<PixelColor>()
+  const [pickedShape, setAvatarShape] = createSignal<PixelShape>()
   const [avatarCustomized, setAvatarCustomized] = createSignal(false)
-  // The look the editor loaded, so picking a different avatar and then
-  // picking the original back is not an edit.
-  const [loadedAvatar, setLoadedAvatar] = createSignal<{
-    color: PixelColor
-    shape: PixelShape
-  }>({ color: "sky", shape: "round" })
+  // Match Customize: a rename can change the automatic look. Only the
+  // properties the user explicitly picked override that preview.
+  const [avatarSeed, setAvatarSeed] =
+    createSignal<Parameters<typeof pixelLookFor>[0]>()
+  const loadedAvatar = createMemo(() => {
+    const seed = avatarSeed()
+    return seed
+      ? pixelLookFor({
+          ...seed,
+          name: title().trim() || seed.name,
+          description: details(),
+        })
+      : { color: "sky" as const, shape: "round" as const }
+  })
+  const avatarColor = () => pickedColor() ?? loadedAvatar().color
+  const avatarShape = () => pickedShape() ?? loadedAvatar().shape
   const avatarChanged = () =>
     avatarCustomized() &&
     (avatarColor() !== loadedAvatar().color ||
@@ -455,9 +466,9 @@ export function NewThreadModal() {
       )
       // Always reset avatar editor state before any early return so a prior
       // main-agent pick never leaks into a subsequent child-chat rename.
-      setAvatarColor("sky")
-      setAvatarShape("round")
-      setLoadedAvatar({ color: "sky", shape: "round" })
+      setAvatarColor(undefined)
+      setAvatarShape(undefined)
+      setAvatarSeed(undefined)
       setAvatarCustomized(false)
       setMatchedAgentId(null)
       setCapabilityDialog(null)
@@ -525,7 +536,7 @@ export function NewThreadModal() {
       )
       const existingAvatarMeta =
         editingAgent?.metadata.avatar ?? session.metadata?.avatar
-      const initialLook = pixelLookFor({
+      setAvatarSeed({
         id: editingAgent?.id ?? editingAgentId,
         kind:
           editingAgent?.kind ??
@@ -533,16 +544,9 @@ export function NewThreadModal() {
             ? "main"
             : "chat"),
         name: editingAgent?.name ?? session.title,
-        description:
-          typeof session.metadata?.description === "string"
-            ? session.metadata.description
-            : "",
         paperLook: storedPaperLook(existingAvatarMeta),
         pixelLook: storedPixelLook(existingAvatarMeta),
       })
-      setAvatarColor(initialLook.color)
-      setLoadedAvatar({ color: initialLook.color, shape: initialLook.shape })
-      setAvatarShape(initialLook.shape)
       const allowedTools = session.metadata?.allowed_tools ?? []
       setToolMode(allowedTools.length > 0 ? "custom" : "all")
       setSelectedTools(allowedTools.length ? allowedTools : undefined)

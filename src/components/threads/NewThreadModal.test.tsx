@@ -1456,6 +1456,36 @@ describe("NewThreadModal", () => {
     expect(create).toBeEnabled()
   })
 
+  it.each([
+    [{}, "ears", "tall"],
+    [{ avatar: { shape: "bunny" } }, "bunny", "bunny"],
+  ] as const)(
+    "previews automatic avatar changes on rename and preserves explicit picks (%j)",
+    (metadata, musicShape, codeShape) => {
+      mockOpeningContext = "agent"
+      mockEditingSession = editableAgent()
+      mockSidebarAgents = [
+        {
+          id: "research-agent",
+          kind: "chat",
+          name: "Research",
+          metadata,
+          kgId: "",
+        },
+      ]
+      render(() => <NewThreadModal />)
+      typeInto("Agent name", "Music")
+      const selected = (id: string) =>
+        expect(screen.getByTestId(id)).toHaveAttribute("aria-checked", "true")
+      selected("pixel-color-coral")
+      selected(`pixel-shape-${musicShape}`)
+      fireEvent.click(screen.getByTestId("pixel-color-sky"))
+      typeInto("Agent name", "Code")
+      selected("pixel-color-sky")
+      selected(`pixel-shape-${codeShape}`)
+    }
+  )
+
   it("does not count picking an avatar and then the original back as an edit", () => {
     mockEditingSession = { ...editableAgent(), agentId: "main" }
     render(() => <NewThreadModal />)
