@@ -5,9 +5,15 @@ import { describe, expect, it, vi } from "vitest"
 
 vi.mock("electron", () => ({}))
 
-import { openProfile, parseProfiles, readProfiles } from "./chrome"
+import {
+  openProfile,
+  parseProfiles,
+  readProfiles,
+  switchToProfile,
+} from "./chrome"
 import { ListCache } from "./listCache"
 import type { LauncherUsage } from "./model"
+import type { ChatComputer } from "./openChat"
 import { linkKey, parseLink, profileKey } from "./profiles"
 import { recordUsage } from "./rank"
 import { parseStore } from "./store"
@@ -140,6 +146,125 @@ describe("reading Chrome's profiles", () => {
         url,
       ],
     ])
+  })
+})
+
+describe("names in Chrome's Profiles menu", () => {
+  const names = (...rows: Record<string, unknown>[]) =>
+    parseProfiles({ profile: { info_cache: { ...rows } } }, chrome).map(
+      (row) => row.menuName
+    )
+  const sam = { gaia_given_name: "Sam", gaia_name: "Sam Lee" }
+
+  it("puts the profile's own name after the account's", () => {
+    expect(
+      names(
+        { ...sam, name: "Work" },
+        { ...sam, name: "sam" },
+        { name: "Client" },
+        { gaia_name: "Ana", name: "Person 4", is_using_default_name: true },
+        { ...sam, name: "x", enterprise_label: "Acme" }
+      )
+    ).toEqual(["Sam (Work)", "Sam", "Client", "Ana", "Sam (Acme)"])
+  })
+
+  it("tells two unnamed profiles of the same person apart", () => {
+    const unnamed = { ...sam, is_using_default_name: true }
+    expect(
+      names({ ...unnamed, name: "Person 1" }, { ...unnamed, name: "Person 2" })
+    ).toEqual(["Sam (Person 1)", "Sam (Person 2)"])
+  })
+})
+
+describe("switching to a profile", () => {
+  /** Chrome as the driver has it, with these profiles in its menu. */
+  const mac = ({
+    menu = ["Sam", "Acme", "Client"],
+    windows = true,
+    running = true,
+    accessibility = true,
+    stopped = false,
+  } = {}) => {
+    const chosen: string[] = []
+    let front = false
+    let looked = true
+    const engine = (name: string, args: Record<string, unknown>) => {
+      switch (name) {
+        case "computer_list_apps":
+          return {
+            apps: [
+              { pid: 7, name: "Slack", launch_path: apps[1].id },
+              {
+                pid: running ? 42 : 0,
+                name: chrome.name,
+                launch_path: chrome.id,
+              },
+            ],
+          }
+        case "computer_list_windows": {
+          const bounds = { x: 0, y: 0, width: 900, height: 700 }
+          return {
+            windows: windows
+              ? [{ pid: 42, window_id: 5, bounds, layer: 0, z_index: 3 }]
+              : [],
+          }
+        }
+        case "computer_bring_to_front":
+          front = true
+          looked = false
+          return { effect: "partial" }
+        case "computer_get_window_state":
+          looked = true
+          return { elements: [] }
+        case "computer_click": {
+          const [top, item] = args.menu as string[]
+          if (!front || !looked || top !== "Profiles" || !menu.includes(item))
+            return { isError: true }
+          chosen.push(item)
+          return {}
+        }
+      }
+      throw new Error(name)
+    }
+    const close = vi.fn()
+    const computer = {
+      localPolicy: { status: () => ({ localStopped: stopped }) },
+      prepare: async () => {},
+      status: async () => ({ accessibility }),
+      prepareLiveCall: async () => ({
+        createSession: async () => ({
+          call: async (name: string, args: Record<string, unknown>) => {
+            const { isError, ...structuredContent } = engine(name, args) as {
+              isError?: boolean
+            }
+            return { isError, structuredContent }
+          },
+          close,
+        }),
+      }),
+    } as unknown as ChatComputer
+    return { chosen, close, go: () => switchToProfile(read[1], () => computer) }
+  }
+
+  it("chooses it in Chrome's own menu", async () => {
+    const { chosen, close, go } = mac()
+    expect(await go()).toBe(true)
+    expect(chosen).toEqual(["Acme"])
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it("leaves it to be opened when the menu can't be used", async () => {
+    for (const state of [
+      { running: false },
+      { windows: false },
+      { accessibility: false },
+      { stopped: true },
+      { menu: ["Sam"] },
+    ]) {
+      const { chosen, go } = mac(state)
+      expect(await go()).toBe(false)
+      expect(chosen).toEqual([])
+    }
   })
 })
 
