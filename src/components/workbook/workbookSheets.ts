@@ -76,7 +76,8 @@ export function renameSheetInFormula(
         return sameName(last, from) ? `${sheetQualifier(to)}!` : token
       if (!sameName(first, from) && !sameName(last, from)) return token
       // In A1:Sheet1!B2 the colon joins two cells, not two sheets.
-      return isSheet(first) && !needsQuotes(first)
+      // The "1" may be what is left of $A$1.
+      return isSheet(first) && !/^(?:[A-Za-z]{1,3})?\d+$/.test(first)
         ? `${sheetQualifier(renamed(first), renamed(last))}!`
         : `${first}:${sheetQualifier(renamed(last))}!`
     }
@@ -109,6 +110,49 @@ function namesSheetInText(formula: string, name: string): boolean {
 type FormulaValue = ExcelJS.CellFormulaValue & {
   ref?: string
   shareType?: string
+  sharedFormula?: string
+}
+
+/** Passes every formula outside the cells through change: dropdown sources,
+ * conditional formatting, table totals and named ranges. */
+function changeOtherFormulas(
+  book: ExcelJS.Workbook,
+  change: (formula: string) => string
+): void {
+  const changeAll = (formulae: unknown[]) =>
+    formulae.map((formula) =>
+      typeof formula === "string" ? change(formula) : formula
+    )
+  for (const sheet of book.worksheets) {
+    const { dataValidations, conditionalFormattings } = sheet as unknown as {
+      dataValidations: { model: Record<string, { formulae?: unknown[] }> }
+      conditionalFormattings?: Array<{
+        rules?: Array<{
+          formulae?: unknown[]
+          cfvo?: Array<{ value?: unknown }>
+        }>
+      }>
+    }
+    for (const rule of Object.values(dataValidations.model))
+      if (rule?.formulae) rule.formulae = changeAll(rule.formulae)
+    for (const rule of (conditionalFormattings ?? []).flatMap(
+      (formatting) => formatting.rules ?? []
+    )) {
+      if (rule.formulae) rule.formulae = changeAll(rule.formulae)
+      for (const point of rule.cfvo ?? [])
+        if (typeof point.value === "string") point.value = change(point.value)
+    }
+    for (const { table } of sheet.getTables() as unknown as Array<{
+      table?: { columns?: Array<{ totalsRowFormula?: string }> }
+    }>)
+      for (const column of table?.columns ?? [])
+        if (column.totalsRowFormula)
+          column.totalsRowFormula = change(column.totalsRowFormula)
+  }
+  book.definedNames.model = book.definedNames.model.map((entry) => ({
+    ...entry,
+    ranges: entry.ranges.map(change),
+  }))
 }
 
 /**
@@ -128,15 +172,11 @@ export function renameSheet(
   const isSheet = (candidate: string) => sheetNameTaken(book, candidate)
   const rewrite = (formula: string) =>
     renameSheetInFormula(formula, from, name, isSheet)
-  const rewriteAll = (formulae: unknown[]) =>
-    formulae.map((formula) =>
-      typeof formula === "string" ? rewrite(formula) : formula
-    )
 
-  // Read them all before changing any: a shared formula is read from its first
-  // cell. Each changed one is then written out on its own, because ExcelJS
-  // would shift a name like 'Q1 plan' as if Q1 were a cell.
-  const changes: Array<{ cell: ExcelJS.Cell; formula: string }> = []
+  // Read and check them all before changing any.
+  const cells: Array<{ cell: ExcelJS.Cell; formula: string; group: string }> =
+    []
+  const changedGroups = new Set<string>()
   for (const candidate of book.worksheets)
     candidate.eachRow((row) =>
       row.eachCell((cell) => {
@@ -145,11 +185,25 @@ export function renameSheet(
           throw new Error(
             `The formula in ${candidate.name}, cell ${cell.address}, has “${from}” written inside quotes, so it would stop working. Change that formula first, then rename the sheet.`
           )
+        const { sharedFormula } = cell.value as FormulaValue
+        const group = `${candidate.id}!${sharedFormula ?? cell.address}`
         const formula = rewrite(cell.formula)
-        if (formula !== cell.formula) changes.push({ cell, formula })
+        if (formula !== cell.formula) changedGroups.add(group)
+        cells.push({ cell, formula, group })
       })
     )
-  for (const { cell, formula } of changes) {
+  changeOtherFormulas(book, (formula) => {
+    if (namesSheetInText(formula, from))
+      throw new Error(
+        `A dropdown, formatting rule or named range has “${from}” written inside quotes, so it would stop working. Change that first, then rename the sheet.`
+      )
+    return formula
+  })
+
+  // Cells that share a formula each get their own, the first cell and all that
+  // follow it: ExcelJS would shift a name like 'Q1 plan' as if Q1 were a cell.
+  for (const { cell, formula, group } of cells) {
+    if (!changedGroups.has(group)) continue
     const { ref, shareType, result } = cell.value as FormulaValue
     cell.value = {
       formula,
@@ -157,39 +211,7 @@ export function renameSheet(
       ...(shareType === "array" ? { ref, shareType } : {}),
     } as ExcelJS.CellFormulaValue
   }
-
-  for (const candidate of book.worksheets) {
-    const { dataValidations, conditionalFormattings } =
-      candidate as unknown as {
-        dataValidations: { model: Record<string, { formulae?: unknown[] }> }
-        conditionalFormattings?: Array<{
-          rules?: Array<{
-            formulae?: unknown[]
-            cfvo?: Array<{ value?: unknown }>
-          }>
-        }>
-      }
-    for (const rule of Object.values(dataValidations.model))
-      if (rule?.formulae) rule.formulae = rewriteAll(rule.formulae)
-    for (const rule of (conditionalFormattings ?? []).flatMap(
-      (formatting) => formatting.rules ?? []
-    )) {
-      if (rule.formulae) rule.formulae = rewriteAll(rule.formulae)
-      for (const point of rule.cfvo ?? [])
-        if (typeof point.value === "string") point.value = rewrite(point.value)
-    }
-    for (const { table } of candidate.getTables() as unknown as Array<{
-      table?: { columns?: Array<{ totalsRowFormula?: string }> }
-    }>)
-      for (const column of table?.columns ?? [])
-        if (column.totalsRowFormula)
-          column.totalsRowFormula = rewrite(column.totalsRowFormula)
-  }
-  const names = book.definedNames.model
-  book.definedNames.model = names.map((entry) => ({
-    ...entry,
-    ranges: entry.ranges.map(rewrite),
-  }))
+  changeOtherFormulas(book, rewrite)
 
   // ExcelJS counts the sheet itself as a clash when only letter case changes.
   if (sameName(from, name)) sheet.name = `~${sheet.id}~`

@@ -13,7 +13,7 @@ import {
   sheetNameTaken,
 } from "./workbookSheets"
 
-const sheets = new Set(["sheet1", "jan", "mar"])
+const sheets = new Set(["sheet1", "jan", "mar", "café", "a1", "1"])
 const rewrite = (formula: string, to = "My data", from = "Sheet1") =>
   renameSheetInFormula(formula, from, to, (name) =>
     sheets.has(name.toLowerCase())
@@ -26,7 +26,9 @@ describe("renameSheetInFormula", () => {
     ["SUM('Sheet1'!A1,-Sheet1!B2)", "SUM('My data'!A1,-'My data'!B2)"],
     ["Sheet1!A1:Sheet1!B2", "'My data'!A1:'My data'!B2"],
     ["A1:Sheet1!B2", "A1:'My data'!B2"],
+    ["$A$1:Sheet1!B2", "$A$1:'My data'!B2"],
     ["SUM(Jan:Sheet1!A1)", "SUM('Jan:My data'!A1)"],
+    ["SUM(Café:Sheet1!A1)", "SUM('Café:My data'!A1)"],
     ["SUM('Jan:Sheet1'!A1)", "SUM('Jan:My data'!A1)"],
     ["Sheet1!Rate", "'My data'!Rate"],
   ])("changes %s", (before, after) => expect(rewrite(before)).toBe(after))
@@ -103,7 +105,7 @@ describe("renameSheet", () => {
     }
   )
 
-  it("does not shift a name that looks like a cell in shared formulas", () => {
+  it("does not shift a name that looks like a cell in shared formulas", async () => {
     const workbook = book()
     const [data, report] = workbook.worksheets
     data.getCell("A2").value = 7
@@ -120,6 +122,10 @@ describe("renameSheet", () => {
     expect(formula(workbook, "A1")).toBe("'Q1 plan'!A1")
     expect(formula(workbook, "A2")).toBe("'Q1 plan'!A2")
     expect([...calculateWorkbook(workbook).values()]).toEqual([5, 7])
+    const saved = await readWorkbook(await writeWorkbook(workbook))
+    expect(formula(saved, "A1")).toBe("'Q1 plan'!A1")
+    expect(formula(saved, "A2")).toBe("'Q1 plan'!A2")
+    expect([...calculateWorkbook(saved).values()]).toEqual([5, 7])
   })
 
   it("keeps the results of a real file with shared formulas", async () => {
@@ -145,6 +151,20 @@ describe("renameSheet", () => {
       "The formula in Report, cell C3, has “Sheet1” written inside quotes"
     )
     expect(workbook.worksheets[0].name).toBe("Sheet1")
+  })
+
+  it("refuses, changing nothing, when a dropdown names the sheet in quotes", () => {
+    const workbook = book()
+    const [data, report] = workbook.worksheets
+    report.getCell("A1").value = { formula: "Sheet1!A1" }
+    report.getCell("B1").dataValidation = {
+      type: "list",
+      formulae: ['INDIRECT("Sheet1!A1")'],
+    }
+    expect(() => renameSheet(workbook, data, "Plans")).toThrow(
+      "A dropdown, formatting rule or named range has “Sheet1”"
+    )
+    expect(formula(workbook, "A1")).toBe("Sheet1!A1")
   })
 
   it.each([
