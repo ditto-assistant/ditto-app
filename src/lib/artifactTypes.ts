@@ -273,14 +273,25 @@ export const isCsvArtifact = (artifact: AgentArtifact) => {
   return /\.csv(\.md)?(?:[?#].*)?$/.test(source)
 }
 
+// A whole page, bare or as the only thing in a code fence.
+const wholeHtmlPage =
+  /^(?:```html?[ \t]*\r?\n\s*)?(?:<!doctype html[^>]*>|<html[\s>])[\s\S]*<\/html>\s*(?:```)?$/i
+
+/**
+ * An HTML page stored in a Markdown file: a legacy `.html.md` wrapper, or a
+ * document whose text was replaced with a page. Read as Markdown, a page is
+ * only a wall of code (FB-31).
+ */
 export const isHtmlWrappedArtifact = (
   artifact: AgentArtifact,
   content: string
 ) => {
   const path = (artifact.path || artifact.title || "").toLowerCase()
+  const text = content.trim()
   return (
-    (path.endsWith(".html.md") || path.endsWith(".htm.md")) &&
-    content.trimStart().startsWith("```htm")
+    ((path.endsWith(".html.md") || path.endsWith(".htm.md")) &&
+      text.startsWith("```htm")) ||
+    (isMarkdownArtifact(artifact) && wholeHtmlPage.test(text))
   )
 }
 

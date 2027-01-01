@@ -332,6 +332,7 @@ import {
   safeBrowserURL,
   safeExternalURL,
 } from "@/lib/artifactTypes"
+import { htmlFrameDocument } from "@/lib/artifactHtmlFrame"
 import {
   csvColumnCount,
   detectCsvDelimiter,
@@ -12501,7 +12502,9 @@ export const ArtifactBody: Component<{
                   <iframe
                     sandbox={legacyHtmlFrameSandbox()}
                     class="flex-1 border-0 bg-white"
-                    srcdoc={extractHtmlFromCodeBlock(props.content)}
+                    srcdoc={htmlFrameDocument(
+                      extractHtmlFromCodeBlock(props.content)
+                    )}
                     title={t(msg("HTML preview"))}
                   />
                 }
