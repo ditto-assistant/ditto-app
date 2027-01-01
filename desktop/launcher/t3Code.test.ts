@@ -215,20 +215,28 @@ describe("sending to T3 Code", () => {
     for (const answer of [
       { ok: false, late: true },
       { ok: false, err: "Could not reach the T3 Code server at x." },
+      { ok: false, err: "Could not load the thread after sending." },
+      { ok: false },
     ]) {
       answers = [answer]
       ran = []
-      const outcome = await make().send(app, "project:a", "hi")
+      const outcome = await make().send(app, "thread:mcp:first", "hi")
       expect(outcome).toMatchObject({
         sent: false,
         problem: expect.stringMatching(/already/),
       })
       expect(ran).toHaveLength(1)
     }
-    answers = [{ ok: false, err: "No such thread." }]
-    expect(await make().send(app, "project:a", "hi")).toMatchObject({
-      problem: expect.stringMatching(/Nothing was sent/),
-    })
+    for (const err of [
+      "Thread mcp:first was not found.",
+      "Thread mcp:first is archived and cannot receive messages.",
+      "No T3 Code project matches 'a'.",
+    ]) {
+      answers = [{ ok: false, err }]
+      expect(await make().send(app, "thread:mcp:first", "hi")).toMatchObject({
+        problem: expect.stringMatching(/Nothing was sent/),
+      })
+    }
   })
 
   it("opens the app first when it isn't running, and says if it won't start", async () => {

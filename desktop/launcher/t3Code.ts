@@ -22,6 +22,11 @@ const MAX_PROJECTS = 40
 const MAX_THREADS = 60
 const PROTOCOL = { "x-t3-orchestration-protocol": "2" }
 
+const NO_COMMAND = "No t3 command."
+/** What T3 Code says when it turned a message down before taking it. */
+const REFUSED =
+  /^(No t3 command|No running T3 Code server|No T3 Code project matches)|was not found|is archived/
+
 interface CommandResult {
   ok: boolean
   /** Stopped for taking too long, so what it did is unknown. */
@@ -129,7 +134,12 @@ const runTool =
         args,
         { timeout: SEND_MS, maxBuffer: 1024 * 1024, cwd: home },
         (error, stdout, stderr) =>
-          resolve({ ok: !error, late: error?.killed === true, stdout, stderr })
+          resolve({
+            ok: !error,
+            late: error?.killed === true,
+            stdout,
+            stderr: error?.code === "ENOENT" ? NO_COMMAND : stderr,
+          })
       )
       // It may be gone before it reads, which its exit already says.
       child.stdin?.on("error", () => {})
@@ -269,11 +279,11 @@ export class T3Code {
       }
       if (!result.ok)
         return failed(
-          // Sent twice would be worse than asking someone to look.
-          result.late ||
-            /could not reach|unexpected .* result/i.test(result.stderr)
-            ? `It may be in ${app.name} already. Check there first.`
-            : `${app.name} didn’t take that message. Nothing was sent.`
+          // T3 Code can fail after it took the message, and sent twice would be
+          // worse than asking someone to look.
+          !result.late && REFUSED.test(result.stderr)
+            ? `${app.name} didn’t take that message. Nothing was sent.`
+            : `It may be in ${app.name} already. Check there first.`
         )
       try {
         thread = str(record(JSON.parse(result.stdout)).threadId)
