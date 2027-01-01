@@ -2096,35 +2096,44 @@ export default function BotSidebar(props: {
                         })
                         return (
                           <li class="bot-row">
-                            <button
-                              type="button"
-                              class="bot-row__open"
-                              aria-keyshortcuts={
-                                props.mobile ? "Shift+F10" : undefined
-                              }
-                              onPointerDown={threadPress.onPointerDown}
-                              onPointerMove={threadPress.onPointerMove}
-                              onPointerUp={threadPress.onPointerUp}
-                              onPointerCancel={threadPress.onPointerCancel}
-                              onContextMenu={threadPress.onContextMenu}
-                              onKeyDown={threadPress.onKeyDown}
-                              onClick={(event) => {
-                                if (longPress.consumeSuppressedClick(event))
-                                  return
-                                dropPendingOpen()
-                                surfaces.openThread(threadId)
-                                props.onNavigate?.()
-                              }}
-                            >
-                              <ThreadTitle
-                                threadId={threadId}
-                                title={
-                                  sessionById().get(threadId)?.title ||
-                                  t(msg("Chat"))
+                            <div class="bot-row__line">
+                              <button
+                                type="button"
+                                class="bot-row__open"
+                                aria-current={
+                                  !props.mobile &&
+                                  onChat() &&
+                                  threads.activeThreadId() === threadId
+                                    ? "page"
+                                    : undefined
                                 }
-                                streaming={isThreadStreaming(threadId)}
-                              />
-                            </button>
+                                aria-keyshortcuts={
+                                  props.mobile ? "Shift+F10" : undefined
+                                }
+                                onPointerDown={threadPress.onPointerDown}
+                                onPointerMove={threadPress.onPointerMove}
+                                onPointerUp={threadPress.onPointerUp}
+                                onPointerCancel={threadPress.onPointerCancel}
+                                onContextMenu={threadPress.onContextMenu}
+                                onKeyDown={threadPress.onKeyDown}
+                                onClick={(event) => {
+                                  if (longPress.consumeSuppressedClick(event))
+                                    return
+                                  dropPendingOpen()
+                                  surfaces.openThread(threadId)
+                                  props.onNavigate?.()
+                                }}
+                              >
+                                <ThreadTitle
+                                  threadId={threadId}
+                                  title={
+                                    sessionById().get(threadId)?.title ||
+                                    t(msg("Chat"))
+                                  }
+                                  streaming={isThreadStreaming(threadId)}
+                                />
+                              </button>
+                            </div>
                           </li>
                         )
                       }}

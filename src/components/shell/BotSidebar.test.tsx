@@ -894,6 +894,38 @@ describe("BotSidebar", () => {
     expect(screen.getAllByText("pinned")).toHaveLength(2)
   })
 
+  it.each(["chat", "archived", "mobile"])(
+    "marks only the open filed chat current on desktop (%s)",
+    (mode) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        {
+          id: "s1",
+          name: "Work",
+          position: 0,
+          agentIds: ["ops"],
+          threadIds: ["filed", "other"],
+        },
+      ]
+      mocks.sessions = ["filed", "other"].map((id) =>
+        thread(id, { agentId: "ops" })
+      )
+      mocks.activeThreadId = "filed"
+      mocks.surface = mode === "archived" ? "archived" : "chat"
+      try {
+        render(() => <BotSidebar mobile={mode === "mobile"} />)
+        const row = screen.getByText("filed").closest("button")
+        if (mode === "chat") expect(row).toHaveAttribute("aria-current", "page")
+        else expect(row).not.toHaveAttribute("aria-current")
+        expect(screen.getByText("other").closest("button")).not.toHaveAttribute(
+          "aria-current"
+        )
+      } finally {
+        mocks.surface = "chat"
+      }
+    }
+  )
+
   it("fills recent slots after excluding filed chats", () => {
     mocks.agentsAvailable = true
     mocks.sections = [
