@@ -872,7 +872,7 @@ describe("ThreadProvider", () => {
     await rename
     expect(queryClient.getQueryState(recentKey())?.isInvalidated).toBe(true)
     expect(queryClient.getQueryData(recentKey())).toMatchObject({
-      pages: [{ items: [{ title: "Work" }] }],
+      pages: [{ items: [{ title: "Saved in old graph" }] }],
     })
     flush()
     expect(
@@ -4524,6 +4524,156 @@ describe("ThreadProvider", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe("title and status edits show before the PATCH returns", () => {
+    const deferPatches = () => {
+      const settle: ((ok: boolean) => void)[] = []
+      threadMocks.fetchWithDittoHeaders.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            settle.push((ok) => resolve({ ok }))
+          })
+      )
+      return settle
+    }
+    const row = (
+      threads: ReturnType<typeof renderThreadProvider>,
+      id: string
+    ) =>
+      threads()
+        .sessions()
+        .find((session) => session.id === id)
+    const lane = () =>
+      queryClient
+        .getQueryData<{ pages: { items: Session[] }[] }>(recentKey())!
+        .pages[0]!.items.map((item) => `${item.id}:${item.status}`)
+
+    it("shows a new title at once and returns to the last saved one (DITTO-3144)", async () => {
+      const settle = deferPatches()
+      const threads = renderThreadProvider(() => true)
+      threads().registerThreadMetadata(makeSession("child"))
+      flush()
+
+      const first = threads().updateThread("child", { title: "First" })
+      expect(row(threads, "child")?.title).toBe("First")
+      const second = threads().updateThread("child", { title: "Second" })
+      expect(row(threads, "child")?.title).toBe("Second")
+
+      // An older failure leaves the newer title alone. A newer failure must
+      // not bring back "First", which was never saved.
+      settle[0]!(false)
+      await expect(first).rejects.toThrow("Failed to update thread")
+      flush()
+      expect(row(threads, "child")?.title).toBe("Second")
+      settle[1]!(false)
+      await expect(second).rejects.toThrow("Failed to update thread")
+      flush()
+      expect(row(threads, "child")?.title).toBe("Work")
+    })
+
+    it("keeps the newer title when an older rename is saved after it was typed", async () => {
+      const settle = deferPatches()
+      const threads = renderThreadProvider(() => true)
+      threads().registerThreadMetadata(makeSession("child"))
+      flush()
+      const first = threads().updateThread("child", { title: "First" })
+      const second = threads().updateThread("child", { title: "Second" })
+      settle[0]!(true)
+      await first
+      flush()
+      expect(row(threads, "child")?.title).toBe("Second")
+      settle[1]!(false)
+      await expect(second).rejects.toThrow("Failed to update thread")
+      flush()
+      expect(row(threads, "child")?.title).toBe("First")
+    })
+
+    it("never shows a blank title", async () => {
+      const settle = deferPatches()
+      const threads = renderThreadProvider(() => true)
+      threads().registerThreadMetadata(makeSession("child"))
+      flush()
+      const rename = threads().updateThread("child", { title: "   " })
+      expect(row(threads, "child")?.title).toBe("Work")
+      settle[0]!(false)
+      await expect(rename).rejects.toThrow("Failed to update thread")
+    })
+
+    it("archives at once, comes back on failure, and Undo puts the row back where it was (DITTO-3143)", async () => {
+      const settle = deferPatches()
+      const rows = ["one", "two", "three"].map((id) => makeSession(id))
+      let served = rows
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (urlFactory: unknown) => {
+          const url =
+            typeof urlFactory === "function"
+              ? String(urlFactory())
+              : String(urlFactory)
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          return sidebarListResponse(served)
+        }
+      )
+      const threads = renderThreadProvider()
+      await waitFor(() =>
+        expect(lane()).toEqual(["one:active", "two:active", "three:active"])
+      )
+
+      const failed = threads().updateThread("two", {
+        status: "archived",
+        pinned: false,
+      })
+      expect(lane()[1]).toBe("two:archived")
+      settle[0]!(false)
+      await expect(failed).rejects.toThrow("Failed to update thread")
+      expect(lane()[1]).toBe("two:active")
+
+      const archive = threads().updateThread("two", {
+        status: "archived",
+        pinned: false,
+      })
+      served = rows.filter((item) => item.id !== "two")
+      settle[1]!(true)
+      await archive
+      await waitFor(() =>
+        expect(lane()).toEqual(["one:active", "three:active"])
+      )
+
+      const undo = threads().updateThread("two", {
+        status: "active",
+        pinned: false,
+      })
+      expect(lane()).toEqual(["one:active", "two:active", "three:active"])
+      settle[2]!(false)
+      await expect(undo).rejects.toThrow("Failed to update thread")
+      // Hidden again: the sidebar leaves archived rows out.
+      expect(lane()).toEqual(["one:active", "two:archived", "three:active"])
+    })
+
+    it("rolls back in the space the edit was made in, not the one now open", async () => {
+      const settle = deferPatches()
+      const original = makeSession("remote")
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([original])],
+        pageParams: [""],
+      })
+      const threads = renderThreadProvider(() => true)
+      const archive = threads().updateThread("remote", { status: "archived" })
+      expect(lane()).toEqual(["remote:archived"])
+      threadMocks.activeKgID.mockReturnValue("other")
+      threadMocks.resetGraphState()
+      threads().registerThreadMetadata({ ...original, title: "Other space" })
+      settle[0]!(false)
+      await expect(archive).rejects.toThrow("Failed to update thread")
+      flush()
+      expect(lane()).toEqual(["remote:active"])
+      expect(row(threads, "remote")).toMatchObject({
+        title: "Other space",
+        status: "active",
+      })
+      threadMocks.activeKgID.mockReturnValue("")
+    })
   })
 
   it("updates pinned state optimistically before PATCH returns and confirms on success (DITTO-3142)", async () => {
