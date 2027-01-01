@@ -77,6 +77,18 @@ function makeGoogleApp(slug: string, name: string): ComposioApp {
   }
 }
 
+function expectWrappingAction(button: HTMLElement | null) {
+  expect
+    .soft(button)
+    .toHaveClass(
+      "h-auto",
+      "min-h-11",
+      "max-w-full",
+      "whitespace-normal",
+      "wrap-anywhere"
+    )
+}
+
 describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
   const originalLocation = window.location
   const originalDesktop = window.dittoDesktop
@@ -124,6 +136,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     const disclose = screen.getByRole("button", {
       name: "Connect a service on its own",
     })
+    expectWrappingAction(disclose)
     disclose.focus()
     await fireEvent.click(disclose)
     flush()
@@ -221,15 +234,20 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     const upgrade = () =>
       screen.queryByRole("button", { name: "Connect all of Google" })
     expect(upgrade()).toBeTruthy()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Keep individual services" })
-    )
+    expectWrappingAction(upgrade())
+    const keep = screen.getByRole("button", {
+      name: "Keep individual services",
+    })
+    expectWrappingAction(keep)
+    fireEvent.click(keep)
     flush()
     expect(upgrade()).toBeNull()
     expect(screen.getByText("Gmail")).toBeTruthy()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Show one sign-in for all of Google" })
-    )
+    const show = screen.getByRole("button", {
+      name: "Show one sign-in for all of Google",
+    })
+    expectWrappingAction(show)
+    fireEvent.click(show)
     flush()
     expect(upgrade()).toBeTruthy()
     expect(mocks.connectMutate).not.toHaveBeenCalled()

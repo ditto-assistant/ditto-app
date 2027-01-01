@@ -78,6 +78,8 @@ import { Skeleton } from "../ui/skeleton"
  */
 const NATIVE_CONNECTED_CHECKS = 3
 const NATIVE_CONNECTED_CHECK_INTERVAL_MS = 1_000
+const serviceActionClass =
+  "h-auto min-h-11 max-w-full wrap-anywhere whitespace-normal"
 
 export const useGoogleWorkspaceBundle = () => {
   const catalog = useComposioApps(() => ({
@@ -546,6 +548,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
                   <Button
                     type="button"
                     variant="ghost"
+                    class={serviceActionClass}
                     onClick={() => setKeepIndividual(false)}
                   >
                     <T>Show one sign-in for all of Google</T>
@@ -576,7 +579,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
                 </Show>
                 <Button
                   type="button"
-                  class="min-h-11"
+                  class={serviceActionClass}
                   disabled={running() || selectedApps().length > 0}
                   onClick={() => runConnect([GOOGLE_SUPER_SLUG])}
                 >
@@ -596,6 +599,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
                   <Button
                     type="button"
                     variant="ghost"
+                    class={serviceActionClass}
                     disabled={running()}
                     onClick={() => setKeepIndividual(true)}
                   >
@@ -616,7 +620,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
               <Button
                 type="button"
                 variant="ghost"
-                class="min-h-11"
+                class={serviceActionClass}
                 onClick={() => {
                   setShowIndividual(true)
                   queueMicrotask(() => individualHeading?.focus())
