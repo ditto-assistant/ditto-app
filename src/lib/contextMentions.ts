@@ -71,16 +71,22 @@ export const legacyMainAgentMentions = (
  * (where plain text survives in storage, while in-memory `composerMentions`
  * resets). Longest display token matches first so `@Research Assistant` beats
  * `@Research`.
+ *
+ * `committed` are the mentions already picked. They keep their own text, so a
+ * same-named agent never takes one over, and none is found inside one.
  */
 export const rehydrateDisplayMentions = (
   message: string,
   candidates: ReadonlyArray<{
     displayToken: string
     mention: PromptContextMention
-  }>
+  }>,
+  committed: readonly ComposerContextMention[] = []
 ): ComposerContextMention[] => {
   if (!message.includes("@") || candidates.length === 0) return []
-  const sorted = [...candidates]
+  const picked = new Set<unknown>(committed)
+  // The sort is stable: of two equal texts, the picked one comes first.
+  const sorted = [...committed, ...candidates]
     .filter((c) => c.displayToken.startsWith("@") && c.displayToken.length > 1)
     .sort((a, b) => b.displayToken.length - a.displayToken.length)
   const found: ComposerContextMention[] = []
@@ -114,6 +120,7 @@ export const rehydrateDisplayMentions = (
       if (validBefore && validAfter) {
         seen.add(key)
         occupied.push([idx, end])
+        if (picked.has(item)) continue
         found.push({
           mention: item.mention,
           displayToken: item.displayToken,
@@ -162,6 +169,12 @@ export const workflowForMention = <T extends { id: string; name: string }>(
   )
   return sameId.length === 1 ? sameId[0] : undefined
 }
+
+/** The agent a sent `@agent:` mention stands for, by the id its token ends in. */
+export const agentForMention = <T extends { id: string }>(
+  mentionId: string,
+  agents: readonly T[]
+): T | undefined => agents.find(({ id }) => mentionId.endsWith(`--${id}`))
 
 export interface ComposerContextMention {
   mention: PromptContextMention

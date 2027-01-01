@@ -69,6 +69,12 @@ const workflowNames = vi.hoisted(() => ({
 vi.mock("@/hooks/useWorkflowMentionName", () => ({
   useWorkflowMentionName: (id: () => string) => () => workflowNames.value[id()],
 }))
+const agentNames = vi.hoisted(() => ({
+  value: {} as Record<string, string>,
+}))
+vi.mock("@/hooks/useAgentMentionName", () => ({
+  useAgentMentionName: (id: () => string) => () => agentNames.value[id()],
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: copyTextToClipboardMock,
 }))
@@ -1261,6 +1267,20 @@ describe("memory references in history", () => {
     expect(chips[0]).toHaveAttribute("aria-label", `Workflow: ${name}`)
     // One that can't be read keeps the name its token holds.
     expect(chips[1].textContent).toBe("Gone")
+  })
+
+  it("shows a sent agent mention under the agent's own name", async () => {
+    const token = "qa-test-0101-chat--agent-1"
+    const name = "QA test 0101 (chat) & <co>"
+    agentNames.value = { [token]: name }
+    const { container } = render(() => (
+      <MarkdownRenderer>{`Ask @agent:${token} or @agent:gone-bot--agent-2`}</MarkdownRenderer>
+    ))
+    const chips = container.querySelectorAll(".integration-mention-agent")
+    await waitFor(() => expect(chips[0].textContent).toBe(`@${name}`))
+    expect(chips[0]).toHaveAttribute("aria-label", `Agent: ${name}`)
+    // One that can't be read keeps the name its token holds.
+    expect(chips[1].textContent).toBe("@Gone Bot")
   })
 
   it("renders a sent @memory token as a titled chip linking to its share", async () => {

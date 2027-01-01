@@ -49,6 +49,7 @@ import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
 import { TypedTextTokenizer } from "@/lib/typedMarkdown"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
+import { useAgentMentionName } from "@/hooks/useAgentMentionName"
 import { useWorkflowMentionName } from "@/hooks/useWorkflowMentionName"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
@@ -631,29 +632,33 @@ function MarkdownMemoryMention(props: {
   return null
 }
 
-/** Names rendered workflow mentions in place; renders nothing itself. */
-function MarkdownWorkflowMention(props: {
+/**
+ * Names rendered agent or workflow mentions in place; renders nothing itself.
+ */
+function MarkdownNamedMention(props: {
+  kind: "agent" | "workflow"
   mentionId: string
+  name: string | undefined
   container: () => HTMLDivElement | undefined
   /** The rendered blocks: when they change, the labels are written again. */
   blocks: readonly string[]
 }) {
-  const name = useWorkflowMentionName(() => props.mentionId)
   createEffect(
     () => ({
       blocks: props.blocks,
       display: resolveContextMentionDisplay(
-        "workflow",
+        props.kind,
         props.mentionId,
-        name()
+        props.name
       ),
       container: props.container(),
     }),
     ({ display, container }) => {
       container
-        ?.querySelectorAll<HTMLElement>("[data-workflow-mention]")
+        ?.querySelectorAll<HTMLElement>(`[data-${display.kind}-mention]`)
         .forEach((chip) => {
-          if (chip.dataset.workflowMention !== display.id) return
+          if (chip.getAttribute(`data-${display.kind}-mention`) !== display.id)
+            return
           const text = chip.querySelector("[data-ditto-link-label]")
           if (text) text.textContent = display.label
           chip.setAttribute("aria-label", display.accessibleLabel)
@@ -662,6 +667,38 @@ function MarkdownWorkflowMention(props: {
     }
   )
   return null
+}
+
+interface NamedMentionProps {
+  mentionId: string
+  container: () => HTMLDivElement | undefined
+  blocks: readonly string[]
+}
+
+function MarkdownWorkflowMention(props: NamedMentionProps) {
+  const name = useWorkflowMentionName(() => props.mentionId)
+  return (
+    <MarkdownNamedMention
+      kind="workflow"
+      mentionId={props.mentionId}
+      name={name()}
+      container={props.container}
+      blocks={props.blocks}
+    />
+  )
+}
+
+function MarkdownAgentMention(props: NamedMentionProps) {
+  const name = useAgentMentionName(() => props.mentionId)
+  return (
+    <MarkdownNamedMention
+      kind="agent"
+      mentionId={props.mentionId}
+      name={name()}
+      container={props.container}
+      blocks={props.blocks}
+    />
+  )
 }
 
 // marked v18 removed its cleanUrl step, so hrefs reach the renderer verbatim —
@@ -870,10 +907,10 @@ marked.use({
         if (display.href) {
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
         }
-        // MarkdownWorkflowMention gives it the workflow's real name: the token
-        // only holds a simplified one.
-        if (kind === "workflow")
-          return `<span class="context-mention integration-mention integration-mention-workflow" data-workflow-mention="${escapeHtmlAttribute(id)}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></span>`
+        // MarkdownNamedMention gives it the agent's or workflow's real name:
+        // the token only holds a simplified one.
+        if (kind === "workflow" || kind === "agent")
+          return `<span class="context-mention integration-mention integration-mention-${kind}" data-${kind}-mention="${escapeHtmlAttribute(id)}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></span>`
         const classKind = kind === "mcp_server" ? "mcp" : kind
         return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
       }
@@ -1459,6 +1496,10 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
     "data-workflow-mention",
     (node) => node.dataset.workflowMention!
   )
+  const agentMentionIds = mentionIds(
+    "data-agent-mention",
+    (node) => node.dataset.agentMention!
+  )
   const fileMentionIds = mentionIds(
     "data-context-file-id",
     (node) => node.dataset.contextFileId!
@@ -1658,6 +1699,15 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
         <For each={workflowMentionIds()}>
           {(mentionId) => (
             <MarkdownWorkflowMention
+              mentionId={mentionId}
+              container={() => contentElement}
+              blocks={blocks()}
+            />
+          )}
+        </For>
+        <For each={agentMentionIds()}>
+          {(mentionId) => (
+            <MarkdownAgentMention
               mentionId={mentionId}
               container={() => contentElement}
               blocks={blocks()}
