@@ -52,6 +52,7 @@ type Entry = {
   actorName?: string
   from?: string
   to?: string
+  via?: string
   commentId?: string
   editedAt?: string
 }
@@ -70,6 +71,14 @@ const HISTORY: Entry[] = [
     actorUid: "sim-member-unnamed",
     field: "due",
     to: "2026-11-20",
+  },
+  {
+    at: "2026-11-14T10:15:00.000Z",
+    actorUid: SIMULATOR_USER_ID,
+    field: "due",
+    from: "2026-11-20T12:00:00Z",
+    to: "2026-11-27T12:00:00Z",
+    via: "agent",
   },
   {
     at: "2026-11-14T11:30:00.000Z",

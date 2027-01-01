@@ -1,5 +1,6 @@
 import type { TodoEvent } from "@/api/todos"
 import { msg } from "@/i18n"
+import { dueLabel } from "@/lib/todoDueDate"
 
 type Translate = (text: string, vars?: Record<string, string>) => string
 
@@ -37,12 +38,23 @@ export function todoEventActor(
   t: Translate
 ): string | undefined {
   if (event.actorUid) {
-    if (event.actorUid === viewerUid) return t(msg("You"))
-    return event.actorName || t(msg("Someone"))
+    const name =
+      event.actorUid === viewerUid
+        ? t(msg("You"))
+        : event.actorName || t(msg("Someone"))
+    return event.via === "agent"
+      ? t(msg("{{name}}, with an agent"), { name })
+      : name
   }
   // Ditto adds these itself, from a saved memory.
   if (event.field === "created" && event.to === "extracted") return "Ditto"
 }
+
+/**
+ * The day as the card shows it. Entries from before DITTO-5202 keep only the
+ * server's calendar day, which can differ from the card's, so they give none.
+ */
+const eventDue = (value: string) => (value.includes("T") ? dueLabel(value) : "")
 
 /**
  * What changed, in words that read after any actor's name. The backend's
@@ -76,12 +88,22 @@ export function todoEventText(event: TodoEvent, t: Translate): string {
       })
     case "project":
       return t(msg("Changed the key from {{from}} to {{to}}"), { from, to })
-    // The event keeps the server's calendar day, which can differ from the day
-    // the card shows, so the dates are left out.
-    case "due":
-      if (!from) return t(msg("Set the due date"))
+    case "due": {
+      const before = eventDue(from)
+      const after = eventDue(to)
       if (!to) return t(msg("Removed the due date"))
-      return t(msg("Changed the due date"))
+      if (!from)
+        return after
+          ? t(msg("Set the due date to {{date}}"), { date: after })
+          : t(msg("Set the due date"))
+      // Only the time of day can change, too.
+      return before && after && before !== after
+        ? t(msg("Changed the due date from {{from}} to {{to}}"), {
+            from: before,
+            to: after,
+          })
+        : t(msg("Changed the due date"))
+    }
     // Parents are recorded by internal ID only.
     case "parent":
       if (!from) return t(msg("Added a parent to-do"))

@@ -41,6 +41,12 @@ it("leaves nothing behind once the text is cleared", async () => {
   expect(sessionStorage.getItem(KEY)).toBeNull()
 })
 
+it("still opens an edit kept before it had a due date", async () => {
+  const edit = { title: "x", notes: "y", base: { title: "a", notes: "y" } }
+  sessionStorage.setItem(KEY, JSON.stringify({ "alice/a": { edit } }))
+  expect((await load()).todoDraft("alice", "a")).toEqual({ edit })
+})
+
 it.each([
   "not json",
   "[]",
