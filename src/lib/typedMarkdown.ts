@@ -21,13 +21,22 @@ export function opensTypedEmphasis(before: string): boolean {
 
 const literal = (raw: string): Tokens.Text => ({ type: "text", raw, text: raw })
 
-// marked ends a paragraph at an indented "# note"; the box shows it as text.
+// What opens a raw HTML block, as marked writes it in its paragraph rule.
+const HTML_BLOCK_START =
+  /\|<\\\/\?\(\?:address\|[^)]*\)\(\?: \+\|\\n\|\\\/\?>\)\|<\(\?:script\|pre\|style\|textarea\|!--\)/g
+
+// marked ends a paragraph at an indented "# note" or an HTML tag, which the box
+// shows as text. Of numbered lines it ends one only at "1."; the box starts a
+// list at any number, as in a countdown.
 const paragraphRules = new WeakMap<RegExp, RegExp>()
 const typedParagraph = (rule: RegExp) => {
   let typed = paragraphRules.get(rule)
   if (!typed) {
     typed = new RegExp(
-      rule.source.replaceAll(" {0,3}#{1,6}", "#{1,6}"),
+      rule.source
+        .replaceAll(" {0,3}#{1,6}", "#{1,6}")
+        .replaceAll("|1[.)])", "|\\d{1,9}[.)])")
+        .replace(HTML_BLOCK_START, ""),
       rule.flags
     )
     paragraphRules.set(rule, typed)
@@ -50,6 +59,18 @@ export class TypedTextTokenizer extends Tokenizer {
   // "Total" over "---" is a line of text and a rule.
   override lheading(): undefined {
     return undefined
+  }
+
+  // A typed tag is text, as in "what does <br> do?".
+  override html(): undefined {
+    return undefined
+  }
+
+  override tag(src: string) {
+    const raw = super.tag(src)?.raw
+    this.lexer.state.inLink = false
+    this.lexer.state.inRawBlock = false
+    return raw ? (literal(raw) as unknown as Tokens.Tag) : undefined
   }
 
   override paragraph(src: string) {
@@ -87,4 +108,9 @@ export class TypedTextTokenizer extends Tokenizer {
     const token = super.escape(src)
     return token && (literal(token.raw) as unknown as Tokens.Escape)
   }
+}
+
+/** A numbered item's marker as typed ("5." or "5)"), from the item's source. */
+export function typedListMarker(raw: string): string | undefined {
+  return /^\s*(\d{1,9}[.)])/.exec(raw)?.[1]
 }

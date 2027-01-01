@@ -51,6 +51,11 @@ describe("typed text in a sent message", () => {
     "my_test_name.md",
     "Q1*, Q2*",
     "C:\\temp\\new",
+    "What does &nbsp; or &lt;br&gt; mean in &quot;a&nbsp;b&quot;?",
+    "AT&T, R&D; &amp; &copy; &#39;",
+    "What does <br> do in <b>this</b>, or </div>?",
+    "<div>one</div>",
+    '<span style="color:red">red</span>',
   ])("shows and edits %s as typed", (text) => {
     expect(sent(text).textContent?.trim()).toBe(text)
     expect(sent(text).querySelector("em, strong, del")).toBeNull()
@@ -87,6 +92,50 @@ describe("typed text in a sent message", () => {
     expect(sent(text).querySelector("pre, h1")).toBeNull()
     for (const line of sent(text).children)
       expect(line.className).toBe("typed-text")
+  })
+
+  const markers = (text: string) =>
+    [...sent(text).querySelectorAll("li")].map((item) => [
+      item.style.listStyleType.replace(/["']/g, "") || `${item.value}. `,
+      item.textContent?.trim(),
+    ])
+
+  it.each([
+    ["2. yes\n5. no\n9. maybe", ["2. ", "5. ", "9. "]],
+    ["1) yes\n3) no", ["1) ", "3) "]],
+    ["Countdown:\n3. three\n2. two\n1. one", ["3. ", "2. ", "1. "]],
+    ["01. a\n02. b", ["01. ", "02. "]],
+    ["- q\n  4. a\n  7. b", ["4. ", "7. "]],
+    ["2. yes\n\n5. no", ["2. ", "5. "]],
+  ])("keeps the numbers of %j", (text, expected) => {
+    const numbered = markers(text).filter(([, line]) => !line?.startsWith("q"))
+    expect(numbered.map(([marker]) => marker)).toEqual(expected)
+  })
+
+  it("makes room for long numbers", () => {
+    const list = sent("It was\n1986. What a year").querySelector("ol")
+    expect(list?.style.paddingLeft).toBe("3.3em")
+    expect(sent("10. a").querySelector("ol")?.style.paddingLeft).toBe("")
+  })
+
+  it("keeps lines with tags in one paragraph", () => {
+    expect(lines("one\n<div>\ntwo")).toEqual(["one", "&lt;div&gt;", "two"])
+    expect(sent("one\n<div>\ntwo").children).toHaveLength(1)
+  })
+
+  it("keeps codes in a link's label", () => {
+    const text = "see [a &amp; b](https://example.com/x) now"
+    expect(sent(text).querySelector("a")?.textContent).toBe("a &amp; b")
+  })
+
+  it("reads lists, codes and tags as Markdown when nobody typed them", () => {
+    const list = sent("2. a\n5. b", false).querySelector("ol")
+    expect(list?.outerHTML).toBe(
+      '<ol start="2">\n<li>a</li>\n<li>b</li>\n</ol>'
+    )
+    expect(sent("&amp; <b>x</b>", false).innerHTML).toBe(
+      "<p>&amp; <b>x</b></p>\n"
+    )
   })
 
   it("keeps lines under a list item apart", () => {
