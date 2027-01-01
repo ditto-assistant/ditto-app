@@ -24506,5 +24506,19 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Couldn't move this workflow": "无法迁移此工作流",
+  "Ditto can't confirm that “{{workflow}}” uses this Google account today. After the move, it reads and writes in {{account}}.": "Ditto 无法确认“{{workflow}}”目前使用的是此 Google 账号。迁移后，它将在 {{account}} 中读取和写入。",
+  "Edit by hand": "手动编辑",
+  "Move": "迁移",
+  "Move a workflow to your one Google sign-in. Ditto rewrites its steps, tries it without sending or changing anything, and saves it only if the try passes.": "将工作流迁移到您的统一 Google 登录。Ditto 会改写其步骤，在不发送或更改任何内容的情况下试运行，并仅在试运行通过后保存。",
+  "Move {{name}}": "迁移 {{name}}",
+  "Moved to your one Google sign-in": "已迁移到您的统一 Google 登录",
+  "Nothing was changed.": "未做任何更改。",
+  "Rewriting its steps…": "正在改写步骤…",
+  "The try didn't pass.": "试运行未通过。",
+  "Trying it. Keep this open for a minute or two…": "正在试运行，请保持此窗口打开一两分钟…",
+  "Workflows on older connections": "使用旧连接的工作流",
+  "You've used today's 5 workflow tries. Try again tomorrow.": "您已用完今天的 5 次工作流试运行。请明天再试。",
+  "your connected Google account": "您已连接的 Google 账号"
 }

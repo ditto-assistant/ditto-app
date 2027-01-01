@@ -32,6 +32,8 @@ vi.mock("@/components/apps/ConnectionReach", () => ({
     <p data-testid="history-reach">{props.app}</p>
   ),
 }))
+// Tested on its own (OlderGoogleUses.test.tsx); it reads the API.
+vi.mock("./OlderGoogleUses", () => ({ OlderGoogleUses: () => null }))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: vi.fn(),
   useConnectComposioApp: () => ({

@@ -24506,5 +24506,19 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Couldn't move this workflow": "Dieser Workflow konnte nicht verschoben werden",
+  "Ditto can't confirm that “{{workflow}}” uses this Google account today. After the move, it reads and writes in {{account}}.": "Ditto kann nicht bestätigen, dass „{{workflow}}“ derzeit dieses Google-Konto nutzt. Nach dem Umzug liest und schreibt der Workflow in {{account}}.",
+  "Edit by hand": "Von Hand bearbeiten",
+  "Move": "Verschieben",
+  "Move a workflow to your one Google sign-in. Ditto rewrites its steps, tries it without sending or changing anything, and saves it only if the try passes.": "Verschiebe einen Workflow zu deiner einen Google-Anmeldung. Ditto schreibt seine Schritte um, probiert ihn aus, ohne etwas zu senden oder zu ändern, und speichert ihn nur, wenn der Versuch gelingt.",
+  "Move {{name}}": "{{name}} verschieben",
+  "Moved to your one Google sign-in": "Zu deiner einen Google-Anmeldung verschoben",
+  "Nothing was changed.": "Es wurde nichts geändert.",
+  "Rewriting its steps…": "Schritte werden umgeschrieben…",
+  "The try didn't pass.": "Der Versuch ist nicht gelungen.",
+  "Trying it. Keep this open for a minute or two…": "Wird ausprobiert. Lass dies ein bis zwei Minuten geöffnet…",
+  "Workflows on older connections": "Workflows mit älteren Verbindungen",
+  "You've used today's 5 workflow tries. Try again tomorrow.": "Du hast die 5 Workflow-Versuche für heute verbraucht. Versuche es morgen erneut.",
+  "your connected Google account": "dein verbundenes Google-Konto"
 }
