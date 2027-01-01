@@ -99513,6 +99513,18 @@
     "When you leave Fusion and return to Auto, your saved reasoning level is restored. The composer waits until it can identify the active model before showing model or reasoning choices.": {
       "hash": "ceac4ed3073cdae3",
       "source": "When you leave Fusion and return to Auto, your saved reasoning level is restored. The composer waits until it can identify the active model before showing model or reasoning choices."
+    },
+    "Avoid blocks during Discord sign-in": {
+      "hash": "616756e8a6f0a5de",
+      "source": "Avoid blocks during Discord sign-in"
+    },
+    "Connect to Discord more reliably": {
+      "hash": "a269067d1b1a19d8",
+      "source": "Connect to Discord more reliably"
+    },
+    "QR sign-in and Discord requests in Ditto Desktop are more reliable, helping you connect when Discord's security checks would otherwise block the connection.": {
+      "hash": "065ff66a51256a2e",
+      "source": "QR sign-in and Discord requests in Ditto Desktop are more reliable, helping you connect when Discord's security checks would otherwise block the connection."
     }
   }
 }
