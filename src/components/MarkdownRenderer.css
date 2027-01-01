@@ -1529,6 +1529,16 @@
   overflow-wrap: anywhere;
 }
 
+/* The divider row (":---:", "---:") reaches the cells as `align`, which the
+   text-align above would otherwise override. */
+.markdown-content table:not(.markdown-table) :is(th, td)[align="center"] {
+  text-align: center;
+}
+
+.markdown-content table:not(.markdown-table) :is(th, td)[align="right"] {
+  text-align: right;
+}
+
 .markdown-content table:not(.markdown-table) th {
   color: var(--foreground);
   font-size: 0.78rem;
