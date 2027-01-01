@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Play music from the Desktop launcher",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start a song or playlist by name",
+          "description": "Ask the launcher to play a song or playlist by name, without leaving what you’re doing. If the music app can’t start a playlist, the launcher lets you know and returns you to your request."
+        }
+      ]
+    }
+  ]
+}
