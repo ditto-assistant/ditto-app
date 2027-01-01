@@ -4,7 +4,7 @@ import { msg, T, useT } from "@/i18n"
 import { GOOGLE_PRODUCTS, GOOGLE_SUPER_SLUG } from "@/lib/googleProductMentions"
 import { Button } from "../ui/button"
 import ConnectionAccountIdentity from "./ConnectionAccountIdentity"
-import type { GoogleAccountGroup } from "./googleAccounts"
+import type { GoogleAccountGroup } from "./googleAccountGroups"
 
 /** The person's Google accounts, each once, with every connection to it. */
 export const GoogleAccounts: Component<{
