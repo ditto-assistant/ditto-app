@@ -60,6 +60,20 @@ describe("useWorkflowCallersWarning", () => {
     expect(await slow).toBe(unchecked)
   })
 
+  it("asks about the workflow pressed last when two are checked at once", async () => {
+    let answer!: (value: unknown) => void
+    mocks.callers.mockReturnValueOnce(new Promise((r) => (answer = r)))
+    const { result: check } = renderHook(() => useWorkflowCallersWarning())
+    const first = check("a")
+    mocks.callers.mockResolvedValueOnce(named("Parent of B"))
+    const second = check("b")
+    answer(named("Parent of A"))
+    expect(await first).toBeNull()
+    expect(await second).toBe(
+      '"Parent of B" runs it as a step and will fail without it.'
+    )
+  })
+
   it("asks nothing for a second press, or after the page is gone", async () => {
     let answer!: (value: unknown) => void
     mocks.callers.mockReturnValueOnce(new Promise((r) => (answer = r)))

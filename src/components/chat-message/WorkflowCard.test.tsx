@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   setEnabled: vi.fn(),
   runNow: vi.fn(),
   deleteRecipe: vi.fn(),
-  callersWarning: "",
+  callersWarning: "" as string | Promise<string>,
   deleteAutomation: vi.fn(),
   notifyError: vi.fn(),
   editorBroken: false,
@@ -668,6 +668,37 @@ describe("WorkflowCard", () => {
         await screen.findByText(/"Parent" runs it as a step\./)
       ).toBeVisible()
       expect(mocks.deleteRecipe).not.toHaveBeenCalled()
+      mocks.callersWarning = ""
+    })
+
+    it("asks nothing when the card shows another workflow by the time it knows", async () => {
+      let answer!: (warning: string) => void
+      mocks.callersWarning = new Promise((resolve) => (answer = resolve))
+      const cardFor = (recipeId: string) =>
+        WorkflowCardSchema.parse({
+          kind: "workflow_card",
+          recipeId,
+          name: "Pending Promises",
+          state: "manual",
+        })
+      const [card, setCard] = createSignal(cardFor("r1"))
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <WorkflowCard card={card()} />
+        </QueryClientProvider>
+      ))
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      setCard(cardFor("r2"))
+      flush()
+      answer('"Parent" runs it as a step.')
+      // The check, then the card's own handler behind it.
+      await mocks.callersWarning
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      flush()
+      expect(screen.queryByText(/runs it as a step/)).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: /Delete workflow/ })
+      ).toBeNull()
       mocks.callersWarning = ""
     })
 

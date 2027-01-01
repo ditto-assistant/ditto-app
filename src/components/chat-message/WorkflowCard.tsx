@@ -185,8 +185,10 @@ export const WorkflowCard: Component<{
   const callersWarning = useWorkflowCallersWarning()
   const [brokenCallers, setBrokenCallers] = createSignal("")
   const askToDelete = async () => {
+    const scope = recipeScope()
     const warning = await callersWarning(props.card.recipeId)
-    if (warning === null) return
+    // The card may show another workflow by now, which Delete would act on.
+    if (warning === null || recipeScope() !== scope) return
     setBrokenCallers(warning)
     setConfirmingDelete(true)
   }

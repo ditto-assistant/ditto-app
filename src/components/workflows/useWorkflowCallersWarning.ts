@@ -41,12 +41,14 @@ export function callersWarning(
 /**
  * Asks the server which workflows run one as a step, for the question before a
  * delete. Resolves to the warning ("" for none), or to null when there is
- * nothing to ask any more: a check is already on its way, or the page is gone.
+ * nothing to ask any more: this check is already on its way, Delete was pressed
+ * on another workflow since, or the page is gone.
  */
 export function useWorkflowCallersWarning() {
   const t = useT()
   const { user } = useAuth()
-  let checking = false
+  // The newest check, so two presses never open two questions.
+  let current: { recipeId: string } | undefined
   let gone = false
   onCleanup(() => {
     gone = true
@@ -54,9 +56,10 @@ export function useWorkflowCallersWarning() {
 
   return async (recipeId: string): Promise<string | null> => {
     const uid = user()?.uid
-    if (checking) return null
+    if (current?.recipeId === recipeId) return null
     if (!uid || !recipeId) return ""
-    checking = true
+    const check = { recipeId }
+    current = check
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const res = await Promise.race([
@@ -65,13 +68,13 @@ export function useWorkflowCallersWarning() {
           timer = setTimeout(() => resolve(undefined), CHECK_TIMEOUT_MS)
         }),
       ])
-      if (gone) return null
+      if (gone || current !== check) return null
       return res?.ok
         ? callersWarning(t, res.ok.callers)
         : t(msg("Ditto couldn't check whether other workflows run it."))
     } finally {
       clearTimeout(timer)
-      checking = false
+      if (current === check) current = undefined
     }
   }
 }
