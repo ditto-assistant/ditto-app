@@ -122,6 +122,7 @@ class MockAudioContext {
 }
 
 type MockVadOptions = {
+  redemptionMs: number
   maxSpeechPauseMs: number
   submitUserSpeechOnPause: boolean
   onnxWASMBasePath: string
@@ -141,6 +142,7 @@ type MockVadOptions = {
 }
 
 type MockVad = {
+  setOptions: ReturnType<typeof vi.fn>
   resetSpeech: ReturnType<typeof vi.fn>
   start: ReturnType<typeof vi.fn>
   pause: ReturnType<typeof vi.fn>
@@ -216,6 +218,7 @@ function mockSuccessfulVad(): () => MockVadOptions {
     let activeStream: MediaStream | null = null
     let paused = false
     lastMockVad = {
+      setOptions: vi.fn(),
       resetSpeech: vi.fn(),
       start: vi.fn(async () => {
         if (paused && activeStream && options.resumeStream) {
@@ -310,6 +313,34 @@ describe("useLiveModeAudio", () => {
     cleanup()
   })
 
+  it("waits longer for a speaker who pauses, and keeps that for the next call", async () => {
+    const getOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+    const options = getOptions()
+    expect(options.redemptionMs).toBe(600)
+    const hear = (frames: number, isSpeech: number) => {
+      for (let n = 0; n < frames; n++)
+        void options.onFrameProcessed({ isSpeech }, frame(0.1))
+    }
+
+    void options.onSpeechRealStart()
+    hear(12, 0.9)
+    hear(25, 0.1)
+    void options.onSpeechEnd()
+    expect(lastMockVad?.setOptions).not.toHaveBeenCalled()
+    void options.onSpeechRealStart()
+    hear(12, 0.9)
+    expect(lastMockVad?.setOptions).toHaveBeenCalledExactlyOnceWith({
+      redemptionMs: 1000,
+    })
+
+    audio().stopCapture()
+    await audio().startCapture(handlers)
+    expect(getOptions().redemptionMs).toBe(1000)
+  })
+
   it("falls back to continuous capture when VAD initialization fails", async () => {
     mocks.micVadNew.mockRejectedValue(new Error("missing wasm"))
     const audio = renderLiveModeAudio()
@@ -383,6 +414,7 @@ describe("useLiveModeAudio", () => {
     await vi.waitFor(() => expect(mocks.micVadNew).toHaveBeenCalledOnce())
     audio().stopCapture()
     const vad = {
+      setOptions: vi.fn(),
       resetSpeech: vi.fn(),
       start: vi.fn(),
       pause: vi.fn(),

@@ -2,6 +2,7 @@ import type { MicVAD as InstalledMicVAD } from "@ricky0123/vad-web"
 import type { FrameProcessor as InstalledProcessor } from "@ricky0123/vad-web/dist/frame-processor"
 import { createRequire } from "node:module"
 import { describe, expect, it } from "vitest"
+import { LiveModePauseHold } from "./liveModePauseHold"
 import { LiveModeVadGate } from "./liveModeVadGate"
 
 const require = createRequire(import.meta.url)
@@ -168,5 +169,105 @@ describe("Live Mode speech endpoint with the installed detector", () => {
     expect(f.events.filter((e) => e === "activity_start")).toHaveLength(0)
     expect(f.events.filter((e) => e === "activity_end")).toHaveLength(0)
     expect(f.processor.speaking).toBe(false)
+  })
+})
+
+describe("Live Mode pause hold with the installed detector", () => {
+  const SPEECH = 0.9
+  const QUIET = 0.1
+  const framesFor = (ms: number) => Math.round(ms / 32)
+
+  function pausingSpeaker() {
+    const f = fixture()
+    const hold = new LiveModePauseHold({
+      frameMs: 32,
+      speechThreshold: 0.6,
+      quietThreshold: 0.45,
+    })
+    const count = (type: string) => f.events.filter((e) => e === type).length
+    async function hear(ms: number, probability: number) {
+      for (let n = 0; n < framesFor(ms); n++) {
+        const endsBefore = count("activity_end")
+        await f.frames(1, probability)
+        hold.handleFrame(probability, f.gate.isSpeechActive())
+        f.vad.setOptions({ redemptionMs: hold.holdMs })
+        if (count("activity_end") > endsBefore) hold.endTurn()
+      }
+    }
+    return { hold, hear, ends: () => count("activity_end") }
+  }
+
+  it("still ends a turn after 600 ms for someone who doesn't pause", async () => {
+    const s = pausingSpeaker()
+    for (let turn = 1; turn <= 3; turn++) {
+      await s.hear(1000, SPEECH)
+      await s.hear(540, QUIET)
+      expect(s.ends()).toBe(turn - 1)
+      await s.hear(64, QUIET)
+      expect(s.ends()).toBe(turn)
+      await s.hear(3000, QUIET)
+    }
+    expect(s.hold.holdMs).toBe(600)
+  })
+
+  it("waits through the next pause after cutting a speaker off once", async () => {
+    const s = pausingSpeaker()
+    await s.hear(1000, SPEECH)
+    await s.hear(900, QUIET)
+    expect(s.ends()).toBe(1)
+    await s.hear(1000, SPEECH)
+    await s.hear(900, QUIET)
+    await s.hear(1000, SPEECH)
+    await s.hear(900, QUIET)
+    await s.hear(1000, SPEECH)
+    expect(s.ends()).toBe(1)
+    await s.hear(1500, QUIET)
+    expect(s.ends()).toBe(2)
+  })
+
+  it("never waits longer than 1.5 s", async () => {
+    const s = pausingSpeaker()
+    await s.hear(1000, SPEECH)
+    await s.hear(1470, QUIET)
+    await s.hear(1000, SPEECH)
+    expect(s.hold.holdMs).toBe(1500)
+  })
+
+  it("does not learn from a new turn, a cough or an unaccepted voice", async () => {
+    const s = pausingSpeaker()
+    await s.hear(1000, SPEECH)
+    await s.hear(2500, QUIET)
+    await s.hear(1000, SPEECH)
+    await s.hear(900, QUIET)
+    await s.hear(96, SPEECH)
+    await s.hear(900, QUIET)
+    await s.hear(1000, SPEECH)
+    expect(s.hold.holdMs).toBe(600)
+
+    await s.hear(900, QUIET)
+    for (let n = 0; n < 30; n++) s.hold.handleFrame(SPEECH, false)
+    expect(s.hold.holdMs).toBe(600)
+  })
+
+  it("does not learn from a gap while muted", async () => {
+    const s = pausingSpeaker()
+    await s.hear(1000, SPEECH)
+    await s.hear(700, QUIET)
+    s.hold.forgetCurrentPause()
+    await s.hear(1000, SPEECH)
+    expect(s.hold.holdMs).toBe(600)
+  })
+
+  it("returns to 600 ms once the speaker stops pausing", async () => {
+    const s = pausingSpeaker()
+    await s.hear(1000, SPEECH)
+    await s.hear(900, QUIET)
+    await s.hear(1000, SPEECH)
+    expect(s.hold.holdMs).toBeGreaterThan(1000)
+    for (let turn = 0; turn < 5; turn++) {
+      await s.hear(2500, QUIET)
+      await s.hear(1000, SPEECH)
+    }
+    expect(s.hold.holdMs).toBe(600)
   })
 })
