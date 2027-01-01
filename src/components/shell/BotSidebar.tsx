@@ -938,6 +938,10 @@ export default function BotSidebar(props: {
   })
   const agentName = (agent: ChatAgent) =>
     labels().get(agent.id) ?? baseName(agent)
+  const agentSentenceLabel = (agent: ChatAgent): string => {
+    const base = baseName(agent)
+    return agentNameInSentence(base, agentName(agent).slice(base.length))
+  }
 
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
@@ -1133,7 +1137,7 @@ export default function BotSidebar(props: {
     const kg = agent.kgId || undefined
     if (archivingAgentIds.has(agentId)) return
     // Removing the row can also remove its distinguishing suffix.
-    const name = agentName(agent)
+    const name = agentSentenceLabel(agent)
     archivingAgentIds.add(agentId)
     // A held Enter must not go on to press the control that gets focus next.
     ignoreHeldKey()
@@ -1150,30 +1154,26 @@ export default function BotSidebar(props: {
       archivingAgentIds.delete(agentId)
     }
     leaveAgent()
-    toast.success(
-      t(msg("{{name}} archived"), { name: agentNameInSentence(name) }),
-      {
-        duration: 8_000,
-        action: {
-          label: t(msg("Undo")),
-          onClick: () => {
-            // The toast goes away with its focused button: go to the agent that
-            // comes back.
-            ignoreHeldKey()
-            holdFocusOnAgent([mainThreadOf(agent)], true)
-            void restoreAgent(agentId, kg)
-          },
+    toast.success(t(msg("{{name}} archived"), { name }), {
+      duration: 8_000,
+      action: {
+        label: t(msg("Undo")),
+        onClick: () => {
+          // The toast goes away with its focused button: go to the agent that
+          // comes back.
+          ignoreHeldKey()
+          holdFocusOnAgent([mainThreadOf(agent)], true)
+          void restoreAgent(agentId, kg)
         },
-      }
-    )
+      },
+    })
   }
 
   // Permanent, unlike Archive, so it asks first and names the way to keep it.
   const deleteAgent = (agent: ChatAgent): void => {
     // The answer can come after a switch: bind the write to the agent's Space.
     const kgID = agent.kgId || ""
-    const base = baseName(agent)
-    const name = agentNameInSentence(base, agentName(agent).slice(base.length))
+    const name = agentSentenceLabel(agent)
     // The menu has just given focus back to the row. The dialog takes it next.
     const leaveAgent = planAgentRemoval(agent, true)
     showConfirmationDialog({
