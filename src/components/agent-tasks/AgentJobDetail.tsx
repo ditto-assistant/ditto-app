@@ -414,6 +414,15 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               </p>
             </div>
           </Show>
+          <Show
+            when={props.job.status === "cancelled" && !props.job.errorMessage}
+          >
+            <div class="chat-reply-interrupted" role="status">
+              <p>
+                <T>This task was stopped.</T>
+              </p>
+            </div>
+          </Show>
           <Show when={props.job.status === "completed"}>
             <div class="code-task-results">
               <Show

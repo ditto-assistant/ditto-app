@@ -43646,6 +43646,10 @@
       "hash": "4d0f533e0ca251cc",
       "source": "This task didn't start. Nothing ran, so you can start it again."
     },
+    "This task was stopped.": {
+      "hash": "2749fce2692804e8",
+      "source": "This task was stopped."
+    },
     "Unlink": {
       "hash": "b90108da0bd2b120",
       "source": "Unlink"

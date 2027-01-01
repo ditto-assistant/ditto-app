@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider, LOCALE_STORAGE_KEY } from "@/i18n"
@@ -130,6 +136,18 @@ describe("AgentJobDetail", () => {
   beforeEach(() => {
     HTMLElement.prototype.scrollTo = vi.fn()
     window.scrollTo = vi.fn()
+  })
+
+  it("says in words that a task was stopped, unless an error says more", () => {
+    const stopped = { ...completedAgentJob, status: "cancelled" } as AgentJob
+    renderDetail(stopped)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This task was stopped."
+    )
+    cleanup()
+    renderDetail({ ...stopped, errorMessage: "Ran out of time" } as AgentJob)
+    expect(screen.queryByText("This task was stopped.")).toBeNull()
+    expect(screen.getByRole("alert")).toHaveTextContent("Ran out of time")
   })
 
   it("titles the bar with the plain worker label when a workflow title is blank", () => {

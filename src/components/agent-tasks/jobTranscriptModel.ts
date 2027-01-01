@@ -168,6 +168,17 @@ export function isHarnessSessionLog(output: string): boolean {
   return keys / Math.max(prose.length, 1) >= 1 / 120
 }
 
+/**
+ * Ditto refusing the key of a run that is already over. A stopped run's harness
+ * lives a moment longer and records the refusal of its next model call, which
+ * says nothing about the task.
+ */
+function isEndedRunRefusal(content: string): boolean {
+  return /^403\b[\s\S]*(code_task_ended|This Ditto Code run has ended)/.test(
+    content
+  )
+}
+
 /** A tool call's arguments: the action's JSON as-is, else its text. */
 function toolArgs(content: string): string {
   try {
@@ -304,7 +315,10 @@ export function jobTranscript(input: {
       if (body) reply(event).parts.push(text(body))
       continue
     }
-    if (isNoise(event, body)) {
+    if (
+      isNoise(event, body) ||
+      (type === "agent_observation" && isEndedRunRefusal(body))
+    ) {
       // The call still ended: close it rather than leave it running.
       if (type === "agent_observation") closeOpenCall(event)
       continue
@@ -345,7 +359,7 @@ export function jobTranscript(input: {
   }
 
   const output = (input.output ?? "").trim()
-  if (output && !isHarnessSessionLog(output)) {
+  if (output && !isHarnessSessionLog(output) && !isEndedRunRefusal(output)) {
     const last = turns.at(-1)
     const lastText =
       last?.role === "assistant"

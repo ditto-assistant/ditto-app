@@ -21529,6 +21529,7 @@
   "This suggested team is no longer available.": "このおすすめチームはもう利用できません。",
   "This task belongs to {{label}}. Switch back to open it.": "このタスクは{{label}}に属しています。切り替えて開いてください。",
   "This task didn't start. Nothing ran, so you can start it again.": "このタスクは開始されませんでした。何も実行されていないため、もう一度開始できます。",
+  "This task was stopped.": "このタスクは停止されました。",
   "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time.": "このチームメイトは、承認すると、自分ではアクセスできない場合でも、あなたのアカウントを通じて接続を使えます。共有はいつでも停止できます。",
   "This template copies only the Space's name and description.": "このテンプレートでは、スペースの名前と説明のみがコピーされます。",
   "This template couldn't load.": "このテンプレートを読み込めませんでした。",
