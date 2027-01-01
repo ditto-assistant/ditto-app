@@ -98,6 +98,48 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     })
   })
 
+  it("focuses individual services on disclosure and guards bulk selection against held Enter", async () => {
+    const summary = summarizeGoogleWorkspace([
+      {
+        ...makeGoogleApp("googlesuper", "Google"),
+        connectionStatus: "connected",
+      },
+      makeGoogleApp("gmail", "Gmail"),
+    ])
+    render(() => (
+      <GoogleWorkspaceBundleDialog
+        bundle={{
+          summary: createMemo(() => summary),
+          isPending: () => false,
+          isError: () => false,
+          refetch: vi.fn(),
+          isConnected: vi.fn(async () => true),
+        }}
+        open={true}
+        onOpenChange={vi.fn()}
+        onReview={vi.fn()}
+      />
+    ))
+    flush()
+    const disclose = screen.getByRole("button", {
+      name: "Connect a service on its own",
+    })
+    disclose.focus()
+    await fireEvent.click(disclose)
+    flush()
+    const heading = screen.getByRole("heading", { name: "Individual services" })
+    expect.soft(heading).toHaveFocus()
+    const bulk = screen.getByRole("button", { name: "Select all" })
+    const held = { key: "Enter", repeat: true }
+    expect.soft(await fireEvent.keyDown(bulk, held)).toBe(false)
+    expect(await fireEvent.keyDown(bulk, { ...held, isComposing: true })).toBe(
+      true
+    )
+    expect(await fireEvent.keyDown(bulk, { key: "Enter" })).toBe(true)
+    expect(await fireEvent.keyDown(bulk, { key: " ", repeat: true })).toBe(true)
+    expect(mocks.connectMutate).not.toHaveBeenCalled()
+  })
+
   // DITTO-3697: the review must name the service and account, and must not
   // push the person to connect every other service.
   it("names the service and account that need review and preselects nothing", () => {

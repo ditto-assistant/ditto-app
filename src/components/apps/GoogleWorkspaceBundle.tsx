@@ -9,6 +9,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
@@ -256,6 +257,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
   )
   const [keepIndividual, setKeepIndividual] = createSignal(false)
   // With the one sign-in, connecting a product on its own is the exception.
+  let individualHeading: HTMLHeadingElement | undefined
   const [showIndividual, setShowIndividual] = createSignal(false)
   const individualShown = () =>
     showIndividual() || superApp()?.connectionStatus !== "connected"
@@ -615,13 +617,22 @@ export const GoogleWorkspaceBundleDialog: Component<{
                 type="button"
                 variant="ghost"
                 class="min-h-11"
-                onClick={() => setShowIndividual(true)}
+                onClick={() => {
+                  setShowIndividual(true)
+                  queueMicrotask(() => individualHeading?.focus())
+                }}
               >
                 <T>Connect a service on its own</T>
               </Button>
             </Show>
             <Show when={apps().length > 0 && individualShown()}>
-              <h3 class="font-medium">
+              <h3
+                class="font-medium"
+                tabindex="-1"
+                ref={(el) => {
+                  individualHeading = el
+                }}
+              >
                 <T>Individual services</T>
               </h3>
               <div class="flex items-center justify-between gap-3">
@@ -651,6 +662,14 @@ export const GoogleWorkspaceBundleDialog: Component<{
                     size="sm"
                     class="min-h-10"
                     disabled={running()}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        event.repeat &&
+                        !isComposingKey(event)
+                      )
+                        event.preventDefault()
+                    }}
                     onClick={() =>
                       setSelected(
                         allSelected()
