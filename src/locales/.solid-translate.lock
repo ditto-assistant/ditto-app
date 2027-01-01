@@ -99289,6 +99289,18 @@
     "See when a document is read-only": {
       "hash": "8d175057e94af907",
       "source": "See when a document is read-only"
+    },
+    "Keep keyboard focus safe during a retry": {
+      "hash": "6c559bfaacb2280c",
+      "source": "Keep keyboard focus safe during a retry"
+    },
+    "Retry loading an agent model safely": {
+      "hash": "a0765024506e0f71",
+      "source": "Retry loading an agent model safely"
+    },
+    "When you activate Retry with the keyboard, focus moves to a stable area while the button is temporarily unavailable, so holding Enter can't activate another model control. Focus returns to Retry when the request finishes if you haven't moved elsewhere.": {
+      "hash": "14b4f281dcdd28aa",
+      "source": "When you activate Retry with the keyboard, focus moves to a stable area while the button is temporarily unavailable, so holding Enter can't activate another model control. Focus returns to Retry when the request finishes if you haven't moved elsewhere."
     }
   }
 }
