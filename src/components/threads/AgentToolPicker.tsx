@@ -17,6 +17,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { msg, T, useT, Var } from "@/i18n"
 import { isComposingKey } from "@/lib/isComposingKey"
+import { matchesSearchWords } from "@/lib/searchWords"
 
 function preventRepeatedDisclosure(event: KeyboardEvent) {
   if (event.key === "Enter" && event.repeat) event.preventDefault()
@@ -199,6 +200,10 @@ export function AgentToolPicker(props: {
   )
   const [expandedApp, setExpandedApp] = createSignal<string | null>(null)
   const [query, setQuery] = createSignal("")
+  /** Apps opened or closed by hand during the current search. */
+  const [flippedApps, setFlippedApps] = createSignal<ReadonlySet<string>>(
+    new Set<string>()
+  )
   const selectedSet = createMemo(() => new Set(props.selected))
   const available = createMemo(
     () => props.catalog?.tools.filter((tool) => tool.available) ?? []
@@ -303,7 +308,7 @@ export function AgentToolPicker(props: {
       setExpandedGroup(null)
       setExpandedCategory(null)
       setExpandedApp(null)
-      setQuery("")
+      search("")
     }
     props.onModeChange(mode)
   }
@@ -407,7 +412,7 @@ export function AgentToolPicker(props: {
     setExpandedGroup((current) => (current === id ? null : id))
     setExpandedCategory(null)
     setExpandedApp(null)
-    setQuery("")
+    search("")
   }
 
   const openCategory = (id: string) => {
@@ -415,39 +420,60 @@ export function AgentToolPicker(props: {
   }
 
   const openApp = (id: string) => {
+    if (searching()) {
+      setFlippedApps((current) => {
+        const next = new Set(current)
+        if (!next.delete(id)) next.add(id)
+        return next
+      })
+      return
+    }
     setExpandedApp((current) => (current === id ? null : id))
   }
 
-  const filteredTools = (group: ToolGroup) => {
-    const q = query().trim().toLowerCase()
-    if (!q) return group.tools
-    return group.tools.filter(
-      (tool) =>
-        tool.label.toLowerCase().includes(q) ||
-        tool.name.toLowerCase().includes(q) ||
-        tool.description.toLowerCase().includes(q)
-    )
+  const search = (text: string) => {
+    setQuery(text)
+    setFlippedApps(new Set<string>())
   }
 
+  const searching = () => query().trim() !== ""
+
+  /** What a search reads in a tool. An app's own name counts for its actions. */
+  const toolText = (tool: AgentTool, appLabel = "") =>
+    [appLabel, tool.label, tool.name, tool.description].join(" ")
+
+  const filteredTools = (group: ToolGroup) =>
+    searching()
+      ? group.tools.filter((tool) =>
+          matchesSearchWords(toolText(tool), query())
+        )
+      : group.tools
+
   const filteredConnectedApps = (group: ToolGroup) => {
-    const q = query().trim().toLowerCase()
-    if (!q) return connectedAppsFor(group)
+    if (!searching()) return connectedAppsFor(group)
     return connectedAppsFor(group)
-      .map((app) => {
-        if (app.label.toLowerCase().includes(q)) return app
-        return {
-          ...app,
-          allTools: app.tools,
-          tools: app.tools.filter(
-            (tool) =>
-              tool.label.toLowerCase().includes(q) ||
-              tool.name.toLowerCase().includes(q) ||
-              tool.description.toLowerCase().includes(q)
-          ),
-        }
-      })
+      .map((app) => ({
+        ...app,
+        allTools: app.tools,
+        tools: app.tools.filter((tool) =>
+          matchesSearchWords(toolText(tool, app.label), query())
+        ),
+      }))
       .filter((app) => app.tools.length > 0)
   }
+
+  /** The tools Select all and Clear act on: while searching, only matches. */
+  const listedFor = (group: ToolGroup) =>
+    isConnectedAppSource(group.source)
+      ? filteredConnectedApps(group).flatMap((app) => app.tools)
+      : filteredTools(group)
+
+  // A search opens the apps whose actions it found. An app found by its name
+  // alone stays closed: every one of its actions would be listed.
+  const appOpen = (app: ConnectedAppGroup) =>
+    searching()
+      ? !matchesSearchWords(app.label, query()) !== flippedApps().has(app.id)
+      : expandedApp() === app.id
 
   return (
     <section
@@ -693,11 +719,13 @@ export function AgentToolPicker(props: {
                       const blockedReason = () =>
                         group.tools.find((tool) => tool.blockedReason)
                           ?.blockedReason
+                      const listedSelectable = () =>
+                        listedFor(group).filter((tool) => tool.available)
                       const allSelected = () =>
-                        selectableCount() > 0 &&
-                        group.tools
-                          .filter((tool) => tool.available)
-                          .every((tool) => selectedSet().has(tool.name))
+                        listedSelectable().length > 0 &&
+                        listedSelectable().every((tool) =>
+                          selectedSet().has(tool.name)
+                        )
                       const categories = () => categoriesFor(group)
 
                       return (
@@ -764,17 +792,30 @@ export function AgentToolPicker(props: {
                                 </span>
                                 <button
                                   type="button"
-                                  disabled={isBlocked()}
+                                  disabled={listedSelectable().length === 0}
                                   onClick={() =>
-                                    setGroupEnabled(group.tools, !allSelected())
+                                    setGroupEnabled(
+                                      listedFor(group),
+                                      !allSelected()
+                                    )
                                   }
                                   class="text-[11px] font-medium text-primary underline hover:decoration-2 disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
                                 >
                                   <Show
-                                    when={allSelected()}
-                                    fallback={<T>Select all</T>}
+                                    when={!searching()}
+                                    fallback={t(
+                                      allSelected()
+                                        ? msg("Clear matching ({{count}})")
+                                        : msg("Select matching ({{count}})"),
+                                      { count: listedSelectable().length }
+                                    )}
                                   >
-                                    <T>Clear</T>
+                                    <Show
+                                      when={allSelected()}
+                                      fallback={<T>Select all</T>}
+                                    >
+                                      <T>Clear</T>
+                                    </Show>
                                   </Show>
                                 </button>
                               </div>
@@ -785,7 +826,7 @@ export function AgentToolPicker(props: {
                                   <input
                                     value={query()}
                                     onInput={(event) =>
-                                      setQuery(event.currentTarget.value)
+                                      search(event.currentTarget.value)
                                     }
                                     onKeyDown={(event) => {
                                       // Filtering must not submit the agent editor.
@@ -805,12 +846,18 @@ export function AgentToolPicker(props: {
                                         ? msg("Find an app or action")
                                         : msg("Find a tool")
                                     )}
-                                    class="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                                    class="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
                                   />
                                 </div>
                               </Show>
 
-                              <Show when={isConnectedAppSource(group.source)}>
+                              {/* These act on every action, not on matches. */}
+                              <Show
+                                when={
+                                  isConnectedAppSource(group.source) &&
+                                  !searching()
+                                }
+                              >
                                 <AccessLevelControls
                                   tools={group.tools}
                                   selected={selectedSet()}
@@ -825,7 +872,7 @@ export function AgentToolPicker(props: {
                               </Show>
 
                               <Show
-                                when={group.source === "ditto" && !query()}
+                                when={group.source === "ditto" && !searching()}
                                 fallback={
                                   <Show
                                     when={isConnectedAppSource(group.source)}
@@ -840,7 +887,7 @@ export function AgentToolPicker(props: {
                                     <ConnectedAppRows
                                       apps={filteredConnectedApps(group)}
                                       selected={selectedSet()}
-                                      expanded={expandedApp()}
+                                      isOpen={appOpen}
                                       onExpand={openApp}
                                       onToggle={toggle}
                                       onSetEnabled={setGroupEnabled}
@@ -1010,7 +1057,7 @@ function ToolChips(props: {
 function ConnectedAppRows(props: {
   apps: ConnectedAppGroup[]
   selected: Set<string>
-  expanded: string | null
+  isOpen: (app: ConnectedAppGroup) => boolean
   onExpand: (id: string) => void
   onToggle: (name: string) => void
   onSetEnabled: (tools: AgentTool[], enabled: boolean) => void
@@ -1038,7 +1085,7 @@ function ConnectedAppRows(props: {
                 <button
                   type="button"
                   onKeyDown={preventRepeatedDisclosure}
-                  aria-expanded={props.expanded === app.id ? "true" : "false"}
+                  aria-expanded={props.isOpen(app) ? "true" : "false"}
                   onClick={() => props.onExpand(app.id)}
                   class="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
                 >
@@ -1055,7 +1102,7 @@ function ConnectedAppRows(props: {
                   </span>
                   <ChevronDown
                     class={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
-                      props.expanded === app.id ? "rotate-180" : ""
+                      props.isOpen(app) ? "rotate-180" : ""
                     }`}
                   />
                 </button>
@@ -1067,7 +1114,7 @@ function ConnectedAppRows(props: {
                 />
               </div>
 
-              <Show when={props.expanded === app.id}>
+              <Show when={props.isOpen(app)}>
                 <div class="border-t border-border bg-muted/20">
                   <For each={groupToolsByAccess(app.tools)}>
                     {(accessGroup) => {
@@ -1129,7 +1176,7 @@ function ConnectedAppRows(props: {
                                     class={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                                       selected()
                                         ? "border-primary bg-primary text-primary-foreground"
-                                        : "border-input bg-background"
+                                        : "border-muted-foreground bg-background"
                                     }`}
                                   >
                                     <Show when={selected()}>

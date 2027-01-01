@@ -62,6 +62,10 @@
       "hash": "8f4170c9bc2c508c",
       "source": "Choose a default Google account first, then move this agent."
     },
+    "Clear matching ({{count}})": {
+      "hash": "515d9ec33eaddb18",
+      "source": "Clear matching ({{count}})"
+    },
     "Close thread": {
       "hash": "5110caa6ca6c3ef2",
       "source": "Close thread"
@@ -305,6 +309,10 @@
     "Search history": {
       "hash": "df165949f5ddf03d",
       "source": "Search history"
+    },
+    "Select matching ({{count}})": {
+      "hash": "2d92760296fa252a",
+      "source": "Select matching ({{count}})"
     },
     "Shortcut for {{name}}": {
       "hash": "3b99d95ad4e573d2",
