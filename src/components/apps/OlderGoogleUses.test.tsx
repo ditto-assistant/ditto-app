@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   uses: [] as unknown[],
   settle: (_: unknown) => {},
+  signIn: (_: string) => {},
 }))
 
 vi.mock("@/api/googleMove", async (original) => ({
@@ -30,7 +31,14 @@ vi.mock("@/api/recipes", async (original) => ({
   updateRecipe: mocks.save,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => {
+    const [uid, setUid] = createSignal("user-1")
+    mocks.signIn = (next) => {
+      setUid(next)
+      flush()
+    }
+    return { user: () => ({ uid: uid() }) }
+  },
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ requestConfirmation: mocks.confirm }),
@@ -197,6 +205,25 @@ describe("OlderGoogleUses", () => {
     })
     await screen.findByText(/Found no mail\./)
     expect(mocks.save).not.toHaveBeenCalled()
+  })
+
+  it("drops a move when another person signs in", async () => {
+    let answer = (_: unknown) => {}
+    mocks.draft.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    show(same)
+    press()
+    await screen.findByText("Rewriting its steps…")
+    mocks.signIn("user-2")
+    answer({ ok: draft })
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: "Move Inbox digest",
+        }).disabled
+      ).toBe(false)
+    )
+    expect(screen.queryByText("Rewriting its steps…")).toBeNull()
+    expect(mocks.start).not.toHaveBeenCalled()
   })
 
   it("shows nothing without an active account to move to", () => {

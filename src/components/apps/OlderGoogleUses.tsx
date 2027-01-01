@@ -102,6 +102,17 @@ export const OlderGoogleUses: Component<{
     disposed = true
   })
 
+  // Another person's move, and its rows, don't carry over.
+  createEffect(
+    () => user()?.uid,
+    (uid, previous) => {
+      if (previous === undefined || uid === previous) return
+      setCurrent(null)
+      setProgress({})
+      setMoved([])
+    }
+  )
+
   const hasSignIn = () =>
     props.apps.some(
       (app) =>
