@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand workflow dependencies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which workflows depend on one you delete",
+          "description": "Before deleting a workflow that's used as a step by another workflow, Ditto now names the workflows that depend on it. Runs started by a parent workflow are also labeled as started by another workflow."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Tell when muted threads couldn't load",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Distinguish loading problems from an empty list",
+          "description": "Muted threads now show an error and a retry option when the list can't be loaded, instead of appearing empty."
+        }
+      ]
+    }
+  ]
+}

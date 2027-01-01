@@ -97769,6 +97769,142 @@
     "Save only the agent details you changed": {
       "hash": "93f206394163bc5f",
       "source": "Save only the agent details you changed"
+    },
+    "A to-do now shows its new status as soon as you change it, and returns to the previous status if saving fails. Search also matches typed words in any order, and Ditto shortens long titles on cards and in the delete dialog without changing the saved title.": {
+      "source": "A to-do now shows its new status as soon as you change it, and returns to the previous status if saving fails. Search also matches typed words in any order, and Ditto shortens long titles on cards and in the delete dialog without changing the saved title.",
+      "hash": "e008b0eda143a4f5"
+    },
+    "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.": {
+      "source": "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.",
+      "hash": "915439d5dba59f5f"
+    },
+    "Browse folders and filters more easily": {
+      "source": "Browse folders and filters more easily",
+      "hash": "542653f8272fa58e"
+    },
+    "Choose workflows more easily": {
+      "source": "Choose workflows more easily",
+      "hash": "d32de4431b0511ea"
+    },
+    "Distinguish loading problems from an empty list": {
+      "source": "Distinguish loading problems from an empty list",
+      "hash": "70e5b1e343a2dfac"
+    },
+    "Holding Enter on a muted thread's controls no longer closes them unexpectedly.": {
+      "source": "Holding Enter on a muted thread's controls no longer closes them unexpectedly.",
+      "hash": "afb0bcf4889dd17a"
+    },
+    "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters.": {
+      "source": "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters.",
+      "hash": "31cc99d403f44981"
+    },
+    "Inserting or deleting rows and columns now keeps spreadsheet column widths in place, and new rows use the expected default height.": {
+      "source": "Inserting or deleting rows and columns now keeps spreadsheet column widths in place, and new rows use the expected default height.",
+      "hash": "b5216a4c3c5cce13"
+    },
+    "Keep Files and spreadsheets in sync": {
+      "source": "Keep Files and spreadsheets in sync",
+      "hash": "6f685007163b38a0"
+    },
+    "Keep icon button fills visible": {
+      "source": "Keep icon button fills visible",
+      "hash": "88cc94facc16a071"
+    },
+    "Keep keyboard filter choices steady": {
+      "source": "Keep keyboard filter choices steady",
+      "hash": "1fb2fe1cd670861b"
+    },
+    "Keep long folder names readable": {
+      "source": "Keep long folder names readable",
+      "hash": "7a1bb8cf68ea14d5"
+    },
+    "Keep muted thread controls open": {
+      "source": "Keep muted thread controls open",
+      "hash": "6dff3eae3a0ef686"
+    },
+    "Keep spreadsheet layouts and buttons consistent": {
+      "source": "Keep spreadsheet layouts and buttons consistent",
+      "hash": "20eb8e78c53890bb"
+    },
+    "Keep the Files bookmark list up to date": {
+      "source": "Keep the Files bookmark list up to date",
+      "hash": "de00710f3ebe5dc9"
+    },
+    "Long folder names now wrap within Library cards instead of overflowing.": {
+      "source": "Long folder names now wrap within Library cards instead of overflowing.",
+      "hash": "ff61ecbf2d19afd4"
+    },
+    "Muted threads now show an error and a retry option when the list can't be loaded, instead of appearing empty.": {
+      "source": "Muted threads now show an error and a retry option when the list can't be loaded, instead of appearing empty.",
+      "hash": "f71f6d4e629e2825"
+    },
+    "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.": {
+      "source": "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.",
+      "hash": "951c094d8e95379e"
+    },
+    "Pick a workflow for a workflow step": {
+      "source": "Pick a workflow for a workflow step",
+      "hash": "0ed1576e5ad538da"
+    },
+    "Preserve spreadsheet column widths": {
+      "source": "Preserve spreadsheet column widths",
+      "hash": "7238cef3dcc4892e"
+    },
+    "Primary and destructive icon buttons now consistently show their fill.": {
+      "source": "Primary and destructive icon buttons now consistently show their fill.",
+      "hash": "28b0ba51ea4f1b7e"
+    },
+    "See and manage chats more easily": {
+      "source": "See and manage chats more easily",
+      "hash": "b056e55de6a65435"
+    },
+    "See to-do status changes right away": {
+      "source": "See to-do status changes right away",
+      "hash": "e695ec7f97ab6fd5"
+    },
+    "See unread counts in the mobile chat menu": {
+      "source": "See unread counts in the mobile chat menu",
+      "hash": "8ec9bd70d06b0f51"
+    },
+    "Show the selected spreadsheet cell's current value": {
+      "source": "Show the selected spreadsheet cell's current value",
+      "hash": "f2986d05be49b12c"
+    },
+    "Tell when muted threads couldn't load": {
+      "source": "Tell when muted threads couldn't load",
+      "hash": "c2bacdc75a3e6f37"
+    },
+    "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.": {
+      "source": "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.",
+      "hash": "2117e81ae3b5edc1"
+    },
+    "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.": {
+      "source": "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.",
+      "hash": "4646f88837aaca8c"
+    },
+    "Update and find to-dos more easily": {
+      "source": "Update and find to-dos more easily",
+      "hash": "0e2f41808d0a0ef4"
+    },
+    "Wait for file text before autosaving": {
+      "source": "Wait for file text before autosaving",
+      "hash": "6864d429db2a5fdd"
+    },
+    "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it.": {
+      "source": "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it.",
+      "hash": "48705d21fed37bbd"
+    },
+    "Before deleting a workflow that's used as a step by another workflow, Ditto now names the workflows that depend on it. Runs started by a parent workflow are also labeled as started by another workflow.": {
+      "hash": "f695bc41a1a8e692",
+      "source": "Before deleting a workflow that's used as a step by another workflow, Ditto now names the workflows that depend on it. Runs started by a parent workflow are also labeled as started by another workflow."
+    },
+    "See which workflows depend on one you delete": {
+      "hash": "d9f10f3eeebf21ba",
+      "source": "See which workflows depend on one you delete"
+    },
+    "Understand workflow dependencies": {
+      "hash": "73c05ff9ebb39701",
+      "source": "Understand workflow dependencies"
     }
   }
 }
