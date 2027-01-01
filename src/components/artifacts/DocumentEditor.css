@@ -871,6 +871,31 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
+/* A picture within a line of text, such as an icon or a badge. */
+.doc-page .document-inline-image img:not([hidden]) {
+  display: inline;
+  vertical-align: middle;
+}
+.doc-page .document-inline-image [data-external-image-gate] {
+  display: inline;
+  padding: 0;
+  border: 0;
+}
+.doc-page .document-inline-image .document-external-image-button {
+  max-width: 100%;
+  padding: 2px 6px;
+  vertical-align: middle;
+}
+.doc-page .document-external-image-button svg {
+  display: inline;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  vertical-align: -2px;
+}
 .doc-page .document-external-image-button:hover {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }

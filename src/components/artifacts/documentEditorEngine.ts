@@ -30,6 +30,7 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { isPlainValue, keepPlainStyles } from "@/lib/inertHtml"
 import {
   externalImageLabel,
+  extractExternalImageHost,
   isFirstPartyAutoLoadImageSrc,
 } from "@/lib/trustedImageUrl"
 import {
@@ -49,6 +50,14 @@ import {
   frontMatterMarkdown,
   type FrontMatterToken,
 } from "./documentFrontMatter"
+import {
+  imageMarker,
+  inlineImageMarkdown,
+  insertInlineImages,
+  markInlineImages,
+  replaceImageMarkers,
+  usesImageMarkers,
+} from "./documentInlineImages"
 import { needsRichFormatting } from "./markdownEditorFormatting"
 import {
   type DocumentMarkdownSource,
@@ -428,8 +437,27 @@ const canonicalDittoHref = (element: HTMLElement): string => {
   return `ditto://${kind}/${kind === "artifact" && owner ? `${encodeURIComponent(owner)}/` : ""}${encodeURIComponent(id)}`
 }
 
-const blockHTML = (markdown: string): string =>
+const documentBlockHTML = (markdown: string): string =>
   markdownToEditableHtml(markdown, undefined, undefined, "paragraph")
+
+/** `render` with the pictures within the lines of `markdown` kept in place. */
+const withInlineImages = (
+  markdown: string,
+  render: (markdown: string) => string
+): string => {
+  const { text, images } = markInlineImages(markdown)
+  if (!images.length) return render(markdown)
+  if (usesImageMarkers(markdown)) throw new DocumentEditorCompatibilityError()
+  const root = container(render(text))
+  insertInlineImages(root, images)
+  return root.innerHTML
+}
+
+/** With `inline`, a picture on a line of its own is part of a text as well. */
+const blockHTML = (markdown: string, inline = false): string =>
+  !inline && markInlineImages(markdown).alone
+    ? documentBlockHTML(markdown)
+    : withInlineImages(markdown, documentBlockHTML)
 
 /**
  * The lines of a paragraph, which the editor shows as one paragraph each.
@@ -451,14 +479,15 @@ const paragraphRows = (text: string): string[] => {
   return rows
 }
 
-const rowHTML = (row: string, index: number): string => {
+const rowHTML = (row: string, index: number, inline = false): string => {
   const indent = index ? /^[ \t]+/.exec(row)?.[0] : undefined
-  if (!indent) return blockHTML(row)
+  if (!indent) return blockHTML(row, inline)
   // An indented line of a paragraph is text, even if it looks like a list.
-  const root = container(blockHTML(row.slice(indent.length)))
+  const root = container(blockHTML(row.slice(indent.length), inline))
   const paragraph = root.firstElementChild
-  if (root.querySelector("img,figure")) return root.innerHTML
-  if (!paragraph?.matches("p")) return markdownLineToEditableHtml(row)
+  if (root.querySelector("figure")) return root.innerHTML
+  if (!paragraph?.matches("p"))
+    return withInlineImages(row, markdownLineToEditableHtml)
   paragraph.prepend(indent)
   return root.innerHTML
 }
@@ -501,7 +530,10 @@ const tokenHTML = (
         )
         .join("")
     for (const element of container(token.raw).querySelectorAll("*")) {
-      if (!documentHtmlInputTags.has(element.tagName.toLowerCase()))
+      if (
+        !documentHtmlInputTags.has(element.tagName.toLowerCase()) &&
+        !isSavedInlineImage(element)
+      )
         throw new DocumentEditorCompatibilityError()
     }
     return sanitizeDocumentHtml(token.raw)
@@ -516,8 +548,12 @@ const tokenHTML = (
         throw new DocumentEditorCompatibilityError()
     }
     const raw = token.raw.replace(/\n+$/, "")
+    if (token.type === "code") return documentBlockHTML(raw)
     return token.type === "paragraph" || token.type === "text"
-      ? paragraphRows(raw).map(rowHTML).join("")
+      ? paragraphRows(raw)
+          // A list item starts with text, so a picture is always part of one.
+          .map((row, index) => rowHTML(row, index, insideMarkdownList))
+          .join("")
       : blockHTML(raw)
   }
   const list = token as Tokens.List
@@ -601,12 +637,25 @@ const documentHtmlTags = [
 ]
 const documentHtmlInputTags = new Set([...documentHtmlTags, "col", "colgroup"])
 
+/**
+ * A picture as the editor writes it into text that needs HTML. One with a size
+ * or anything else the editor would lose is for the source editor.
+ */
+const isSavedInlineImage = (element: Element): boolean =>
+  element.matches("img[src]") &&
+  safeImage(element.getAttribute("src")!) &&
+  Array.from(element.attributes).every(({ name }) =>
+    ["src", "alt", "title"].includes(name)
+  )
+
 /** Preserve editor structure while admitting only model-supported HTML. */
 const sanitizeDocumentHtml = (html: string): string => {
   const root = document.createElement("template")
   root.innerHTML = DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: documentHtmlTags,
+    ALLOWED_TAGS: [...documentHtmlTags, "img"],
     ALLOWED_ATTR: [
+      "src",
+      "alt",
       "href",
       "title",
       "style",
@@ -621,6 +670,13 @@ const sanitizeDocumentHtml = (html: string): string => {
   })
   for (const element of root.content.querySelectorAll<HTMLElement>("*")) {
     delete element.dataset.frontMatter
+    if (element.matches("img")) {
+      for (const { name, value } of Array.from(element.attributes))
+        if (!["src", "alt", "title"].includes(name) || !value)
+          element.removeAttribute(name)
+      if (!safeImage(element.getAttribute("src") ?? "")) element.remove()
+      continue
+    }
     if (element.hasAttribute("style")) {
       for (const property of Array.from(element.style)) {
         const value = element.style.getPropertyValue(property).trim()
@@ -686,6 +742,11 @@ const editorHTML = (html: string): string => {
     `[data-artifact-image-fallback],${externalImageGateSelector}`
   ))
     caption.remove()
+  for (const image of root.querySelectorAll<HTMLImageElement>("img")) {
+    if (image.closest("figure")) continue
+    image.dataset.documentInlineImage = ""
+    image.dataset.markdownSrc ??= image.getAttribute("src") ?? ""
+  }
   for (const anchor of root.querySelectorAll("a")) {
     anchor.removeAttribute("contenteditable")
     anchor.removeAttribute("data-markdown-link")
@@ -796,6 +857,7 @@ const textAttributes: Record<string, string[]> = {
   codeBlock: ["language", "sourceInfo", "sourceFence"],
   dittoReference: ["href", "label", "title"],
   documentImage: ["src", "alt", "title"],
+  documentInlineImage: ["src", "alt", "title"],
   link: ["href", "title", "target", "rel", "class"],
 }
 
@@ -1040,10 +1102,27 @@ export function hydrateDocumentEditorPreviewImages(
     hydrateImage(image, resolver, loader)
 }
 
-const documentImage = (options: DocumentEditorOptions) =>
+/** The icon on the button of an outside picture within a line of text. */
+const pictureIcon = (): SVGElement => {
+  const namespace = "http://www.w3.org/2000/svg"
+  const icon = document.createElementNS(namespace, "svg")
+  icon.setAttribute("viewBox", "0 0 24 24")
+  icon.setAttribute("aria-hidden", "true")
+  const path = document.createElementNS(namespace, "path")
+  path.setAttribute(
+    "d",
+    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0M21 15l-3.1-3.1a2 2 0 0 0-2.8 0L6 21"
+  )
+  icon.append(path)
+  return icon
+}
+
+/** A picture on a line of its own or, with `inline`, one within a text. */
+const documentImage = (options: DocumentEditorOptions, inline = false) =>
   TiptapNode.create({
-    name: "documentImage",
-    group: "block",
+    name: inline ? "documentInlineImage" : "documentImage",
+    group: inline ? "inline" : "block",
+    inline,
     atom: true,
     draggable: true,
     addAttributes() {
@@ -1058,7 +1137,7 @@ const documentImage = (options: DocumentEditorOptions) =>
         },
         alt: {
           default: "",
-          parseHTML: (el) => imageIn(el)?.getAttribute("alt"),
+          parseHTML: (el) => imageIn(el)?.getAttribute("alt") ?? "",
         },
         title: {
           default: null,
@@ -1069,6 +1148,17 @@ const documentImage = (options: DocumentEditorOptions) =>
       }
     },
     parseHTML() {
+      if (inline)
+        return [
+          {
+            tag: "img[data-document-inline-image]",
+            priority: 60,
+            getAttrs: (el) =>
+              safeImage(el.getAttribute("data-markdown-src") ?? "")
+                ? null
+                : false,
+          },
+        ]
       return [
         {
           tag: "figure[data-markdown-image]",
@@ -1093,6 +1183,17 @@ const documentImage = (options: DocumentEditorOptions) =>
       ]
     },
     renderHTML({ node }) {
+      if (inline)
+        return [
+          "img",
+          {
+            "data-document-inline-image": "",
+            src: node.attrs.src,
+            "data-markdown-src": node.attrs.src,
+            alt: node.attrs.alt,
+            title: node.attrs.title,
+          },
+        ]
       return [
         "figure",
         { "data-markdown-image": "true" },
@@ -1109,7 +1210,8 @@ const documentImage = (options: DocumentEditorOptions) =>
     },
     addNodeView() {
       return ({ node }) => {
-        const figure = document.createElement("figure")
+        const figure = document.createElement(inline ? "span" : "figure")
+        if (inline) figure.className = "document-inline-image"
         figure.dataset.markdownImage = "true"
         const image = document.createElement("img")
         image.dataset.markdownSrc = node.attrs.src
@@ -1124,12 +1226,23 @@ const documentImage = (options: DocumentEditorOptions) =>
         figure.append(image)
         if (isGated) {
           // An outside image loads only when the person asks, as in chat.
-          const holder = (gate = document.createElement("div"))
+          const holder = (gate = document.createElement(
+            inline ? "span" : "div"
+          ))
           holder.dataset.externalImageGate = "true"
           const button = document.createElement("button")
           button.type = "button"
           button.className = "document-external-image-button"
-          button.textContent = externalImageLabel(node.attrs.src, image.alt)
+          const label = externalImageLabel(node.attrs.src, image.alt)
+          if (inline) {
+            // The whole label would push the sentence around it apart.
+            button.append(
+              pictureIcon(),
+              image.alt || extractExternalImageHost(node.attrs.src)
+            )
+            button.setAttribute("aria-label", label)
+            button.title = label
+          } else button.textContent = label
           button.addEventListener("click", (event) => {
             event.preventDefault()
             event.stopPropagation()
@@ -1139,7 +1252,7 @@ const documentImage = (options: DocumentEditorOptions) =>
           figure.append(holder)
         }
         if (isArtifact) {
-          const caption = document.createElement("figcaption")
+          const caption = document.createElement(inline ? "span" : "figcaption")
           caption.dataset.artifactImageFallback = "true"
           caption.textContent = "Loading image artifact"
           figure.append(caption)
@@ -1181,6 +1294,9 @@ const serializeOne = (element: Element): string => {
     copy.classList.add("markdown-html-block")
   // Leading whitespace in a paragraph is literal, including Markdown code indentation.
   if (copy.matches("p") && /^[ \t]/.test(copy.textContent ?? ""))
+    copy.classList.add("markdown-html-block")
+  // The code below knows no pictures within a text and would leave them out.
+  if (copy.querySelector("img[data-document-inline-image]"))
     copy.classList.add("markdown-html-block")
   // Entity-like literal text must remain text, including inside link labels.
   if (
@@ -1423,9 +1539,26 @@ const markdownCell = (cell: ProseMirrorNode): ProseMirrorNode => {
   return result
 }
 
+/**
+ * A paragraph that is only a picture is written like a picture on a line of its
+ * own, so the two count as the same.
+ */
+const pictureBlock = (node: ProseMirrorNode): ProseMirrorNode => {
+  const image = node.firstChild
+  return node.type.name === "paragraph" &&
+    node.childCount === 1 &&
+    image!.type.name === "documentInlineImage" &&
+    !image!.marks.length &&
+    Object.values(node.attrs).every((value) => value === null)
+    ? node.type.schema.nodes.documentImage!.create(image!.attrs)
+    : node
+}
+
 /** The node without what Markdown drops, such as spaces at the end of lines. */
 const withoutEndSpaces = (original: ProseMirrorNode): ProseMirrorNode => {
-  const node = isTableCell(original) ? markdownCell(original) : original
+  const node = isTableCell(original)
+    ? markdownCell(original)
+    : pictureBlock(original)
   if (!node.isTextblock)
     return node.childCount
       ? node.copy(Fragment.from(children(node).map(withoutEndSpaces)))
@@ -1576,6 +1709,19 @@ const typedText = (
 ): string | null => {
   const root = blockElement(node)
   const element = root.firstElementChild
+  if (usesImageMarkers(node.textContent)) return null
+  const images = Array.from(
+    root.querySelectorAll<HTMLImageElement>("img[data-document-inline-image]"),
+    (image, index) => {
+      image.replaceWith(imageMarker(index))
+      return inlineImageMarkdown({
+        src: image.dataset.markdownSrc ?? "",
+        alt: image.alt,
+        title: image.title || null,
+      })
+    }
+  )
+  root.normalize()
   if (
     !(element instanceof HTMLElement) ||
     element.style.lineHeight ||
@@ -1597,7 +1743,10 @@ const typedText = (
     if (escape && !text.parentElement?.closest("code,a"))
       text.data = text.data.replace(...escape)
   }
-  return editableElementToMarkdown(root).replaceAll(literalNbsp, "\u00a0")
+  return replaceImageMarkers(
+    editableElementToMarkdown(root).replaceAll(literalNbsp, "\u00a0"),
+    (index) => images[index]!
+  )
 }
 
 const escapeBlockStart = (text: string): string =>
@@ -1910,6 +2059,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
       DocumentPagination,
       DittoReference,
       documentImage(options),
+      documentImage(options, true),
     ],
     editorProps: {
       attributes: {
