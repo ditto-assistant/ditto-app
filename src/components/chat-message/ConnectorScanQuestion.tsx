@@ -12,6 +12,12 @@ import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { dismissScan, scanKey, scanOffers } from "@/lib/connectorScan"
 
+const EVENT_NAMES = {
+  gmail: "Gmail",
+  googlecalendar: "Calendar",
+  googlesuper: "Google",
+} as const
+
 /** Render the optional question as the last turn in the scrollable chat. */
 export default function ConnectorScanQuestion(props: {
   uid: string
@@ -38,9 +44,7 @@ export default function ConnectorScanQuestion(props: {
     (id) => {
       const row = untrack(offer)
       if (!id || !row) return
-      track(
-        row.slug === "gmail" ? "Gmail Scan Offered" : "Calendar Scan Offered"
-      )
+      track(`${EVENT_NAMES[row.slug]} Scan Offered`)
       const timer = setTimeout(
         () => setRefresh((n) => n + 1),
         Math.max(0, row.expires - Date.now())
@@ -60,15 +64,15 @@ export default function ConnectorScanQuestion(props: {
       setRefresh((n) => n + 1)
       return
     }
-    const gmail = row.slug === "gmail"
+    const name = EVENT_NAMES[row.slug]
     if (!go) {
-      track(gmail ? "Gmail Scan Skipped" : "Calendar Scan Skipped")
+      track(`${name} Scan Skipped`)
       dismissScan(uid, row.id)
       return
     }
     setSending(row.id)
     setFailed("")
-    track(gmail ? "Gmail Scan Accepted" : "Calendar Scan Accepted")
+    track(`${name} Scan Accepted`)
     try {
       // A provider may briefly lose sight of the verified account. Keep
       // Go disabled during bounded rechecks and stop if the offer changes.
@@ -120,9 +124,11 @@ export default function ConnectorScanQuestion(props: {
               fallback={<p role="status">{t(msg("Starting…"))}</p>}
             >
               <p>
-                {row().slug === "gmail"
-                  ? t(msg("Do you want me to scan your inbox?"))
-                  : t(msg("Want me to take a look through your calendar?"))}
+                {row().slug === "googlesuper"
+                  ? t(msg("Want me to look through your inbox and calendar?"))
+                  : row().slug === "gmail"
+                    ? t(msg("Do you want me to scan your inbox?"))
+                    : t(msg("Want me to take a look through your calendar?"))}
               </p>
               <Show when={failed() === row().id}>
                 <p role="alert">

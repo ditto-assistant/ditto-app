@@ -23205,6 +23205,7 @@
   "Wallet signature changed": "ウォレットの署名が変更されました",
   "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit.": "ウォレットの署名は検証されましたが、Dittoは暗号化されたメモリーのロックを解除できませんでした。もう一度お試しいただくか、リカバリーキットを使用してください。",
   "Wallet unlock verified — encrypted memory key opened.": "ウォレットのロック解除が確認されました — 暗号化されたメモリーキーが開かれました。",
+  "Want me to look through your inbox and calendar?": "受信トレイとカレンダーを確認しましょうか？",
   "Want me to take a look through your calendar?": "カレンダーを確認しましょうか？",
   "Want to add an email for backup or notifications? Totally optional.": "バックアップや通知用のメールアドレスを追加しますか？完全に任意です。",
   "Want to do this again later? Save it as a workflow.": "後でもう一度これを行いますか？ワークフローとして保存しましょう。",

@@ -21,20 +21,20 @@ afterEach(() => {
   complete.mockReset()
 })
 
-it.each(["gmail", "googlecalendar"])(
+it.each([
+  ["gmail", /scan your inbox/],
+  ["googlecalendar", /through your calendar/],
+  ["googlesuper", /through your inbox and calendar/],
+])(
   "keeps %s scoped through remount and sends only on Yes",
-  async (slug) => {
+  async (slug, question) => {
     offerScan("me", { slug, id: "ca", replyTarget: target })
     mount("other").unmount()
     mount("me", "team")
     expect(screen.queryByRole("button")).toBeNull()
     cleanup()
     mount()
-    expect(
-      screen.getByText(
-        slug === "gmail" ? /scan your inbox/ : /through your calendar/
-      )
-    ).toBeVisible()
+    expect(screen.getByText(question)).toBeVisible()
     expect(complete).not.toHaveBeenCalled()
     complete
       .mockResolvedValueOnce({ ok: { status: "finished" } })

@@ -23205,6 +23205,7 @@
   "Wallet signature changed": "지갑 서명이 변경됨",
   "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit.": "지갑 서명이 확인되었지만 Ditto에서 암호화된 메모리의 잠금을 해제할 수 없습니다. 다시 시도하거나 복구 키트를 사용하세요.",
   "Wallet unlock verified — encrypted memory key opened.": "지갑 잠금 해제가 확인되었습니다 — 암호화된 메모리 키가 열렸습니다.",
+  "Want me to look through your inbox and calendar?": "받은편지함과 캘린더를 살펴볼까요?",
   "Want me to take a look through your calendar?": "캘린더를 살펴볼까요?",
   "Want to add an email for backup or notifications? Totally optional.": "백업 또는 알림을 위해 이메일을 추가하시겠어요? 전적으로 선택 사항입니다.",
   "Want to do this again later? Save it as a workflow.": "나중에 다시 하시겠어요? 워크플로로 저장하세요.",
