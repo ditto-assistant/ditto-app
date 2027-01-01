@@ -1,4 +1,11 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  Show,
+} from "solid-js"
 import {
   ArrowUpRight,
   Brain,
@@ -54,6 +61,7 @@ export default function ConversationContext(props: {
   const [filter, setFilter] = createSignal("")
   const [limit, setLimit] = createSignal(4)
   let groupRow: HTMLDivElement | undefined
+  let fileAction: HTMLButtonElement | undefined
   const links = () => props.view === "links"
   const stored = useAgentArtifactsInfinite(
     () => props.threadId,
@@ -94,6 +102,7 @@ export default function ConversationContext(props: {
         return
       return (
         context.querySelector<HTMLButtonElement>('[role="alert"] button') ??
+        (stored.isError && fileAction?.isConnected ? fileAction : undefined) ??
         context
           .closest(".chat-search-media")
           ?.querySelector<HTMLButtonElement>(
@@ -101,6 +110,25 @@ export default function ConversationContext(props: {
           )
       )
     })
+  }
+  // The query can still report the previous error while a retry is underway.
+  const [pendingFiles, setPendingFiles] = createSignal<string>()
+  const filesBusy = () => pendingFiles() === props.threadId || stored.isFetching
+  const loadFiles = async (event: MouseEvent) => {
+    if (filesBusy()) return
+    const thread = props.threadId
+    setPendingFiles(thread)
+    // Commit the busy state before the query suspends rendering.
+    flush()
+    try {
+      await loadWithFocus(event, () =>
+        stored.isError && !stored.isFetchNextPageError
+          ? stored.refetch()
+          : stored.fetchNextPage()
+      )
+    } finally {
+      if (pendingFiles() === thread) setPendingFiles(undefined)
+    }
   }
   const labels = {
     images: () => t(msg("Images")),
@@ -116,7 +144,9 @@ export default function ConversationContext(props: {
       (file) => !isChatMedia(file, props.threadId)
     )
     const seen = new Set(mentioned.map((file) => file.id))
-    const rest = (queryData(stored)?.pages ?? [])
+    // A failed next page retains earlier files but is not a refetch error.
+    const data = stored.isFetchNextPageError ? stored.data : queryData(stored)
+    const rest = (data?.pages ?? [])
       .flatMap((page) => page.items)
       .filter((item) => !isImageArtifact(item) && !seen.has(item.id))
       .map((item) => ({
@@ -174,15 +204,7 @@ export default function ConversationContext(props: {
       </Show>
       <Show when={!links() && stored.isError}>
         <p class="context-note" role="alert">
-          <T>Couldn’t load this chat’s files.</T>{" "}
-          <button
-            type="button"
-            onClick={(event) =>
-              void loadWithFocus(event, () => stored.refetch())
-            }
-          >
-            <T>Try again</T>
-          </button>
+          <T>Couldn’t load this chat’s files.</T>
         </p>
       </Show>
       <Show
@@ -304,21 +326,21 @@ export default function ConversationContext(props: {
           </Show>
         </section>
       </Show>
-      <Show when={!links() && stored.hasNextPage}>
+      <Show when={!links() && (stored.hasNextPage || stored.isError)}>
         <button
           class="context-load-more"
           type="button"
-          {...busyControlAttrs(stored.isFetchingNextPage)}
-          onClick={(event) => {
-            if (!stored.isFetchingNextPage)
-              void loadWithFocus(event, () => stored.fetchNextPage())
+          ref={(element) => {
+            fileAction = element
           }}
+          {...busyControlAttrs(filesBusy())}
+          onClick={(event) => void loadFiles(event)}
         >
-          {stored.isFetchingNextPage ? (
-            <T>Loading more…</T>
-          ) : (
-            <T>Load more files</T>
-          )}
+          {filesBusy()
+            ? t(msg("Loading more…"))
+            : stored.isError
+              ? t(msg("Try again"))
+              : t(msg("Load more files"))}
         </button>
       </Show>
       <Show when={hasOlder()}>

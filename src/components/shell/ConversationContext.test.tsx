@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   stored: [] as unknown[],
   storedError: false,
+  nextError: false,
+  fetchingFiles: (): boolean => false,
   storedRefetch: vi.fn(),
 }))
 vi.mock("@/hooks/useConversationHistory", () => ({
@@ -43,6 +45,10 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     isPending: false,
     isSuccess: !mocks.storedError,
     isError: mocks.storedError,
+    isFetchNextPageError: mocks.nextError,
+    get isFetching() {
+      return mocks.fetchingFiles()
+    },
     get hasNextPage() {
       return mocks.moreFiles()
     },
@@ -70,6 +76,8 @@ describe("compact conversation details", () => {
     mocks.moreFiles = mocks.moreMessages = () => false
     mocks.stored = []
     mocks.storedError = false
+    mocks.nextError = false
+    mocks.fetchingFiles = () => false
     vi.clearAllMocks()
   })
   it("uses one empty state instead of empty sections and a repeated memory selector", () => {
@@ -312,6 +320,46 @@ describe("compact conversation details", () => {
     expect(screen.getByRole("button", { name: /^notes.txt/ })).toBeVisible()
     expect(screen.getByRole("button", { name: /^Poster/ })).toBeVisible()
     expect(screen.getByRole("button", { name: "Images 1" })).toBeVisible()
+  })
+  it("keeps earlier files and retries only the failed next page", async () => {
+    mocks.stored = [
+      {
+        id: "doc-1",
+        title: "Plan",
+        path: "plan.md",
+        contentType: "text/markdown",
+        fileType: "md",
+      },
+    ]
+    mocks.storedError = mocks.nextError = true
+    mocks.moreFiles = () => true
+    const [busy, setBusy] = createSignal(false)
+    mocks.fetchingFiles = busy
+    render(() => <ConversationContext threadId="main" view="files" />)
+    expect(screen.getByRole("button", { name: /^Plan/ })).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Load more files" })).toBeNull()
+    const retry = screen.getByRole("button", { name: "Try again" })
+    retry.focus()
+    let release!: () => void
+    mocks.loadMore.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+    )
+    await fireEvent.click(retry)
+    flush()
+    expect(retry).toHaveAttribute("aria-busy", "true")
+    release()
+    expect(mocks.loadMore).toHaveBeenCalledOnce()
+    expect(mocks.storedRefetch).not.toHaveBeenCalled()
+    setBusy(true)
+    flush()
+    expect(retry).toHaveFocus()
+    expect(retry).toHaveAttribute("aria-busy", "true")
+    expect(retry).toHaveAttribute("aria-disabled", "true")
+    await fireEvent.click(retry)
+    expect(mocks.loadMore).toHaveBeenCalledOnce()
   })
   it("offers a retry when the stored files fail to load", async () => {
     mocks.storedError = true
