@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find apps in the launcher",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find apps even with a typo",
+          "description": "If no app or agent matches what you typed, the launcher now also checks for close spellings, making typos less likely to send your text to Ditto as a prompt."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open chats from the launcher",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open chats even when their app is closed",
+          "description": "Choose a listed chat in the launcher to open its app and go straight to the chat, even if the app was closed or had no window. Saved chat pictures remain visible while the app is closed."
+        }
+      ]
+    }
+  ]
+}

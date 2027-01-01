@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Publishing apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Track your app's publishing status",
+          "description": "Publishing now shows an immediate notice that updates when your app is live. From the notice, open the app or copy its link; Ditto also copies the link when it can."
+        }
+      ]
+    }
+  ]
+}
