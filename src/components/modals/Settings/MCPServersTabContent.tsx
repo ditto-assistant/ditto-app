@@ -1281,7 +1281,9 @@ const MCPServersTabContent: Component = () => {
                   <T>Edit server</T>
                 </Show>
               }
-              bodyClass="p-4"
+              // A card on phones; flat above that, so the fields start at the
+              // heading's edge.
+              bodyClass="p-4 min-[560px]:px-0"
             >
               <ServerForm
                 server={editingServer() || undefined}
