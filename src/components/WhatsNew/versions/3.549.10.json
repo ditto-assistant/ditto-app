@@ -1,0 +1,39 @@
+{
+  "sections": [
+    {
+      "title": "Keep Files and spreadsheets in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the Files bookmark list up to date",
+          "description": "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items."
+        },
+        {
+          "type": "fixed",
+          "title": "Show the selected spreadsheet cell's current value",
+          "description": "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end."
+        },
+        {
+          "type": "fixed",
+          "title": "Wait for file text before autosaving",
+          "description": "Opening a file no longer risks saving an empty or previous draft over it while its text is loading."
+        }
+      ]
+    },
+    {
+      "title": "See and manage chats more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See unread counts in the mobile chat menu",
+          "description": "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep muted thread controls open",
+          "description": "Holding Enter on a muted thread's controls no longer closes them unexpectedly."
+        }
+      ]
+    }
+  ]
+}
