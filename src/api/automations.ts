@@ -351,6 +351,16 @@ export function listAutomations(
   return fetchDittoAPI(`${base(userId)}${suffix}`, AutomationListResponseSchema)
 }
 
+export function getAutomation(
+  userId: string,
+  id: string
+): Promise<Result<Automation>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}`,
+    AutomationSchema
+  )
+}
+
 export function createAutomation(
   userId: string,
   spec: AutomationWriteSpec

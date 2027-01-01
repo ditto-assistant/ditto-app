@@ -10,9 +10,15 @@ import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { setShowTechnicalDetails } from "./technicalDetails"
-import { toLocalInput } from "./workflowEditSeed"
+import { toLocalInput, workflowEditSeed } from "./workflowEditSeed"
 import { WorkflowEditor } from "./WorkflowEditor"
-import type { InputParam, RecipeWriteSpec } from "@/api/recipes"
+import {
+  type InputParam,
+  type Recipe,
+  RecipeSchema,
+  type RecipeWriteSpec,
+} from "@/api/recipes"
+import { type Automation, AutomationSchema } from "@/api/automations"
 import { DittoHTTPError } from "@/types/errors"
 import * as home from "@/hooks/useHomeScreen"
 import { setErrorActionHandlers } from "@/lib/errors"
@@ -27,6 +33,9 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   promote: vi.fn(),
+  // The workflow and its schedule, read again before a save.
+  read: vi.fn(),
+  readSchedule: vi.fn(),
   synthesize: vi.fn(),
   brief: vi.fn(),
   check: vi.fn(),
@@ -79,12 +88,17 @@ vi.mock("@/api/recipes", async (importOriginal) => ({
   outlineRecipe: () => Promise.resolve({ ok: [] }),
   createRecipe: (...args: unknown[]) => state.create(...args),
   updateRecipe: (...args: unknown[]) => state.update(...args),
+  getRecipe: (...args: unknown[]) => state.read(...args),
   synthesizeRecipe: (...args: unknown[]) => state.synthesize(...args),
   briefRecipe: (...args: unknown[]) => state.brief(...args),
   checkRecipe: (...args: unknown[]) => state.check(...args),
   replanRecipe: (...args: unknown[]) => state.replan(...args),
   synthesizeRecipeFromThread: (...args: unknown[]) =>
     state.synthesizeFromThread(...args),
+}))
+vi.mock("@/api/automations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/automations")>()),
+  getAutomation: (...args: unknown[]) => state.readSchedule(...args),
 }))
 // Trying a draft once has its own tests (WorkflowEditor.rehearsal.test.tsx).
 vi.mock("@/hooks/useWorkflowRehearsal", () => ({
@@ -4596,7 +4610,9 @@ describe("bounded schedule run limits", () => {
     ).idempotencyKey
 
     // Retry unchanged: preserves the exact same idempotency key.
-    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save schedule" })
+    )
     await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(2))
     const keyUnchanged = (
       state.createSchedule.mock.calls[1][0] as { idempotencyKey?: string }
@@ -4607,7 +4623,9 @@ describe("bounded schedule run limits", () => {
     const input = screen.getByLabelText(/Stop after N runs/) as HTMLInputElement
     fireEvent.input(input, { target: { value: "8" } })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save schedule" })
+    )
     await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(3))
     const keyEdited = (
       state.createSchedule.mock.calls[2][0] as { idempotencyKey?: string }
@@ -4875,5 +4893,269 @@ describe("removing a step", () => {
     )
     const field = screen.getByRole("textbox", { name: "Goal for step 1" })
     expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(true)
+  })
+})
+
+// DITTO-5237: a save writes the whole workflow, so a page opened before another
+// save must not put its old values back.
+describe("a workflow saved elsewhere since it was opened", () => {
+  const stored = (over: Partial<Recipe> = {}): Recipe =>
+    RecipeSchema.parse({
+      id: "r1",
+      userId: "workflow-user",
+      name: "Research",
+      description: "Every morning",
+      enabled: true,
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-01T00:00:00Z",
+      steps: [
+        {
+          id: "s1",
+          recipeId: "r1",
+          position: 0,
+          name: "Look",
+          kind: "agentic",
+          goal: "Original goal",
+          allowedTools: [],
+          autoApproveTools: [],
+          createdAt: "2026-12-01T00:00:00Z",
+          updatedAt: "2026-12-01T00:00:00Z",
+        },
+      ],
+      ...over,
+    })
+  const later = (over: Partial<Recipe>) =>
+    stored({ updatedAt: "2026-12-02T00:00:00Z", ...over })
+  const withGoal = (goal: string) =>
+    stored().steps.map((step) => ({ ...step, goal }))
+  const row = (over: Partial<Automation> = {}): Automation =>
+    AutomationSchema.parse({
+      id: "a1",
+      userId: "workflow-user",
+      name: "Research",
+      enabled: true,
+      executionMode: "recipe",
+      recipeId: "r1",
+      triggerType: "cron",
+      cronExpr: "0 9 * * *",
+      timezone: "UTC",
+      allowedTools: [],
+      autoApproveTools: [],
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-01T00:00:00Z",
+      ...over,
+    })
+
+  const open = (schedule?: Automation) => {
+    const closed = vi.fn()
+    const seed = workflowEditSeed(stored(), schedule)
+    render(() => (
+      <WorkflowEditor
+        seedName={seed.name}
+        seedSteps={seed.steps}
+        seedInputs={seed.inputs}
+        seedDescription={seed.description}
+        seedSchedule={seed.schedule}
+        seedOwner={seed.owner}
+        seedOutputRouting={seed.outputRouting}
+        existing={seed.existing}
+        onDone={closed}
+      />
+    ))
+    return closed
+  }
+  const rename = (value: string) => {
+    fireEvent.input(screen.getByDisplayValue("Research"), { target: { value } })
+    flush()
+  }
+  const press = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    flush()
+  }
+  const saved = () => state.promote.mock.calls.at(-1)?.[0].spec
+
+  beforeEach(() => {
+    state.read.mockReset().mockResolvedValue({ ok: stored() })
+    state.readSchedule.mockReset().mockResolvedValue({ ok: row() })
+  })
+
+  it("keeps what was changed elsewhere and saves what was changed here", async () => {
+    state.read.mockResolvedValue({
+      ok: later({
+        name: "Renamed elsewhere",
+        description: "Described elsewhere",
+      }),
+    })
+    const closed = open()
+    editGoal("My goal")
+    press()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.confirm).not.toHaveBeenCalled()
+    expect(saved()).toMatchObject({
+      name: "Renamed elsewhere",
+      description: "Described elsewhere",
+      steps: [{ id: "s1", goal: "My goal" }],
+      ifUnchangedSince: "2026-12-02T00:00:00Z",
+    })
+  })
+
+  it("keeps steps changed elsewhere when only the name was changed here", async () => {
+    state.read.mockResolvedValue({
+      ok: later({ steps: withGoal("Goal saved elsewhere") }),
+    })
+    const closed = open()
+    rename("My name")
+    press()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.confirm).not.toHaveBeenCalled()
+    expect(saved()).toMatchObject({
+      name: "My name",
+      steps: [{ id: "s1", goal: "Goal saved elsewhere" }],
+    })
+  })
+
+  it("asks before replacing steps that were changed in both places", async () => {
+    state.read.mockResolvedValue({
+      ok: later({
+        name: "Renamed elsewhere",
+        steps: withGoal("Goal saved elsewhere"),
+      }),
+    })
+    state.confirm.mockResolvedValue(false)
+    const closed = open()
+    editGoal("My goal")
+    press()
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "This workflow was changed elsewhere",
+      content: expect.stringContaining("somewhere else: its steps."),
+      confirmLabel: "Replace with mine",
+    })
+    await screen.findByRole("button", { name: "Save workflow" })
+    expect(state.promote).not.toHaveBeenCalled()
+    expect(closed).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue("My goal")).toBeVisible()
+
+    state.confirm.mockResolvedValue(true)
+    press()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    // The name was not changed here, so the other one stays.
+    expect(saved()).toMatchObject({
+      name: "Renamed elsewhere",
+      steps: [{ id: "s1", goal: "My goal" }],
+    })
+  })
+
+  it("starts over when another save lands between the read and the write", async () => {
+    state.read
+      .mockResolvedValueOnce({ ok: stored() })
+      .mockResolvedValue({ ok: later({ name: "Renamed elsewhere" }) })
+    state.promote
+      .mockRejectedValueOnce(
+        new DittoHTTPError(400, "changed", {
+          payload: { code: "workflow_invalid", message: "It was changed." },
+        })
+      )
+      .mockResolvedValue({ id: "r1" })
+    const closed = open()
+    editGoal("My goal")
+    press()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.promote).toHaveBeenCalledTimes(2)
+    expect(saved()).toMatchObject({
+      name: "Renamed elsewhere",
+      steps: [{ goal: "My goal" }],
+      ifUnchangedSince: "2026-12-02T00:00:00Z",
+    })
+  })
+
+  it("still shows why a workflow can't be saved as written", async () => {
+    state.promote.mockRejectedValue(
+      new DittoHTTPError(400, "invalid", {
+        payload: { code: "workflow_invalid", message: "Step 1 needs a goal." },
+      })
+    )
+    const closed = open()
+    editGoal("My goal")
+    press()
+    expect(await screen.findByText("Step 1 needs a goal.")).toBeVisible()
+    expect(state.promote).toHaveBeenCalledTimes(1)
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it("says so and keeps the text when the workflow was deleted elsewhere", async () => {
+    state.read.mockResolvedValue({ err: new DittoHTTPError(404, "gone") })
+    const closed = open()
+    editGoal("My goal")
+    press()
+    expect(
+      await screen.findByTestId("workflow-save-failure")
+    ).toHaveTextContent("Couldn't save the workflow")
+    expect(state.promote).not.toHaveBeenCalled()
+    expect(closed).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue("My goal")).toBeVisible()
+  })
+
+  it("keeps a schedule changed elsewhere", async () => {
+    state.readSchedule.mockResolvedValue({
+      ok: row({ cronExpr: "0 17 * * *" }),
+    })
+    const closed = open(row())
+    editGoal("My goal")
+    press()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.confirm).not.toHaveBeenCalled()
+    expect(state.updateSchedule).toHaveBeenCalledWith({
+      id: "a1",
+      spec: expect.objectContaining({ cronExpr: "0 17 * * *" }),
+    })
+  })
+
+  it("doesn't bring back a schedule removed elsewhere", async () => {
+    state.readSchedule.mockResolvedValue({
+      err: new DittoHTTPError(404, "gone"),
+    })
+    const closed = open(row())
+    editGoal("My goal")
+    press()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.updateSchedule).not.toHaveBeenCalled()
+    expect(state.createSchedule).not.toHaveBeenCalled()
+  })
+
+  it("asks before removing a schedule that was changed elsewhere", async () => {
+    state.readSchedule.mockResolvedValue({
+      ok: row({ cronExpr: "0 17 * * *" }),
+    })
+    state.confirm.mockResolvedValue(false)
+    open(row())
+    fireEvent.click(screen.getByLabelText("Only when I start it"))
+    flush()
+    press()
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0].content).toContain("when it runs")
+    expect(state.deleteSchedule).not.toHaveBeenCalled()
+    expect(state.promote).not.toHaveBeenCalled()
+  })
+
+  it("doesn't take its own first save for someone else's", async () => {
+    const first = later({ name: "My name" })
+    state.promote.mockResolvedValueOnce(first)
+    state.updateSchedule.mockRejectedValueOnce(new Error("offline"))
+    const closed = open(row())
+    rename("My name")
+    press()
+    await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1))
+    await screen.findByRole("button", { name: "Save workflow" })
+
+    state.read.mockResolvedValue({ ok: first })
+    fireEvent.input(screen.getByDisplayValue("My name"), {
+      target: { value: "Research" },
+    })
+    flush()
+    press()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.confirm).not.toHaveBeenCalled()
+    expect(saved()).toMatchObject({ name: "Research" })
   })
 })

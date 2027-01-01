@@ -98465,6 +98465,42 @@
     "You can now archive an agent from its All chats view. Its chats remain available in Archive, and you can undo the action.": {
       "hash": "bba2d1a3ab458780",
       "source": "You can now archive an agent from its All chats view. Its chats remain available in Archive, and you can undo the action."
+    },
+    "its name": {
+      "hash": "741b5a2a16c252a4",
+      "source": "its name"
+    },
+    "its description": {
+      "hash": "2beb3f844f581646",
+      "source": "its description"
+    },
+    "its steps": {
+      "hash": "3a8817cc2bc5fecc",
+      "source": "its steps"
+    },
+    "its owner": {
+      "hash": "97edf7d6649c2851",
+      "source": "its owner"
+    },
+    "where it reports": {
+      "hash": "d5b4d09626df2f01",
+      "source": "where it reports"
+    },
+    "when it runs": {
+      "hash": "cecbf4a8fa075be9",
+      "source": "when it runs"
+    },
+    "Replace with mine": {
+      "hash": "214291042b5a3bc4",
+      "source": "Replace with mine"
+    },
+    "This workflow was changed elsewhere": {
+      "hash": "327fcc78ccf9869e",
+      "source": "This workflow was changed elsewhere"
+    },
+    "Since you opened it here, this was also changed somewhere else: {{parts}}. Saving replaces that with your version.": {
+      "hash": "d8f5f69c93da0af8",
+      "source": "Since you opened it here, this was also changed somewhere else: {{parts}}. Saving replaces that with your version."
     }
   }
 }
