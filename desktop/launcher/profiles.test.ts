@@ -63,7 +63,8 @@ const view = (input: Partial<ViewInput>) =>
     openLists: [],
     apps,
     profiles: profiles(),
-    profileStep: null,
+    listStep: null,
+    playlists: [],
     agents: [],
     results: [],
     usage: none,
@@ -177,16 +178,16 @@ describe("finding a profile", () => {
   })
 
   it("lists and filters them after Tab", () => {
-    const profileStep = { step: "pick", appId: chrome.id } as const
-    expect(titles({ profileStep })).toEqual(["Acme", "Client", "Sam"])
-    expect(titles({ profileStep, text: "cli" })).toEqual(["Client"])
-    expect(titles({ profileStep, text: "zzz" })).toEqual([])
+    const listStep = { step: "pick", appId: chrome.id } as const
+    expect(titles({ listStep })).toEqual(["Acme", "Client", "Sam"])
+    expect(titles({ listStep, text: "cli" })).toEqual(["Client"])
+    expect(titles({ listStep, text: "zzz" })).toEqual([])
   })
 
   it("saves a nickname, and removes one left empty", () => {
-    const profileStep = { step: "name", id: read[1].id } as const
+    const listStep = { step: "name", id: read[1].id } as const
     const rows = (input: Partial<ViewInput>) =>
-      view({ profileStep, ...input }).groups.flatMap((group) => group.rows)
+      view({ listStep, ...input }).groups.flatMap((group) => group.rows)
     expect(rows({ text: " work " })[0].action).toMatchObject({
       nickname: "work",
     })
