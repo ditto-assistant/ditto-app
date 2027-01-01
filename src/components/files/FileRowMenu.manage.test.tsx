@@ -1,4 +1,5 @@
 import {
+  onlineManager,
   QueryClient,
   QueryClientProvider,
   useQuery,
@@ -263,6 +264,44 @@ describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
     ).toHaveTextContent(/path is already taken/)
     expect(field).toHaveValue("ideas.txt")
     expect(mocks.error).not.toHaveBeenCalled()
+  })
+
+  describe("without a connection (DITTO-5306)", () => {
+    // Offline, a mutation waits for the connection unless told otherwise.
+    beforeEach(() => onlineManager.setOnline(false))
+    afterEach(() => onlineManager.setOnline(true))
+
+    it("says at once that a rename needs a connection", async () => {
+      mocks.rename.mockRejectedValue(new TypeError("Failed to fetch"))
+      renderRows([file("notes")])
+      await choose("notes.txt", "Rename")
+      const field = await inDialog("textbox", "File name")
+      await fireEvent.input(field, { target: { value: "ideas.txt" } })
+      await fireEvent.click(await inDialog("button", "Rename"))
+
+      expect(
+        await screen.findByRole("alert", { hidden: true })
+      ).toHaveTextContent(
+        "Couldn't rename the file. Check your connection and try again."
+      )
+      expect(field).toHaveValue("ideas.txt")
+      expect(await inDialog("button", "Rename")).toBeEnabled()
+    })
+
+    it("says at once that a delete needs a connection and brings the row back", async () => {
+      mocks.remove.mockRejectedValue(new TypeError("Failed to fetch"))
+      renderRows([file("a"), file("b")])
+      await choose("b.txt", "Delete")
+      await inDialog("dialog", "Delete this file?")
+      await fireEvent.click(await inDialog("button", "Delete"))
+
+      await waitFor(() =>
+        expect(mocks.error).toHaveBeenCalledWith(
+          "Couldn't delete the file. Check your connection and try again."
+        )
+      )
+      await waitFor(() => expect(rowMenu("b.txt")).toBeInTheDocument())
+    })
   })
 
   it("deletes after confirming and moves focus to the next row", async () => {

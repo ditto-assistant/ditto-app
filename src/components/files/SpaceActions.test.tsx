@@ -165,6 +165,23 @@ describe("Space Library actions", () => {
     expect(field).toHaveValue("Notes/Plan")
     expect(mocks.request).toHaveBeenCalledTimes(1)
   })
+  it("blames the path only when the connection is not the problem (DITTO-5306)", async () => {
+    mocks.request
+      .mockReset()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new Error("Denied", { cause: { status: 403 } }))
+    mount("copy")
+    await click("Create copy")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't copy the file. Check your connection and try again."
+    )
+    await click("Create copy")
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Check the path and your Space access"
+      )
+    )
+  })
   it("names a copy in the same Space after the name in the dialog", async () => {
     mocks.request.mockReset().mockResolvedValueOnce({
       id: "new",
@@ -218,6 +235,21 @@ describe("Space Library actions", () => {
             body: expect.objectContaining({ path: "Work/2026/report.md" }),
           })
         )
+      )
+    })
+
+    it("says that a move needs a connection (DITTO-5306)", async () => {
+      mountMove()
+      mocks.request
+        .mockReset()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      await fireEvent.change(
+        await screen.findByRole("combobox", { name: "Folder" }),
+        { target: { value: "Work/2026" } }
+      )
+      await click("Move file")
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Couldn't move the file. Check your connection and try again."
       )
     })
 

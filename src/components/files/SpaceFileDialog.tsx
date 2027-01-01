@@ -30,6 +30,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { createCopyFeedback } from "@/lib/createCopyFeedback"
+import { isConnectionError } from "@/lib/errors"
 import { fileFolder } from "@/lib/filePreferences"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
@@ -165,6 +166,24 @@ export default function SpaceFileDialog(props: {
     validName() &&
     (copying ? !nameTaken() : next().path !== path || next().title !== title)
 
+  const failureText = (failure: unknown): string => {
+    if (hasErrorStatus(failure, 409))
+      return t(
+        msg(
+          "The file changed or that path is already taken. Refresh the Library or choose a different name."
+        )
+      )
+    if (isConnectionError(failure))
+      return copying
+        ? t(msg("Couldn't copy the file. Check your connection and try again."))
+        : t(msg("Couldn't move the file. Check your connection and try again."))
+    return t(
+      msg(
+        "Could not save this file. Check the path and your Space access, then try again."
+      )
+    )
+  }
+
   const submit = async () => {
     if (!uid || !allowed()) return
     const alias = target()?.alias || "main"
@@ -220,20 +239,7 @@ export default function SpaceFileDialog(props: {
         props.onClose()
       }
     } catch (e) {
-      if (current())
-        setError(
-          hasErrorStatus(e, 409)
-            ? t(
-                msg(
-                  "The file changed or that path is already taken. Refresh the Library or choose a different name."
-                )
-              )
-            : t(
-                msg(
-                  "Could not save this file. Check the path and your Space access, then try again."
-                )
-              )
-        )
+      if (current()) setError(failureText(e))
     } finally {
       if (!disposed) setBusy(false)
     }

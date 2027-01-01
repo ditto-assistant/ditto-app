@@ -98842,6 +98842,22 @@
       "hash": "2ffc32bc30452eb2",
       "source": "{{name}} (not in your version)"
     },
+    "Couldn't copy the file. Check your connection and try again.": {
+      "hash": "cc9fb4127b9ec05a",
+      "source": "Couldn't copy the file. Check your connection and try again."
+    },
+    "Couldn't move the file. Check your connection and try again.": {
+      "hash": "95171b719b0c1874",
+      "source": "Couldn't move the file. Check your connection and try again."
+    },
+    "Couldn't rename the file. Check your connection and try again.": {
+      "hash": "2d6282edf4714001",
+      "source": "Couldn't rename the file. Check your connection and try again."
+    },
+    "Couldn't delete the file. Check your connection and try again.": {
+      "hash": "ef0c935b9a2469c7",
+      "source": "Couldn't delete the file. Check your connection and try again."
+    },
     "Couldn't save skills. Check your connection and try again.": {
       "hash": "794765541d758a5d",
       "source": "Couldn't save skills. Check your connection and try again."
