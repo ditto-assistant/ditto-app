@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflow schedules with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep schedule fields blank until you fill them in",
+          "description": "Clearing the hour, minute, or day of the month no longer silently replaces it with a default. The schedule form now asks you to fill in any required values before saving."
+        }
+      ]
+    }
+  ]
+}
