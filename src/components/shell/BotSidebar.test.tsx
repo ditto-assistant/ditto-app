@@ -3791,6 +3791,34 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each([
+    { mobile: false, name: "Unassigned" },
+    { mobile: true, name: "Unassigned" },
+    { mobile: false, name: "Agents" },
+    { mobile: true, name: "Agents" },
+  ])(
+    "distinguishes a section named after the built-in $name group (mobile $mobile)",
+    ({ mobile, name }) => {
+      mocks.agentsAvailable = name === "Unassigned"
+      mocks.sections = [
+        { id: "s1", name, position: 0, agentIds: [], threadIds: [] },
+      ]
+      render(() => <BotSidebar mobile={mobile} />)
+      const label = `${name} (1 of 2)`
+      const custom = screen.getByRole("region", { name: label })
+      expect(
+        within(custom).getByRole("button", { name: `Rename ${label}` })
+      ).toHaveTextContent(name)
+      expect(
+        within(custom).getByRole("list", { name: label })
+      ).toBeInTheDocument()
+      const builtin = screen.getByRole("region", { name })
+      expect(within(builtin).getByRole("list", { name })).toHaveTextContent(
+        "Ops agent"
+      )
+    }
+  )
+
   it.each([false, true])(
     "distinguishes same-name section actions (mobile %s)",
     (mobile) => {

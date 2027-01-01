@@ -672,9 +672,15 @@ export default function BotSidebar(props: {
   // Number the full directory in Move to order, even before every row mounts.
   const sectionLabels = createMemo(() => {
     const directory = sections.sections()
-    const names = countRepeatedNames(directory.map((section) => section.name))
+    // Preserve the built-in group's accessible name only when it is present.
+    const builtin = groupedAgents().find((group) => !group.id)
+    const reserved = builtin ? [builtin.name || t(msg("Agents"))] : []
+    const names = countRepeatedNames([
+      ...directory.map((section) => section.name),
+      ...reserved,
+    ])
     const labels = new Map<string, string>()
-    const used = new Set<string>()
+    const used = new Set(reserved)
     directory.forEach((section, index) => {
       const { name, n, total } = names[index]!
       let label =
