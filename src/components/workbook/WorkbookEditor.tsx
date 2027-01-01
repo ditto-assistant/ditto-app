@@ -92,6 +92,7 @@ import {
   parseRangeAddress,
   summarizeRange,
 } from "./workbookOperations"
+import { renameSheet, sheetNameTaken } from "./workbookSheets"
 import {
   formatNumber,
   isPercentCell,
@@ -110,6 +111,10 @@ const escapeHTML = (value: unknown) =>
   )
 /** A failure whose message is already written for the person, in their language. */
 class WorkbookAssistantError extends Error {}
+const firstRowFrozen = (sheet: ExcelJS.Worksheet): boolean => {
+  const view = sheet.views?.[0]
+  return view?.state === "frozen" && !!view.ySplit
+}
 /** Runs read, and says what its failure means in place of a parser's own words. */
 function readable<T>(read: () => T, message: (cause: unknown) => string): T {
   try {
@@ -246,12 +251,17 @@ export default function WorkbookEditor(props: {
       artifactId: props.artifactId,
       sourceId: props.sourceId,
     })
+  // Taking back a refused edit builds the sheets anew. That is no new revision:
+  // the cells are as they were, and what was saved or proposed still fits them.
+  const [takenBack, setTakenBack] = createSignal(0)
   const currentSheet = createMemo(() => {
     revision()
+    takenBack()
     return book().getWorksheet(sheetName()) ?? book().worksheets[0]
   })
   const sheets = createMemo(() => {
     revision()
+    takenBack()
     return book().worksheets.filter((sheet) => sheet.state === "visible")
   })
   const calculated = createMemo(() => {
@@ -428,9 +438,12 @@ export default function WorkbookEditor(props: {
       return true
     } catch (cause) {
       book().model = before
+      setTakenBack(takenBack() + 1)
       failEdit(
         cause instanceof Error ? cause.message : "Could not edit this workbook."
       )
+      // The next edit may follow at once, and must not land on the old sheets.
+      flush()
       return false
     }
   }
@@ -641,7 +654,7 @@ export default function WorkbookEditor(props: {
     commit()
     mutate(() => {
       let index = book().worksheets.length + 1
-      while (book().getWorksheet(`Sheet${index}`)) index++
+      while (sheetNameTaken(book(), `Sheet${index}`)) index++
       const sheet = book().addWorksheet(`Sheet${index}`)
       setSheetName(sheet.name)
       setSelected({ row: 1, column: 1 })
@@ -650,17 +663,41 @@ export default function WorkbookEditor(props: {
       setFilterText("")
     })
   }
+  const renameCurrentSheet = () => {
+    const title = sheetTitle().trim()
+    if (!title) return
+    commit()
+    const sheet = currentSheet()
+    if (
+      title !== sheet.name &&
+      !mutate(() => renameSheet(book(), sheet, title))
+    )
+      return
+    setSheetName(sheet.name)
+    setSheetTitle("")
+  }
   const chooseSheet = (sheet: string) => {
     commit()
     setSheetName(sheet)
-    setFreezeFirstRow(
-      currentSheet().views?.[0]?.state === "frozen" &&
-        !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
-    )
+    const chosen = book().getWorksheet(sheet)
+    setFreezeFirstRow(!!chosen && firstRowFrozen(chosen))
     setSelected({ row: 1, column: 1 })
     setRangeEnd({ row: 1, column: 1 })
     setFilterText("")
     setRowStart(1)
+  }
+  /** Undo and redo: take the other model, and stay on the same sheet if it is there. */
+  const takeModel = (model: ExcelJS.Workbook["model"]) => {
+    const { id } = currentSheet()
+    book().model = structuredClone(model)
+    const sheet =
+      book().getWorksheet(id) ??
+      book().worksheets.find((candidate) => candidate.state === "visible") ??
+      book().worksheets[0]
+    setSheetName(sheet.name)
+    setFreezeFirstRow(firstRowFrozen(sheet))
+    changed()
+    setEditing(false)
   }
   const undo = () => {
     if (loading() || !hydrated() || !canWrite()) return
@@ -668,18 +705,7 @@ export default function WorkbookEditor(props: {
     if (!previous) return
     setRedoStack([...redoStack(), snapshot()])
     setUndoStack(undoStack().slice(0, -1))
-    book().model = structuredClone(previous)
-    changed()
-    if (!book().getWorksheet(sheetName()))
-      setSheetName(
-        book().worksheets.find((sheet) => sheet.state === "visible")?.name ??
-          book().worksheets[0].name
-      )
-    setFreezeFirstRow(
-      currentSheet().views?.[0]?.state === "frozen" &&
-        !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
-    )
-    setEditing(false)
+    takeModel(previous)
   }
   const redo = () => {
     if (loading() || !hydrated() || !canWrite()) return
@@ -687,18 +713,12 @@ export default function WorkbookEditor(props: {
     if (!next) return
     setUndoStack([...undoStack(), snapshot()])
     setRedoStack(redoStack().slice(0, -1))
-    book().model = structuredClone(next)
-    changed()
-    if (!book().getWorksheet(sheetName()))
-      setSheetName(
-        book().worksheets.find((sheet) => sheet.state === "visible")?.name ??
-          book().worksheets[0].name
-      )
-    setFreezeFirstRow(
-      currentSheet().views?.[0]?.state === "frozen" &&
-        !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
-    )
-    setEditing(false)
+    takeModel(next)
+  }
+  /** Show another hundred rows, from the first of them. */
+  const showRows = (start: number) => {
+    setRowStart(Math.max(1, start))
+    document.querySelector(".workbook-scroll")?.scrollTo?.({ top: 0 })
   }
   const replace = async (workbook: ExcelJS.Workbook, filename: string) => {
     if (replacementPending) return
@@ -2458,53 +2478,32 @@ export default function WorkbookEditor(props: {
                 aria-label="New sheet name"
                 value={sheetTitle()}
                 onInput={(event) => setSheetTitle(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.isComposing) return
+                  event.preventDefault()
+                  renameCurrentSheet()
+                }}
               />
             </label>
             <button
               disabled={!sheetTitle().trim()}
-              onClick={() =>
-                mutate(() => {
-                  if (
-                    book().worksheets.some(
-                      (sheet) => sheet.name === sheetTitle().trim()
-                    )
-                  )
-                    throw new Error("That sheet name is already used.")
-                  // Renaming formula-bearing sheets needs reference rewriting; do not silently break formulas.
-                  if (
-                    book().worksheets.some((sheet) => {
-                      let found = false
-                      sheet.eachRow((row) =>
-                        row.eachCell((cell) => {
-                          if (cell.type === ExcelJS.ValueType.Formula)
-                            found = true
-                        })
-                      )
-                      return found
-                    })
-                  )
-                    throw new Error(
-                      "Sheet renaming with formulas is not supported yet."
-                    )
-                  currentSheet().name = sheetTitle().trim()
-                  setSheetName(currentSheet().name)
-                  setSheetTitle("")
-                })
-              }
+              onClick={renameCurrentSheet}
             >
               Rename current sheet
             </button>
             <For each={sheets()}>
               {(sheet) => (
                 <button
-                  aria-pressed={sheetName() === sheet.name ? "true" : "false"}
+                  aria-pressed={
+                    (revision(), sheetName() === sheet.name) ? "true" : "false"
+                  }
                   onClick={() => chooseSheet(sheet.name)}
                 >
-                  {sheet.name}
+                  {(revision(), sheet.name)}
                 </button>
               )}
             </For>
-            <button onClick={addSheet}>
+            <button class="workbook-add-sheet" onClick={addSheet}>
               <Plus size={16} /> Add sheet
             </button>
           </aside>
@@ -2518,10 +2517,12 @@ export default function WorkbookEditor(props: {
           <For each={sheets()}>
             {(sheet) => (
               <button
-                aria-pressed={sheetName() === sheet.name ? "true" : "false"}
+                aria-pressed={
+                  (revision(), sheetName() === sheet.name) ? "true" : "false"
+                }
                 onClick={() => chooseSheet(sheet.name)}
               >
-                {sheet.name}
+                {(revision(), sheet.name)}
               </button>
             )}
           </For>
@@ -2530,7 +2531,7 @@ export default function WorkbookEditor(props: {
           <button
             aria-label="Previous rows"
             disabled={rowStart() === 1}
-            onClick={() => setRowStart(Math.max(1, rowStart() - 100))}
+            onClick={() => showRows(rowStart() - 100)}
           >
             <ChevronLeft size={16} />
           </button>
@@ -2540,7 +2541,7 @@ export default function WorkbookEditor(props: {
           <button
             aria-label="Next rows"
             disabled={rowStart() >= 4901}
-            onClick={() => setRowStart(rowStart() + 100)}
+            onClick={() => showRows(rowStart() + 100)}
           >
             <ChevronRight size={16} />
           </button>

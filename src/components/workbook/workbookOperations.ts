@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs"
 import { type CellRange, columnName } from "./workbookEngine"
 import { formatNumber } from "./workbookNumbers"
+import { sheetNameTaken } from "./workbookSheets"
 
 export function parseRangeAddress(input: string): CellRange | null {
   const match = /^\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?$/i.exec(
@@ -174,7 +175,7 @@ export function summarizeRange(
   }
   if (!groups.size) throw new Error("The selected range has no data rows.")
   let index = 1
-  while (book.getWorksheet(`Summary ${index}`)) index++
+  while (sheetNameTaken(book, `Summary ${index}`)) index++
   const summary = book.addWorksheet(`Summary ${index}`)
   summary.addRow([
     display(sheet.getCell(range.top, range.left)) || "Group",
