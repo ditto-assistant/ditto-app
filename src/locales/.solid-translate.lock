@@ -97749,6 +97749,86 @@
     "Save only the agent details you changed": {
       "hash": "93f206394163bc5f",
       "source": "Save only the agent details you changed"
+    },
+    "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.": {
+      "source": "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.",
+      "hash": "915439d5dba59f5f"
+    },
+    "Choose workflows more easily": {
+      "source": "Choose workflows more easily",
+      "hash": "d32de4431b0511ea"
+    },
+    "Holding Enter on a muted thread's controls no longer closes them unexpectedly.": {
+      "source": "Holding Enter on a muted thread's controls no longer closes them unexpectedly.",
+      "hash": "afb0bcf4889dd17a"
+    },
+    "Keep Files and spreadsheets in sync": {
+      "source": "Keep Files and spreadsheets in sync",
+      "hash": "6f685007163b38a0"
+    },
+    "Keep muted thread controls open": {
+      "source": "Keep muted thread controls open",
+      "hash": "6dff3eae3a0ef686"
+    },
+    "Keep the Files bookmark list up to date": {
+      "source": "Keep the Files bookmark list up to date",
+      "hash": "de00710f3ebe5dc9"
+    },
+    "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.": {
+      "source": "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.",
+      "hash": "951c094d8e95379e"
+    },
+    "Pick a workflow for a workflow step": {
+      "source": "Pick a workflow for a workflow step",
+      "hash": "0ed1576e5ad538da"
+    },
+    "See and manage chats more easily": {
+      "source": "See and manage chats more easily",
+      "hash": "b056e55de6a65435"
+    },
+    "See unread counts in the mobile chat menu": {
+      "source": "See unread counts in the mobile chat menu",
+      "hash": "8ec9bd70d06b0f51"
+    },
+    "Show the selected spreadsheet cell's current value": {
+      "source": "Show the selected spreadsheet cell's current value",
+      "hash": "f2986d05be49b12c"
+    },
+    "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.": {
+      "source": "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.",
+      "hash": "2117e81ae3b5edc1"
+    },
+    "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.": {
+      "source": "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.",
+      "hash": "4646f88837aaca8c"
+    },
+    "Wait for file text before autosaving": {
+      "source": "Wait for file text before autosaving",
+      "hash": "6864d429db2a5fdd"
+    },
+    "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it.": {
+      "source": "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it.",
+      "hash": "48705d21fed37bbd"
+    },
+    "Browse folders and filters more easily": {
+      "hash": "542653f8272fa58e",
+      "source": "Browse folders and filters more easily"
+    },
+    "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters.": {
+      "hash": "31cc99d403f44981",
+      "source": "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters."
+    },
+    "Keep keyboard filter choices steady": {
+      "hash": "1fb2fe1cd670861b",
+      "source": "Keep keyboard filter choices steady"
+    },
+    "Keep long folder names readable": {
+      "hash": "7a1bb8cf68ea14d5",
+      "source": "Keep long folder names readable"
+    },
+    "Long folder names now wrap within Library cards instead of overflowing.": {
+      "hash": "ff61ecbf2d19afd4",
+      "source": "Long folder names now wrap within Library cards instead of overflowing."
     }
   }
 }

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Browse folders and filters more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep long folder names readable",
+          "description": "Long folder names now wrap within Library cards instead of overflowing."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep keyboard filter choices steady",
+          "description": "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters."
+        }
+      ]
+    }
+  ]
+}
