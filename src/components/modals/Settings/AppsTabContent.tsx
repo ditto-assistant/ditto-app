@@ -50,6 +50,8 @@ import {
 } from "@/components/apps/GoogleWorkspaceBundle"
 import {
   describeGoogleWorkspace,
+  GOOGLE_SUPER_SLUG,
+  GOOGLE_WORKSPACE_SLUGS,
   isGoogleWorkspaceConnected,
 } from "@/components/apps/googleWorkspace"
 import {
@@ -544,6 +546,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const workspaceSummary = (): string =>
     describeGoogleWorkspace(workspace.summary(), t, {
       isError: workspace.isError(),
+      firstAccounts: googleAccounts().map((account) => account.email),
     })
   const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -626,6 +629,18 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         : t(msg("{{count}} services on"), { count: services })
     return `${accountPart} · ${servicePart}`
   }
+
+  const hasFirstGoogle = () =>
+    googleAccounts().length > 0 || googleStatus.isError
+  const googleRowStatus = (): SettingsAppStatus => {
+    const status = workspaceStatus()
+    if (status === "attention" || googleStatus.isError) return "attention"
+    return googleAccounts().length > 0 ? "connected" : status
+  }
+  const googleRowSummary = (): string =>
+    hasFirstGoogle() && workspaceStatus() === "available"
+      ? googleSummary()
+      : workspaceSummary()
 
   // A branded connector's manager is keyed by its catalog slug, `mcp-<id>`,
   // which no chat app or reserved id can collide with.
@@ -733,17 +748,30 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: githubAppStatus(),
         onManage: () => setOpenAppId(GITHUB_APP_ID),
       })
-    if (!workspace.isPending())
+    // One row for Google, however it is connected. Ditto's first connection
+    // stays reachable from it, also while its status is unavailable.
+    if (!workspace.isPending() || hasFirstGoogle())
       apps.push({
         slug: GOOGLE_WORKSPACE_APP_ID,
-        recommendationSlugs: workspace.summary().connectedSlugs,
-        name: t(msg("Google Workspace")),
-        description: workspaceSummary(),
+        recommendationSlugs: [
+          ...new Set([
+            ...workspace.summary().connectedSlugs,
+            ...GOOGLE_APPS.filter(
+              (app) => googleStatusData()?.[app.settingsKey] === true
+            ).map((app) => (app.id === "gmail" ? "gmail" : `google${app.id}`)),
+          ]),
+        ],
+        name: "Google",
+        description: googleRowSummary(),
         categories: ["Productivity", "Communication"],
         icon: GoogleWorkspaceIcon,
-        connected: isGoogleWorkspaceConnected(workspace.summary()),
-        status: workspaceStatus(),
+        connected:
+          isGoogleWorkspaceConnected(workspace.summary()) ||
+          googleAccounts().length > 0,
+        status: googleRowStatus(),
         groupsServices: true,
+        foldedSlugs: GOOGLE_WORKSPACE_SLUGS,
+        sameAsSlug: GOOGLE_SUPER_SLUG,
         onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),
       })
     if (googleStatusData()?.youtubeAvailable || youtubeAccounts().length > 0)
@@ -760,21 +788,6 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         connected: youtubeAccounts().length > 0,
         status: youtubeStatus(),
         onManage: () => setOpenAppId("youtube-analytics"),
-      })
-    // Keep legacy account management reachable while its status is unavailable.
-    if (googleAccounts().length > 0 || googleStatus.isError)
-      apps.push({
-        slug: GOOGLE_APP_ID,
-        recommendationSlugs: GOOGLE_APPS.filter(
-          (app) => googleStatusData()?.[app.settingsKey] === true
-        ).map((app) => (app.id === "gmail" ? "gmail" : `google${app.id}`)),
-        name: t(msg("Google Workspace (legacy)")),
-        description: googleSummary(),
-        categories: ["Productivity", "Communication"],
-        icon: GoogleWorkspaceIcon,
-        connected: googleAccounts().length > 0,
-        status: googleStatus.isError ? "attention" : "connected",
-        onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
     if (obsidianEnabled()) {
       const conns = obsidianConnections()
@@ -985,7 +998,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         return
       }
       if (builtIn === GOOGLE_WORKSPACE_APP_ID) {
-        if (!workspacePending) setOpenAppIdRaw(GOOGLE_WORKSPACE_APP_ID)
+        if (!workspacePending || googleReady)
+          setOpenAppIdRaw(GOOGLE_WORKSPACE_APP_ID)
         return
       }
       if (builtIn === "youtube-analytics") {
@@ -1262,6 +1276,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             : undefined
         }
         onReview={reviewGoogleService}
+        first={{
+          accounts: googleAccounts(),
+          services: googleStatusData(),
+          isError: googleStatus.isError,
+          onManage: () => setOpenAppId(GOOGLE_APP_ID),
+        }}
       />
 
       <Show when={obsidianEnabled()}>
@@ -1481,11 +1501,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           if (!open) setOpenAppId(null)
         }}
         icon={<AppRowIcon icon={<GoogleWorkspaceGlyph />} />}
-        name={t(msg("Google Workspace (legacy)"))}
+        name={t(msg("Older Google connection"))}
         description={
           <T>
-            Manage the older Google connection. New Google services connect
-            through the app catalog.
+            Ditto's first way to connect Google. New connections use one Google
+            sign-in instead.
           </T>
         }
         status={

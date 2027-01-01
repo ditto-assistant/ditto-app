@@ -22,6 +22,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { toUserFacingError } from "@/lib/errors"
+import { GOOGLE_SUPER_SLUG } from "@/lib/googleProductMentions"
 import { queryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorCode } from "@/types/errors"
@@ -69,8 +70,17 @@ export const OlderGoogleAgents: Component<{
     }
   )
 
-  const canMove = (agent: OlderGoogleAgent) =>
-    !agent.template && !!googleMoveTarget(agent, props.apps, true)
+  const hasTarget = (agent: OlderGoogleAgent) =>
+    !!googleMoveTarget(agent, props.apps, true)
+  // Several sign-ins and none the default: the row asks for one, because an
+  // agent can't be told which account to use.
+  const needsDefault = () =>
+    (props.apps
+      .find((app) => app.slug === GOOGLE_SUPER_SLUG)
+      ?.connections.filter((connection) => connection.status === "ACTIVE")
+      .length ?? 0) > 1
+  const listed = (agent: OlderGoogleAgent) =>
+    !agent.template && (hasTarget(agent) || needsDefault())
   // The same key and schema as OlderGoogleUses, so this is one request.
   const query = useDittoQuery({
     queryKey: ["older-google-uses"],
@@ -80,7 +90,7 @@ export const OlderGoogleAgents: Component<{
     staleTime: 0,
   })
   const rows = createMemo(() => {
-    const agents = (queryData(query)?.agents ?? []).filter(canMove)
+    const agents = (queryData(query)?.agents ?? []).filter(listed)
     const done = moved().filter((m) => !agents.some((a) => a.id === m.id))
     return [...agents, ...done]
   })
@@ -156,6 +166,7 @@ export const OlderGoogleAgents: Component<{
               <OlderGoogleAgentRow
                 agent={agent()}
                 progress={progress()[agent().id]}
+                blocked={!hasTarget(agent())}
                 onMove={() => void move(agent())}
               />
             )}
@@ -169,6 +180,8 @@ export const OlderGoogleAgents: Component<{
 const OlderGoogleAgentRow: Component<{
   agent: OlderGoogleAgent
   progress?: Progress
+  /** No default Google account to move to yet. */
+  blocked: boolean
   onMove: () => void
 }> = (props) => {
   const t = useT()
@@ -190,6 +203,11 @@ const OlderGoogleAgentRow: Component<{
           {props.agent.name}
         </span>
         <span class="block text-xs text-muted-foreground">{status()}</span>
+        <Show when={props.blocked && !props.progress}>
+          <span class="block text-xs text-foreground">
+            <T>Choose a default Google account first, then move this agent.</T>
+          </span>
+        </Show>
         <Show when={stopped()}>
           <span class="block text-xs text-destructive [overflow-wrap:anywhere]">
             {stopped()}
@@ -209,7 +227,7 @@ const OlderGoogleAgentRow: Component<{
           type="button"
           variant="outline"
           class="min-h-11 shrink-0"
-          disabled={working()}
+          disabled={working() || props.blocked}
           aria-label={t(msg("Move {{name}}"), { name: props.agent.name })}
           onClick={() => props.onMove()}
         >

@@ -1052,14 +1052,13 @@ describe("AccountSurface", () => {
     const section = screen
       .getByRole("heading", { name: "Connected services" })
       .closest("section")!
-    expect(within(section).getByText("Google Workspace")).toBeInTheDocument()
+    expect(
+      within(section).getByText("Google", { selector: "strong" })
+    ).toBeInTheDocument()
     // The same line the Manage row prints for this bundle.
     expect(
       within(section).getByText("2 of 3 services · person@gmail.com")
     ).toBeInTheDocument()
-    expect(
-      within(section).queryByText("Google Workspace (legacy)")
-    ).not.toBeInTheDocument()
   })
 
   // ditto-app#2761: the account's apps were personal chat connections
@@ -1175,7 +1174,7 @@ describe("AccountSurface", () => {
     ).toBeInTheDocument()
   })
 
-  it("keeps the legacy Google connection under its Manage name", () => {
+  it("lists the older Google connection as Google, as Manage does", () => {
     mocks.settingsTab = "general"
     render(() => (
       <ShellNavigationContext
@@ -1192,9 +1191,8 @@ describe("AccountSurface", () => {
       .getByRole("heading", { name: "Connected services" })
       .closest("section")!
     expect(
-      within(section).getByText("Google Workspace (legacy)")
-    ).toBeInTheDocument()
-    expect(within(section).queryByText("Google Workspace")).toBeNull()
+      within(section).getAllByText("Google", { selector: "strong" })
+    ).toHaveLength(1)
   })
 
   it("renders the real profile, connections, agents, and shared objects directly", () => {

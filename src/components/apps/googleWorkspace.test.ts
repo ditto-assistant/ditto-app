@@ -114,6 +114,21 @@ describe("summarizeGoogleWorkspace", () => {
     ).toBe("Needs review: Gmail, Drive.")
   })
 
+  it("names the one account privately and counts each account once", () => {
+    const t = ((message: string, values?: Record<string, unknown>) =>
+      message.replace(/\{\{(\w+)\}\}/g, (_, key) =>
+        String(values?.[key])
+      )) as Parameters<typeof describeGoogleWorkspace>[1]
+    const summary = summarizeGoogleWorkspace([
+      connected("googlesuper", "me@example.com"),
+      connected("gmail", "Me@example.com"),
+    ])
+    const line = (...firstAccounts: string[]) =>
+      describeGoogleWorkspace(summary, t, { firstAccounts })
+    expect(line("ME@example.com")).toBe("m••••@example.com")
+    expect(line("work@example.com")).toBe("2 accounts")
+  })
+
   it("recognizes exactly the bundled slugs", () => {
     for (const slug of GOOGLE_WORKSPACE_SLUGS) {
       expect(isGoogleWorkspaceSlug(slug)).toBe(true)

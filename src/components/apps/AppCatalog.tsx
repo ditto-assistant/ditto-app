@@ -188,6 +188,13 @@ export type NativeCatalogApp = {
    * by reviewing those services, not by reconnecting this row.
    */
   groupsServices?: boolean
+  /**
+   * Catalog apps that this row stands for. Browsing lists only this row, first.
+   * A search, and the list of apps that need attention, name each service.
+   */
+  foldedSlugs?: readonly string[]
+  /** The folded app that is this row under another name: never listed. */
+  sameAsSlug?: string
   /** The app's own icon image. */
   iconUrl?: string
   /** A drawn icon. A component, so refreshing the list keeps the row's icon. */
@@ -927,6 +934,14 @@ export const AppCatalog: Component<{
     !!props.connectionDirectory && directoryView() === "connected"
   const issuePages = () =>
     showingConnectedIssues() ? (currentIssuesData()?.pages ?? []) : []
+  const foldedIntoNative = (slug: string) =>
+    allNativeApps().some(
+      (native) =>
+        native.sameAsSlug === slug ||
+        (!query() &&
+          status() !== "needs_attention" &&
+          !!native.foldedSlugs?.includes(slug))
+    )
   const attentionCount = () => {
     const serverAttentionSlugs = new Set(
       (attentionData()?.pages ?? []).flatMap((page) =>
@@ -936,9 +951,13 @@ export const AppCatalog: Component<{
     const extraAbandonedReconnects = abandonedReconnectAttentionApps().filter(
       (app) => !serverAttentionSlugs.has(app.slug)
     ).length
+    const sameAsNative = allNativeApps().filter(
+      (app) => app.sameAsSlug && serverAttentionSlugs.has(app.sameAsSlug)
+    ).length
     return (
       (attentionData()?.pages[0]?.total ?? 0) +
-      extraAbandonedReconnects +
+      extraAbandonedReconnects -
+      sameAsNative +
       // Count every row the filter lists, including a group such as Google
       // Workspace whose services are listed too, so the two always agree.
       allNativeApps().filter((app) => app.status === "attention").length
@@ -1270,11 +1289,20 @@ export const AppCatalog: Component<{
       return suggestedAppsStore.map((app) => entry("composio", app))
     }
     const native = nativeApps().map((app) => entry("native", app))
-    const composio = apps().map((app) => entry("composio", app))
+    const composio = apps()
+      .filter((app) => !foldedIntoNative(app.slug))
+      .map((app) => entry("composio", app))
     // The API ranks the complete catalog before pagination. Keep that order,
-    // including renamed apps, and show unranked native entries after it.
+    // including renamed apps, and show unranked native entries after it. A row
+    // that stands for several catalog apps takes their place at the top.
+    const group = (app: { foldedSlugs?: readonly string[] }) =>
+      !!app.foldedSlugs?.length
     return props.connectionDirectory
-      ? [...composio, ...native]
+      ? [
+          ...native.filter((item) => group(item.app as NativeCatalogApp)),
+          ...composio,
+          ...native.filter((item) => !group(item.app as NativeCatalogApp)),
+        ]
       : [...native, ...composio]
   })
   // A prefix match ("Loom" → Loomio) must not read as "Ditto has Loom".
@@ -1342,13 +1370,14 @@ export const AppCatalog: Component<{
     ).size
     // Variants the list folds into a native app are in the server total.
     const folded = new Set(
-      pages()
+      [...pages(), ...issuePages()]
         .flatMap((page) => page.apps)
         .map(presentComposioApp)
         .filter(
           (app) =>
-            app.connections.length === 0 &&
-            nativeVendorKeys().has(catalogVendorKey(app.name))
+            foldedIntoNative(app.slug) ||
+            (app.connections.length === 0 &&
+              nativeVendorKeys().has(catalogVendorKey(app.name)))
         )
         .map((app) => app.slug)
     ).size

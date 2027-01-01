@@ -129,6 +129,20 @@ describe("OlderGoogleAgents", () => {
     expect(mocks.confirm.mock.calls[0][0].title).toContain("other@example.com")
   })
 
+  it("asks for a default when several sign-ins have none", () => {
+    show([
+      app(
+        "googlesuper",
+        { id: "one", email: "me@example.com" },
+        { id: "two", email: "other@example.com" }
+      ),
+      mail,
+    ])
+    screen.getByText(/Choose a default Google account first/)
+    const button = screen.getByRole("button", { name: "Move Mail helper" })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it("changes nothing on a no, or when another person signs in", async () => {
     mocks.confirm.mockResolvedValueOnce(false)
     show([same[0]])

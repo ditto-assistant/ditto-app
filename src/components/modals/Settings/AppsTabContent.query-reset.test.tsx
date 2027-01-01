@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, flush, For, Loading } from "solid-js"
+import { createSignal, flush, For, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
@@ -230,7 +230,14 @@ vi.mock("./useChatApps", () => ({
   }),
 }))
 vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
-  GoogleWorkspaceBundleDialog: () => null,
+  GoogleWorkspaceBundleDialog: (props: {
+    open: boolean
+    first?: { onManage: () => void }
+  }) => (
+    <Show when={props.open}>
+      <button onClick={() => props.first?.onManage()}>Manage older</button>
+    </Show>
+  ),
   useGoogleWorkspaceBundle: () => ({
     summary: () => ({
       apps: state.workspaceConnected.map((slug) => ({ slug })),
@@ -539,13 +546,13 @@ describe("Apps native Google manager query reset", () => {
         <AppsTabContent />
       </QueryClientProvider>
     ))
-    const legacy = await screen.findByRole("button", {
-      name: "Open Google Workspace (legacy)",
-    })
-    expect(legacy).toHaveAttribute("data-recommendation-slugs", "gmail")
-    expect(
-      screen.getByRole("button", { name: "Open Google Workspace" })
-    ).toHaveAttribute("data-recommendation-slugs", "googledocs,googlesheets")
+    const googleRow = () => screen.getByRole("button", { name: "Open Google" })
+    await waitFor(() =>
+      expect(googleRow()).toHaveAttribute(
+        "data-recommendation-slugs",
+        "googledocs,googlesheets,gmail"
+      )
+    )
     expect(screen.getByRole("button", { name: "Open GitHub" })).toHaveAttribute(
       "data-recommendation-slugs",
       "github"
@@ -557,10 +564,13 @@ describe("Apps native Google manager query reset", () => {
         "error"
       )
     )
-    expect(legacy).toHaveAttribute("data-connected", "true")
-    expect(legacy).toHaveAttribute("data-recommendation-slugs", "gmail")
+    expect(googleRow()).toHaveAttribute("data-connected", "true")
+    expect(googleRow()).toHaveAttribute(
+      "data-recommendation-slugs",
+      "googledocs,googlesheets,gmail"
+    )
   })
-  it("keeps legacy Google management reachable when its initial status fails", async () => {
+  it("keeps the older Google connection reachable when its initial status fails", async () => {
     state.googleStatusError = true
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -571,16 +581,19 @@ describe("Apps native Google manager query reset", () => {
       </QueryClientProvider>
     ))
     const openGoogle = await screen.findByRole("button", {
-      name: "Open Google Workspace (legacy)",
+      name: "Open Google",
     })
     expect(openGoogle).toHaveAttribute("data-status", "attention")
     // An initial failure has never supplied accounts to the retained store.
     expect(openGoogle).toHaveAttribute("data-connected", "false")
     expect(openGoogle).toHaveAttribute("data-recommendation-slugs", "")
     await fireEvent.click(openGoogle)
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Manage older" })
+    )
     expect(
       await screen.findByRole("dialog", {
-        name: /^Google Workspace \(legacy\)/,
+        name: /^Older Google connection/,
       })
     ).toBeVisible()
   })
@@ -599,12 +612,15 @@ describe("Apps native Google manager query reset", () => {
         </Loading>
       </QueryClientProvider>
     ))
-    // The V2 Apps tab lists the legacy Google connection as its own row and
-    // opens the manager from there.
     const openGoogle = await screen.findByRole("button", {
-      name: "Open Google Workspace (legacy)",
+      name: "Open Google",
     })
     await fireEvent.click(openGoogle)
+    await fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Manage older",
+      })
+    )
     const nickname = await screen.findByRole("textbox", {
       name: "Nickname for work@example.com",
     })
