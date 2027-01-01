@@ -181,6 +181,7 @@
   "{{count}} context": "{{count}}개 컨텍스트",
   "{{count}} days": "{{count}}일",
   "{{count}} Discord events": "Discord 이벤트 {{count}}개",
+  "{{count}} Ditto Code tasks": "Ditto Code 작업 {{count}}개",
   "{{count}} duplicates skipped": "중복 항목 {{count}}개 건너뜀",
   "{{count}} emails": "이메일 {{count}}개",
   "{{count}} errors": "오류 {{count}}개",

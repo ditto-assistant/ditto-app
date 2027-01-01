@@ -83,11 +83,13 @@ import {
   type FileSourceFilter,
   type FilesView,
   FOLDER_CATEGORIES,
+  groupCodeRuns,
   isLegacyAppArtifact,
   libraryTabForCategory,
   loadProjectEntrypoint,
   MAIN_AGENT_ID,
   normalizeAgentId,
+  type ProjectRow,
   type ProjectSummary,
   sortArtifacts,
   sortProjects,
@@ -172,6 +174,8 @@ interface FilesDirectory {
   artifacts: Accessor<AgentArtifact[]>
   folderArtifacts: Accessor<AgentArtifact[]>
   projects: Accessor<ProjectSummary[]>
+  /** `projects` with the runs of each repository folded into one row. */
+  projectRows: Accessor<ProjectRow[]>
   /**
    * How many files the open folder holds, whatever the search or filters show.
    * `more` means older files aren't loaded yet; null means not known.
@@ -234,6 +238,8 @@ interface FilesDirectory {
   loadingMoreFiles: Accessor<boolean>
   /** Fetches the next keyset page. */
   loadMoreFiles: () => void
+  /** Changes when the list starts over: another folder, search or filter. */
+  listKey: Accessor<string>
 
   // ── Library ──────────────────────────────────────────────────────────
   /** The Library tab the current category belongs to. */
@@ -1107,6 +1113,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return sortProjects(matchingProjects, sort())
   }
 
+  const projectRows = createMemo(() => groupCodeRuns(projects()))
+
   const folderTotalScope = () =>
     `${user()?.uid ?? ""}:${activeGraphKgID() ?? ""}:${category()}`
   // A search replaces the loaded files with its results, so the total from
@@ -1127,7 +1135,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       if (category() === "projects") {
         const count =
           files.filter(isLegacyAppArtifact).length +
-          (queryData(projectsQuery) ?? []).length
+          groupCodeRuns(queryData(projectsQuery) ?? []).length
         return { scope, count, more }
       }
       const opened =
@@ -1164,9 +1172,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     typeFilter().size > 0 ||
     category() === "favorites"
 
-  // One screenful. Stopping at the first match would leave the user clicking
-  // "Load older" through pages the filter has already rejected.
-  const FILTER_DRAIN_TARGET_ROWS = 20
+  // More than a screenful, so the list can scroll and load the rest that way.
+  // Stopping at the first match would leave a short list that has more files
+  // but no way to scroll to them.
+  const FILTER_DRAIN_TARGET_ROWS = 40
   // Bounded: a filter that matches nothing must not walk a whole corpus.
   const FILTER_DRAIN_MAX_PAGES = 20
   const [drainedPages, setDrainedPages] = createSignal(0)
@@ -1190,7 +1199,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const visibleRowCount = (): number =>
     isLibraryListing()
       ? libraryEntries().length
-      : artifacts().length + projects().length
+      : artifacts().length + projectRows().length
 
   const driveListingActive = () =>
     isLibraryListing() &&
@@ -1204,10 +1213,17 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     sourceFilter() !== "google-drive" &&
     !!artifactsQuery.hasNextPage
 
+  /**
+   * Projects always narrows its pages here: the server finds every path with
+   * "apps/" in it, and only the old single-file apps among them are shown.
+   */
+  const narrowsPagesHere = () =>
+    clientSideFilterActive() || category() === "projects"
+
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
     !settling() &&
-    clientSideFilterActive() &&
+    narrowsPagesHere() &&
     !artifactsQuery.isError &&
     !(driveListingActive() && library.isError()) &&
     !(category() === "projects" && projectsQuery.isError) &&
@@ -1955,6 +1971,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             matchesAgent(artifact.agentId)
           ),
         projects,
+        projectRows,
         folderTotal: heldFolderTotal,
         categoryLabel,
         categoryPending,
@@ -2000,10 +2017,18 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         createDocument,
         openUploadPicker,
         hasMoreFiles,
+        listKey: () =>
+          JSON.stringify([
+            folderTotalScope(),
+            query(),
+            agentFilter(),
+            sourceFilter(),
+            starredOnly(),
+            folderFilter(),
+            [...typeFilter()],
+          ]),
         loadingMoreFiles: () => artifactsQuery.isFetchingNextPage,
-        // Explicit, not automatic. The old surface auto-paged to exhaustion,
-        // which is how a 1000-row page per agent turned into the burst this
-        // change exists to remove; the user asks for more rows instead.
+        // Scrolling near the end of the list asks for one more page.
         loadMoreFiles: () => {
           if (hasMoreFiles() && !artifactsQuery.isFetchingNextPage) {
             void artifactsQuery.fetchNextPage()

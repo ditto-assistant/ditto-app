@@ -980,6 +980,13 @@ function LibraryEntries(props: { searchField: SearchField }) {
           isFetching={directory.loadingMoreFiles}
           fetchNext={directory.loadMoreFiles}
           label={t(msg("files"))}
+          loadLabel={t(msg("Load more files"))}
+          loadAriaLabel={t(msg("Load more files"))}
+          hideButtonWhileAuto
+          maxAutoPages={Infinity}
+          // Pages that add no rows must not run through the whole Library.
+          maxAutoPagesPerScroll={5}
+          resetKey={directory.listKey}
         />
       </Show>
     </div>

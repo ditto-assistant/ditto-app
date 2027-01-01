@@ -14,7 +14,7 @@ import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
-import { openProfile, readProfiles } from "./chrome"
+import { openProfile, readProfiles, switchToProfile } from "./chrome"
 import { holdsSecret, isRunnable, learnCommands, mergeRuns } from "./commands"
 import { readAppHistory } from "./history"
 import { ListCache, type ListSource } from "./listCache"
@@ -329,7 +329,12 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     })
   const playlistsOf = (musicApp: LauncherApp): ListSource<PlaylistList> => ({
     key: `playlists:${musicApp.id}`,
-    read: () => readPlaylists(musicApp, options.computer()),
+    read: () =>
+      readPlaylists(
+        musicApp,
+        options.computer(),
+        lists.peek(playlistsOf(musicApp))
+      ),
     parse: parsePlaylists,
   })
   const tellPlaylists = () =>
@@ -1187,13 +1192,19 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const url = typeof link === "string" ? parseLink(link) : null
         if (!profile || (link !== null && !url)) return false
         hide()
-        if (!(await openProfile(profile, url))) {
+        // A link already goes to the window that is open.
+        const switched =
+          !url && (await switchToProfile(profile, options.computer))
+        if (!switched && !(await openProfile(profile, url))) {
           options.logError("Could not open a browser profile")
           void refreshApps()
           show()
           send({ type: "notice", text: `${profile.name} could not be opened.` })
           return false
         }
+        options.log?.(
+          `launcher browser profile: ${switched ? "switched to" : "opened"}`
+        )
         if (url) remember(linkKey(url, profile.id), "")
         remember(profileKey(profile.id), url ? "" : query)
         return true

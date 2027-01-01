@@ -11,23 +11,89 @@ import {
   type ComputerSession,
   findProcess,
   findWindow,
+  isInFront,
   LOOK,
   Problem,
   requirePermission,
+  type ToolResult,
 } from "./openChat"
-import type { Playlist, PlaylistList } from "./playlists"
+import { type Playlist, playlistKey, type PlaylistList } from "./playlists"
 
 const LIMIT_MS = 30_000
 /** The app has this long to start, or to come back to the screen. */
 const OPEN_MS = 15_000
 /** A search that was taken shows its page well within this. */
 const SEARCH_MS = 2_500
+const TIDAL_SEARCH_MS = 4_000
 const SEARCH_TRIES = 4
 const RESULTS_MS = 6_000
 /** Most songs start within two seconds of the press. */
 const PLAYS_MS = 6_000
 /** The same song again can't be told from one that just went on. */
 const SAME_SONG_MS = 2_000
+
+const NOT_STARTED = "That playlist didn’t start. It may be empty."
+
+const MAX_LOADS = 10
+/** More rows show well within this. */
+const LOAD_MS = 2_000
+
+interface Hands {
+  press: (token: string, key: string) => Promise<ToolResult>
+  look: () => Promise<MusicPage | null>
+  wait: (ms: number) => Promise<void>
+  now: () => number
+}
+
+/**
+ * TIDAL lists the first playlists and loads more once the last one is reached,
+ * which a key does without bringing it forward. Goes on until `enough` or the
+ * end, then back to the top. `loaded` is false when that couldn't be seen, as
+ * while the person uses the Mac.
+ */
+async function loadMore(
+  first: MusicPage,
+  hands: Hands,
+  enough: (page: MusicPage) => boolean = () => false
+): Promise<{ page: MusicPage; loaded: boolean; code?: unknown }> {
+  const { press, look, wait, now } = hands
+  let page = first
+  let moved = false
+  let loaded = true
+  let code: unknown
+  for (let loads = 0; loads < MAX_LOADS && !enough(page); loads++) {
+    const last = page.playlists.at(-1)?.page
+    if (!last) break
+    const { isError, structuredContent } = await press(last.link, "end")
+    if (isError) {
+      loaded = false
+      code = structuredContent?.code
+      break
+    }
+    moved = true
+    const count = page.playlists.length
+    const end = now() + LOAD_MS
+    let seen = false
+    do {
+      await wait(150)
+      const next = await look()
+      // It can briefly list nothing while it draws.
+      if (!next || next.playlists.length < count) continue
+      page = next
+      seen = true
+    } while (now() < end && page.playlists.length === count)
+    if (page.playlists.length > count) continue
+    loaded = seen
+    break
+  }
+  // A key is refused while the person types or clicks, and is safe to repeat.
+  for (let tries = 4; moved && tries > 0; tries--) {
+    const top = (await look())?.playlists[0]?.page
+    if (top && !(await press(top.link, "home")).isError) break
+    await wait(500)
+  }
+  return { page, loaded, code }
+}
 
 export interface PlayOptions {
   computer: () => ChatComputer
@@ -115,8 +181,12 @@ export async function playIn(
       } while (now() < end && current())
       throw new Problem(`${app.name} didn’t open. Try again.`)
     }
-    if (!target) await open()
+    // TIDAL can't be read until its window has been on the screen once.
+    if (!target || !(await lookFor(5_000, ({ search }) => search))) await open()
 
+    /** The best result of the search before, which can stay for a moment. */
+    let old = ""
+    const searchMs = app.name === "TIDAL" ? TIDAL_SEARCH_MS : SEARCH_MS
     const searchFor = async (song: string) => {
       const done = ({ searched }: MusicPage) =>
         searched !== null && sameSearch(searched, song) ? true : null
@@ -125,6 +195,7 @@ export async function playIn(
         const page = await lookFor(4_000, (seen) => (seen.search ? seen : null))
         if (!page) throw new Problem(`${app.name} can’t be searched right now.`)
         if (done(page)) return
+        old = page.best?.url ?? ""
         await call("set_value", {
           ...target,
           element_token: page.search,
@@ -132,12 +203,7 @@ export async function playIn(
         })
         const box = await lookFor(1_000, ({ search }) => search)
         if (!box) continue
-        const { structuredContent } = await call("press_key", {
-          ...target,
-          element_token: box,
-          key: "return",
-          delivery_mode: "background",
-        })
+        const { structuredContent } = await press(box, "return")
         // A window that is minimized or hidden takes no keys.
         if (
           !opened &&
@@ -147,11 +213,18 @@ export async function playIn(
           await open()
           continue
         }
-        if (await lookFor(SEARCH_MS, done)) return
+        if (await lookFor(searchMs, done)) return
       }
       throw new Problem(`${app.name} didn’t search. Try again.`)
     }
 
+    const press = (token: string, key: string) =>
+      call("press_key", {
+        ...target,
+        element_token: token,
+        key,
+        delivery_mode: "background",
+      })
     let unfolded = false
     /** Leaves the sidebar the way the person had it. */
     const foldAgain = async () => {
@@ -161,36 +234,78 @@ export async function playIn(
       if (sidebar && !sidebar.folded)
         await call("click", { ...target, element_token: sidebar.token })
     }
-    /** The button to press, from a look that is fresh enough to use. */
-    const findButton = async () => {
+    /**
+     * The button to press, from a look that is fresh enough to use. Null when
+     * it plays already.
+     */
+    const findButton = async (): Promise<string | null> => {
       if ("playlist" in wanted) {
         const { name, nth } = wanted.playlist
-        const find = (page: MusicPage) =>
-          page.playlists.find((row) => row.name === name && row.nth === nth)
-            ?.play ?? null
-        const page = await lookFor(4_000, (seen) =>
-          find(seen) || seen.sidebar?.folded ? seen : null
-        )
-        if (page?.sidebar?.folded && !find(page)) {
+        const row = (page: MusicPage) =>
+          page.playlists.find((one) => one.name === name && one.nth === nth)
+        const list = () =>
+          lookFor(4_000, (seen) =>
+            row(seen) ||
+            seen.sidebar?.folded ||
+            seen.playlists.some(({ page }) => page)
+              ? seen
+              : null
+          )
+        let listed = await list()
+        if (listed && !row(listed) && listed.playlists.length) {
+          const hands = { press, look, wait, now }
+          const enough = (at: MusicPage) => !!row(at)
+          const { code } = await loadMore(listed, hands, enough)
+          listed = await list()
+          // A window that is minimized or hidden takes no keys.
+          if (code === "minimized_or_hidden_window") {
+            await open()
+            listed = await list()
+            if (listed && !row(listed)) {
+              await loadMore(listed, hands, enough)
+              listed = await list()
+            }
+          }
+        }
+        const own = listed && row(listed)
+        if (own?.play) return own.play
+        if (own?.page) {
+          // Only the one in the player lacks the button its neighbors have.
+          const inPlayer = listed?.playlists.some(({ play }) => play)
+          if (inPlayer && before?.playing && before.appId === app.id)
+            return null
+          const { link, url } = own.page
+          if (listed?.open?.url !== url)
+            await call("click", { ...target, element_token: link })
+          const token = await lookFor(5_000, ({ open: page }) =>
+            page?.url === url ? page.play : null
+          )
+          if (token) return token
+          throw new Problem(NOT_STARTED)
+        }
+        if (listed?.sidebar) {
           unfolded = true
           await call("click", {
             ...target,
-            element_token: page.sidebar.token,
+            element_token: listed.sidebar.token,
           })
+          const token = await lookFor(2_500, (page) => row(page)?.play || null)
+          if (token) return token
+          await foldAgain()
         }
-        // A fresh look: the one before may be from before it was unfolded.
-        const token = await lookFor(2_500, find)
-        if (token) return token
-        await foldAgain()
         throw new Problem(`That playlist isn’t in ${app.name} now.`)
       }
       await searchFor(wanted.song)
       // Rows still move right after they show, so it has to be the same twice.
-      let before = ""
+      let last = ""
+      const since = now()
       const token = await lookFor(RESULTS_MS, ({ searched, best }) => {
         if (searched === null || !sameSearch(searched, wanted.song)) return null
-        const same = !!best && best.label === before
-        before = best?.label ?? ""
+        const id = best?.url ?? best?.label ?? ""
+        const same = !!best && id === last
+        last = id
+        // TIDAL's address can change well before its old results go.
+        if (id === old && now() - since < searchMs) return null
         return same ? best.token : null
       })
       if (token) return token
@@ -200,6 +315,7 @@ export async function playIn(
     const before = await options.playing()
     const button = await findButton()
     if (!current()) return { played: false, problem: "" }
+    if (!button) return { played: true }
     pressed = true
     const { isError } = await call("click", {
       ...target,
@@ -225,7 +341,7 @@ export async function playIn(
       played: false,
       problem:
         "playlist" in wanted
-          ? "That playlist didn’t start. It may be empty."
+          ? NOT_STARTED
           : `${app.name} has it, but it didn’t start. Press play there.`,
     }
   } catch (error) {
@@ -249,11 +365,17 @@ export async function playIn(
 
 /**
  * The playlists the app lists in its sidebar, without bringing it forward or
- * asking for anything. Null when they can't be read.
+ * asking for anything. Null when they can't be read. `before` is the last list.
  */
 export async function readPlaylists(
   app: LauncherApp,
-  computer: ChatComputer
+  computer: ChatComputer,
+  before?: PlaylistList,
+  {
+    wait = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    now = Date.now,
+  }: Partial<Pick<Hands, "wait" | "now">> = {}
 ): Promise<PlaylistList | null> {
   if (computer.localPolicy?.status().localStopped) return null
   let session: ComputerSession | undefined
@@ -267,21 +389,56 @@ export async function readPlaylists(
     const pid = await findProcess(call, app)
     const window = pid ? await findWindow(call, pid) : null
     if (!pid || !window) return null
+    const target = { pid, window_id: window.id }
+    const look = async () =>
+      readMusicPage(
+        (await call("get_window_state", { ...LOOK, ...target }))
+          .structuredContent?.elements
+      )
+    const plain = ({ playlists }: MusicPage): Playlist[] =>
+      playlists.map(({ name, detail, nth }) => ({ name, detail, nth }))
     // The first looks can come back empty while Chrome starts describing it.
     for (let looks = 6; looks > 0; looks--) {
-      const { structuredContent: state } = await call("get_window_state", {
-        ...LOOK,
-        pid,
-        window_id: window.id,
-      })
-      const { playlists, sidebar } = readMusicPage(state?.elements)
-      if (playlists.length)
+      const page = await look()
+      if (page.playlists.length) {
+        let playlists = plain(page)
+        const known = before?.playlists ?? []
+        const whole =
+          !page.playlists[0].page ||
+          (known.length > 0 &&
+            !before?.partial &&
+            playlists.length >= known.length)
+        if (whole) return { appId: app.id, playlists }
+        // In front, a key would move the person's own place in it.
+        if (!(await isInFront(call, pid))) {
+          const more = await loadMore(page, {
+            press: (token, key) =>
+              call("press_key", {
+                ...target,
+                element_token: token,
+                key,
+                delivery_mode: "background",
+              }),
+            look,
+            wait,
+            now,
+          })
+          playlists = plain(more.page)
+          if (more.loaded) return { appId: app.id, playlists }
+        }
+        // What was there before and isn't loaded now is most likely still there.
+        const listed = new Set(playlists.map((row) => playlistKey(app.id, row)))
         return {
           appId: app.id,
-          playlists: playlists.map(({ play: _play, ...row }) => row),
+          playlists: [
+            ...playlists,
+            ...known.filter((row) => !listed.has(playlistKey(app.id, row))),
+          ],
+          partial: true,
         }
-      if (sidebar?.folded) return null
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      }
+      if (page.sidebar?.folded) return null
+      await wait(300)
     }
     return null
   } catch {

@@ -1696,7 +1696,7 @@ describe("FilesDirectory", () => {
       mocks.feed.bump()
       const directory = setup()
       const older = () =>
-        screen.queryByRole("button", { name: "Load older files" })
+        screen.queryByRole("button", { name: "Load more files" })
       directory.selectSourceFilter("google-drive")
       flush()
       expect
@@ -3225,6 +3225,71 @@ describe("FilesDirectory", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
     expect(screen.queryByText(/^Searching/)).toBeNull()
     expect(mocks.feed.fetches).toBe(0)
+  })
+
+  const codeRun = (id: string, updatedAt: string): ProjectSummary => ({
+    agentId: "main",
+    projectDir: `ditto-app-job-${id.repeat(32)}`,
+    name: "ditto-app",
+    description: "",
+    projectType: "code",
+    entrypoint: "index.html",
+    repos: ["ditto-assistant/ditto-app"],
+    serviceURL: "",
+    fileCount: 1,
+    hasBackend: false,
+    createdAt: updatedAt,
+    updatedAt,
+  })
+
+  it("folds the Ditto Code runs of a repository into one row that opens in place", async () => {
+    mocks.projectRows = [
+      codeRun("a", "2026-12-09T10:00:00Z"),
+      codeRun("b", "2026-12-10T10:00:00Z"),
+      codeRun("c", "2026-12-08T10:00:00Z"),
+    ]
+    render(() => (
+      <FilesDirectoryProvider>
+        <DirectoryHarness />
+        <FileDirectoryList variant="main" />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+    expect(screen.getByText("1 file")).toBeVisible()
+    const folder = screen.getByRole("button", {
+      name: "ditto-app, 3 Ditto Code tasks",
+    })
+    expect(folder).toHaveAttribute("aria-expanded", "false")
+    const runs = () =>
+      screen
+        .queryAllByRole("button", { name: /^Show folder ditto-app-job-/ })
+        .map((button) => button.textContent?.slice(-1))
+    expect(runs()).toEqual([])
+    await fireEvent.click(folder)
+    expect(folder).toHaveAttribute("aria-expanded", "true")
+    // Newest first, like the list.
+    expect(runs()).toEqual(["b", "a", "c"])
+    await fireEvent.click(folder)
+    expect(runs()).toEqual([])
+  })
+
+  it("looks through the pages of a short Projects list by itself", async () => {
+    mocks.projectRows = [codeRun("a", "2026-12-09T10:00:00Z")]
+    mocks.feed.loaded = [{ items: [] }]
+    mocks.feed.remaining = [{ items: [] }, { items: [legacyTaxApp] }]
+    mocks.feed.bump()
+    render(() => (
+      <FilesDirectoryProvider>
+        <DirectoryHarness />
+        <FileDirectoryList variant="main" />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+    await waitFor(() => expect(mocks.feed.fetches).toBe(2))
+    expect(
+      screen.getByRole("button", { name: /Open freelancer-tax-calc/ })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Load more files" })).toBeNull()
   })
 
   it("includes legacy standalone HTML apps in Projects", async () => {

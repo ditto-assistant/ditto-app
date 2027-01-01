@@ -15,6 +15,8 @@ export interface Playlist {
 export interface PlaylistList {
   appId: string
   playlists: Playlist[]
+  /** The app may have more that it didn't load yet. */
+  partial?: true
 }
 
 export type PlaylistStep = { step: "playlists"; appId: string }
@@ -29,7 +31,7 @@ export interface PlayInput {
 }
 
 /** The apps Ditto can search and play in, by their name on disk. */
-const MUSIC_APPS = new Set(["YouTube Music"])
+const MUSIC_APPS = new Set(["YouTube Music", "TIDAL"])
 
 export const isMusicApp = (app: LauncherApp) => MUSIC_APPS.has(app.name)
 
@@ -221,5 +223,9 @@ export function parsePlaylists(saved: unknown): PlaylistList | null {
         ]
       : []
   })
-  return { appId: row.appId, playlists }
+  return {
+    appId: row.appId,
+    playlists,
+    ...(row.partial === true ? { partial: true } : {}),
+  }
 }

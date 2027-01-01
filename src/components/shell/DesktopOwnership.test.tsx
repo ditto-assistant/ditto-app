@@ -518,6 +518,7 @@ vi.mock("../files/FilesDirectory", () => ({
     artifacts: () => mocks.fileArtifacts,
     folderArtifacts: () => [],
     projects: () => [],
+    projectRows: () => [],
     folderTotal: () => ({ count: mocks.fileArtifacts.length, more: false }),
     appDomainsProject: () => null,
     categoryLabel: () => "Docs",
