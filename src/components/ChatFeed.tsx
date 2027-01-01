@@ -3680,7 +3680,11 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       >
         <OptionalLazyBoundary name="PersistedSetupTranscript">
           <Loading fallback={null}>
-            <PersistedSetupTranscript />
+            <PersistedSetupTranscript
+              chatEmpty={
+                props.messages.length === 0 && !props.streamingAssistant
+              }
+            />
           </Loading>
         </OptionalLazyBoundary>
       </Show>

@@ -31,6 +31,14 @@
   gap: 8px;
 }
 
+/* Lined up with the bubbles, past the avatar and its gap. */
+.ditto-welcome__starters {
+  padding-left: 36px;
+}
+.ditto-welcome__starters .chat-empty-hero-chips {
+  justify-content: flex-start;
+}
+
 .ditto-welcome__avatar {
   flex: none;
   width: 28px;

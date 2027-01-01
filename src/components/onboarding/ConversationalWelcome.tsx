@@ -17,6 +17,7 @@ import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
 import {
@@ -82,6 +83,7 @@ export default function ConversationalWelcome(props: {
   const showEmailChoices = () => !updateOnly() && hasEmail()
   const terms = useAcceptTerms({ updateOnly })
   const patch = usePatchOnboardingProfile()
+  const surfaces = useSurfaceCoordinator()
   const fallbackNameStep = useSetupNameStep()
   const fallbackEmailStep = useSetupEmailStep()
   const [newsletter, setNewsletter] = createSignal(false)
@@ -128,6 +130,12 @@ export default function ConversationalWelcome(props: {
   }
 
   const skipSetup = () => {
+    dismissSetup()
+    // A phone otherwise falls back to the agents list, with no chat in sight.
+    surfaces.openMainAgent()
+  }
+
+  const dismissSetup = () => {
     // Same: this browser treats setup as skipped even if the write fails.
     if (!setupChat()) {
       void patch.mutate({ dismissed: true }).catch(() => undefined)

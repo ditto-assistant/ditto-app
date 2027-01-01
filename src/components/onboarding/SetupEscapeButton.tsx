@@ -2,6 +2,7 @@ import { Show } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
 import { leaveSetupHere, useSetupEscape } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
@@ -34,6 +35,7 @@ function SkipSetupButton() {
   const t = useT()
   const { user } = useAuth()
   const patch = usePatchOnboardingProfile()
+  const surfaces = useSurfaceCoordinator()
 
   const skip = () => {
     const uid = user()?.uid
@@ -50,6 +52,8 @@ function SkipSetupButton() {
       },
       { uid, current: () => user()?.uid }
     )
+    // A phone otherwise falls back to the agents list, with no chat in sight.
+    surfaces.openMainAgent()
   }
 
   return (

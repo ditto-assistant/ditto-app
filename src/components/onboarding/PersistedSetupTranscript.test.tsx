@@ -46,6 +46,10 @@ vi.mock("@/hooks/useTermsOfService", () => ({
   }),
 }))
 
+vi.mock("@/components/shell/ChatStarters", () => ({
+  ChatStarters: () => <div data-testid="chat-starters" />,
+}))
+
 function makeProfile(steps: OnboardingProfile["steps"]): OnboardingProfile {
   return {
     exists: true,
@@ -181,6 +185,25 @@ describe("PersistedSetupTranscript", () => {
       "Maybe later"
     )
     expect(screen.queryByTestId("persisted-inbox-connected")).toBeNull()
+  })
+
+  it("answers Maybe later, with starters only while the chat is empty (DITTO-5269)", () => {
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      inbox: "skipped",
+    })
+    const empty = render(() => <PersistedSetupTranscript chatEmpty />)
+    expect(
+      screen.getByTestId("persisted-inbox-declined-answer")
+    ).toHaveTextContent("No problem. Ask me anything to get started.")
+    expect(screen.getByTestId("chat-starters")).toBeInTheDocument()
+    empty.unmount()
+
+    render(() => <PersistedSetupTranscript chatEmpty={false} />)
+    expect(
+      screen.getByTestId("persisted-inbox-declined-answer")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("chat-starters")).toBeNull()
   })
 
   it("keeps the persisted name exchange when the name step was completed", () => {
