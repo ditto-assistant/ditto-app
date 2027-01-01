@@ -133,18 +133,7 @@ const type = (field: HTMLElement, value: string) => {
   flush()
 }
 
-beforeEach(async () => {
-  setUid("alice")
-  setIssue(undefined)
-  flush()
-  server.fail = false
-  server.patches = []
-  server.gate = undefined
-  server.rows = [
-    { id: "a", title: "Alpha", status: "open", position: 0 },
-    { id: "b", title: "Bravo", status: "open", position: 1 },
-    { id: "c", title: "Charlie", status: "done", position: 2 },
-  ]
+const show = async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -156,6 +145,22 @@ beforeEach(async () => {
     </QueryClientProvider>
   ))
   await screen.findByText("Alpha")
+}
+
+beforeEach(async () => {
+  vi.mocked(notifyError).mockClear()
+  setUid("alice")
+  setIssue(undefined)
+  flush()
+  server.fail = false
+  server.patches = []
+  server.gate = undefined
+  server.rows = [
+    { id: "a", title: "Alpha", status: "open", position: 0 },
+    { id: "b", title: "Bravo", status: "open", position: 1 },
+    { id: "c", title: "Charlie", status: "done", position: 2 },
+  ]
+  await show()
 })
 afterEach(() => {
   cleanup()
@@ -231,6 +236,44 @@ it("removes a failed to-do that is no longer wanted", async () => {
   expect(screen.queryByText("Not added")).toBeNull()
   expect(box.value).toBe("Echo")
   expect(added()).toEqual([])
+})
+
+it("keeps failed to-dos while the board is left (DITTO-5304)", async () => {
+  const release = holdWrites()
+  server.fail = true
+  submit("Delta")
+  type(submit("Echo"), "Fox")
+  // Left before either is refused.
+  cleanup()
+  release()
+  await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(2))
+  await show()
+  expect(screen.getByLabelText<HTMLInputElement>("New to-do").value).toBe("Fox")
+  expect(screen.getByText("Delta")).toBeTruthy()
+
+  server.fail = false
+  press("button", "Try again Echo")
+  await waitFor(() => expect(added()).toEqual(["Echo"]))
+  press("button", "Remove “Delta”")
+  cleanup()
+  await show()
+  expect(screen.queryByText("Not added")).toBeNull()
+})
+
+it("doesn't keep a to-do refused after its account signed out", async () => {
+  const release = holdWrites()
+  server.fail = true
+  type(submit("Delta"), "Echo")
+  setUid("bob")
+  flush()
+  forgetTodoDrafts("alice")
+  release()
+  await waitFor(() => expect(notifyError).toHaveBeenCalled())
+  setUid("alice")
+  flush()
+  await screen.findByText("Alpha")
+  expect(screen.queryByText("Not added")).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>("New to-do").value).toBe("")
 })
 
 it("doesn't show one account's unsent to-dos to the next", async () => {

@@ -1,29 +1,39 @@
 import { createSignal, flush } from "solid-js"
-import type { createTodo } from "@/api/todos"
 import { useAuth } from "@/hooks/useAuth"
 import { useCreateTodo } from "@/hooks/useTodos"
+import { type NotAdded, todoDraft, updateTodoDraft } from "@/lib/todoDrafts"
 
-type NewTodo = Parameters<typeof createTodo>[0]
-type Entry = { id: number; todo: NewTodo }
+type NewTodo = NotAdded["todo"]
 
 /**
  * Sends new to-dos one at a time, in the order they were typed, so the box can
- * take the next one while the last is still saving (DITTO-4462).
+ * take the next one while the last is still saving (DITTO-4462). Those that
+ * fail are kept with the board's other unsent text, under `draftId`.
  */
-export function useAddQueue(on: {
-  onAdded: (todo: NewTodo) => void
-  /** Returns true if it took the to-do back; otherwise it waits in `failed`. */
-  onFailed: (todo: NewTodo) => boolean
-}) {
+export function useAddQueue(
+  uid: string | undefined,
+  draftId: string,
+  on: {
+    onAdded: (todo: NewTodo) => void
+    /** Returns true if it took the to-do back; otherwise it waits in `failed`. */
+    onFailed: (todo: NewTodo) => boolean
+  }
+) {
   const { user } = useAuth()
   const create = useCreateTodo()
   const [saving, setSaving] = createSignal(false)
-  const [failed, setFailed] = createSignal<Entry[]>([])
-  const waiting: Entry[] = []
+  const failed = () => todoDraft(uid, draftId).notAdded ?? []
+  const setFailed = (
+    change: (entries: readonly NotAdded[]) => readonly NotAdded[]
+  ) =>
+    updateTodoDraft(uid, draftId, (kept) => ({
+      ...kept,
+      notAdded: change(kept.notAdded ?? []),
+    }))
+  const waiting: NotAdded[] = []
   let running = false
-  let lastId = 0
 
-  const send = async (entry: Entry) => {
+  const send = async (entry: NotAdded) => {
     waiting.push(entry)
     if (running) return
     running = true
@@ -38,7 +48,8 @@ export function useAddQueue(on: {
           await create.mutate(current.todo)
         } catch {
           // notifyError in the hook shows the reason.
-          if (!on.onFailed(current.todo))
+          // A signed-out account's text must not be kept again.
+          if (user()?.uid === uid && !on.onFailed(current.todo))
             setFailed((entries) => [...entries, current])
           continue
         }
@@ -49,7 +60,7 @@ export function useAddQueue(on: {
       setSaving(false)
     }
   }
-  const discard = (id: number) =>
+  const discard = (id: string) =>
     setFailed((entries) => entries.filter((entry) => entry.id !== id))
 
   return {
@@ -58,10 +69,10 @@ export function useAddQueue(on: {
     // One still waiting when the account changes must not go to the new one.
     add: (todo: NewTodo) =>
       void send({
-        id: ++lastId,
+        id: crypto.randomUUID(),
         todo: { ...todo, expectedUserID: user()?.uid },
       }),
-    retry: (id: number) => {
+    retry: (id: string) => {
       const entry = failed().find((other) => other.id === id)
       if (!entry) return
       discard(id)

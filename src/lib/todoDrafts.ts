@@ -1,4 +1,7 @@
 import { createSignal } from "solid-js"
+import type { createTodo } from "@/api/todos"
+
+export type NotAdded = { id: string; todo: Parameters<typeof createTodo>[0] }
 
 /**
  * What a person has typed into a to-do but not sent. It lives outside the card
@@ -11,6 +14,8 @@ import { createSignal } from "solid-js"
 export type TodoDraft = {
   /** The box for the board's next to-do. */
   title?: string
+  /** To-dos the board couldn't add, in the order they failed (DITTO-5304). */
+  notAdded?: readonly NotAdded[]
   comment?: string
   link?: string
   /**
@@ -42,6 +47,11 @@ const isDraft = (value: unknown): value is TodoDraft =>
   [value.title, value.comment, value.link].every(
     (text) => text === undefined || typeof text === "string"
   ) &&
+  (value.notAdded === undefined ||
+    (Array.isArray(value.notAdded) &&
+      value.notAdded.every(
+        (entry) => hasText(entry, "id") && hasText(entry.todo, "title")
+      ))) &&
   (value.edit === undefined ||
     (isRecord(value.edit) &&
       hasText(value.edit, "title", "notes") &&
@@ -91,6 +101,7 @@ const draftKey = (uid: string | undefined, id: string) => `${uid ?? ""}/${id}`
 function compact(draft: TodoDraft): TodoDraft | undefined {
   const next: TodoDraft = {
     ...(draft.title ? { title: draft.title } : {}),
+    ...(draft.notAdded?.length ? { notAdded: draft.notAdded } : {}),
     ...(draft.comment ? { comment: draft.comment } : {}),
     ...(draft.link ? { link: draft.link } : {}),
     ...(draft.edit ? { edit: draft.edit } : {}),
