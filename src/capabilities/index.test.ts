@@ -145,6 +145,26 @@ describe("searchCapabilities", () => {
     )
   })
 
+  // DITTO-5227: "line" listed pipelines and "art" listed "Start from a
+  // ready-made workflow". Keep in step with TestSearchMatchesWordStarts in
+  // the backend's pkg/capabilities.
+  it("matches words and their beginnings, not letters inside words", () => {
+    const ids = (query: string) => searchCapabilities(query).map((c) => c.id)
+    expect(ids("quoted line")).not.toContain("agent.recipes")
+    expect(ids("line")).not.toContain("about.workflows")
+    expect(ids("my art car")).not.toContain("action.workflow-templates")
+    expect(ids("art")[0]).toBe("agent.image-generation")
+    expect(ids("workfl")).toContain("about.workflows")
+  })
+
+  it("finds the parts of names written as one word", () => {
+    expect(searchCapabilities("hub")[0]?.title).toBe("GitHub")
+    expect(searchCapabilities("gpt").map((c) => c.id)).toContain(
+      "settings.ditto-mcp"
+    )
+    expect(searchCapabilities("mail")[0]?.title).toBe("Gmail")
+  })
+
   it("returns nothing for an all-stopword query", () => {
     expect(searchCapabilities("what can you do")).toEqual([])
   })
