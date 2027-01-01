@@ -69,6 +69,7 @@ import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestFilePreview } from "@/lib/filePreview"
+import { changeSimulatorRecipeElsewhere } from "./mockRecipes"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import { recordSimulatorConnection } from "./routes/onboarding"
 import { setSimulatorAppConnectedReplies } from "./scenarios/firstSessionSetup"
@@ -540,6 +541,11 @@ declare global {
       setFlags: (flags: Record<string, boolean>) => Promise<void>
       /** Play these apps ("slack", "github") as not connected. */
       setDisconnectedApps: (apps: string[]) => Promise<void>
+      /** Save a workflow as another tab would: this page isn't told. */
+      changeWorkflowElsewhere: (
+        id: string,
+        change: { name?: string; description?: string; goals?: string[] }
+      ) => void
       /** Make the next `count` schedule saves fail (the workflow is created). */
       failNextScheduleSave: (count?: number) => void
       /** Make the next `count` Terms acceptances fail, for the consent error. */
@@ -1736,6 +1742,9 @@ export function installSimulatorControls(
     setDisconnectedApps: async (apps) => {
       setSimulatorDisconnectedApps(apps)
       await queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
+    },
+    changeWorkflowElsewhere: (id, change) => {
+      changeSimulatorRecipeElsewhere(id, change)
     },
     failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
     failNextTermsAccept: (count = 1) => failNextSimulatorTermsAccepts(count),

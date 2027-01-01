@@ -581,6 +581,7 @@ const WorkflowsSurface: Component = () => {
       recipeId?: string
       kgId?: string
       keepAutomation?: AutomationWriteSpec
+      openedFrom?: Recipe
     }
     n: number
   } | null>(null)
@@ -694,7 +695,7 @@ const WorkflowsSurface: Component = () => {
       if (!steps) {
         // Branches/loops → open the editor straight into its inline graph editor.
         setEditorSeed({
-          name: r.status === "draft" ? r.name : el.name,
+          name: el.automationId ? el.name : r.name,
           runsInChat: r.runsInChat === true,
           owner: r.owner ?? undefined,
           outputRouting: r.outputRouting ?? undefined,
@@ -707,6 +708,7 @@ const WorkflowsSurface: Component = () => {
             kgId: r.kgId,
             keepAutomation: el.keepAutomation,
             draft: r.status === "draft",
+            openedFrom: r,
           },
           n: ++seedNonce,
         })
@@ -714,7 +716,7 @@ const WorkflowsSurface: Component = () => {
         return
       }
       setEditorSeed({
-        name: r.status === "draft" ? r.name : el.name,
+        name: el.automationId ? el.name : r.name,
         // A guide stays a guide: the editor saves this flag every time, so a
         // seed without it would turn the guide into an ordinary workflow.
         runsInChat: r.runsInChat === true,
@@ -732,6 +734,7 @@ const WorkflowsSurface: Component = () => {
           kgId: r.kgId,
           keepAutomation: el.keepAutomation,
           draft: r.status === "draft",
+          openedFrom: r,
         },
         n: ++seedNonce,
       })

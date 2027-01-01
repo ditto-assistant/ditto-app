@@ -340,6 +340,25 @@ export function saveSimulatorRecipe(
   return recipe
 }
 
+/** A change made in another tab: nothing on this page hears about it. */
+export function changeSimulatorRecipeElsewhere(
+  id: string,
+  change: { name?: string; description?: string; goals?: string[] }
+) {
+  const recipe = findSimulatorRecipe(id)
+  if (!recipe) return
+  const { goals, ...fields } = change
+  return saveSimulatorRecipe({
+    ...recipe,
+    ...fields,
+    steps: recipe.steps.map((step, i) => ({
+      ...step,
+      goal: goals?.[i] ?? step.goal,
+    })),
+    updatedAt: writeTime(),
+  })
+}
+
 /**
  * The workflows an account starts with, written the first time anything asks
  * for its recipes.
@@ -640,7 +659,20 @@ export function handleMockRecipes(
     return { handled: true, status: 404, body: { error: "Recipe not found" } }
   if (method === "GET") return { handled: true, status: 200, body: recipe }
   if (method === "PATCH" || method === "PUT") {
-    const { onlyIfDraft, ...spec } = options.body as RecipeWriteSpec
+    const { onlyIfDraft, ifUnchangedSince, ...spec } =
+      options.body as RecipeWriteSpec
+    // Saved elsewhere since it was read (backend: recipes.ErrChangedSince).
+    if (ifUnchangedSince && ifUnchangedSince !== recipe.updatedAt)
+      return {
+        handled: true,
+        status: 400,
+        body: {
+          code: "workflow_invalid",
+          status: 400,
+          message:
+            "this workflow was changed since it was read, so the edit was not saved",
+        },
+      }
     // Created in another tab: a draft's late write leaves it alone.
     if ((spec.status === "draft" || onlyIfDraft) && recipe.status !== "draft") {
       const message = "This workflow was already created."
