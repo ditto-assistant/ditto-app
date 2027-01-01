@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get another answer from a workflow",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Run unanswered workflows again",
+          "description": "When no AI provider could answer during a workflow run, its run page now offers Run again so you can retry without opening the workflow editor."
+        }
+      ]
+    }
+  ]
+}

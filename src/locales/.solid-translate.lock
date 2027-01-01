@@ -98789,6 +98789,30 @@
     "Keep your place when adding a fact": {
       "hash": "e58887f436518b8e",
       "source": "Keep your place when adding a fact"
+    },
+    "Common formats such as YAML, TOML, logs, and Go source files are now recognized as text, so you can upload and view them instead of having them treated as unsupported binary files.": {
+      "hash": "172de77b3102ca48",
+      "source": "Common formats such as YAML, TOML, logs, and Go source files are now recognized as text, so you can upload and view them instead of having them treated as unsupported binary files."
+    },
+    "Get another answer from a workflow": {
+      "hash": "98ea394dede853d7",
+      "source": "Get another answer from a workflow"
+    },
+    "Open and upload more text and code files": {
+      "hash": "a331a5245b407ae3",
+      "source": "Open and upload more text and code files"
+    },
+    "Run unanswered workflows again": {
+      "hash": "f1a425250736f457",
+      "source": "Run unanswered workflows again"
+    },
+    "When no AI provider could answer during a workflow run, its run page now offers Run again so you can retry without opening the workflow editor.": {
+      "hash": "1cb1821808fb6ce9",
+      "source": "When no AI provider could answer during a workflow run, its run page now offers Run again so you can retry without opening the workflow editor."
+    },
+    "Work with more file types": {
+      "hash": "12ede3d7252bf5d7",
+      "source": "Work with more file types"
     }
   }
 }
