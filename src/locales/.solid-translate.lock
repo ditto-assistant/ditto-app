@@ -99385,6 +99385,38 @@
     "Keep schedule fields blank until you fill them in": {
       "hash": "995e1fc41170dc32",
       "source": "Keep schedule fields blank until you fill them in"
+    },
+    "Choose a listed chat in the launcher to open its app and go straight to the chat, even if the app was closed or had no window. Saved chat pictures remain visible while the app is closed.": {
+      "source": "Choose a listed chat in the launcher to open its app and go straight to the chat, even if the app was closed or had no window. Saved chat pictures remain visible while the app is closed.",
+      "hash": "18fd28012545ec17"
+    },
+    "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one.": {
+      "source": "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one.",
+      "hash": "ec759117433c8ae6"
+    },
+    "Open chats even when their app is closed": {
+      "source": "Open chats even when their app is closed",
+      "hash": "725f2515c9498890"
+    },
+    "Open chats from the launcher": {
+      "source": "Open chats from the launcher",
+      "hash": "875fab46e03c677c"
+    },
+    "Start or continue T3 Code chats from the launcher": {
+      "source": "Start or continue T3 Code chats from the launcher",
+      "hash": "711bba16b43811e9"
+    },
+    "Find apps even with a typo": {
+      "hash": "fdc54236184df595",
+      "source": "Find apps even with a typo"
+    },
+    "Find apps in the launcher": {
+      "hash": "5a74f13257a4daa6",
+      "source": "Find apps in the launcher"
+    },
+    "If no app or agent matches what you typed, the launcher now also checks for close spellings, making typos less likely to send your text to Ditto as a prompt.": {
+      "hash": "8d20a8d51590af65",
+      "source": "If no app or agent matches what you typed, the launcher now also checks for close spellings, making typos less likely to send your text to Ditto as a prompt."
     }
   }
 }
