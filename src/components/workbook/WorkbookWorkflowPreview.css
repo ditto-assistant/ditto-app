@@ -53,6 +53,8 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  /* Keeps a cell reached by keyboard clear of the row and column headers. */
+  scroll-padding: 30px 0 0 40px;
 }
 .workbook-grid {
   border-collapse: separate;
@@ -487,6 +489,9 @@
   outline: 2px solid var(--app-ink);
   outline-offset: -2px;
 }
+.workbook-scroll.has-frozen-row {
+  scroll-padding-top: 62px;
+}
 .has-frozen-row tbody tr:first-child {
   position: sticky;
   top: 28px;
@@ -664,6 +669,12 @@
   }
   .has-frozen-row tbody tr:first-child {
     top: 44px;
+  }
+  .workbook-scroll {
+    scroll-padding-top: 46px;
+  }
+  .workbook-scroll.has-frozen-row {
+    scroll-padding-top: 90px;
   }
 }
 
