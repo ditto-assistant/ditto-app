@@ -26,6 +26,8 @@ const SEARCH_TRIES = 4
 const RESULTS_MS = 6_000
 /** Most songs start within two seconds of the press. */
 const PLAYS_MS = 6_000
+/** The same song again can't be told from one that just went on. */
+const SAME_SONG_MS = 2_000
 
 export interface PlayOptions {
   computer: () => ChatComputer
@@ -206,25 +208,26 @@ export async function playIn(
     await foldAgain()
     const mark = (song: NowPlaying | null) =>
       song ? `${song.appId}\n${song.title}\n${song.artist}` : ""
-    const end = now() + PLAYS_MS
+    const start = now()
     do {
       const song = await options.playing()
-      // The same song again can't be told from one that went on playing.
       if (
         song?.playing &&
         song.appId === app.id &&
-        (!before?.playing || mark(song) !== mark(before))
+        (!before?.playing ||
+          mark(song) !== mark(before) ||
+          (!isError && now() - start >= SAME_SONG_MS))
       )
         return { played: true }
       await wait(200)
-    } while (now() < end && current())
-    const song = await options.playing()
-    return !isError && song?.playing && song.appId === app.id
-      ? { played: true }
-      : {
-          played: false,
-          problem: `${app.name} has it, but it didn’t start. Press play there.`,
-        }
+    } while (now() - start < PLAYS_MS && current())
+    return {
+      played: false,
+      problem:
+        "playlist" in wanted
+          ? "That playlist didn’t start. It may be empty."
+          : `${app.name} has it, but it didn’t start. Press play there.`,
+    }
   } catch (error) {
     if (!current()) return { played: false, problem: "" }
     if (error instanceof Problem)

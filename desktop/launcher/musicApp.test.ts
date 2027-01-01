@@ -261,7 +261,7 @@ function mac(change: Record<string, unknown> = {}) {
       wait: async (ms) => void (clock += ms),
       now: () => clock,
     })
-  return { app, computer, open, play, pressed }
+  return { app, clock: () => clock, computer, open, play, pressed }
 }
 
 describe("playing by name", () => {
@@ -297,6 +297,15 @@ describe("playing by name", () => {
     expect(silent.pressed).toEqual(["Play"])
   })
 
+  it("plays the same song again without a long wait", async () => {
+    const { clock, play, pressed } = mac()
+    await play({ song: "evening tide" })
+    const from = clock()
+    expect(await play({ song: "evening tide" })).toEqual({ played: true })
+    expect(clock() - from).toBeLessThan(3_000)
+    expect(pressed).toEqual(["Play", "Play"])
+  })
+
   it("needs Accessibility, and stops once something else was asked for", async () => {
     expect(
       await mac({ accessibility: false }).play({ song: "a" })
@@ -327,6 +336,13 @@ describe("playlists", () => {
       played: true,
     })
     expect(pressed).toEqual(["Focus Kim Play"])
+  })
+
+  it("says that one that doesn't start may be empty", async () => {
+    const outcome = await mac({ plays: false }).play({
+      playlist: { name: "Focus", nth: 0 },
+    })
+    expect("problem" in outcome && outcome.problem).toMatch(/may be empty/)
   })
 
   it("unfolds the sidebar for it, and folds it again", async () => {
