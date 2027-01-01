@@ -2915,6 +2915,7 @@ function BotThreads(props: {
                     name: title(),
                   })}
                   title={t(msg("New chat with {{name}}"), { name: title() })}
+                  onKeyDown={preventRepeatedEnter}
                   onClick={newChat}
                 >
                   <BrandIcon name="chat-plus" size={16} />
