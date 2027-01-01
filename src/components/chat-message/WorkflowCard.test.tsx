@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   setEnabled: vi.fn(),
   runNow: vi.fn(),
   deleteRecipe: vi.fn(),
+  callersWarning: "",
   deleteAutomation: vi.fn(),
   notifyError: vi.fn(),
   editorBroken: false,
@@ -98,6 +99,9 @@ vi.mock("./WorkflowEditDialog", () => ({
       </div>
     )
   },
+}))
+vi.mock("@/components/workflows/useWorkflowCallersWarning", () => ({
+  useWorkflowCallersWarning: () => async () => mocks.callersWarning,
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ mutate: mocks.runNow }),
@@ -622,11 +626,11 @@ describe("WorkflowCard", () => {
       expect(screen.getByRole("button", { name: /Open/ })).toBeTruthy()
     })
 
-    it("asks before deleting, and Keep it deletes nothing", () => {
+    it("asks before deleting, and Keep it deletes nothing", async () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      expect(screen.getByText(/Delete this workflow\?/)).toBeTruthy()
+      expect(await screen.findByText(/Delete this workflow\?/)).toBeTruthy()
       expect(screen.queryByRole("button", { name: /Run now/ })).toBeNull()
       fireEvent.click(screen.getByRole("button", { name: "Keep it" }))
       flush()
@@ -647,11 +651,24 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(order).toEqual(["schedule", "workflow"]))
       expect(mocks.deleteAutomation).toHaveBeenCalledWith("u1", "a1")
       expect(mocks.deleteRecipe).toHaveBeenCalledWith("r1")
+    })
+
+    it("says which workflows break without it before it deletes", async () => {
+      mocks.callersWarning = '"Parent" runs it as a step.'
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      expect(
+        await screen.findByText(/"Parent" runs it as a step\./)
+      ).toBeVisible()
+      expect(mocks.deleteRecipe).not.toHaveBeenCalled()
+      mocks.callersWarning = ""
     })
 
     it("keeps the workflow when its schedule can't be removed", async () => {
@@ -659,7 +676,9 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled())
       expect(mocks.deleteRecipe).not.toHaveBeenCalled()
@@ -674,7 +693,9 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledWith("r1"))
       expect(mocks.notifyError).not.toHaveBeenCalled()
@@ -686,7 +707,9 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await screen.findByText(/The schedule was removed, but the workflow/)
       fireEvent.click(screen.getByRole("button", { name: "Keep it" }))
@@ -714,7 +737,9 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledTimes(1))
       expect(mocks.deleteAutomation).toHaveBeenCalledWith("u1", "a1")
@@ -731,7 +756,9 @@ describe("WorkflowCard", () => {
       flush()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledTimes(2))
       expect(mocks.deleteAutomation).toHaveBeenLastCalledWith("u1", "a2")
@@ -746,11 +773,15 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await screen.findByText(/The schedule was removed, but the workflow/)
       expect(mocks.deleteAutomation).toHaveBeenCalledWith("u1", "a2")
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledTimes(2))
       expect(mocks.deleteAutomation).toHaveBeenCalledTimes(1)
@@ -762,7 +793,9 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       expect(
         await screen.findByText("This workflow has been deleted.")
@@ -777,7 +810,9 @@ describe("WorkflowCard", () => {
       renderCard({ state: "manual", automationId: undefined })
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledTimes(1))
       expect(mocks.deleteRecipe).not.toHaveBeenCalled()
@@ -789,7 +824,9 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledTimes(1))
       expect(mocks.deleteAutomation).not.toHaveBeenCalled()
@@ -815,12 +852,16 @@ describe("WorkflowCard", () => {
       renderCard()
       fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
       flush()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       expect(
         await screen.findByText(/The schedule was removed, but the workflow/)
       ).toBeTruthy()
-      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Delete workflow/ })
+      )
       flush()
       await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledTimes(2))
       expect(mocks.deleteAutomation).toHaveBeenCalledTimes(1)

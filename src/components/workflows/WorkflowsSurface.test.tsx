@@ -46,6 +46,7 @@ function deferred<T>(): Deferred<T> {
 }
 
 const state = vi.hoisted(() => ({
+  callers: [] as { id: string; name: string }[],
   automationsPending: undefined as Deferred<unknown> | undefined,
   automationsOverride: undefined as { automations: unknown[] } | undefined,
   recipesPending: undefined as Deferred<unknown> | undefined,
@@ -266,6 +267,7 @@ vi.mock("@/api/recipes", async (importOriginal) => {
           (err: Error) => ({ err })
         )
     },
+    getRecipeCallers: async () => ({ ok: { callers: state.callers } }),
     listPendingRecipeActions: (userId: string, kgId: string) =>
       state
         .fetch(
@@ -2386,6 +2388,23 @@ describe("deleting a scheduled workflow", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("automation-page")).toBeNull()
     )
+  })
+
+  // DITTO-5186
+  it("names the workflows that run it as a step", async () => {
+    state.callers = [{ id: "parent", name: "Parent" }]
+    try {
+      show([scheduled])
+      await press("Delete Research workflow")
+      expect(
+        await screen.findByText(
+          `${wholeWorkflow} "Parent" runs it as a step and will fail without it.`
+        )
+      ).toBeVisible()
+      expect(state.deleteWorkflow).not.toHaveBeenCalled()
+    } finally {
+      state.callers = []
+    }
   })
 
   it("removes one schedule and keeps the workflow another schedule runs", async () => {

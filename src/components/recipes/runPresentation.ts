@@ -70,7 +70,7 @@ export function elapsedMs(
 }
 
 // Trigger and step-kind names are shared with the workflow page and chat cards.
-export { stepKindLabel, triggerLabel } from "./recipeLabels"
+export { runTriggerLabel, stepKindLabel, triggerLabel } from "./recipeLabels"
 
 // The workflow tool vocabulary (automationexec's catalog) in plain words. Any
 // tool not listed — an MCP server's, or one added later — falls back to its

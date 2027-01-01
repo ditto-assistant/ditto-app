@@ -28,6 +28,7 @@ import {
   runInputs,
   runInputSummary,
   runProgress,
+  runTriggerLabel,
   selectFinalOutput,
   selectResultStep,
   shortenText,
@@ -120,6 +121,17 @@ describe("labels", () => {
     expect(triggerLabel("manual")).toBe("Started by you")
     expect(triggerLabel("scheduled")).toBe("Scheduled")
     expect(triggerLabel("chat")).toBe("Started from chat")
+  })
+
+  // DITTO-5186: a sub-workflow's run is stored as "manual".
+  it("says another workflow started a run that has a parent", () => {
+    for (const trigger of ["manual", "repeat"])
+      expect(runTriggerLabel({ trigger, parentRunId: "run-1" })).toBe(
+        "Started by another workflow"
+      )
+    expect(runTriggerLabel({ trigger: "manual", parentRunId: "" })).toBe(
+      "Started by you"
+    )
   })
 
   it("uses a known tool label, else humanizes the wire name", () => {

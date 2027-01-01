@@ -58,6 +58,7 @@ import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import type { InputParam, RecipeRun } from "@/api/recipes"
 import { inputLabel } from "@/components/workflows/workflowInputs"
+import { useWorkflowCallersWarning } from "@/components/workflows/useWorkflowCallersWarning"
 import { inputsToCollect, parseInput } from "./workflowInputs"
 import { GenUIField } from "./GenUIFields"
 import {
@@ -181,6 +182,14 @@ export const WorkflowCard: Component<{
   const delRecipe = useDeleteRecipe()
   const [editing, setEditing] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  const callersWarning = useWorkflowCallersWarning()
+  const [brokenCallers, setBrokenCallers] = createSignal("")
+  const askToDelete = async () => {
+    const warning = await callersWarning(props.card.recipeId)
+    if (warning === null) return
+    setBrokenCallers(warning)
+    setConfirmingDelete(true)
+  }
   const [deleting, setDeleting] = createSignal(false)
   // Schedules this card deleted, or found already gone, by id. Only these are
   // hidden while the list catches up: another schedule for the same workflow
@@ -650,6 +659,7 @@ export const WorkflowCard: Component<{
                         deleted. Try again.
                       </T>
                     </Show>
+                    <Show when={brokenCallers()}> {brokenCallers()}</Show>
                   </p>
                   <ActionRow class="mt-2">
                     <DeleteAction disabled={deleting()} onClick={onDelete}>
@@ -767,7 +777,7 @@ export const WorkflowCard: Component<{
                       <T>Edit</T>
                     </SecondaryAction>
                   </Show>
-                  <DeleteAction onClick={() => setConfirmingDelete(true)}>
+                  <DeleteAction onClick={askToDelete}>
                     <T>Delete</T>
                   </DeleteAction>
                 </Show>

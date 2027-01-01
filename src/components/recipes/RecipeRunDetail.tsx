@@ -117,6 +117,7 @@ import {
   runInputLines,
   runInputs,
   runProgress,
+  runTriggerLabel,
   selectResultStep,
   shortenText,
   stepKindLabel,
@@ -470,7 +471,11 @@ export const RecipeRunDetail: Component<{
                   ·
                 </span>
                 <span class="w-full text-muted-foreground sm:w-auto">
-                  {t(triggerLabel(props.trigger ?? r().trigger))}
+                  {t(
+                    props.trigger
+                      ? triggerLabel(props.trigger)
+                      : runTriggerLabel(r())
+                  )}
                   <Show when={r().startedAt ?? r().createdAt}>
                     {(at) => (
                       <>
@@ -1285,7 +1290,13 @@ export const RecipeRunDetail: Component<{
                   <dt class="text-muted-foreground">
                     <T>Trigger</T>
                   </dt>
-                  <dd>{t(triggerLabel(props.trigger ?? r().trigger))}</dd>
+                  <dd>
+                    {t(
+                      props.trigger
+                        ? triggerLabel(props.trigger)
+                        : runTriggerLabel(r())
+                    )}
+                  </dd>
                   <dt class="text-muted-foreground">
                     <T>Started</T>
                   </dt>

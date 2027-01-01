@@ -20,6 +20,19 @@ export function triggerLabel(trigger: string): string {
   }
 }
 
+/**
+ * Who or what started this run. A run another workflow started is stored as
+ * "manual" (or "repeat", inside a repeat run), and only its parent says so.
+ */
+export function runTriggerLabel(run: {
+  trigger: string
+  parentRunId?: string
+}): string {
+  return run.parentRunId
+    ? msg("Started by another workflow")
+    : triggerLabel(run.trigger)
+}
+
 /** A step kind as a reader names it, not the executor's wire value. */
 export function stepKindLabel(kind: string): string {
   switch (kind) {

@@ -101,13 +101,14 @@ import {
 import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
-import { stepKindLabel, triggerLabel } from "./recipeLabels"
+import { runTriggerLabel, stepKindLabel } from "./recipeLabels"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
 import { isOneTimeDone } from "@/components/workflows/runBudget"
 import { waitsForCreator } from "@/components/workflows/workflowAttention"
 import { WorkflowSchedules } from "@/components/workflows/WorkflowSchedules"
 import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
 import { deleteWorkflowText } from "@/components/workflows/deleteWorkflowText"
+import { useWorkflowCallersWarning } from "@/components/workflows/useWorkflowCallersWarning"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
 import { RecipeWarnings } from "./RecipeWarnings"
@@ -230,6 +231,7 @@ export const RecipeDetail: Component<{
   const activeGraph = useActiveGraphState()
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
+  const callersWarning = useWorkflowCallersWarning()
   const setArchived = useSetRecipeArchived()
   const preauthorize = usePreauthorizeRecipeStep()
   // It runs in the name of someone who isn't active: the server lets nobody
@@ -678,14 +680,17 @@ export const RecipeDetail: Component<{
               <DeleteAction
                 title={t(msg("Delete"))}
                 aria-label={t(msg("Delete workflow"))}
-                onClick={() => {
+                onClick={async () => {
                   const id = props.recipe.id
+                  const warning = await callersWarning(id)
+                  if (warning === null || props.recipe.id !== id) return
                   showConfirmationDialog({
                     title: t(msg("Delete workflow")),
                     content: deleteWorkflowText(
                       t,
                       props.recipe.name,
-                      props.schedules?.length ?? 0
+                      props.schedules?.length ?? 0,
+                      warning
                     ),
                     confirmLabel: t(msg("Delete")),
                     variant: "destructive",
@@ -1055,7 +1060,7 @@ export const RecipeDetail: Component<{
                             </span>
                           </Show>
                           <span class="truncate text-xs text-muted-foreground">
-                            {t(triggerLabel(r().trigger))} ·{" "}
+                            {t(runTriggerLabel(r()))} ·{" "}
                             <time
                               datetime={runTime(r())}
                               title={fmtDateTime(runTime(r()))}

@@ -65,6 +65,10 @@ vi.mock("@/hooks/useRecipes", () => ({
   useSetRecipeArchived: () => ({ isPending: false, mutate: mocks.setArchived }),
   usePreauthorizeRecipeStep: () => ({ isPending: false, mutate: vi.fn() }),
 }))
+vi.mock("@/components/workflows/useWorkflowCallersWarning", () => ({
+  useWorkflowCallersWarning: () => async () =>
+    "A parent runs it as a step and will fail without it.",
+}))
 vi.mock("@/components/workflows/startGuide", () => ({
   useStartGuide: () => vi.fn(),
 }))
@@ -132,6 +136,20 @@ describe("RecipeDetail archive and restore", () => {
     mocks.setArchived.mockReset().mockResolvedValue(baseRecipe())
     mocks.runNow.mockReset()
     mocks.del.mockReset()
+  })
+
+  // DITTO-5186
+  it("says which workflows break without it before deleting it", async () => {
+    const active = baseRecipe()
+    mocks.detail = active
+    renderDetail({ recipe: active })
+    fireEvent.click(screen.getByRole("button", { name: "Delete workflow" }))
+    expect(
+      await screen.findByText(
+        /A parent runs it as a step and will fail without it\./
+      )
+    ).toBeVisible()
+    expect(mocks.del).not.toHaveBeenCalled()
   })
 
   it("archives an active workflow immediately without a confirmation dialog", async () => {
