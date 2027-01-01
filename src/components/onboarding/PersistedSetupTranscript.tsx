@@ -1,6 +1,7 @@
 import { Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { BrandIcon } from "@/components/shell/Brand"
+import { ChatStarters } from "@/components/shell/ChatStarters"
 import { useAuth } from "@/hooks/useAuth"
 import { useInboxFirstSetup } from "./setupVariant"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
@@ -36,7 +37,10 @@ import "./conversationalWelcome.css"
  * so it survives reloads, setup completion, and device switches without
  * writing synthetic pairs into the memory graph.
  */
-export default function PersistedSetupTranscript() {
+export default function PersistedSetupTranscript(props: {
+  /** Main holds no message yet: this transcript is all there is to answer. */
+  chatEmpty?: boolean
+}) {
   const { user } = useAuth()
   const profile = useOnboardingProfile()
   const tos = useTermsOfService()
@@ -199,6 +203,28 @@ export default function PersistedSetupTranscript() {
                 <T>Maybe later</T>
               </p>
             </div>
+            {/* Declining ends setup and no turn follows it, so without this
+                the chat stops on the person's own words (DITTO-5269). */}
+            <div
+              class="ditto-welcome__group"
+              data-testid="persisted-inbox-declined-answer"
+            >
+              <span
+                class="ditto-welcome__avatar"
+                role="img"
+                aria-label="Ditto"
+              />
+              <div class="ditto-welcome__bubbles">
+                <p class="ditto-welcome__bubble is-last">
+                  <T>No problem. Ask me anything to get started.</T>
+                </p>
+              </div>
+            </div>
+            <Show when={props.chatEmpty}>
+              <div class="ditto-welcome__starters">
+                <ChatStarters />
+              </div>
+            </Show>
           </Show>
 
           <Show when={inboxAnswer() === "connected"}>

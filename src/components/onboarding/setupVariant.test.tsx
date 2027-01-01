@@ -29,6 +29,9 @@ const rollouts = vi.hoisted(() => ({
   // When set, the next report stays in flight until it resolves.
   holdExposure: undefined as undefined | PromiseWithResolvers<void>,
 }))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openMainAgent: vi.fn() }),
+}))
 vi.mock("@/api/featureRollouts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/featureRollouts")>()),
   requestRolloutAssignment: vi.fn(async (rollout: string, uid: string) => {
