@@ -223,9 +223,11 @@ import {
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
 import { useCreateRecipe, useUpdateRecipe } from "@/hooks/useRecipes"
-import { CronBuilder } from "@/components/automations/CronBuilder"
+import {
+  CronBuilder,
+  missingFromSchedule,
+} from "@/components/automations/CronBuilder"
 import { cronError } from "@/components/automations/cronFormat"
-import { isCronWithoutDay } from "@/components/automations/cronWithoutDay"
 import {
   RecipeForm,
   type RecipeFormHandle,
@@ -1818,8 +1820,8 @@ export const WorkflowEditor: Component<{
   const validationError = (): string | null => {
     if (!f.name.trim()) return t(msg("Give your workflow a name."))
     if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
-    if (f.runMode === "cron" && isCronWithoutDay(f.cronExpr))
-      return t(msg("Pick a day."))
+    const missing = f.runMode === "cron" && missingFromSchedule(f.cronExpr)
+    if (missing) return t(missing)
     if (advanced()) return advHandle()?.validationError() ?? null
     const problem = inputIssues()[0]
     if (problem?.kind === "unnamed") return t(msg("Give each input a name."))

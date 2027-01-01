@@ -158,7 +158,8 @@ vi.mock("./ConnectAppButton", () => ({
     <button type="button">Connect {props.requirement.app}</button>
   ),
 }))
-vi.mock("@/components/automations/CronBuilder", () => ({
+vi.mock("@/components/automations/CronBuilder", async (original) => ({
+  ...(await original<typeof import("@/components/automations/CronBuilder")>()),
   CronBuilder: () => null,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({
@@ -4582,6 +4583,27 @@ describe("bounded schedule run limits", () => {
         })
       )
     })
+  })
+
+  it.each([
+    ["- - * * *", "Pick a time."],
+    ["- - 15 * *", "Pick a time."],
+    ["0 9 - * *", "Enter a day from 1 to 31."],
+    ["- * * * *", "Enter a minute from 0 to 59."],
+    ["0 10 * *", "Pick a day."],
+  ])("holds Create while the schedule is %s", (cronExpr, problem) => {
+    render(() => (
+      <WorkflowEditor
+        seedName="Morning digest"
+        seedSteps={[{ type: "agentic", goal: "Write digest" }]}
+        seedSchedule={{ runMode: "cron", cronExpr, timezone: "UTC" }}
+        onDone={vi.fn()}
+      />
+    ))
+    expect(screen.getByText(problem)).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Create workflow" })
+    ).toBeDisabled()
   })
 
   it("includes normalized run limits in the schedule idempotency key on retry", async () => {

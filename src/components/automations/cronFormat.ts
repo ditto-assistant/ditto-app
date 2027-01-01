@@ -1,4 +1,4 @@
-import { DOW_LABELS, parseCron } from "./CronBuilder"
+import { DOW_LABELS, missingFromSchedule, parseCron } from "./CronBuilder"
 
 /**
  * cronFormat turns a cron expression into plain, human-readable schedule text
@@ -159,6 +159,8 @@ export function formatCron(cron: string, timezone?: string): string {
   const hours = Number(/^0 \*\/(\d+) \* \* \*$/.exec(fields)?.[1])
   if (hours > 1 && 24 % hours === 0 && hours < 24)
     return `Every ${hours} hours from midnight${tz}`
+  // Something is still blank: there is no schedule to describe.
+  if (missingFromSchedule(cron)) return `${(cron || "").trim()}${tz}`
   const b = parseCron(cron)
   switch (b.freq) {
     case "hourly":
@@ -166,8 +168,6 @@ export function formatCron(cron: string, timezone?: string): string {
     case "daily":
       return `Daily at ${time12(b.hour, b.minute)}${tz}`
     case "weekly": {
-      // No day picked yet: there is no schedule to describe.
-      if (!b.days.length) return `${(cron || "").trim()}${tz}`
       const days = weeklyDays(b.days)
       const lead =
         days === "every day"

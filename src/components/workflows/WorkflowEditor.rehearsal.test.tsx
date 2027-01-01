@@ -144,7 +144,8 @@ vi.mock(
 )
 vi.mock("@/lib/analytics", () => ({ track: rh.track }))
 vi.mock("./ConnectAppButton", () => ({ ConnectAppButton: () => null }))
-vi.mock("@/components/automations/CronBuilder", () => ({
+vi.mock("@/components/automations/CronBuilder", async (original) => ({
+  ...(await original<typeof import("@/components/automations/CronBuilder")>()),
   CronBuilder: () => null,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
