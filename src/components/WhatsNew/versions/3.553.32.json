@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirm Customize changes with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated discard actions",
+          "description": "In Customize, holding Enter while responding to the discard confirmation no longer repeats the action or reverses your navigation."
+        }
+      ]
+    }
+  ]
+}

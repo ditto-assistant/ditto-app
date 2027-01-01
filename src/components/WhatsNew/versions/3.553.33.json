@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Security updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Update desktop components",
+          "description": "Desktop components used for connected services include updates that address known security vulnerabilities."
+        }
+      ]
+    }
+  ]
+}

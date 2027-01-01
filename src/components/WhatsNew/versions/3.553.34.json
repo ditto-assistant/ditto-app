@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make document tables easier to edit",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep table formatting consistent",
+          "description": "New rows follow their columns’ alignment, and line breaks in cells stay within the Markdown table. Table cells also have consistent spacing around their text."
+        }
+      ]
+    }
+  ]
+}
