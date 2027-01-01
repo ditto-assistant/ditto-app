@@ -3228,6 +3228,43 @@ export default function SendMessage(props: SendMessageProps) {
     })
     return [...addressableAgents, ...addressablePeople]
   })
+  /** Agents and people by the text that stands for them in the message box. */
+  const displayMentionCandidates = createMemo(() => {
+    const current = addressableMentionOptions().flatMap((item) =>
+      item.contextMention
+        ? [
+            {
+              displayToken: composerMentionDisplayToken(
+                item.displayLabel ?? item.label
+              ),
+              mention: item.contextMention,
+            },
+          ]
+        : []
+    )
+    return [...current, ...legacyMainAgentMentions(current)]
+  })
+  // Drafts are stored as plain text. Sending one finds its mentions again, so
+  // show them as chips here too. Not while the menu is open: a name that is
+  // still being typed may be the start of another.
+  createEffect(
+    () =>
+      agentMentionCatalogEnabled() &&
+      mentionAgents.status === "success" &&
+      !mentionActive()
+        ? rehydrateDisplayMentions(
+            composerText(),
+            displayMentionCandidates(),
+            composerMentions()
+          )
+        : [],
+    (found) => {
+      if (found.length > 0)
+        setComposerMentions((current) =>
+          found.reduce((acc, added) => addComposerMention(acc, added), current)
+        )
+    }
+  )
   const activeSpaceContext = createMemo(() => {
     const kgID = activeKgID() ?? ""
     const graphs = cachedAccessibleSpaces()
@@ -6828,25 +6865,12 @@ export default function SendMessage(props: SendMessageProps) {
       // rehydrate display-token mentions from the live agent/member catalog so
       // the turn still sends structured mention IDs and serialized tokens even
       // when the `@` picker was never opened after reload.
-      const displayMentionCandidates = liveAddressableCatalog.flatMap((item) =>
-        item.contextMention &&
-        (item.contextMention.type === "agent" ||
-          item.contextMention.type === "user")
-          ? [
-              {
-                displayToken: composerMentionDisplayToken(
-                  item.displayLabel ?? item.label
-                ),
-                mention: item.contextMention,
-              },
-            ]
-          : []
-      )
       const rehydratedDisplayMentions = agentMentionsEnabled()
-        ? rehydrateDisplayMentions(submittedMessageText, [
-            ...displayMentionCandidates,
-            ...legacyMainAgentMentions(displayMentionCandidates),
-          ])
+        ? rehydrateDisplayMentions(
+            submittedMessageText,
+            displayMentionCandidates(),
+            submittedMentions
+          )
         : []
       const spaceMentionsAllowed =
         spaceMentionsEnabled() &&

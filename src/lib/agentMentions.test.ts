@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   addComposerMention,
+  agentForMention,
   agentMentionToken,
   composerMentionDisplayToken,
   extractStructuredMentions,
@@ -91,6 +92,55 @@ describe("agent and user mentions", () => {
       ).toEqual(["a1"])
     }
   )
+
+  it("leaves mentions that were already picked alone", () => {
+    const agent = (name: string, id: string) => ({
+      displayToken: `@${name}`,
+      mention: {
+        type: "agent" as const,
+        id,
+        token: agentMentionToken(name, id),
+      },
+    })
+    const first = agent("Bot", "a1")
+    const second = agent("Bot", "a2")
+    const find = (
+      text: string,
+      candidates: Parameters<typeof rehydrateDisplayMentions>[1],
+      committed: Parameters<typeof rehydrateDisplayMentions>[2]
+    ) =>
+      rehydrateDisplayMentions(text, candidates, committed).map(
+        (found) => found.mention.id
+      )
+    // The second of two agents with one name was picked: it stays picked.
+    expect(find("@Bot hi, @Bot", [first, second], [second])).toEqual([])
+    // An agent's name inside a picked workflow's name is not that agent.
+    const workflow = {
+      displayToken: "@Bot report",
+      mention: {
+        type: "workflow" as const,
+        id: "w1",
+        token: "@workflow:bot-report-w1",
+      },
+    }
+    expect(find("@Bot report and @Bot report", [first], [workflow])).toEqual([])
+    expect(find("@Bot report and @Bot", [first], [workflow])).toEqual(["a1"])
+    // A longer name still wins over a shorter one picked in another chat.
+    expect(
+      find("@Bot Computer go", [first, agent("Bot Computer", "a3")], [first])
+    ).toEqual(["a3"])
+  })
+
+  it("finds the agent a sent mention stands for, renamed or not", () => {
+    const agents = [
+      { id: "main", name: "Ditto" },
+      { id: "agent-1", name: "QA test 0101 chat" },
+    ]
+    const sent = agentMentionToken("QA test 0101 chat", "agent-1")
+    expect(agentForMention(sent, agents)).toBe(agents[1])
+    expect(agentForMention("old--name--agent-1", agents)).toBe(agents[1])
+    expect(agentForMention("gone--agent-2", agents)).toBeUndefined()
+  })
 
   it("rehydrates display mentions from a reloaded draft without prefix collisions", () => {
     const tokenShort = agentMentionToken("Research", "a-short")

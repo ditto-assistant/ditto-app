@@ -6073,6 +6073,50 @@ describe("SendMessage", () => {
       expect(agentItems[1]?.agent).toEqual(alphaResearchAgent)
     })
 
+    it("shows a restored draft's agent mention as a mention, but not while a name is being typed", async () => {
+      agentMentionsFeature.enabled = true
+      const agent = (id: string, name: string): ChatAgent => ({
+        id,
+        kind: "chat",
+        name,
+        mainThreadId: id,
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      })
+      realComposerQueries.set("chatAgents", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        isError: false,
+        isRefetchError: false,
+        dataUpdatedAt: 1,
+        data: { agents: [agent("agent-trip", "Trip Planner")] },
+        refetch: () => Promise.resolve(),
+      }))
+      mockMessage[1]("Ask @Trip Planner today")
+      const view = renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      await waitFor(() =>
+        expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
+      )
+      view.unmount()
+
+      mockMessage[1]("")
+      renderSendMessage()
+      const typed = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(typed, {
+        target: { value: "@Trip Planner", selectionStart: 13 },
+      })
+      flush()
+      expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0]?.visible).toBe(true)
+      expect(typed).toHaveAttribute("data-has-composer-mentions", "false")
+    })
+
     const cacheMentionSpaces = () => {
       mockCacheClient.setQueryData(
         ["accessibleKnowledgeGraphs", "test-user-123"],
