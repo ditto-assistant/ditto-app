@@ -99629,6 +99629,46 @@
     "To-dos and live calls": {
       "hash": "8f8361197ea9de33",
       "source": "To-dos and live calls"
+    },
+    "After a confirmation fails, holding Enter no longer retries the action again. You can review the failure before choosing whether to try again.": {
+      "source": "After a confirmation fails, holding Enter no longer retries the action again. You can review the failure before choosing whether to try again.",
+      "hash": "b45ea965533a571e"
+    },
+    "Keep failed confirmation actions from repeating": {
+      "source": "Keep failed confirmation actions from repeating",
+      "hash": "03d65b60038142b3"
+    },
+    "Keep to-do actions together on phones": {
+      "source": "Keep to-do actions together on phones",
+      "hash": "bde7294139e0ba50"
+    },
+    "The Try again and Remove actions now stay together in the to-do list on smaller screens, making them easier to find and use.": {
+      "source": "The Try again and Remove actions now stay together in the to-do list on smaller screens, making them easier to find and use.",
+      "hash": "1147490090988f4a"
+    },
+    "To-dos and confirmations": {
+      "source": "To-dos and confirmations",
+      "hash": "d8add2ce192b9d78"
+    },
+    "Clearer file-action errors when you’re offline": {
+      "hash": "6ae820c56eb654e5",
+      "source": "Clearer file-action errors when you’re offline"
+    },
+    "Copy, move, rename, and delete now explain when a connection is preventing the action. Rename and delete also stop promptly when you’re offline, so the screen no longer stays on “Saving…” or makes a file appear to have disappeared.": {
+      "hash": "ecf9ff46e153e883",
+      "source": "Copy, move, rename, and delete now explain when a connection is preventing the action. Rename and delete also stop promptly when you’re offline, so the screen no longer stays on “Saving…” or makes a file appear to have disappeared."
+    },
+    "Forms": {
+      "hash": "858451263b1b9b41",
+      "source": "Forms"
+    },
+    "Labels now sit farther above their fields in more forms, keeping them clear of the focus outline when you move through a form.": {
+      "hash": "32efb778ab7cd4ff",
+      "source": "Labels now sit farther above their fields in more forms, keeping them clear of the focus outline when you move through a form."
+    },
+    "More breathing room around form labels": {
+      "hash": "b666d4a6567323d4",
+      "source": "More breathing room around form labels"
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Forms",
+      "features": [
+        {
+          "type": "improved",
+          "title": "More breathing room around form labels",
+          "description": "Labels now sit farther above their fields in more forms, keeping them clear of the focus outline when you move through a form."
+        }
+      ]
+    }
+  ]
+}
