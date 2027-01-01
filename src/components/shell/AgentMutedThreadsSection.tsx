@@ -12,6 +12,44 @@ import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { ignoreHeldEnter } from "@/lib/restoreFocusIfDropped"
 
+const MuteListFallback: Component<{
+  query: Pick<ReturnType<typeof useMutedThreads>, "isPending" | "isError">
+  name: string
+  error: string
+  empty: string
+  retry: () => void
+}> = (props) => {
+  const t = useT()
+  return (
+    <Show
+      when={!props.query.isPending}
+      fallback={
+        <p role="status">
+          <T>Loading…</T>
+        </p>
+      }
+    >
+      <Show when={props.query.isError} fallback={<p>{props.empty}</p>}>
+        <p role="alert">{props.error}</p>
+        <button
+          type="button"
+          class="min-h-11 px-2 text-foreground underline"
+          aria-label={t(msg("Retry loading {{what}}"), { what: props.name })}
+          onKeyDown={ignoreHeldEnter}
+          onClick={(event) => {
+            // Retry removes its button. Keep keyboard focus in this section.
+            if (event.detail === 0)
+              event.currentTarget.closest<HTMLElement>("section")?.focus()
+            props.retry()
+          }}
+        >
+          <T>Retry</T>
+        </button>
+      </Show>
+    </Show>
+  )
+}
+
 const SOURCE_OPTIONS = [
   { value: "slack", label: "Slack" },
   { value: "github", label: "GitHub" },
@@ -131,6 +169,7 @@ export const AgentMutedThreadsSection: Component<{
     <Show when={visible()}>
       <section
         data-testid="agent-muted-threads"
+        tabindex={-1}
         aria-label={t(msg("Muted threads"))}
         class="mt-2 border-t border-border/50 pt-2"
       >
@@ -290,9 +329,15 @@ export const AgentMutedThreadsSection: Component<{
         <Show
           when={activeMutes().length > 0}
           fallback={
-            <p class="px-2 pb-1 text-[11px] text-muted-foreground">
-              <T>No muted threads.</T>
-            </p>
+            <div class="px-2 pb-1 text-[11px] text-muted-foreground">
+              <MuteListFallback
+                query={mutedQ}
+                name={t(msg("Muted threads"))}
+                error={t(msg("Couldn't load threads."))}
+                empty={t(msg("No muted threads."))}
+                retry={() => void mutedQ.refetch()}
+              />
+            </div>
           }
         >
           <ul class="bot-list" aria-label={t(msg("Muted threads"))}>
@@ -347,9 +392,15 @@ export const AgentMutedThreadsSection: Component<{
             <Show
               when={auditRows().length > 0}
               fallback={
-                <p class="text-muted-foreground">
-                  <T>No audit entries yet.</T>
-                </p>
+                <div class="text-muted-foreground">
+                  <MuteListFallback
+                    query={auditQ}
+                    name={t(msg("Audit"))}
+                    error={t(msg("Something went wrong. Please try again."))}
+                    empty={t(msg("No audit entries yet."))}
+                    retry={() => void auditQ.refetch()}
+                  />
+                </div>
               }
             >
               <ul class="flex flex-col gap-1">
