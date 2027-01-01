@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
 import { PanelRightClose, PanelRightOpen } from "lucide-solid"
 import { msg, useT } from "@/i18n"
+import { headingIndexForFragment } from "@/lib/headingAnchors"
 import "./DocumentWorkspace.css"
 import type { TiptapEditorHTMLElement } from "@tiptap/core"
 import type { JSX } from "@solidjs/web"
@@ -169,7 +170,9 @@ export default function DocumentWorkspace(props: {
         childList: true,
         characterData: true,
       })
+    contentRef?.addEventListener("click", followHeadingLink, true)
     return () => {
+      contentRef?.removeEventListener("click", followHeadingLink, true)
       document.removeEventListener("keydown", closeOutline)
       observer.disconnect()
       resizeObserver?.disconnect()
@@ -209,6 +212,25 @@ export default function DocumentWorkspace(props: {
     // Read it back: the browser stops at the end of the document.
     followed = { element: heading, scrollTop: scrollOwner.scrollTop }
     setCurrent(heading)
+  }
+  /** A link such as `[Costs](#costs)` goes to that heading in this document.
+   * Left alone, it would open Ditto again in a new tab. */
+  const followHeadingLink = (event: MouseEvent) => {
+    const link =
+      event.target instanceof Element ? event.target.closest("a[href]") : null
+    const fragment = link?.getAttribute("href") ?? ""
+    // While editing, a click on a link only places the cursor.
+    if (!fragment.startsWith("#") || link?.closest("[contenteditable='true']"))
+      return
+    event.preventDefault()
+    const entries = headings()
+    const index = headingIndexForFragment(
+      entries.map((entry) => entry.label),
+      fragment
+    )
+    if (index !== -1) navigate(entries[index].element)
+    else if (fragment === "#" || fragment.toLowerCase() === "#top")
+      scrollOwner?.scrollTo({ top: 0 })
   }
 
   const HeadingList = (listProps: {
