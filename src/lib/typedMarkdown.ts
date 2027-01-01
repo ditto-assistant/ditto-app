@@ -61,6 +61,12 @@ export class TypedTextTokenizer extends Tokenizer {
     return undefined
   }
 
+  // "[1]: https://example.com" is a line of text. As a link definition it would
+  // draw nothing, so a message of only that line would be an empty bubble.
+  override def(): undefined {
+    return undefined
+  }
+
   // A typed tag is text, as in "what does <br> do?".
   override html(): undefined {
     return undefined

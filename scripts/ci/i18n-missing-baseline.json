@@ -1,6 +1,4 @@
 [
-  "Add a card",
-  "Add a card for when your free credits run out?",
   "Auto top-up is on. Change it anytime in Settings › Usage.",
   "Auto-top-up is off because your saved refill amount is below the minimum. Check the amount and turn auto-top-up back on.",
   "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.",
@@ -20,7 +18,6 @@
   "Remote browser changed. Try copying again.",
   "Remote browser changed. Try pasting again.",
   "Resize notifications",
-  "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.",
   "Subtitle uploads are disabled for this account.",
   "The Ditto bot is unavailable for this account.",
   "The charge includes a {0} processing fee, which adds no credits.",
