@@ -32,6 +32,7 @@ import {
   UserRound,
   X,
 } from "lucide-solid"
+import { distinctBotLabel } from "./activeBot"
 import AgentMemoryRow from "@/components/memories/agentMemory/AgentMemoryRow"
 import { AgentPanelWorkflows } from "@/components/workflows/AgentPanelWorkflows"
 import { useShellNavigation } from "./ShellNavigationContext"
@@ -178,7 +179,7 @@ export default function ChatContactsSidebar(props: {
   onOpenDetails?: (contactId: string) => void
   embeddedDetails?: boolean
   /** Opens an agent's memory in the panel these details are embedded in. */
-  onOpenAgentMemory?: (agent: ChatAgent) => void
+  onOpenAgentMemory?: (agent: ChatAgent, displayName: () => string) => void
   contextContent?: JSX.Element
   contextFooter?: JSX.Element
   onCloseDetails?: () => void
@@ -939,11 +940,20 @@ export default function ChatContactsSidebar(props: {
     )
   }
 
+  const agentLabel = (agent: ChatAgent) => {
+    const kgID = activeKgID()
+    if (agent.kind !== "chat" || kgID === undefined) return
+    return distinctBotLabel(agent.id, displayAgents(), kgID, t(msg("Ditto")))
+  }
+  const profileName = (contact: ChatContact) => {
+    const agent = agentFor(contact)
+    return (agent && agentLabel(agent)) ?? contact.name
+  }
   const ContactProfile = (profileProps: { contact: ChatContact }) => (
     <>
       <section
         class="chat-contact-profile"
-        aria-label={`${profileProps.contact.name} details`}
+        aria-label={`${profileName(profileProps.contact)} details`}
       >
         <ContactMark
           contact={profileProps.contact}
@@ -952,7 +962,7 @@ export default function ChatContactsSidebar(props: {
           compact={props.embeddedDetails}
         />
         <div class="chat-contact-profile__identity">
-          <h2>{profileProps.contact.name}</h2>
+          <h2>{profileName(profileProps.contact)}</h2>
           <Show
             when={props.embeddedDetails}
             fallback={
@@ -1231,7 +1241,13 @@ export default function ChatContactsSidebar(props: {
               {(agent) => (
                 <AgentMemoryRow
                   agentId={agent().id}
-                  onOpen={() => props.onOpenAgentMemory?.(agent())}
+                  onOpen={() => {
+                    const selected = agent()
+                    props.onOpenAgentMemory?.(selected, () => {
+                      const current = agentsById().get(selected.id) ?? selected
+                      return agentLabel(current) ?? current.name
+                    })
+                  }}
                 />
               )}
             </Show>

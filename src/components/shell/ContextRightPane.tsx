@@ -71,6 +71,7 @@ export default function ContextRightPane(
   // The agent whose memory covers the overview, while its chat is open.
   const [memoryTarget, setMemoryTarget] = createSignal<{
     agent: ChatAgent
+    displayName: () => string
     contactId?: string
   }>()
   const memoryAgent = () => {
@@ -431,8 +432,8 @@ export default function ContextRightPane(
             detailContactId={contact()?.id}
             embeddedDetails
             onNavigate={handleContactNavigate}
-            onOpenAgentMemory={(agent) =>
-              setMemoryTarget({ agent, contactId: contact()?.id })
+            onOpenAgentMemory={(agent, displayName) =>
+              setMemoryTarget({ agent, displayName, contactId: contact()?.id })
             }
             contextContent={<ChatMemorySavingToggle />}
             contextFooter={<ConversationMemories />}
@@ -450,7 +451,7 @@ export default function ContextRightPane(
           >
             <AgentMemoryView
               agentId={agent().id}
-              name={agent().name}
+              name={memoryTarget()?.displayName() ?? agent().name}
               color={agentAccent(agent())}
               expanded={rightSidebarFullscreen()}
               onToggleExpanded={
