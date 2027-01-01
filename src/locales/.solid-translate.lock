@@ -98849,6 +98849,14 @@
     "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files.": {
       "hash": "e1a3c174167ef79e",
       "source": "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files."
+    },
+    "See distinct agent names in chat details and memory": {
+      "hash": "286bd49b7c8f0b1e",
+      "source": "See distinct agent names in chat details and memory"
+    },
+    "When agents in the same Space share a name, chat details and the agent memory view now include a distinguishing label so you can tell which agent you’re viewing.": {
+      "hash": "b791a2f83d515a6d",
+      "source": "When agents in the same Space share a name, chat details and the agent memory view now include a distinguishing label so you can tell which agent you’re viewing."
     }
   }
 }
