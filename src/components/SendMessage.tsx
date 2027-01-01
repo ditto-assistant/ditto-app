@@ -3821,6 +3821,19 @@ export default function SendMessage(props: SendMessageProps) {
     setMentionOpenedFromMenu(false)
   }
 
+  // Typing closes the picker in the input handler, but sending, clearing or
+  // swapping the draft changes the text without an input event. Close it
+  // whenever the "@" or "/" that opened it is gone.
+  createEffect(
+    () =>
+      mentionActive() &&
+      !mentionOpenedFromMenu() &&
+      !/[@/]/.test(composerText()[mentionStartPos()] ?? ""),
+    (triggerGone) => {
+      if (triggerGone) closeMobileMentionMenu()
+    }
+  )
+
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
     const rawArtifact =
       data.artifact && typeof data.artifact === "object"
