@@ -1036,31 +1036,33 @@ function Board(props: {
                           >
                             {entry().todo.title}
                           </span>
-                          <Button
-                            id={`todo-retry-${entry().id}`}
-                            variant="outline"
-                            size="sm"
-                            aria-labelledby={`todo-retry-${entry().id} todo-not-added-${entry().id}`}
-                            onClick={() => {
-                              newTodo?.focus()
-                              adds.retry(entry().id)
-                            }}
-                          >
-                            <T>Try again</T>
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={t(msg("Remove “{{name}}”"), {
-                              name: entry().todo.title,
-                            })}
-                            onClick={() => {
-                              newTodo?.focus()
-                              adds.discard(entry().id)
-                            }}
-                          >
-                            <T>Remove</T>
-                          </Button>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Button
+                              id={`todo-retry-${entry().id}`}
+                              variant="outline"
+                              size="sm"
+                              aria-labelledby={`todo-retry-${entry().id} todo-not-added-${entry().id}`}
+                              onClick={() => {
+                                newTodo?.focus()
+                                adds.retry(entry().id)
+                              }}
+                            >
+                              <T>Try again</T>
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={t(msg("Remove “{{name}}”"), {
+                                name: entry().todo.title,
+                              })}
+                              onClick={() => {
+                                newTodo?.focus()
+                                adds.discard(entry().id)
+                              }}
+                            >
+                              <T>Remove</T>
+                            </Button>
+                          </div>
                         </li>
                       )}
                     </For>
