@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
 const close = vi.hoisted(() => vi.fn())
 const chat = vi.hoisted(() => ({
   from: undefined as MemoryChat | undefined,
-  open: vi.fn(),
+  open: vi.fn(() => true),
 }))
 vi.mock("@/hooks/useMemoryChat", () => ({
   useMemoryChat: () => () => chat.from,
@@ -154,6 +154,16 @@ describe("memory detail presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
     expect(close).toHaveBeenCalledOnce()
     expect(chat.open).toHaveBeenCalledWith(chat.from, "pair")
+  })
+
+  it("stays open when the chat can't be opened", () => {
+    state.nodeData = { id: "pair", timestamp: new Date(), output: [] }
+    chat.from = { name: "Trip Planner", graphId: "", sessionId: "trip" }
+    chat.open.mockReturnValueOnce(false)
+    render(() => <MemoryNodeModal />)
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
+    expect(chat.open).toHaveBeenCalledOnce()
+    expect(close).not.toHaveBeenCalled()
   })
 
   it("offers no chat for a memory that wasn't said in one", () => {

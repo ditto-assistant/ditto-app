@@ -54,8 +54,7 @@ export default function MemoryNodeModal() {
     const from = chat()
     const pairId = nodeData()?.id
     if (!from || !pairId) return
-    closeMemory()
-    requestChatMessage(from, pairId)
+    if (requestChatMessage(from, pairId)) closeMemory()
   }
 
   const handleDelete = () => {

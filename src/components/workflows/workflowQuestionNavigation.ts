@@ -66,15 +66,19 @@ export function requestApprovalCard(
   })
 }
 
-/** Open the chat at one of its messages. */
-export function requestChatMessage(target: RequestedThread, pairId: string) {
+/** Open the chat at one of its messages. False when it couldn't be asked for. */
+export function requestChatMessage(
+  target: RequestedThread,
+  pairId: string
+): boolean {
   const uid = notificationScopeUserId()
-  if (!uid || !pairId) return
+  if (!uid || !pairId) return false
   requestThread({
     graphId: target.graphId,
     sessionId: target.sessionId,
     message: { uid, pairId },
   })
+  return true
 }
 
 /** Where a jump to an approval ends in the turn that holds it. */
