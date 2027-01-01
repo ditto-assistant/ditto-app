@@ -964,6 +964,14 @@ function readSafeAreaTopPx(): number {
 }
 
 const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
+const REASONING_LABELS = {
+  minimal: msg("Lowest"),
+  low: msg("Low"),
+  medium: msg("Medium"),
+  high: msg("High"),
+  xhigh: msg("Extra high"),
+}
+
 const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
 const MEMORY_RECALL_OFF_MESSAGE = msg(
   "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
@@ -1867,21 +1875,13 @@ export default function SendMessage(props: SendMessageProps) {
   const currentReasoningEffort = createMemo(
     () => preferences.preferences?.reasoningEffort ?? ""
   )
-  const currentReasoningLabel = createMemo(() => {
-    const effort = currentReasoningEffort()
-    if (!effort) return "Auto"
-    return (
-      availableReasoningLevels().find((level) => level.value === effort)
-        ?.label ?? effort
-    )
-  })
+  const reasoningLabel = (effort: ReasoningEffort) =>
+    t(msg("Reasoning: {{level}}"), {
+      level: effort ? t(REASONING_LABELS[effort]) : t(msg("Auto")),
+    })
   const updateReasoningEffort = (effort: ReasoningEffort) => {
     preferences.updatePreferences({ reasoningEffort: effort })
-    toast.info(
-      effort
-        ? `Reasoning set to ${effort === "xhigh" ? "X-High" : effort}`
-        : "Reasoning set to automatic"
-    )
+    toast.info(reasoningLabel(effort))
   }
   const saveAgentModel = useSaveAgentModel(agentModelTarget)
   // While the agent's model loads, currentModelName() is the account's.
@@ -12931,7 +12931,7 @@ export default function SendMessage(props: SendMessageProps) {
                             )
                               event.preventDefault()
                           }}
-                          aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
+                          aria-label={`${currentModelLabel()}, ${reasoningLabel(currentReasoningEffort())}`}
                           aria-expanded={
                             isContextMenuOpen() || isMobileModelPickerOpen()
                               ? "true"
@@ -13014,7 +13014,7 @@ export default function SendMessage(props: SendMessageProps) {
                         composerLayout() === "model" ? "true" : "false"
                       }
                       role="menu"
-                      aria-label="Model context options"
+                      aria-label={t(msg("Model options"))}
                       aria-hidden={
                         composerLayout() !== "model" ? "true" : "false"
                       }
@@ -13073,12 +13073,12 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <div class="composer-model-drawer-section">
                             <div class="composer-context-menu-label">
-                              Reasoning effort
+                              <T>Reasoning effort</T>
                             </div>
                             <div
                               class="composer-reasoning-options"
                               role="group"
-                              aria-label="Reasoning effort"
+                              aria-label={t(msg("Reasoning effort"))}
                             >
                               <button
                                 type="button"
@@ -13095,7 +13095,9 @@ export default function SendMessage(props: SendMessageProps) {
                                   closeModelDrawer()
                                 }}
                               >
-                                <span>Automatic</span>
+                                <span>
+                                  <T>Automatic</T>
+                                </span>
                                 <Show when={currentReasoningEffort() === ""}>
                                   <BrandIcon name="check" />
                                 </Show>
@@ -13119,7 +13121,9 @@ export default function SendMessage(props: SendMessageProps) {
                                       closeModelDrawer()
                                     }}
                                   >
-                                    <span>{level.label}</span>
+                                    <span>
+                                      {t(REASONING_LABELS[level.value])}
+                                    </span>
                                     <Show
                                       when={
                                         currentReasoningEffort() === level.value
@@ -13135,7 +13139,9 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
                       <div class="composer-model-drawer-section">
-                        <div class="composer-context-menu-label">Model</div>
+                        <div class="composer-context-menu-label">
+                          <T>Model</T>
+                        </div>
                         <button
                           type="button"
                           role="menuitemradio"

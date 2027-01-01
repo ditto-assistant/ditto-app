@@ -18,6 +18,7 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
+import { TranslationProvider } from "solid-translate"
 import { requestRetryReply } from "@/lib/retryReply"
 import {
   beginSharedAgentsLoading,
@@ -8150,7 +8151,7 @@ describe("SendMessage", () => {
         ).toBeEnabled()
         expect(
           contextDeck.getByRole("button", {
-            name: "Claude Sonnet 4, reasoning Auto",
+            name: "Claude Sonnet 4, Reasoning: Auto",
           })
         ).toBeEnabled()
       } finally {
@@ -8175,7 +8176,7 @@ describe("SendMessage", () => {
           ".composer-context-deck"
         ) as HTMLElement
         const model = within(deck).getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
+          name: "Claude Sonnet 4, Reasoning: Auto",
         })
         expect(model).toBeEnabled()
         expect(
@@ -8207,7 +8208,7 @@ describe("SendMessage", () => {
       ).not.toBeInTheDocument()
       expect(
         contextDeck.getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
+          name: "Claude Sonnet 4, Reasoning: Auto",
         })
       ).toBeEnabled()
     })
@@ -8221,7 +8222,7 @@ describe("SendMessage", () => {
       fireEvent.focus(textarea)
       flush()
       const model = within(deck).getByRole("button", {
-        name: "Claude Sonnet 4, reasoning Auto",
+        name: "Claude Sonnet 4, Reasoning: Auto",
       })
       fireEvent.focusIn(model)
       fireEvent.blur(textarea)
@@ -8241,7 +8242,7 @@ describe("SendMessage", () => {
       // On a phone the chip opens the picker itself, in one tap.
       fireEvent.click(
         within(deck as HTMLElement).getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
+          name: "Claude Sonnet 4, Reasoning: Auto",
         })
       )
       fireEvent.blur(textarea)
@@ -8321,7 +8322,7 @@ describe("SendMessage", () => {
         textarea.focus()
         flush()
         const trigger = within(deck).getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
+          name: "Claude Sonnet 4, Reasoning: Auto",
         })
         return { textarea, deck, trigger }
       }
@@ -8532,10 +8533,55 @@ describe("SendMessage", () => {
         textarea.focus()
         flush()
         const trigger = within(deck).getByRole("button", {
-          name: "GPT 5.2, reasoning Med",
+          name: "GPT 5.2, Reasoning: Medium",
         })
         return { textarea, deck, trigger }
       }
+
+      it("localizes the reasoning options and group in the model drawer", () => {
+        render(() => (
+          <TranslationProvider
+            locale="es"
+            translations={{
+              es: {
+                "Model options": "Opciones de modelos",
+                "Reasoning: {{level}}": "Razonamiento: {{level}}",
+                "Reasoning effort": "Esfuerzo de razonamiento",
+                Automatic: "Automático",
+                High: "Alto",
+                Medium: "Medio",
+                Model: "Modelo",
+              },
+            }}
+          >
+            <ConfirmationDialogProvider>
+              <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+            </ConfirmationDialogProvider>
+          </TranslationProvider>
+        ))
+        screen.getByTestId("chat-composer-textarea").focus()
+        flush()
+        fireEvent.click(
+          screen.getByRole("button", { name: "GPT 5.2, Razonamiento: Medio" })
+        )
+        const drawer = within(
+          screen.getByRole("menu", { name: "Opciones de modelos" })
+        )
+        expect(drawer.getByText("Modelo")).toBeVisible()
+        const options = within(
+          drawer.getByRole("group", { name: "Esfuerzo de razonamiento" })
+        )
+        expect(
+          options.getByRole("menuitemradio", { name: "Automático" })
+        ).toBeVisible()
+        expect(
+          options.getByRole("menuitemradio", { name: "Medio" })
+        ).toHaveAttribute("aria-checked", "true")
+        fireEvent.click(options.getByRole("menuitemradio", { name: "Alto" }))
+        expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+          reasoningEffort: "high",
+        })
+      })
 
       it("toggles the model drawer only once per Enter press", () => {
         const { trigger } = renderModelDrawer()
@@ -8637,7 +8683,7 @@ describe("SendMessage", () => {
         expect(trigger).toHaveAttribute("aria-expanded", "true")
         expect(textarea).toHaveFocus()
         const drawer = within(deck).getByRole("menu", {
-          name: "Model context options",
+          name: "Model options",
         })
         expect(drawer).toHaveAttribute("data-active", "true")
         const chooseModel = within(drawer).getByRole("menuitem", {
@@ -8676,7 +8722,7 @@ describe("SendMessage", () => {
         const { deck, trigger } = renderModelDrawer()
         fireEvent.click(trigger)
         const drawer = within(deck).getByRole("menu", {
-          name: "Model context options",
+          name: "Model options",
         })
         const auto = within(drawer).getByRole("menuitemradio", { name: "Auto" })
         expect(auto).toHaveAttribute("aria-checked", "false")
@@ -8726,7 +8772,7 @@ describe("SendMessage", () => {
           const { textarea, deck, trigger } = renderModelDrawer()
           fireEvent.click(trigger)
           const drawer = within(deck).getByRole("menu", {
-            name: "Model context options",
+            name: "Model options",
           })
           fireEvent.click(
             within(drawer).getByRole("menuitem", { name: /Choose model/ })
@@ -8784,7 +8830,7 @@ describe("SendMessage", () => {
         ".composer-context-deck"
       ) as HTMLElement
       const trigger = within(deck).getByRole("button", {
-        name: "Claude Sonnet 4, reasoning Auto",
+        name: "Claude Sonnet 4, Reasoning: Auto",
       })
       const touch = {
         button: 0,
