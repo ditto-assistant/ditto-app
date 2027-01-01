@@ -63,6 +63,7 @@ vi.mock("@/hooks/useRecipes", () => ({
     get data() {
       return mocks.detail
     },
+    refetch: async () => ({ data: mocks.detail, isError: false }),
   }),
   useRecipeRuns: () => ({
     isSuccess: true,

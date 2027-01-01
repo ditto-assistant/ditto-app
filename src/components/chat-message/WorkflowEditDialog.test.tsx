@@ -19,6 +19,11 @@ const state = vi.hoisted(() => ({
   // Set by the test: the recipe query's result, as a signal.
   recipe: undefined as unknown as () => unknown,
   failed: false,
+  // When the copy at hand was read (undefined: just now).
+  readAt: undefined as number | undefined,
+  refetch: vi.fn(),
+  getRecipe: vi.fn(),
+  getAutomation: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
@@ -26,9 +31,14 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
   createRecipe: vi.fn(),
+  getRecipe: state.getRecipe,
   updateRecipe: vi.fn(),
   synthesizeRecipe: vi.fn(),
   synthesizeRecipeFromThread: vi.fn(),
+}))
+vi.mock("@/api/automations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/automations")>()),
+  getAutomation: state.getAutomation,
 }))
 // Trying a draft once has its own tests (WorkflowEditor.rehearsal.test.tsx).
 vi.mock("@/hooks/useWorkflowRehearsal", () => ({
@@ -59,6 +69,10 @@ vi.mock("@/hooks/useRecipes", () => ({
     get data() {
       return state.recipe()
     },
+    get dataUpdatedAt() {
+      return state.readAt ?? Date.now()
+    },
+    refetch: state.refetch,
   }),
   useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useUpdateRecipe: () => ({
@@ -137,6 +151,12 @@ beforeEach(() => {
   state.recipe = r
   setRecipe = set
   state.failed = false
+  state.readAt = undefined
+  state.refetch.mockReset().mockResolvedValue({})
+  state.getRecipe
+    .mockReset()
+    .mockImplementation(async () => ({ ok: state.recipe() }))
+  state.getAutomation.mockReset().mockResolvedValue({ ok: schedule })
   state.confirm.mockReset().mockResolvedValue(true)
   state.updateRecipe.mockReset().mockResolvedValue({ id: "r1" })
   state.updateAutomation.mockReset().mockResolvedValue({ id: "a1" })
@@ -212,6 +232,22 @@ describe("WorkflowEditDialog", () => {
     setRecipe(recipe("Summarize my inbox"))
     flush()
     expect(screen.getByDisplayValue("Half-typed change")).toBeTruthy()
+  })
+
+  // DITTO-5237: Ditto may have changed it in this chat since it was read.
+  it("waits for a fresh read instead of editing a copy read earlier", async () => {
+    state.readAt = Date.now() - 1_000
+    open()
+    setRecipe(recipe("Old goal"))
+    flush()
+    expect(state.refetch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByDisplayValue("Old goal")).toBeNull()
+    expect(screen.getByText("Loading workflow…")).toBeTruthy()
+
+    state.readAt = undefined
+    setRecipe(recipe("Goal changed in chat"))
+    flush()
+    expect(await screen.findByDisplayValue("Goal changed in chat")).toBeTruthy()
   })
 
   it("closes without saving on Cancel", async () => {

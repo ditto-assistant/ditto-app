@@ -1,5 +1,9 @@
 import { type Accessor, createMemo } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
+import {
+  type ResolvedPixelLook,
+  resolvePixelLookForThread,
+} from "@/components/live/livePixelLook"
 import { sessionAgentId } from "@/components/threads/agentFolders"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useChatAgents } from "@/hooks/useChatAgents"
@@ -13,6 +17,8 @@ import type { Memory } from "@/types/memory"
 export interface MemoryChat {
   /** Whose chat it is, as shown in the sidebar. */
   name: string
+  /** How that agent's Pixel looks. */
+  look: ResolvedPixelLook
   graphId: string
   sessionId: string
 }
@@ -55,6 +61,13 @@ export function useMemoryChat(
     )
     if (!agent) return
     const name = agentDisplayLabels(agents, nameOf).get(agent.id)
-    return name ? { name, graphId: kgID, sessionId } : undefined
+    if (!name) return
+    const look = resolvePixelLookForThread(
+      agent.mainThreadId || agent.id,
+      sessions(),
+      agents,
+      kgID
+    )
+    return { name, look, graphId: kgID, sessionId }
   })
 }

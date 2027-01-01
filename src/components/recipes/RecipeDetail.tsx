@@ -7,6 +7,8 @@ import { useAutomationTools } from "@/hooks/useAutomations"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
+import { notifyError } from "@/lib/errors"
+import { hasErrorStatus } from "@/types/errors"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
 import type { Automation } from "@/api/automations"
@@ -370,16 +372,29 @@ export const RecipeDetail: Component<{
       // row, which lacks steps and edges.
       const full = detail.isSuccess ? detail.data : undefined
       if (!props.schedules || !full) return
-      // Taken before the read below, which is async: the selection may move
-      // while it is in flight.
-      const loaded = snapshot(full)
+      // Taken before the reads below, which are async: the selection may move
+      // while they are in flight.
       const recipeId = props.recipe.id
       // The cached list can predate a schedule made elsewhere, so its count and
-      // its emptiness both prove nothing. Decide from a fresh read.
-      const schedules = props.onRefreshSchedules
-        ? await props.onRefreshSchedules()
-        : props.schedules
-      if (!schedules || props.recipe.id !== recipeId) return
+      // its emptiness both prove nothing. Decide from a fresh read. Likewise
+      // the workflow: the copy at hand can be older than the name on this page,
+      // and saving it would undo what was changed since (DITTO-5237).
+      const [read, schedules] = await Promise.all([
+        detail.refetch(),
+        props.onRefreshSchedules ? props.onRefreshSchedules() : props.schedules,
+      ])
+      if (props.recipe.id !== recipeId) return
+      if (read.isError) {
+        // Deleted elsewhere: the page says so itself.
+        if (!hasErrorStatus(read.error, 404))
+          notifyError(read.error, t, {
+            operation: t(msg("Couldn't load this workflow")),
+            where: "Workflows › edit",
+          })
+        return
+      }
+      const loaded = read.data ? snapshot(read.data) : undefined
+      if (!schedules || loaded?.id !== recipeId) return
       const picked = schedules.find((s) => s.id === scheduleId)
       // The one picked is gone: the refreshed list shows what is left.
       if (scheduleId && !picked) {

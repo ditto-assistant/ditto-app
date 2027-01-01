@@ -146,14 +146,19 @@ import {
 } from "./workflowDraft"
 import { useWorkflowRehearsal } from "@/hooks/useWorkflowRehearsal"
 import { trackWorkflow, type WorkflowEntry } from "@/lib/workflowEvents"
-import type { AutomationWriteSpec } from "@/api/automations"
+import {
+  getAutomation as apiGetAutomation,
+  type AutomationWriteSpec,
+} from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
+  getRecipe as apiGetRecipe,
   updateRecipe as apiUpdateRecipe,
   briefRecipe,
   checkRecipe,
   type InputParam,
   type OutlineBlock,
+  type Recipe,
   type RecipeSource,
   type RecipeSynthesis,
   type RecipeWriteSpec,
@@ -226,6 +231,12 @@ import {
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
 import { graphToSimpleSteps } from "./graphToSimpleSteps"
+import {
+  mergeScheduleSave,
+  mergeWorkflowSave,
+  type WorkflowPart,
+} from "./mergeWorkflowSave"
+import { automationToSpec } from "./workflowEditSeed"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 import type { JSX } from "@solidjs/web"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -358,6 +369,9 @@ export const WorkflowEditor: Component<{
     keepAutomation?: AutomationWriteSpec
     // Still a draft: saving it is what creates it.
     draft?: boolean
+    // The workflow as it was read for this page. A save compares it with the
+    // workflow as it is then, so it never undoes a change made elsewhere.
+    openedFrom?: Recipe
   }
   // The chat this new workflow was drafted from ("Save as workflow"). Sent on
   // create so the workflow links back to it.
@@ -714,6 +728,7 @@ export const WorkflowEditor: Component<{
     setAdvSpec(null)
     setAdvHandle(null)
     graphAtOpen = undefined
+    partsAtOpen.graph = undefined
   }
 
   // Draft autosave (new workflows and drafts opened again — never mutate a live
@@ -1749,18 +1764,16 @@ export const WorkflowEditor: Component<{
 
   const scheduleSpec = (
     recipeId: string,
-    recipeKgId?: string
+    recipeKgId?: string,
+    keep = props.existing?.keepAutomation
   ): AutomationWriteSpec => {
     const limits = normalizedCronLimits()
     return {
       // Preserve the existing schedule row's advanced settings, then override
       // the fields this editor owns.
-      ...props.existing?.keepAutomation,
+      ...keep,
       kgId:
-        props.existing?.keepAutomation?.kgId ??
-        recipeKgId ??
-        props.existing?.kgId ??
-        activeGraph().kgID,
+        keep?.kgId ?? recipeKgId ?? props.existing?.kgId ?? activeGraph().kgID,
       name: f.name.trim(),
       executionMode: "recipe",
       recipeId,
@@ -1776,8 +1789,7 @@ export const WorkflowEditor: Component<{
       // A time left alone goes back exactly as it came: the field has no
       // seconds, and the backend takes a passed time only if it is the same.
       runAt: keepsSavedRun()
-        ? (props.existing?.keepAutomation?.runAt ??
-          new Date(f.runAt).toISOString())
+        ? (keep?.runAt ?? new Date(f.runAt).toISOString())
         : f.runMode === "once" && f.runAt
           ? new Date(f.runAt).toISOString()
           : null,
@@ -1789,7 +1801,7 @@ export const WorkflowEditor: Component<{
       timezone: f.timezone,
       ...(f.runMode === "cron"
         ? { maxRuns: limits.maxRuns, expiresAt: limits.expiresAt }
-        : props.existing?.keepAutomation?.triggerType === "cron"
+        : keep?.triggerType === "cron"
           ? { maxRuns: 0, expiresAt: null }
           : {}),
     }
@@ -2261,13 +2273,40 @@ export const WorkflowEditor: Component<{
   const graphContent = (graph: RecipeFormHandle) =>
     JSON.stringify(graph.content())
   let listAtOpen = untrack(listContent)
+  const stepsContent = () => {
+    const { steps, edges, inputSchema, runsInChat } = toRecipeSpec()
+    return JSON.stringify({ steps, edges, inputSchema, runsInChat })
+  }
+  const graphStepsContent = (graph: RecipeFormHandle) => {
+    const { steps, edges, inputSchema } = graph.content()
+    return JSON.stringify({ steps, edges, inputSchema })
+  }
+  // The workflow this page's changes are measured against: as it was read, or
+  // as this page last saved it when only its schedule failed.
+  let openedFrom = untrack(() => props.existing?.openedFrom)
+  const pageParts = (description = toRecipeSpec().description) => {
+    const graph = advHandle()
+    return {
+      name: f.name.trim(),
+      description: description?.trim() ?? "",
+      steps: stepsContent(),
+      graph: graph ? graphStepsContent(graph) : undefined,
+      owner: owner()?.agentId,
+      report: JSON.stringify(outputRouting()),
+    }
+  }
+  const partsAtOpen = untrack(() =>
+    pageParts(openedFrom ? openedFrom.description : undefined)
+  )
   const scheduleAtOpen = untrack(scheduleContent)
   const requestAtOpen = untrack(requestContent)
   let graphAtOpen: string | undefined
   createEffect(
     () => advHandle(),
     (graph) => {
-      if (graph) graphAtOpen ??= graphContent(graph)
+      if (!graph) return
+      graphAtOpen ??= graphContent(graph)
+      partsAtOpen.graph ??= graphStepsContent(graph)
     }
   )
   const editedSinceOpen = (): boolean => {
@@ -2278,6 +2317,24 @@ export const WorkflowEditor: Component<{
       graphAtOpen !== undefined &&
       graphContent(graph) !== graphAtOpen
     )
+  }
+  // What was changed here of the workflow as it was read, for saving it.
+  const changedParts = (
+    now: ReturnType<typeof pageParts>
+  ): Set<WorkflowPart> => {
+    const parts = new Set<WorkflowPart>()
+    if (now.name !== partsAtOpen.name) parts.add("name")
+    if (now.description !== partsAtOpen.description) parts.add("description")
+    if (
+      graphOpenedOnChange ||
+      now.steps !== partsAtOpen.steps ||
+      (now.graph !== undefined && now.graph !== partsAtOpen.graph)
+    )
+      parts.add("steps")
+    if (now.owner !== partsAtOpen.owner) parts.add("owner")
+    if (now.report !== partsAtOpen.report) parts.add("report")
+    if (scheduleContent() !== scheduleAtOpen) parts.add("schedule")
+    return parts
   }
   // The schedule this draft would open with next time. A draft has none of its
   // own: only a repeating one, in the plan its steps still follow.
@@ -2421,8 +2478,10 @@ export const WorkflowEditor: Component<{
     setDescription(spec.description || undefined)
     showList(event)
     // The same workflow, shown as a list: looking at it is not an edit.
-    if (flat.exact && !hadEdits) listAtOpen = untrack(listContent)
-    else if (!flat.exact) graphOpenedOnChange = true
+    if (flat.exact && !hadEdits) {
+      listAtOpen = untrack(listContent)
+      partsAtOpen.steps = untrack(stepsContent)
+    } else if (!flat.exact) graphOpenedOnChange = true
   }
 
   // At the plan's workflow limit no draft can be saved, however often it is
@@ -2680,6 +2739,95 @@ export const WorkflowEditor: Component<{
     await save(event)
   }
 
+  const partName = (part: WorkflowPart): string => {
+    switch (part) {
+      case "name":
+        return t(msg("its name"))
+      case "description":
+        return t(msg("its description"))
+      case "steps":
+        return t(msg("its steps"))
+      case "owner":
+        return t(msg("its owner"))
+      case "report":
+        return t(msg("where it reports"))
+      case "schedule":
+        return t(msg("when it runs"))
+    }
+  }
+
+  // What to write so that this page's changes go in and nobody else's go out:
+  // the workflow is read again, and only what was changed here is taken from
+  // this page. Undefined when something was changed in both places and the
+  // person chose to keep editing.
+  const mergeWithLatest = async (mine: RecipeWriteSpec, opened: Recipe) => {
+    const uid = editorUserID
+    if (!uid) return
+    const changed = changedParts(pageParts(mine.description))
+    const { automationId, keepAutomation } = props.existing ?? {}
+    // A schedule this save removed on an earlier press is not news.
+    const scheduleId =
+      keepAutomation && automationId !== preDeletedAutomationId
+        ? automationId
+        : undefined
+    const [read, readSchedule] = await Promise.all([
+      apiGetRecipe(uid, opened.id),
+      scheduleId ? apiGetAutomation(uid, scheduleId) : undefined,
+    ])
+    if (!read.ok) throw read.err
+    if (readSchedule?.err && !hasErrorStatus(readSchedule.err, 404))
+      throw readSchedule.err
+    const latest = read.ok
+    const { spec, conflicts } =
+      latest.updatedAt === opened.updatedAt
+        ? { spec: mine, conflicts: [] }
+        : mergeWorkflowSave({
+            mine,
+            changed,
+            descriptionDropped: !advanced() && !mine.description?.trim(),
+            opened,
+            latest,
+          })
+    const theirs = readSchedule?.ok
+      ? automationToSpec(readSchedule.ok)
+      : undefined
+    const schedule =
+      scheduleId && keepAutomation
+        ? mergeScheduleSave(keepAutomation, theirs)
+        : undefined
+    const newTiming = changed.has("schedule")
+    // Removed in both places is no disagreement.
+    if (newTiming && schedule?.changedElsewhere && (theirs || scheduled()))
+      conflicts.push("schedule")
+    if (conflicts.length > 0) {
+      const replace = await requestConfirmation({
+        title: t(msg("This workflow was changed elsewhere")),
+        content: t(
+          msg(
+            "Since you opened it here, this was also changed somewhere else: {{parts}}. Saving replaces that with your version."
+          ),
+          { parts: conflicts.map(partName).join(", ") }
+        ),
+        confirmLabel: t(msg("Replace with mine")),
+        cancelLabel: t(msg("Keep editing")),
+        variant: "destructive",
+      })
+      if (!replace) return
+    }
+    return {
+      spec: { ...spec, ifUnchangedSince: latest.updatedAt },
+      // Removed elsewhere, and maybe set again here.
+      scheduleGone: !!schedule && !theirs,
+      newTiming,
+      // Not changed here: the row goes back as it is now.
+      theirSchedule:
+        theirs && !newTiming
+          ? { ...theirs, name: changed.has("name") ? mine.name : theirs.name }
+          : undefined,
+      keep: schedule?.keep,
+    }
+  }
+
   const save = async (e: Event) => {
     e.preventDefault()
     if (createdElsewhere()) {
@@ -2715,55 +2863,108 @@ export const WorkflowEditor: Component<{
       scheduled: scheduled(),
       ...(props.entry && !isEdit() ? { entry: props.entry } : {}),
     }
-    const specKey = JSON.stringify(spec)
+    setSubmitting(true)
+    try {
+      // Another save can land between reading the workflow and writing it. The
+      // server refuses this one then, and it starts over from a new read.
+      let tries = 3
+      while (await writeWorkflow(spec, --tries > 0));
+    } finally {
+      if (!disposed) {
+        setSubmitting(false)
+        setSavePhase(null)
+        setSaveSlow(false)
+      }
+    }
+  }
+
+  // One attempt at the writes of a save. True when it has to start over.
+  const writeWorkflow = async (
+    wanted: RecipeWriteSpec,
+    canStartOver: boolean
+  ): Promise<boolean> => {
+    let spec = wanted
+    let merged: Awaited<ReturnType<typeof mergeWithLatest>>
+    let onWritten: ((saved: Recipe) => void) | undefined
     const existingAutomationId = props.existing?.automationId
     const scheduleAlreadyDeleted =
       !!existingAutomationId && preDeletedAutomationId === existingAutomationId
-    const effectiveExisting = scheduleAlreadyDeleted
-      ? { ...props.existing, automationId: undefined }
-      : (props.existing ?? {})
-    const plan = planWorkflowSave(effectiveExisting, scheduled())
-    const deletesScheduleBeforeUpdate =
-      plan.automation === "delete" &&
-      !!existingAutomationId &&
-      !scheduleAlreadyDeleted &&
-      missingUsualValues(spec.inputSchema).length > 0
-    // The writes this press will make, in order, for the progress list.
-    const waitsForDraft =
-      !savedWorkflow() && !created && (draft.saving() || draft.pending())
-    const writesWorkflow = !(created && created.specKey === specKey)
-    const steps: SaveStep[] = []
-    if (waitsForDraft)
-      steps.push({ phase: "draft", label: t(msg("Saving your last edits")) })
-    if (deletesScheduleBeforeUpdate)
-      steps.push({
-        phase: "schedule",
-        label: t(msg("Removing its schedule")),
-      })
-    if (writesWorkflow)
-      steps.push({
-        phase: "workflow",
-        label: isEdit()
-          ? t(msg("Saving the workflow"))
-          : t(msg("Creating the workflow")),
-      })
-    if (plan.automation !== "none" && !deletesScheduleBeforeUpdate)
-      steps.push({
-        phase: "schedule",
-        label:
-          plan.automation === "delete"
-            ? t(msg("Removing its schedule"))
-            : t(msg("Saving its schedule")),
-      })
-    setSaveSteps(steps)
-    setSavePhase(steps[0]?.phase ?? null)
-    setSaveSlow(false)
-    const slowTimer = setTimeout(() => {
-      if (!disposed) setSaveSlow(true)
-    }, SLOW_SAVE_MS)
-    setSubmitting(true)
     let scheduleDeletedBeforeUpdate = scheduleAlreadyDeleted
+    let slowTimer: ReturnType<typeof setTimeout> | undefined
     try {
+      if (openedFrom && savedWorkflow()) {
+        const written = pageParts(wanted.description)
+        setSaveSteps([
+          { phase: "workflow", label: t(msg("Saving the workflow")) },
+        ])
+        setSavePhase("workflow")
+        merged = await mergeWithLatest(wanted, openedFrom)
+        if (disposed || user()?.uid !== editorUserID) return false
+        if (!merged) {
+          // Save was disabled while this was asked, so it lost focus.
+          requestAnimationFrame(() => {
+            if (!disposed)
+              formEl
+                ?.querySelector<HTMLButtonElement>("button[type=submit]")
+                ?.focus({ preventScroll: true })
+          })
+          return false
+        }
+        spec = merged.spec
+        onWritten = (saved) => {
+          openedFrom = saved
+          Object.assign(partsAtOpen, written)
+        }
+      }
+      const effectiveExisting =
+        scheduleAlreadyDeleted || merged?.scheduleGone
+          ? { ...props.existing, automationId: undefined }
+          : (props.existing ?? {})
+      const plan = planWorkflowSave(effectiveExisting, scheduled())
+      // Removed elsewhere, and nothing here asked for it back.
+      if (merged?.scheduleGone && !merged.newTiming) {
+        plan.automation = "none"
+        spec = { ...spec, scheduled: false }
+      }
+      const specKey = JSON.stringify(spec)
+      const deletesScheduleBeforeUpdate =
+        plan.automation === "delete" &&
+        !!existingAutomationId &&
+        !scheduleAlreadyDeleted &&
+        missingUsualValues(spec.inputSchema).length > 0
+      // The writes this press will make, in order, for the progress list.
+      const waitsForDraft =
+        !savedWorkflow() && !created && (draft.saving() || draft.pending())
+      const writesWorkflow = !(created && created.specKey === specKey)
+      const steps: SaveStep[] = []
+      if (waitsForDraft)
+        steps.push({ phase: "draft", label: t(msg("Saving your last edits")) })
+      if (deletesScheduleBeforeUpdate)
+        steps.push({
+          phase: "schedule",
+          label: t(msg("Removing its schedule")),
+        })
+      if (writesWorkflow)
+        steps.push({
+          phase: "workflow",
+          label: isEdit()
+            ? t(msg("Saving the workflow"))
+            : t(msg("Creating the workflow")),
+        })
+      if (plan.automation !== "none" && !deletesScheduleBeforeUpdate)
+        steps.push({
+          phase: "schedule",
+          label:
+            plan.automation === "delete"
+              ? t(msg("Removing its schedule"))
+              : t(msg("Saving its schedule")),
+        })
+      setSaveSteps(steps)
+      setSavePhase(steps[0]?.phase ?? null)
+      setSaveSlow(false)
+      slowTimer = setTimeout(() => {
+        if (!disposed) setSaveSlow(true)
+      }, SLOW_SAVE_MS)
       // 1. The steps always live in a recipe. Reuse the workflow this review
       // already created, the autosaved draft row, or the existing recipe, and
       // promote/update it; otherwise create fresh.
@@ -2779,7 +2980,7 @@ export const WorkflowEditor: Component<{
         }
         preDeletedAutomationId = existingAutomationId
         scheduleDeletedBeforeUpdate = true
-        if (disposed || user()?.uid !== editorUserID) return
+        if (disposed || user()?.uid !== editorUserID) return false
       }
       // A draft stops saving itself first: a write landing after this one
       // would turn the workflow back into a draft.
@@ -2787,7 +2988,7 @@ export const WorkflowEditor: Component<{
         savedWorkflow() || created ? undefined : await draft.stop()
       const existingId =
         props.existing?.recipeId ?? created?.recipeId ?? draftId
-      if (disposed || user()?.uid !== editorUserID) return
+      if (disposed || user()?.uid !== editorUserID) return false
       // The last autosave found the workflow created already.
       const refusal = draftId ? draft.lastRefusal() : null
       if (isWorkflowAlreadyCreated(refusal)) throw refusal
@@ -2802,6 +3003,7 @@ export const WorkflowEditor: Component<{
           id: recipeId,
           spec: finishesDraft ? { ...spec, onlyIfDraft: true } : spec,
         })
+        if (saved) onWritten?.(saved)
         if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
         warnIfSteerable(saved?.warnings)
       } else {
@@ -2828,12 +3030,12 @@ export const WorkflowEditor: Component<{
         }
       }
       // 2. Reconcile the schedule (an automation that triggers the recipe).
-      if (disposed || user()?.uid !== editorUserID) return
+      if (disposed || user()?.uid !== editorUserID) return false
       if (plan.automation !== "none" && !scheduleDeletedBeforeUpdate)
         setSavePhase("schedule")
       let automationId = scheduleDeletedBeforeUpdate
         ? undefined
-        : props.existing?.automationId
+        : effectiveExisting.automationId
       try {
         if (
           (plan.automation === "create" || plan.automation === "update") &&
@@ -2847,7 +3049,7 @@ export const WorkflowEditor: Component<{
           case "create":
             automationId = (
               await createAutomation.mutate({
-                ...scheduleSpec(recipeId, recipeKgId),
+                ...scheduleSpec(recipeId, recipeKgId, merged?.keep),
                 // The same schedule asked for twice is one schedule.
                 ...(savedWorkflow()
                   ? {}
@@ -2858,7 +3060,9 @@ export const WorkflowEditor: Component<{
           case "update":
             await updateAutomation.mutate({
               id: props.existing!.automationId!,
-              spec: scheduleSpec(recipeId, recipeKgId),
+              spec:
+                merged?.theirSchedule ??
+                scheduleSpec(recipeId, recipeKgId, merged?.keep),
             })
             break
           case "delete":
@@ -2889,18 +3093,33 @@ export const WorkflowEditor: Component<{
             operation: t(msg("Couldn't schedule the workflow")),
             where: "Workflows › schedule",
           })
-        return
+        return false
       }
-      if (disposed || user()?.uid !== editorUserID) return
+      if (disposed || user()?.uid !== editorUserID) return false
       submitted = true
       props.onSaved?.({ recipeId, automationId })
       props.onDone()
     } catch (err) {
       if (isWorkflowAlreadyCreated(err)) {
-        if (disposed) return
+        if (disposed) return false
         setCreatedElsewhere(true)
         queueMicrotask(showDraftAlert)
-        return
+        return false
+      }
+      // Refused as it stands, or because the workflow was saved elsewhere
+      // just now? Only the workflow itself can tell.
+      const savedId = props.existing?.recipeId
+      if (
+        merged &&
+        savedId &&
+        editorUserID &&
+        canStartOver &&
+        workflowInvalidReason(err)
+      ) {
+        const now = await apiGetRecipe(editorUserID, savedId)
+        if (disposed || user()?.uid !== editorUserID) return false
+        if (now.ok && now.ok.updatedAt !== merged.spec.ifUnchangedSince)
+          return true
       }
       if ((getErrorStatus(err) ?? 500) >= 500) createUnanswered = true
       // A workflow the backend won't save as written: say why, in the
@@ -2952,12 +3171,8 @@ export const WorkflowEditor: Component<{
       if (!created) draft.resume()
     } finally {
       clearTimeout(slowTimer)
-      if (!disposed) {
-        setSubmitting(false)
-        setSavePhase(null)
-        setSaveSlow(false)
-      }
     }
+    return false
   }
   const copySaveFailure = async () => {
     const failure = saveFailure()

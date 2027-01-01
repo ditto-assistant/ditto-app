@@ -1,5 +1,5 @@
 import { Trash } from "lucide-solid"
-import { createMemo, onSettled, Show } from "solid-js"
+import { createMemo, onSettled, Show, useContext } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   createMemoryNodeViewer,
@@ -18,6 +18,7 @@ import {
   ThinkingAgentNameContext,
   useThinkingAgentName,
 } from "../chat-message/thinkingAgentContext"
+import { TypingPixelLookContext } from "../pixel3d/PixelTyping"
 import { Button } from "../ui/button"
 import Modal from "./Modal"
 
@@ -75,9 +76,11 @@ export default function MemoryNodeModal() {
     }
   }
 
-  // The reply carries the name of the agent whose chat it is from.
+  // The reply carries the name and picture of the agent whose chat it is from.
   const defaultName = useThinkingAgentName()
   const replyName = () => chat()?.name ?? defaultName()
+  const defaultLook = useContext(TypingPixelLookContext)
+  const replyLook = (agentId?: string) => chat()?.look ?? defaultLook(agentId)
 
   return (
     <Modal
@@ -148,36 +151,38 @@ export default function MemoryNodeModal() {
                       const { prompt, response } = getMemoryText(data())
                       return (
                         <ThinkingAgentNameContext value={replyName}>
-                          {/* User prompt message - use v2 input array */}
-                          <ChatMessage
-                            isMemoryView
-                            kgID={data().kgID}
-                            content={prompt}
-                            inputParts={data().input}
-                            timestamp={data().timestamp}
-                            source={data().source}
-                            sourceContext={data().sourceContext}
-                            isUser={true}
-                            menuProps={{
-                              id: data().id,
-                            }}
-                          />
+                          <TypingPixelLookContext value={replyLook}>
+                            {/* User prompt message - use v2 input array */}
+                            <ChatMessage
+                              isMemoryView
+                              kgID={data().kgID}
+                              content={prompt}
+                              inputParts={data().input}
+                              timestamp={data().timestamp}
+                              source={data().source}
+                              sourceContext={data().sourceContext}
+                              isUser={true}
+                              menuProps={{
+                                id: data().id,
+                              }}
+                            />
 
-                          {/* Response message - use v2 output array */}
-                          <ChatMessage
-                            isMemoryView
-                            kgID={data().kgID}
-                            content={response}
-                            outputParts={data().output}
-                            timestamp={data().timestamp}
-                            source={data().source}
-                            sourceContext={data().sourceContext}
-                            isUser={false}
-                            isLatestReply
-                            menuProps={{
-                              id: data().id,
-                            }}
-                          />
+                            {/* Response message - use v2 output array */}
+                            <ChatMessage
+                              isMemoryView
+                              kgID={data().kgID}
+                              content={response}
+                              outputParts={data().output}
+                              timestamp={data().timestamp}
+                              source={data().source}
+                              sourceContext={data().sourceContext}
+                              isUser={false}
+                              isLatestReply
+                              menuProps={{
+                                id: data().id,
+                              }}
+                            />
+                          </TypingPixelLookContext>
                         </ThinkingAgentNameContext>
                       )
                     })()}

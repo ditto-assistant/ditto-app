@@ -4,6 +4,7 @@ import {
   createEffect,
   createSignal,
   Match,
+  onSettled,
   Switch,
   untrack,
 } from "solid-js"
@@ -32,13 +33,21 @@ const WorkflowEditDialog: Component<{
   onClose: () => void
 }> = (props) => {
   const recipe = useRecipe(() => props.recipeId)
+  // Read again even when a copy is at hand: Ditto may have changed the workflow
+  // in this very chat, and editing the old copy would undo that.
+  const openedAt = Date.now()
+  onSettled(() => void recipe.refetch())
   // Seeded once, from an effect: a refetch must not reset an edit in progress,
   // and a render-time read would suspend the chat this card sits in.
   const [seed, setSeed] = createSignal<WorkflowEditSeed>()
   createEffect(
-    () => ({ recipe: queryData(recipe), recipeId: props.recipeId }),
-    ({ recipe: r, recipeId }) => {
-      if (!seed() && r && r.id === recipeId)
+    () => ({
+      recipe: queryData(recipe),
+      readAt: recipe.dataUpdatedAt,
+      recipeId: props.recipeId,
+    }),
+    ({ recipe: r, readAt, recipeId }) => {
+      if (!seed() && r && r.id === recipeId && readAt >= openedAt)
         setSeed(
           workflowEditSeed(
             r,

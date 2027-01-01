@@ -19,6 +19,8 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 const mocks = vi.hoisted(() => ({
   detail: undefined as unknown,
   detailFailed: false,
+  refetch: vi.fn(),
+  notifyError: vi.fn(),
   runs: [] as unknown[],
   runsState: "success" as "success" | "pending" | "error",
   editorProps: undefined as unknown,
@@ -63,6 +65,7 @@ vi.mock("@/hooks/useRecipes", () => ({
     get data() {
       return mocks.detail
     },
+    refetch: () => mocks.refetch(),
   }),
   useRecipeRuns: () => ({
     get isSuccess() {
@@ -97,6 +100,10 @@ vi.mock("@/components/workflows/WorkflowEditor", () => ({
   },
 }))
 vi.mock("./RecipeIssues", () => ({ RecipeIssues: () => null }))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
+}))
 vi.mock("./RecipeCanvas", () => ({
   RecipeCanvas: () => null,
   recipeToCanvasEdges: () => [],
@@ -162,6 +169,13 @@ const show = (
   ))
 const section = (title: string) =>
   screen.getByText(title).closest("section") as HTMLElement
+
+beforeEach(() => {
+  mocks.notifyError.mockReset()
+  mocks.refetch
+    .mockReset()
+    .mockImplementation(async () => ({ data: mocks.detail, isError: false }))
+})
 
 // DITTO-4315: Cancel and Save go away with the editor.
 it("puts focus back on Edit when the editor closes", async () => {
@@ -277,12 +291,44 @@ describe("a guide's page", () => {
     expect(section("Run history").classList.contains("hidden")).toBe(false)
   })
 
-  it("opens the prompt-capable editor with the full saved workflow", () => {
+  // DITTO-5237: the name on the page comes from the list, which is read more
+  // often than the workflow itself.
+  it("edits the workflow as it is now, not as it was last read", async () => {
+    mocks.detail = { ...loaded("Old goal"), runsInChat: false }
+    const latest = {
+      ...loaded("Goal saved elsewhere"),
+      name: "Renamed elsewhere",
+      runsInChat: false,
+    }
+    mocks.refetch.mockResolvedValue({ data: latest, isError: false })
+    show(row({ name: "Renamed elsewhere", runsInChat: false }))
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await screen.findByTestId("workflow-editor")
+    expect(mocks.editorProps).toMatchObject({
+      seedName: "Renamed elsewhere",
+      seedSteps: [{ goal: "Goal saved elsewhere" }],
+      existing: { openedFrom: latest },
+    })
+  })
+
+  it("does not edit an old copy when the workflow can't be read again", async () => {
+    mocks.detail = { ...loaded("Old goal"), runsInChat: false }
+    mocks.refetch.mockResolvedValue({
+      data: mocks.detail,
+      isError: true,
+      error: new Error("offline"),
+    })
+    show(row({ runsInChat: false }))
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledTimes(1))
+    expect(mocks.editorProps).toBeUndefined()
+  })
+
+  it("opens the prompt-capable editor with the full saved workflow", async () => {
     mocks.detail = { ...loaded("Read my email"), runsInChat: false }
     show(row({ runsInChat: false }))
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
-    flush()
-    expect(screen.getByTestId("workflow-editor")).toBeTruthy()
+    expect(await screen.findByTestId("workflow-editor")).toBeTruthy()
     expect(mocks.editorProps).toMatchObject({
       existing: { recipeId: "r1" },
       seedSteps: [{ backendId: "s1", goal: "Read my email" }],
@@ -290,7 +336,7 @@ describe("a guide's page", () => {
     })
   })
 
-  it("keeps the linked schedule and its settings when editing a recipe", () => {
+  it("keeps the linked schedule and its settings when editing a recipe", async () => {
     mocks.detail = { ...loaded("Read my email"), runsInChat: false }
     const schedule = {
       id: "a1",
@@ -305,7 +351,7 @@ describe("a guide's page", () => {
     } as Automation
     show(row({ runsInChat: false }), [schedule])
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
-    flush()
+    await screen.findByTestId("workflow-editor")
     expect(mocks.editorProps).toMatchObject({
       existing: {
         recipeId: "r1",

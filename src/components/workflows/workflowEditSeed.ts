@@ -51,6 +51,7 @@ export interface WorkflowEditSeed {
   existing: WorkflowBacking & {
     kgId?: string
     keepAutomation?: AutomationWriteSpec
+    openedFrom?: Recipe
   }
 }
 
@@ -223,6 +224,7 @@ export function workflowEditSeed(
       automationId: automation?.id,
       kgId: recipe.kgId,
       keepAutomation: automation && automationToSpec(automation),
+      openedFrom: recipe,
     },
   }
   const steps = simpleSeedSteps(recipe)
