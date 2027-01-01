@@ -79,7 +79,7 @@ describe("workflowParts", () => {
     ])
   })
 
-  it("claims nothing before approval, about a deleted job, or without job states", () => {
+  it("claims nothing before approval, about a job out of sight, or without job states", () => {
     const unknown = [undefined, undefined, undefined]
     expect(summary({ status: "awaiting_approval" })).toEqual([
       unknown,
@@ -93,6 +93,9 @@ describe("workflowParts", () => {
         jobs: [job("pear", "completed"), job("plum", "completed")],
       })[0]
     ).toEqual(unknown)
+    expect(
+      summary({ status: "running", jobIds: ["hidden"], jobs: [] })
+    ).toEqual([unknown, unknown, unknown])
     expect(summary({ jobIds: ["a", "b"] })).toEqual([
       ["a", undefined, undefined],
       ["b", undefined, undefined],

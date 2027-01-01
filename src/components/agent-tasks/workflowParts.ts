@@ -54,6 +54,9 @@ function statusWithoutJob(
   workflow: AgentWorkflow,
   jobCount: number
 ): TaskPartStatus | undefined {
+  // A job that was deleted, or that this person may not see, did start. Which
+  // part it belongs to isn't known.
+  if (jobCount < workflow.jobIds.length) return undefined
   switch (workflow.status) {
     case "planning":
     case "awaiting_approval":
@@ -62,7 +65,6 @@ function statusWithoutJob(
     case "running":
       return "pending"
     default:
-      // A job that was deleted did start; there is just nothing left to show.
-      return jobCount < workflow.jobIds.length ? undefined : "not_started"
+      return "not_started"
   }
 }
