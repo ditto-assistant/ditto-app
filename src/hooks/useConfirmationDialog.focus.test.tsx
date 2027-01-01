@@ -127,3 +127,45 @@ it.each(["Escape", "Cancel"])(
     })
   }
 )
+
+it("does not retry a failed confirmation while Enter is still held", async () => {
+  const onConfirm = vi.fn().mockRejectedValue(new Error("Offline"))
+  function Opener() {
+    const { showConfirmationDialog } = useConfirmationDialog()
+    return (
+      <button
+        onClick={() =>
+          showConfirmationDialog({
+            title: "Delete this?",
+            content: "It can't be undone.",
+            confirmLabel: "Delete",
+            onConfirm,
+          })
+        }
+      >
+        Open
+      </button>
+    )
+  }
+  render(() => (
+    <ConfirmationDialogProvider>
+      <Opener />
+    </ConfirmationDialogProvider>
+  ))
+  fireEvent.click(screen.getByRole("button", { name: "Open" }))
+  const confirm = await screen.findByRole("button", { name: "Delete" })
+  confirm.focus()
+  const press = async (repeat: boolean) => {
+    if (await fireEvent.keyDown(confirm, { key: "Enter", repeat })) {
+      fireEvent.click(confirm)
+    }
+  }
+  await press(false)
+  await screen.findByRole("alert")
+  await waitFor(() => expect(confirm).toHaveFocus())
+  await press(true)
+  expect(onConfirm).toHaveBeenCalledTimes(1)
+  fireEvent.keyUp(confirm, { key: "Enter" })
+  await press(false)
+  expect(onConfirm).toHaveBeenCalledTimes(2)
+})

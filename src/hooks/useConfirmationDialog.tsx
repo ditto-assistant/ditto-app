@@ -67,6 +67,12 @@ interface ConfirmationDialogContextType {
 const ConfirmationDialogContext =
   createContext<ConfirmationDialogContextType | null>(null)
 
+// Focus can move to Cancel on open or back to a failed action before keyup.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   const t = useT()
   const [config, setConfig] = createSignal<ConfirmationDialogConfig | null>(
@@ -311,6 +317,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
                 }}
                 variant="default"
                 class="notification-action is-primary"
+                onKeyDown={preventRepeatedEnter}
                 onClick={handleConfirm}
                 disabled={pending()}
                 aria-busy={pendingAction() === "confirm" ? "true" : "false"}
@@ -345,15 +352,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
                 }}
                 variant="ghost"
                 class="notification-action"
-                onKeyDown={(event) => {
-                  // Focus arrives here while the opening Enter may still be down.
-                  if (
-                    event.key === "Enter" &&
-                    event.repeat &&
-                    !isComposingKey(event)
-                  )
-                    event.preventDefault()
-                }}
+                onKeyDown={preventRepeatedEnter}
                 onClick={handleCancel}
                 disabled={pending()}
                 aria-busy={pendingAction() === "cancel" ? "true" : "false"}
