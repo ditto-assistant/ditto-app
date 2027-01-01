@@ -44,6 +44,8 @@ import { Input } from "@/components/ui/input"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanyMembers } from "@/hooks/useCompanies"
+import { FLAG_WEEKLY_SUBSCRIPTION_LIMITS } from "@/api/features"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
@@ -72,6 +74,7 @@ const WebResourcePlanCard: Component<{
   const t = useT()
   const { user } = useAuth()
   const resources = useResourceBilling(() => props.companyId)
+  const weeklyLimitsOn = useCachedFeature(FLAG_WEEKLY_SUBSCRIPTION_LIMITS)
   const plansQuery = useQuery(() => ({
     queryKey: ["resourceBillingPlans", user()?.uid],
     queryFn: getBillingPlans,
@@ -1808,22 +1811,39 @@ const WebResourcePlanCard: Component<{
                         </p>
                       </Show>
                       <p class="text-xs text-muted-foreground">
-                        <T>
-                          <Var>{target()?.includedSeats ?? 1}</Var> seats are
-                          included. Each additional seat costs{" "}
-                          <Var>
-                            {money(target()?.additionalSeatAmountCents ?? 0)}
-                          </Var>{" "}
-                          per month and adds{" "}
-                          <Var>
-                            {formatCredits(
-                              target()?.additionalSeatCreditUnits ?? 0,
-                              t
-                            )}
-                          </Var>{" "}
-                          of shared monthly allowance. Replacing a member does
-                          not replenish credits.
-                        </T>
+                        <Show
+                          when={weeklyLimitsOn()}
+                          fallback={
+                            <T>
+                              <Var>{target()?.includedSeats ?? 1}</Var> seats
+                              are included. Each additional seat costs{" "}
+                              <Var>
+                                {money(
+                                  target()?.additionalSeatAmountCents ?? 0
+                                )}
+                              </Var>{" "}
+                              per month and adds{" "}
+                              <Var>
+                                {formatCredits(
+                                  target()?.additionalSeatCreditUnits ?? 0,
+                                  t
+                                )}
+                              </Var>{" "}
+                              of shared monthly allowance. Replacing a member
+                              does not replenish credits.
+                            </T>
+                          }
+                        >
+                          <T>
+                            <Var>{target()?.includedSeats ?? 1}</Var> seats are
+                            included. Each additional seat costs{" "}
+                            <Var>
+                              {money(target()?.additionalSeatAmountCents ?? 0)}
+                            </Var>{" "}
+                            per month and adds to your shared weekly usage.
+                            Replacing a member does not add more.
+                          </T>
+                        </Show>
                       </p>
                     </Show>
                     <Show when={change()}>

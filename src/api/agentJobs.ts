@@ -147,6 +147,11 @@ export const AgentJobSchema = z.object({
       inputTokens: z.number(),
       outputTokens: z.number(),
       billedDittoTokens: z.number(),
+      // On a weekly plan: the share of one week's usage the plan paid
+      // (0.01 is 1%), and the part a credit balance paid.
+      weekly: z.boolean().optional(),
+      planShare: z.number().optional(),
+      walletCredits: z.number().optional(),
       runtimeSeconds: z.number(),
       usageUnknown: z.boolean(),
     })

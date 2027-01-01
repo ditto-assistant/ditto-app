@@ -29,6 +29,8 @@ import {
 } from "@/lib/surfaceLeaveGuard"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/hooks/usePlanCost")
+
 const state = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),

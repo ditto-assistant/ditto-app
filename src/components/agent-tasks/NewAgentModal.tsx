@@ -1,3 +1,4 @@
+import { useDollarCost } from "@/hooks/usePlanCost"
 import { AlertTriangle, Layers, Loader2, Terminal } from "lucide-solid"
 import {
   createSignal,
@@ -77,11 +78,6 @@ const WORKFLOW_TEMPLATES: { label: string; goal: string }[] = [
     goal: "Research this question from three angles in parallel: technical feasibility, market viability, and competitive landscape. Then synthesize a recommendation.",
   },
 ]
-
-function formatCost(millicents: number): string {
-  if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
-  return `$${(millicents / 100_000).toFixed(4)}`
-}
 
 export function NewAgentModal() {
   const t = useT()
@@ -601,6 +597,7 @@ function WorkspaceWriteState(props: { reason: string | null }) {
 }
 
 function PlannedPreview(props: { workflow: AgentWorkflow }) {
+  const formatCost = useDollarCost()
   const subtasks = () => props.workflow.plan?.subTasks ?? []
   const highCost = () =>
     props.workflow.plan?.estimate?.confidenceHighMillicents ?? 0

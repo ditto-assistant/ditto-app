@@ -1,3 +1,4 @@
+import { useCreditCost } from "@/hooks/usePlanCost"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { activeTodoRoute } from "@/lib/todoRoute"
 import { queryData } from "@/lib/queryData"
@@ -57,7 +58,6 @@ import {
 import { AutomationDetail } from "@/components/automations/AutomationDetail"
 import { AutomationRunDetail } from "@/components/automations/AutomationRunDetail"
 import {
-  fmtCost,
   fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
@@ -155,6 +155,7 @@ import "./workflows-surface.css"
  */
 const WorkflowsSurface: Component = () => {
   const t = useT()
+  const fmtCost = useCreditCost()
   const automationsQ = useAutomationsList()
   // A recipe's linked schedule is in the personal main scope, not necessarily
   // the active workspace's list (see useMainAutomationsList).
@@ -1375,13 +1376,13 @@ const WorkflowsSurface: Component = () => {
     if (a.budgetMillicents > 0)
       parts.push(
         t(msg("{{spent}} / {{budget}} budget"), {
-          spent: fmtCost(a.spentMillicents, t),
-          budget: fmtCost(a.budgetMillicents, t),
+          spent: fmtCost(a.spentMillicents),
+          budget: fmtCost(a.budgetMillicents),
         })
       )
     else if (a.spentMillicents > 0)
       parts.push(
-        t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents, t) })
+        t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents) })
       )
     return parts.join(" · ")
   }

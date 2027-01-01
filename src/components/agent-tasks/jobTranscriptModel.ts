@@ -194,7 +194,8 @@ function toolArgs(content: string): string {
  * The run's usage in the chat's own shape. A task Ditto Router metered
  * carries `taskUsage` (billed credits, the figure its recovery line shows);
  * otherwise the job's own estimate, in millicents (1/100,000 USD), converts
- * to credits (1/1,000,000,000 USD).
+ * to credits (1/1,000,000,000 USD). On a weekly plan it is a share of the
+ * week, with the credits that paid the rest.
  */
 export function jobTokenUsage(
   job: Pick<
@@ -225,6 +226,10 @@ export function jobTokenUsage(
     billed: !byok,
     costAvailable: !metered?.usageUnknown,
     byok,
+    ...(metered?.weekly && {
+      planShare: metered.planShare ?? 0,
+      walletCredits: metered.walletCredits ?? 0,
+    }),
   }
 }
 

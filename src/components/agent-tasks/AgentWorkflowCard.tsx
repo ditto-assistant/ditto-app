@@ -1,3 +1,4 @@
+import { useDollarCost } from "@/hooks/usePlanCost"
 import { createSignal, Show } from "solid-js"
 import { Layers, StopCircle } from "lucide-solid"
 import type { AgentWorkflow, AgentWorkflowStatus } from "@/api/agentWorkflows"
@@ -101,13 +102,9 @@ function truncate(s: string, max = 140): string {
   return s.slice(0, max) + "..."
 }
 
-function formatCost(millicents: number): string {
-  if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
-  return `$${(millicents / 100_000).toFixed(4)}`
-}
-
 export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
   const t = useT()
+  const formatCost = useDollarCost()
   const [acting, setActing] = createSignal(false)
   const subtaskCount = () => props.workflow.plan?.subTasks?.length ?? 0
   const isRunning = () => isWorkflowRunning(props.workflow.status)

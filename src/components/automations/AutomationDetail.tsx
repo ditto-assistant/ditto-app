@@ -1,3 +1,4 @@
+import { useCreditCost } from "@/hooks/usePlanCost"
 import {
   ArrowLeft,
   ChevronRight,
@@ -26,12 +27,7 @@ import { latestQueryData } from "@/lib/queryData"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { AutomationForm } from "./AutomationForm"
 import { EventTriggersPanel } from "./EventTriggersPanel"
-import {
-  fmtCost,
-  fmtDateTime,
-  fmtShortDateTime,
-  StatusBadge,
-} from "./automationsShared"
+import { fmtDateTime, fmtShortDateTime, StatusBadge } from "./automationsShared"
 import { triggerLabel } from "@/components/recipes/recipeLabels"
 import {
   type RunSortOrder,
@@ -73,6 +69,7 @@ export const AutomationDetail: Component<{
   onPageChange?: () => void
 }> = (props) => {
   const t = useT()
+  const fmtCost = useCreditCost()
   const a = () => props.automation
   const runs = useAutomationRuns(() => props.automation.id)
   // Newest first unless the person picks another order. The list shows when
@@ -355,7 +352,7 @@ export const AutomationDetail: Component<{
                     </div>
                     <div class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       <span class="tabular-nums">
-                        {fmtCost(r.costMillicents, t)}
+                        {fmtCost(r.costMillicents)}
                       </span>
                       <ChevronRight size={14} />
                     </div>

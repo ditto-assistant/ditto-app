@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import { AutomationRunDetail } from "./AutomationRunDetail"
 
+vi.mock("@/hooks/usePlanCost")
+
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationRunDetail: (id: () => string) => ({
     ...(id() === "missing"

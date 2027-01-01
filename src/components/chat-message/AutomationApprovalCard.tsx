@@ -1,3 +1,4 @@
+import { useDollarCost } from "@/hooks/usePlanCost"
 import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   AlertTriangle,
@@ -135,7 +136,7 @@ export const AutomationApprovalCard: Component<{
     return props.proposal.scheduleSummary
   })
 
-  const fmtCost = (mc: number) => `$${(mc / 100_000).toFixed(2)}`
+  const fmtCost = useDollarCost(2)
   const fmtDate = (s: string) => new Date(s).toLocaleString()
 
   // Human-readable summary of the non-default lifecycle / budget / limit controls.

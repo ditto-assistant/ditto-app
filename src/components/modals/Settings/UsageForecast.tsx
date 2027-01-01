@@ -1,3 +1,5 @@
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { useWeeklyLimit } from "@/hooks/useWeeklyLimit"
 import { useQuery } from "@tanstack/solid-query"
 import { type Component, For, Show } from "solid-js"
 import { getUsageForecast, type UsageForecast } from "@/api/usageForecast"
@@ -59,10 +61,16 @@ const UsageForecastSection: Component = () => {
     retry: false,
     staleTime: 10 * 60_000,
   }))
+  const weeklyLimit = useWeeklyLimit(useResourceBilling().snapshot)
+  // A calendar month in dollars says nothing about a weekly limit.
+  const months = (data: UsageForecast) =>
+    weeklyLimit() ? [] : (data.months ?? [])
   const forecast = () => {
     const data = queryData(query)
     // Mount only when there is at least one line to show, never a bare heading.
-    return data?.months?.length || data?.byok_months?.length ? data : undefined
+    return data && (months(data).length || data.byok_months?.length)
+      ? data
+      : undefined
   }
   return (
     <Show when={forecast()}>
@@ -75,7 +83,7 @@ const UsageForecastSection: Component = () => {
           <h4 class="font-medium">
             <T>Estimated usage</T>
           </h4>
-          <For each={current().months ?? []}>
+          <For each={months(current())}>
             {(month) => (
               <p data-testid="usage-forecast-month">
                 <Show

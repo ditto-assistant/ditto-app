@@ -1,3 +1,4 @@
+import { useDollarCost } from "@/hooks/usePlanCost"
 import { useWaiting } from "@/components/pixel3d/waiting"
 import { queryData } from "@/lib/queryData"
 import {
@@ -33,11 +34,6 @@ function statusToCardState(status: string | undefined): CardState {
   return "applied" // fanning_out/running/synthesizing/completed/failed → launched
 }
 
-function formatCost(millicents: number): string {
-  if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
-  return `$${(millicents / 100_000).toFixed(4)}`
-}
-
 /**
  * WorkflowApprovalCard renders a planned multi-agent fan-out with cost
  * estimate and per-subtask breakdown, plus Apply / Cancel controls. Apply
@@ -49,6 +45,7 @@ export const WorkflowApprovalCard: Component<{
   proposal: WorkflowApprovalProposal
 }> = (props) => {
   const t = useT()
+  const formatCost = useDollarCost()
   const { user } = useAuth()
 
   // Hydrate status from history/WS `cardStates` with zero GET polling. Keep the

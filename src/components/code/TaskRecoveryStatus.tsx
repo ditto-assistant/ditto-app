@@ -9,7 +9,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { invalidateAgentJobScope } from "@/hooks/useAgentJobs"
 import { msg, T, useT, Var } from "@/i18n"
 import { downloadBlob } from "@/lib/artifactDownloads"
-import { formatMessageCost } from "@/lib/billingFormat"
+import { formatMessageCost, weeklyChargeParts } from "@/lib/billingFormat"
 import { AuthRequiredError } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { openCodeTask } from "./codeModeState"
@@ -96,7 +96,18 @@ export function TaskRecoveryStatus(props: {
           <>
             <span>
               <T>
-                Spent: <Var>{formatMessageCost(usage().billedDittoTokens)}</Var>
+                Spent:{" "}
+                <Var>
+                  {usage().weekly
+                    ? weeklyChargeParts(
+                        {
+                          planShare: usage().planShare ?? 0,
+                          walletCredits: usage().walletCredits,
+                        },
+                        t
+                      ).join(" + ")
+                    : formatMessageCost(usage().billedDittoTokens)}
+                </Var>
               </T>
             </span>
             <span>

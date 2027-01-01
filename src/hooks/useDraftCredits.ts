@@ -13,7 +13,8 @@ export const LOW_DRAFT_CREDITS = 300_000_000
 /**
  * The credits the person can still draft with: what remains of their plan plus
  * their own balance, which can be negative. Undefined until both are known,
- * and for payers a draft does not charge (older plans).
+ * for payers a draft does not charge (older plans), and while a weekly limit is
+ * lifted, when nothing runs out.
  */
 export function useDraftCredits(): Accessor<number | undefined> {
   const user = useUser()
@@ -25,7 +26,8 @@ export function useDraftCredits(): Accessor<number | undefined> {
     if (
       balance == null ||
       plan?.status !== "active" ||
-      plan.payerScope !== "personal"
+      plan.payerScope !== "personal" ||
+      plan.weeklyLimit?.unlimitedActive
     )
       return undefined
     return balance + (plan.flexibleAllowance?.remaining ?? 0)

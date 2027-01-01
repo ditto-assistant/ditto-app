@@ -1,17 +1,6 @@
 import { Component } from "solid-js"
 import { Badge } from "@/components/ui/badge"
-import { msg, type TranslateFn, useT } from "@/i18n"
-import { formatCredits } from "@/lib/billingFormat"
-
-/** 100_000 millicents and 1_000_000_000 credits are both one dollar. */
-const CREDITS_PER_MILLICENT = 10_000
-
-/**
- * fmtCost renders millicents as credits, the unit of the balance they are
- * spent from. Dollars belong on Receipts, the accounting view.
- */
-export const fmtCost = (mc: number, t: TranslateFn) =>
-  formatCredits(mc * CREDITS_PER_MILLICENT, t)
+import { msg, useT } from "@/i18n"
 
 export const fmtDateTime = (s?: string | null) =>
   s ? new Date(s).toLocaleString() : "—"
