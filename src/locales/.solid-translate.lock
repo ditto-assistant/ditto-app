@@ -99573,6 +99573,46 @@
     "When an agent name matches another agent, Ditto now distinguishes the matching names so you can identify the right agent before permanently deleting it.": {
       "hash": "3b5e8192f052c9cd",
       "source": "When an agent name matches another agent, Ditto now distinguishes the matching names so you can identify the right agent before permanently deleting it."
+    },
+    "Archive notices now make it easier to distinguish agents when their names share a long matching beginning.": {
+      "hash": "087d955d7f330584",
+      "source": "Archive notices now make it easier to distinguish agents when their names share a long matching beginning."
+    },
+    "During a live call, Ditto waits through longer pauses when someone continues speaking, helping avoid replies that interrupt a thought.": {
+      "hash": "cd65e41db2f1405a",
+      "source": "During a live call, Ditto waits through longer pauses when someone continues speaking, helping avoid replies that interrupt a thought."
+    },
+    "Find archived agents": {
+      "hash": "6af8ac2704eeb191",
+      "source": "Find archived agents"
+    },
+    "Focus highlights no longer run through field labels in to-do editing and agent creation.": {
+      "hash": "a57e259396e09b0f",
+      "source": "Focus highlights no longer run through field labels in to-do editing and agent creation."
+    },
+    "Give people more time to finish speaking": {
+      "hash": "822d9b23bff739ef",
+      "source": "Give people more time to finish speaking"
+    },
+    "If Ditto can't add some to-dos, their text stays with your board when you reload or leave the page, so you can return to it.": {
+      "hash": "4893578a97343cd2",
+      "source": "If Ditto can't add some to-dos, their text stays with your board when you reload or leave the page, so you can return to it."
+    },
+    "Keep form focus highlights clear": {
+      "hash": "f322db98e820d0f0",
+      "source": "Keep form focus highlights clear"
+    },
+    "Keep to-dos that weren't added": {
+      "hash": "0c0ecacc186bad1e",
+      "source": "Keep to-dos that weren't added"
+    },
+    "Tell apart agents with similar names": {
+      "hash": "c71058fcef3436f3",
+      "source": "Tell apart agents with similar names"
+    },
+    "To-dos and live calls": {
+      "hash": "8f8361197ea9de33",
+      "source": "To-dos and live calls"
     }
   }
 }
