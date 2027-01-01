@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read footnotes in replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See footnotes as references and notes",
+          "description": "Assistant replies now show footnote references as raised numbers and collect their notes in a numbered list, including while a reply is streaming. Messages you write keep the Markdown exactly as typed. Nested quotes are also centered without leaving extra space beside the copy button."
+        }
+      ]
+    }
+  ]
+}
