@@ -116,6 +116,20 @@ describe("AgentMutedThreadsSection", () => {
     }
   )
 
+  it("wraps translated mute actions and the heading at narrow widths", () => {
+    setFlagOn(true)
+    mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+    renderSection()
+    const mute = screen.getByRole("button", { name: "Mute" })
+    const actions = mute.parentElement
+    expect(actions?.parentElement).toHaveClass("flex-wrap", "wrap-anywhere")
+    expect(actions).toHaveClass("flex-wrap")
+    fireEvent.click(mute)
+    flush()
+    const submit = screen.getByRole("button", { name: "Mute thread" })
+    expect(submit.parentElement).toHaveClass("flex-wrap", "wrap-anywhere")
+  })
+
   it.each(["Audit", "Mute"])("toggles %s only once per Enter press", (name) => {
     setFlagOn(true)
     mocks.listMutedThreads.mockResolvedValue({ ok: [] })
