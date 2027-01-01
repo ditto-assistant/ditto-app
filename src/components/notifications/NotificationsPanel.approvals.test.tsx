@@ -95,6 +95,46 @@ describe("V2 notification tool approvals", () => {
     vi.clearAllMocks()
   })
 
+  it("keeps focus on the expanded request when Review details disappears", async () => {
+    seedApproval({
+      approval: {
+        toolName: "create_note",
+        toolTitle: "Create note",
+        arguments: { title: "Draft" },
+      },
+    })
+    render(() => <NotificationList />)
+    flush()
+    const more = screen.getByRole("button", { name: "Review details" })
+    more.focus()
+    await fireEvent.click(more)
+    flush()
+    const head = screen.getByRole("button", {
+      expanded: true,
+      name: /Create note/i,
+    })
+    expect(head).toHaveFocus()
+    expect(mocks.approve).not.toHaveBeenCalled()
+    expect(mocks.reject).not.toHaveBeenCalled()
+  })
+
+  it("ignores held Enter only outside composition on a request header", async () => {
+    seedApproval()
+    render(() => <NotificationList />)
+    flush()
+    const head = screen.getByRole("button", {
+      expanded: false,
+      name: /Delete page/,
+    })
+    const held = { key: "Enter", repeat: true }
+    expect(await fireEvent.keyDown(head, held)).toBe(false)
+    expect(await fireEvent.keyDown(head, { ...held, isComposing: true })).toBe(
+      true
+    )
+    expect(await fireEvent.keyDown(head, { key: "Enter" })).toBe(true)
+    expect(await fireEvent.keyDown(head, { key: " ", repeat: true })).toBe(true)
+  })
+
   it("offers allow and decline on the row itself", () => {
     seedApproval()
     flush()
