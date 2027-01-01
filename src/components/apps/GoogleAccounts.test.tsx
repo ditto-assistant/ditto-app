@@ -7,7 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { GoogleAccounts } from "./GoogleAccounts"
-import type { GoogleAccountGroup } from "./googleAccounts"
+import type { GoogleAccountGroup } from "./googleAccountGroups"
 
 const group = (
   key: string,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { GoogleAccount } from "@/api/apps"
 import type { ComposioApp } from "@/api/composio"
-import { groupGoogleAccounts } from "./googleAccounts"
+import { groupGoogleAccounts } from "./googleAccountGroups"
 
 const app = (
   slug: string,
