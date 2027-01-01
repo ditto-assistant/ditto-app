@@ -53,8 +53,9 @@ vi.mock("../chat-message/ChatMessage", () => ({
     connectorMessages?: readonly TranscriptMessage[]
     connectorAttachments?: Memory["input"]
     kgID?: string
-  }) =>
-    props.connectorMessages ? (
+  }) => {
+    const agent = useThinkingAgentName()
+    return props.connectorMessages ? (
       <>
         <div data-testid="imported" data-graph={props.kgID} />
         <ConnectorTranscript
@@ -74,10 +75,12 @@ vi.mock("../chat-message/ChatMessage", () => ({
         data-source={props.source}
         data-graph={props.kgID}
         data-context={props.sourceContext}
+        data-agent={agent()}
       >
         {props.content}
       </div>
-    ),
+    )
+  },
 }))
 vi.mock("../chat-message/MessagePartsRenderer", () => ({
   default: (props: { parts: Memory["input"] }) => (
@@ -86,6 +89,7 @@ vi.mock("../chat-message/MessagePartsRenderer", () => ({
     </div>
   ),
 }))
+import { useThinkingAgentName } from "../chat-message/thinkingAgentContext"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import MemoryNodeModal from "./MemoryNodeModal"
 import type { JSX } from "@solidjs/web"
@@ -151,6 +155,10 @@ describe("memory detail presentation", () => {
     render(() => <MemoryNodeModal />)
     expect(screen.getByRole("heading", { name: "Memory" })).toBeInTheDocument()
     expect(screen.getByText("From Trip Planner")).toBeInTheDocument()
+    expect(screen.getByTestId("response")).toHaveAttribute(
+      "data-agent",
+      "Trip Planner"
+    )
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
     expect(close).toHaveBeenCalledOnce()
     expect(chat.open).toHaveBeenCalledWith(chat.from, "pair")

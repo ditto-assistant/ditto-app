@@ -2084,6 +2084,36 @@ describe("cached conversation startup", () => {
     expect(await ctx().fetchNextPageIfIdle()).toBe(false)
   })
 
+  it("reads as many older rows as a jump asks for, once", async () => {
+    const limits: (string | null)[] = []
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const params = new URL(url(), "https://example.test").searchParams
+      const cursor = params.get("cursor")
+      limits.push(params.get("limit"))
+      return {
+        items: [
+          {
+            id: `pair-${cursor ?? 0}`,
+            input: [],
+            output: [],
+            timestamp: new Date(),
+            score: 0,
+            vector_distance: 0,
+            depth: 0,
+          },
+        ],
+        nextCursor: String(Number(cursor ?? 0) + 1),
+      }
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().messages()).toHaveLength(1))
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    limits.length = 0
+    expect(await ctx().fetchNextPageIfIdle(false, 20)).toBe(true)
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    expect(limits).toEqual(["20", "5"])
+  })
+
   it.each([false, true])(
     "preserves manual and automatic page failure contracts (automatic=%s)",
     async (automatic) => {

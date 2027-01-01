@@ -48,6 +48,29 @@ describe("conversation refresh boundary", () => {
       nextConversationPageParam({ ...last, nextCursor: "" }, [last], previous)
     ).toBeUndefined()
   })
+  it("asks again for as many rows as a cached page holds", () => {
+    const first = { items: [pair("new")], nextCursor: "cursor" }
+    const sizeOf = (count: number, nextCursor: string) => {
+      const cached = {
+        items: Array.from({ length: count }, (_, i) => pair(`old-${i}`)),
+        nextCursor,
+      }
+      const param = nextConversationPageParam(first, [first], {
+        pages: [first, cached],
+        pageParams: ["", "cursor"],
+      })
+      return typeof param === "object" ? param.refreshSize : "plain"
+    }
+    expect(sizeOf(3, "more")).toBe(3)
+    expect(sizeOf(5, "more")).toBeUndefined()
+    // A jump reads 20 at a time. In fives, a refresh would take four trips.
+    expect(sizeOf(20, "more")).toBe(20)
+    expect(sizeOf(17, "")).toBe(17)
+    // The start of the chat: nothing older to shift.
+    expect(sizeOf(3, "")).toBeUndefined()
+    // More than the server returns at once.
+    expect(sizeOf(21, "more")).toBeUndefined()
+  })
   it("reads the last nonempty cached page including persisted date strings", () => {
     expect(
       oldestLoadedConversation({

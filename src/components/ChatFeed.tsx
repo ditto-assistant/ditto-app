@@ -397,6 +397,7 @@ import {
 } from "@/components/shell/connectorDittoChatState"
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
 import { thinkingAgentName } from "@/components/shell/thinkingAgentName"
+import { CONVERSATION_PAGE_SIZE_MAX } from "@/lib/conversationRefresh"
 import { ThinkingAgentNameContext } from "@/components/chat-message/thinkingAgentContext"
 import { connectorPrivateHistoryMessages } from "@/lib/connectorChat"
 import type { Session } from "@/api/sessions"
@@ -895,7 +896,21 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       })
   }
 
+  // The jump that is looking for its message, for as long as it takes.
+  const [runningJump, setRunningJump] = createSignal<{ scope: string } | null>(
+    null
+  )
   const jumpToReplyTarget = async (target: FeedJump) => {
+    const jump = { scope: feedKey() }
+    setRunningJump(jump)
+    try {
+      await findReplyTarget(target)
+    } finally {
+      setRunningJump((current) => (current === jump ? null : current))
+    }
+  }
+
+  const findReplyTarget = async (target: FeedJump) => {
     const view = feedScroll?.element
     if (!view || !view.isConnected) return
     const runId = ++replyJumpRunId
@@ -940,7 +955,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         break
       let progressed = false
       try {
-        progressed = await conversationHistory.fetchNextPageIfIdle()
+        // The message can be far back: read as much as the server gives at once.
+        progressed = await conversationHistory.fetchNextPageIfIdle(
+          false,
+          CONVERSATION_PAGE_SIZE_MAX
+        )
       } catch (error) {
         if (isRequestCancelledError(error)) {
           progressed = false
@@ -2968,6 +2987,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       takeChatSurfaceReturn(feedKey())
                     }
                     isStreaming={!!streamingAssistant()}
+                    loadingOlder={
+                      !!questionJump() || runningJump()?.scope === feedKey()
+                    }
                     loadingNewer={
                       transcriptShown() &&
                       conversationHistory.isCatchingUp() &&

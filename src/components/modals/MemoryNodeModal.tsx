@@ -14,6 +14,10 @@ import { getMemoryText } from "@/lib/memory-utils"
 import { connectorMemoryDisplay } from "@/lib/memory-display"
 import { requestChatMessage } from "../workflows/workflowQuestionNavigation"
 import ChatMessage from "../chat-message/ChatMessage"
+import {
+  ThinkingAgentNameContext,
+  useThinkingAgentName,
+} from "../chat-message/thinkingAgentContext"
 import { Button } from "../ui/button"
 import Modal from "./Modal"
 
@@ -70,6 +74,10 @@ export default function MemoryNodeModal() {
       toast.error(t(msg("Failed to delete memory")))
     }
   }
+
+  // The reply carries the name of the agent whose chat it is from.
+  const defaultName = useThinkingAgentName()
+  const replyName = () => chat()?.name ?? defaultName()
 
   return (
     <Modal
@@ -139,7 +147,7 @@ export default function MemoryNodeModal() {
                     fallback={(() => {
                       const { prompt, response } = getMemoryText(data())
                       return (
-                        <>
+                        <ThinkingAgentNameContext value={replyName}>
                           {/* User prompt message - use v2 input array */}
                           <ChatMessage
                             isMemoryView
@@ -170,7 +178,7 @@ export default function MemoryNodeModal() {
                               id: data().id,
                             }}
                           />
-                        </>
+                        </ThinkingAgentNameContext>
                       )
                     })()}
                   >

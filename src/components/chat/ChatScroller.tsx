@@ -46,6 +46,8 @@ interface ChatScrollerProps {
   isStreaming?: boolean
   /** Refreshing the latest page over a visible cached transcript. */
   loadingNewer?: boolean
+  /** Looking further back for a message the reader asked to see. */
+  loadingOlder?: boolean
   /** Hide the jump control (e.g. while another surface covers the feed). */
   jumpHidden?: boolean
   onAtTopChange?: (atTop: boolean) => void
@@ -238,10 +240,13 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
 
   // Fast cache checks should not flash a status. Reset the delay on a
   // thread change even when the next conversation is refreshing too.
-  const refreshKey = () =>
-    props.loadingNewer && !props.isStreaming && !props.jumpHidden
-      ? (props.resetKey ?? "")
+  const refreshKey = () => {
+    if (props.jumpHidden) return null
+    if (props.loadingOlder) return `older:${props.resetKey ?? ""}`
+    return props.loadingNewer && !props.isStreaming
+      ? `newer:${props.resetKey ?? ""}`
       : null
+  }
   const [delayedKey, setDelayedKey] = createSignal<string | null>(null)
   createEffect(refreshKey, (key) => {
     setDelayedKey(null)
@@ -381,7 +386,9 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
 
       <Show when={showRefresh()}>
         <div class="chat-refresh-status" role="status" aria-atomic="true">
-          {t(msg("Loading newer messages…"))}
+          {props.loadingOlder
+            ? t(msg("Loading older messages…"))
+            : t(msg("Loading newer messages…"))}
         </div>
       </Show>
 
