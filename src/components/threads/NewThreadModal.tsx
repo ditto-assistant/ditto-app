@@ -52,7 +52,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import {
+  hasActiveModalRoot,
+  restoreFocusAfterModalClose,
+} from "@/lib/modal-accessibility"
 import { useThreads } from "@/hooks/useThreads"
 import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
@@ -114,7 +117,13 @@ import {
   replaceOptimisticAgentInCache,
 } from "@/lib/optimisticAgentCreation"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { creationRequestId } from "@/lib/optimisticAgentId"
+import {
+  type FailedAgentCreation,
+  failedAgentCreationFor,
+  forgetFailedAgentCreation,
+  keepFailedAgentCreation,
+} from "@/lib/failedAgentCreation"
+import { createdSessionIdFor, creationRequestId } from "@/lib/optimisticAgentId"
 import {
   agentNameInSentence,
   agentNameTooLong,
@@ -148,6 +157,18 @@ type ThoughtTrainFromAPI = {
   id: number
   name: string
   items: ThoughtTrainItemFromAPI[]
+}
+
+/** Is the person in the middle of writing something? */
+const isWriting = () => {
+  const field = document.activeElement
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+    return field.value.trim() !== ""
+  return (
+    field instanceof HTMLElement &&
+    field.isContentEditable &&
+    !!field.textContent?.trim()
+  )
 }
 
 /** Room for the focused name's ring above the buttons. */
@@ -365,6 +386,46 @@ export function NewThreadModal() {
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0
 
+  // The failed creation this form was filled in from, if any.
+  let restored: FailedAgentCreation | undefined
+  const restoreFailedCreation = () => {
+    const creation = failedAgentCreationFor({
+      uid: user()?.uid,
+      kgID: activeKgID(),
+      accountVersion: auth.accountScopedStateVersion?.() ?? 0,
+    })
+    if (!creation) return
+    const requestID =
+      creation.unconfirmed &&
+      creationRequestId(creation.unconfirmed.optimisticId)
+    const createdId = requestID && createdSessionIdFor(requestID)
+    if (
+      createdId &&
+      (sessions().some((session) => session.id === createdId) ||
+        (sidebarAgents?.() ?? []).some((agent) => agent.id === createdId))
+    ) {
+      // It was created after all.
+      forgetFailedAgentCreation(creation)
+      return
+    }
+    restored = creation
+    const { form } = creation
+    setTitle(form.title)
+    setDetails(form.details)
+    setSubjects(form.subjects)
+    setMemories(form.memories)
+    setNotes(form.notes)
+    setToolMode(form.toolMode)
+    setSelectedTools(form.limitedTools)
+    setToolPermissionsOpen(form.toolMode === "custom")
+    if (form.avatar) {
+      setAvatarColor(form.avatar.color)
+      setAvatarShape(form.avatar.shape)
+      setAvatarCustomized(true)
+    }
+    setFailure(creation.failure)
+  }
+
   // Load existing data when editing. Key the effect on the session *id* (not the
   // object reference) so a background sessions() refetch — which produces a new
   // object with the same id — doesn't re-seed the title and clobber an
@@ -411,6 +472,7 @@ export function NewThreadModal() {
         setToolMode("all")
         setSelectedTools(undefined)
         setToolPermissionsOpen(false)
+        if (!initialEditingSession) restoreFailedCreation()
         return
       }
 
@@ -621,6 +683,7 @@ export function NewThreadModal() {
   })
 
   const handleClose = () => {
+    forgetFailedAgentCreation(restored)
     setAvatarCustomized(false)
     setCreateWithoutName(false)
     setFailure(null)
@@ -1022,13 +1085,31 @@ export function NewThreadModal() {
                 ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
               }
             : undefined
-        const optimisticId = createOptimisticAgentId()
-        const createPayload = {
+        const form: FailedAgentCreation["form"] = {
+          title: title(),
+          details: trimmedDetails,
+          subjects: subjects(),
+          memories: memories(),
+          notes: notes(),
+          toolMode: toolMode(),
+          limitedTools: limitedDraft(),
+          avatar: pickedAvatar,
+        }
+        const request = {
           title: trimmedTitle || undefined,
           thoughtTrainItems: items.length > 0 ? items : undefined,
           allowedTools: selectedToolList,
           ...(optimisticMetadata ? { metadata: optimisticMetadata } : {}),
           welcome: true as const,
+        }
+        const requestKey = JSON.stringify(request)
+        const unconfirmed = restored?.unconfirmed
+        const optimisticId =
+          unconfirmed?.request === requestKey
+            ? unconfirmed.optimisticId
+            : createOptimisticAgentId()
+        const createPayload = {
+          ...request,
           clientRequestID: creationRequestId(optimisticId),
         }
         const creationContext = items.length > 0 ? "seeded" : "empty"
@@ -1167,6 +1248,74 @@ export function NewThreadModal() {
               setActiveThreadId(previousActiveThreadId)
             }
             unregisterThreadMetadata?.(optimisticId, optimisticId)
+            const unconfirmed =
+              isRequestTimeout(error) ||
+              error instanceof CreationUnconfirmedError
+            const name = agentNameInSentence(optimisticName)
+            // Unconfirmed, it may exist already; creating it again with other
+            // details could make two.
+            const failure = !unconfirmed
+              ? {
+                  title: errorMessage,
+                  message:
+                    connectionMessage(error) ??
+                    t(msg("Nothing was lost. Try again in a moment.")),
+                }
+              : error instanceof CreationUnconfirmedError &&
+                  isConnectionError(error.cause)
+                ? {
+                    title: t(
+                      msg("Couldn't confirm that {{name}} was created"),
+                      {
+                        name,
+                      }
+                    ),
+                    message: t(
+                      msg(
+                        "Check your connection, then look for it in your agents before trying again."
+                      )
+                    ),
+                  }
+                : {
+                    title: t(
+                      msg(
+                        "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
+                      ),
+                      { name }
+                    ),
+                  }
+            keepFailedAgentCreation({
+              scope: { uid, kgID, accountVersion },
+              form,
+              failure,
+              unconfirmed: unconfirmed
+                ? { optimisticId, request: requestKey }
+                : undefined,
+            })
+            const openForm = () => {
+              if (modal.getModalState(ModalId.newThread)) return
+              setEditingSession(null)
+              modal.createOpenHandler(
+                ModalId.newThread,
+                undefined,
+                agentCopy ? "agent" : undefined
+              )()
+            }
+            // Bring the form back, unless the person has moved on to something
+            // that a window would interrupt.
+            if (
+              stillInScope() &&
+              wasOptimisticActive &&
+              !typed.trim() &&
+              !isWriting() &&
+              !hasActiveModalRoot()
+            ) {
+              openForm()
+              return
+            }
+            const reopen = stillInScope()
+              ? { label: t(msg("Open form")), onClick: openForm }
+              : undefined
             // The message box moved to another chat: offer the text back
             // rather than putting it where it could be sent by mistake.
             const copyTyped =
@@ -1176,28 +1325,12 @@ export function NewThreadModal() {
                     onClick: () => void copyTextToClipboard(typed),
                   }
                 : undefined
-            if (
-              isRequestTimeout(error) ||
-              error instanceof CreationUnconfirmedError
-            ) {
-              // It may exist already; creating it again could make two.
-              toast.error(
-                t(
-                  msg(
-                    "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
-                  ),
-                  { name: agentNameInSentence(optimisticName) }
-                ),
-                { duration: 12_000, action: copyTyped }
-              )
-              return
-            }
-            if (copyTyped)
-              toast.error(errorMessage, {
-                duration: 12_000,
-                action: copyTyped,
-              })
-            else toast.error(errorMessage)
+            toast.error(failure.title, {
+              description: failure.message,
+              duration: 12_000,
+              action: copyTyped ?? reopen,
+              cancel: copyTyped && reopen,
+            })
           }
         )
         return
@@ -1313,7 +1446,8 @@ export function NewThreadModal() {
     if (
       !keepNameInView ||
       !fieldsRef?.clientHeight ||
-      document.activeElement !== nameRef
+      // Touch screens don't focus it, but a form that came back must show it.
+      (document.activeElement !== nameRef && !restored)
     )
       return
     const hidden =
