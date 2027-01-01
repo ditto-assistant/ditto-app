@@ -7,6 +7,7 @@ it.each([
   ["- milk\n* eggs\n• bread", ["milk", "eggs", "bread"]],
   ["- [ ] milk\n- [x] eggs\n[] bread", ["milk", "eggs", "bread"]],
   ["1. milk\n2) eggs", ["milk", "eggs"]],
+  ["1. milk\n2. eggs\n3.", ["milk", "eggs"]],
   ["2. floor lamp\nrug", ["2. floor lamp", "rug"]],
   ["-5 degrees\n**bold**", ["-5 degrees", "**bold**"]],
   ["milk\n---\n-\n🎉", ["milk", "🎉"]],

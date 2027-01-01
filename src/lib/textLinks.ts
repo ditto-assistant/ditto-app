@@ -18,7 +18,7 @@ const BARE_ADDRESS =
 const JOINED_BEFORE = /[\p{Script=Latin}\d_@./\\-]$/u
 const TRAILING_PUNCTUATION = /[.,;:!?*_~'…]+$/
 
-/** The addresses in order, each where it starts in the text. */
+/** The addresses in order of where they start. One can hold another. */
 function findAddresses(text: string) {
   const full = [...text.matchAll(WEB_ADDRESS)].map((match) => {
     const shown = match[0].replace(TRAILING_PUNCTUATION, "")
@@ -27,8 +27,7 @@ function findAddresses(text: string) {
   const bare = [...text.matchAll(BARE_ADDRESS)]
     .filter(
       ({ index }) =>
-        !JOINED_BEFORE.test(text.slice(Math.max(index - 2, 0), index)) &&
-        !full.some(({ at, shown }) => index >= at && index < at + shown.length)
+        !JOINED_BEFORE.test(text.slice(Math.max(index - 2, 0), index))
     )
     .map((match) => {
       const shown = match[0].replace(TRAILING_PUNCTUATION, "")
@@ -49,6 +48,8 @@ export function splitTextLinks(text: string): TextPart[] {
   const parts: TextPart[] = []
   let end = 0
   for (const { at, shown, href } of findAddresses(text)) {
+    // Part of the address before it, as in "www.a.com/?next=https://b.com".
+    if (at < end) continue
     if (at > end) parts.push({ text: text.slice(end, at) })
     parts.push({ text: shown, href })
     end = at + shown.length

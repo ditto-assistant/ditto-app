@@ -30,6 +30,7 @@ describe("splitTextLinks", () => {
       ["https://a.com/d", "https://b.com"],
     ],
     ["请看https://a.com/d。谢谢", ["https://a.com/d"]],
+    ["www.a.com?q=https://b.com", ["https://www.a.com?q=https://b.com"]],
     [
       "See https://a.com/doc and www.example.org.",
       ["https://a.com/doc", "https://www.example.org"],
@@ -65,9 +66,10 @@ describe("splitTextLinks", () => {
     expect(links(text)).toEqual([])
   })
 
-  it("keeps every character of the text", () => {
-    const text =
-      "  a https://a.com/x.\n\n(https://b.com) www.c.com, http://% end "
+  it.each([
+    "  a https://a.com/x.\n\n(https://b.com) www.c.com, http://% end ",
+    "www.a.com?q=https://b.com/www.c.com end",
+  ])("keeps every character of %j", (text) => {
     expect(
       splitTextLinks(text)
         .map((part) => part.text)

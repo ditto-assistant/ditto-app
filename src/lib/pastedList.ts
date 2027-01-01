@@ -3,7 +3,7 @@ const MAX_ITEMS = 100
 
 const BULLET = /^[-*+•◦▪‣–]\s+/
 const CHECKBOX = /^\[[ xX]?\]\s+/
-const NUMBER = /^\d{1,3}[.)]\s+/
+const NUMBER = /^\d{1,3}[.)](?:\s+|$)/
 
 /**
  * The items of a list pasted into a one-line field, without their bullets,
@@ -16,7 +16,7 @@ export function pastedList(text: string): string[] | undefined {
     .filter((line) => /[\p{L}\p{N}\p{S}]/u.test(line))
   // "2. floor" alone is a title; on every line, it is numbering.
   const items = lines.every((line) => NUMBER.test(line))
-    ? lines.map((line) => line.replace(NUMBER, ""))
+    ? lines.map((line) => line.replace(NUMBER, "")).filter(Boolean)
     : lines
   return items.length > 1 && items.length <= MAX_ITEMS ? items : undefined
 }
