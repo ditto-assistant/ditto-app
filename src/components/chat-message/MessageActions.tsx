@@ -20,7 +20,6 @@ import {
   onSettled,
   Show,
 } from "solid-js"
-import { marked } from "marked"
 import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
@@ -42,6 +41,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { engagement } from "@/lib/engagement"
+import { parseWithFootnotes, writeOutFootnotes } from "@/lib/markdownFootnotes"
 import { restoreMathSource, withMath } from "@/lib/markdownMath"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { useDialogOverlayMount } from "@/lib/overlayMount"
@@ -164,6 +164,7 @@ export const renderedMarkdownToPlainText = (element: HTMLElement): string => {
   const clone = element.cloneNode(true) as HTMLElement
   // Math copies as the TeX it was written in, not KaTeX's glyph spans.
   restoreMathSource(clone)
+  writeOutFootnotes(clone)
 
   clone
     .querySelectorAll("script, style, [aria-hidden='true']")
@@ -206,9 +207,7 @@ export const markdownSourceToPlainText = (source: string): string => {
   const root = document.implementation
     .createHTMLDocument("")
     .createElement("div")
-  root.innerHTML = withMath(
-    () => marked.parse(source, { async: false }) as string
-  )
+  root.innerHTML = withMath(() => parseWithFootnotes(source))
   return renderedMarkdownToPlainText(root)
 }
 
