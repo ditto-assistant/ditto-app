@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use suggestions in formatted lists",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See and insert suggestions in lists",
+          "description": "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear."
+        }
+      ]
+    }
+  ]
+}

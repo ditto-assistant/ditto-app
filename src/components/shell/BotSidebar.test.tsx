@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush, Show } from "solid-js"
@@ -3787,6 +3788,86 @@ describe("BotSidebar", () => {
       if (destination === "lost") expect(next).toHaveFocus()
       else expect(focusNext).not.toHaveBeenCalled()
       if (destination === "composer") expect(composer).toHaveFocus()
+    }
+  )
+
+  it.each([
+    { mobile: false, name: "Unassigned" },
+    { mobile: true, name: "Unassigned" },
+    { mobile: false, name: "Agents" },
+    { mobile: true, name: "Agents" },
+  ])(
+    "distinguishes a section named after the built-in $name group (mobile $mobile)",
+    ({ mobile, name }) => {
+      mocks.agentsAvailable = name === "Unassigned"
+      mocks.sections = [
+        { id: "s1", name, position: 0, agentIds: [], threadIds: [] },
+      ]
+      render(() => <BotSidebar mobile={mobile} />)
+      const label = `${name} (1 of 2)`
+      const custom = screen.getByRole("region", { name: label })
+      expect(
+        within(custom).getByRole("button", { name: `Rename ${label}` })
+      ).toHaveTextContent(name)
+      expect(
+        within(custom).getByRole("list", { name: label })
+      ).toBeInTheDocument()
+      const builtin = screen.getByRole("region", { name })
+      expect(within(builtin).getByRole("list", { name })).toHaveTextContent(
+        "Ops agent"
+      )
+    }
+  )
+
+  it.each([false, true])(
+    "distinguishes same-name section actions (mobile %s)",
+    (mobile) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+        { id: "s2", name: "Work", position: 1, agentIds: [], threadIds: [] },
+        {
+          id: "s3",
+          name: "Work (1 of 2)",
+          position: 2,
+          agentIds: [],
+          threadIds: [],
+        },
+      ]
+      render(() => <BotSidebar mobile={mobile} />)
+
+      const deletes = screen.getAllByRole("button", {
+        name: /^Delete section Work/,
+      })
+      expect(deletes[0]).toHaveAccessibleName("Delete section Work (1 of 2)")
+      expect(deletes[2]).not.toHaveAccessibleName(
+        "Delete section Work (1 of 2)"
+      )
+      const section = screen.getByRole("region", { name: "Work (2 of 2)" })
+      const remove = within(section).getByRole("button", {
+        name: "Delete section Work (2 of 2)",
+      })
+      remove.focus()
+      fireEvent.click(remove)
+      flush()
+      expect(remove).toHaveAccessibleName(
+        "Confirm delete section Work (2 of 2)"
+      )
+      expect(screen.getByTestId("bot-section-delete-status")).toHaveTextContent(
+        "Confirm delete section Work (2 of 2)"
+      )
+      fireEvent.keyDown(remove, { key: "Escape" })
+      flush()
+      expect(remove).toHaveAccessibleName("Delete section Work (2 of 2)")
+      const rename = within(section).getByRole("button", {
+        name: "Rename Work (2 of 2)",
+      })
+      expect(rename).toHaveTextContent(/^Work$/)
+      fireEvent.click(rename)
+      flush()
+      expect(screen.getByRole("textbox", { name: "Section name" })).toHaveValue(
+        "Work"
+      )
     }
   )
 

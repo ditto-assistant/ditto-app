@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stay anchored while a reply finishes",
+          "description": "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size."
+        }
+      ]
+    }
+  ]
+}
