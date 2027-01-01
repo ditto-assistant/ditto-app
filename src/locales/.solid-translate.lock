@@ -99145,6 +99145,54 @@
     "When your plan rejects a model change or saving fails, Ditto now explains what happened instead of silently reverting your choice or suggesting that you ran out of credits.": {
       "hash": "e003284b0c3b5cad",
       "source": "When your plan rejects a model change or saving fails, Ditto now explains what happened instead of silently reverting your choice or suggesting that you ran out of credits."
+    },
+    "As you answer setup questions, the conversation now scrolls to keep the next question and its controls in view above the composer.": {
+      "hash": "9bc70624115005cb",
+      "source": "As you answer setup questions, the conversation now scrolls to keep the next question and its controls in view above the composer."
+    },
+    "Connect apps that need admin setup": {
+      "hash": "0826935d066b2f43",
+      "source": "Connect apps that need admin setup"
+    },
+    "Find the app install step before signing in": {
+      "hash": "728c2ae9391b73f8",
+      "source": "Find the app install step before signing in"
+    },
+    "For apps that require a workspace admin to install them first, Ditto now shows the install link before sign-in. You can copy it to share with your admin.": {
+      "hash": "b6a93ebf7afc5ee0",
+      "source": "For apps that require a workspace admin to install them first, Ditto now shows the install link before sign-in. You can copy it to share with your admin."
+    },
+    "Keep approval cards focused and expanded": {
+      "hash": "960d196848dd72de",
+      "source": "Keep approval cards focused and expanded"
+    },
+    "Keep setup questions in view": {
+      "hash": "d981a09340f2695c",
+      "source": "Keep setup questions in view"
+    },
+    "Markdown tables now follow their column alignment, making right- and center-aligned content easier to scan.": {
+      "hash": "996e855e69da1328",
+      "source": "Markdown tables now follow their column alignment, making right- and center-aligned content easier to scan."
+    },
+    "Match table text to its column alignment": {
+      "hash": "c4214b68feb2fed6",
+      "source": "Match table text to its column alignment"
+    },
+    "Read aligned tables in chat": {
+      "hash": "93a33a817ad4be13",
+      "source": "Read aligned tables in chat"
+    },
+    "Review requests without losing your place": {
+      "hash": "59661dfd883ce2cb",
+      "source": "Review requests without losing your place"
+    },
+    "See each onboarding question on your phone": {
+      "hash": "334459b105147882",
+      "source": "See each onboarding question on your phone"
+    },
+    "When reviewing a request, its approval card now preserves focus and its expanded state so you can continue where you left off.": {
+      "hash": "14d24cd56866c729",
+      "source": "When reviewing a request, its approval card now preserves focus and its expanded state so you can continue where you left off."
     }
   }
 }

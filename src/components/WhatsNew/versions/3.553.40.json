@@ -1,0 +1,44 @@
+{
+  "sections": [
+    {
+      "title": "Connect apps that need admin setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find the app install step before signing in",
+          "description": "For apps that require a workspace admin to install them first, Ditto now shows the install link before sign-in. You can copy it to share with your admin."
+        }
+      ]
+    },
+    {
+      "title": "Keep setup questions in view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See each onboarding question on your phone",
+          "description": "As you answer setup questions, the conversation now scrolls to keep the next question and its controls in view above the composer."
+        }
+      ]
+    },
+    {
+      "title": "Review requests without losing your place",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep approval cards focused and expanded",
+          "description": "When reviewing a request, its approval card now preserves focus and its expanded state so you can continue where you left off."
+        }
+      ]
+    },
+    {
+      "title": "Read aligned tables in chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Match table text to its column alignment",
+          "description": "Markdown tables now follow their column alignment, making right- and center-aligned content easier to scan."
+        }
+      ]
+    }
+  ]
+}
