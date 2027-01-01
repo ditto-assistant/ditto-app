@@ -11,6 +11,8 @@ import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import { AppTranslationProvider } from "@/i18n"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import { setNotificationScope } from "@/components/notifications/notificationList"
 import {
   PIXEL_COLORS,
   PIXEL_PROPS,
@@ -25,6 +27,7 @@ import {
 import { CustomizeAgentModal } from "./CustomizeAgentModal"
 import {
   closeCustomizeAgentModal,
+  customizeAgentTarget,
   openCustomizeAgentModal,
 } from "./customizeAgentModalState"
 
@@ -129,7 +132,9 @@ describe("CustomizeAgentModal", () => {
       ...render(() => (
         <QueryClientProvider client={queryClient}>
           <AppTranslationProvider>
-            <CustomizeAgentModal />
+            <ConfirmationDialogProvider>
+              <CustomizeAgentModal />
+            </ConfirmationDialogProvider>
           </AppTranslationProvider>
         </QueryClientProvider>
       )),
@@ -857,5 +862,80 @@ describe("CustomizeAgentModal", () => {
     )
 
     expect(readAgentsHomeSnapshot("alice", "")).toBeNull()
+  })
+
+  describe("closing with unsaved changes", () => {
+    const question = () => screen.queryByText("Discard unsaved changes?")
+    const nameInput = () => screen.getByTestId("customize-agent-name-input")
+    const pressEscape = () =>
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: "Escape",
+      })
+    const edits = {
+      name: () => fireEvent.input(nameInput(), { target: { value: "Writer" } }),
+      color: () => fireEvent.click(screen.getByTestId("pixel-color-coral")),
+      shape: () => fireEvent.click(screen.getByTestId("pixel-shape-round")),
+      clothes: () =>
+        fireEvent.click(screen.getByTestId("customize-agent-new-clothes")),
+    }
+
+    function openWindow(agent = customAgent) {
+      mountModal()
+      openCustomizeAgentModal(agent)
+      flush()
+      nameInput().focus()
+    }
+
+    it.each(["name", "color", "shape", "clothes"] as const)(
+      "asks before Escape drops a changed %s",
+      async (edit) => {
+        openWindow()
+        edits[edit]()
+        flush()
+        pressEscape()
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Discard changes" })
+        )
+        await waitFor(() => expect(customizeAgentTarget()).toBeNull())
+        expect(mocks.updateChatAgent).not.toHaveBeenCalled()
+      }
+    )
+
+    it("keeps the changes on Keep editing, then asks again on Cancel", async () => {
+      openWindow()
+      edits.name()
+      flush()
+      pressEscape()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Keep editing" })
+      )
+      await waitFor(() => expect(question()).toBeNull())
+      expect(nameInput()).toHaveValue("Writer")
+      fireEvent.click(screen.getByTestId("customize-agent-cancel"))
+      expect(
+        await screen.findByText("Discard unsaved changes?")
+      ).toBeInTheDocument()
+    })
+
+    it("closes without asking when a change was undone", async () => {
+      openWindow()
+      edits.name()
+      flush()
+      fireEvent.input(nameInput(), { target: { value: "Research Bot" } })
+      flush()
+      pressEscape()
+      await waitFor(() => expect(customizeAgentTarget()).toBeNull())
+      expect(question()).toBeNull()
+    })
+
+    it("closes without asking when the account changes", async () => {
+      setNotificationScope("alice:")
+      openWindow()
+      edits.name()
+      flush()
+      setNotificationScope("bob:")
+      await waitFor(() => expect(customizeAgentTarget()).toBeNull())
+      expect(question()).toBeNull()
+    })
   })
 })

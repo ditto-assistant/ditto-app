@@ -4,6 +4,7 @@ import {
   createSignal,
   createUniqueId,
   flush,
+  onCleanup,
   Show,
 } from "solid-js"
 import { Shirt } from "lucide-solid"
@@ -13,9 +14,11 @@ import {
   createDialogFailure,
   DialogFailure,
 } from "@/components/ui/DialogFailure"
+import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { toast } from "@/lib/toast"
 import { msg, T, useT } from "@/i18n"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   hasCustomMainAgentName,
   mainAgentDisplayName,
@@ -38,6 +41,7 @@ import {
 } from "./customizeAgentModalState"
 import { agentNameTooLong, MAX_AGENT_NAME_LENGTH } from "@/lib/agentNameLimit"
 import { isComposingKey } from "@/lib/isComposingKey"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import "./CustomizeAgentModal.css"
 
 /**
@@ -56,6 +60,7 @@ function preventRepeatedEnter(event: KeyboardEvent) {
 export function CustomizeAgentModal() {
   const t = useT()
   const updateAgent = useUpdateChatAgent({ notify: false })
+  const { requestConfirmation } = useConfirmationDialog()
 
   const target = () => customizeAgentTarget()
   const isOpen = () => target() !== null
@@ -83,6 +88,16 @@ export function CustomizeAgentModal() {
   const [triedOutfits, setTriedOutfits] = createSignal<PixelProp[]>([])
   const [saving, setSaving] = createSignal(false)
 
+  let asking = false
+  // An account change closes the dialog at once. Registered before the Dialog's
+  // own reset handler, which closes through the same path as Escape.
+  let accountChanged = false
+  onCleanup(
+    onNotificationScopeReset(() => {
+      accountChanged = true
+    })
+  )
+
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let nameInputRef: HTMLInputElement | undefined
 
@@ -91,6 +106,7 @@ export function CustomizeAgentModal() {
     () => target(),
     (current) => {
       if (!current) return
+      accountChanged = false
       const { agent, focusField } = current
       const main = agent.kind === "main"
       const seedName = main
@@ -165,6 +181,7 @@ export function CustomizeAgentModal() {
   const outfitChanged = () =>
     isPixelAgent() && wornOutfit() !== defaultLook()?.prop
   const avatarChanged = () => bodyChanged() || outfitChanged()
+  const hasChanges = () => nameChanged() || avatarChanged()
   // Main Ditto never wears anything.
   const canChangeClothes = () => isPixelAgent() && !isMain()
   const changeClothes = () => {
@@ -179,8 +196,44 @@ export function CustomizeAgentModal() {
   const canSave = createMemo(() => {
     if (saving() || !target() || nameTooLong()) return false
     if (!isMain() && name().trim().length === 0) return false
-    return nameChanged() || avatarChanged()
+    return hasChanges()
   })
+
+  /** Escape, a press outside and Cancel: asks before dropping changes. */
+  const requestClose = async (): Promise<void> => {
+    if (saving() || asking) return
+    const current = target()
+    if (!accountChanged && hasChanges()) {
+      const controlInUse =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null
+      asking = true
+      try {
+        const confirmed = await requestConfirmation({
+          drawerPriority: true,
+          title: t(msg("Discard unsaved changes?")),
+          content: t(
+            isMain()
+              ? msg("Your unsaved changes to this Ditto will be discarded.")
+              : msg("Your unsaved changes to this agent will be discarded.")
+          ),
+          confirmLabel: t(msg("Discard changes")),
+          cancelLabel: t(msg("Keep editing")),
+          variant: "destructive",
+        })
+        if (target() !== current) return
+        if (!confirmed) {
+          if (controlInUse?.closest("[data-modal-root]"))
+            restoreFocusAfterModalClose(controlInUse, { explicit: true })
+          return
+        }
+      } finally {
+        asking = false
+      }
+    }
+    closeCustomizeAgentModal()
+  }
 
   const heading = () => {
     const current = target()
@@ -246,7 +299,7 @@ export function CustomizeAgentModal() {
     <Dialog
       open={isOpen()}
       onOpenChange={(open) => {
-        if (!open && !saving()) closeCustomizeAgentModal()
+        if (!open) void requestClose()
       }}
     >
       <DialogContent
@@ -387,7 +440,7 @@ export function CustomizeAgentModal() {
               size="sm"
               disabled={saving()}
               data-testid="customize-agent-cancel"
-              onClick={closeCustomizeAgentModal}
+              onClick={() => void requestClose()}
             >
               <T>Cancel</T>
             </Button>

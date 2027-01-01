@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Work with more file types",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open and upload more text and code files",
+          "description": "Common formats such as YAML, TOML, logs, and Go source files are now recognized as text, so you can upload and view them instead of having them treated as unsupported binary files."
+        }
+      ]
+    }
+  ]
+}

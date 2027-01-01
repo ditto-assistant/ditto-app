@@ -28,6 +28,14 @@ import {
 } from "./mobileChatNavigation"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/components/memories/agentMemory/AgentMemoryRow", () => ({
+  default: (props: { onOpen: () => void }) => (
+    <button type="button" onClick={props.onOpen}>
+      Open memory
+    </button>
+  ),
+}))
+
 function render(
   component: () => JSX.Element,
   options?: { features?: Record<string, boolean>; client?: QueryClient }
@@ -861,6 +869,37 @@ describe("ChatContactsSidebar", () => {
     expect(
       screen.queryByRole("region", { name: "Telegram details" })
     ).toBeNull()
+  })
+
+  it("identifies namesakes in chat details and memory only within this Space", async () => {
+    const research = settingsAgent()
+    const other = { ...research, id: "planning", mainThreadId: "planning-main" }
+    const [agents, setAgents] = createSignal([research, other])
+    mocks.agentRows = agents
+    const open = vi.fn()
+    render(() => (
+      <ChatContactsSidebar
+        detailContactId="agent:research"
+        embeddedDetails
+        onOpenAgentMemory={open}
+      />
+    ))
+    const profile = screen.getByRole("region", {
+      name: "Research agent · search details",
+    })
+    expect(
+      within(profile).getByRole("heading", { name: "Research agent · search" })
+    ).toBeVisible()
+    await fireEvent.click(screen.getByRole("button", { name: "Open memory" }))
+    const [agent, displayName] = open.mock.calls[0]
+    expect(agent).toMatchObject({ id: "research", name: "Research agent" })
+    expect(displayName()).toBe("Research agent · search")
+    setAgents([research, { ...other, kgId: "elsewhere" }])
+    flush()
+    expect(
+      screen.getByRole("region", { name: "Research agent details" })
+    ).toBeVisible()
+    expect(displayName()).toBe("Research agent")
   })
 
   it("gives an empty mobile agent screen a clear new-chat action", async () => {

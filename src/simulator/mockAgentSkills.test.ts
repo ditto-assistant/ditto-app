@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest"
-import { handleMockAgentSkills } from "./mockAgentSkills"
+import { describe, expect, it, vi } from "vitest"
+import {
+  changeSimulatorSkillsElsewhere,
+  handleMockAgentSkills,
+} from "./mockAgentSkills"
 
 describe("simulator agent skills", () => {
   it("rejects malformed IDs and normalizes headings and the Personal Main alias", () => {
@@ -53,5 +56,33 @@ describe("simulator agent skills", () => {
     expect(
       handleMockAgentSkills(path + "?kg=app_sim_research")?.body
     ).toMatchObject({ skills: [], revision: 0 })
+  })
+  it("changes skills as another tab would, in the given space only", () => {
+    const skill = {
+      name: "greeting-style",
+      description: "",
+      markdown: "Say hello",
+      requiredApps: [],
+      enabled: true,
+    }
+    const kg = "app_sim_elsewhere"
+    const agent = `main:${kg}`
+    const before = handleMockAgentSkills("/api/v5/chat-agents/main/skills")
+    expect(
+      changeSimulatorSkillsElsewhere(agent, (s) => [...s, skill], kg)?.status
+    ).toBe(200)
+    expect(
+      handleMockAgentSkills(
+        `/api/v5/chat-agents/${encodeURIComponent(agent)}/skills?kg=${kg}`
+      )?.body
+    ).toMatchObject({ skills: [skill], revision: 1 })
+    expect(
+      handleMockAgentSkills("/api/v5/chat-agents/main/skills")?.body
+    ).toEqual(before?.body)
+  })
+  it("doesn't change the skills of an unknown agent", () => {
+    const change = vi.fn()
+    expect(changeSimulatorSkillsElsewhere("nobody", change)?.status).toBe(404)
+    expect(change).not.toHaveBeenCalled()
   })
 })
