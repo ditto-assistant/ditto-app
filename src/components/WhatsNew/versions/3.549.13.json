@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Update and find to-dos more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See to-do status changes right away",
+          "description": "A to-do now shows its new status as soon as you change it, and returns to the previous status if saving fails. Search also matches typed words in any order, and Ditto shortens long titles on cards and in the delete dialog without changing the saved title."
+        }
+      ]
+    }
+  ]
+}

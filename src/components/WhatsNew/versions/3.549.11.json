@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose workflows more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pick a workflow for a workflow step",
+          "description": "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it."
+        }
+      ]
+    }
+  ]
+}
