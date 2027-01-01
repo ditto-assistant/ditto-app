@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Understand your weekly usage",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See weekly usage for covered work",
+          "description": "On a weekly plan, coding tasks, workflows, automations, and cost estimates now show how much of your weekly usage they use instead of credit or dollar amounts."
+        }
+      ]
+    },
+    {
+      "title": "Recover an agent form after an error",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your form available when creation fails",
+          "description": "If creating an agent fails, the New agent form returns with your entered details so you can correct them or try again."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry loading an agent model safely",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus safe during a retry",
+          "description": "When you activate Retry with the keyboard, focus moves to a stable area while the button is temporarily unavailable, so holding Enter can't activate another model control. Focus returns to Retry when the request finishes if you haven't moved elsewhere."
+        }
+      ]
+    }
+  ]
+}
