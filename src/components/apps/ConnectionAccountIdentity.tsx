@@ -2,6 +2,7 @@ import { Eye, EyeOff, Users } from "lucide-solid"
 import { createEffect, createSignal, Show } from "solid-js"
 import type { ComposioConnection } from "@/api/composio"
 import { msg, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
 
@@ -127,6 +128,15 @@ export default function ConnectionAccountIdentity(props: {
                 ? t(msg("Hide account email"))
                 : t(msg("Reveal account email"))
             }
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                event.repeat &&
+                !isComposingKey(event)
+              ) {
+                event.preventDefault()
+              }
+            }}
             onClick={() => setEmailRevealed((value) => !value)}
           >
             <span class="min-w-0 truncate">{privateEmail()}</span>
