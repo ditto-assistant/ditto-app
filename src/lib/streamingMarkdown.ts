@@ -63,6 +63,9 @@ function trimPartialLink(tail: string): string {
   // "[label" with no closing bracket yet → "label"
   const partialLabel = /(!?)\[([^\]\n]*)$/.exec(tail)
   if (partialLabel) {
+    // "steeped[^" is a footnote's number still arriving, not a link's text.
+    if (/^\^\S*$/.test(partialLabel[2]))
+      return tail.slice(0, partialLabel.index)
     const keep = partialLabel[1] ? "" : partialLabel[2]
     return tail.slice(0, partialLabel.index) + keep
   }
@@ -115,6 +118,9 @@ export function closeStreamingMarkdown(source: string): string {
   // A list marker with no item text yet ("2.") would draw an empty bullet.
   tail = tail.replace(/\n\s*(?:\d+[.)]|[-*+])\s*$/, "")
   tail = trimPartialLink(tail)
+  // A footnote with no text yet ("[^1]:") would draw an empty note, and before
+  // its colon arrives, a reference on a line of its own.
+  tail = tail.replace(/(^|\n) {0,3}\[\^[^\]\s]+\]:?[ \t]*$/, "$1")
 
   // A lone trailing marker with nothing after it is a token still arriving.
   tail = tail.replace(/(\*{1,3}|_{1,3}|~{1,2}|`+)$/, (marker, _m, offset) =>

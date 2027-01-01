@@ -1143,8 +1143,9 @@
 }
 
 .markdown-content .blockquote-wrapper > blockquote {
+  --quote-button-space: 1.75rem; /* keeps quote text clear of the copy button */
   margin: 0; /* the wrapper owns the vertical rhythm */
-  padding-right: 2.75rem; /* keep quote text clear of the copy button */
+  padding-right: calc(1rem + var(--quote-button-space));
 }
 
 .quote-copy-button {
@@ -1220,7 +1221,34 @@
 }
 
 .markdown-content blockquote .blockquote-wrapper > blockquote {
-  padding-right: 1rem; /* restore normal padding where no button renders */
+  --quote-button-space: 0rem; /* no button renders here */
+}
+
+/* A quote's box inside a quote is below the button, so it takes the button's
+   space back and sits evenly between the outer quote's sides. */
+.markdown-content blockquote > .blockquote-wrapper {
+  margin-right: calc(-1 * var(--quote-button-space, 0rem));
+}
+
+/* With no text above it, the inner box is beside the button instead: the
+   button moves inside that box, whose text keeps clear of it. */
+.markdown-content blockquote > .blockquote-wrapper:first-child > blockquote {
+  --quote-button-space: inherit;
+}
+
+.blockquote-wrapper:has(> blockquote > .blockquote-wrapper:first-child)
+  > .quote-copy-button {
+  top: 20px;
+  right: 24px;
+}
+
+/* Footnotes: raised numbers in the text, their notes under a rule at the end */
+.markdown-content .footnotes {
+  margin-top: 1rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.875em;
 }
 
 /* Table styling with enhanced borders */

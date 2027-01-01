@@ -45,6 +45,14 @@ import {
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
+import {
+  type Footnotes,
+  markdownFootnotes,
+  numberFootnotes,
+  renderFootnotes,
+  withFootnotes,
+  writeOutFootnotes,
+} from "@/lib/markdownFootnotes"
 import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
 import { typedListMarker, TypedTextTokenizer } from "@/lib/typedMarkdown"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
@@ -95,6 +103,7 @@ const unescapeHtml = (html: string) => {
 const quoteTextContainer = inertDocument.createElement("div")
 const extractQuotePlainText = (html: string) => {
   quoteTextContainer.innerHTML = html
+  writeOutFootnotes(quoteTextContainer)
   quoteTextContainer
     .querySelectorAll("br")
     .forEach((br) => br.replaceWith("\n"))
@@ -767,6 +776,8 @@ const withTypedText = <T,>(run: () => T): T => {
 }
 // Set while rendering a paragraph whose only content is one previewable link.
 let standaloneLinkParagraph = false
+// Set while rendering footnotes, where a source's link stays a line of text.
+let inFootnotes = false
 
 /** The one previewable link a paragraph consists of, ignoring whitespace. */
 const isStandaloneLinkParagraph = (tokens: Token[]): boolean => {
@@ -850,7 +861,11 @@ marked.use({
     },
     paragraph({ tokens }: Tokens.Paragraph) {
       const open = typedText ? '<p class="typed-text">' : "<p>"
-      if (!linkPreviewsEnabled || !isStandaloneLinkParagraph(tokens)) {
+      if (
+        !linkPreviewsEnabled ||
+        inFootnotes ||
+        !isStandaloneLinkParagraph(tokens)
+      ) {
         return `${open}${this.parser.parseInline(tokens)}</p>\n`
       }
       standaloneLinkParagraph = true
@@ -1038,6 +1053,9 @@ marked.use({
 // copy (MessageActions) turn on.
 marked.use(markdownMath())
 
+// Footnotes (DITTO-5278), inert outside withFootnotes.
+marked.use(markdownFootnotes())
+
 // Last line of defence over the whole rendered string. The renderers above
 // already escape and allowlist, so this should be a no-op; it exists so one
 // missed escape cannot become script. It keeps what they legitimately emit:
@@ -1095,6 +1113,10 @@ const streamingTables: StreamingTable[] = []
  * from lexBlocks: an unclosed raw <a>, <pre>, <code>, <kbd> or <script> tag
  * no longer changes how later blocks lex.)
  *
+ * Footnotes are the one thing blocks share: their numbers depend on the whole
+ * source, and the notes are one more block at the end. Text a person typed has
+ * none; the message box shows "[^1]" as text.
+ *
  * While `streaming`, the last block is still being written, and its versions
  * go to streamingTailCache instead: kept in blockHtmlCache, every
  * intermediate version of a long code block stayed alive until the LRU
@@ -1108,7 +1130,9 @@ export const renderMarkdownBlocks = (
   linkPreviews = false,
   typed = false
 ) => {
-  const run = () => {
+  const run = () =>
+    typed ? renderBlocks() : withFootnotes(renderBlocks, streaming)
+  const renderBlocks = (footnotes?: Footnotes) => {
     const preprocessed = decorateContextMentionsForMarkdown(
       typed
         ? source
@@ -1130,6 +1154,19 @@ export const renderMarkdownBlocks = (
     const brands = /ditto-context:\/\/mcp_server\//.test(preprocessed)
       ? brandedConnectorsVersion()
       : 0
+    // Numbers need every reference, so the blocks that may hold one are always
+    // inline-lexed, cached or not.
+    const mayHoldFootnotes = (token: Token) =>
+      !!footnotes && token.raw.includes("[^")
+    tokens.forEach((token, index) => {
+      if (mayHoldFootnotes(token)) lexInline(index)
+    })
+    const notes = footnotes
+      ? numberFootnotes(tokens.filter(mayHoldFootnotes), footnotes)
+      : []
+    const numbering = footnotes?.numbers.size
+      ? `\u0000${JSON.stringify([...footnotes.numbers])}`
+      : ""
     const render = (token: Token) =>
       sanitizeRenderedMarkdown(
         (typed
@@ -1143,9 +1180,13 @@ export const renderMarkdownBlocks = (
           growing = index
           break
         }
-    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}${typed ? "\u0000typed" : ""}`
+    const documentContext = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}${typed ? "\u0000typed" : ""}`
     // The growing table with the rows it gained since it was last rendered.
-    const renderTable = (table: Tokens.Table, index: number) => {
+    const renderTable = (
+      table: Tokens.Table,
+      index: number,
+      context: string
+    ) => {
       const at = streamingTables.findIndex(
         (previous) =>
           previous.context === context &&
@@ -1190,7 +1231,9 @@ export const renderMarkdownBlocks = (
       streamingTables.length = Math.min(streamingTables.length, 4)
       return html
     }
-    return tokens.map((token, index) => {
+    const rendered = tokens.map((token, index) => {
+      const context =
+        documentContext + (mayHoldFootnotes(token) ? numbering : "")
       const key = `${context}\u0000${token.raw}`
       const renderBlock = () => {
         lexInline(index)
@@ -1199,7 +1242,7 @@ export const renderMarkdownBlocks = (
       if (index === growing)
         return streamingTailCache.get(key, () =>
           token.type === "table"
-            ? renderTable(token as Tokens.Table, index)
+            ? renderTable(token as Tokens.Table, index, context)
             : renderBlock()
         )
       // A block that just stopped growing was last rendered as the tail.
@@ -1208,6 +1251,24 @@ export const renderMarkdownBlocks = (
         () => streamingTailCache.peek(key) ?? renderBlock()
       )
     })
+    if (footnotes && notes.length) {
+      const source = notes.map((note) => note.raw).join("")
+      const cache = streaming ? streamingTailCache : blockHtmlCache
+      rendered.push(
+        cache.get(
+          `${documentContext}${numbering}\u0000footnotes\u0000${source}`,
+          () => {
+            inFootnotes = true
+            try {
+              return sanitizeRenderedMarkdown(renderFootnotes(notes, footnotes))
+            } finally {
+              inFootnotes = false
+            }
+          }
+        )
+      )
+    }
+    return rendered
   }
   const runWithLinks = () =>
     disableDittoLinks ? withDittoLinksDisabled(run) : run()
