@@ -80994,10 +80994,6 @@
       "hash": "fe500efb3e2864f2",
       "source": "Agent published"
     },
-    "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update.": {
-      "hash": "75ac4c8df166f405",
-      "source": "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update."
-    },
     "People with paid messaging can find this agent on your share page. Public replies use this profile and your public DittoHub memories. Private chats, tools and connected apps stay private.": {
       "hash": "260d64669af41414",
       "source": "People with paid messaging can find this agent on your share page. Public replies use this profile and your public DittoHub memories. Private chats, tools and connected apps stay private."
@@ -98201,6 +98197,34 @@
     "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save.": {
       "hash": "0d6b7334bb918200",
       "source": "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save."
+    },
+    "Changes under Publish are saved with “Save publish settings”.": {
+      "hash": "dad55800a647bbdd",
+      "source": "Changes under Publish are saved with “Save publish settings”."
+    },
+    "Changes under Publish are saved with “Save publish settings”. If you save now, they will be discarded.": {
+      "hash": "030c5db02458d7e0",
+      "source": "Changes under Publish are saved with “Save publish settings”. If you save now, they will be discarded."
+    },
+    "e.g. I audit websites for small shops. An audit takes about a week, and I have openings in March.": {
+      "hash": "a50b239896a5583b",
+      "source": "e.g. I audit websites for small shops. An audit takes about a week, and I have openings in March."
+    },
+    "Save without them": {
+      "hash": "a49e14b617146a6b",
+      "source": "Save without them"
+    },
+    "Save without your Publish changes?": {
+      "hash": "70adee81f3ff9cd3",
+      "source": "Save without your Publish changes?"
+    },
+    "What you typed under Publish is saved only when you publish the agent. If you save now, it will be discarded.": {
+      "hash": "35a70f8681019cf7",
+      "source": "What you typed under Publish is saved only when you publish the agent. If you save now, it will be discarded."
+    },
+    "What you typed under Publish is saved when you publish the agent.": {
+      "hash": "d51093b038c47ae8",
+      "source": "What you typed under Publish is saved when you publish the agent."
     }
   }
 }

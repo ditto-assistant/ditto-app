@@ -1101,6 +1101,12 @@ export default function BotSidebar(props: {
     // A held Enter must not go on to press the control that gets focus next.
     ignoreHeldKey()
     const moveFocus = planArchiveFocus(agent)
+    const listed = agents()
+    const at = listed.findIndex((row) => row.id === agentId)
+    const nearby = [
+      ...listed.slice(at + 1),
+      ...listed.slice(0, Math.max(at, 0)).reverse(),
+    ].map(mainThreadOf)
     try {
       await updateAgent.mutate({
         agentId,
@@ -1114,6 +1120,12 @@ export default function BotSidebar(props: {
     }
     moveFocus?.()
     setArchivedFlag(agentId, true)
+    const drill = sidebarDrill()
+    if (drill?.kind === "agent" && drill.agent.id === agentId) {
+      // Archived from its All chats page, which goes away with the agent.
+      leaveDrill()
+      holdFocusOnAgent(nearby, true)
+    }
     if (isActive(agent)) surfaces.openMainAgent()
     toast.success(
       t(msg("{{name}} archived"), { name: agentNameInSentence(name) }),
@@ -1535,6 +1547,8 @@ export default function BotSidebar(props: {
                 setSidebarDrill(null)
               }}
               onBeforeOpen={dropPendingOpen}
+              onArchive={(agent) => void archiveAgent(agent)}
+              canArchive={canOpenAgentMenu}
               onNavigate={props.onNavigate}
               isStreaming={isThreadStreaming}
               isWorking={isWorking}
@@ -2618,6 +2632,9 @@ function BotThreads(props: {
   onBack: () => void
   /** Drops an agent open still pending in the parent pane. */
   onBeforeOpen?: () => void
+  /** Archives the agent whose chats these are; on success the page closes. */
+  onArchive: (agent: ChatAgent) => void
+  canArchive: (agent: ChatAgent) => boolean
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean
   isWorking: (agent: ChatAgent) => boolean
@@ -2642,6 +2659,14 @@ function BotThreads(props: {
       ) ?? snapshot
     )
   })
+  // The agents the sidebar's own rows can archive: not the main agent, and not
+  // the apps and containers that only look like agents.
+  const archivable = (current: ChatAgent) =>
+    current.kind !== "main" &&
+    !sidebarAppMeta(current) &&
+    !isOtherAppsContainer(current) &&
+    !isRouterEndpointAgent(current) &&
+    props.canArchive(current)
   const provider = () =>
     props.drill.kind === "app" ? props.drill.provider : ""
   const { locale } = useAppLocale()
@@ -2898,6 +2923,11 @@ function BotThreads(props: {
                 mainThreadId={current().mainThreadId || undefined}
                 onNavigate={props.onNavigate}
                 onMoved={props.onBack}
+                onArchive={
+                  archivable(current())
+                    ? () => props.onArchive(current())
+                    : undefined
+                }
                 newThread={!threadsFolded()}
                 contextMenus={contextMenus}
               />

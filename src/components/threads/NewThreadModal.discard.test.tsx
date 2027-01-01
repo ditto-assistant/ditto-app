@@ -13,6 +13,7 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 const [modalOpen, setModalOpen] = createSignal(false)
 const mockSetEditingSession = vi.fn()
+const mockUpdateThread = vi.fn()
 let mockEditingSession: Session | null = null
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -38,7 +39,7 @@ vi.mock("@/hooks/useModal", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     createThread: vi.fn(),
-    updateThread: vi.fn(),
+    updateThread: mockUpdateThread,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
     activeThreadId: () => "main",
@@ -100,11 +101,20 @@ vi.mock("@/components/threads/AgentModelField", () => ({
 vi.mock("@/components/agents/AgentPublishSection", () => ({
   AgentPublishSection: (props: {
     leave?: (open: () => void) => void
-    onUnsavedChange?: (unsaved: boolean) => void
+    onUnsavedChange?: (unsaved: "private" | "published" | null) => void
   }) => (
     <>
-      <button type="button" onClick={() => props.onUnsavedChange?.(true)}>
+      <button type="button" onClick={() => props.onUnsavedChange?.("private")}>
         Edit publish text
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onUnsavedChange?.("published")}
+      >
+        Edit published text
+      </button>
+      <button type="button" onClick={() => props.onUnsavedChange?.(null)}>
+        Undo publish text
       </button>
       <button type="button" onClick={() => props.leave?.(openHandle)}>
         Claim a handle
@@ -157,6 +167,7 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
 
   beforeEach(() => {
     mockSetEditingSession.mockReset()
+    mockUpdateThread.mockReset()
     mockEditingSession = editSession
     setModalOpen(false)
     HTMLElement.prototype.getBoundingClientRect = function getRect() {
@@ -351,6 +362,7 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     fireEvent.click(
       await screen.findByRole("button", { name: "Edit publish text" })
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Claim a handle" }))
     flush()
     const discard = await screen.findByRole("button", {
@@ -360,5 +372,71 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     fireEvent.click(discard)
     await waitFor(() => expect(openHandle).toHaveBeenCalledTimes(2))
     expect(modalOpen()).toBe(false)
+  })
+
+  it("asks before Save changes drops publish text, and keeps it on Keep editing (DITTO-5213)", async () => {
+    mountWithOpener()
+    const name = await screen.findByRole("textbox", { name: "Agent name" })
+    fireEvent.click(screen.getByRole("button", { name: "Edit publish text" }))
+    fireEvent.input(name, { target: { value: "Renamed" } })
+    flush()
+    name.focus()
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    const keep = await screen.findByRole("button", { name: "Keep editing" })
+    const question = screen.getByRole("dialog", {
+      name: "Save without your Publish changes?",
+    })
+    expect(question).toHaveTextContent("only when you publish the agent")
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+    fireEvent.click(keep)
+    flush()
+    await waitFor(() => expect(name).toHaveFocus())
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+    expect(modalOpen()).toBe(true)
+    expect(name).toHaveValue("Renamed")
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save without them" })
+    )
+    await waitFor(() => expect(modalOpen()).toBe(false))
+    expect(mockUpdateThread).toHaveBeenCalledOnce()
+    expect(mockUpdateThread).toHaveBeenCalledWith("main", { title: "Renamed" })
+  })
+
+  it("saves at once when there is no publish text to lose", async () => {
+    mountWithOpener()
+    const name = await screen.findByRole("textbox", { name: "Agent name" })
+    fireEvent.click(screen.getByRole("button", { name: "Edit publish text" }))
+    fireEvent.click(screen.getByRole("button", { name: "Undo publish text" }))
+    fireEvent.input(name, { target: { value: "Renamed" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() => expect(modalOpen()).toBe(false))
+    expect(mockUpdateThread).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    [
+      "Edit publish text",
+      "What you typed under Publish is saved when you publish the agent.",
+    ],
+    [
+      "Edit published text",
+      "Changes under Publish are saved with “Save publish settings”.",
+    ],
+  ])("says why Save changes is off after %s", async (edit, reason) => {
+    mountWithOpener()
+    const name = await screen.findByRole("textbox", { name: "Agent name" })
+    const save = screen.getByRole("button", { name: "Save changes" })
+    expect(screen.queryByText(reason)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: edit }))
+    flush()
+    expect(save).toBeDisabled()
+    expect(save).toHaveAccessibleDescription(reason)
+    fireEvent.input(name, { target: { value: "Renamed" } })
+    flush()
+    expect(save).toBeEnabled()
+    expect(screen.queryByText(reason)).toBeNull()
   })
 })
