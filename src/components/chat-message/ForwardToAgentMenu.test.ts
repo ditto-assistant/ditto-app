@@ -53,6 +53,28 @@ describe("forwardTargets", () => {
     })
   })
 
+  it("keeps namesake labels and thread destinations stable when one is current", () => {
+    const options = {
+      kgID: "",
+      agents: [
+        agent({ id: "agent-111111", name: "Research", mainThreadId: "t-one" }),
+        agent({ id: "agent-222222", name: "Research", mainThreadId: "t-two" }),
+      ],
+      main,
+      ...labels,
+    }
+    const targets = forwardTargets({ ...options, currentAgentId: "main" })
+    expect(
+      targets.map(({ name, draftThreadId }) => [name, draftThreadId])
+    ).toEqual([
+      ["Research · 111111", "t-one"],
+      ["Research · 222222", "t-two"],
+    ])
+    expect(
+      forwardTargets({ ...options, currentAgentId: "agent-111111" })[1]
+    ).toEqual(targets[1])
+  })
+
   it("never offers the legacy Instruction keeper", () => {
     const targets = forwardTargets({
       kgID: "",

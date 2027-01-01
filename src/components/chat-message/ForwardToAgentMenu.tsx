@@ -16,6 +16,7 @@ import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { track } from "@/lib/analytics"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -75,7 +76,17 @@ export function forwardTargets(args: {
       main: false,
     })
   }
-  return targets.filter((target) => target.agentId !== args.currentAgentId)
+  // Match the sidebar even when the current agent is one of the namesakes.
+  const labels = agentDisplayLabels(
+    targets.map(({ agentId, name }) => ({ id: agentId, name })),
+    (agent) => agent.name
+  )
+  return targets
+    .filter((target) => target.agentId !== args.currentAgentId)
+    .map((target) => ({
+      ...target,
+      name: labels.get(target.agentId) ?? target.name,
+    }))
 }
 
 /** The text the receiving agent sees, marked as coming from another chat. */
@@ -182,7 +193,9 @@ const ForwardTargetItems: Component<{ text: () => string }> = (props) => {
             data-testid="forward-to-agent-target"
             onSelect={() => forward(target)}
           >
-            <span class="min-w-0 truncate">{target.name}</span>
+            <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+              {target.name}
+            </span>
           </DropdownMenuItem>
         )}
       </For>
