@@ -311,7 +311,11 @@ export default function Launcher(props: {
           aria-expanded={menuOpen() ? "true" : "false"}
           aria-controls={menuOpen() ? panelId : undefined}
           onClick={() => changeOpen(!menuOpen())}
-          onKeyDown={closeOnEscape}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+              event.preventDefault()
+            closeOnEscape(event)
+          }}
           onContextMenu={openContextMenu}
         >
           <BrandIcon name="grid" />
