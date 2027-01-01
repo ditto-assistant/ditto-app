@@ -35834,10 +35834,6 @@
       "hash": "ca5b56e4cc0be238",
       "source": "Loading connection…"
     },
-    "Manage {{name}}": {
-      "hash": "57c2fff4f9358f78",
-      "source": "Manage {{name}}"
-    },
     "Manage chat connection": {
       "hash": "3d434fc0d5a919c3",
       "source": "Manage chat connection"
@@ -84982,10 +84978,6 @@
       "hash": "76455ebf91bd1474",
       "source": "For accounts with Email sequences available, you can build sequences with up to ten steps, review and approve or edit messages before sending, and add recipients from a pasted list after checking a dry run. You can also pause or resume the inboxes used to send them."
     },
-    "Google account": {
-      "hash": "7da2bcb6bb6b5537",
-      "source": "Google account"
-    },
     "Inbox added": {
       "hash": "b259e64cb0d7aba4",
       "source": "Inbox added"
@@ -98453,6 +98445,138 @@
     "You can now archive an agent from its All chats view. Its chats remain available in Archive, and you can undo the action.": {
       "hash": "bba2d1a3ab458780",
       "source": "You can now archive an agent from its All chats view. Its chats remain available in Archive, and you can undo the action."
+    },
+    "Agent names and preview text in the sidebar now remain easier to read when you use larger text sizes.": {
+      "source": "Agent names and preview text in the sidebar now remain easier to read when you use larger text sizes.",
+      "hash": "d1b53c2fd2a2237f"
+    },
+    "Choose the right agent in a mention": {
+      "source": "Choose the right agent in a mention",
+      "hash": "a97ed234e08a394a"
+    },
+    "Confirm before discarding a workflow change": {
+      "source": "Confirm before discarding a workflow change",
+      "hash": "0dd4112a88365ab5"
+    },
+    "Enter a web address without https://": {
+      "source": "Enter a web address without https://",
+      "hash": "e39fc1dd3c980380"
+    },
+    "Follow links to headings in a document": {
+      "source": "Follow links to headings in a document",
+      "hash": "5309a1b2992a918c"
+    },
+    "Forward to the right agent": {
+      "source": "Forward to the right agent",
+      "hash": "e069ae62c5e338e9"
+    },
+    "Google services are now grouped under one Google entry in Settings, with your connected Google accounts shown together. This makes it easier to manage the services and accounts you use with Ditto.": {
+      "source": "Google services are now grouped under one Google entry in Settings, with your connected Google accounts shown together. This makes it easier to manage the services and accounts you use with Ditto.",
+      "hash": "0ea74ddeba05e98c"
+    },
+    "Holding Enter while browsing chat history no longer triggers repeated loading requests.": {
+      "source": "Holding Enter while browsing chat history no longer triggers repeated loading requests.",
+      "hash": "51b4237dcd2f0f57"
+    },
+    "If you have typed a workflow outline or change that Ditto hasn't applied yet, Create, Save, or leaving now asks what you want to do first. Choose Keep editing to return to your text, or cancel a request you no longer want to apply.": {
+      "source": "If you have typed a workflow outline or change that Ditto hasn't applied yet, Create, Save, or leaving now asks what you want to do first. Choose Keep editing to return to your text, or cancel a request you no longer want to apply.",
+      "hash": "e8493696de1d9672"
+    },
+    "Keep agent names and previews readable at larger text sizes": {
+      "source": "Keep agent names and previews readable at larger text sizes",
+      "hash": "d29da2af8214639f"
+    },
+    "Keep chat history loading under control": {
+      "source": "Keep chat history loading under control",
+      "hash": "a6b44a028a3e5896"
+    },
+    "Keep typed workflow changes": {
+      "source": "Keep typed workflow changes",
+      "hash": "a4a069045d1abad1"
+    },
+    "Keep workflow step notes open while editing": {
+      "source": "Keep workflow step notes open while editing",
+      "hash": "b4a19d85a43427e6"
+    },
+    "Keep workflow text in sync with step edits": {
+      "source": "Keep workflow text in sync with step edits",
+      "hash": "9d5828ea5ef9184c"
+    },
+    "Keep your place when another step changes": {
+      "source": "Keep your place when another step changes",
+      "hash": "0fe8da956faff6e7"
+    },
+    "Links to headings within a Library document now take you to that heading in Reading mode, instead of opening the document again in a new tab.": {
+      "source": "Links to headings within a Library document now take you to that heading in Reading mode, instead of opening the document again in a new tab.",
+      "hash": "1c73d47b5e4d537a"
+    },
+    "Manage Google connections by account": {
+      "source": "Manage Google connections by account",
+      "hash": "4a312de2028e3c54"
+    },
+    "Navigate documents and tasks more clearly": {
+      "source": "Navigate documents and tasks more clearly",
+      "hash": "f1c6da4ea067e2d8"
+    },
+    "Prevent repeated history requests": {
+      "source": "Prevent repeated history requests",
+      "hash": "d62429587e7d5d21"
+    },
+    "Read the sidebar more easily": {
+      "source": "Read the sidebar more easily",
+      "hash": "665ab527fbfc1cf0"
+    },
+    "See Google once in Settings": {
+      "source": "See Google once in Settings",
+      "hash": "6497714973b75189"
+    },
+    "See task part statuses and return to the task": {
+      "source": "See task part statuses and return to the task",
+      "hash": "030715f26885850e"
+    },
+    "Task details now show the status of each part and provide a clear way back to the task. Parts that are simply out of view are no longer shown as pending.": {
+      "source": "Task details now show the status of each part and provide a clear way back to the task. Parts that are simply out of view are no longer shown as pending.",
+      "hash": "ff9179afda2f98a6"
+    },
+    "Tell same-name agents apart when forwarding": {
+      "source": "Tell same-name agents apart when forwarding",
+      "hash": "d9b398aa3dfe20ff"
+    },
+    "Update descriptions when steps change": {
+      "source": "Update descriptions when steps change",
+      "hash": "cf90d69e9f337e89"
+    },
+    "When agents share a name, @ mentions now show each agent’s sidebar code. The code stays with your draft and appears in the sent message, so the selected agent remains clear even after reloading.": {
+      "source": "When agents share a name, @ mentions now show each agent’s sidebar code. The code stays with your draft and appears in the sent message, so the selected agent remains clear even after reloading.",
+      "hash": "0b00fbdfa936ef4a"
+    },
+    "When multiple agents have the same name, the forwarding menu now shows their sidebar codes so you can choose the right one.": {
+      "source": "When multiple agents have the same name, the forwarding menu now shows their sidebar codes so you can choose the right one.",
+      "hash": "2c639d7fd88efb05"
+    },
+    "When you add a link to a to-do, Ditto now adds https:// if you leave it out and explains when the text isn't a valid web address.": {
+      "source": "When you add a link to a to-do, Ditto now adds https:// if you leave it out and explains when the text isn't a valid web address.",
+      "hash": "176f5b98435f04be"
+    },
+    "When you change workflow steps, Ditto removes its old descriptions and step names instead of carrying them forward. Your own wording stays in place.": {
+      "source": "When you change workflow steps, Ditto removes its old descriptions and step names instead of carrying them forward. Your own wording stays in place.",
+      "hash": "7f737629f2c022e0"
+    },
+    "When you edit a workflow step, open text boxes for other steps now stay open if those steps haven't changed.": {
+      "source": "When you edit a workflow step, open text boxes for other steps now stay open if those steps haven't changed.",
+      "hash": "ca2e353dfd938951"
+    },
+    "Find Library files by their names": {
+      "hash": "9e9ef7ae11fee4f6",
+      "source": "Find Library files by their names"
+    },
+    "Library search now finds files when your search words appear in a different order, and ignores extra spaces and accents.": {
+      "hash": "af1908146ab885c9",
+      "source": "Library search now finds files when your search words appear in a different order, and ignores extra spaces and accents."
+    },
+    "Search names by words, in any order": {
+      "hash": "fa30d7f674a2fcef",
+      "source": "Search names by words, in any order"
     }
   }
 }
