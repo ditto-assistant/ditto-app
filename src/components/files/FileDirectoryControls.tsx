@@ -17,7 +17,10 @@ import {
 import { LIBRARY_TYPE_FILTERS } from "@/components/files/libraryModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, type TranslateFn, useT } from "@/i18n"
-import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
+import {
+  ignoreHeldEnter,
+  moveFocusFromPressed,
+} from "@/lib/restoreFocusIfDropped"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -245,6 +248,7 @@ export function FileFilterMenu(props: {
       <PopoverPortal>
         <PopoverContent
           class="file-filter-popover floating-menu portal-scope"
+          onKeyDown={ignoreHeldEnter}
           aria-label={t(msg("Filter and sort files"))}
         >
           <section

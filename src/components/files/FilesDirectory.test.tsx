@@ -1806,6 +1806,25 @@ describe("FilesDirectory", () => {
       }
     )
 
+    it.each([
+      ["File type", "Images"],
+      ["Source", "Uploaded"],
+    ])("keeps the %s filter selected on held Enter", async (name, option) => {
+      setup()
+      pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
+      const section = within(await screen.findByRole("region", { name }))
+      const button = section.getByRole("button", { name: option })
+      pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      if (fireEvent.keyDown(button, { key: "Enter", repeat: true }))
+        pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      fireEvent.keyUp(button, { key: "Enter" })
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+      pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "false")
+    })
+
     it("moves focus from a removed filter chip to its neighbor, then to the search field", () => {
       const directory = setup()
       directory.toggleTypeFilter("document")
@@ -1818,6 +1837,11 @@ describe("FilesDirectory", () => {
       pressKey(first)
       expect(chips()).toEqual([second])
       expect(second).toHaveFocus()
+      expect(fireEvent.keyDown(second, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      fireEvent.keyUp(second, { key: "Enter" })
+      expect(fireEvent.keyDown(second, { key: "Enter" })).toBe(true)
       pressKey(second)
       expect(field()).toHaveFocus()
     })
