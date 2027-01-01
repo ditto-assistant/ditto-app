@@ -36,6 +36,8 @@ vi.mock("./AutomationForm", () => ({ AutomationForm: () => null }))
 import { AutomationDetail } from "./AutomationDetail"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/hooks/usePlanCost")
+
 const automation = AutomationSchema.parse({
   id: "a1",
   userId: "u1",

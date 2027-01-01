@@ -656,6 +656,7 @@
   "{0} seats": "좌석 {0}개",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.": "{0}석이 포함됩니다. 추가 좌석마다 매월 {1}의 비용이 부과되며, 공유 월간 한도에 {2}가 추가됩니다. 구성원을 교체해도 크레딧은 충전되지 않습니다.",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared usage. Replacing a member does not replenish credits.": "좌석 {0}개가 포함됩니다. 추가 좌석 1개당 월 {1}의 비용이 부과되며 공유 사용량이 {2}만큼 추가됩니다. 구성원을 교체해도 크레딧은 충전되지 않습니다.",
+  "{0} seats are included. Each additional seat costs {1} per month and adds to your shared weekly usage. Replacing a member does not add more.": "좌석 {0}개가 포함됩니다. 추가 좌석 1개당 월 {1}의 비용이 부과되며 공유 주간 사용량이 늘어납니다. 구성원을 교체해도 늘어나지 않습니다.",
   "{0} selected": "{0} 선택됨",
   "{0} shared": "{0} 공유됨",
   "{0} shared this app with you. You're not part of {1}; the app receives only what's listed below.": "{0}님이 이 앱을 공유했습니다. 귀하는 {1}의 구성원이 아니며, 앱에는 아래에 나열된 정보만 전달됩니다.",

@@ -1,3 +1,4 @@
+import { useCreditCost } from "@/hooks/usePlanCost"
 import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
@@ -53,7 +54,6 @@ import {
 } from "@/hooks/useRecipes"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
-  fmtCost,
   fmtDateTime,
   fmtShortDateTime,
   StatusBadge,
@@ -194,6 +194,7 @@ export const RecipeDetail: Component<{
   writable?: boolean
 }> = (props) => {
   const t = useT()
+  const fmtCost = useCreditCost()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [editing, setEditing] = createSignal(false)
   // The page and its editor swap in place, so each starts at its top.
@@ -1122,7 +1123,7 @@ export const RecipeDetail: Component<{
                           )}
                         </Show>
                         <p class={cn("mt-1", helperText)}>
-                          {fmtCost(r().costMillicents, t)} ·{" "}
+                          {fmtCost(r().costMillicents)} ·{" "}
                           <T>
                             <Var>
                               {(

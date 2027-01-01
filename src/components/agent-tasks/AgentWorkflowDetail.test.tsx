@@ -5,6 +5,8 @@ import type { AgentWorkflow, AgentWorkflowJob } from "@/api/agentWorkflows"
 import { AgentWorkflowDetail } from "./AgentWorkflowDetail"
 import { workflowParts } from "./workflowParts"
 
+vi.mock("@/hooks/usePlanCost")
+
 const task = (label: string) => ({
   label,
   prompt: `Do ${label}`,

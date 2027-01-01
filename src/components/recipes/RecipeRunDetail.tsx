@@ -1,3 +1,4 @@
+import { useCreditCost } from "@/hooks/usePlanCost"
 import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
 import { queryData } from "@/lib/queryData"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
@@ -85,7 +86,6 @@ import { AccountReach } from "@/components/apps/ConnectionReach"
 import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
-  fmtCost,
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
@@ -163,6 +163,7 @@ export const RecipeRunDetail: Component<{
   onOpenRun?: (runId: string) => void
 }> = (props) => {
   const t = useT()
+  const fmtCost = useCreditCost()
   const detail = useRecipeRunDetail(() => props.runId)
   // Guard the key accessor: reading detail.data while the run is still pending
   // suspends the whole Settings pane. Resolve the recipe id only once the run
@@ -1268,7 +1269,7 @@ export const RecipeRunDetail: Component<{
                 <div class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                   <Metric
                     label={t(msg("Cost"))}
-                    value={fmtCost(r().costMillicents, t)}
+                    value={fmtCost(r().costMillicents)}
                   />
                   <Metric
                     label={t(msg("Input tokens"))}
@@ -1797,6 +1798,7 @@ const StepTechnical: Component<{
   events: RecipeRunEvent[]
 }> = (props) => {
   const t = useT()
+  const fmtCost = useCreditCost()
   const s = () => props.step
   const [showEvents, setShowEvents] = createSignal(false)
   const [showRaw, setShowRaw] = createSignal(false)
@@ -1812,7 +1814,7 @@ const StepTechnical: Component<{
         <StatusBadge status={s().status} />
       </div>
       <div class="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
-        <span>{fmtCost(s().costMillicents, t)}</span>
+        <span>{fmtCost(s().costMillicents)}</span>
         <span>
           <T>
             <Var>{s().inputTokens.toLocaleString()}</Var> in

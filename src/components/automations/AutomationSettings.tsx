@@ -1,3 +1,4 @@
+import { useCreditCost } from "@/hooks/usePlanCost"
 import { CheckCircle2 } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
@@ -10,7 +11,7 @@ import {
 } from "@/components/workflows/runBudget"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { autoModelLabel } from "@/lib/autoModel"
-import { fmtCost, fmtDateTime, fmtShortDateTime } from "./automationsShared"
+import { fmtDateTime, fmtShortDateTime } from "./automationsShared"
 import { formatCron } from "./cronFormat"
 
 /** When an automation runs, in words. */
@@ -84,7 +85,12 @@ function pausesAfter(x: Automation, t: TranslateFn): string {
   return t(msg("5 failed runs in a row, over at least 6 hours"))
 }
 
-function moreRows(x: Automation, t: TranslateFn, ofWorkflow: boolean): Row[] {
+function moreRows(
+  x: Automation,
+  t: TranslateFn,
+  ofWorkflow: boolean,
+  fmtCost: (millicents: number) => string
+): Row[] {
   const noLimit = t(msg("no limit"))
   const soFar = (used: string, limit: string | undefined) =>
     limit
@@ -100,7 +106,7 @@ function moreRows(x: Automation, t: TranslateFn, ofWorkflow: boolean): Row[] {
         [t(msg("Most AI turns per run")), String(x.maxTurns)],
         [
           t(msg("Cost limit per run")),
-          x.maxCostMillicents ? fmtCost(x.maxCostMillicents, t) : noLimit,
+          x.maxCostMillicents ? fmtCost(x.maxCostMillicents) : noLimit,
         ],
         [
           t(msg("Tools it can use")),
@@ -125,14 +131,14 @@ function moreRows(x: Automation, t: TranslateFn, ofWorkflow: boolean): Row[] {
     [
       t(msg("Cost so far")),
       soFar(
-        fmtCost(x.spentMillicents, t),
-        x.budgetMillicents ? fmtCost(x.budgetMillicents, t) : undefined
+        fmtCost(x.spentMillicents),
+        x.budgetMillicents ? fmtCost(x.budgetMillicents) : undefined
       ),
     ],
     [
       t(msg("Average cost per run")),
       x.runCount > 0 && x.spentMillicents > 0
-        ? fmtCost(x.spentMillicents / x.runCount, t)
+        ? fmtCost(x.spentMillicents / x.runCount)
         : undefined,
     ],
     ...runRows,
@@ -167,6 +173,7 @@ export const AutomationSettings: Component<{
   ofWorkflow?: boolean
 }> = (props) => {
   const t = useT()
+  const fmtCost = useCreditCost()
   return (
     <section>
       <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
@@ -186,7 +193,12 @@ export const AutomationSettings: Component<{
         </summary>
         <dl class="mt-1 grid grid-cols-[fit-content(50%)_1fr] gap-x-4 gap-y-1">
           <Rows
-            rows={moreRows(props.automation, t, props.ofWorkflow ?? false)}
+            rows={moreRows(
+              props.automation,
+              t,
+              props.ofWorkflow ?? false,
+              fmtCost
+            )}
           />
         </dl>
       </details>

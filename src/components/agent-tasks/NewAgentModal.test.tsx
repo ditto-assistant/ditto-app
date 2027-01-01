@@ -153,6 +153,8 @@ import {
 } from "@/components/agent-tasks/NewAgentModal"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/hooks/usePlanCost")
+
 describe("NewAgentModal", () => {
   beforeEach(() => {
     mockCloseHandler.mockClear()

@@ -99,6 +99,8 @@ vi.mock("./RecipeCanvas", () => ({
 
 import { RecipeDetail } from "./RecipeDetail"
 
+vi.mock("@/hooks/usePlanCost")
+
 const recipe = {
   id: "r1",
   userId: "user-1",

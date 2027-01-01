@@ -1,3 +1,4 @@
+import { useEstimatedCost } from "@/hooks/usePlanCost"
 import {
   ArrowDown,
   ArrowLeft,
@@ -87,10 +88,7 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { hasErrorStatus } from "@/types/errors"
-import {
-  estimateCostPerPrompt,
-  formatCostPerPrompt,
-} from "@/lib/model-families"
+import { estimateCostPerPrompt } from "@/lib/model-families"
 import {
   holdFocusWhileDropped,
   ignoreHeldEnter,
@@ -186,7 +184,11 @@ const AUTO_COST_LABEL = "Cost depends on the model Auto picks"
 
 // stepCostLabel projects a step's per-run cost. Script steps are deterministic
 // (no model), so they're free; agentic steps are estimated from the step's model.
-function stepCostLabel(step: StepForm, models: LLMModel[]): string {
+function stepCostLabel(
+  step: StepForm,
+  models: LLMModel[],
+  costText: (dollars: number) => string
+): string {
   if (step.kind === "script") return "No model cost"
   // Auto picks the model when the step runs, so there is no price to project.
   // That covers a step with no model chosen, which runs on Auto.
@@ -198,7 +200,7 @@ function stepCostLabel(step: StepForm, models: LLMModel[]): string {
     AGENTIC_EST_INPUT_TOKENS,
     AGENTIC_EST_OUTPUT_TOKENS
   )
-  return cost === 0 ? "Free" : `${formatCostPerPrompt(cost)} / run (est.)`
+  return cost === 0 ? "Free" : `${costText(cost)} / run (est.)`
 }
 
 // runsOtherWork: a step that starts AI work of its own, which has no price to
@@ -1476,6 +1478,7 @@ export const RecipeForm: Component<{
   onReady?: (handle: RecipeFormHandle) => void
 }> = (props) => {
   const t = useT()
+  const costText = useEstimatedCost("personal")
   // An existing live recipe is an "edit" (no autosave — don't mutate a live
   // recipe mid-edit). A draft passed in is being "resumed": autosave stays on
   // and submit promotes it. A blank/proposal form is a brand-new draft. isEdit
@@ -2292,7 +2295,10 @@ export const RecipeForm: Component<{
   const nodeVMs = createMemo<CanvasNodeVM[]>(() =>
     f.steps.map((s) => {
       const cost = callsAModel(s.kind)
-        ? stepCostLabel(s, models.allModels()).replace(" / run (est.)", "")
+        ? stepCostLabel(s, models.allModels(), costText).replace(
+            " / run (est.)",
+            ""
+          )
         : undefined
       return {
         key: s.key,
@@ -2994,11 +3000,8 @@ export const RecipeForm: Component<{
                   {projectedRunCost().unknown ? "≥ " : ""}
                   <span class="font-medium text-foreground">
                     {projectedRunCost().unknown
-                      ? formatCostPerPrompt(projectedRunCost().total).replace(
-                          "~",
-                          ""
-                        )
-                      : formatCostPerPrompt(projectedRunCost().total)}
+                      ? costText(projectedRunCost().total).replace("~", "")
+                      : costText(projectedRunCost().total)}
                   </span>{" "}
                   / run
                 </Show>
@@ -3299,6 +3302,7 @@ const StepInspector: Component<{
 }> = (props) => {
   const s = () => props.step
   const t = useT()
+  const costText = useEstimatedCost("personal")
   const orderNoteId = createUniqueId()
   const [docsOpen, setDocsOpen] = createSignal(false)
   return (
@@ -3617,7 +3621,7 @@ const StepInspector: Component<{
           <p class="text-xs text-muted-foreground">
             Projected cost:{" "}
             <span class="text-foreground">
-              {stepCostLabel(s(), props.models)}
+              {stepCostLabel(s(), props.models, costText)}
             </span>
           </p>
         </Show>

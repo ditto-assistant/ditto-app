@@ -113,6 +113,8 @@ vi.mock("./RecipeCanvas", () => ({
 import { RecipeDetail } from "./RecipeDetail"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/hooks/usePlanCost")
+
 const at = { createdAt: "2026-10-06", updatedAt: "2026-10-06" }
 // What the list hands the page: the workflow without its steps.
 const row = (over: Record<string, unknown> = {}) =>

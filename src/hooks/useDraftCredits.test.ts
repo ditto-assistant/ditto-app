@@ -44,6 +44,7 @@ describe("useDraftCredits", () => {
       undefined,
       { ...active, status: "legacy" },
       { ...active, payerScope: "company" },
+      { ...active, weeklyLimit: { unlimitedActive: true } },
     ]) {
       state.plan = plan
       expect(useDraftCredits()()).toBeUndefined()

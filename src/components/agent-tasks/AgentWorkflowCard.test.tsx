@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import { AgentWorkflowCard } from "./AgentWorkflowCard"
 
+vi.mock("@/hooks/usePlanCost")
+
 const workflow = {
   id: "workflow-short",
   goal: "QA",

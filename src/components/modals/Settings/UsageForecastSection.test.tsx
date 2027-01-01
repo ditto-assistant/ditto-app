@@ -5,6 +5,13 @@ import UsageForecastSection from "./UsageForecast"
 
 const mocks = vi.hoisted(() => ({
   data: undefined as UsageForecast | undefined,
+  weekly: undefined as object | undefined,
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({ snapshot: () => undefined }),
+}))
+vi.mock("@/hooks/useWeeklyLimit", () => ({
+  useWeeklyLimit: () => () => mocks.weekly,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "forecast-user" }) }),
@@ -30,6 +37,7 @@ const month = (start: string, q10: number, q50: number, q90: number) => ({
 describe("usage forecast section", () => {
   beforeEach(() => {
     mocks.data = undefined
+    mocks.weekly = undefined
   })
 
   it("shows the calendar-month estimate with its range and BYOK separately", () => {
@@ -67,6 +75,17 @@ describe("usage forecast section", () => {
     const line = screen.getByTestId("usage-forecast-month").textContent ?? ""
     expect(line).toMatch(/~\$25 at your recent pace\./)
     expect(line).not.toMatch(/likely/)
+  })
+
+  it("leaves out the monthly dollar estimate on a weekly plan", () => {
+    mocks.weekly = { totalLimit: 1 }
+    mocks.data = {
+      status: "estimate_ready",
+      range_available: true,
+      months: [month("2026-12-01T00:00:00Z", 12, 24.6, 48)],
+    }
+    render(() => <UsageForecastSection />)
+    expect(screen.queryByTestId("usage-forecast")).toBeNull()
   })
 
   it("renders nothing for a ready status with no estimate lines", () => {

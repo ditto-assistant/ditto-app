@@ -45,6 +45,8 @@ vi.mock("./AutomationForm", () => ({
 
 import { AutomationDetail } from "./AutomationDetail"
 
+vi.mock("@/hooks/usePlanCost")
+
 // DITTO-4315: Cancel and Save go away with the form.
 it("puts focus back on Edit when the form closes", async () => {
   const automation = AutomationSchema.parse({

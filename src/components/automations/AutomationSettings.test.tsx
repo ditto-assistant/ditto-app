@@ -1,7 +1,9 @@
 import { render, screen } from "@solidjs/testing-library"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { AutomationSchema } from "@/api/automations"
 import { AutomationSettings } from "./AutomationSettings"
+
+vi.mock("@/hooks/usePlanCost")
 
 const automation = (over: Record<string, unknown> = {}) =>
   AutomationSchema.parse({

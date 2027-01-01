@@ -1,3 +1,4 @@
+import { useCreditCost } from "@/hooks/usePlanCost"
 import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
 import { ScheduledRecall } from "./ScheduledRecall"
 import { DeviceRecall } from "./DeviceRecall"
@@ -18,7 +19,7 @@ import {
   useResolveAutomationAction,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
-import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import { fmtDateTime, StatusBadge } from "./automationsShared"
 import { triggerLabel } from "@/components/recipes/recipeLabels"
 import { readableRunError } from "@/components/recipes/runPresentation"
 
@@ -33,6 +34,7 @@ export const AutomationRunDetail: Component<{
   onBack: () => void
 }> = (props) => {
   const t = useT()
+  const fmtCost = useCreditCost()
   const detail = useAutomationRunDetail(() => props.runId)
   const resolve = useResolveAutomationAction()
   // The action currently being resolved, so only its buttons disable (not all).
@@ -271,7 +273,7 @@ export const AutomationRunDetail: Component<{
           <div class="grid grid-cols-3 gap-2 text-sm">
             <Metric
               label={t(msg("Cost"))}
-              value={fmtCost(run()!.costMillicents, t)}
+              value={fmtCost(run()!.costMillicents)}
             />
             <Metric
               label={t(msg("Input tokens"))}

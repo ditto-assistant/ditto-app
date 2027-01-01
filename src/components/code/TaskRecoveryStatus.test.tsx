@@ -64,6 +64,25 @@ describe("Code task recovery", () => {
     expect(screen.getByText(/Task timed out/)).toBeTruthy()
     expect(screen.getByText(/72.0/)).toBeTruthy()
   })
+  it("shows spending on a weekly plan as a share of the week, not an amount", () => {
+    render(() => (
+      <TaskRecoveryStatus
+        job={{
+          ...job,
+          taskUsage: {
+            ...job.taskUsage!,
+            weekly: true,
+            planShare: 0.5,
+            walletCredits: 100_000_000,
+          },
+        }}
+      />
+    ))
+    expect(
+      screen.getByText(/50% of weekly usage \+ 100M Ditto usage credits/)
+    ).toBeTruthy()
+    expect(screen.queryByText(/\$/)).toBeNull()
+  })
   it.each(["DISPATCH_FAILED", "EXECUTION_START_FAILED", "RUNNER_START_FAILED"])(
     "says a task that never started (%s) can be started again",
     (errorCode) => {

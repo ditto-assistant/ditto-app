@@ -1,3 +1,4 @@
+import { useDollarCost } from "@/hooks/usePlanCost"
 import {
   AlertTriangle,
   ArrowLeft,
@@ -27,11 +28,6 @@ interface AgentWorkflowDetailProps {
   onSelectJob?: (jobId: string) => void
 }
 
-function formatCost(millicents: number): string {
-  if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
-  return `$${(millicents / 100_000).toFixed(4)}`
-}
-
 function StatCard(props: { label: string; value: string; icon?: any }) {
   return (
     <div class="rounded-lg border border-border bg-muted/30 px-3 py-2">
@@ -48,6 +44,7 @@ function StatCard(props: { label: string; value: string; icon?: any }) {
 
 /** What the part has cost, or the estimate until that is known. */
 function PartCost(props: { part: WorkflowPart }) {
+  const formatCost = useDollarCost()
   const estimate = () =>
     props.part.status === "not_started"
       ? undefined
@@ -76,6 +73,7 @@ function PartCost(props: { part: WorkflowPart }) {
 
 export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   const t = useT()
+  const formatCost = useDollarCost()
   const [acting, setActing] = createSignal(false)
   const isRunning = () => isWorkflowRunning(props.workflow.status)
   const isAwaitingApproval = () => props.workflow.status === "awaiting_approval"

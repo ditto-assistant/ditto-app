@@ -656,6 +656,7 @@
   "{0} seats": "{0} 个席位",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.": "包含 {0} 个席位。每增加一个席位，每月需支付 {1}，并增加 {2} 的共享月度额度。更换成员不会补充额度。",
   "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared usage. Replacing a member does not replenish credits.": "包含 {0} 个席位。每增加一个席位，每月需支付 {1}，并增加 {2} 的共享用量。替换成员不会补充额度。",
+  "{0} seats are included. Each additional seat costs {1} per month and adds to your shared weekly usage. Replacing a member does not add more.": "包含 {0} 个席位。每增加一个席位，每月需支付 {1}，并增加共享的每周用量。更换成员不会增加用量。",
   "{0} selected": "已选择 {0}",
   "{0} shared": "已分享 {0}",
   "{0} shared this app with you. You're not part of {1}; the app receives only what's listed below.": "{0} 与你共享了此应用。你不属于 {1}；此应用只能接收下方列出的内容。",

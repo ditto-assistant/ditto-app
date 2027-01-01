@@ -25,6 +25,8 @@ import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { hasBlockingSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/hooks/usePlanCost")
+
 const rh = vi.hoisted(() => ({
   start: vi.fn(),
   cancel: vi.fn(),

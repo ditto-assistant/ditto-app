@@ -357,6 +357,29 @@ describe("jobTranscript", () => {
     })
   })
 
+  it("carries the share of the week a task on a weekly plan took", () => {
+    const usage = jobTokenUsage({
+      model: "openai/gpt-6.1-sol",
+      billingMode: "ditto_tokens",
+      modelCalls: 5,
+      inputTokens: 9_000,
+      outputTokens: 400,
+      estimatedCostMillicents: 0,
+      taskUsage: {
+        modelCalls: 5,
+        inputTokens: 9_000,
+        outputTokens: 400,
+        billedDittoTokens: 20_000_000,
+        weekly: true,
+        planShare: 0.0087,
+        walletCredits: 0,
+        runtimeSeconds: 59,
+        usageUnknown: false,
+      },
+    })
+    expect(usage).toMatchObject({ planShare: 0.0087, walletCredits: 0 })
+  })
+
   it("reports no usage for a run that made no model calls", () => {
     expect(
       jobTokenUsage({

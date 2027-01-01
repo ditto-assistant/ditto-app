@@ -110,6 +110,8 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 
 import { RecipeForm } from "./RecipeForm"
 
+vi.mock("@/hooks/usePlanCost")
+
 function renderStep(
   model?: string,
   onSubmit?: (spec: import("@/api/recipes").RecipeWriteSpec) => Promise<void>

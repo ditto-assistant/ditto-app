@@ -93,6 +93,8 @@ vi.mock("@/i18n", () => ({
 import { RecipeRunDetail } from "./RecipeRunDetail"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/hooks/usePlanCost")
+
 const step = (over: Record<string, unknown>) => ({
   id: "s1",
   recipeRunId: "run-1",

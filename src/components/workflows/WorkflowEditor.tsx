@@ -25,7 +25,7 @@ import {
   untrack,
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
-import { formatCredits } from "@/lib/billingFormat"
+import { CREDITS_PER_MILLICENT, useCreditCost } from "@/hooks/usePlanCost"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
@@ -827,6 +827,7 @@ export const WorkflowEditor: Component<{
   // take the balance below zero: the last call before the funds run out is
   // charged in full.
   const spendable = useDraftCredits()
+  const fmtCost = useCreditCost("personal")
   const lowDraftCredits = () => {
     const credits = spendable()
     return credits !== undefined && credits < LOW_DRAFT_CREDITS
@@ -4571,7 +4572,7 @@ export const WorkflowEditor: Component<{
                     fallback={<T>Drafting can use credits.</T>}
                   >
                     {t(msg("Ditto used {{credits}} to draft this."), {
-                      credits: formatCredits(draftCredits(), t),
+                      credits: fmtCost(draftCredits() / CREDITS_PER_MILLICENT),
                     })}
                   </Show>
                 </p>
@@ -4584,7 +4585,11 @@ export const WorkflowEditor: Component<{
                             msg(
                               "You have {{credits}} left. A draft can cost more than that and take your balance below zero."
                             ),
-                            { credits: formatCredits(left().credits, t) }
+                            {
+                              credits: fmtCost(
+                                left().credits / CREDITS_PER_MILLICENT
+                              ),
+                            }
                           )
                         : t(
                             msg(
