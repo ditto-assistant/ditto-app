@@ -453,6 +453,7 @@ export function CustomizeAgentModal() {
               size="sm"
               disabled={saving()}
               data-testid="customize-agent-cancel"
+              onKeyDown={preventRepeatedEnter}
               onClick={() => void requestClose()}
             >
               <T>Cancel</T>
