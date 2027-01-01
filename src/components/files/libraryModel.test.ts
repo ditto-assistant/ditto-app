@@ -103,6 +103,21 @@ describe("libraryModel", () => {
     ).toHaveLength(1)
   })
 
+  it("finds files by every typed word, in any order and without accents", () => {
+    const entries = [
+      dittoLibraryEntry(
+        artifact({ title: "QA guide données", path: "docs/plan.md" }),
+        0
+      ),
+      driveLibraryEntry(drive({ name: "QA guide données" })),
+    ]
+    const found = (query: string) =>
+      entries.filter((entry) => libraryEntryMatchesQuery(entry, query)).length
+    expect(found("guide  qa")).toBe(2)
+    expect(found("donnees")).toBe(2)
+    expect(found("guide missing")).toBe(0)
+  })
+
   it("sorts by size, largest first, with files of unknown size last", () => {
     const entries = sortLibraryEntries(
       [

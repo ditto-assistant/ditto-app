@@ -9,6 +9,7 @@ import { artifactIcon } from "@/components/files/fileIcons"
 import { formatFileSize } from "@/components/files/fileSize"
 import { msg, type TranslateFn } from "@/i18n"
 import { fileIdentity } from "@/lib/filePreferences"
+import { matchesSearchWords } from "@/lib/searchWords"
 
 /**
  * The Library's tabs. `recents` is Suggested (recent activity across every
@@ -192,8 +193,6 @@ export function libraryEntryMatchesQuery(
   entry: LibraryEntry,
   query: string
 ): boolean {
-  const term = query.trim().toLowerCase()
-  if (!term) return true
   const haystack =
     entry.source === "ditto"
       ? [
@@ -202,7 +201,7 @@ export function libraryEntryMatchesQuery(
           entry.artifact.originalFilename,
         ]
       : [entry.item.name]
-  return haystack.filter(Boolean).join(" ").toLowerCase().includes(term)
+  return matchesSearchWords(haystack.filter(Boolean).join(" "), query)
 }
 
 /**
