@@ -3929,6 +3929,43 @@ describe("AppCatalog", () => {
     ).toBeInTheDocument()
   })
 
+  it.each([
+    ["connected", "Review Slack connection"],
+    ["attention", "Review One sign-in connection"],
+  ] as const)(
+    "lists an app once for attention when its own row is %s",
+    (status, listed) => {
+      mocks.catalogApps = [issueApp()]
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "__google_workspace",
+              name: "One sign-in",
+              description: "",
+              categories: ["Productivity"],
+              connected: true,
+              status,
+              groupsServices: true,
+              sameAsSlug: "slack",
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      ))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Needs attention (1)" })
+      )
+      flush()
+      expect(
+        screen
+          .getAllByRole("button", { name: /^Review / })
+          .map((row) => row.getAttribute("aria-label"))
+      ).toEqual([listed])
+    }
+  )
+
   it("browses one Google row, and names its services in a search", async () => {
     const service = (slug: string, name: string) => ({
       ...issueApp(),

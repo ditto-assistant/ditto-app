@@ -2,6 +2,10 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "{{count}} replies": {
+      "hash": "058b2c42c294f95e",
+      "source": "{{count}} replies"
+    },
     "{{count}}d": {
       "hash": "6022a29d9150706c",
       "source": "{{count}}d"
@@ -58,6 +62,10 @@
       "hash": "8f4170c9bc2c508c",
       "source": "Choose a default Google account first, then move this agent."
     },
+    "Close thread": {
+      "hash": "5110caa6ca6c3ef2",
+      "source": "Close thread"
+    },
     "Color for {{name}}": {
       "hash": "e1eb1595c66457e7",
       "source": "Color for {{name}}"
@@ -110,6 +118,10 @@
       "hash": "c3678282d87781ba",
       "source": "Ditto's first way to connect Google. New connections use one Google sign-in instead."
     },
+    "Earlier messages in this thread aren't available here.": {
+      "hash": "4846bcf653277822",
+      "source": "Earlier messages in this thread aren't available here."
+    },
     "Enter another person's @username or email address.": {
       "hash": "e2e73848620f84c4",
       "source": "Enter another person's @username or email address."
@@ -146,6 +158,10 @@
       "hash": "e0dbf35ce6f4e948",
       "source": "It works in its own sandbox and opens a pull request when it's done."
     },
+    "Loading earlier messages…": {
+      "hash": "b8507b92eee1d99c",
+      "source": "Loading earlier messages…"
+    },
     "Loading your work…": {
       "hash": "1bc0bf3e19b4757d",
       "source": "Loading your work…"
@@ -177,6 +193,14 @@
     "My order": {
       "hash": "94ae00f8fb08f5c7",
       "source": "My order"
+    },
+    "New replies in {{count}} threads": {
+      "hash": "837345629eaf6934",
+      "source": "New replies in {{count}} threads"
+    },
+    "New replies in a thread": {
+      "hash": "14519dc59af0173a",
+      "source": "New replies in a thread"
     },
     "No computers connected yet. Connect one from Devices to run tasks on it and see its sessions here.": {
       "hash": "05cd23f016619e13",
@@ -265,6 +289,10 @@
     "Review Google": {
       "hash": "d51453e4b8759ddf",
       "source": "Review Google"
+    },
+    "Reply in thread": {
+      "hash": "a236732715648b31",
+      "source": "Reply in thread"
     },
     "Router chats": {
       "hash": "55698c9610dc4054",
@@ -601,6 +629,10 @@
     "{{person}} with {{agent}}": {
       "source": "{{person}} with {{agent}}",
       "hash": "5b788b5cdb0f716d"
+    },
+    "View thread": {
+      "hash": "9c32230599cc4fa4",
+      "source": "View thread"
     },
     "What needs you": {
       "hash": "a96eb5fe6a8720e8",
@@ -81074,10 +81106,6 @@
       "hash": "fe500efb3e2864f2",
       "source": "Agent published"
     },
-    "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update.": {
-      "hash": "75ac4c8df166f405",
-      "source": "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update."
-    },
     "People with paid messaging can find this agent on your share page. Public replies use this profile and your public DittoHub memories. Private chats, tools and connected apps stay private.": {
       "hash": "260d64669af41414",
       "source": "People with paid messaging can find this agent on your share page. Public replies use this profile and your public DittoHub memories. Private chats, tools and connected apps stay private."
@@ -98281,6 +98309,34 @@
     "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save.": {
       "hash": "0d6b7334bb918200",
       "source": "The Customize dialog now checks the agent name limit before saving, so you can correct an overlong name before you save."
+    },
+    "Changes under Publish are saved with “Save publish settings”.": {
+      "hash": "dad55800a647bbdd",
+      "source": "Changes under Publish are saved with “Save publish settings”."
+    },
+    "Changes under Publish are saved with “Save publish settings”. If you save now, they will be discarded.": {
+      "hash": "030c5db02458d7e0",
+      "source": "Changes under Publish are saved with “Save publish settings”. If you save now, they will be discarded."
+    },
+    "e.g. I audit websites for small shops. An audit takes about a week, and I have openings in March.": {
+      "hash": "a50b239896a5583b",
+      "source": "e.g. I audit websites for small shops. An audit takes about a week, and I have openings in March."
+    },
+    "Save without them": {
+      "hash": "a49e14b617146a6b",
+      "source": "Save without them"
+    },
+    "Save without your Publish changes?": {
+      "hash": "70adee81f3ff9cd3",
+      "source": "Save without your Publish changes?"
+    },
+    "What you typed under Publish is saved only when you publish the agent. If you save now, it will be discarded.": {
+      "hash": "35a70f8681019cf7",
+      "source": "What you typed under Publish is saved only when you publish the agent. If you save now, it will be discarded."
+    },
+    "What you typed under Publish is saved when you publish the agent.": {
+      "hash": "d51093b038c47ae8",
+      "source": "What you typed under Publish is saved when you publish the agent."
     }
   }
 }

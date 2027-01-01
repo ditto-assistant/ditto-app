@@ -3721,6 +3721,75 @@ describe("BotSidebar", () => {
     })
   })
 
+  it("archives an agent from its All chats page and returns to the list (DITTO-5214)", async () => {
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "" }),
+      agent("one", { name: "One" }),
+      agent("two", { name: "Two" }),
+      agent("three", { name: "Three" }),
+    ]
+    render(() => <BotSidebar />)
+    setSidebarDrill({ kind: "agent", agent: mocks.agents()[2]! })
+    flush()
+    const archive = screen.getByRole("button", { name: "Archive Two" })
+    archive.focus()
+    fireEvent.click(archive)
+    await Promise.resolve()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenCalledWith({
+      agentId: "two",
+      input: { status: "archived" },
+    })
+    expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Archive Two" })).toBeNull()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Agent actions for Three" })
+      ).toBeVisible()
+    )
+    await waitFor(() =>
+      expect(
+        document.activeElement
+          ?.closest(".bot-row")
+          ?.querySelector("[data-agent-thread]")
+      ).toHaveAttribute("data-agent-thread", "three-main")
+    )
+  })
+
+  it("stays on All chats when archiving fails", async () => {
+    mocks.agents = () => [agent("one", { name: "One" })]
+    mocks.updateAgent.mockImplementationOnce(async () => {
+      throw new Error("offline")
+    })
+    render(() => <BotSidebar />)
+    setSidebarDrill({ kind: "agent", agent: mocks.agents()[0]! })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Archive One" }))
+    await Promise.resolve()
+    flush()
+    expect(screen.getByRole("button", { name: "Back to agents" })).toBeVisible()
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["the main agent", { kind: "main" as const, name: "Ditto" }],
+    [
+      "an app",
+      {
+        name: "Claude",
+        metadata: { sidebarApp: { placement: "apps", logoKey: "claude" } },
+      },
+    ],
+  ])("offers no Archive on All chats for %s", (_, over) => {
+    const shown = agent("x", over)
+    mocks.agents = () => [shown]
+    render(() => <BotSidebar />)
+    setSidebarDrill({ kind: "agent", agent: shown })
+    flush()
+    expect(screen.getByRole("button", { name: "Back to agents" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: /^Archive / })).toBeNull()
+  })
+
   it("focuses the section name field every time it opens", async () => {
     mocks.agentsAvailable = true
     mocks.sections = [

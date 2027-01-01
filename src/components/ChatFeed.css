@@ -135,6 +135,13 @@
     right: max(20px, calc((100% - var(--app-command-rail-max)) / 2 + 8px));
   }
 
+  /* An open Slack thread takes the right side: keep the switch off the line
+     between the two. */
+  .has-inline-connector:has(.connector-threads.has-open-thread)
+    > .connector-destination-shelf {
+    right: 20px;
+  }
+
   .product-shell .has-inline-connector .connector-composer {
     border: 0;
     border-radius: 0;

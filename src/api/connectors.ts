@@ -426,6 +426,8 @@ export const ConnectorMessageSchema = z.object({
   // The provider id of the message this one replies to, resolved against the
   // messages already loaded in the thread.
   replyToMessageId: z.string().optional().default(""),
+  // A Slack reply that was also posted to the channel, so it shows in both.
+  alsoInConversation: z.boolean().optional(),
   reactions: z
     .array(ConnectorReactionSchema)
     .nullable()

@@ -937,7 +937,9 @@ export const AppCatalog: Component<{
   const foldedIntoNative = (slug: string) =>
     allNativeApps().some(
       (native) =>
-        native.sameAsSlug === slug ||
+        // A row that is not listed for attention can't stand for one that is.
+        (native.sameAsSlug === slug &&
+          (status() !== "needs_attention" || native.status === "attention")) ||
         (!query() &&
           status() !== "needs_attention" &&
           !!native.foldedSlugs?.includes(slug))
@@ -952,7 +954,10 @@ export const AppCatalog: Component<{
       (app) => !serverAttentionSlugs.has(app.slug)
     ).length
     const sameAsNative = allNativeApps().filter(
-      (app) => app.sameAsSlug && serverAttentionSlugs.has(app.sameAsSlug)
+      (app) =>
+        app.status === "attention" &&
+        !!app.sameAsSlug &&
+        serverAttentionSlugs.has(app.sameAsSlug)
     ).length
     return (
       (attentionData()?.pages[0]?.total ?? 0) +

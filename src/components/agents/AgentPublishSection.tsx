@@ -65,8 +65,11 @@ export const AgentPublishSection: Component<{
   agentId: string
   /** Closes the editor hosting this section, then opens a Settings page. */
   leave?: (open: () => void) => void
-  /** Told when this section starts or stops holding edits that aren't saved. */
-  onUnsavedChange?: (unsaved: boolean) => void
+  /**
+   * Told when this section starts or stops holding edits that aren't saved,
+   * and whether the agent they belong to is published. Null once none are.
+   */
+  onUnsavedChange?: (unsaved: "private" | "published" | null) => void
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
@@ -122,10 +125,18 @@ export const AgentPublishSection: Component<{
   })
 
   createEffect(
-    () => edited() && dirty(),
-    (unsaved) => props.onUnsavedChange?.(unsaved)
+    () =>
+      edited() && dirty()
+        ? settings()?.public
+          ? ("published" as const)
+          : ("private" as const)
+        : null,
+    (unsaved) => {
+      // Not returned: an effect takes what it returns as its cleanup.
+      props.onUnsavedChange?.(unsaved)
+    }
   )
-  onCleanup(() => props.onUnsavedChange?.(false))
+  onCleanup(() => props.onUnsavedChange?.(null))
 
   // Each shows beside the button that was pressed: Unpublish is far above Save.
   const saveResult = createDialogFailure(() => props.agentId)
@@ -362,7 +373,7 @@ export const AgentPublishSection: Component<{
             onInput={(e) => update({ sharedNote: e.currentTarget.value })}
             placeholder={t(
               msg(
-                "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update."
+                "e.g. I audit websites for small shops. An audit takes about a week, and I have openings in March."
               )
             )}
             aria-invalid={errorFor("shared_note") ? "true" : undefined}
