@@ -131,7 +131,16 @@ import {
   nextDecisionGuard,
 } from "./branchReach"
 import { DecisionAnswerFields, type FieldRename } from "./DecisionAnswerFields"
+import { calledWorkflowText } from "./recipeLabels"
 import { renameAnswer } from "./renameAnswer"
+import { inputLabel } from "@/components/workflows/workflowInputs"
+import { SubWorkflowFields } from "./SubWorkflowFields"
+import { missingSubWorkflowInputs, trimmedSources } from "./subWorkflowInputs"
+import {
+  createWorkflowDirectory,
+  knownWorkflow,
+  type WorkflowDirectory,
+} from "./workflowDirectory"
 import { canReach } from "./recipeCanvasLayout"
 import {
   decisionFieldsOf,
@@ -161,6 +170,17 @@ function stepModel(step: StepForm, models: LLMModel[]): LLMModel | undefined {
 // on the step's model and cost a model call per run.
 const callsAModel = (kind: NodeKind): boolean =>
   kind === "agentic" || kind === "decision"
+
+// runsTools: only an AI step and a script call tools themselves. A router only
+// picks a path, a fan-out and a sub-workflow start runs that bring their own,
+// and a decision makes one model call with none.
+const runsTools = (kind: NodeKind): boolean =>
+  kind === "agentic" || kind === "script"
+
+// readsMapping: the steps whose work reads the input mapping. The others read
+// what they need from their own fields.
+const readsMapping = (kind: NodeKind): boolean =>
+  runsTools(kind) || kind === "decision"
 
 const AUTO_COST_LABEL = "Cost depends on the model Auto picks"
 
@@ -581,15 +601,17 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     goal: callsAModel(s.kind) ? s.goal : "",
     script: s.kind === "script" ? s.script : "",
     model: s.model.trim(),
-    // A decision makes one model call with no tools.
-    allowedTools: s.kind === "decision" ? [] : csv(s.allowedTools),
-    autoApproveTools: s.kind === "decision" ? [] : csv(s.autoApproveTools),
+    allowedTools: runsTools(s.kind) ? csv(s.allowedTools) : [],
+    autoApproveTools: runsTools(s.kind) ? csv(s.autoApproveTools) : [],
     outputKey: resultKey(s),
     outputSchema:
       callsAModel(s.kind) && s.outputSchema ? s.outputSchema : undefined,
     suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
     // A question has no fields here either; it goes back as it was loaded.
-    control: isControlKind(s.kind) || s.kind === "ask" ? s.control : null,
+    control:
+      isControlKind(s.kind) || s.kind === "ask"
+        ? trimmedSources(s.control)
+        : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
   }
@@ -1275,7 +1297,11 @@ function validateGraphNode(
 }
 
 // nodeSummary is the one-line description shown on a canvas node card.
-function nodeSummary(s: StepForm): string {
+function nodeSummary(
+  s: StepForm,
+  t: TranslateFn,
+  workflowName: (id: string) => string | undefined
+): string {
   switch (s.kind) {
     case "agentic":
       return s.goal
@@ -1288,9 +1314,7 @@ function nodeSummary(s: StepForm): string {
     case "fanout":
       return s.control?.subGoal || "Runs a sub-goal over each item"
     case "subrecipe":
-      return s.control?.recipeId
-        ? `Calls workflow ${s.control.recipeId}`
-        : "Calls another workflow"
+      return calledWorkflowText(s.control?.recipeId, t, workflowName)
     default:
       return ""
   }
@@ -1446,6 +1470,8 @@ export const RecipeForm: Component<{
   // (WorkflowEditor). Hides the chrome (header, name, generate/templates, save
   // bar) and disables internal autosave; the parent reads `onReady`.
   embedded?: boolean
+  // The workflow being edited, when the parent saves it: it can't call itself.
+  ownRecipeId?: string
   // Called once with the imperative handle when embedded.
   onReady?: (handle: RecipeFormHandle) => void
 }> = (props) => {
@@ -1950,6 +1976,17 @@ export const RecipeForm: Component<{
     })
   }
 
+  // The workflows that Sub-workflow steps call or could call.
+  const callsWorkflows = createMemo(() =>
+    f.steps.some((s) => s.kind === "subrecipe")
+  )
+  const directory = createWorkflowDirectory(() =>
+    f.steps.flatMap((s) =>
+      s.kind === "subrecipe" ? [s.control?.recipeId?.trim() ?? ""] : []
+    )
+  )
+  const ownRecipeId = () => props.recipe?.id ?? props.ownRecipeId
+
   const validationError = createMemo<string | null>(() => {
     // The parent owns the name when embedded, so don't block on it here.
     if (!props.embedded && !f.name.trim()) return "Recipe name is required."
@@ -1963,12 +2000,31 @@ export const RecipeForm: Component<{
         return `${label}: a decision needs the question it answers.`
       if (s.kind === "script" && !s.script.trim())
         return `${label}: a script is required.`
-      if (s.inputMapping.trim()) {
+      if (readsMapping(s.kind) && s.inputMapping.trim()) {
         try {
           JSON.parse(s.inputMapping)
         } catch {
           return `${label}: input mapping must be valid JSON.`
         }
+      }
+      if (s.kind === "subrecipe") {
+        const called = knownWorkflow(
+          directory.find(s.control?.recipeId?.trim())
+        )
+        const missing = called
+          ? missingSubWorkflowInputs(
+              s.control,
+              called,
+              f.steps.flatMap((o) => (o.key === s.key ? [] : [resultKey(o)]))
+            )
+          : []
+        if (missing.length > 0)
+          return t(
+            msg(
+              "{{name}}: the workflow it calls needs a value for “{{input}}”."
+            ),
+            { name: label, input: inputLabel(missing[0]) }
+          )
       }
       if (s.condition.enabled) {
         if (!s.condition.key.trim())
@@ -1988,7 +2044,7 @@ export const RecipeForm: Component<{
     const graphErr = validateRecipeGraph(
       spec.steps,
       spec.edges,
-      props.recipe?.id,
+      ownRecipeId(),
       t
     )
     if (graphErr) return graphErr.message
@@ -2242,7 +2298,11 @@ export const RecipeForm: Component<{
         key: s.key,
         kind: s.kind,
         name: s.name.trim() || "Untitled step",
-        summary: nodeSummary(s),
+        summary: nodeSummary(
+          s,
+          t,
+          (id) => knownWorkflow(directory.find(id))?.name
+        ),
         outputKey: resultKey(s) || undefined,
         ifLabel: conditionLabel(s.condition, t) || undefined,
         // The card has room for one short line; the full sentence is its tooltip.
@@ -3000,6 +3060,10 @@ export const RecipeForm: Component<{
           </div>
         </Show>
 
+        <Show when={callsWorkflows()}>
+          <directory.Source />
+        </Show>
+
         <div
           ref={(el: HTMLDivElement) => {
             flowEl = el
@@ -3084,6 +3148,8 @@ export const RecipeForm: Component<{
                 outgoing={f.edges.filter((e) => e.from === sel.key)}
                 stepChoices={branchChoices(sel.key)}
                 contextKeys={allContextKeys()}
+                directory={directory}
+                ownRecipeId={ownRecipeId()}
                 onAddBranch={(to) =>
                   connectEdge(
                     sel.key,
@@ -3205,6 +3271,9 @@ const StepInspector: Component<{
   outgoing: EdgeForm[]
   stepChoices: StepChoice[]
   contextKeys: string[]
+  // What a Sub-workflow step can call, and the workflow being edited.
+  directory: WorkflowDirectory
+  ownRecipeId?: string
   onAddBranch: (to: string) => void
   onUpdateBranch: (to: string, patch: Partial<EdgeForm>) => void
   onRetargetBranch: (oldTo: string, newTo: string) => void
@@ -3396,8 +3465,14 @@ const StepInspector: Component<{
         </Show>
 
         <Show when={s().kind === "subrecipe"}>
-          <SubrecipeControlFields
+          <SubWorkflowFields
             control={s().control}
+            directory={props.directory}
+            ownRecipeId={props.ownRecipeId}
+            priorKeys={props.priorKeys}
+            contextKeys={props.contextKeys}
+            selectClass={selectClass}
+            optionClass={optionClass}
             onChange={(c) => props.onField("control", c)}
           />
         </Show>
@@ -3509,7 +3584,7 @@ const StepInspector: Component<{
           onChange={(c) => props.onField("condition", c)}
         />
 
-        <Show when={props.priorKeys.length > 0}>
+        <Show when={readsMapping(s().kind) && props.priorKeys.length > 0}>
           <Field
             label="Input mapping (optional)"
             hint={`JSON {localName: priorOutputKey}. Available keys: ${props.priorKeys.join(", ")}. Omit to pass all prior outputs.`}
@@ -3546,8 +3621,7 @@ const StepInspector: Component<{
           </p>
         </Show>
 
-        {/* A decision makes one model call with no tools. */}
-        <Show when={s().kind !== "decision"}>
+        <Show when={runsTools(s().kind)}>
           <StepTools
             allowed={s().allowedTools}
             autoApprove={s().autoApproveTools}
@@ -4064,60 +4138,6 @@ const FanoutControlFields: Component<{
           )}
         </Field>
       </div>
-    </div>
-  )
-}
-
-// SubrecipeControlFields edits a subrecipe node's target recipe id (input/output
-// maps are preserved but edited as JSON for now).
-const SubrecipeControlFields: Component<{
-  control: NodeControl | null
-  onChange: (c: NodeControl) => void
-}> = (props) => {
-  const c = () => props.control ?? {}
-  return (
-    <div class="flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-2">
-      <Field
-        label="Workflow to call"
-        hint="The id of another of your workflows (same owner)."
-      >
-        {(id) => (
-          <input
-            id={id}
-            class={selectClass}
-            value={c().recipeId ?? ""}
-            onInput={(e) =>
-              props.onChange(
-                mergeControl(props.control, {
-                  recipeId: e.currentTarget.value,
-                })
-              )
-            }
-          />
-        )}
-      </Field>
-      <Field
-        label="Input map (JSON: childInput → parentKey)"
-        hint='e.g. {"topic":"inputs.topic"}'
-      >
-        {(id) => (
-          <input
-            id={id}
-            class={selectClass}
-            value={c().inputMap ? JSON.stringify(c().inputMap) : ""}
-            onInput={(e) => {
-              try {
-                const m = e.currentTarget.value
-                  ? JSON.parse(e.currentTarget.value)
-                  : undefined
-                props.onChange(mergeControl(props.control, { inputMap: m }))
-              } catch {
-                // ignore until valid JSON
-              }
-            }}
-          />
-        )}
-      </Field>
     </div>
   )
 }

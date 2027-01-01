@@ -1,3 +1,4 @@
+import { calledWorkflowText } from "@/components/recipes/recipeLabels"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { goalWithInputLabels } from "@/components/workflows/workflowInputs"
 import {
@@ -1616,7 +1617,8 @@ type TranslateFn = ReturnType<typeof useT>
 function recipeStepSummary(
   s: RecipeStep,
   t: TranslateFn,
-  inputs: Recipe["inputSchema"] = []
+  inputs: Recipe["inputSchema"] = [],
+  workflowName?: (id: string) => string | undefined
 ): string {
   switch (s.kind) {
     case "agentic":
@@ -1632,9 +1634,7 @@ function recipeStepSummary(
     case "fanout":
       return s.control?.subGoal || t(msg("Runs a sub-goal over each item"))
     case "subrecipe":
-      return s.control?.recipeId
-        ? t(msg("Runs workflow {{id}}"), { id: s.control.recipeId })
-        : t(msg("Runs another workflow"))
+      return calledWorkflowText(s.control?.recipeId, t, workflowName)
     default:
       return ""
   }
@@ -1645,13 +1645,14 @@ function recipeStepSummary(
 // editor does (edge ids are carried through so a run's taken-path highlights).
 export function recipeToCanvasNodes(
   recipe: Recipe,
-  t: TranslateFn
+  t: TranslateFn,
+  workflowName?: (id: string) => string | undefined
 ): CanvasNodeVM[] {
   return (recipe.steps ?? []).map((s) => ({
     key: s.id,
     kind: s.kind,
     name: s.name || t(msg("Untitled step")),
-    summary: recipeStepSummary(s, t, recipe.inputSchema),
+    summary: recipeStepSummary(s, t, recipe.inputSchema, workflowName),
     outputKey: s.outputKey || undefined,
     ifLabel: conditionText(s.condition, t) || undefined,
     perItem: s.kind === "fanout",

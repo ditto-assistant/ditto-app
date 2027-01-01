@@ -58,6 +58,12 @@ vi.mock("@/hooks/useRecipes", () => ({
   useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   // The executor's fallback model. It must not be shown as what an unset step
   // runs on: that step runs on Auto.
+  useRecipesList: () => ({
+    data: { recipes: [] },
+    isSuccess: true,
+    isError: false,
+  }),
+  useRecipe: () => ({ isSuccess: false, error: null }),
   useRecipeTools: () => ({
     data: { tools: [], defaultModel: "google/gemini-2.5-flash" },
     isSuccess: true,
