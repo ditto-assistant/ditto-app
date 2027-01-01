@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Return to your changes in Customize",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep focus on the control you were editing",
+          "description": "After choosing Keep editing in Customize, focus now returns to the control you were using, even while the drawer is sliding back into view."
+        }
+      ]
+    },
+    {
+      "title": "Run workflows with your answers",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use the values entered in Run now",
+          "description": "Workflows now use the answers you enter in the Run now form. Invalid numbers stop the run with a message, and a cleared answer tells you which usual value the run will use. You can also leave yes-or-no questions unanswered."
+        }
+      ]
+    }
+  ]
+}

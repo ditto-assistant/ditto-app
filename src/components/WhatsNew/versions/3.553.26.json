@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent skills saved in other places",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve skills when saving an agent",
+          "description": "Saving changes to an agent’s skills no longer removes skills you saved elsewhere."
+        }
+      ]
+    }
+  ]
+}

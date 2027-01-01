@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent memory navigation steady",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeated navigation when holding Enter",
+          "description": "Holding Enter while opening or leaving an agent’s memory no longer triggers navigation more than once."
+        }
+      ]
+    }
+  ]
+}
