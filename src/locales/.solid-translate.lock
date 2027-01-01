@@ -99537,6 +99537,18 @@
     "This agent, the messages in its main chat and what Ditto remembers from them will be permanently deleted. Its other chats are kept. This can't be undone. To keep everything, archive the agent instead.": {
       "hash": "462639d6977af5b9",
       "source": "This agent, the messages in its main chat and what Ditto remembers from them will be permanently deleted. Its other chats are kept. This can't be undone. To keep everything, archive the agent instead."
+    },
+    "Delete agents from the sidebar": {
+      "hash": "3069d36015239861",
+      "source": "Delete agents from the sidebar"
+    },
+    "Manage your agents": {
+      "hash": "5adaea115060daf1",
+      "source": "Manage your agents"
+    },
+    "You can now delete an agent directly from its menu, alongside the option to archive it.": {
+      "hash": "0781a468f4f224ef",
+      "source": "You can now delete an agent directly from its menu, alongside the option to archive it."
     }
   }
 }

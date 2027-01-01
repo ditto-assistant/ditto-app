@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Delete agents from the sidebar",
+          "description": "You can now delete an agent directly from its menu, alongside the option to archive it."
+        }
+      ]
+    }
+  ]
+}
