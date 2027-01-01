@@ -25,7 +25,7 @@ export const AppInstallStep: Component<{
     try {
       await navigator.clipboard.writeText(props.installUrl)
     } catch {
-      toast.error(t(msg("Couldn't copy the link.")))
+      toast.error(t(msg("Couldn't copy the app link.")))
       return
     }
     setCopied(true)
@@ -36,7 +36,7 @@ export const AppInstallStep: Component<{
   return (
     <div
       role="group"
-      aria-label={t(msg("Install {{name}} first"), { name: props.name })}
+      aria-label={t(msg("First time in this workspace?"))}
       class={cn("min-w-0 rounded-lg bg-muted/45 p-3 sm:p-4", props.class)}
     >
       <p class="text-sm font-semibold text-foreground">
@@ -76,7 +76,7 @@ export const AppInstallStep: Component<{
             <Check class="h-4 w-4" aria-hidden="true" />
           </Show>
           <span aria-live="polite">
-            {copied() ? <T>Link copied</T> : <T>Copy link for an admin</T>}
+            {copied() ? <T>Link copied</T> : <T>Copy link</T>}
           </span>
         </Button>
       </div>

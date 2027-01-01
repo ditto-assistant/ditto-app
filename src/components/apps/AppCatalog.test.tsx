@@ -482,7 +482,7 @@ describe("AppCatalog", () => {
       within(review).getByRole("link", { name: "Install in Notion" })
     ).toHaveAttribute("href", installUrl)
     expect(
-      within(review).getByRole("button", { name: "Copy link for an admin" })
+      within(review).getByRole("button", { name: "Copy link" })
     ).toBeVisible()
     expect(
       within(review).getByRole("button", { name: "Continue to Notion" })
