@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the newest memory edits",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Resolve conflicting edit times reliably",
+          "description": "When device clocks differ, a newer edit to a memory now takes priority over an older version."
+        }
+      ]
+    }
+  ]
+}

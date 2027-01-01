@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay oriented on your to-do board",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to the same place after opening a to-do",
+          "description": "When you come back from a to-do, your search, project, page, open details, scroll position, and focus are restored. If checking a card moves it out of view, focus stays on the board by moving to a nearby card."
+        }
+      ]
+    }
+  ]
+}
