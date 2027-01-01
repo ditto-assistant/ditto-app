@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Show chat mute actions when ready",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Wait for mute status before showing chat actions",
+          "description": "Chat details now wait for Ditto to load the chat's mute setting before showing mute actions, so the controls reflect whether the chat is muted."
+        }
+      ]
+    }
+  ]
+}

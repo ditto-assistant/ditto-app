@@ -97941,6 +97941,30 @@
     "See replies after sending a long message": {
       "hash": "cd95daeeac4c7fc6",
       "source": "See replies after sending a long message"
+    },
+    "Chat details now wait for Ditto to load the chat's mute setting before showing mute actions, so the controls reflect whether the chat is muted.": {
+      "hash": "664d212e7dcaaf25",
+      "source": "Chat details now wait for Ditto to load the chat's mute setting before showing mute actions, so the controls reflect whether the chat is muted."
+    },
+    "Keep launcher search clear": {
+      "hash": "b51a77d83d9128d2",
+      "source": "Keep launcher search clear"
+    },
+    "More room to search in the launcher": {
+      "hash": "9c4342870d8e3313",
+      "source": "More room to search in the launcher"
+    },
+    "Show chat mute actions when ready": {
+      "hash": "364cc72b42a8a5b8",
+      "source": "Show chat mute actions when ready"
+    },
+    "The scope control now sits in the launcher footer, giving your search more room while keeping the scope's color visible.": {
+      "hash": "388a3b1be3933888",
+      "source": "The scope control now sits in the launcher footer, giving your search more room while keeping the scope's color visible."
+    },
+    "Wait for mute status before showing chat actions": {
+      "hash": "c6977dde9aa0dca6",
+      "source": "Wait for mute status before showing chat actions"
     }
   }
 }
