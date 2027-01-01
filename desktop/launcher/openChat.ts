@@ -799,6 +799,15 @@ export async function findProcess(call: Call, app: LauncherApp) {
   return found ? Number(found.pid) : null
 }
 
+/** Whether the person is in the app now. */
+export async function isInFront(call: Call, pid: number) {
+  return rows((await call("list_apps", {})).structuredContent?.apps).some(
+    (row) =>
+      Number(row.pid) === pid &&
+      [row.active, row.is_active, row.frontmost].includes(true)
+  )
+}
+
 /** The app's front window: the one the person last had open. */
 export async function findWindow(call: Call, pid: number) {
   for (const onScreen of [true, false]) {
