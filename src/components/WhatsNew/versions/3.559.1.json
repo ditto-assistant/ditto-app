@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start new chats more smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from affecting a new chat",
+          "description": "Starting a new agent chat while holding Enter no longer triggers another action."
+        }
+      ]
+    }
+  ]
+}

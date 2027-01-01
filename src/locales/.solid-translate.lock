@@ -99549,6 +99549,18 @@
     "You can now delete an agent directly from its menu, alongside the option to archive it.": {
       "hash": "0781a468f4f224ef",
       "source": "You can now delete an agent directly from its menu, alongside the option to archive it."
+    },
+    "Prevent held Enter from affecting a new chat": {
+      "hash": "7725a7ce424b59e7",
+      "source": "Prevent held Enter from affecting a new chat"
+    },
+    "Start new chats more smoothly": {
+      "hash": "3b99fccf03c8e9e7",
+      "source": "Start new chats more smoothly"
+    },
+    "Starting a new agent chat while holding Enter no longer triggers another action.": {
+      "hash": "95caa2ea94369768",
+      "source": "Starting a new agent chat while holding Enter no longer triggers another action."
     }
   }
 }
