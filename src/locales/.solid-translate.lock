@@ -99009,6 +99009,18 @@
     "New rows follow their columns’ alignment, and line breaks in cells stay within the Markdown table. Table cells also have consistent spacing around their text.": {
       "hash": "252fb0dda7808917",
       "source": "New rows follow their columns’ alignment, and line breaks in cells stay within the Markdown table. Table cells also have consistent spacing around their text."
+    },
+    "Keep your place in the Google service picker": {
+      "hash": "18efbbe7d693b585",
+      "source": "Keep your place in the Google service picker"
+    },
+    "Preserve focus and selections while choosing services": {
+      "hash": "fe7f665a1a776dd1",
+      "source": "Preserve focus and selections while choosing services"
+    },
+    "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress.": {
+      "hash": "2c9ffb99678cf76c",
+      "source": "The Google service picker now keeps your keyboard focus and selected services in place as the list updates, so you can continue choosing what to connect without losing your progress."
     }
   }
 }
