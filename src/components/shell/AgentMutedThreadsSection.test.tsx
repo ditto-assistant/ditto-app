@@ -80,6 +80,42 @@ describe("AgentMutedThreadsSection", () => {
     expect(screen.queryByTestId("agent-muted-threads")).toBeNull()
   })
 
+  it.each([
+    ["Muted threads", "No muted threads.", "Couldn't load threads."],
+    [
+      "Audit",
+      "No audit entries yet.",
+      "Something went wrong. Please try again.",
+    ],
+  ])(
+    "shows %s as empty only after a successful retry",
+    async (name, empty, error) => {
+      setFlagOn(true)
+      const audit = name === "Audit"
+      const load = audit ? mocks.listThreadMuteAudit : mocks.listMutedThreads
+      const failed = Promise.withResolvers<{ err: Error }>()
+      mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+      load.mockResolvedValue({ ok: [] }).mockReturnValueOnce(failed.promise)
+      renderSection()
+      if (audit) {
+        await screen.findByText("No muted threads.")
+        fireEvent.click(screen.getByRole("button", { name: "Audit" }))
+      }
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+      expect(screen.queryByText(empty)).toBeNull()
+      expect(screen.getByRole("status")).toHaveTextContent("Loading…")
+      failed.resolve({ err: new Error("Unavailable") })
+      expect(await screen.findByRole("alert")).toHaveTextContent(error)
+      expect(screen.queryByText(empty)).toBeNull()
+      fireEvent.click(
+        screen.getByRole("button", { name: `Retry loading ${name}` })
+      )
+      expect(await screen.findByText(empty)).toBeVisible()
+      expect(load).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole("alert")).toBeNull()
+    }
+  )
+
   it.each(["Audit", "Mute"])("toggles %s only once per Enter press", (name) => {
     setFlagOn(true)
     mocks.listMutedThreads.mockResolvedValue({ ok: [] })
