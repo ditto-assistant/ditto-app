@@ -99241,6 +99241,54 @@
     "Spot to-dos that need attention": {
       "hash": "fe5185f22384e37a",
       "source": "Spot to-dos that need attention"
+    },
+    "Approve inbox and calendar access": {
+      "source": "Approve inbox and calendar access",
+      "hash": "01380fac381278b8"
+    },
+    "Choose what Ditto can read from Google": {
+      "source": "Choose what Ditto can read from Google",
+      "hash": "3cdbd986d0cecae0"
+    },
+    "Holding Enter no longer repeats template actions": {
+      "source": "Holding Enter no longer repeats template actions",
+      "hash": "0b3abf7743cdf6ef"
+    },
+    "Smoother app template setup": {
+      "source": "Smoother app template setup",
+      "hash": "e79b648e0d761984"
+    },
+    "When you connect a Google account, Ditto asks in chat before reading your inbox or calendar. This question also appears when you connect your account during setup.": {
+      "source": "When you connect a Google account, Ditto asks in chat before reading your inbox or calendar. This question also appears when you connect your account during setup.",
+      "hash": "c4c25062136861ad"
+    },
+    "When you hold Enter in the app template dialog, it no longer submits or reopens the template after the first press.": {
+      "source": "When you hold Enter in the app template dialog, it no longer submits or reopens the template after the first press.",
+      "hash": "f8cb81ba860314cf"
+    },
+    "Better images in documents": {
+      "hash": "0ec67afd02c2f462",
+      "source": "Better images in documents"
+    },
+    "Clearer document previews": {
+      "hash": "e14ba60fa4f3d036",
+      "source": "Clearer document previews"
+    },
+    "Keep inline pictures when editing": {
+      "hash": "0849a3192b44b02e",
+      "source": "Keep inline pictures when editing"
+    },
+    "Library document previews now label documents you can't edit as read-only and provide a way to open their source.": {
+      "hash": "0f18270511116795",
+      "source": "Library document previews now label documents you can't edit as read-only and provide a way to open their source."
+    },
+    "Pictures now display correctly when they appear within a line of a document, including in links, lists, headings, quotes, and tables. Saving the document preserves the original Markdown picture.": {
+      "hash": "05480a6111d109b8",
+      "source": "Pictures now display correctly when they appear within a line of a document, including in links, lists, headings, quotes, and tables. Saving the document preserves the original Markdown picture."
+    },
+    "See when a document is read-only": {
+      "hash": "8d175057e94af907",
+      "source": "See when a document is read-only"
     }
   }
 }
