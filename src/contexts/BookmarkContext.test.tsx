@@ -2,9 +2,10 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  createArtifact: vi.fn(async () => undefined),
+  createArtifact: vi.fn(async (_input: object): Promise<void> => undefined),
   openModal: vi.fn(),
   requestMode: vi.fn(),
+  toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }))
 
@@ -13,7 +14,7 @@ vi.mock("@/i18n", () => ({
   useT: () => (text: string) => text,
 }))
 vi.mock("@/lib/toast", () => ({
-  toast: { success: mocks.toastSuccess, error: vi.fn() },
+  toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/lib/haptics", () => ({
@@ -85,5 +86,30 @@ describe("bookmark notice", () => {
     options.action.onClick()
     expect(mocks.requestMode).toHaveBeenCalledWith("bookmarks")
     expect(mocks.openModal).toHaveBeenCalledWith("artifacts", "bookmarks")
+  })
+
+  it.each([
+    [
+      new TypeError("Failed to fetch"),
+      "Couldn't bookmark the message. Check your connection and try again.",
+    ],
+    [new Error("boom"), "Couldn't bookmark the message. Try again."],
+  ])("names the bookmark once when saving fails: %s", async (error, text) => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {})
+    const shown = Promise.withResolvers<void>()
+    mocks.toastError.mockImplementationOnce(() => shown.resolve())
+    mocks.createArtifact.mockRejectedValueOnce(error)
+    render(() => (
+      <BookmarkProvider>
+        <BookmarkButton />
+      </BookmarkProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Bookmark" }))
+
+    await shown.promise
+    expect(mocks.toastError.mock.calls).toEqual([[text]])
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ suppressErrorToast: true })
+    )
   })
 })

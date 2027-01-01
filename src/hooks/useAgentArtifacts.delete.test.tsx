@@ -90,7 +90,15 @@ describe("useDeleteAgentArtifact messages", () => {
 
     mocks.remove.mockRejectedValueOnce(new Error("offline"))
     await expect(renderMutation().mutate(bookmark)).rejects.toThrow("offline")
-    expect(mocks.error).toHaveBeenCalledWith("Couldn't remove the bookmark")
+    expect(mocks.error).toHaveBeenLastCalledWith(
+      "Couldn't remove the bookmark. Try again."
+    )
+
+    mocks.remove.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    await expect(renderMutation().mutate(bookmark)).rejects.toThrow()
+    expect(mocks.error).toHaveBeenLastCalledWith(
+      "Couldn't remove the bookmark. Check your connection and try again."
+    )
   })
 
   it("drops only a file that was really deleted from the opened files", async () => {

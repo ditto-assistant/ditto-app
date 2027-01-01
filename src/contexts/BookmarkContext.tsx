@@ -11,6 +11,7 @@ import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { isConnectionError } from "@/lib/errors"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import type { JSX } from "@solidjs/web"
@@ -39,7 +40,7 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
     () => 100,
     { enabled: () => !isOptimisticAgentId(agentId()) }
   )
-  const createArtifact = useCreateAgentArtifact()
+  const createArtifact = useCreateAgentArtifact({ failOffline: true })
   const deleteArtifact = useDeleteAgentArtifact()
   const modal = useModal()
 
@@ -135,6 +136,8 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
           assistantMessage,
           title: userMessage || assistantMessage || "Saved conversation",
           metadata: { source: "ditto-app" },
+          // The catch below names the bookmark; the default says "file".
+          suppressErrorToast: true,
         })
         toast.success(t(msg("Bookmark saved")), {
           action: {
@@ -144,7 +147,15 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
         })
       } catch (error) {
         console.error("Failed to bookmark:", error)
-        toast.error(t(msg("Failed to bookmark conversation")))
+        toast.error(
+          isConnectionError(error)
+            ? t(
+                msg(
+                  "Couldn't bookmark the message. Check your connection and try again."
+                )
+              )
+            : t(msg("Couldn't bookmark the message. Try again."))
+        )
       }
     }
   }

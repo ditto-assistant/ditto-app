@@ -4722,9 +4722,13 @@
       "hash": "2ca9e0bf3020f662",
       "source": "Failed to archive agent"
     },
-    "Failed to bookmark conversation": {
-      "hash": "1e906495728d432e",
-      "source": "Failed to bookmark conversation"
+    "Couldn't bookmark the message. Check your connection and try again.": {
+      "hash": "0d47934617efb83a",
+      "source": "Couldn't bookmark the message. Check your connection and try again."
+    },
+    "Couldn't bookmark the message. Try again.": {
+      "hash": "28ebaf5285d990d7",
+      "source": "Couldn't bookmark the message. Try again."
     },
     "Failed to cancel queued message": {
       "hash": "c862f4342ecf4d33",
@@ -65086,9 +65090,13 @@
       "hash": "9c9fc0c810455ec4",
       "source": "Bookmark removed"
     },
-    "Couldn't remove the bookmark": {
-      "hash": "40a9b1785ef3a56b",
-      "source": "Couldn't remove the bookmark"
+    "Couldn't remove the bookmark. Check your connection and try again.": {
+      "hash": "aa8cd12fb0c9e621",
+      "source": "Couldn't remove the bookmark. Check your connection and try again."
+    },
+    "Couldn't remove the bookmark. Try again.": {
+      "hash": "b0909f00d41f9368",
+      "source": "Couldn't remove the bookmark. Try again."
     },
     "Bookmark saved": {
       "hash": "8295d8d1d05c41cb",
