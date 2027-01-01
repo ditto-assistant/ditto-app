@@ -14,5 +14,8 @@ export const agentNameTooLong = (name: string): boolean =>
  * An agent's name for use inside a sentence. Names saved before the limit can
  * be hundreds of characters long and would fill the notice or dialog.
  */
-export const agentNameInSentence = (name: string): string =>
-  shortenText(name, MAX_NAME_IN_SENTENCE)
+export const agentNameInSentence = (name: string, suffix = ""): string => {
+  // Preserve the entire distinguishing suffix, even for long namesakes.
+  const room = Math.max(1, MAX_NAME_IN_SENTENCE - [...suffix].length)
+  return shortenText(name, room) + suffix
+}
