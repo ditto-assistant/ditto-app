@@ -60,6 +60,7 @@ export function FilesRightPaneContent(
               onFullscreenChange={props.onFullscreenChange}
               onOpenInLibrary={props.onOpenInLibrary}
               onArtifactResolved={directory.noteOpenedArtifact}
+              folders={directory.knownFolders}
             />
           )}
         </Show>

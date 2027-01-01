@@ -25,7 +25,10 @@ export function focusBesideRow(
     )
 }
 
-/** The same for a change that may leave the row in the list. */
+/**
+ * The same for a change that may leave the row in the list. Asked for from an
+ * open file, focus stays with that file's own button.
+ */
 export function focusRowOrBeside(
   trigger: HTMLElement | undefined
 ): () => HTMLElement | null {
@@ -33,5 +36,6 @@ export function focusRowOrBeside(
     ?.closest("[data-layout-key]")
     ?.getAttribute("data-layout-key")
   const beside = focusBesideRow(trigger)
-  return () => rowMenu(key) || beside()
+  return () =>
+    rowMenu(key) || (!key && trigger?.isConnected ? trigger : beside())
 }

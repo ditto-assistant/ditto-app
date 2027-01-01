@@ -282,6 +282,7 @@ export default function FilesSurface() {
                   backLabel={previewBackLabel()}
                   backText={directory.categoryLabel()}
                   onArtifactResolved={directory.noteOpenedArtifact}
+                  folders={directory.knownFolders}
                   projectActions={
                     <Show
                       when={

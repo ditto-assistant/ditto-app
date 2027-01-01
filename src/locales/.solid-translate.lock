@@ -230,6 +230,14 @@
       "hash": "3c1863d35eba3107",
       "source": "That name is taken"
     },
+    "File type not supported": {
+      "hash": "8ae7419118b2f46d",
+      "source": "File type not supported"
+    },
+    "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT.": {
+      "hash": "1fba27c819d0e24f",
+      "source": "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT."
+    },
     "These agents have too many skills to merge": {
       "hash": "7e872650bf493e61",
       "source": "These agents have too many skills to merge"
