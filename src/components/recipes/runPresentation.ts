@@ -4,6 +4,7 @@ import {
   FAILURE_APP_RECONNECT,
   FAILURE_DECISION_INVALID,
   FAILURE_INSUFFICIENT_BALANCE,
+  FAILURE_NO_PROVIDER,
   FAILURE_OUTPUT_FORMAT,
   FAILURE_WALLET_RESERVED,
   foundNothing,
@@ -911,6 +912,7 @@ export function runFailure(
  */
 export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
   failure.code === FAILURE_OUTPUT_FORMAT ||
+  failure.code === FAILURE_NO_PROVIDER ||
   failure.code === FAILURE_WALLET_RESERVED ||
   failure.code === FAILURE_DECISION_INVALID
 

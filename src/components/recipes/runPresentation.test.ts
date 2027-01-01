@@ -743,6 +743,11 @@ describe("a failed run", () => {
     )
   })
 
+  it("offers to run again when no provider could answer", () => {
+    expect(runAgainFixes({ code: "no_zero_retention_provider" })).toBe(true)
+    expect(runAgainFixes({ code: "app_reconnect_required" })).toBe(false)
+  })
+
   it("takes the reason from the failed step when the run carries none", () => {
     const f = runFailure({ errorMessage: "" }, [
       failed({ failureCode: "output_format", failureReason: REASON }),
