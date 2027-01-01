@@ -645,6 +645,8 @@
   height: 28px;
 }
 .library-folder-copy {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 3px;

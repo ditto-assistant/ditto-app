@@ -98,3 +98,13 @@ describe("V2 folder carousel style contract", () => {
     expect(narrowIconRule).toContain("display: none")
   })
 })
+
+it("keeps long Library folder names and descriptions inside their cards", () => {
+  const library = readFileSync(
+    resolve("src/components/files/Library.css"),
+    "utf8"
+  )
+  const copy = library.match(/\.library-folder-copy\s*\{([^}]*)\}/)?.[1]
+  expect(copy).toContain("max-width: 100%")
+  expect(copy).toContain("overflow-wrap: anywhere")
+})
