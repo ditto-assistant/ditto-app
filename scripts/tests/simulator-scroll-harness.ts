@@ -7775,6 +7775,64 @@ async function main() {
         },
       },
       {
+        // DITTO-5193: a prompt taller than the feed is held by its end, so
+        // both a short and a long reply begin on screen.
+        id: "long-prompt-keeps-reply-on-screen",
+        run: async () => {
+          const notes = Array.from(
+            { length: 60 },
+            (_, index) => `line ${index + 1} of my notes`
+          ).join("\n")
+          const replyStart = () =>
+            page.evaluate(() => {
+              const view = document.querySelector<HTMLElement>(
+                ".messages-scroll-view"
+              )
+              const turn = view?.querySelector<HTMLElement>(
+                ".message-pair[data-latest-turn]"
+              )
+              const prompt = turn?.querySelector(".chat-message-row.is-user")
+              const reply = turn?.querySelector(
+                ".chat-message-row:not(.is-user)"
+              )
+              if (!view || !prompt || !reply)
+                throw new Error("latest turn has no prompt and reply")
+              const box = view.getBoundingClientRect()
+              return {
+                promptHeight: prompt.getBoundingClientRect().height,
+                replyTop: reply.getBoundingClientRect().top - box.top,
+                viewportHeight: box.height,
+              }
+            })
+          const assertOnScreen = (
+            label: string,
+            layout: Awaited<ReturnType<typeof replyStart>>
+          ) => {
+            if (layout.promptHeight <= layout.viewportHeight)
+              throw new Error(`${label}: the prompt fits the feed`)
+            if (
+              layout.replyTop < 0 ||
+              layout.replyTop > layout.viewportHeight * 0.75
+            )
+              throw new Error(
+                `${label}: reply starts ${layout.replyTop.toFixed(1)}px down a ${layout.viewportHeight}px feed`
+              )
+          }
+          await sendMessage(page, `${notes}\nusage footer race`)
+          await page.waitForTimeout(1400)
+          const short = await replyStart()
+          assertOnScreen("short reply", short)
+          await page
+            .locator('[data-streaming="true"]')
+            .waitFor({ state: "hidden", timeout: 15_000 })
+          await sendMessage(page, notes)
+          await page.waitForTimeout(5000)
+          const long = await replyStart()
+          assertOnScreen("long reply", long)
+          return { short, long }
+        },
+      },
+      {
         // A fast short reply must settle cleanly with no collapse jump and
         // without leaving an overly large full-viewport empty buffer below it.
         id: "short-reply-stays-lifted",

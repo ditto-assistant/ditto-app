@@ -403,7 +403,8 @@ html
    full-viewport void. Capped below the live viewport minus the list's actual
    bottom padding so the prompt never clips above the top edge; if a longer
    reply outgrows the viewport, the scroll controller's liftLatest holds the
-   prompt at LIFT_TOP_INSET_PX (12px). */
+   prompt at LIFT_TOP_INSET_PX (12px), or by its end when the prompt itself is
+   too long to leave room for the reply. */
 .messages-list[data-reserve-latest="true"] .message-pair[data-latest-turn] {
   box-sizing: border-box;
   min-height: max(
