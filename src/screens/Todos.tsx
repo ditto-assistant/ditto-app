@@ -2125,7 +2125,9 @@ function IssueEditor(props: { item: Todo }) {
         onClick={begin}
       />
       <Show when={edit()}>
-        <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
+        {/* The focus ring reaches 5px past a field. The space under each label
+            keeps the ring off the words (DITTO-5303). */}
+        <form class="order-last mt-2 w-full space-y-3 text-sm" onSubmit={save}>
           <label class="block">
             <T>To-do title</T>
             <textarea
@@ -2133,7 +2135,7 @@ function IssueEditor(props: { item: Todo }) {
                 titleField = el
               }}
               // Grows with the title, so its first line is never cut off.
-              class="block field-sizing-content max-h-[50vh] min-h-[3.625rem] w-full rounded-md border p-2 wrap-anywhere"
+              class="mt-2 block field-sizing-content max-h-[50vh] min-h-[3.625rem] w-full rounded-md border p-2 wrap-anywhere"
               rows={2}
               value={title()}
               readonly={update.isPending}
@@ -2153,7 +2155,7 @@ function IssueEditor(props: { item: Todo }) {
           <label class="block">
             <T>Description</T>
             <textarea
-              class="block w-full rounded-md border p-2"
+              class="mt-2 block w-full rounded-md border p-2"
               rows={6}
               value={notes()}
               readonly={update.isPending}
@@ -2167,7 +2169,7 @@ function IssueEditor(props: { item: Todo }) {
             <label class="block" for={`todo-due-${todoId}`}>
               <T>Due date</T>
             </label>
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="mt-2 flex flex-wrap items-center gap-2">
               <Input
                 ref={(el) => {
                   dueField = el
