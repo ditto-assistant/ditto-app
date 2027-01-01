@@ -20,6 +20,7 @@ type Row = { id: string; title: string; status: string; position: number }
 const server = vi.hoisted(() => ({
   rows: [] as Row[],
   fail: false,
+  patches: [] as (string | undefined)[],
   // Holds writes until released, to look at the page while one is pending.
   gate: undefined as Promise<void> | undefined,
 }))
@@ -44,6 +45,7 @@ vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
       return schema.parse({})
     }
     if (method === "PATCH") {
+      server.patches.push(init?.body?.status)
       server.rows = server.rows.map((row) =>
         row.id === id ? { ...row, ...init?.body } : row
       )
@@ -117,6 +119,7 @@ beforeEach(async () => {
   setUid("alice")
   flush()
   server.fail = false
+  server.patches = []
   server.gate = undefined
   server.rows = [
     { id: "a", title: "Alpha", status: "open", position: 0 },
@@ -380,6 +383,78 @@ it("stays on the pressed control when the change fails", async () => {
   press("checkbox", "Mark Alpha as done")
   await waitFor(() => expect(notifyError).toHaveBeenCalled())
   expect(focusedName()).toBe("Mark Alpha as done")
+})
+
+const inColumn = (status: string, title: string) =>
+  screen.getByTestId(`todos-section-${status}`).textContent?.includes(title)
+
+it("shows each tick before its save is answered (DITTO-5188)", async () => {
+  const release = holdWrites()
+  press("checkbox", "Mark Alpha as done")
+  press("checkbox", "Mark Bravo as done")
+  for (const title of ["Alpha", "Bravo"]) {
+    const box = screen.getByRole("checkbox", {
+      name: `Mark ${title} as not done`,
+    })
+    expect(box.getAttribute("aria-checked")).toBe("true")
+    // It moves once saved, so a double-click can't press the next card.
+    expect(inColumn("open", title)).toBe(true)
+  }
+  release()
+  await waitFor(() => {
+    expect(inColumn("done", "Alpha")).toBe(true)
+    expect(inColumn("done", "Bravo")).toBe(true)
+  })
+  expect(server.rows.map((row) => row.status)).toEqual(["done", "done", "done"])
+})
+
+it("takes the tick back when the save fails", async () => {
+  const release = holdWrites()
+  server.fail = true
+  vi.mocked(notifyError).mockClear()
+  press("checkbox", "Mark Alpha as done")
+  expect(focusedName()).toBe("Mark Alpha as not done")
+  release()
+  await waitFor(() => expect(focusedName()).toBe("Mark Alpha as done"))
+  expect(notifyError).toHaveBeenCalledTimes(1)
+  expect(inColumn("open", "Alpha")).toBe(true)
+})
+
+it("ends on the last press when the circle is pressed twice", async () => {
+  const release = holdWrites()
+  press("checkbox", "Mark Alpha as done")
+  press("checkbox", "Mark Alpha as not done")
+  expect(focusedName()).toBe("Mark Alpha as done")
+  release()
+  // Saved as done, then as open again.
+  await waitFor(() => expect(server.patches).toEqual(["done", "open"]))
+  await waitFor(() => expect(focusedName()).toBe("Mark Alpha as done"))
+  expect(inColumn("open", "Alpha")).toBe(true)
+})
+
+it("finds a to-do by its words in any order", async () => {
+  submit("QA test 0101 alpha")
+  await screen.findByText("QA test 0101 alpha")
+  const search = screen.getByLabelText("Search to-dos")
+  const card = () => screen.getByText("QA test 0101 alpha").closest("li")
+  type(search, " ALPHA  0101 ")
+  expect(card()?.hidden).toBe(false)
+  expect(screen.queryByText("Bravo")).toBeNull()
+  type(search, "alpha 0102")
+  expect(screen.queryByText("QA test 0101 alpha")).toBeNull()
+})
+
+it("shortens a long title on its card and in the delete dialog", async () => {
+  const title = "many words in one title ".repeat(80).trim()
+  submit(title)
+  const text = await screen.findByText(title)
+  expect(text.className).toContain("line-clamp-6")
+  press("button", `Details for ${title}`)
+  expect(text.className).not.toContain("line-clamp-6")
+  press("button", `Delete ${title}`)
+  const quoted = await screen.findByText(/will be permanently deleted/)
+  expect(quoted.textContent).toMatch(/^“many words .*…” will be/)
+  expect(quoted.textContent!.length).toBeLessThan(220)
 })
 
 const parentMenu = () => screen.getByLabelText<HTMLSelectElement>("Parent epic")

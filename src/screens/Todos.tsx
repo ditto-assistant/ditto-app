@@ -4,6 +4,7 @@ import { TodoAudit } from "./TodoAudit"
 import { submitOnModEnter, TodoActivityEntry } from "./TodoActivityEntry"
 import { pressedControl, useFocusHold } from "./todoFocus"
 import { useAddQueue } from "./todoAddQueue"
+import { useStatusSaves } from "./todoStatusSaves"
 import { cn } from "@/lib/cn"
 import { PRIORITY_LABELS } from "./todoEvent"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
@@ -63,6 +64,7 @@ import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { todoLinkRefusal } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
+import { shortenText } from "@/lib/shortenText"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -120,6 +122,9 @@ function dueLabel(dueAt: string | undefined): string {
   // Formatting it in UTC put it on the previous day east of Greenwich.
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
+
+/** Longest title quoted in the delete dialog, whose buttons must stay in view. */
+const MAX_TITLE_IN_DIALOG = 100
 
 const cardId = (id: string) => `todo-card-${id}`
 const cardCheckbox = (id: string) =>
@@ -346,25 +351,29 @@ function Board(props: {
             (i.projectKey || "LIFE").startsWith(key())))
     )
   )
-  const visible = createMemo(() =>
-    items().filter(
-      (i) =>
-        (!project() ||
-          project() === "+" ||
-          (i.projectKey || "LIFE") === project()) &&
-        [
-          i.key,
-          i.title,
-          i.notes,
-          i.source?.provider,
-          i.source?.author,
-          i.source && originalIssue(i.source)?.ref,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(filter().trim().toLowerCase())
-    )
-  )
+  // Every typed word must be there, in any order.
+  const visible = createMemo(() => {
+    const words = filter().toLowerCase().split(/\s+/)
+    return items().filter((i) => {
+      if (
+        project() &&
+        project() !== "+" &&
+        (i.projectKey || "LIFE") !== project()
+      )
+        return false
+      const text = [
+        i.key,
+        i.title,
+        i.notes,
+        i.source?.provider,
+        i.source?.author,
+        i.source && originalIssue(i.source)?.ref,
+      ]
+        .join(" ")
+        .toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+  })
   const missing = () =>
     !!props.issue &&
     (malformed ||
@@ -392,6 +401,9 @@ function Board(props: {
   const canAdd = () =>
     props.writable && !props.issue && opened() && !todos.isError
   const update = useUpdateTodo()
+  const statusSaves = useStatusSaves((id, status) =>
+    update.mutate({ id, patch: { status } })
+  )
   // Its own page has nothing left to show once it is deleted.
   const remove = useDeleteTodo(() => {
     if (!left && props.issue) props.onBack()
@@ -536,13 +548,10 @@ function Board(props: {
   const setStatus = async (item: Todo, status: TodoStatus) => {
     const { id } = item
     const near = cardsNear(item)
-    try {
-      await update.mutate({ id, patch: { status } })
-    } catch {
-      return // notifyError in the hook shows the reason.
-    }
+    const saved = await statusSaves.set(id, status)
+    if (!saved) return
     // The card is drawn again in its new column.
-    holdFocusOnCard(status === "dropped" && !props.issue ? near : [id, ...near])
+    holdFocusOnCard(saved === "dropped" && !props.issue ? near : [id, ...near])
   }
 
   // Deleting is permanent and takes the to-dos under an epic with it.
@@ -576,7 +585,8 @@ function Board(props: {
     )
   }
   const confirmDelete = (item: Todo) => {
-    const { id, title } = item
+    const { id } = item
+    const title = shortenText(item.title, MAX_TITLE_IN_DIALOG)
     showConfirmationDialog({
       title: t(msg("Delete this to-do?")),
       content: deleteWarning(title, deletedWith(item)),
@@ -606,6 +616,7 @@ function Board(props: {
       hidden={!matches().has(item().id)}
       onDraftChange={markDraft}
       item={item()}
+      wanted={statusSaves.wanted(item().id)}
       writable={editable()}
       childrenCount={childrenCount(item())}
       under={under()}
@@ -1146,7 +1157,7 @@ function ChildLink(props: { item: TodoRef; href: string }) {
         />
         <span
           class={[
-            "min-w-0 flex-1 wrap-anywhere",
+            "min-w-0 flex-1 wrap-anywhere line-clamp-6",
             { "text-muted-foreground line-through": closed() },
           ]}
         >
@@ -1170,6 +1181,8 @@ function TodoCard(props: {
   onDraftChange: (id: string, active: boolean) => void
   alias: string
   item: Todo
+  /** The status just pressed, until it is saved. */
+  wanted?: TodoStatus
   graph: string
   detail: boolean
   writable: boolean
@@ -1217,6 +1230,10 @@ function TodoCard(props: {
   const done = () => todoColumn(props.item.status) === "done"
   const doing = () => todoColumn(props.item.status) === "doing"
   const dropped = () => todoColumn(props.item.status) === "dropped"
+  // The circle and title show a press at once. The actions below wait for the
+  // save, so the pressed one doesn't go away under the pointer.
+  const shown = () => props.wanted ?? todoColumn(props.item.status)
+  const ticked = () => shown() === "done"
   const openLinkForm = () => {
     setLinkProblem(undefined)
     setLinking(true)
@@ -1276,9 +1293,9 @@ function TodoCard(props: {
           type="button"
           role="checkbox"
           disabled={!props.writable}
-          aria-checked={done() ? "true" : "false"}
+          aria-checked={ticked() ? "true" : "false"}
           aria-label={
-            done()
+            ticked()
               ? t(msg("Mark {{title}} as not done"), {
                   title: props.item.title,
                 })
@@ -1286,14 +1303,14 @@ function TodoCard(props: {
           }
           class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:h-6 sm:w-6"
           onKeyDown={preventRepeatedEnter}
-          onClick={() => props.onStatus(done() ? "open" : "done")}
+          onClick={() => props.onStatus(ticked() ? "open" : "done")}
         >
           <TodoGlyph
-            name={done() ? "done" : doing() ? "doing" : "open"}
+            name={ticked() ? "done" : shown() === "doing" ? "doing" : "open"}
             class={
-              done()
+              ticked()
                 ? "size-5 text-emerald-600"
-                : doing()
+                : shown() === "doing"
                   ? "size-5 text-blue-500"
                   : "size-5 text-muted-foreground"
             }
@@ -1305,7 +1322,10 @@ function TodoCard(props: {
               class={[
                 "flex-1 min-w-0 pt-0.5 text-sm font-medium wrap-anywhere",
                 {
-                  "text-muted-foreground line-through": done() || dropped(),
+                  "text-muted-foreground line-through":
+                    ticked() || shown() === "dropped",
+                  // The whole title is one press away, under Details.
+                  "line-clamp-6": !expanded(),
                 },
               ]}
             >

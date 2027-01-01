@@ -1,3 +1,5 @@
+import { shortenText } from "./shortenText"
+
 /** Longest agent name the backend accepts (MaxChatAgentNameRunes), in characters. */
 export const MAX_AGENT_NAME_LENGTH = 100
 
@@ -12,11 +14,5 @@ export const agentNameTooLong = (name: string): boolean =>
  * An agent's name for use inside a sentence. Names saved before the limit can
  * be hundreds of characters long and would fill the notice or dialog.
  */
-export const agentNameInSentence = (name: string): string => {
-  const characters = [...name]
-  if (characters.length <= MAX_NAME_IN_SENTENCE) return name
-  return `${characters
-    .slice(0, MAX_NAME_IN_SENTENCE - 1)
-    .join("")
-    .trimEnd()}…`
-}
+export const agentNameInSentence = (name: string): string =>
+  shortenText(name, MAX_NAME_IN_SENTENCE)
