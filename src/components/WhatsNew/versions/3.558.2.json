@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect to Discord more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid blocks during Discord sign-in",
+          "description": "QR sign-in and Discord requests in Ditto Desktop are more reliable, helping you connect when Discord's security checks would otherwise block the connection."
+        }
+      ]
+    }
+  ]
+}
