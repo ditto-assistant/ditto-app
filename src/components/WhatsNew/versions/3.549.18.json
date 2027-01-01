@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep mute controls within reach",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reach mute controls on narrow screens",
+          "description": "Mute controls for agent conversations now stay easier to reach on narrow screens."
+        }
+      ]
+    }
+  ]
+}

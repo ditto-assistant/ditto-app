@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep replies in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See replies after sending a long message",
+          "description": "After you send a long message, chat now keeps more of the reply visible instead of placing it below the screen."
+        }
+      ]
+    }
+  ]
+}
