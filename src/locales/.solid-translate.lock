@@ -99385,6 +99385,26 @@
     "Keep schedule fields blank until you fill them in": {
       "hash": "995e1fc41170dc32",
       "source": "Keep schedule fields blank until you fill them in"
+    },
+    "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one.": {
+      "source": "Choose T3 Code in the launcher and send a prompt to start a thread in a project or continue an existing one.",
+      "hash": "ec759117433c8ae6"
+    },
+    "Start or continue T3 Code chats from the launcher": {
+      "source": "Start or continue T3 Code chats from the launcher",
+      "hash": "711bba16b43811e9"
+    },
+    "Choose a listed chat in the launcher to open its app and go straight to the chat, even if the app was closed or had no window. Saved chat pictures remain visible while the app is closed.": {
+      "hash": "18fd28012545ec17",
+      "source": "Choose a listed chat in the launcher to open its app and go straight to the chat, even if the app was closed or had no window. Saved chat pictures remain visible while the app is closed."
+    },
+    "Open chats even when their app is closed": {
+      "hash": "725f2515c9498890",
+      "source": "Open chats even when their app is closed"
+    },
+    "Open chats from the launcher": {
+      "hash": "875fab46e03c677c",
+      "source": "Open chats from the launcher"
     }
   }
 }
