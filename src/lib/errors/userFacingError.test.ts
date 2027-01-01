@@ -789,6 +789,19 @@ describe("chat app connect refusals", () => {
     )
   })
 
+  it("doesn't ask for a retry when the app's sign-in isn't set up", () => {
+    const ue = toUserFacingError(
+      refusal(503, {
+        code: "connector_oauth_not_configured",
+        message: "Signing in to this app is not set up yet.",
+      })
+    )
+    expect(ue.message).toBe("This app can't be connected right now.")
+    expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(true)
+    expect(ue.referenceId).toBe("req-ditto-1965")
+  })
+
   it("says how many minutes Telegram wants the person to wait", () => {
     const ue = toUserFacingError(
       refusal(429, {
