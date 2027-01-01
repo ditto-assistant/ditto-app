@@ -337,6 +337,7 @@ import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { manualModelAccess } from "@/api/billingResources"
 import { useSavedKeys } from "@/hooks/useKeyStorage"
+import { useAgentModel } from "@/hooks/useAgentModel"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -1746,13 +1747,39 @@ export default function SendMessage(props: SendMessageProps) {
     // remains fail closed in useFusionModels above; execution is server-gated.
     enabled: () =>
       (modelBilling.snapshot() === undefined || modelAccess() === "all") &&
+      // An agent with its own model runs on that model, not on Fusion.
+      !agentModel.ownModel() &&
       storedFusion.enabled(),
   }
   const { enterKeyBehavior } = useEnterKeyBehavior()
-  // Reactive model name — keep as primitive for proper SolidJS reactivity
+  const {
+    activeThreadId,
+    setActiveThreadId,
+    registerThreadMetadata,
+    applyThreadTitle,
+    sessions: threadSessions,
+    sidebarAgents,
+    isPending: threadsDirectoryPending,
+  } = useThreads()
+  // The chat whose agent answers here. A code task and a temporary chat have
+  // no agent model, and an agent still being created has none yet.
+  const agentModelTarget = createMemo(() => {
+    const kgId = activeKgID()
+    if (kgId === undefined || !activeGraph().ready) return null
+    if (codeChromeActive() || temporaryComposerActive()) return null
+    const threadId =
+      pendingAgentThread()?.agentId ??
+      activeThreadId() ??
+      newThreadDraftAgentID() ??
+      MAIN_SESSION_ID
+    return isOptimisticAgentId(threadId) ? null : { threadId, kgId }
+  })
+  const agentModel = useAgentModel(agentModelTarget)
+  // Reactive model name — keep as primitive for proper SolidJS reactivity.
+  // An agent's own model is what its turns run on, whatever the account's is.
   const currentModelName = () => {
     if (preferences.isLoading || preferences.isError) return undefined
-    return preferences.preferences?.mainModel
+    return agentModel.ownModel() ?? preferences.preferences?.mainModel
   }
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
@@ -1770,12 +1797,16 @@ export default function SendMessage(props: SendMessageProps) {
         currentModelName(),
         currentModelQuery.isError,
         preferences.isPending,
+        // This replaces the account's model, so an agent's own failing to
+        // load is no reason for it.
+        !!agentModel.ownModel(),
       ] as const,
-    ([modelName, isModelError, isPrefsPending]) => {
+    ([modelName, isModelError, isPrefsPending, isAgentModel]) => {
       if (
         !modelName ||
         !isModelError ||
         isPrefsPending ||
+        isAgentModel ||
         modelName === DEFAULT_PREFERENCES.mainModel ||
         // Auto is not a catalog model. A failure to load its details is the
         // base model's catalog failing, not a reason to take the user off Auto.
@@ -2027,15 +2058,6 @@ export default function SendMessage(props: SendMessageProps) {
     settleUnstartedRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
-  const {
-    activeThreadId,
-    setActiveThreadId,
-    registerThreadMetadata,
-    applyThreadTitle,
-    sessions: threadSessions,
-    sidebarAgents,
-    isPending: threadsDirectoryPending,
-  } = useThreads()
 
   /**
    * Asks the backend to name a brand-new thread from its opening prompt and
@@ -13074,6 +13096,7 @@ export default function SendMessage(props: SendMessageProps) {
                               presentation="drawer"
                               onClose={closeModelSwitch}
                               returnFocusTo={modelSwitchReturnFocusTo()}
+                              agent={agentModelTarget()}
                             />
                           </Loading>
                         </OptionalLazyBoundary>
@@ -13848,6 +13871,7 @@ export default function SendMessage(props: SendMessageProps) {
               isOpen
               onClose={closeModelSwitch}
               returnFocusTo={modelSwitchReturnFocusTo()}
+              agent={agentModelTarget()}
             />
           </Loading>
         </OptionalLazyBoundary>

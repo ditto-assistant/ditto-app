@@ -21422,6 +21422,7 @@
   "This is taking longer than usual. It's still going, so there's no need to press again.": "这次耗时比平时更长，但仍在进行中——无需再次点击。",
   "This is what Ditto knows about you right now, and it uses it in every chat. Correct anything that's wrong, or remove it.": "以下是 Ditto 目前了解的关于你的信息，它会在每次聊天中使用这些信息。如有错误，请更正或删除。",
   "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept.": "这是提供商的说法。Ditto 不会自行核实，也无法确认提示是否会被保留。",
+  "This is your account default. Changing it affects every agent that has no model of its own.": "这是你的账户默认设置。更改后会影响所有没有单独设置模型的代理。",
   "This is your only way to sign in": "这是你唯一的登录方式",
   "This isn't a web address. Try one like example.com/page.": "这不是网址。请输入类似 example.com/page 的网址。",
   "This isn't available on your account yet.": "你的账户目前还无法使用此功能。",

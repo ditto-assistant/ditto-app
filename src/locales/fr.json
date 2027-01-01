@@ -21422,6 +21422,7 @@
   "This is taking longer than usual. It's still going, so there's no need to press again.": "Cela prend plus de temps que d’habitude. L’opération est toujours en cours — inutile d’appuyer à nouveau.",
   "This is what Ditto knows about you right now, and it uses it in every chat. Correct anything that's wrong, or remove it.": "Voici ce que Ditto sait actuellement à votre sujet et utilise dans chaque conversation. Corrigez toute information incorrecte ou supprimez-la.",
   "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept.": "C'est ce qu'indique le fournisseur. Ditto ne le vérifie pas lui-même et ne peut pas confirmer si les prompts sont conservés ou non.",
+  "This is your account default. Changing it affects every agent that has no model of its own.": "Il s'agit de la valeur par défaut de votre compte. La modifier affecte tous les agents qui n'ont pas leur propre modèle.",
   "This is your only way to sign in": "C’est votre seul moyen de vous connecter",
   "This isn't a web address. Try one like example.com/page.": "Ce n’est pas une adresse web. Essayez une adresse comme example.com/page.",
   "This isn't available on your account yet.": "Cette fonctionnalité n'est pas encore disponible sur votre compte.",

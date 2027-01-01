@@ -24,6 +24,7 @@ import { AutoModelControl } from "@/components/model-preferences/AutoModelContro
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
 import { Button } from "@/components/ui/button"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { AGENT_MODEL_QUERY_KEY } from "@/hooks/useAgentModel"
 import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -43,8 +44,6 @@ import { queryData } from "@/lib/queryData"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { isTEEModel, isTEEModelId } from "@/lib/tee"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-
-export const AGENT_MODEL_QUERY_KEY = "agentModel"
 
 function preventRepeatedEnter(event: KeyboardEvent) {
   if (event.key === "Enter" && event.repeat && !isComposingKey(event))
