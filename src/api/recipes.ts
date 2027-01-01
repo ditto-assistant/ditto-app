@@ -555,6 +555,12 @@ export const RecipeListResponseSchema = z.object({
 /** The step did its work, but its answer couldn't be put in its output shape. */
 export const FAILURE_OUTPUT_FORMAT = "output_format"
 
+/**
+ * No AI provider that doesn't store data could answer any part of a fan-out
+ * step. Nothing in the workflow needs fixing.
+ */
+export const FAILURE_NO_PROVIDER = "no_zero_retention_provider"
+
 /** Credits were temporarily held by another running task; waiting and retrying fixes it. */
 export const FAILURE_WALLET_RESERVED = "wallet_funds_reserved"
 
