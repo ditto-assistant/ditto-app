@@ -99525,6 +99525,18 @@
     "QR sign-in and Discord requests in Ditto Desktop are more reliable, helping you connect when Discord's security checks would otherwise block the connection.": {
       "hash": "065ff66a51256a2e",
       "source": "QR sign-in and Discord requests in Ditto Desktop are more reliable, helping you connect when Discord's security checks would otherwise block the connection."
+    },
+    "Delete agent": {
+      "hash": "602cc4da981d5dad",
+      "source": "Delete agent"
+    },
+    "This agent, its messages and what Ditto remembers from them will be permanently deleted. This can't be undone. To keep them, archive the agent instead.": {
+      "hash": "0f86c5843cfba077",
+      "source": "This agent, its messages and what Ditto remembers from them will be permanently deleted. This can't be undone. To keep them, archive the agent instead."
+    },
+    "This agent, the messages in its main chat and what Ditto remembers from them will be permanently deleted. Its other chats are kept. This can't be undone. To keep everything, archive the agent instead.": {
+      "hash": "462639d6977af5b9",
+      "source": "This agent, the messages in its main chat and what Ditto remembers from them will be permanently deleted. Its other chats are kept. This can't be undone. To keep everything, archive the agent instead."
     }
   }
 }
