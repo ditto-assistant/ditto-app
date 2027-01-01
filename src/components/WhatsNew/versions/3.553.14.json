@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Smoother settings and chat history",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep account details and settings in place",
+          "description": "Holding a key while revealing an email or navigating mobile Settings no longer causes the email to reappear or switches sections unexpectedly."
+        },
+        {
+          "type": "improved",
+          "title": "Load older messages more clearly",
+          "description": "Chat now shows when older messages are loading and gets you to them faster."
+        }
+      ]
+    }
+  ]
+}
