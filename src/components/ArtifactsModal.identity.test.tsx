@@ -2,10 +2,13 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { DittoHTTPError } from "@/types/errors"
 import {
+  artifactSelectionIsGone,
   ArtifactTreeList,
   type ArtifactTreeNode,
   artifactWorkspaceOptions,
+  getBookmarkTitle,
   type SavedItem,
   SavedItemFlatList,
 } from "./ArtifactsModal"
@@ -181,5 +184,45 @@ describe("artifact list identity", () => {
         artifact: expect.objectContaining({ revision: 2 }),
       })
     )
+  })
+})
+
+describe("bookmarks in the Files list", () => {
+  const bookmark = (title: string, metadata: Record<string, unknown>) =>
+    ({
+      ...artifact("bookmark", title, 1),
+      metadata: { conversationId: "pair-1", ...metadata },
+    }) as AgentArtifact
+
+  it("shows a renamed bookmark's new name, not its message", () => {
+    expect(
+      getBookmarkTitle(bookmark("Trip plan", { userMessage: "Plan my trip" }))
+    ).toBe("Trip plan")
+  })
+
+  it("shows the message when the title is only the conversation id", () => {
+    expect(
+      getBookmarkTitle(bookmark("pair-1", { assistantMessage: "Here you go" }))
+    ).toBe("Here you go")
+    expect(getBookmarkTitle(bookmark("  ", {}))).toBe("Saved conversation")
+  })
+})
+
+describe("a remembered file that was deleted", () => {
+  const settled = { isFetching: false, hasContent: false }
+
+  it("is given up only on a settled 404 with nothing on screen", () => {
+    const missing = new DittoHTTPError(404, "missing")
+    expect(artifactSelectionIsGone({ ...settled, error: missing })).toBe(true)
+    expect(
+      artifactSelectionIsGone({ ...settled, error: missing, isFetching: true })
+    ).toBe(false)
+    expect(
+      artifactSelectionIsGone({ ...settled, error: missing, hasContent: true })
+    ).toBe(false)
+    expect(
+      artifactSelectionIsGone({ ...settled, error: new Error("offline") })
+    ).toBe(false)
+    expect(artifactSelectionIsGone({ ...settled, error: null })).toBe(false)
   })
 })
