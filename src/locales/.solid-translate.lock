@@ -98865,6 +98865,14 @@
     "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files.": {
       "hash": "e1a3c174167ef79e",
       "source": "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files."
+    },
+    "Left blank, this run uses the usual value: {{value}}": {
+      "hash": "17fe24667fb9f58f",
+      "source": "Left blank, this run uses the usual value: {{value}}"
+    },
+    "Choose…": {
+      "hash": "7ca41615c19be38d",
+      "source": "Choose…"
     }
   }
 }

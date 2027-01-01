@@ -41,7 +41,6 @@ import {
 } from "./customizeAgentModalState"
 import { agentNameTooLong, MAX_AGENT_NAME_LENGTH } from "@/lib/agentNameLimit"
 import { isComposingKey } from "@/lib/isComposingKey"
-import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import "./CustomizeAgentModal.css"
 
 /**
@@ -89,6 +88,9 @@ export function CustomizeAgentModal() {
   const [saving, setSaving] = createSignal(false)
 
   let asking = false
+  let lastControl: HTMLElement | undefined
+  // Where focus goes when the question closes and this window shows again.
+  let returnTo: HTMLElement | undefined
   // An account change closes the dialog at once. Registered before the Dialog's
   // own reset handler, which closes through the same path as Escape.
   let accountChanged = false
@@ -107,6 +109,7 @@ export function CustomizeAgentModal() {
     (current) => {
       if (!current) return
       accountChanged = false
+      lastControl = returnTo = undefined
       const { agent, focusField } = current
       const main = agent.kind === "main"
       const seedName = main
@@ -204,11 +207,8 @@ export function CustomizeAgentModal() {
     if (saving() || asking) return
     const current = target()
     if (!accountChanged && hasChanges()) {
-      const controlInUse =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null
       asking = true
+      returnTo = lastControl
       try {
         const confirmed = await requestConfirmation({
           drawerPriority: true,
@@ -222,12 +222,7 @@ export function CustomizeAgentModal() {
           cancelLabel: t(msg("Keep editing")),
           variant: "destructive",
         })
-        if (target() !== current) return
-        if (!confirmed) {
-          if (controlInUse?.closest("[data-modal-root]"))
-            restoreFocusAfterModalClose(controlInUse, { explicit: true })
-          return
-        }
+        if (!confirmed || target() !== current) return
       } finally {
         asking = false
       }
@@ -307,10 +302,28 @@ export function CustomizeAgentModal() {
         class="customize-agent-modal portal-scope"
         data-testid="customize-agent-modal"
         data-modal-z-index="135"
+        onOpenAutoFocus={(event) => {
+          const control = returnTo
+          // On touch screens, focusing the name opens the keyboard.
+          if (
+            !control?.isConnected ||
+            window.matchMedia("(pointer: coarse)").matches
+          )
+            return
+          // Focus now: the drawer may still be sliding in from above, and the
+          // shared restore helper gives up on a control that is offscreen.
+          // This can run twice for one opening, so leave focus already here.
+          event.preventDefault()
+          if (!control.closest("form")?.contains(document.activeElement))
+            control.focus({ preventScroll: true })
+        }}
       >
         <form
           class="customize-agent-modal__form"
           onSubmit={(e) => void handleSave(e)}
+          onFocusIn={(event) => {
+            if (event.target instanceof HTMLElement) lastControl = event.target
+          }}
         >
           <DialogTitle class="customize-agent-modal__title">
             {heading()}

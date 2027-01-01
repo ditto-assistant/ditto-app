@@ -3650,6 +3650,64 @@ button.search-result {
   color: var(--app-chat-card-surface);
 }
 
+/* A workflow's Run now form asks some inputs with these fields and the rest
+   with the app's own. They sit in one list, so they share one size. */
+.workflow-run-inputs .gen-ui-field > label,
+.workflow-run-inputs .gen-ui-field-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.workflow-run-inputs .gen-ui-required-text {
+  color: var(--app-muted);
+  font-weight: 400;
+}
+
+.workflow-run-inputs .gen-ui-field > small {
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.workflow-run-inputs .gen-ui-option-copy strong,
+.workflow-run-inputs .gen-ui-chip {
+  font-size: 14px;
+}
+
+.workflow-run-inputs :is(input, select, textarea) {
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: 9px;
+  background-color: color-mix(in srgb, var(--app-raised) 44%, transparent);
+  font-size: 16px;
+}
+
+/* Doubled class and !important: Settings draws every field's border with
+   !important, which would hide the error color. */
+.workflow-run-inputs.workflow-run-inputs
+  :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--app-danger, oklch(63% 0.2 25)) !important;
+}
+
+.workflow-run-inputs textarea {
+  padding-block: 8px;
+}
+
+.workflow-run-inputs .gen-ui-combobox-shell input {
+  padding-inline-end: 38px;
+}
+
+@media (min-width: 768px) {
+  .workflow-run-inputs :is(input, select, textarea) {
+    min-height: 36px;
+    font-size: 14px;
+  }
+
+  .workflow-run-inputs :is(input, select) {
+    height: 36px;
+  }
+}
+
 /* Combobox: one answer out of many, filtered by typing. */
 .gen-ui-combobox {
   position: relative;
@@ -15911,7 +15969,7 @@ html.dark
     .personalization-theme-card
   ):not(.personalization-advanced-theme):not(.mcp-surface-tab):not(
     .connector-status-pill
-  ) {
+  ):not(:where(.gen-ui-option)) {
   min-height: var(--app-target-min);
   border-color: var(--app-line) !important;
   border-radius: var(--app-settings-selection-radius, 10px) !important;
@@ -15933,7 +15991,7 @@ html.dark
     .personalization-theme-card
   ):not(.personalization-advanced-theme):not(.mcp-surface-tab):not(
     .connector-status-pill
-  ) {
+  ):not(:where(.gen-ui-option)) {
   border-color: transparent !important;
   background: var(--app-control-selected) !important;
   color: var(--app-control-selected-ink) !important;

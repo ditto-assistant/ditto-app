@@ -16,7 +16,13 @@ import Todos from "./Todos"
 
 // The real hooks run against this board, so cards are refetched and redrawn as
 // they are in the app (DITTO-4311).
-type Row = { id: string; title: string; status: string; position: number }
+type Row = {
+  id: string
+  title: string
+  status: string
+  position: number
+  key?: string
+}
 const server = vi.hoisted(() => ({
   rows: [] as Row[],
   fail: false,
@@ -39,6 +45,8 @@ vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
       if (server.fail) throw new Error("refused")
     }
     if (url.endsWith("/history")) return schema.parse({ events: [] })
+    if (method === "GET" && id)
+      return schema.parse(server.rows.find((row) => row.key === id))
     if (method === "GET") return schema.parse({ items: server.rows })
     if (method === "DELETE") {
       server.rows = server.rows.filter((row) => row.id !== id)
@@ -73,7 +81,16 @@ vi.mock("@/hooks/useAuth", () => ({
     isAuthLoading: () => false,
   }),
 }))
-vi.mock("@solidjs/router", () => ({ useSearchParams: () => [{}, vi.fn()] }))
+vi.mock("@solidjs/router", () => ({
+  useSearchParams: () => [
+    {
+      get issue() {
+        return issue()
+      },
+    },
+    (next: { issue?: string }) => setIssue(next.issue),
+  ],
+}))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
     status: "main",
@@ -95,6 +112,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
 }))
 
 const [uid, setUid] = createSignal("alice")
+const [issue, setIssue] = createSignal<string | undefined>()
 const focusedName = () => document.activeElement?.getAttribute("aria-label")
 const press = (role: string, name: string) => {
   const control = screen.getByRole(role, { name })
@@ -117,6 +135,7 @@ const type = (field: HTMLElement, value: string) => {
 
 beforeEach(async () => {
   setUid("alice")
+  setIssue(undefined)
   flush()
   server.fail = false
   server.patches = []
@@ -527,6 +546,18 @@ it("drops the offer once the pasted text is edited", () => {
   expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull()
 })
 
+it.each(["typing", "pasting"])(
+  "does not revive an old list when %s the joined title as one line",
+  (method) => {
+    const box = paste("milk\neggs", "milk eggs")
+    expect(screen.getByText(/^You pasted 2 lines/)).toBeTruthy()
+    type(box, "")
+    if (method === "typing") type(box, "milk eggs")
+    else paste("milk eggs", "milk eggs")
+    expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull()
+  }
+)
+
 it("keeps text already in the box with the first line", async () => {
   const box = screen.getByLabelText<HTMLInputElement>("New to-do")
   type(box, "Buy ")
@@ -548,4 +579,99 @@ it("links addresses in a title without opening the card (DITTO-5241)", async () 
   fireEvent.click(link)
   flush()
   expect(details.getAttribute("aria-expanded")).toBe("false")
+})
+
+const placeAt = (title: string, top: number) => {
+  const original = HTMLElement.prototype.getBoundingClientRect
+  return vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-label")?.includes(title)
+        ? new DOMRect(0, top, 24, 24)
+        : original.call(this)
+    })
+}
+
+it("stays in the list when the ticked card goes out of view (DITTO-5257)", async () => {
+  const spy = placeAt("Alpha", -1000)
+  try {
+    press("checkbox", "Mark Alpha as done")
+    await waitFor(() => expect(focusedName()).toBe("Mark Bravo as done"))
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+it("follows the last card of a column out of view", async () => {
+  server.rows = server.rows.filter((row) => row.id !== "b")
+  submit("Delta")
+  await screen.findByText("Delta")
+  await deleteCard("Delta")
+  const spy = placeAt("Alpha", -1000)
+  try {
+    press("checkbox", "Mark Alpha as done")
+    await waitFor(() => expect(focusedName()).toBe("Mark Alpha as not done"))
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+const openIssue = async (key: string) => {
+  screen.getByRole("link", { name: key }).focus()
+  setIssue(key)
+  flush()
+  await screen.findByRole("button", { name: "Back to board" })
+  await screen.findByRole("link", { name: key })
+}
+const searchBox = () => screen.getByRole<HTMLInputElement>("searchbox")
+const withKeys = async () => {
+  server.rows = server.rows.map((row, at) => ({
+    ...row,
+    key: `LIFE-${at + 1}`,
+  }))
+  // Adding one loads the board again.
+  submit("Delta")
+  await screen.findByRole("link", { name: "LIFE-2" })
+}
+
+it("comes back to the board as it was left (DITTO-5256)", async () => {
+  await withKeys()
+  type(searchBox(), "bravo")
+  fireEvent.change(screen.getByLabelText("Project"), {
+    target: { value: "LIFE" },
+  })
+  press("button", "Details for Bravo")
+  await openIssue("LIFE-2")
+
+  press("button", "Back to board")
+  const link = await screen.findByRole("link", { name: "LIFE-2" })
+  expect(searchBox().value).toBe("bravo")
+  expect(screen.getByLabelText<HTMLSelectElement>("Project").value).toBe("LIFE")
+  expect(screen.queryByText("Alpha")).toBeNull()
+  expect(
+    screen
+      .getByRole("button", { name: "Details for Bravo" })
+      .getAttribute("aria-expanded")
+  ).toBe("true")
+  await waitFor(() => expect(document.activeElement === link).toBe(true))
+})
+
+it("focuses a card in view when the opened to-do is gone", async () => {
+  await withKeys()
+  await openIssue("LIFE-2")
+  server.rows = server.rows.filter((row) => row.id !== "b")
+  press("button", "Back to board")
+  await screen.findByText("Alpha")
+  await waitFor(() => expect(focusedName()).toBe("Mark Alpha as done"))
+})
+
+it("doesn't show one person's search to the next", async () => {
+  await withKeys()
+  type(searchBox(), "bravo")
+  await openIssue("LIFE-2")
+  setUid("bob")
+  setIssue(undefined)
+  flush()
+  await screen.findByText("Alpha")
+  expect(searchBox().value).toBe("")
 })

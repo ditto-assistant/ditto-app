@@ -37,6 +37,7 @@ import {
 } from "./spaces"
 import {
   enrollSovereignVault,
+  MAX_AGENT_TIME,
   pullAndMerge,
   pushMemories,
   restoreFromRecovery,
@@ -95,7 +96,8 @@ async function newAgent() {
       grant: AgentGrantWire,
       ns: string,
       ops: LogicalOp[],
-      opKind: 1 | 3 = OP_DELTA_BATCH
+      opKind: 1 | 3 = OP_DELTA_BATCH,
+      now = Date.now()
     ) {
       const { raw } = await sealEnvelope({
         header: {
@@ -113,7 +115,7 @@ async function newAgent() {
         ),
         signingKey: signing,
         ops,
-        now: Date.now(),
+        now,
       })
       return toB64(raw)
     },
@@ -402,6 +404,85 @@ describe("an agent in a space", () => {
     expect(read).not.toHaveProperty("late")
     // Removing it again changes nothing.
     expect((await removeSpaceAgent(setup.space, old.agentId)).epoch).toBe(2)
+  })
+
+  it.each([
+    ["ten minutes ahead", () => Date.now() + 600_000],
+    ["in the year 2100", () => Date.UTC(2100, 5)],
+    ["too large to add one to", () => Number.MAX_VALUE],
+  ])("doesn't outlast the owner's edits with a clock %s", async (_, clock) => {
+    const setup = await setUp()
+    const { agent, grant } = await approved(setup)
+    const ids = ["edited", "deleted", "removed"]
+    await setup.relay.agentPush(
+      await agent.seal(
+        grant(),
+        setup.namespaceId,
+        ids.map((id) => ({ id, value: { text: "agent" } })),
+        OP_DELTA_BATCH,
+        clock()
+      )
+    )
+    const second = createMemoryDeviceStore()
+    await restoreFromRecovery({
+      ...setup.space,
+      store: second,
+      platform: "web",
+      code,
+    })
+    await pullAndMerge(setup.space)
+    const write = (op: LogicalOp) => pushMemories({ ...setup.space, ops: [op] })
+    await write({ id: "edited", value: { text: "first" } })
+    await write({ id: "edited", value: { text: "owner" } })
+    await write({ id: "deleted", value: null, deleted: true })
+    await removeSpaceAgent(setup.space, agent.keys.agentId)
+    await write({ id: "removed", value: null, deleted: true })
+
+    await pullAndMerge({ ...setup.space, store: second })
+    const later = createMemoryDeviceStore()
+    await restoreFromRecovery({
+      ...setup.space,
+      store: later,
+      platform: "web",
+      code,
+    })
+    for (const store of [setup.store, second, later])
+      expect(await values(setup, store)).toMatchObject({
+        edited: { text: "owner" },
+        deleted: null,
+        removed: null,
+      })
+  })
+
+  it("has the same time on every device, also in a copy of the space", async () => {
+    const setup = await setUp()
+    const { agent, grant } = await approved(setup)
+    await setup.relay.agentPush(
+      await agent.seal(
+        grant(),
+        setup.namespaceId,
+        [{ id: "note", value: {}, at: Number.MAX_VALUE }],
+        OP_DELTA_BATCH
+      )
+    )
+    await pullAndMerge(setup.space)
+    // A device that kept the time as the agent gave it.
+    const rows = await setup.store.readMemories(uid)
+    await setup.store.writeMemories(
+      uid,
+      rows.map((row) =>
+        row.id === "note" ? { ...row, updatedAt: Number.MAX_VALUE } : row
+      )
+    )
+    await removeSpaceAgent(setup.space, agent.keys.agentId)
+    const store = createMemoryDeviceStore()
+    await restoreFromRecovery({ ...setup.space, store, platform: "web", code })
+    expect(
+      (await store.readMemories(uid)).find((row) => row.id === "note")
+    ).toMatchObject({
+      updatedAt: MAX_AGENT_TIME,
+      deviceId: agent.keys.agentId,
+    })
   })
 
   it("goes with the device that approved it", async () => {
