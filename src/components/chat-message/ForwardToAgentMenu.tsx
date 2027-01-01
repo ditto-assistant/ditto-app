@@ -7,7 +7,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
-import { LEGACY_INSTRUCTION_KEEPER_ID } from "@/api/instructionExtensions"
+import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { sessionAgentId } from "@/components/threads/agentFolders"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -19,6 +19,7 @@ import { msg, T, useT } from "@/i18n"
 import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { track } from "@/lib/analytics"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
+import { isMentionableDittoAgent } from "@/lib/chat/mentionSearch"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   mainAgentVisibleName,
@@ -41,14 +42,17 @@ export type ForwardTarget = {
 /**
  * The agents a message can be forwarded to: Main and the person's chat agents
  * that have a chat to open, never the agent the message is already in. Apps,
- * coding clients and endpoints are left out: their chats are not a
- * conversation with a Ditto agent.
+ * coding clients, the "Other apps" inbox and Router endpoints (Ditto Code's
+ * too) are left out by the @ menu's rule: several are stored as `chat` agents,
+ * but their chats are not a conversation with a Ditto agent.
  */
 export function forwardTargets(args: {
   kgID: string | undefined
   agents: readonly ChatAgent[]
   main: ReturnType<typeof resolveMainAgentIdentity>
   currentAgentId: string
+  /** Agents known to be Ditto Code only from the sessions they own. */
+  codeAgentIds?: ReadonlySet<string>
   mainLabel: string
   untitledLabel: string
 }): ForwardTarget[] {
@@ -65,8 +69,8 @@ export function forwardTargets(args: {
     },
   ]
   for (const agent of args.agents) {
-    if (agent.kind !== "chat" || agent.status !== "active") continue
-    if (agent.id === LEGACY_INSTRUCTION_KEEPER_ID) continue
+    if (agent.kind !== "chat") continue
+    if (!isMentionableDittoAgent(agent, args.codeAgentIds)) continue
     if (!agent.mainThreadId || agent.id === main.agentId) continue
     if (args.kgID && agent.kgId && agent.kgId !== args.kgID) continue
     targets.push({
@@ -102,9 +106,15 @@ const ForwardTargetItems: Component<{ text: () => string }> = (props) => {
   const surfaces = useSurfaceCoordinator()
   const compose = useComposeContext()
   // Fetched when this submenu opens, not for every reply in the feed.
-  const directory = useChatAgents()
+  // The server must leave out app inboxes: these rows don't carry the thread
+  // metadata that marks one, so the full list can't be filtered here.
+  const directory = useChatAgents({ dittoAgentsOnly: true })
   const agents = () =>
     directory.isSuccess ? (directory.data?.agents ?? []) : []
+  // The open chat can belong to an app or endpoint, which only the sidebar's
+  // rows name.
+  const findAgent = (match: (agent: ChatAgent) => boolean) =>
+    agents().find(match) ?? threads.sidebarAgents().find(match)
   const main = () =>
     resolveMainAgentIdentity(kgID(), agents(), threads.sessions())
   const currentAgentId = () => {
@@ -112,18 +122,14 @@ const ForwardTargetItems: Component<{ text: () => string }> = (props) => {
     if (!active || active === MAIN_SESSION_ID) return main().agentId
     const session = threads.sessions().find((row) => row.id === active)
     if (session) return sessionAgentId(session)
-    return agents().find((agent) => agent.mainThreadId === active)?.id ?? ""
+    return findAgent((agent) => agent.mainThreadId === active)?.id ?? ""
   }
   const currentAgentName = () => {
     const id = currentAgentId()
     if (!id) return ""
     if (id === main().agentId)
       return mainAgentVisibleName(main().name, t(msg("Ditto")))
-    return (
-      agents()
-        .find((row) => row.id === id)
-        ?.name.trim() ?? ""
-    )
+    return findAgent((row) => row.id === id)?.name.trim() ?? ""
   }
   const targets = createMemo(() =>
     forwardTargets({
@@ -131,6 +137,7 @@ const ForwardTargetItems: Component<{ text: () => string }> = (props) => {
       agents: agents(),
       main: main(),
       currentAgentId: currentAgentId(),
+      codeAgentIds: dittoCodeAgentIds(threads.sessions()),
       mainLabel: t(msg("Ditto")),
       untitledLabel: t(msg("Untitled agent")),
     })
