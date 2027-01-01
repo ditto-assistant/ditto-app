@@ -97965,6 +97965,38 @@
     "Wait for mute status before showing chat actions": {
       "hash": "c6977dde9aa0dca6",
       "source": "Wait for mute status before showing chat actions"
+    },
+    "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear.": {
+      "source": "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear.",
+      "hash": "e818e55d3b0be2d2"
+    },
+    "See and insert suggestions in lists": {
+      "source": "See and insert suggestions in lists",
+      "hash": "2dc32627d8aa23b1"
+    },
+    "Use suggestions in formatted lists": {
+      "source": "Use suggestions in formatted lists",
+      "hash": "8c8192d7efd97152"
+    },
+    "Holding Enter while opening a tool no longer toggles the Tools panel closed again.": {
+      "hash": "abbc6eb18fec500b",
+      "source": "Holding Enter while opening a tool no longer toggles the Tools panel closed again."
+    },
+    "Keep Tools open while navigating": {
+      "hash": "1bb9be707083b961",
+      "source": "Keep Tools open while navigating"
+    },
+    "Prevent held Enter from closing Tools": {
+      "hash": "be1c1cec9d669145",
+      "source": "Prevent held Enter from closing Tools"
+    },
+    "Stay anchored while a reply finishes": {
+      "hash": "f26ab797ae984510",
+      "source": "Stay anchored while a reply finishes"
+    },
+    "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size.": {
+      "hash": "2d249613699c5bd7",
+      "source": "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size."
     }
   }
 }
