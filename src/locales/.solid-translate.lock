@@ -98009,6 +98009,30 @@
     "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size.": {
       "hash": "2d249613699c5bd7",
       "source": "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size."
+    },
+    "Follow parallel workflow runs more clearly": {
+      "hash": "104e4f763b501190",
+      "source": "Follow parallel workflow runs more clearly"
+    },
+    "Keep parallel items out of notifications": {
+      "hash": "c21a5be6b68cae35",
+      "source": "Keep parallel items out of notifications"
+    },
+    "Know when a parallel step's item list is missing or shortened": {
+      "hash": "b3056af930ee35c9",
+      "source": "Know when a parallel step's item list is missing or shortened"
+    },
+    "Notifications now show the workflow run without listing each item from a parallel step, and the run stays marked as running while that work is in progress.": {
+      "hash": "1c8a5d0d4c8313d1",
+      "source": "Notifications now show the workflow run without listing each item from a parallel step, and the run stays marked as running while that work is in progress."
+    },
+    "See when a workflow's parallel work is incomplete": {
+      "hash": "d4537e06ce434a72",
+      "source": "See when a workflow's parallel work is incomplete"
+    },
+    "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete.": {
+      "hash": "3e1fb77e227d22df",
+      "source": "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete."
     }
   }
 }
