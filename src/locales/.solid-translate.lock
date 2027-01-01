@@ -99153,6 +99153,90 @@
     "When your plan rejects a model change or saving fails, Ditto now explains what happened instead of silently reverting your choice or suggesting that you ran out of credits.": {
       "hash": "e003284b0c3b5cad",
       "source": "When your plan rejects a model change or saving fails, Ditto now explains what happened instead of silently reverting your choice or suggesting that you ran out of credits."
+    },
+    "As you answer setup questions, the conversation now scrolls to keep the next question and its controls in view above the composer.": {
+      "source": "As you answer setup questions, the conversation now scrolls to keep the next question and its controls in view above the composer.",
+      "hash": "9bc70624115005cb"
+    },
+    "Connect apps that need admin setup": {
+      "source": "Connect apps that need admin setup",
+      "hash": "0826935d066b2f43"
+    },
+    "Find the app install step before signing in": {
+      "source": "Find the app install step before signing in",
+      "hash": "728c2ae9391b73f8"
+    },
+    "For apps that require a workspace admin to install them first, Ditto now shows the install link before sign-in. You can copy it to share with your admin.": {
+      "source": "For apps that require a workspace admin to install them first, Ditto now shows the install link before sign-in. You can copy it to share with your admin.",
+      "hash": "b6a93ebf7afc5ee0"
+    },
+    "Get clearer app sign-in guidance": {
+      "source": "Get clearer app sign-in guidance",
+      "hash": "41a452b9345cf9a6"
+    },
+    "Keep approval cards focused and expanded": {
+      "source": "Keep approval cards focused and expanded",
+      "hash": "960d196848dd72de"
+    },
+    "Keep setup questions in view": {
+      "source": "Keep setup questions in view",
+      "hash": "d981a09340f2695c"
+    },
+    "Know when app sign-in is not ready": {
+      "source": "Know when app sign-in is not ready",
+      "hash": "87a2571fce00caed"
+    },
+    "Markdown tables now follow their column alignment, making right- and center-aligned content easier to scan.": {
+      "source": "Markdown tables now follow their column alignment, making right- and center-aligned content easier to scan.",
+      "hash": "996e855e69da1328"
+    },
+    "Match table text to its column alignment": {
+      "source": "Match table text to its column alignment",
+      "hash": "c4214b68feb2fed6"
+    },
+    "Read aligned tables in chat": {
+      "source": "Read aligned tables in chat",
+      "hash": "93a33a817ad4be13"
+    },
+    "Review requests without losing your place": {
+      "source": "Review requests without losing your place",
+      "hash": "59661dfd883ce2cb"
+    },
+    "See each onboarding question on your phone": {
+      "source": "See each onboarding question on your phone",
+      "hash": "334459b105147882"
+    },
+    "When an app's sign-in hasn't been set up, Ditto now explains that the connection isn't ready instead of suggesting you retry.": {
+      "source": "When an app's sign-in hasn't been set up, Ditto now explains that the connection isn't ready instead of suggesting you retry.",
+      "hash": "1520bef052875bba"
+    },
+    "When reviewing a request, its approval card now preserves focus and its expanded state so you can continue where you left off.": {
+      "source": "When reviewing a request, its approval card now preserves focus and its expanded state so you can continue where you left off.",
+      "hash": "14d24cd56866c729"
+    },
+    "If you keep Enter pressed while viewing chat details, an open file or image stays open, so you can continue viewing it without reopening it.": {
+      "hash": "1d98e6ed60bf186b",
+      "source": "If you keep Enter pressed while viewing chat details, an open file or image stays open, so you can continue viewing it without reopening it."
+    },
+    "Keep files open in chat details": {
+      "hash": "ef9b9c7d2c872090",
+      "source": "Keep files open in chat details"
+    },
+    "Keep files open while pressing Enter": {
+      "hash": "c8005577743ec8fa",
+      "source": "Keep files open while pressing Enter"
+    },
+    "Overdue to-dos and to-dos due today now stand out in your to-do list, making it easier to see what needs attention.": {
+      "hash": "f806b6338df0faf8",
+      "source": "Overdue to-dos and to-dos due today now stand out in your to-do list, making it easier to see what needs attention."
+    },
+    "See overdue and due-today to-dos at a glance": {
+      "hash": "4ae5bd77e9800a4f",
+      "source": "See overdue and due-today to-dos at a glance"
+    },
+    "Spot to-dos that need attention": {
+      "hash": "fe5185f22384e37a",
+      "source": "Spot to-dos that need attention"
     }
   }
 }
