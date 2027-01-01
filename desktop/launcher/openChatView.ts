@@ -4,11 +4,25 @@ import type { LauncherApp } from "./model"
 import { matchScore, NAMED_SCORE } from "./rank"
 import type { Group, Row } from "./view"
 
-/** A listed chat goes by its name, so a list that reorders can't swap it. */
+/** An id goes to the command line tool, so it can't look like an option. */
+const ID = /^[A-Za-z0-9][\w:.-]{0,299}$/
+
+/** What a row stands for. Kept with its name, which another can share. */
+export type T3Ref = `project:${string}` | `thread:${string}`
+
+export function parseT3Ref(value: unknown): T3Ref | undefined {
+  const [, id] = /^(?:project|thread):(.+)$/.exec(String(value)) ?? []
+  return id && ID.test(id) ? (value as T3Ref) : undefined
+}
+
+/**
+ * A listed chat goes by its id or else its name, so a list that reorders can't
+ * swap it.
+ */
 export type OpenChatTarget = "current" | "new" | `chat:${number}:${string}`
 
 const chatTarget = (chat: ListedChat): OpenChatTarget =>
-  `chat:${chat.nth}:${chat.name}`
+  `chat:${chat.nth}:${chat.ref ?? chat.name}`
 
 /** The chat this means, if the app still lists it. */
 export const findTarget = (listed: OpenChats, target: OpenChatTarget) =>
@@ -32,6 +46,7 @@ export function parseOpenChats(saved: unknown): OpenChats | null {
   const chats = row.chats.flatMap((raw: unknown): ListedChat[] => {
     const chat = (raw ?? {}) as Partial<Record<keyof ListedChat, unknown>>
     const { name, section, nth, project } = chat
+    const ref = parseT3Ref(chat.ref)
     return typeof name === "string" &&
       name &&
       Number(nth) >= 0 &&
@@ -42,6 +57,7 @@ export function parseOpenChats(saved: unknown): OpenChats | null {
             section: typeof section === "string" ? section : "",
             nth: nth as number,
             project: project === true,
+            ...(ref ? { ref } : {}),
           },
         ]
       : []
@@ -75,6 +91,8 @@ export function parseChatTarget(value: unknown): OpenChatTarget | null {
 /** Claude Desktop drops anything past this from a link. */
 export const MAX_LINK_PROMPT = 14_336
 
+const T3_CODE = "t3-code"
+
 /** By the name of the app on disk. The ids are shared with the backend. */
 const CHAT_APPS: Record<string, string> = {
   Beeper: "beeper",
@@ -89,6 +107,10 @@ const CHAT_APPS: Record<string, string> = {
   Perplexity: "perplexity",
   Signal: "signal",
   Slack: "slack",
+  "T3 Code": T3_CODE,
+  "T3 Code (Alpha)": T3_CODE,
+  "T3 Code (Beta)": T3_CODE,
+  "T3 Code (Nightly)": T3_CODE,
   Telegram: "telegram",
   "Telegram Desktop": "telegram",
   WhatsApp: "whatsapp",
@@ -97,6 +119,9 @@ const CHAT_APPS: Record<string, string> = {
 /** What the backend calls this app, or null when it takes no messages here. */
 export const chatAppId = (app: LauncherApp): string | null =>
   Object.hasOwn(CHAT_APPS, app.name) ? CHAT_APPS[app.name] : null
+
+/** T3 Code takes messages through its own tool, and not in its window. */
+export const isT3Code = (app: LauncherApp) => chatAppId(app) === T3_CODE
 
 /** Only Claude has a link that starts a chat with the message in it. */
 export const hasNewChat = (app: LauncherApp) => chatAppId(app) === "claude"
@@ -162,6 +187,12 @@ export function openChatProblem(
     return "Only text and pictures can go here. Remove the other files."
   if (files.length > 0 && !text.trim())
     return "Type a message to go with the picture"
+  if (isT3Code(app) && target !== "current") {
+    if (files.length > 0)
+      return "Pictures can only go to the current conversation"
+    if (!text.trim() && target.startsWith("chat:0:project:"))
+      return "Type a message to start a thread"
+  }
   const over = text.trim().length - MAX_LINK_PROMPT
   return target === "new" && over > 0
     ? `${over.toLocaleString("en")} characters too long for a new chat`
@@ -217,7 +248,9 @@ export function openChatGroup(
             "current",
             "Current conversation",
             hidden
-              ? `Bring ${app.name} into view once to list its chats`
+              ? isT3Code(app)
+                ? `Open ${app.name} once to list its projects`
+                : `Bring ${app.name} into view once to list its chats`
               : `Whatever is open in ${app.name}`
           ),
       ...(hasNewChat(app)
@@ -230,6 +263,18 @@ export function openChatGroup(
           ]
         : []),
     ],
+  }
+  if (isT3Code(app)) {
+    const inList = (project: boolean) =>
+      others.filter((_row, index) => chats[index].project === project)
+    const groups: Group[] = [
+      { label: "Start a thread in", rows: inList(true) },
+      { label: "Threads", rows: inList(false) },
+    ]
+    // A new thread is the likely wish, but only the window takes pictures.
+    return (files.length ? [now, ...groups] : [...groups, now]).filter(
+      (group) => group.rows.length > 0
+    )
   }
   return others.length
     ? [now, { label: `Also in ${app.name}`, rows: others }]
