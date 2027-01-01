@@ -3,7 +3,14 @@ import { createEffect, createSignal, Show } from "solid-js"
 
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { cn } from "@/lib/utils"
+
+// Focus can remain on the button after a page loads or a retry fails.
+function preventHeldEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 function findScrollContainer(element: HTMLElement): HTMLElement | null {
   let node: HTMLElement | null = element.parentElement
@@ -389,6 +396,7 @@ export function InfiniteListSentinel(props: {
               size="sm"
               class="h-11 w-full justify-center text-xs"
               aria-label={retryAriaLabel()}
+              onKeyDown={preventHeldEnter}
               onClick={() => {
                 setAutoPages(0)
                 setPagesSinceScroll(0)
@@ -428,6 +436,7 @@ export function InfiniteListSentinel(props: {
               }
               onFocus={() => setButtonFocused(true)}
               onBlur={() => setButtonFocused(false)}
+              onKeyDown={preventHeldEnter}
               onClick={() => request(false)}
             >
               <Show

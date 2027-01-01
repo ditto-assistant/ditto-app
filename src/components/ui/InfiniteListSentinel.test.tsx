@@ -241,6 +241,36 @@ describe("InfiniteListSentinel", () => {
     expect(fetchNext).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ["Load older chats", false],
+    ["Retry loading chats", true],
+  ] as const)(
+    "prevents held Enter from activating %s twice",
+    async (name, failed) => {
+      const fetchNext = vi.fn()
+      render(() => (
+        <InfiniteListSentinel
+          hasMore={() => true}
+          isFetching={() => false}
+          isError={() => failed}
+          fetchNext={fetchNext}
+          label="chats"
+        />
+      ))
+      const button = screen.getByRole("button", { name })
+      button.focus()
+      const repeat = { key: "Enter", repeat: true }
+      expect(await fireEvent.keyDown(button, repeat)).toBe(false)
+      expect(
+        await fireEvent.keyDown(button, { ...repeat, isComposing: true })
+      ).toBe(true)
+      expect(await fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+      expect(await fireEvent.keyDown(button, { key: " " })).toBe(true)
+      await fireEvent.click(button)
+      expect(fetchNext).toHaveBeenCalledOnce()
+    }
+  )
+
   it("does not auto-retry a failed lane, but offers an explicit retry", async () => {
     const fetchNext = vi.fn()
     render(() => (
