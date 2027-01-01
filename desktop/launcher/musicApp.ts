@@ -36,48 +36,65 @@ const SAME_SONG_MS = 2_000
 
 const NOT_STARTED = "That playlist didn’t start. It may be empty."
 
-/** TIDAL's sidebar loads this much more at its end, so it's 20 at a time. */
 const MAX_LOADS = 10
-const LOAD_MS = 1_500
+/** More rows show well within this. */
+const LOAD_MS = 2_000
+
+interface Hands {
+  press: (token: string, key: string) => Promise<ToolResult>
+  look: () => Promise<MusicPage | null>
+  wait: (ms: number) => Promise<void>
+  now: () => number
+}
 
 /**
  * TIDAL lists the first playlists and loads more once the last one is reached,
  * which a key does without bringing it forward. Goes on until `enough` or the
- * end, then back to the top. `loaded` is false when the app took no key.
+ * end, then back to the top. `loaded` is false when that couldn't be seen, as
+ * while the person uses the Mac.
  */
 async function loadMore(
   first: MusicPage,
-  {
-    press,
-    look,
-    wait,
-    enough = () => false,
-  }: {
-    press: (token: string, key: string) => Promise<ToolResult>
-    look: () => Promise<MusicPage | null>
-    wait: (ms: number) => Promise<void>
-    enough?: (page: MusicPage) => boolean
-  }
+  hands: Hands,
+  enough: (page: MusicPage) => boolean = () => false
 ): Promise<{ page: MusicPage; loaded: boolean; code?: unknown }> {
+  const { press, look, wait, now } = hands
   let page = first
+  let moved = false
+  let loaded = true
+  let code: unknown
   for (let loads = 0; loads < MAX_LOADS && !enough(page); loads++) {
     const last = page.playlists.at(-1)?.page
-    if (!last) return { page, loaded: false }
+    if (!last) break
     const { isError, structuredContent } = await press(last.link, "end")
-    if (isError) return { page, loaded: false, code: structuredContent?.code }
-    const count = page.playlists.length
-    for (let waited = 0; waited < LOAD_MS; waited += 150) {
-      await wait(150)
-      const seen = await look()
-      // It can briefly list nothing while it draws.
-      if (seen && seen.playlists.length >= count) page = seen
-      if (page.playlists.length > count) break
+    if (isError) {
+      loaded = false
+      code = structuredContent?.code
+      break
     }
-    if (page.playlists.length === count) break
+    moved = true
+    const count = page.playlists.length
+    const end = now() + LOAD_MS
+    let seen = false
+    do {
+      await wait(150)
+      const next = await look()
+      // It can briefly list nothing while it draws.
+      if (!next || next.playlists.length < count) continue
+      page = next
+      seen = true
+    } while (now() < end && page.playlists.length === count)
+    if (page.playlists.length > count) continue
+    loaded = seen
+    break
   }
-  const top = page.playlists[0]?.page
-  if (top && page !== first) await press(top.link, "home")
-  return { page, loaded: true }
+  // A key is refused while the person types or clicks, and is safe to repeat.
+  for (let tries = 4; moved && tries > 0; tries--) {
+    const top = (await look())?.playlists[0]?.page
+    if (top && !(await press(top.link, "home")).isError) break
+    await wait(500)
+  }
+  return { page, loaded, code }
 }
 
 export interface PlayOptions {
@@ -238,20 +255,16 @@ export async function playIn(
           )
         let listed = await list()
         if (listed && !row(listed) && listed.playlists.length) {
-          const more = {
-            press,
-            look,
-            wait,
-            enough: (at: MusicPage) => !!row(at),
-          }
-          const { code } = await loadMore(listed, more)
+          const hands = { press, look, wait, now }
+          const enough = (at: MusicPage) => !!row(at)
+          const { code } = await loadMore(listed, hands, enough)
           listed = await list()
           // A window that is minimized or hidden takes no keys.
           if (code === "minimized_or_hidden_window") {
             await open()
             listed = await list()
             if (listed && !row(listed)) {
-              await loadMore(listed, more)
+              await loadMore(listed, hands, enough)
               listed = await list()
             }
           }
@@ -359,7 +372,11 @@ export async function readPlaylists(
   app: LauncherApp,
   computer: ChatComputer,
   before?: PlaylistList,
-  wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  {
+    wait = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    now = Date.now,
+  }: Partial<Pick<Hands, "wait" | "now">> = {}
 ): Promise<PlaylistList | null> {
   if (computer.localPolicy?.status().localStopped) return null
   let session: ComputerSession | undefined
@@ -405,6 +422,7 @@ export async function readPlaylists(
               }),
             look,
             wait,
+            now,
           })
           playlists = plain(more.page)
           if (more.loaded) return { appId: app.id, playlists }

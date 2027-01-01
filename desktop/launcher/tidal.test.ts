@@ -15,7 +15,13 @@ const readPlaylists = (
   app: LauncherApp,
   computer: ChatComputer,
   before?: PlaylistList
-) => read(app, computer, before, async () => {})
+) => {
+  let clock = 0
+  return read(app, computer, before, {
+    wait: async (ms) => void (clock += ms),
+    now: () => clock,
+  })
+}
 const site = "https://desktop.tidal.com"
 
 interface Node {
@@ -67,6 +73,10 @@ function mac(change: Record<string, unknown> = {}) {
     loads: 99,
     lists: LISTS,
     inFront: false,
+    /** How many times "home" is refused, as while the person types. */
+    busy: 0,
+    /** Looks come back empty once a key was pressed. */
+    blind: false,
     minimized: false,
     /** Looks for which the results of the search before stay. */
     stale: 0,
@@ -96,7 +106,7 @@ function mac(change: Record<string, unknown> = {}) {
       for (const child of inside) add(child, index)
     }
     add({ role: "AXWindow", label: "TIDAL" }, -1)
-    if (!app.drawn) return all
+    if (!app.drawn || (app.blind && keys.length)) return all
     add({ role: "AXWebArea", label: "TIDAL", url: site + app.url }, 0)
     add(button(app.folded ? "Expand sidebar" : "Collapse sidebar"), 1)
     add(link("Home", "/"), 1)
@@ -186,6 +196,7 @@ function mac(change: Record<string, unknown> = {}) {
       case "computer_press_key": {
         if (app.minimized)
           return { isError: true, code: "minimized_or_hidden_window" }
+        if (args.key === "home" && app.busy-- > 0) return { isError: true }
         keys.push(args.key)
         if (args.key !== "return") {
           if (args.key === "end") app.loads += 2
@@ -309,6 +320,19 @@ describe("TIDAL", () => {
       expect(again?.partial).toBeUndefined()
       expect(later.keys).toContain("end")
     }
+  })
+
+  it("goes back to the top, though the person uses the Mac", async () => {
+    const { computer, keys } = mac({ lists: many, loads: 2, busy: 2 })
+    expect(names(await readPlaylists(tidal, computer))).toHaveLength(5)
+    expect(keys.at(-1)).toBe("home")
+  })
+
+  it("doesn't take a list for whole when it couldn't see the end", async () => {
+    const { computer } = mac({ lists: many, loads: 2, blind: true })
+    const list = await readPlaylists(tidal, computer)
+    expect(names(list)).toHaveLength(2)
+    expect(list?.partial).toBe(true)
   })
 
   it("loads more to play one further down", async () => {
