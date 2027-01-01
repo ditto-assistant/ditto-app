@@ -98034,6 +98034,26 @@
       "hash": "c6977dde9aa0dca6",
       "source": "Wait for mute status before showing chat actions"
     },
+    "Due date": {
+      "hash": "e1cb6d30fa3f17ee",
+      "source": "Due date"
+    },
+    "Remove due date": {
+      "hash": "35aa267abef0997f",
+      "source": "Remove due date"
+    },
+    "Set the due date to {{date}}": {
+      "hash": "6c6e777e1561eba3",
+      "source": "Set the due date to {{date}}"
+    },
+    "Changed the due date from {{from}} to {{to}}": {
+      "hash": "078b2415fc2f52f0",
+      "source": "Changed the due date from {{from}} to {{to}}"
+    },
+    "{{name}}, with an agent": {
+      "hash": "d30af06372569487",
+      "source": "{{name}}, with an agent"
+    },
     "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear.": {
       "source": "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear.",
       "hash": "e818e55d3b0be2d2"

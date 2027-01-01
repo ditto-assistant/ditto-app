@@ -249,6 +249,8 @@ const TodoEventSchema = z.object({
   field: z.string(),
   from: z.string().optional(),
   to: z.string().optional(),
+  // "agent" when an agent made the change for the actor.
+  via: z.string().optional(),
   // Comments only. An older backend sends no ID, so its comments can't change.
   commentId: z.string().optional(),
   editedAt: z.string().optional(),

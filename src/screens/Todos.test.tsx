@@ -233,7 +233,7 @@ describe("Todos", () => {
     expect(screen.getByTestId("todo-source").textContent).toBe(
       "I need to send Dana the deck by Friday"
     )
-    expect(screen.getByText("Due Nov 6")).toBeTruthy()
+    expect(screen.getByText("Due Nov 6, 2026")).toBeTruthy()
   })
 
   it("keeps the board quiet and exposes audit export through settings", () => {
@@ -534,7 +534,7 @@ describe("Todos", () => {
         ],
       }
       render(() => <Todos />)
-      expect(screen.getByText("Due Nov 20")).toBeTruthy()
+      expect(screen.getByText("Due Nov 20, 2026")).toBeTruthy()
     } finally {
       process.env.TZ = tz
     }
@@ -1212,6 +1212,58 @@ describe("Space to-dos", () => {
       id: "abc",
       expectedUserID: "alice",
       patch: { notes: body },
+    })
+  })
+  describe("due date", () => {
+    const open = (dueAt?: string) => {
+      mocks.query.data = {
+        items: [todo({ id: "abc", title: "Passport", dueAt })],
+        extractionEnabled: false,
+      }
+      render(() => <Todos />)
+      expand("Passport")
+      fireEvent.click(screen.getByRole("button", { name: "Edit Passport" }))
+      flush()
+      return screen.getByLabelText("Due date")
+    }
+    const save = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    const saved = (dueAt: string | null) =>
+      expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+        id: "abc",
+        expectedUserID: "alice",
+        patch: { dueAt },
+      })
+
+    it("sets a date, and sends nothing else", () => {
+      const field = open()
+      expect(field).toHaveValue("")
+      expect(
+        screen.queryByRole("button", { name: "Remove due date" })
+      ).toBeNull()
+      fireEvent.input(field, { target: { value: "2027-03-20" } })
+      flush()
+      save()
+      saved(new Date(2027, 2, 20, 12).toISOString())
+    })
+    it("removes the date and moves focus to the field", () => {
+      const field = open(new Date(2027, 2, 15, 12).toISOString())
+      expect(field).toHaveValue("2027-03-15")
+      fireEvent.click(screen.getByRole("button", { name: "Remove due date" }))
+      flush()
+      expect(document.activeElement).toBe(field)
+      expect(field).toHaveValue("")
+      save()
+      saved(null)
+    })
+    it("doesn't take a half-typed date for a removed one", () => {
+      const field = open(new Date(2027, 2, 15, 12).toISOString())
+      Object.defineProperty(field, "validity", { value: { badInput: true } })
+      fireEvent.input(field, { target: { value: "" } })
+      flush()
+      expect(
+        screen.getByRole("button", { name: "Save changes" })
+      ).toBeDisabled()
     })
   })
   it("names who changed the to-do and never shows an account ID", () => {

@@ -75,6 +75,7 @@ import {
   updateCommentEdit,
   updateTodoDraft,
 } from "@/lib/todoDrafts"
+import { dueAtForDay, dueDay, dueLabel } from "@/lib/todoDueDate"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
 // has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
@@ -111,16 +112,6 @@ export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
     )
   }
   return out
-}
-
-function dueLabel(dueAt: string | undefined): string {
-  if (!dueAt) return ""
-  const d = new Date(dueAt)
-  if (Number.isNaN(d.getTime())) return ""
-  // The backend resolves a due date to midnight in the user's own timezone
-  // ("by Friday" -> Friday 00:00 local), so it is shown in the viewer's zone.
-  // Formatting it in UTC put it on the previous day east of Greenwich.
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
 /** Longest title quoted in the delete dialog, whose buttons must stay in view. */
@@ -1827,6 +1818,11 @@ function IssueEditor(props: { item: Todo }) {
   const base = () => edit()?.base ?? props.item
   const title = () => edit()?.title ?? ""
   const notes = () => edit()?.notes ?? ""
+  // The date as a calendar day, so an untouched one keeps its exact time.
+  const itemDue = () => dueDay(props.item.dueAt)
+  const baseDue = () => edit()?.base.due ?? itemDue()
+  const due = () => edit()?.due ?? baseDue()
+  let dueField: HTMLInputElement | undefined
   const holdFocus = useFocusHold()
   let editAction: HTMLElement | undefined
   let titleField: HTMLTextAreaElement | undefined
@@ -1851,9 +1847,10 @@ function IssueEditor(props: { item: Todo }) {
       return
     }
     const { title, notes } = props.item
+    const due = itemDue()
     updateTodoDraft(expectedUserID, todoId, (kept) => ({
       ...kept,
-      edit: { title, notes, base: { title, notes } },
+      edit: { title, notes, due, base: { title, notes, due } },
     }))
     // Edit stays on the page, so focus isn't dropped: move it.
     flush()
@@ -1866,8 +1863,11 @@ function IssueEditor(props: { item: Todo }) {
   // While saving, the refreshed issue is this edit, not someone else's.
   const conflict = () =>
     !update.isPending &&
-    (base().title !== props.item.title || base().notes !== props.item.notes)
-  const changed = () => title() !== base().title || notes() !== base().notes
+    (base().title !== props.item.title ||
+      base().notes !== props.item.notes ||
+      baseDue() !== itemDue())
+  const changed = () =>
+    title() !== base().title || notes() !== base().notes || due() !== baseDue()
   const save = async (event: SubmitEvent) => {
     event.preventDefault()
     if (
@@ -1880,7 +1880,7 @@ function IssueEditor(props: { item: Todo }) {
     )
       return
     const pressed = pressedControl()
-    const saved = { title: title(), notes: notes() }
+    const saved = { title: title(), notes: notes(), due: due() }
     try {
       await update.mutate({
         id: todoId,
@@ -1888,11 +1888,14 @@ function IssueEditor(props: { item: Todo }) {
         patch: {
           ...(saved.title !== base().title ? { title: saved.title } : {}),
           ...(saved.notes !== base().notes ? { notes: saved.notes } : {}),
+          ...(saved.due !== baseDue() ? { dueAt: dueAtForDay(saved.due) } : {}),
         },
       })
       // Anything typed since, after leaving and coming back, stays open.
       setEdit((kept) =>
-        kept.title === saved.title && kept.notes === saved.notes
+        kept.title === saved.title &&
+        kept.notes === saved.notes &&
+        (kept.due ?? saved.due) === saved.due
           ? undefined
           : { ...kept, base: saved }
       )
@@ -1955,6 +1958,49 @@ function IssueEditor(props: { item: Todo }) {
               }}
             />
           </label>
+          <div>
+            <label class="block" for={`todo-due-${todoId}`}>
+              <T>Due date</T>
+            </label>
+            <div class="flex flex-wrap items-center gap-2">
+              <Input
+                ref={(el) => {
+                  dueField = el
+                }}
+                id={`todo-due-${todoId}`}
+                type="date"
+                class="max-w-44 px-2"
+                // Catches a year typed as two digits.
+                min="1970-01-01"
+                max="9999-12-31"
+                value={due()}
+                readonly={update.isPending}
+                onInput={(e) => {
+                  // A half-typed date reads as "". It isn't a removed date.
+                  if (e.currentTarget.validity.badInput) return
+                  const due = e.currentTarget.value
+                  setEdit((kept) => ({ ...kept, due }))
+                }}
+              />
+              <Show when={due()}>
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                  // Text only, so it lines up with the field above it.
+                  class="px-0"
+                  disabled={update.isPending}
+                  onClick={() => {
+                    setEdit((kept) => ({ ...kept, due: "" }))
+                    // This button goes away with the date.
+                    dueField?.focus()
+                  }}
+                >
+                  <T>Remove due date</T>
+                </Button>
+              </Show>
+            </div>
+          </div>
           <Show when={conflict()}>
             <p role="alert">
               <T>This to-do changed. Copy your edits before reopening it.</T>
