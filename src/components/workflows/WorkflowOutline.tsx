@@ -11,6 +11,7 @@ import {
 } from "lucide-solid"
 import {
   type Component,
+  createEffect,
   createSignal,
   For,
   onCleanup,
@@ -107,6 +108,15 @@ const ICON: Record<
 export const blockSentence = (block: OutlineBlock): string =>
   block.parts.map((p) => p.text).join("")
 
+/**
+ * What makes a block the same one after the outline is written again, so that
+ * words being typed on it stay. Ids count positions ("do2"), and a change can
+ * move a step, so a block goes by its sentence. The reasoning step is the one
+ * of its kind, and its sentence changes with its instruction: it goes by id.
+ */
+const blockKey = (block: OutlineBlock): string =>
+  block.step === "reason" ? block.id : `${block.kind}:${blockSentence(block)}`
+
 type EditProps = {
   onEdit?: (edit: OutlineEdit) => void
   busy?: boolean
@@ -144,6 +154,15 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
   // The words the box opened with, and the box itself.
   let openedWith = ""
   let box: HTMLElement | undefined
+  let row: HTMLLIElement | undefined
+  // The chip being changed, as the block has it now: a new outline brings new
+  // parts.
+  const current = (): OutlinePart | null => {
+    const was = editing()
+    if (!was) return null
+    const same = props.block.parts.filter((p) => p.slot === was.slot)
+    return same.find((p) => p.text === was.text) ?? same[0] ?? was
+  }
   const readUnsent = (): UnsentEdit | undefined => {
     const text = draft().trim()
     if (!editing() || !text || text === openedWith) return undefined
@@ -152,27 +171,40 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
   const unsent = untrack(() => props.unsent)
   unsent?.add(readUnsent)
   onCleanup(() => unsent?.delete(readUnsent))
+  // Another change wrote the outline again. Typed words stay; a box nobody
+  // typed in would offer the old ones, so it closes.
+  createEffect(
+    () => props.block,
+    () => {
+      if (!readUnsent()) setEditing(null)
+    },
+    { defer: true }
+  )
   const begin = (part: OutlinePart, from?: HTMLElement) => {
     opener = from
     openedWith = wordsOf(props.block, part)?.text ?? ""
     setDraft(openedWith)
     setEditing(part)
   }
-  const cancel = () => {
+  const close = () => {
+    // The button that opened the box may be gone with the outline it was on.
+    const back = opener?.isConnected
+      ? opener
+      : row?.querySelector<HTMLElement>("button[aria-expanded=true]")
     setEditing(null)
-    opener?.focus()
+    back?.focus()
   }
   const toggle = (part: OutlinePart, from: HTMLElement) => {
     if (props.busy) return
-    if (editing() === part) cancel()
+    if (current() === part) close()
     else begin(part, from)
   }
   const submit = () => {
-    const part = editing()
+    const part = current()
     const typed = draft().trim()
-    if (!part || !typed || props.busy) return
+    if (!part || !typed || props.busy || !props.onEdit) return
     const words = wordsOf(props.block, part)
-    props.onEdit?.(
+    props.onEdit(
       words
         ? { block: props.block.id, words: { [words.field]: typed } }
         : {
@@ -181,10 +213,9 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
             about: `${blockSentence(props.block)} (the part "${part.text}")`,
           }
     )
-    setEditing(null)
     // The box goes, and focus with it: back to where the change was opened.
     // (A chip stays focusable while Ditto works; see aria-disabled below.)
-    opener?.focus()
+    close()
   }
   // Escape puts the change away and nothing else: left to travel, it would
   // close the page this is on. Enter sends a one-line answer; in the longer
@@ -194,7 +225,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
     if (e.key === "Escape") {
       e.preventDefault()
       e.stopPropagation()
-      cancel()
+      close()
       return
     }
     if (e.key !== "Enter") return
@@ -244,7 +275,13 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
     return d && d !== blockSentence(props.block).trim() ? d : ""
   }
   return (
-    <li data-testid="workflow-outline-block" data-kind={props.block.kind}>
+    <li
+      ref={(el: HTMLLIElement) => {
+        row = el
+      }}
+      data-testid="workflow-outline-block"
+      data-kind={props.block.kind}
+    >
       <div class="flex items-start gap-2.5 rounded-lg border border-border bg-background px-3 py-2 text-sm">
         <Dynamic
           component={ICON[props.block.kind]}
@@ -277,7 +314,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                       // Not `disabled`: focus comes back here after a change
                       // is sent, and a disabled button cannot hold it.
                       aria-disabled={props.busy ? "true" : undefined}
-                      aria-expanded={editing() === part ? "true" : "false"}
+                      aria-expanded={current() === part ? "true" : "false"}
                       aria-label={t(msg("Change {{what}}"), {
                         what: part.text,
                       })}
@@ -339,7 +376,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
               <T>Changed</T>
             </p>
           </Show>
-          <Show when={editing()}>
+          <Show when={current()}>
             {(part) => (
               // Not a form: this sits inside the page's own form.
               <div
@@ -387,12 +424,12 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                 <ActionRow>
                   <PrimaryAction
                     type="button"
-                    disabled={!draft().trim() || props.busy}
+                    disabled={!draft().trim() || props.busy || !props.onEdit}
                     onClick={submit}
                   >
                     <T>Change it</T>
                   </PrimaryAction>
-                  <SecondaryAction onClick={cancel}>
+                  <SecondaryAction onClick={close}>
                     <T>Cancel</T>
                   </SecondaryAction>
                 </ActionRow>
@@ -461,10 +498,10 @@ const Blocks: Component<
   { blocks: OutlineBlock[]; class?: string } & EditProps
 > = (props) => (
   <ol class={cn("flex list-none flex-col gap-2", props.class)}>
-    <For each={props.blocks}>
+    <For each={props.blocks} keyed={blockKey}>
       {(block) => (
         <Block
-          block={block}
+          block={block()}
           onEdit={props.onEdit}
           busy={props.busy}
           pending={props.pending}

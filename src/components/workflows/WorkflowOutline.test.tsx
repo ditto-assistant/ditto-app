@@ -1,9 +1,13 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 
 import type { OutlineBlock } from "@/api/recipes"
-import { blockSentence, WorkflowOutline } from "./WorkflowOutline"
+import {
+  blockSentence,
+  type UnsentEdits,
+  WorkflowOutline,
+} from "./WorkflowOutline"
 
 const block = (over: Partial<OutlineBlock>): OutlineBlock => ({
   id: "b",
@@ -62,6 +66,102 @@ describe("changing a workflow on its outline", () => {
       detail: "List today's events in order.",
     }),
   ]
+
+  describe("when another change writes the outline again", () => {
+    // New objects every time, as the server sends them.
+    const fresh = (blocks: OutlineBlock[]): OutlineBlock[] =>
+      JSON.parse(JSON.stringify(blocks))
+    const mount = () => {
+      const [blocks, setBlocks] = createSignal(fresh(planned))
+      const [editable, setEditable] = createSignal(true)
+      const onEdit = vi.fn()
+      const unsent: UnsentEdits = new Set()
+      render(() => (
+        <WorkflowOutline
+          blocks={blocks()}
+          onEdit={editable() ? onEdit : undefined}
+          unsent={unsent}
+        />
+      ))
+      flush()
+      return {
+        onEdit,
+        setEditable,
+        waiting: () => [...unsent].flatMap((read) => read()?.text ?? []),
+        rewrite: (next: OutlineBlock[]) => {
+          setBlocks(fresh(next))
+          flush()
+        },
+      }
+    }
+    const openChip = (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+      return screen.getByRole("textbox")
+    }
+    const type = (box: HTMLElement, value: string) => {
+      fireEvent.input(box, { target: { value } })
+      flush()
+    }
+
+    it("keeps the words typed on a step, even one that moved", () => {
+      const { onEdit, rewrite, waiting } = mount()
+      type(openChip("Change Google Calendar"), "Outlook")
+      // A step was put before it, and takes its id.
+      rewrite([
+        block({ id: "get1", kind: "get", parts: [{ text: "Mail", slot: "" }] }),
+        { ...planned[0], id: "get2" },
+        planned[1],
+      ])
+      expect(screen.getByRole("textbox")).toHaveValue("Outlook")
+      expect(waiting()).toEqual(["Outlook"])
+      fireEvent.click(screen.getByRole("button", { name: "Change it" }))
+      flush()
+      expect(onEdit).toHaveBeenCalledWith({
+        block: "get2",
+        change: "Outlook",
+        about: 'Get events from Google Calendar (the part "Google Calendar")',
+      })
+    })
+
+    it("keeps a typed instruction when the step's sentence changes", () => {
+      const { onEdit, rewrite } = mount()
+      type(openChip("Change Write the agenda"), "List only meetings.")
+      rewrite([
+        planned[0],
+        {
+          ...planned[1],
+          parts: [{ text: "Write a short agenda", slot: "instruction" }],
+          detail: "List today's events briefly.",
+        },
+      ])
+      expect(screen.getByRole("textbox")).toHaveValue("List only meetings.")
+      // Its chip is a new button: closing the box still leads back to it.
+      fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" })
+      flush()
+      expect(
+        screen.getByRole("button", { name: "Change Write a short agenda" })
+      ).toHaveFocus()
+      expect(onEdit).not.toHaveBeenCalled()
+    })
+
+    it("closes a box nobody typed in, so it can't bring old words back", () => {
+      const { rewrite } = mount()
+      openChip("Change Write the agenda")
+      rewrite([planned[0], { ...planned[1], detail: "Something else." }])
+      expect(screen.queryByRole("textbox")).toBeNull()
+    })
+
+    it("keeps typed words when the outline can no longer be changed", () => {
+      const { setEditable, waiting } = mount()
+      type(openChip("Change Google Calendar"), "Outlook")
+      setEditable(false)
+      flush()
+      expect(screen.getByRole("textbox")).toHaveValue("Outlook")
+      expect(waiting()).toEqual(["Outlook"])
+      expect(screen.getByRole("button", { name: "Change it" })).toBeDisabled()
+    })
+  })
 
   it("shows chips as plain text when nothing can be changed", () => {
     render(() => <WorkflowOutline blocks={planned} />)
