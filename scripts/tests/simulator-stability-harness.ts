@@ -845,13 +845,14 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     state: "visible",
     timeout: 30_000,
   })
-  // Google's accounts and per-service toggles moved into the Google Workspace
-  // app dialog when Apps absorbed the Connections tab. Open it, then drive the
+  // The per-service toggles of Ditto's first Google connection open from the one
+  // Google row, next to the account they belong to. Open them, then drive the
   // same toggle: the invariant under test is that the settings shell BEHIND the
   // dialog neither scrolls nor remounts.
+  await page.getByRole("button", { name: "Open Google", exact: true }).click()
   await page
     .getByRole("button", {
-      name: "Open Google Workspace (legacy)",
+      name: "Manage Older Google connection",
       exact: true,
     })
     .click()
@@ -924,10 +925,8 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     undefined,
     { timeout: 10_000 }
   )
-  await page
-    .locator(".settings-row-description", { hasText: "1 service on" })
-    .first()
-    .waitFor({ state: "visible", timeout: 10_000 })
+  // The Google row behind names the accounts, which a toggle doesn't change, so
+  // the switch itself is the proof that the setting took.
   const afterEnableLayout = await settingsAppsLayoutSnapshot(page)
   assertSettingsAppsLayoutStable(beforeLayout, afterEnableLayout, "on")
 

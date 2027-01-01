@@ -58,6 +58,10 @@
       "hash": "911b14a9b9aeba4a",
       "source": "Anywhere"
     },
+    "Choose a default Google account first, then move this agent.": {
+      "hash": "8f4170c9bc2c508c",
+      "source": "Choose a default Google account first, then move this agent."
+    },
     "Close thread": {
       "hash": "5110caa6ca6c3ef2",
       "source": "Close thread"
@@ -73,6 +77,10 @@
     "Choose one Google sign-in or individual services": {
       "hash": "f7e794b8579180ec",
       "source": "Choose one Google sign-in or individual services"
+    },
+    "Connect a service on its own": {
+      "hash": "92a5174dfac2c852",
+      "source": "Connect a service on its own"
     },
     "Connect all of Google": {
       "hash": "a2e5deae83893b10",
@@ -90,6 +98,10 @@
       "hash": "0092a4d0eb63e40a",
       "source": "Connect Gmail, Calendar, Drive, and more together with one Google sign-in, or select only the Google services you want to connect individually."
     },
+    "Connect Google": {
+      "hash": "2035e3f9baed113a",
+      "source": "Connect Google"
+    },
     "Couldn't move this agent": {
       "hash": "15a01626c721ae1e",
       "source": "Couldn't move this agent"
@@ -97,6 +109,14 @@
     "Couldn't refresh remote sessions. Showing their last known status.": {
       "hash": "b06493f6c2a0920f",
       "source": "Couldn't refresh remote sessions. Showing their last known status."
+    },
+    "Ditto couldn't check your older Google connection.": {
+      "hash": "180cf95fe2e83773",
+      "source": "Ditto couldn't check your older Google connection."
+    },
+    "Ditto's first way to connect Google. New connections use one Google sign-in instead.": {
+      "hash": "c3678282d87781ba",
+      "source": "Ditto's first way to connect Google. New connections use one Google sign-in instead."
     },
     "Earlier messages in this thread aren't available here.": {
       "hash": "4846bcf653277822",
@@ -122,6 +142,14 @@
       "hash": "9d481d71c933e268",
       "source": "Failed, can resume"
     },
+    "Google account": {
+      "hash": "7da2bcb6bb6b5537",
+      "source": "Google account"
+    },
+    "Google sign-in": {
+      "hash": "a64b17b25d9d527d",
+      "source": "Google sign-in"
+    },
     "It needs a value for {{inputs}} first.": {
       "hash": "a65f7cbdb4025674",
       "source": "It needs a value for {{inputs}} first."
@@ -137,6 +165,10 @@
     "Loading your work…": {
       "hash": "1bc0bf3e19b4757d",
       "source": "Loading your work…"
+    },
+    "Manage {{name}}": {
+      "hash": "57c2fff4f9358f78",
+      "source": "Manage {{name}}"
     },
     "Meetings and recordings": {
       "hash": "2be1ae2223120143",
@@ -190,6 +222,14 @@
       "hash": "32ab4da69c2b250a",
       "source": "Nothing matches."
     },
+    "Older connections to this account": {
+      "hash": "98b27f055db46fb2",
+      "source": "Older connections to this account"
+    },
+    "Older Google connection": {
+      "hash": "d7404321cd03b44c",
+      "source": "Older Google connection"
+    },
     "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed.": {
       "hash": "ac6fc1c2f4c3b1d9",
       "source": "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed."
@@ -202,6 +242,10 @@
       "hash": "6c122d1410a8a523",
       "source": "Open in one place"
     },
+    "Open it": {
+      "hash": "acfe1b4061412501",
+      "source": "Open it"
+    },
     "Open the full pull request inbox": {
       "hash": "793d6ba42e82a19a",
       "source": "Open the full pull request inbox"
@@ -209,6 +253,10 @@
     "Orange": {
       "hash": "78e7771b8b46e11d",
       "source": "Orange"
+    },
+    "Other Google connections": {
+      "hash": "4e9ef0c1c35cf7f3",
+      "source": "Other Google connections"
     },
     "Pin to top": {
       "hash": "e961fa7ba88517f8",
@@ -237,6 +285,10 @@
     "Remove the shortcut for {{name}}": {
       "hash": "0829f424c7b10acc",
       "source": "Remove the shortcut for {{name}}"
+    },
+    "Review Google": {
+      "hash": "d51453e4b8759ddf",
+      "source": "Review Google"
     },
     "Reply in thread": {
       "hash": "a236732715648b31",
@@ -277,6 +329,10 @@
     "File type not supported": {
       "hash": "8ae7419118b2f46d",
       "source": "File type not supported"
+    },
+    "The Google accounts Ditto can use, and how each one is connected.": {
+      "hash": "33f80ce4fa8db476",
+      "source": "The Google accounts Ditto can use, and how each one is connected."
     },
     "These tools have no match on your one Google sign-in, so they stay on the older connection.": {
       "hash": "ae27022d3e27b8b7",
@@ -789,6 +845,10 @@
     "Your computers": {
       "source": "Your computers",
       "hash": "bf10c00e617ab91c"
+    },
+    "Your Google accounts": {
+      "hash": "8a50d00102fad828",
+      "source": "Your Google accounts"
     },
     "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.": {
       "hash": "506ef0f2908f5cd9",

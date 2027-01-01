@@ -139,12 +139,10 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
       />
     ))
     flush()
-    expect(
-      screen.getByRole("heading", { name: "Review Google Workspace" })
-    ).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Review Google" })).toBeTruthy()
     expect(screen.getByTestId("account-reach")).toBeTruthy()
     expect(screen.getByText("Gmail account 2: Sign-in expired.")).toBeTruthy()
-    expect(screen.queryByText(/example.com/)).toBeNull()
+    expect(screen.queryByText(/(home|work)@example.com/)).toBeNull()
     expect(screen.queryByRole("checkbox", { name: /Gmail/ })).toBeNull()
     expect(screen.getAllByRole("checkbox")).toHaveLength(2)
     for (const box of screen.getAllByRole("checkbox"))

@@ -1,6 +1,7 @@
 import type { ComposioApp } from "@/api/composio"
 import { msg, type TranslateFn } from "@/i18n"
 import { GOOGLE_SUPER_SLUG } from "@/lib/googleProductMentions"
+import { maskEmail } from "./ConnectionAccountIdentity"
 import { appConnectionIssue } from "./connectionIssue"
 
 // One sign-in for all of Google: an opt-in alternative to per-service consent.
@@ -108,7 +109,11 @@ export const isGoogleWorkspaceConnected = (
 export function describeGoogleWorkspace(
   summary: GoogleWorkspaceSummary,
   t: TranslateFn,
-  options: { isError?: boolean } = {}
+  options: {
+    isError?: boolean
+    /** Emails that Ditto's first Google connection reaches. */
+    firstAccounts?: readonly string[]
+  } = {}
 ): string {
   if (options.isError)
     return t(msg("Ditto couldn't check these connections. Open to retry."))
@@ -122,8 +127,17 @@ export function describeGoogleWorkspace(
     return t(msg("Needs review: {{services}}."), {
       services: summary.attentionApps.map((app) => app.name).join(", "),
     })
-  if (summary.connectedSlugs.includes(GOOGLE_SUPER_SLUG))
-    return t(msg("Google connected"))
+  if (summary.connectedSlugs.includes(GOOGLE_SUPER_SLUG)) {
+    const accounts = new Set(
+      [...summary.accounts, ...(options.firstAccounts ?? [])].map((email) =>
+        email.trim().toLowerCase()
+      )
+    )
+    if (accounts.size > 1)
+      return t(msg("{{count}} accounts"), { count: accounts.size })
+    const [email] = accounts
+    return email ? maskEmail(email) : t(msg("Google connected"))
+  }
   const hasSuper = summary.apps.some((app) => app.slug === GOOGLE_SUPER_SLUG)
   if (hasSuper && !summary.connectedSlugs.length)
     return t(

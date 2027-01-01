@@ -120,13 +120,10 @@ describe("Settings → Apps rows", () => {
 })
 
 describe("Apps tab consolidation", () => {
-  it("lists chat apps first, then GitHub and Google Workspace", () => {
+  it("lists chat apps first, then GitHub and Google", () => {
     const chatIndex = appsTab.indexOf("chat.apps()")
     const githubIndex = appsTab.indexOf('name: "GitHub"', chatIndex)
-    const googleIndex = appsTab.indexOf(
-      'name: t(msg("Google Workspace (legacy)"))',
-      chatIndex
-    )
+    const googleIndex = appsTab.indexOf('name: "Google",', chatIndex)
     expect(chatIndex).toBeGreaterThan(-1)
     expect(chatIndex).toBeLessThan(githubIndex)
     expect(githubIndex).toBeLessThan(googleIndex)
@@ -190,25 +187,11 @@ describe("Apps tab consolidation", () => {
     expect(appCatalog).toContain("<T>App catalog</T>")
   })
 
-  it("labels the older Google Workspace connection as legacy", () => {
-    expect(appsTab).toContain('msg("Google Workspace (legacy)")')
-    expect(appsTab).toContain("Manage the older Google connection")
-    expect(appsTab).toContain("New Google services connect")
-  })
-
-  it("hides the legacy Google row for accounts that never used it", () => {
-    // A "Not connected" row for a deprecated integration is a dead end: it can
-    // only be opened, read, and closed again.
-    expect(appsTab).toMatch(
-      /if \(googleAccounts\(\)\.length > 0 \|\| googleStatus\.isError\)\s+apps\.push\(/
-    )
-  })
-
-  it("offers Google as one bundle above the legacy row", () => {
-    const bundleIndex = appsTab.indexOf("GOOGLE_WORKSPACE_APP_ID")
-    const legacyIndex = appsTab.indexOf('msg("Google Workspace (legacy)")')
-    expect(bundleIndex).toBeGreaterThan(-1)
-    expect(bundleIndex).toBeLessThan(legacyIndex)
+  it("lists Google once, with the older connection inside it", () => {
+    const row = /name: "Google",/g
+    expect(appsTab.match(row)).toHaveLength(1)
+    expect(appsTab).not.toContain("legacy)")
+    expect(appsTab).toContain("onManage: () => setOpenAppId(GOOGLE_APP_ID)")
     expect(appsTab).toContain("<GoogleWorkspaceBundleDialog")
     expect(appsTab).toContain("useGoogleWorkspaceBundle()")
   })

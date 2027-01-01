@@ -41,6 +41,11 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import AppIcon from "./AppIcon"
+import { GoogleAccounts } from "./GoogleAccounts"
+import {
+  type FirstGoogleConnection,
+  groupGoogleAccounts,
+} from "./googleAccounts"
 import { OlderGoogleAgents } from "./OlderGoogleAgents"
 import { OlderGoogleUses } from "./OlderGoogleUses"
 import { connectionAccountName } from "./ConnectionAccountIdentity"
@@ -124,6 +129,8 @@ export const GoogleWorkspaceBundleDialog: Component<{
   onConnected?: () => void
   /** Open one service's account manager, to reconnect or remove an account. */
   onReview: (slug: string) => void
+  /** Ditto's first Google connection, which some accounts still have. */
+  first?: FirstGoogleConnection & { isError: boolean; onManage: () => void }
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
@@ -244,11 +251,20 @@ export const GoogleWorkspaceBundleDialog: Component<{
   )
   const hasIndividual = () =>
     apps().some((app) => app.connectionStatus === "connected")
+  const accounts = createMemo(() =>
+    groupGoogleAccounts(props.bundle.summary().apps, props.first)
+  )
   const [keepIndividual, setKeepIndividual] = createSignal(false)
+  // With the one sign-in, connecting a product on its own is the exception.
+  const [showIndividual, setShowIndividual] = createSignal(false)
+  const individualShown = () =>
+    showIndividual() || superApp()?.connectionStatus !== "connected"
   createEffect(
     () => props.open,
     (open) => {
-      if (!open) setKeepIndividual(false)
+      if (open) return
+      setKeepIndividual(false)
+      setShowIndividual(false)
     }
   )
   const connectable = createMemo(() =>
@@ -404,19 +420,36 @@ export const GoogleWorkspaceBundleDialog: Component<{
           <DialogTitle>
             <Show
               when={reviewApps().length > 0}
-              fallback={<T>Connect Google Workspace</T>}
+              fallback={
+                <Show
+                  when={accounts().length > 0}
+                  fallback={<T>Connect Google</T>}
+                >
+                  Google
+                </Show>
+              }
             >
-              <T>Review Google Workspace</T>
+              <T>Review Google</T>
             </Show>
           </DialogTitle>
           <DialogDescription class="text-pretty">
             <Show
               when={reviewApps().length > 0}
               fallback={
-                <T>
-                  Connecting is optional. Review the permissions in Google
-                  before granting access.
-                </T>
+                <Show
+                  when={accounts().length > 0}
+                  fallback={
+                    <T>
+                      Connecting is optional. Review the permissions in Google
+                      before granting access.
+                    </T>
+                  }
+                >
+                  <T>
+                    The Google accounts Ditto can use, and how each one is
+                    connected.
+                  </T>
+                </Show>
               }
             >
               <T>
@@ -428,6 +461,30 @@ export const GoogleWorkspaceBundleDialog: Component<{
           <AccountReach />
         </DialogHeader>
 
+        <GoogleAccounts
+          accounts={accounts()}
+          nameOf={(slug) =>
+            props.bundle.summary().apps.find((app) => app.slug === slug)
+              ?.name ?? slug
+          }
+          onManage={(slug) => props.onReview(slug)}
+          onManageFirst={props.first?.onManage}
+        />
+        <Show when={props.first?.isError && !props.first.accounts.length}>
+          <div class="feedback-callout" role="alert">
+            <p class="text-sm font-medium text-foreground">
+              <T>Ditto couldn't check your older Google connection.</T>
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              class="mt-3 min-h-11"
+              onClick={() => props.first?.onManage()}
+            >
+              <T>Open it</T>
+            </Button>
+          </div>
+        </Show>
         <Show
           when={!props.bundle.isPending()}
           fallback={
@@ -477,6 +534,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
             <Show
               when={
                 superApp() &&
+                superApp()?.connectionStatus !== "connected" &&
                 (!keepIndividual() ||
                   !hasIndividual() ||
                   superApp()?.connectionStatus !== "available")
@@ -514,38 +572,33 @@ export const GoogleWorkspaceBundleDialog: Component<{
                     </T>
                   </p>
                 </Show>
+                <Button
+                  type="button"
+                  class="min-h-11"
+                  disabled={running() || selectedApps().length > 0}
+                  onClick={() => runConnect([GOOGLE_SUPER_SLUG])}
+                >
+                  <Show
+                    when={superApp()?.connectionStatus === "needs_attention"}
+                    fallback={<T>Connect all of Google</T>}
+                  >
+                    <T>Reconnect Google</T>
+                  </Show>
+                </Button>
                 <Show
-                  when={superApp()?.connectionStatus !== "connected"}
-                  fallback={<T>Google connected</T>}
+                  when={
+                    hasIndividual() &&
+                    superApp()?.connectionStatus === "available"
+                  }
                 >
                   <Button
                     type="button"
-                    class="min-h-11"
-                    disabled={running() || selectedApps().length > 0}
-                    onClick={() => runConnect([GOOGLE_SUPER_SLUG])}
+                    variant="ghost"
+                    disabled={running()}
+                    onClick={() => setKeepIndividual(true)}
                   >
-                    <Show
-                      when={superApp()?.connectionStatus === "needs_attention"}
-                      fallback={<T>Connect all of Google</T>}
-                    >
-                      <T>Reconnect Google</T>
-                    </Show>
+                    <T>Keep individual services</T>
                   </Button>
-                  <Show
-                    when={
-                      hasIndividual() &&
-                      superApp()?.connectionStatus === "available"
-                    }
-                  >
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={running()}
-                      onClick={() => setKeepIndividual(true)}
-                    >
-                      <T>Keep individual services</T>
-                    </Button>
-                  </Show>
                 </Show>
               </div>
             </Show>
@@ -557,7 +610,17 @@ export const GoogleWorkspaceBundleDialog: Component<{
               open={props.open}
               apps={props.bundle.summary().apps}
             />
-            <Show when={apps().length > 0}>
+            <Show when={apps().length > 0 && !individualShown()}>
+              <Button
+                type="button"
+                variant="ghost"
+                class="min-h-11"
+                onClick={() => setShowIndividual(true)}
+              >
+                <T>Connect a service on its own</T>
+              </Button>
+            </Show>
+            <Show when={apps().length > 0 && individualShown()}>
               <h3 class="font-medium">
                 <T>Individual services</T>
               </h3>
@@ -618,14 +681,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </div>
             </Show>
             <p class="text-xs text-muted-foreground" aria-live="polite">
-              <Show
-                when={running()}
-                fallback={
-                  <T>
-                    Manage each connection from its app card in the catalog.
-                  </T>
-                }
-              >
+              <Show when={running()}>
                 <T>Finish signing in with Google in the other window.</T>
               </Show>
             </p>
