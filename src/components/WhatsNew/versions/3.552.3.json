@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read the sidebar more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep agent names and previews readable at larger text sizes",
+          "description": "Agent names and preview text in the sidebar now remain easier to read when you use larger text sizes."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep typed workflow changes",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Confirm before discarding a workflow change",
+          "description": "If you have typed a workflow outline or change that Ditto hasn't applied yet, Create, Save, or leaving now asks what you want to do first. Choose Keep editing to return to your text, or cancel a request you no longer want to apply."
+        }
+      ]
+    }
+  ]
+}
