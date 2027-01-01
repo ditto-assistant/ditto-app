@@ -107,7 +107,18 @@ it.each(["Escape", "Cancel"])(
     if (dismissal === "Escape") {
       fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     } else {
-      fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }))
+      const cancel = screen.getByRole("button", { name: /^Cancel/ })
+      expect(cancel).toHaveFocus()
+      const held = { key: "Enter", repeat: true }
+      expect(await fireEvent.keyDown(cancel, held)).toBe(false)
+      expect(
+        await fireEvent.keyDown(cancel, { ...held, isComposing: true })
+      ).toBe(true)
+      expect(await fireEvent.keyDown(cancel, { key: " ", repeat: true })).toBe(
+        true
+      )
+      expect(await fireEvent.keyDown(cancel, { key: "Enter" })).toBe(true)
+      fireEvent.click(cancel)
     }
 
     await waitFor(() => {

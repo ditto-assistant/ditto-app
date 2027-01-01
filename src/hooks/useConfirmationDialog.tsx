@@ -19,6 +19,7 @@ import {
   DrawerDialogContext,
 } from "@/components/ui/dialog"
 import { msg, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { captureDialogOpener } from "@/lib/modal-accessibility"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { getNotificationPendingLabel } from "@/components/notifications/notificationActionLabel"
@@ -344,6 +345,15 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
                 }}
                 variant="ghost"
                 class="notification-action"
+                onKeyDown={(event) => {
+                  // Focus arrives here while the opening Enter may still be down.
+                  if (
+                    event.key === "Enter" &&
+                    event.repeat &&
+                    !isComposingKey(event)
+                  )
+                    event.preventDefault()
+                }}
                 onClick={handleCancel}
                 disabled={pending()}
                 aria-busy={pendingAction() === "cancel" ? "true" : "false"}

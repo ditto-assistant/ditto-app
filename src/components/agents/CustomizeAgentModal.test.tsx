@@ -268,7 +268,7 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
-  it.each(["name-input", "save", "new-clothes"])(
+  it.each(["name-input", "save", "new-clothes", "cancel"])(
     "prevents held Enter from activating %s twice",
     (id) => {
       mountModal()
