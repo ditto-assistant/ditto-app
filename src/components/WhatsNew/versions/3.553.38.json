@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand model change errors",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand why a model change can't proceed",
+          "description": "When your plan rejects a model change or saving fails, Ditto now explains what happened instead of silently reverting your choice or suggesting that you ran out of credits."
+        }
+      ]
+    }
+  ]
+}
