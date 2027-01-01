@@ -68,7 +68,7 @@ function mount(
   mode: "ready" | "loading" | "failed" | "off" = "ready",
   past: MemoryFactPast[] = []
 ) {
-  const [list] = createSignal<MemoryFactList | undefined>(
+  const [list, setList] = createSignal<MemoryFactList | undefined>(
     mode === "ready" ? { topics: TOPICS, facts, past } : undefined
   )
   state.controller = {
@@ -85,7 +85,7 @@ function mount(
     remove: state.remove,
     undoRemove: state.undoRemove,
   }
-  return render(() => <AboutYouView />)
+  return { ...render(() => <AboutYouView />), setList }
 }
 
 beforeEach(() => {
@@ -413,6 +413,45 @@ describe("AboutYouView", () => {
       })
     )
   })
+
+  it.each([false, true])(
+    "returns focus after Add unless focus moved while saving (moved: %s)",
+    async (moved) => {
+      const pending = Promise.withResolvers<MemoryFact>()
+      state.save.mockReturnValueOnce(pending.promise)
+      const { setList } = mount([fact({})])
+      render(() => <button type="button">Back to agents</button>)
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+      flush()
+      await Promise.resolve()
+      const form = screen.getByRole("form", { name: "Add something about you" })
+      const value = within(form).getByLabelText("What Ditto should know")
+      expect(value).toHaveFocus()
+      fireEvent.input(value, { target: { value: "Boulder" } })
+      flush()
+      fireEvent.submit(form)
+      flush()
+      const other = screen.getByRole("button", { name: "Back to agents" })
+      if (moved) other.focus()
+      const saved = fact({ value: "Boulder" })
+      setList(undefined)
+      flush()
+      setList({ topics: TOPICS, facts: [saved], past: [] })
+      flush()
+      await Promise.resolve()
+      if (moved) expect(other).toHaveFocus()
+      pending.resolve(saved)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Add" })).toBeVisible()
+      )
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      expect(
+        moved ? other : screen.getByRole("button", { name: "Add" })
+      ).toHaveFocus()
+    }
+  )
 
   it("protects every submitted Add field until the save settles and permits retry", async () => {
     const pending = Promise.withResolvers<MemoryFact>()

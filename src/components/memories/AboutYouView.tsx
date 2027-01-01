@@ -154,7 +154,12 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
     }
   }
   let addButton: HTMLButtonElement | undefined
+  let addValue: HTMLInputElement | undefined
   const [adding, setAdding] = createSignal(false)
+  const closeAdd = () => {
+    setAdding(false)
+    scheduleRestoreFocusIfDropped(() => addButton)
+  }
   const [editingId, setEditingId] = createSignal<string | null>(null)
   // All rows share one editor. A pending save must not close a newer edit.
   const [rowBusy, setRowBusy] = createSignal(false)
@@ -341,7 +346,12 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                     addButton = el
                   }}
                   onKeyDown={preventRepeatEnter}
-                  onClick={() => setAdding(true)}
+                  onClick={() => {
+                    setAdding(true)
+                    // A facts refresh can remount the form while saving.
+                    // Only opening it should move focus to the input.
+                    queueMicrotask(() => addValue?.focus())
+                  }}
                 >
                   <Plus />
                   <T>Add</T>
@@ -366,15 +376,15 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
             <Show when={adding()}>
               <AddFactForm
                 topics={topics()}
-                onCancel={() => {
-                  setAdding(false)
-                  scheduleRestoreFocusIfDropped(() => addButton)
+                valueRef={(el) => {
+                  addValue = el
                 }}
+                onCancel={closeAdd}
                 onSave={async (input) => {
                   try {
                     await facts.save(input)
                     track("memories", { action: "fact_add" })
-                    setAdding(false)
+                    closeAdd()
                   } catch (error) {
                     notifyError(error, t, {
                       operation: t(msg("Couldn't save that")),
@@ -662,6 +672,7 @@ const FactRow: Component<{
 
 const AddFactForm: Component<{
   topics: MemoryFactTopic[]
+  valueRef: (el: HTMLInputElement) => void
   onCancel: () => void
   onSave: (input: {
     topic: string
@@ -718,7 +729,7 @@ const AddFactForm: Component<{
       <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
         <T>What Ditto should know</T>
         <Input
-          ref={(el) => queueMicrotask(() => el.focus())}
+          ref={(el) => props.valueRef(el)}
           value={value()}
           readonly={saving()}
           maxlength={200}
