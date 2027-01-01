@@ -1,0 +1,47 @@
+{
+  "name": "@heyditto/sovereign-memory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End-to-end encrypted memory vault for the browser: device keys, recovery, sealed envelopes and sync through a relay that holds only ciphertext.",
+  "license": "Apache-2.0",
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./src/testing/nodeWebCrypto.ts"
+  ],
+  "exports": {
+    "./agents": "./src/agents.ts",
+    "./bytes": "./src/bytes.ts",
+    "./crypto": "./src/crypto.ts",
+    "./deviceLock": "./src/deviceLock.ts",
+    "./deviceProof": "./src/deviceProof.ts",
+    "./dse1": "./src/dse1.ts",
+    "./fixtures/*": "./src/__fixtures__/*",
+    "./kdfParams": "./src/kdfParams.ts",
+    "./opfsStore": "./src/opfsStore.ts",
+    "./package.json": "./package.json",
+    "./pair": "./src/pair.ts",
+    "./passkey": "./src/passkey.ts",
+    "./recoveryScan": "./src/recoveryScan.ts",
+    "./shamir": "./src/shamir.ts",
+    "./spaces": "./src/spaces.ts",
+    "./testing/nodeWebCrypto": "./src/testing/nodeWebCrypto.ts",
+    "./testing/relay": "./src/testing/relay.ts",
+    "./unlock": "./src/unlock.ts",
+    "./vault": "./src/vault.ts",
+    "./webauthnPrf": "./src/webauthnPrf.ts",
+    "./wire": "./src/wire.ts"
+  },
+  "scripts": {
+    "test": "cd ../.. && vitest run packages/sovereign-memory",
+    "typecheck": "tsgo -p ."
+  },
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "zod": "^4.6.6"
+  }
+}

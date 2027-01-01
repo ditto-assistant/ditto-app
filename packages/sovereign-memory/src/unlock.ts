@@ -1,5 +1,5 @@
-import type { Keybag, SovereignTransport } from "@/api/sovereignMemory"
-import { evaluatePasskeyPrf } from "@/lib/webauthn"
+import type { Keybag, SovereignTransport } from "./wire"
+import { evaluatePasskeyPrf } from "./webauthnPrf"
 import { withDeviceLock } from "./deviceLock"
 import type { DevicePlatform, SovereignDeviceStore } from "./opfsStore"
 import { zeroize } from "./bytes"

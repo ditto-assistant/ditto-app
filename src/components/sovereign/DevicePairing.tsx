@@ -11,9 +11,9 @@ import {
   sovereignPlatform,
 } from "@/hooks/useSovereignMemory"
 import { T } from "@/i18n"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
-import { createIntroduction, pairDevice } from "@/lib/sovereign/pair"
-import type { RestoreResult } from "@/lib/sovereign/vault"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
+import { createIntroduction, pairDevice } from "@heyditto/sovereign-memory/pair"
+import type { RestoreResult } from "@heyditto/sovereign-memory/vault"
 
 export function DevicePairing(props: {
   existing: boolean

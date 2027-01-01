@@ -1,17 +1,17 @@
-import "@/test/nodeWebCrypto"
+import "@heyditto/sovereign-memory/testing/nodeWebCrypto"
 import { expect, it, vi } from "vitest"
+import { createMemoryDeviceStore, createMemoryRelay } from "@/test/memoryRelay"
+import { generateRecoveryCode, verify } from "@heyditto/sovereign-memory/crypto"
 import {
-  createMemoryDeviceStore,
-  createMemoryRelay,
-} from "@/test/sovereignRelay"
-import { generateRecoveryCode, verify } from "./crypto"
-import { privateModeMessage, type signPrivateMode } from "./deviceProof"
+  privateModeMessage,
+  type signPrivateMode,
+} from "@heyditto/sovereign-memory/deviceProof"
 import { openFactSession } from "./facts"
 import {
   enrollSovereignVault,
   pushMemories,
   restoreFromRecovery,
-} from "./vault"
+} from "@heyditto/sovereign-memory/vault"
 import { LocalModelUnavailableError, recallSources } from "./privateSession"
 import {
   ApprovalRequired,
@@ -19,7 +19,7 @@ import {
   pairedDevices,
   pairedSession,
 } from "./pairedRecall"
-import { type Bytes, fromB64 } from "./bytes"
+import { type Bytes, fromB64 } from "@heyditto/sovereign-memory/bytes"
 import { createRecallIndex, type RecallSource } from "./recallIndex"
 import { unpackVectors } from "./recallVectors"
 

@@ -7,7 +7,7 @@
  * (`__fixtures__/go-wire-responses.json`, marshalled from the real types).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import wire from "@/lib/sovereign/__fixtures__/go-wire-responses.json"
+import wire from "@heyditto/sovereign-memory/fixtures/go-wire-responses.json"
 import {
   AppendResultSchema,
   appendSovereignRoster,

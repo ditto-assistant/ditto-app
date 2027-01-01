@@ -28,6 +28,7 @@
         "@earendil-works/pi-coding-agent": "1.0.0",
         "@effect/platform-node": "4.0.5",
         "@heyditto/cli": "3.85.0",
+        "@heyditto/sovereign-memory": "workspace:*",
         "@hugeicons/core-free-icons": "4.5.2",
         "@kobalte/core": "2.0.0-alpha.4",
         "@levischuck/tiny-cbor": "0.4.2",
@@ -180,6 +181,14 @@
     "packages/sim-runtime": {
       "name": "@heyditto/sim-runtime",
       "version": "0.1.0",
+    },
+    "packages/sovereign-memory": {
+      "name": "@heyditto/sovereign-memory",
+      "version": "0.1.0",
+      "dependencies": {
+        "@noble/hashes": "1.8.0",
+        "zod": "^4.6.6",
+      },
     },
     "packages/video-engine": {
       "name": "@heyditto/video-engine",
@@ -810,6 +819,8 @@
     "@heyditto/sim-renders": ["@heyditto/sim-renders@workspace:packages/sim-renders"],
 
     "@heyditto/sim-runtime": ["@heyditto/sim-runtime@workspace:packages/sim-runtime"],
+
+    "@heyditto/sovereign-memory": ["@heyditto/sovereign-memory@workspace:packages/sovereign-memory"],
 
     "@heyditto/video-engine": ["@heyditto/video-engine@workspace:packages/video-engine"],
 

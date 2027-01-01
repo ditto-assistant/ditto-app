@@ -21,9 +21,9 @@ import { SovereignFactsUnlock } from "@/components/memories/SovereignFactsUnlock
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { T } from "@/i18n"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
 import { openSecretSession } from "@/lib/sovereign/secrets"
-import type { UnlockRequest } from "@/lib/sovereign/unlock"
+import type { UnlockRequest } from "@heyditto/sovereign-memory/unlock"
 import type { JSX } from "@solidjs/web"
 
 export function VaultSecrets(props: {

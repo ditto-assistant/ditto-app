@@ -7,23 +7,27 @@ import {
 } from "@/api/memoryFacts"
 import type { SovereignTransport } from "@/api/sovereignMemory"
 import { MEMORY_FACT_TOPICS } from "@/lib/memoryFactTopics"
-import { toHex, utf8, zeroize } from "./bytes"
-import { namespaceId, sha256 } from "./crypto"
-import { withDeviceLock } from "./deviceLock"
-import type { LogicalOp } from "./dse1"
+import { toHex, utf8, zeroize } from "@heyditto/sovereign-memory/bytes"
+import { namespaceId, sha256 } from "@heyditto/sovereign-memory/crypto"
+import { withDeviceLock } from "@heyditto/sovereign-memory/deviceLock"
+import type { LogicalOp } from "@heyditto/sovereign-memory/dse1"
 import type {
   DevicePlatform,
   LocalMemory,
   SovereignDeviceStore,
-} from "./opfsStore"
-import { joinWithPasskey, type UnlockRequest, withVaultFactor } from "./unlock"
+} from "@heyditto/sovereign-memory/opfsStore"
+import {
+  joinWithPasskey,
+  type UnlockRequest,
+  withVaultFactor,
+} from "@heyditto/sovereign-memory/unlock"
 import {
   deviceStanding,
   pullAndMerge,
   pushMemories,
   unlockRoot,
   VaultError,
-} from "./vault"
+} from "@heyditto/sovereign-memory/vault"
 
 const prefix = "about-you:v1:"
 interface Context {

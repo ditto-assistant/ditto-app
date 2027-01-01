@@ -11,7 +11,7 @@ import type {
   AddNamespaceRequest,
   AgentGrantWire,
   EpochKeybagWire,
-} from "@/api/sovereignMemory"
+} from "./wire"
 import {
   alloc,
   bind,

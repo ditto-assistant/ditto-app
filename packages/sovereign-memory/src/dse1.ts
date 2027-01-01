@@ -10,7 +10,7 @@
  * namespaces, tables or epochs, and each inner payload carries the SHA-256 of
  * the same device's previous envelope, so a dropped envelope is detected.
  */
-import type { RosterEntryWire } from "@/api/sovereignMemory"
+import type { RosterEntryWire } from "./wire"
 import {
   alloc,
   bind,

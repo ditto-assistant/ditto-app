@@ -8,7 +8,7 @@
  * open-source enclave build. No single broker, and not Ditto's API servers,
  * can rebuild the key; t brokers inside attested enclaves can.
  */
-import type { Broker, MpcEnrollRequest } from "@/api/sovereignMemory"
+import type { Broker, MpcEnrollRequest } from "./wire"
 import {
   alloc,
   type Bytes,

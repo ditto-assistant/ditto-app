@@ -1,10 +1,10 @@
 import { z } from "zod"
 import { recordDeviceRecall } from "@/api/sovereignMemory"
 import type { ProposedAction } from "@/api/automations"
-import { toB64, utf8 } from "./bytes"
-import { sign } from "./crypto"
+import { toB64, utf8 } from "@heyditto/sovereign-memory/bytes"
+import { sign } from "@heyditto/sovereign-memory/crypto"
 import { openFactSession } from "./facts"
-import type { UnlockRequest } from "./unlock"
+import type { UnlockRequest } from "@heyditto/sovereign-memory/unlock"
 
 export function localQueries(action: ProposedAction) {
   if (

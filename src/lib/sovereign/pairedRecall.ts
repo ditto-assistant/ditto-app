@@ -2,7 +2,13 @@ import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { DittoHTTPError } from "@/types/errors"
 import type { SovereignTransport } from "@/api/sovereignMemory"
-import { concat, fromB64, fromUtf8, toB64, utf8 } from "./bytes"
+import {
+  concat,
+  fromB64,
+  fromUtf8,
+  toB64,
+  utf8,
+} from "@heyditto/sovereign-memory/bytes"
 import {
   hpkeBlob,
   hpkeFromBlob,
@@ -10,10 +16,10 @@ import {
   hpkeSeal,
   sign,
   verify,
-} from "./crypto"
-import { withDeviceLock } from "./deviceLock"
-import type { SovereignDeviceStore } from "./opfsStore"
-import { loadVerifiedRoster } from "./vault"
+} from "@heyditto/sovereign-memory/crypto"
+import { withDeviceLock } from "@heyditto/sovereign-memory/deviceLock"
+import type { SovereignDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
+import { loadVerifiedRoster } from "@heyditto/sovereign-memory/vault"
 
 export class ApprovalRequired extends Error {
   constructor(readonly query: string) {

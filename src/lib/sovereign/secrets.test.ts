@@ -1,24 +1,21 @@
-import "@/test/nodeWebCrypto"
+import "@heyditto/sovereign-memory/testing/nodeWebCrypto"
 import * as dittoAPI from "@/lib/fetchDittoAPI"
 import * as api from "@/api/sovereignMemory"
-import * as bytes from "./bytes"
+import * as bytes from "@heyditto/sovereign-memory/bytes"
 import { OlderPassphraseError } from "./legacyImport"
 import { ProposedActionSchema } from "@/api/automations"
 import { recallLocally } from "./deviceRecall"
 import { describe, expect, it, vi } from "vitest"
-import {
-  createMemoryDeviceStore,
-  createMemoryRelay,
-} from "@/test/sovereignRelay"
-import { generateRecoveryCode } from "./crypto"
+import { createMemoryDeviceStore, createMemoryRelay } from "@/test/memoryRelay"
+import { generateRecoveryCode } from "@heyditto/sovereign-memory/crypto"
 import { openFactSession } from "./facts"
-import { createIntroduction, pairDevice } from "./pair"
+import { createIntroduction, pairDevice } from "@heyditto/sovereign-memory/pair"
 import { openSecretSession } from "./secrets"
 import {
   enrollSovereignVault,
   restoreFromRecovery,
   revokeDeviceAndRotate,
-} from "./vault"
+} from "@heyditto/sovereign-memory/vault"
 
 async function fixture() {
   const uid = "one-vault"
@@ -186,7 +183,8 @@ it("keeps migration identity encrypted and makes sequential retries safe", async
 it("imports an owner-bound encrypted item locally and preserves replacements on retry", async () => {
   const { ctx, request } = await fixture()
   const { argon2idAsync } = await import("@noble/hashes/argon2")
-  const { aesGcmSeal, hpkeSeal } = await import("./crypto")
+  const { aesGcmSeal, hpkeSeal } =
+    await import("@heyditto/sovereign-memory/crypto")
   const random = bytes.randomBytes
   const { utf8, toHex, toB64 } = bytes
   const password = "synthetic older password"

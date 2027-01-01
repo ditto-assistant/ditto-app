@@ -1,4 +1,4 @@
-import "@/test/nodeWebCrypto"
+import "./testing/nodeWebCrypto"
 import "fake-indexeddb/auto"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { randomBytes, toB64u, utf8 } from "./bytes"

@@ -1,9 +1,9 @@
 import { msg, type TranslateFn } from "@/i18n"
 import { toUserFacingError } from "@/lib/errors"
-import { SovereignCryptoError } from "@/lib/sovereign/crypto"
-import { SyncError } from "@/lib/sovereign/dse1"
-import { ShamirError } from "@/lib/sovereign/shamir"
-import { VaultError } from "@/lib/sovereign/vault"
+import { SovereignCryptoError } from "@heyditto/sovereign-memory/crypto"
+import { SyncError } from "@heyditto/sovereign-memory/dse1"
+import { ShamirError } from "@heyditto/sovereign-memory/shamir"
+import { VaultError } from "@heyditto/sovereign-memory/vault"
 import { PasskeyPrfError } from "@/lib/webauthn"
 import { DittoBackendError } from "@/types/errors"
 

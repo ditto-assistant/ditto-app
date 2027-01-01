@@ -6,17 +6,21 @@ import {
   getSovereignHybridPolicy,
   type SovereignTransport,
 } from "@/api/sovereignMemory"
-import { utf8 } from "./bytes"
-import { type LogicalOp, SyncError } from "./dse1"
-import { withDeviceLock } from "./deviceLock"
-import { signPrivateMode } from "./deviceProof"
+import { utf8 } from "@heyditto/sovereign-memory/bytes"
+import { type LogicalOp, SyncError } from "@heyditto/sovereign-memory/dse1"
+import { withDeviceLock } from "@heyditto/sovereign-memory/deviceLock"
+import { signPrivateMode } from "@heyditto/sovereign-memory/deviceProof"
 import {
   COPY_DETAIL_PREFIX as detailPrefix,
   emptyVaultState,
   type LocalMemory,
   type SovereignDeviceStore,
-} from "./opfsStore"
-import { pullAndMerge, pushMemories, VaultError } from "./vault"
+} from "@heyditto/sovereign-memory/opfsStore"
+import {
+  pullAndMerge,
+  pushMemories,
+  VaultError,
+} from "@heyditto/sovereign-memory/vault"
 import { createRecallIndex, LIMIT, type RecallSource } from "./recallIndex"
 import { rankPassagesWithCompanionModel } from "./localRetrieval"
 import { MemoryFactSchema } from "@/api/memoryFacts"

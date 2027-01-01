@@ -19,7 +19,7 @@ import {
   pairedSession,
 } from "@/lib/sovereign/pairedRecall"
 import { sovereignHttpTransport } from "@/api/sovereignMemory"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
 import { sovereignPlatform } from "@/hooks/useSovereignMemory"
 import { DittoBackendError } from "@/types/errors"
 type Session = Pick<ReturnType<typeof privateSession>, "ask" | "history">

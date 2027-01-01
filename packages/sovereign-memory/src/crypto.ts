@@ -19,9 +19,9 @@
  *   Ed25519          device and root-identity signatures
  *   X25519           HPKE (RFC 9180) key agreement for epoch keys and quorum shares
  *   Argon2id         passphrase KEK (`@noble/hashes`), PBKDF2-SHA256 fallback
- *   WebAuthn PRF     passkey KEK (`extensions.prf`), see `@/lib/webauthn`
+ *   WebAuthn PRF     passkey KEK (`extensions.prf`), see `webauthnPrf.ts`
  */
-import { parseRecoveryScan } from "@/lib/vaultRecoveryScanner"
+import { parseRecoveryScan } from "./recoveryScan"
 import {
   alloc,
   Base64Error,

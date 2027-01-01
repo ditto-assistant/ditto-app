@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest"
-import { type Bytes, utf8 } from "./bytes"
+import { type Bytes, utf8 } from "@heyditto/sovereign-memory/bytes"
 import {
   createRecallIndex,
   type RecallSource,

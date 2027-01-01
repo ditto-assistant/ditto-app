@@ -1,4 +1,4 @@
-import type { SovereignTransport } from "@/api/sovereignMemory"
+import type { SovereignTransport } from "./wire"
 import { bind, fromB64, fromB64uStrict, toB64u, utf8 } from "./bytes"
 import { sign, verify } from "./crypto"
 import { withDeviceLock } from "./deviceLock"

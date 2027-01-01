@@ -1,14 +1,21 @@
-import "@/test/nodeWebCrypto"
+import "@heyditto/sovereign-memory/testing/nodeWebCrypto"
 import { describe, expect, it, vi } from "vitest"
 import { decodeCBOR } from "@levischuck/tiny-cbor"
 import { p256 } from "@noble/curves/p256"
+import { createMemoryDeviceStore, createMemoryRelay } from "@/test/memoryRelay"
 import {
-  createMemoryDeviceStore,
-  createMemoryRelay,
-} from "@/test/sovereignRelay"
-import { concat, copyBytes, fromB64u, randomBytes, toB64u, utf8 } from "./bytes"
-import { generateRecoveryCode, sha256 } from "./crypto"
-import { enrollSovereignVault, restoreFromRecovery } from "./vault"
+  concat,
+  copyBytes,
+  fromB64u,
+  randomBytes,
+  toB64u,
+  utf8,
+} from "@heyditto/sovereign-memory/bytes"
+import { generateRecoveryCode, sha256 } from "@heyditto/sovereign-memory/crypto"
+import {
+  enrollSovereignVault,
+  restoreFromRecovery,
+} from "@heyditto/sovereign-memory/vault"
 import { unlockWebsiteRequest, type WebsiteRequest } from "./websitePasskeys"
 
 // Exercise the supported WebCrypto fallback for the repeated unlocks here.

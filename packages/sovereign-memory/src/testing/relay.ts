@@ -5,7 +5,7 @@
  * does), the same roster verification, dse1 parsing and device-signature
  * check, per-device monotonic sequence numbers, current-epoch checks,
  * rotation deleting older keybags and quorums, and the same `sovereign_*`
- * error codes, thrown as the `DittoBackendError` the HTTP client produces.
+ * error codes, thrown as a `RelayError` or what `setRelayError` makes.
  *
  * It holds nothing but ciphertext and public keys. Tests reach into `state`
  * to play a malicious relay, and `failBefore` / `failAfter` inject a failure
@@ -29,19 +29,9 @@ import type {
   ShredResult,
   SovereignStatus,
   SovereignTransport,
-} from "@/api/sovereignMemory"
-import {
-  addNamespaceMessage,
-  agentGrantMessage,
-  agentKeyHash,
-} from "@/lib/sovereign/agents"
-import {
-  type Bytes,
-  fromB64,
-  fromHex,
-  toB64,
-  toHex,
-} from "@/lib/sovereign/bytes"
+} from "../wire"
+import { addNamespaceMessage, agentGrantMessage, agentKeyHash } from "../agents"
+import { type Bytes, fromB64, fromHex, toB64, toHex } from "../bytes"
 import {
   decodeEnvelope,
   rosterEntryHash,
@@ -49,7 +39,7 @@ import {
   type VerifiedRoster,
   verifyEnvelopeSignature,
   verifyRoster,
-} from "@/lib/sovereign/dse1"
+} from "../dse1"
 import {
   type DeviceRecord,
   emptyVaultState,
@@ -57,11 +47,10 @@ import {
   normalizeVaultState,
   type SovereignDeviceStore,
   type VaultState,
-} from "@/lib/sovereign/opfsStore"
-import { keybagCommitment, rotationMessage } from "@/lib/sovereign/vault"
-import { sha256, verify } from "@/lib/sovereign/crypto"
-import { mpcEnrollMessage } from "@/lib/sovereign/deviceProof"
-import { DittoBackendError } from "@/types/errors"
+} from "../opfsStore"
+import { keybagCommitment, rotationMessage } from "../vault"
+import { sha256, verify } from "../crypto"
+import { mpcEnrollMessage } from "../deviceProof"
 
 type Route = keyof SovereignTransport
 
@@ -107,8 +96,24 @@ export interface RelayState {
   failAfter: Partial<Record<Route, Error>>
 }
 
-const fail = (status: number, code: string) =>
-  new DittoBackendError({ status, message: code, code })
+/** What the relay throws, unless the host app sets its own error. */
+export class RelayError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string
+  ) {
+    super(code)
+    this.name = "RelayError"
+  }
+}
+
+let fail: (status: number, code: string) => Error = (status, code) =>
+  new RelayError(status, code)
+
+/** Make the relay throw what the host app's HTTP client would. */
+export function setRelayError(make: typeof fail) {
+  fail = make
+}
 
 const invalid = () => fail(400, "sovereign_invalid_request")
 

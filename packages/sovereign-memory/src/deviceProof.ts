@@ -2,7 +2,7 @@
  * What a device signs before a step the vault relies on, byte for byte as the
  * backend reads it (`pkg/services/sovereignsync/device_proof.go` and `mpc.go`).
  */
-import type { MpcEnrollRequest } from "@/api/sovereignMemory"
+import type { MpcEnrollRequest } from "./wire"
 import { bind, type Bytes, fromB64, toB64, u32be, u64be, utf8 } from "./bytes"
 import { sign } from "./crypto"
 import type { DeviceRecord } from "./opfsStore"

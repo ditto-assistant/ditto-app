@@ -11,7 +11,7 @@ import {
   type SavedEntry,
   unpackVectors,
 } from "./recallVectors"
-import type { Bytes } from "./bytes"
+import type { Bytes } from "@heyditto/sovereign-memory/bytes"
 
 type Embed = ReturnType<typeof createEmbedder>
 /** One memory or chat turn. `version` changes whenever its text can change. */

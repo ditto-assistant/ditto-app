@@ -43,7 +43,7 @@ vi.mock("@/hooks/useSovereignMemory", () => ({
   }),
 }))
 vi.mock("@/lib/sovereign/secrets", () => ({ openSecretSession: state.open }))
-vi.mock("@/lib/sovereign/passkey", () => ({
+vi.mock("@heyditto/sovereign-memory/passkey", () => ({
   passkeyVaultAvailable: () => false,
 }))
 function Legacy() {

@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { sovereignErrorMessage } from "@/components/sovereign/sovereignErrors"
 import { msg, T, useT } from "@/i18n"
-import { SovereignCryptoError } from "@/lib/sovereign/crypto"
-import { passkeyVaultAvailable } from "@/lib/sovereign/passkey"
-import type { UnlockRequest } from "@/lib/sovereign/unlock"
+import { SovereignCryptoError } from "@heyditto/sovereign-memory/crypto"
+import { passkeyVaultAvailable } from "@heyditto/sovereign-memory/passkey"
+import type { UnlockRequest } from "@heyditto/sovereign-memory/unlock"
 
 export function SovereignFactsUnlock(props: {
   vault?: boolean

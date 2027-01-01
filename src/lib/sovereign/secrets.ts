@@ -13,7 +13,7 @@ import {
   toHex,
   utf8,
   zeroize,
-} from "./bytes"
+} from "@heyditto/sovereign-memory/bytes"
 import { importLegacy } from "./legacyImport"
 import {
   aesGcmOpen,
@@ -22,12 +22,20 @@ import {
   hpkeOpen,
   namespaceId,
   sign,
-} from "./crypto"
-import { withDeviceLock } from "./deviceLock"
-import type { LogicalOp } from "./dse1"
-import type { SovereignDeviceStore } from "./opfsStore"
-import { type UnlockRequest, withVaultFactor } from "./unlock"
-import { pullAndMerge, pushMemories, unlockRoot, VaultError } from "./vault"
+} from "@heyditto/sovereign-memory/crypto"
+import { withDeviceLock } from "@heyditto/sovereign-memory/deviceLock"
+import type { LogicalOp } from "@heyditto/sovereign-memory/dse1"
+import type { SovereignDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
+import {
+  type UnlockRequest,
+  withVaultFactor,
+} from "@heyditto/sovereign-memory/unlock"
+import {
+  pullAndMerge,
+  pushMemories,
+  unlockRoot,
+  VaultError,
+} from "@heyditto/sovereign-memory/vault"
 
 const prefix = "vault-item:v1:"
 const item = z

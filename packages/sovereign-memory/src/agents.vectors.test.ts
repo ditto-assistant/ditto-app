@@ -1,5 +1,5 @@
 /** What the relay's Go code signs for spaces and agents (`__fixtures__/README.md`). */
-import "@/test/nodeWebCrypto"
+import "./testing/nodeWebCrypto"
 import { expect, it } from "vitest"
 import vectors from "./__fixtures__/go-agent-vectors.json"
 import { addNamespaceMessage, agentGrantMessage, agentKeyHash } from "./agents"

@@ -18,7 +18,7 @@ import {
   type VaultSession,
   writeFromChat,
 } from "@/lib/sovereign/chatVault"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
 import {
   personalAgents,
   type Recipient,
@@ -34,7 +34,7 @@ import {
   validLabels,
 } from "@/lib/sovereign/profiles"
 import { openSecretSession } from "@/lib/sovereign/secrets"
-import type { UnlockRequest } from "@/lib/sovereign/unlock"
+import type { UnlockRequest } from "@heyditto/sovereign-memory/unlock"
 
 type Item = { id: string; name: string; kind: Kind }
 type Mode = "Save" | "Update" | "Use"

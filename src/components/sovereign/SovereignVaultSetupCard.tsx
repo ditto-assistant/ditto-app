@@ -26,12 +26,15 @@ import { msg, T, useT } from "@/i18n"
 import {
   generateRecoveryCode,
   MIN_PASSPHRASE_LENGTH,
-} from "@/lib/sovereign/crypto"
+} from "@heyditto/sovereign-memory/crypto"
 import {
   passkeyVaultAvailable,
   setupVaultPasskey,
-} from "@/lib/sovereign/passkey"
-import type { EnrollResult, PasskeyFactorInput } from "@/lib/sovereign/vault"
+} from "@heyditto/sovereign-memory/passkey"
+import type {
+  EnrollResult,
+  PasskeyFactorInput,
+} from "@heyditto/sovereign-memory/vault"
 import { queryData } from "@/lib/queryData"
 import { PasskeyPrfError } from "@/lib/webauthn"
 import SovereignRestoreForm from "./SovereignRestoreForm"

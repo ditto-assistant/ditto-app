@@ -1,5 +1,5 @@
 import "@/test/webLocks"
-import "@/test/nodeWebCrypto"
+import "@heyditto/sovereign-memory/testing/nodeWebCrypto"
 import "fake-indexeddb/auto"
 /// <reference lib="dom" />
 import {
@@ -13,33 +13,30 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import SovereignMemoryPanel from "@/components/modals/Settings/SovereignMemoryPanel"
-import { encodeConnectCode } from "@/lib/sovereign/agents"
-import { randomBytes, toB64 } from "@/lib/sovereign/bytes"
+import { encodeConnectCode } from "@heyditto/sovereign-memory/agents"
+import { randomBytes, toB64 } from "@heyditto/sovereign-memory/bytes"
 import {
   generateKemKey,
   generateRecoveryCode,
   generateSigningKey,
-} from "@/lib/sovereign/crypto"
-import { deviceIdFromBytes } from "@/lib/sovereign/dse1"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
-import { restoreFromRecovery } from "@/lib/sovereign/vault"
+} from "@heyditto/sovereign-memory/crypto"
+import { deviceIdFromBytes } from "@heyditto/sovereign-memory/dse1"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
+import { restoreFromRecovery } from "@heyditto/sovereign-memory/vault"
 import { setTestFeaturesAnswer, setTestFlags } from "@/test/featureFlags"
-import {
-  createMemoryDeviceStore,
-  createMemoryRelay,
-} from "@/test/sovereignRelay"
+import { createMemoryDeviceStore, createMemoryRelay } from "@/test/memoryRelay"
 
 const uid = "spaces-user"
 const server = vi.hoisted(() => ({
   relay: null as null | ReturnType<
-    typeof import("@/test/sovereignRelay").createMemoryRelay
+    typeof import("@/test/memoryRelay").createMemoryRelay
   >,
   spaces: [] as { appID: string; name: string; sovereign?: boolean }[],
   sent: [] as string[],
 }))
 
 vi.mock("@/lib/fetchDittoAPI", async () => {
-  const { routeSovereignRequest: route } = await import("@/test/sovereignRelay")
+  const { routeSovereignRequest: route } = await import("@/test/memoryRelay")
   return {
     fetchDittoAPIOrThrow: async (
       url: string,
@@ -79,8 +76,8 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 // A PRF-capable authenticator (jsdom has no WebAuthn).
-vi.mock("@/lib/sovereign/passkey", async () => {
-  const bytes = await import("@/lib/sovereign/bytes")
+vi.mock("@heyditto/sovereign-memory/passkey", async () => {
+  const bytes = await import("@heyditto/sovereign-memory/bytes")
   return {
     passkeyVaultAvailable: () => true,
     setupVaultPasskey: async () => ({

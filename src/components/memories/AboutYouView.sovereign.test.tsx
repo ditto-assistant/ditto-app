@@ -1,4 +1,4 @@
-import "@/test/nodeWebCrypto"
+import "@heyditto/sovereign-memory/testing/nodeWebCrypto"
 import "fake-indexeddb/auto"
 import {
   cleanup,
@@ -14,17 +14,17 @@ import {
   createMemoryDeviceStore,
   createMemoryRelay,
   routeSovereignRequest,
-} from "@/test/sovereignRelay"
+} from "@/test/memoryRelay"
 import { setTestFlags } from "@/test/featureFlags"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
-import { generateRecoveryCode } from "@/lib/sovereign/crypto"
-import { randomBytes, toB64u } from "@/lib/sovereign/bytes"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
+import { generateRecoveryCode } from "@heyditto/sovereign-memory/crypto"
+import { randomBytes, toB64u } from "@heyditto/sovereign-memory/bytes"
 import {
   enrollSovereignVault,
   pullAndMerge,
   revokeDeviceAndRotate,
-} from "@/lib/sovereign/vault"
-import { vaultRpId } from "@/lib/sovereign/passkey"
+} from "@heyditto/sovereign-memory/vault"
+import { vaultRpId } from "@heyditto/sovereign-memory/passkey"
 import SovereignRestoreForm from "@/components/sovereign/SovereignRestoreForm"
 import AboutYouView from "./AboutYouView"
 

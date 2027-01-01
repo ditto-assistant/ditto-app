@@ -1,11 +1,11 @@
-import "@/test/nodeWebCrypto"
+import "./testing/nodeWebCrypto"
 import { beforeAll, describe, expect, it } from "vitest"
-import type { Keybag } from "@/api/sovereignMemory"
-import { DittoBackendError, DittoHTTPError } from "@/types/errors"
+import type { Keybag } from "./wire"
 import {
   createMemoryDeviceStore,
   createMemoryRelay,
-} from "@/test/sovereignRelay"
+  RelayError,
+} from "./testing/relay"
 import { fromB64, fromB64u, randomBytes, toB64, toHex } from "./bytes"
 import {
   generateKemKey,
@@ -109,8 +109,7 @@ const push = (
   })
 
 describe("enrollment", () => {
-  const answer = (status: number, code: string) =>
-    new DittoBackendError({ status, message: code, code })
+  const answer = (status: number, code: string) => new RelayError(status, code)
 
   const enroll = (
     relay: ReturnType<typeof createMemoryRelay>,
@@ -129,8 +128,8 @@ describe("enrollment", () => {
     (await store.loadState(uid)).pendingJoin
   const failures: [string, Error][] = [
     ["the relay refuses", answer(428, "sovereign_recent_sign_in_required")],
-    ["the session ended", new DittoHTTPError(401, "HTTP 401")],
-    ["a proxy gave up", new DittoHTTPError(499, "HTTP 499")],
+    ["the session ended", new RelayError(401, "HTTP 401")],
+    ["a proxy gave up", new RelayError(499, "HTTP 499")],
     ["the connection broke", new Error("network")],
   ]
 
@@ -780,7 +779,7 @@ describe("revoke device and rotate epoch", () => {
     // The relay refuses pushes from the revoked device.
     await expect(push(relay, phone, "x", "after revoke")).rejects.toMatchObject(
       {
-        payload: { code: "sovereign_device_inactive" },
+        code: "sovereign_device_inactive",
       }
     )
 

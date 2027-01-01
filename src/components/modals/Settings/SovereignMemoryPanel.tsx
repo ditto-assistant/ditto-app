@@ -34,10 +34,16 @@ import {
 } from "@/hooks/useSovereignMemory"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
-import { SyncError } from "@/lib/sovereign/dse1"
-import type { DevicePlatform } from "@/lib/sovereign/opfsStore"
-import { type RestoreResult, VaultError } from "@/lib/sovereign/vault"
-import { pinnedLaunchMeasure, shortMeasure } from "@/lib/sovereign/shamir"
+import { SyncError } from "@heyditto/sovereign-memory/dse1"
+import type { DevicePlatform } from "@heyditto/sovereign-memory/opfsStore"
+import {
+  type RestoreResult,
+  VaultError,
+} from "@heyditto/sovereign-memory/vault"
+import {
+  pinnedLaunchMeasure,
+  shortMeasure,
+} from "@heyditto/sovereign-memory/shamir"
 import { getErrorStatus } from "@/types/errors"
 import { toast } from "@/lib/toast"
 
