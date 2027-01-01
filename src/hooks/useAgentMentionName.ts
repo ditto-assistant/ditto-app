@@ -1,6 +1,9 @@
 import type { Accessor } from "solid-js"
+import type { ChatAgent } from "@/api/chatAgents"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { msg, useT } from "@/i18n"
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
+import { isMentionableDittoAgent } from "@/lib/chat/mentionSearch"
 import { agentForMention } from "@/lib/contextMentions"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { latestQueryData } from "@/lib/queryData"
@@ -15,14 +18,19 @@ export function useAgentMentionName(
 ): Accessor<string | undefined> {
   const t = useT()
   const agents = useChatAgents({ dittoAgentsOnly: true })
-  return () => {
-    const agent = agentForMention(
-      mentionId(),
-      latestQueryData(agents)?.agents ?? []
-    )
-    if (!agent) return undefined
-    return agent.kind === "main"
+  const nameOf = (agent: ChatAgent) =>
+    agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
-      : agent.name.trim() || undefined
+      : agent.name.trim()
+  return () => {
+    const all = latestQueryData(agents)?.agents ?? []
+    const agent = agentForMention(mentionId(), all)
+    if (!agent) return undefined
+    // Agents that share a name carry the short code the menu shows.
+    const labels = agentDisplayLabels(
+      all.filter((item) => isMentionableDittoAgent(item)),
+      nameOf
+    )
+    return labels.get(agent.id) || nameOf(agent) || undefined
   }
 }
