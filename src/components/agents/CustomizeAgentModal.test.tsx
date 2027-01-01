@@ -903,6 +903,11 @@ describe("CustomizeAgentModal", () => {
 
     it("keeps the changes on Keep editing, then asks again on Cancel", async () => {
       openWindow()
+      // The window puts focus on its first control shortly after it opens.
+      await waitFor(() =>
+        expect(screen.getByTestId("customize-agent-new-clothes")).toHaveFocus()
+      )
+      nameInput().focus()
       edits.name()
       flush()
       pressEscape()
@@ -911,6 +916,7 @@ describe("CustomizeAgentModal", () => {
       )
       await waitFor(() => expect(question()).toBeNull())
       expect(nameInput()).toHaveValue("Writer")
+      await waitFor(() => expect(nameInput()).toHaveFocus())
       fireEvent.click(screen.getByTestId("customize-agent-cancel"))
       expect(
         await screen.findByText("Discard unsaved changes?")
