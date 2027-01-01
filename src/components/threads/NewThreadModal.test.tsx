@@ -21,6 +21,13 @@ const mockFocusMainInput = vi.fn()
 const mockFetch = vi.fn()
 const mockToolsEnabled = vi.fn()
 const mockRequestConfirmation = vi.fn()
+let mockSidebarAgents: {
+  id: string
+  kind: string
+  name: string
+  metadata: object
+  kgId: string
+}[] = []
 let mockEditingSession: Session | null = null
 let mockActiveThreadId: string | null = "main"
 let mockKgID: string | undefined = ""
@@ -153,6 +160,7 @@ vi.mock("@/hooks/useThreads", () => ({
     createThread: mockCreateThread,
     updateThread: mockUpdateThread,
     readThreadMetadata: mockReadMetadata,
+    sidebarAgents: () => mockSidebarAgents,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
     activeThreadId: () => mockActiveThreadId,
@@ -490,6 +498,7 @@ describe("NewThreadModal", () => {
     mockCreateCloseHandler.mockClear()
     mockTrack.mockReset()
     mockFocusMainInput.mockReset()
+    mockSidebarAgents = []
     mockEditingSession = null
     mockActiveThreadId = "main"
     mockKgID = ""
@@ -1305,6 +1314,34 @@ describe("NewThreadModal", () => {
     createdAt: "2026-09-16T12:00:00Z",
     updatedAt: "2026-09-16T12:00:00Z",
   })
+
+  it.each([
+    ["", "Edit agent · -agent"],
+    ["other", "Edit agent"],
+  ])(
+    "distinguishes namesakes in the editor only within the current Space (%s)",
+    (kgId, heading) => {
+      mockOpeningContext = "agent"
+      mockEditingSession = editableAgent()
+      const agent = {
+        id: "research-agent",
+        kind: "chat",
+        name: "Research",
+        metadata: {},
+        kgId: "",
+      }
+      mockSidebarAgents = [agent, { ...agent, id: "research-other", kgId }]
+      render(() => <NewThreadModal />)
+      flush()
+      expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument()
+      expect(screen.getByRole("textbox", { name: "Agent name" })).toHaveValue(
+        "Research"
+      )
+      expect(
+        screen.getByRole("button", { name: "Save changes" })
+      ).toBeDisabled()
+    }
+  )
 
   it("enables Save changes only for a real edit and requires a name the agent already had (DITTO-3726)", async () => {
     mockOpeningContext = "agent"

@@ -37,6 +37,7 @@ import {
 } from "@/components/threads/noteEdits"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
+import { distinctBotLabel } from "@/components/shell/activeBot"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -1482,6 +1483,23 @@ export function NewThreadModal() {
     }
   }
 
+  // The input shows the editable name. Keep just the sidebar suffix in the
+  // heading so a long name cannot push the distinguishing part off screen.
+  const editAgentHeading = () => {
+    const heading = t(msg("Edit agent"))
+    const session = editingSession()
+    if (!session) return heading
+    const agents = sidebarAgents?.() ?? []
+    const kg = activeKgID() ?? ""
+    const id = sessionAgentId(session) || session.id
+    const agent = agents.find(
+      (row) => row.id === id && row.kind === "chat" && (row.kgId || "") === kg
+    )
+    if (!agent) return heading
+    const label = distinctBotLabel(agent.id, agents, kg, t(msg("Ditto")))
+    return label ? heading + label.slice(agent.name.length) : heading
+  }
+
   return (
     <Modal
       id={ModalId.newThread}
@@ -1489,7 +1507,9 @@ export function NewThreadModal() {
         isEditingChat()
           ? t(msg("Edit chat"))
           : isEditing()
-            ? t(isAgentEditor() ? msg("Edit agent") : msg("Edit Ditto"))
+            ? isAgentEditor()
+              ? editAgentHeading()
+              : t(msg("Edit Ditto"))
             : t(isAgentEditor() ? msg("New agent") : msg("New Ditto"))
       }
       initialSize={{ width: 680, height: isEditingChat() ? 260 : 780 }}
