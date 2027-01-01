@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find features in search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Match the start of words",
+          "description": "Feature search now matches words at their beginnings, including words within a feature name. It no longer returns matches just because your search appears in the middle of an unrelated word."
+        }
+      ]
+    }
+  ]
+}

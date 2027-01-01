@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Open task projects and memory chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open a task project only when one is available",
+          "description": "Task details now open the associated project when the task has one, and avoid offering a project link when it does not. The coding workspace now uses the name Ditto Code."
+        },
+        {
+          "type": "improved",
+          "title": "Read and revisit the full memory message",
+          "description": "Memory details use the available space to show the whole found message, identify the chat it came from, and let you open that chat at the message. If Ditto can't open the chat, the memory stays available."
+        }
+      ]
+    }
+  ]
+}

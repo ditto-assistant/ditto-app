@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See when a task has stopped",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Get a clear stopped-task status",
+          "description": "Stopped tasks now have a clear status instead of displaying a raw error code."
+        }
+      ]
+    }
+  ]
+}

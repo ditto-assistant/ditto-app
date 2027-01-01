@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Choose the right tools and agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Apply tool selection to search matches",
+          "description": "When you search an agent's tools, Select all and Clear now affect only the matching tools and show how many are selected. Searching connected apps also finds actions by words in any order and by app name, and opens the apps with matching actions."
+        },
+        {
+          "type": "improved",
+          "title": "Tell same-name agents apart in the editor",
+          "description": "When agents share a name, the editor now shows their sidebar codes so you can select the intended agent."
+        }
+      ]
+    }
+  ]
+}
