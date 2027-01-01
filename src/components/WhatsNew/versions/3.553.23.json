@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Understand file attachments",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See why a file wasn't attached",
+          "description": "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files."
+        }
+      ]
+    },
+    {
+      "title": "Read memory sources in search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See readable source details in memory results",
+          "description": "Memory search results now show a readable source and context, so you can tell whether a detail came from a conversation or a connected service without decoding internal labels."
+        }
+      ]
+    }
+  ]
+}

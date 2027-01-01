@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find your open chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See which chat is open in custom sections",
+          "description": "The sidebar now highlights the chat you're viewing even when it appears in a custom section, making it easier to keep track of your place."
+        }
+      ]
+    }
+  ]
+}
