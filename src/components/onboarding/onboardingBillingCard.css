@@ -31,3 +31,25 @@
 .onboarding-billing-card ~ * .pixel-companion-ledge {
   visibility: hidden;
 }
+
+/* How much of the free credits is left. Settings › Usage draws its bars the
+   same way, in a stylesheet that only loads with that page. */
+.onboarding-credit-bar {
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border);
+}
+.onboarding-credit-bar::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--border);
+}
+.onboarding-credit-bar::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--foreground);
+}
+.onboarding-credit-bar::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--foreground);
+}

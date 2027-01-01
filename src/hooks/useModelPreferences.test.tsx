@@ -50,6 +50,9 @@ const mocks = vi.hoisted(() => {
   }
 })
 
+const notifyError = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/errors", () => ({ notifyError }))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => mocks.actor,
@@ -167,6 +170,27 @@ describe("useModelPreferences", () => {
     )
     flush()
     expect(queryClient.getQueryData(["user", "incoming"])).toEqual(incoming)
+  })
+  it("rolls back a refused model and says so (DITTO-5270)", async () => {
+    notifyError.mockClear()
+    queryClient.setQueryData(["user", "user-1"], makeUser("original-model"))
+    const refused = new Error("model requires plan upgrade")
+    mocks.updateUserPreferences.mockRejectedValue(refused)
+    const preferences = renderPreferences()
+    preferences().updatePreferences({ mainModel: "pro-model" as never })
+    await waitFor(() =>
+      expect(notifyError).toHaveBeenCalledExactlyOnceWith(
+        refused,
+        expect.any(Function),
+        expect.objectContaining({
+          operation: "Couldn't save your model settings",
+        })
+      )
+    )
+    expect(
+      queryClient.getQueryData<User>(["user", "user-1"])?.preferences
+        .preferredModels.mainModel
+    ).toBe("original-model")
   })
   it("uses defaults before the first user profile payload arrives", () => {
     const preferences = renderPreferences()

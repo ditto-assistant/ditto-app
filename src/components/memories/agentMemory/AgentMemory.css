@@ -67,6 +67,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The end of the agent name distinguishes namesakes. */
+.agent-memory__header h2.agent-memory__overview-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .agent-memory__icon-button {
   display: inline-flex;
   flex: none;
@@ -271,6 +277,7 @@
 }
 .agent-memory__empty p {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--app-muted);
 }
 .agent-memory__results,

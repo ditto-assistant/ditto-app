@@ -74,6 +74,7 @@ const record = vi.hoisted(() => ({
   steps: {} as Record<string, string>,
   completedAt: "" as string | null,
   fetched: true,
+  credits: null as { signupGrant: number; earned: number } | null,
 }))
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   useOnboardingProfile: () => ({
@@ -88,6 +89,7 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
       steps: record.steps,
       completedAt: record.completedAt,
       dismissedAt: null,
+      credits: record.credits,
     }),
   }),
   usePatchOnboardingProfile: () => ({ mutate: api.patch }),
@@ -139,6 +141,7 @@ beforeEach(() => {
   record.steps = { "chat-consent": "completed" }
   record.completedAt = new Date().toISOString()
   record.fetched = true
+  record.credits = { signupGrant: 1_000_000_000, earned: 0 }
   chat.messages = () => [answer]
   chat.streaming = () => null
   setTestFlags({ onboarding_card_top_up: true })
@@ -161,12 +164,55 @@ describe("OnboardingBillingCard (DITTO-2144)", () => {
     setStreaming(null)
     flush()
     await waitFor(() => expect(card()).not.toBeNull())
-    expect(card()).toHaveTextContent("Saving a card never enables charges")
+    expect(card()).toHaveTextContent("Saving a credit card doesn't charge it")
 
     // The next turn does not take it away.
     setStreaming({ id: "s2" })
     flush()
     expect(card()).not.toBeNull()
+  })
+
+  it.each([
+    ["most of the signup credits", 980_000_000, 0, 98],
+    ["credits earned in setup too", 980_000_000, 1_000_000_000, 49],
+    ["the last of them", 1_000_000, 0, 1],
+    ["more than was granted", 3_000_000_000, 0, 100],
+  ])("shows %s as a percentage left", async (_name, balance, earned, left) => {
+    account.balance = balance
+    record.credits = { signupGrant: 1_000_000_000, earned }
+    mount()
+    await waitFor(() => expect(card()).not.toBeNull())
+    expect(
+      screen.getByRole("heading", { name: "You have free credits to use" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("progressbar", { name: "Free credits left" })
+    ).toHaveAttribute("value", String(left))
+    expect(card()).toHaveTextContent(`${left}% left`)
+    expect(card()).toHaveTextContent(
+      "You can add a credit card for when they run out. It's optional."
+    )
+    expect(
+      screen.getByRole("button", { name: "Add a credit card" })
+    ).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Not now" })).toBeEnabled()
+  })
+
+  it("does not promise free credits that are gone", async () => {
+    account.balance = 0
+    mount()
+    await waitFor(() => expect(card()).not.toBeNull())
+    expect(card()).toHaveTextContent("Your free credits are used up")
+    expect(card()).not.toHaveTextContent("You have free credits")
+    expect(screen.queryByRole("progressbar")).toBeNull()
+  })
+
+  it("leaves the bar out when the server does not say what was granted", async () => {
+    record.credits = null
+    mount()
+    await waitFor(() => expect(card()).not.toBeNull())
+    expect(card()).toHaveTextContent("You have free credits to use")
+    expect(screen.queryByRole("progressbar")).toBeNull()
   })
 
   it("stays out of the way while a setup step is open", async () => {

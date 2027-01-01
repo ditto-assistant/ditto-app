@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Loading } from "solid-js"
@@ -81,11 +82,11 @@ function mount(ui: () => ReturnType<typeof AgentMemoryRow>) {
   ))
 }
 const onBack = vi.fn()
-const mountView = () =>
+const mountView = (name = "Planner") =>
   mount(() => (
     <AgentMemoryView
       agentId="agent 1"
-      name="Planner"
+      name={name}
       color="#5CE1E6"
       onBack={onBack}
       onClose={() => {}}
@@ -93,6 +94,46 @@ const mountView = () =>
   ))
 
 describe("AgentMemoryView", () => {
+  it.each([false, true])(
+    "wraps long agent labels in the overview (empty: %s)",
+    async (empty) => {
+      const style = document.createElement("style")
+      style.textContent = readFileSync(
+        "src/components/memories/agentMemory/AgentMemory.css",
+        "utf8"
+      )
+      document.head.append(style)
+      try {
+        if (empty)
+          overview = { topics: [], groups: [], total: 0, privateTotal: 0 }
+        const name = "W".repeat(90) + " · search"
+        mountView(name)
+        const heading = await screen.findByRole("heading", {
+          name: name + "'s memory",
+        })
+        expect(getComputedStyle(heading).whiteSpace).toBe("normal")
+        expect(getComputedStyle(heading).overflowWrap).toBe("anywhere")
+        if (empty) {
+          const message = await screen.findByText(
+            "What you tell " + name + " from now on shows up here."
+          )
+          expect(getComputedStyle(message).overflowWrap).toBe("anywhere")
+        } else {
+          fireEvent.click(
+            await screen.findByRole("button", { name: /^Solar, 61/ })
+          )
+          const group = await screen.findByRole("heading", {
+            level: 2,
+            name: "Solar",
+          })
+          expect(getComputedStyle(group).whiteSpace).toBe("nowrap")
+        }
+      } finally {
+        style.remove()
+      }
+    }
+  )
+
   it("blocks only repeated Enter outside composition on memory navigation buttons", async () => {
     mountView()
     mount(() => <AgentMemoryRow agentId="a" onOpen={() => {}} />)

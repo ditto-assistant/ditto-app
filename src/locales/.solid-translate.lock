@@ -35606,6 +35606,10 @@
       "hash": "27ae5c6020cd5ccd",
       "source": "Your plan uses Auto to choose the model. Add your own provider key to pick its models, or upgrade to Pro to pick any model."
     },
+    "Your plan doesn't include this model": {
+      "hash": "b311b63f34e42e07",
+      "source": "Your plan doesn't include this model"
+    },
     "Your refill amount is below the current $25 minimum. Raise the refill amount to keep auto-top-up running.": {
       "hash": "aa1fc90987901eab",
       "source": "Your refill amount is below the current $25 minimum. Raise the refill amount to keep auto-top-up running."
@@ -54954,6 +54958,10 @@
       "hash": "57f5c3e072fb656e",
       "source": "This is a payment key"
     },
+    "This is your account default. Changing it affects every agent that has no model of its own.": {
+      "hash": "aaf32f19df8c1d7f",
+      "source": "This is your account default. Changing it affects every agent that has no model of its own."
+    },
     "This is your only way to sign in": {
       "hash": "0499eab79cc6e804",
       "source": "This is your only way to sign in"
@@ -56505,6 +56513,10 @@
     "Couldn't save your answer": {
       "hash": "c6c9651bbe0071cb",
       "source": "Couldn't save your answer"
+    },
+    "Couldn't save your model settings": {
+      "hash": "fc7d10b97b4573a7",
+      "source": "Couldn't save your model settings"
     },
     "Couldn't skip setup": {
       "hash": "1f7819fd8922ea7b",
@@ -86110,14 +86122,6 @@
       "source": "A voice preview now continues if a settings refresh briefly returns no voices while you’re searching.",
       "hash": "aaabd1ba64329da7"
     },
-    "Add a card": {
-      "source": "Add a card",
-      "hash": "be8f51d20dd8988c"
-    },
-    "Add a card for when your free credits run out?": {
-      "source": "Add a card for when your free credits run out?",
-      "hash": "a0d032f342fa0cd3"
-    },
     "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh.": {
       "source": "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh.",
       "hash": "083795a7bdbec14d"
@@ -86429,10 +86433,6 @@
     "Save workbooks and find text with the keyboard": {
       "source": "Save workbooks and find text with the keyboard",
       "hash": "583a13b7f8256371"
-    },
-    "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.": {
-      "source": "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.",
-      "hash": "ea62ccf9ee370984"
     },
     "See agent task updates with less waiting": {
       "source": "See agent task updates with less waiting",
@@ -99009,6 +99009,34 @@
     "New rows follow their columns’ alignment, and line breaks in cells stay within the Markdown table. Table cells also have consistent spacing around their text.": {
       "hash": "252fb0dda7808917",
       "source": "New rows follow their columns’ alignment, and line breaks in cells stay within the Markdown table. Table cells also have consistent spacing around their text."
+    },
+    "Add a credit card": {
+      "source": "Add a credit card",
+      "hash": "a658ea1603a5e07a"
+    },
+    "Free credits left": {
+      "source": "Free credits left",
+      "hash": "59ae3348c02ac4ff"
+    },
+    "Saving a credit card doesn't charge it. Next, you choose whether to turn on auto top-up. Stripe stores the card.": {
+      "source": "Saving a credit card doesn't charge it. Next, you choose whether to turn on auto top-up. Stripe stores the card.",
+      "hash": "e685e4a4a8cbc442"
+    },
+    "You can add a credit card for when they run out. It's optional.": {
+      "source": "You can add a credit card for when they run out. It's optional.",
+      "hash": "dd58936868ac0412"
+    },
+    "You can add a credit card to keep going. It's optional.": {
+      "source": "You can add a credit card to keep going. It's optional.",
+      "hash": "54dadf7352953855"
+    },
+    "You have free credits to use": {
+      "source": "You have free credits to use",
+      "hash": "c4643f2b01e93f50"
+    },
+    "Your free credits are used up": {
+      "source": "Your free credits are used up",
+      "hash": "253cf1d384e847a8"
     },
     "An admin of your {0} workspace has to install Composio, the service Ditto signs in through. This is needed once per workspace. If you're not an admin, send them the link.": {
       "hash": "004548ded7249605",

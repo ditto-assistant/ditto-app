@@ -12,6 +12,8 @@ import { autoModelId, DEFAULT_AUTO_LEVEL, isAutoModel } from "@/lib/autoModel"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
 import { useUser } from "./useUser"
 
 export function mergeUserProfileUpdate(
@@ -48,6 +50,7 @@ export function useModelPreferences(
   kgId?: Accessor<string | undefined>,
   autoOnly?: Accessor<boolean>
 ) {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -133,8 +136,14 @@ export function useModelPreferences(
         )
       }
     },
-    onError: (error) => {
-      console.error("Preference update error:", error)
+    // The optimistic choice is rolled back, so say why it did not stick.
+    onError: (error, newPreferences) => {
+      if (user()?.uid !== newPreferences.actor.uid) return
+      notifyError(error, t, {
+        operation: t(msg("Couldn't save your model settings")),
+        where: "Model settings",
+        id: "model-preferences",
+      })
     },
     onSettled: (_data, _error, newPreferences) => {
       // Invalidate user query to ensure consistency

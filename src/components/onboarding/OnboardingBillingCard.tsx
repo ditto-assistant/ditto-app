@@ -46,6 +46,7 @@ import {
   cardAskStage,
   centsAsDollars,
   chargesNow,
+  freeCreditsLeft,
   hasUsefulReply,
 } from "./onboardingBillingRules"
 import { reportSetupWrite } from "./reportSetupWrite"
@@ -61,7 +62,8 @@ const MONTHLY_CAP = centsAsDollars(CARD_ASK_AUTO_TOP_UP.monthlyBudgetCents)
 
 /**
  * The card ask that follows chat setup (DITTO-2144). After Ditto's first
- * useful reply it asks to save a payment card, which never enables charges.
+ * useful reply it shows how much of the free credits is left and offers to save
+ * a credit card for when they run out, which never enables charges.
  * Once that card is saved it separately offers auto top-up, with the amounts
  * and the authorization in view before the button that gives it. "Not now" at
  * either point ends it for good.
@@ -153,6 +155,13 @@ export default function OnboardingBillingCard(props: {
     return next === "card" && settling() ? null : next
   }
   const balance = () => queryData(account)?.balance ?? 0
+  /** Null without a known grant, and at zero, where the title says it. */
+  const creditsLeft = () => {
+    const credits = profile.profile().credits
+    return credits
+      ? freeCreditsLeft(balance(), credits.signupGrant + credits.earned)
+      : null
+  }
   const feeCents = () => {
     const config = queryData(autoTopUp)
     return config ? cardAskFeeCents(config) : 0
@@ -278,11 +287,52 @@ export default function OnboardingBillingCard(props: {
               <Switch>
                 <Match when={current() === "card"}>
                   <h2 id={titleId} class="m-0 text-sm font-semibold">
-                    <T>Add a card for when your free credits run out?</T>
+                    <Show
+                      when={balance() > 0}
+                      fallback={<T>Your free credits are used up</T>}
+                    >
+                      <T>You have free credits to use</T>
+                    </Show>
                   </h2>
+                  <Show when={creditsLeft()}>
+                    {(left) => (
+                      <div
+                        class="flex items-center gap-3 py-1"
+                        data-testid="onboarding-billing-credits"
+                      >
+                        <progress
+                          class="onboarding-credit-bar h-2 min-w-0 flex-1"
+                          aria-label={t(msg("Free credits left"))}
+                          max={100}
+                          value={left()}
+                        />
+                        <span class="shrink-0 text-sm font-medium tabular-nums">
+                          <T>
+                            <Var>{`${left()}%`}</Var> left
+                          </T>
+                        </span>
+                      </div>
+                    )}
+                  </Show>
+                  <p class="m-0 text-sm">
+                    <Show
+                      when={balance() > 0}
+                      fallback={
+                        <T>
+                          You can add a credit card to keep going. It's
+                          optional.
+                        </T>
+                      }
+                    >
+                      <T>
+                        You can add a credit card for when they run out. It's
+                        optional.
+                      </T>
+                    </Show>
+                  </p>
                   <p class="m-0 text-sm text-muted-foreground">
                     <T>
-                      Saving a card never enables charges. Next, you can choose
+                      Saving a credit card doesn't charge it. Next, you choose
                       whether to turn on auto top-up. Stripe stores the card.
                     </T>
                   </p>
@@ -342,7 +392,7 @@ export default function OnboardingBillingCard(props: {
                   </Show>
                   <Show
                     when={current() === "auto"}
-                    fallback={<T>Add a card</T>}
+                    fallback={<T>Add a credit card</T>}
                   >
                     <T>Turn on auto top-up</T>
                   </Show>

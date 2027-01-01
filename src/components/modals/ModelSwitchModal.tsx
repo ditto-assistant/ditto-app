@@ -30,6 +30,10 @@ import {
   ModelFamilyRow,
 } from "@/components/model-preferences/ModelFamilyRow"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -54,6 +58,11 @@ import {
   useStarModel,
   useUnstarModel,
 } from "@/hooks/useModelCuration"
+import {
+  type AgentModelTarget,
+  useAgentModel,
+  useSaveAgentModel,
+} from "@/hooks/useAgentModel"
 import { useAutoModel } from "@/hooks/useAutoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { DEFAULT_MANUAL_REASONING } from "@/constants"
@@ -64,11 +73,17 @@ import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { manualModelAccess } from "@/api/billingResources"
 import { useSavedKeys } from "@/hooks/useKeyStorage"
-import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
+import {
+  autoLevelOf,
+  autoModelId,
+  autoModelLabel,
+  DEFAULT_AUTO_LEVEL,
+} from "@/lib/autoModel"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   expandModelsToFamilies,
   groupIntoFamilies,
@@ -129,6 +144,11 @@ interface ModelSwitchModalProps {
   onClose: () => void
   returnFocusTo?: HTMLElement | null
   presentation?: "dialog" | "drawer"
+  /**
+   * The chat this was opened from. While its agent has a model of its own,
+   * the picker shows and changes that one; otherwise the account's.
+   */
+  agent?: AgentModelTarget | null
 }
 
 /**
@@ -142,12 +162,18 @@ interface ModelSwitchModalProps {
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const t = useT()
   const activeGraph = useActiveGraphState()
+  const agentModel = useAgentModel(() => props.agent ?? null)
+  const saveAgentModel = useSaveAgentModel(() => props.agent ?? null)
+  const failure = createDialogFailure(() => props.isOpen)
   const userQuery = useUser()
   const resourceBilling = useResourceBilling(() => activeGraph().companyID)
+  const agentModelKnown = () => !agentModel.isLoading() && !agentModel.isError()
   const canWriteScope = () =>
     activeGraph().ready &&
     activeGraph().canWrite &&
-    !!resourceBilling.snapshot()
+    !!resourceBilling.snapshot() &&
+    // Until it is known whose model this is, a pick could change the wrong one.
+    agentModelKnown()
   const savedKeys = useSavedKeys()
   // Pro and legacy pick anything; other plans pick Auto or a model their own
   // keys run (the backend lists only those).
@@ -191,6 +217,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     },
     enabled: () =>
       !teeOnly() &&
+      // An agent with its own model runs on that model, not on Fusion.
+      !agentModel.ownModel() &&
       (resourceBilling.snapshot() === undefined || modelAccess() === "all") &&
       storedFusion.enabled(),
   }
@@ -256,7 +284,26 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   const userProfile = () => queryData(userQuery)
   const accessTier = () => effectivePlanTier(userProfile())
-  const currentModelName = () => modelPrefs.preferences?.mainModel
+  const currentModelName = () =>
+    agentModel.ownModel() ?? modelPrefs.preferences?.mainModel
+  const currentAutoLevel = () => {
+    const own = agentModel.ownModel()
+    return own ? autoLevelOf(own) : autoModel.level()
+  }
+  const modelLabel = (id: string | undefined) =>
+    autoModelLabel(id, t) ||
+    promptModels().find((m) => m.name === id)?.displayName ||
+    id ||
+    ""
+  const changeAgentModel = (model: string) => {
+    const failed = failure.begin()
+    saveAgentModel(model).catch((error: unknown) =>
+      failed(error, {
+        operation: t(msg("Couldn't change this agent's model")),
+        where: "modelSwitchModal.agentModel",
+      })
+    )
+  }
   const pickerModels = createMemo(() => {
     const models = teeOnly()
       ? promptModels().filter(isTEEModel)
@@ -496,17 +543,21 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     if (model.name === currentModelName()) return false
     track("settings", { action: "update", context: "model" })
     triggerHaptic(VibrationPatterns.Success)
-    modelPrefs.updatePreferences({
-      mainModel: model.name,
-      // Auto stores no effort. Leaving Auto for a model starts from the
-      // default effort, as turning Auto off does.
-      reasoningEffort: normalizeReasoningEffortForModel(
-        model,
-        autoModel.level()
-          ? DEFAULT_MANUAL_REASONING
-          : (modelPrefs.preferences?.reasoningEffort ?? "")
-      ),
-    })
+    if (agentModel.ownModel()) {
+      changeAgentModel(model.name)
+    } else {
+      modelPrefs.updatePreferences({
+        mainModel: model.name,
+        // Auto stores no effort. Leaving Auto for a model starts from the
+        // default effort, as turning Auto off does.
+        reasoningEffort: normalizeReasoningEffortForModel(
+          model,
+          autoModel.level()
+            ? DEFAULT_MANUAL_REASONING
+            : (modelPrefs.preferences?.reasoningEffort ?? "")
+        ),
+      })
+    }
 
     // Brief highlight animation
     setJustSelected(model.name)
@@ -693,6 +744,89 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     </div>
   )
 
+  /** Whose model the picker shows and changes. */
+  const AgentModelNote = () => (
+    <div class="mb-2.5 space-y-1.5 text-xs text-muted-foreground">
+      <div
+        class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+        data-testid="model-picker-scope"
+      >
+        <Show
+          when={!agentModel.isLoading()}
+          fallback={
+            <p role="status">
+              <T>Loading this agent's model…</T>
+            </p>
+          }
+        >
+          <Show
+            when={agentModel.ownModel()}
+            fallback={
+              <Show when={!agentModel.isError()}>
+                <p>
+                  <T>
+                    This is your account default. Changing it affects every
+                    agent that has no model of its own.
+                  </T>
+                </p>
+              </Show>
+            }
+          >
+            <p class="min-w-0">
+              <T>
+                Set for this agent. Account default:{" "}
+                <Var name="model">
+                  {modelLabel(modelPrefs.preferences?.mainModel)}
+                </Var>
+              </T>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canWriteScope()}
+              onClick={(event) => {
+                // This button goes away with the agent's model.
+                const picker = event.currentTarget.closest(
+                  ".model-picker, [role='dialog']"
+                )
+                changeAgentModel("")
+                scheduleRestoreFocusIfDropped(() =>
+                  picker?.querySelector<HTMLElement>("[role='switch']")
+                )
+              }}
+            >
+              <T>Use account default</T>
+            </Button>
+          </Show>
+        </Show>
+      </div>
+      <Show when={agentModel.view()?.agentModelUnavailable}>
+        <p role="status">
+          <T>
+            This agent is set to{" "}
+            <Var name="model">{modelLabel(agentModel.view()?.agentModel)}</Var>,
+            which your plan can't use, so it runs on your account default.
+          </T>
+        </p>
+      </Show>
+      <Show when={agentModel.isError()}>
+        <div role="alert" class="flex items-center gap-3 text-destructive">
+          <T>Couldn't load this agent's model.</T>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void agentModel.refetch()}
+          >
+            <T>Retry</T>
+          </Button>
+        </div>
+      </Show>
+      <DialogFailure failure={failure.current()} />
+    </div>
+  )
+
   const PickerSurface = (surfaceProps: { children: JSX.Element }) => (
     <Show
       when={props.presentation === "drawer"}
@@ -781,14 +915,19 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           <Show when={!teeOnly()}>
             <TrajectoryControl disabled={!canWriteScope()} />
           </Show>
-          <Show when={resourceBilling.snapshot()}>
+          <Show when={props.agent}>
+            <AgentModelNote />
+          </Show>
+          <Show when={resourceBilling.snapshot() && agentModelKnown()}>
             <AutoModelControl
               class="mb-2.5"
               level={
                 autoOnly()
-                  ? (autoModel.level() ?? DEFAULT_AUTO_LEVEL)
-                  : autoModel.level()
+                  ? (currentAutoLevel() ?? DEFAULT_AUTO_LEVEL)
+                  : currentAutoLevel()
               }
+              // An agent leaves Auto by being given a model from the list.
+              offByPickingModel={!!agentModel.ownModel()}
               lockedToAuto={
                 !!resourceBilling.snapshot() &&
                 (autoOnly() || teeLockedToAuto())
@@ -803,6 +942,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   return
                 }
                 track("settings", { action: "update", context: "model" })
+                if (agentModel.ownModel()) {
+                  if (level) changeAgentModel(autoModelId(level))
+                  return
+                }
                 autoModel.setLevel(level)
               }}
             />
@@ -973,7 +1116,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 <span class="min-w-0 truncate">
                   {paymentOptionsPinned()
                     ? t(msg("Payment and Fusion · Fusion is on"))
-                    : !teeOnly() && activeProviderFilter() === "openrouter"
+                    : !teeOnly() &&
+                        !agentModel.ownModel() &&
+                        activeProviderFilter() === "openrouter"
                       ? t(msg("Payment and Fusion"))
                       : t(msg("Payment"))}
                 </span>
@@ -996,7 +1141,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 onConfigureKey={props.onClose}
               />
               <Show
-                when={!teeOnly() && activeProviderFilter() === "openrouter"}
+                when={
+                  !teeOnly() &&
+                  !agentModel.ownModel() &&
+                  activeProviderFilter() === "openrouter"
+                }
               >
                 <FusionModeControl
                   disabled={!canWriteScope() || modelAccess() !== "all"}
@@ -1139,6 +1288,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                 reasoningEffort={
                                   modelPrefs.preferences?.reasoningEffort ?? ""
                                 }
+                                // The effort is the account's, so it is not
+                                // offered as part of an agent's own model.
+                                showReasoningControls={!agentModel.ownModel()}
                                 isStarred={isModelStarred}
                                 onToggleStar={toggleStar}
                                 onReasoningChange={(effort) => {

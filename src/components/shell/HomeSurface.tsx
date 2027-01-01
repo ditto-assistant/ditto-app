@@ -1,7 +1,7 @@
 import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
 import { pendingCrew } from "@/lib/crewPlan"
-import { createMemo, For, lazy, Loading, Show } from "solid-js"
+import { createMemo, lazy, Loading, Show } from "solid-js"
 import {
   markWelcomeOnScreen,
   useConversationalOnboarding,
@@ -11,8 +11,8 @@ import { msg, useT } from "@/i18n"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { useThreads } from "@/hooks/useThreads"
-import { activeGraphCanChat, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { activeBotFor } from "./activeBot"
+import { ChatStarters } from "./ChatStarters"
 import type { JSX } from "@solidjs/web"
 
 // Only an account in its first run ever sees it.
@@ -21,12 +21,6 @@ const ConversationalWelcome = lazy(
 )
 
 const CrewSetup = lazy(() => import("@/components/onboarding/CrewSetup"))
-
-const MAIN_CHAT_STARTERS = [
-  msg("Remember something for me"),
-  msg("Plan a small surprise"),
-  msg("Draft a card"),
-] as const
 
 export default function HomeSurface() {
   const t = useT()
@@ -56,10 +50,6 @@ export function EmptyThread() {
     )
   )
   const { user } = useAuth()
-  // HomeScreen swaps the composer for a read-only notice on the same gate, so a
-  // starter here would prefill a composer that is not there (#1966).
-  const activeGraph = useActiveGraphState()
-  const canChat = () => activeGraphCanChat(activeGraph())
   const personalChat = () =>
     !bot() &&
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId))
@@ -74,11 +64,6 @@ export function EmptyThread() {
       pendingCrew(uid)
       ? uid
       : undefined
-  }
-
-  const pickStarter = (promptText: string) => {
-    compose.setMessage(promptText)
-    compose.focusMainInput()
   }
 
   return (
@@ -117,28 +102,7 @@ export function EmptyThread() {
                 )
               )}
             </p>
-            <Show when={canChat()}>
-              <div
-                class="chat-empty-hero-chips"
-                role="group"
-                aria-label={t(msg("Suggested prompts"))}
-              >
-                <For each={MAIN_CHAT_STARTERS}>
-                  {(starter) => {
-                    const text = () => t(starter)
-                    return (
-                      <button
-                        type="button"
-                        class="chat-empty-hero-chip"
-                        onClick={() => pickStarter(text())}
-                      >
-                        {text()}
-                      </button>
-                    )
-                  }}
-                </For>
-              </div>
-            </Show>
+            <ChatStarters />
           </section>
         }
       >

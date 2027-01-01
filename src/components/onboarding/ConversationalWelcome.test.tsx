@@ -39,6 +39,10 @@ const account = vi.hoisted(() => ({
   uid: "u1",
   email: "u1@example.com" as string | null,
 }))
+const openMainAgent = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openMainAgent }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: account.uid, email: account.email }) }),
 }))
@@ -229,8 +233,11 @@ describe("ConversationalWelcome", () => {
     // The setup chat carries on with the inbox question, not the invitation.
     expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
     expect(document.body.textContent).not.toContain("Ask me anything")
+    openMainAgent.mockClear()
     await fireEvent.click(screen.getByTestId("onboarding-skip"))
     expect(patch.mutate).toHaveBeenCalledWith({ dismissed: true })
+    // Without this a phone lands on the agents list (DITTO-5269).
+    expect(openMainAgent).toHaveBeenCalledOnce()
     setTestFlags({})
   })
 })
