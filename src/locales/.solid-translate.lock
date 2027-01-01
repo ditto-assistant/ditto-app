@@ -99241,6 +99241,30 @@
     "Spot to-dos that need attention": {
       "hash": "fe5185f22384e37a",
       "source": "Spot to-dos that need attention"
+    },
+    "Approve inbox and calendar access": {
+      "source": "Approve inbox and calendar access",
+      "hash": "01380fac381278b8"
+    },
+    "Choose what Ditto can read from Google": {
+      "source": "Choose what Ditto can read from Google",
+      "hash": "3cdbd986d0cecae0"
+    },
+    "When you connect a Google account, Ditto asks in chat before reading your inbox or calendar. This question also appears when you connect your account during setup.": {
+      "source": "When you connect a Google account, Ditto asks in chat before reading your inbox or calendar. This question also appears when you connect your account during setup.",
+      "hash": "c4c25062136861ad"
+    },
+    "Holding Enter no longer repeats template actions": {
+      "hash": "0b3abf7743cdf6ef",
+      "source": "Holding Enter no longer repeats template actions"
+    },
+    "Smoother app template setup": {
+      "hash": "e79b648e0d761984",
+      "source": "Smoother app template setup"
+    },
+    "When you hold Enter in the app template dialog, it no longer submits or reopens the template after the first press.": {
+      "hash": "f8cb81ba860314cf",
+      "source": "When you hold Enter in the app template dialog, it no longer submits or reopens the template after the first press."
     }
   }
 }

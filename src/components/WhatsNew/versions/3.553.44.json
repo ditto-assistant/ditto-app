@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother app template setup",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Holding Enter no longer repeats template actions",
+          "description": "When you hold Enter in the app template dialog, it no longer submits or reopens the template after the first press."
+        }
+      ]
+    }
+  ]
+}
