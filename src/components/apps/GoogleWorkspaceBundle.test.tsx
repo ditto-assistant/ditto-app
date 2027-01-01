@@ -40,6 +40,13 @@ vi.mock("@/hooks/useComposioApps", () => ({
     mutate: mocks.connectMutate,
   }),
 }))
+vi.mock("./OlderGoogleAgents", () => ({ OlderGoogleAgents: () => null }))
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: vi.fn(),
+  useConnectComposioApp: () => ({
+    mutate: mocks.connectMutate,
+  }),
+}))
 
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
   COMPOSIO_AUTHORIZATION_HOLD_MS: 3 * 60_000,

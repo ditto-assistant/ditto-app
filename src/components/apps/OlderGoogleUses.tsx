@@ -33,7 +33,7 @@ import { Button } from "../ui/button"
 const email = (connection: ComposioConnection) =>
   (connection.identity?.email ?? "").trim().toLowerCase()
 
-const productName = (slug: string) =>
+export const googleProductName = (slug: string) =>
   GOOGLE_PRODUCTS.find((product) => product.slug === slug)?.name ?? slug
 
 /**
@@ -42,14 +42,20 @@ const productName = (slug: string) =>
  * person confirms any other one by name.
  */
 export function googleMoveTarget(
-  use: OlderGoogleUse,
-  apps: readonly ComposioApp[]
+  use: Pick<OlderGoogleUse, "products" | "tools">,
+  apps: readonly ComposioApp[],
+  /** An agent can't name an account, so it always acts in the default one. */
+  defaultOnly = false
 ): { connection: ComposioConnection; sure: boolean } | undefined {
   const active = (slug: string) =>
     apps
       .find((app) => app.slug === slug)
       ?.connections.filter((connection) => connection.status === "ACTIVE") ?? []
-  const candidates = active(GOOGLE_SUPER_SLUG)
+  const signIns = active(GOOGLE_SUPER_SLUG)
+  const candidates =
+    defaultOnly && signIns.length > 1
+      ? signIns.filter((connection) => connection.isDefault)
+      : signIns
   // Ditto's first Google connection ("calendar_list_events") isn't in this
   // catalog, so its account is not known here.
   const known = use.tools.every((tool) => tool.includes("__"))
@@ -69,6 +75,16 @@ export function googleMoveTarget(
     same ?? candidates.find((c) => c.isDefault) ?? candidates[0]
   return connection && { connection, sure: !!same && single }
 }
+
+/** How the confirmation names an account. */
+export const googleAccountName = (
+  connection: ComposioConnection,
+  t: ReturnType<typeof useT>
+) =>
+  connection.identity?.email ||
+  connection.alias ||
+  connection.label ||
+  t(msg("your connected Google account"))
 
 type Progress =
   | { step: "rewriting" | "trying" | "saving" }
@@ -150,11 +166,7 @@ export const OlderGoogleUses: Component<{
     const uid = user()?.uid
     const target = googleMoveTarget(use, props.apps)
     if (!uid || !target || current()) return
-    const account =
-      target.connection.identity?.email ||
-      target.connection.alias ||
-      target.connection.label ||
-      t(msg("your connected Google account"))
+    const account = googleAccountName(target.connection, t)
     if (!target.sure) {
       const agreed = await requestConfirmation({
         title: t(msg("Move to {{name}}"), { name: account }),
@@ -166,7 +178,8 @@ export const OlderGoogleUses: Component<{
         ),
         confirmLabel: t(msg("Move")),
       })
-      if (!agreed || disposed || current()) return
+      // Someone else may have signed in while the question was open.
+      if (!agreed || disposed || current() || user()?.uid !== uid) return
     }
     track("apps", { action: "google_move_start" })
     setCurrent({ use })
@@ -302,7 +315,7 @@ const OlderGoogleUseRow: Component<{
       case "moved":
         return t(msg("Moved to your one Google sign-in"))
       default:
-        return props.use.products.map(productName).join(", ")
+        return props.use.products.map(googleProductName).join(", ")
     }
   }
   const stopped = () =>

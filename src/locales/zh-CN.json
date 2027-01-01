@@ -24525,6 +24525,11 @@
   "Rewriting its steps…": "正在改写步骤…",
   "The try didn't pass.": "试运行未通过。",
   "Trying it. Keep this open for a minute or two…": "正在试运行，请保持此窗口打开一两分钟…",
+  "Couldn't move this agent": "无法迁移此智能体",
+  "Agents on older connections": "使用旧连接的智能体",
+  "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it.": "将智能体的工具迁移到您的统一 Google 登录。需要您批准的工具仍然需要批准。",
+  "Moved. Tools without a match stay on the older connection.": "已迁移。没有对应项的工具仍使用旧连接。",
+  "These tools have no match on your one Google sign-in, so they stay on the older connection.": "这些工具在您的统一 Google 登录中没有对应项，因此仍使用旧连接。",
   "Workflows on older connections": "使用旧连接的工作流",
   "You've used today's 5 workflow tries. Try again tomorrow.": "您已用完今天的 5 次工作流试运行。请明天再试。",
   "your connected Google account": "您已连接的 Google 账号"

@@ -24525,6 +24525,11 @@
   "Rewriting its steps…": "Schritte werden umgeschrieben…",
   "The try didn't pass.": "Der Versuch ist nicht gelungen.",
   "Trying it. Keep this open for a minute or two…": "Wird ausprobiert. Lass dies ein bis zwei Minuten geöffnet…",
+  "Couldn't move this agent": "Dieser Agent konnte nicht verschoben werden",
+  "Agents on older connections": "Agenten mit älteren Verbindungen",
+  "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it.": "Verschiebe die Werkzeuge eines Agenten zu deiner einen Google-Anmeldung. Werkzeuge, die auf deine Freigabe warten, warten weiterhin darauf.",
+  "Moved. Tools without a match stay on the older connection.": "Verschoben. Werkzeuge ohne Entsprechung bleiben bei der älteren Verbindung.",
+  "These tools have no match on your one Google sign-in, so they stay on the older connection.": "Für diese Werkzeuge gibt es keine Entsprechung bei deiner einen Google-Anmeldung, daher bleiben sie bei der älteren Verbindung.",
   "Workflows on older connections": "Workflows mit älteren Verbindungen",
   "You've used today's 5 workflow tries. Try again tomorrow.": "Du hast die 5 Workflow-Versuche für heute verbraucht. Versuche es morgen erneut.",
   "your connected Google account": "dein verbundenes Google-Konto"

@@ -41,6 +41,7 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import AppIcon from "./AppIcon"
+import { OlderGoogleAgents } from "./OlderGoogleAgents"
 import { OlderGoogleUses } from "./OlderGoogleUses"
 import { connectionAccountName } from "./ConnectionAccountIdentity"
 import { AccountReach } from "./ConnectionReach"
@@ -549,6 +550,10 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </div>
             </Show>
             <OlderGoogleUses
+              open={props.open}
+              apps={props.bundle.summary().apps}
+            />
+            <OlderGoogleAgents
               open={props.open}
               apps={props.bundle.summary().apps}
             />

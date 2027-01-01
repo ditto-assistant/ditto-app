@@ -24525,6 +24525,11 @@
   "Rewriting its steps…": "Rewriting its steps…",
   "The try didn't pass.": "The try didn't pass.",
   "Trying it. Keep this open for a minute or two…": "Trying it. Keep this open for a minute or two…",
+  "Couldn't move this agent": "Couldn't move this agent",
+  "Agents on older connections": "Agents on older connections",
+  "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it.": "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it.",
+  "Moved. Tools without a match stay on the older connection.": "Moved. Tools without a match stay on the older connection.",
+  "These tools have no match on your one Google sign-in, so they stay on the older connection.": "These tools have no match on your one Google sign-in, so they stay on the older connection.",
   "Workflows on older connections": "Workflows on older connections",
   "You've used today's 5 workflow tries. Try again tomorrow.": "You've used today's 5 workflow tries. Try again tomorrow.",
   "your connected Google account": "your connected Google account"

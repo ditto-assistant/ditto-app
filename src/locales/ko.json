@@ -24525,6 +24525,11 @@
   "Rewriting its steps…": "단계를 다시 작성하는 중…",
   "The try didn't pass.": "시험을 통과하지 못했습니다.",
   "Trying it. Keep this open for a minute or two…": "시험하는 중입니다. 1~2분 정도 이 창을 열어 두세요…",
+  "Couldn't move this agent": "이 에이전트를 이전하지 못했습니다",
+  "Agents on older connections": "이전 연결을 사용하는 에이전트",
+  "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it.": "에이전트의 도구를 하나의 Google 로그인으로 이전하세요. 승인이 필요한 도구는 이전 후에도 승인이 필요합니다.",
+  "Moved. Tools without a match stay on the older connection.": "이전했습니다. 일치하는 항목이 없는 도구는 이전 연결에 남아 있습니다.",
+  "These tools have no match on your one Google sign-in, so they stay on the older connection.": "이 도구들은 하나의 Google 로그인에 일치하는 항목이 없어 이전 연결에 남아 있습니다.",
   "Workflows on older connections": "이전 연결을 사용하는 워크플로",
   "You've used today's 5 workflow tries. Try again tomorrow.": "오늘의 워크플로 시험 5회를 모두 사용했습니다. 내일 다시 시도하세요.",
   "your connected Google account": "연결된 Google 계정"

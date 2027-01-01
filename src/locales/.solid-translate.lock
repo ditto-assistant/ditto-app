@@ -96938,6 +96938,26 @@
       "hash": "83f3b7540d9e0d04",
       "source": "Trying it. Keep this open for a minute or two…"
     },
+    "Couldn't move this agent": {
+      "hash": "15a01626c721ae1e",
+      "source": "Couldn't move this agent"
+    },
+    "Agents on older connections": {
+      "hash": "b10c2a85e63ca25f",
+      "source": "Agents on older connections"
+    },
+    "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it.": {
+      "hash": "a24ae6a9d3614148",
+      "source": "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it."
+    },
+    "Moved. Tools without a match stay on the older connection.": {
+      "hash": "da9453ea62557323",
+      "source": "Moved. Tools without a match stay on the older connection."
+    },
+    "These tools have no match on your one Google sign-in, so they stay on the older connection.": {
+      "hash": "ae27022d3e27b8b7",
+      "source": "These tools have no match on your one Google sign-in, so they stay on the older connection."
+    },
     "Workflows on older connections": {
       "hash": "3a21e00fa163328f",
       "source": "Workflows on older connections"

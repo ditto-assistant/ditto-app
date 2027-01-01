@@ -24525,6 +24525,11 @@
   "Rewriting its steps…": "手順を書き換えています…",
   "The try didn't pass.": "試行は成功しませんでした。",
   "Trying it. Keep this open for a minute or two…": "試しています。1～2分ほどこのまま開いておいてください…",
+  "Couldn't move this agent": "このエージェントを移行できませんでした",
+  "Agents on older connections": "以前の接続を使用しているエージェント",
+  "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it.": "エージェントのツールを1つのGoogleログインに移行します。承認が必要なツールは、移行後も承認が必要です。",
+  "Moved. Tools without a match stay on the older connection.": "移行しました。対応するものがないツールは以前の接続のままです。",
+  "These tools have no match on your one Google sign-in, so they stay on the older connection.": "これらのツールは1つのGoogleログインに対応するものがないため、以前の接続のままです。",
   "Workflows on older connections": "以前の接続を使用しているワークフロー",
   "You've used today's 5 workflow tries. Try again tomorrow.": "本日のワークフロー試行5回をすべて使用しました。明日もう一度お試しください。",
   "your connected Google account": "接続済みのGoogleアカウント"

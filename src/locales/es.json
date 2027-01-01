@@ -24525,6 +24525,11 @@
   "Rewriting its steps…": "Reescribiendo sus pasos…",
   "The try didn't pass.": "La prueba no salió bien.",
   "Trying it. Keep this open for a minute or two…": "Probándolo. Deja esto abierto uno o dos minutos…",
+  "Couldn't move this agent": "No se pudo mover este agente",
+  "Agents on older connections": "Agentes en conexiones antiguas",
+  "Move an agent's tools to your one Google sign-in. Tools that wait for your approval still wait for it.": "Mueve las herramientas de un agente a tu único inicio de sesión de Google. Las herramientas que esperan tu aprobación la siguen esperando.",
+  "Moved. Tools without a match stay on the older connection.": "Movido. Las herramientas sin equivalente siguen en la conexión antigua.",
+  "These tools have no match on your one Google sign-in, so they stay on the older connection.": "Estas herramientas no tienen equivalente en tu único inicio de sesión de Google, así que siguen en la conexión antigua.",
   "Workflows on older connections": "Flujos de trabajo en conexiones antiguas",
   "You've used today's 5 workflow tries. Try again tomorrow.": "Has usado las 5 pruebas de flujos de trabajo de hoy. Inténtalo de nuevo mañana.",
   "your connected Google account": "tu cuenta de Google conectada"
