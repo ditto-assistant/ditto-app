@@ -39,7 +39,7 @@ const START_MS = 15_000
 /** How long someone gets to turn a permission on. */
 const PERMISSION_S = 180
 
-const LOOK = {
+export const LOOK = {
   include_screenshot: false,
   tree_format: "elements",
   // A web page nests far deeper than the driver looks unless told to.
@@ -48,13 +48,13 @@ const LOOK = {
   timeout_ms: 4000,
 }
 
-interface ToolResult {
+export interface ToolResult {
   isError?: boolean
   structuredContent?: Record<string, unknown> | null
   content?: { type: string; data?: string }[]
 }
 
-interface ComputerSession {
+export interface ComputerSession {
   call(name: string, args: Record<string, unknown>): Promise<ToolResult>
   close(): void
 }
@@ -183,7 +183,7 @@ interface Look {
 }
 
 /** A reason to stop that is written for the person. */
-class Problem extends Error {
+export class Problem extends Error {
   constructor(
     text: string,
     readonly needsPermission = false
@@ -228,7 +228,9 @@ export function holdClipboard(
   })
 }
 
-async function requirePermission(options: OpenChatOptions) {
+export async function requirePermission(
+  options: Pick<OpenChatOptions, "computer">
+) {
   const computer = options.computer()
   if (computer.localPolicy?.status().localStopped)
     throw new Problem("Computer use is stopped on this Mac. Resume it first.")
@@ -691,12 +693,15 @@ export async function readOpenChats(
   }
 }
 
-type Call = (tool: string, args: Record<string, unknown>) => Promise<ToolResult>
+export type Call = (
+  tool: string,
+  args: Record<string, unknown>
+) => Promise<ToolResult>
 
 const rows = (value: unknown) =>
   (Array.isArray(value) ? value : []) as Record<string, unknown>[]
 
-async function findProcess(call: Call, app: LauncherApp) {
+export async function findProcess(call: Call, app: LauncherApp) {
   const listed = rows((await call("list_apps", {})).structuredContent?.apps)
   const running = listed.filter((row) => Number(row.pid) > 0)
   const found =
@@ -706,7 +711,7 @@ async function findProcess(call: Call, app: LauncherApp) {
 }
 
 /** The app's front window: the one the person last had open. */
-async function findWindow(call: Call, pid: number) {
+export async function findWindow(call: Call, pid: number) {
   for (const onScreen of [true, false]) {
     const result = await call("list_windows", { pid, on_screen_only: onScreen })
     const windows = rows(result.structuredContent?.windows).flatMap((row) => {

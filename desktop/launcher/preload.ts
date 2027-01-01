@@ -1129,17 +1129,17 @@ function run(ui: Elements) {
         return
       case "play-song":
         clear()
-        await invoke("play-song", action.appId, action.song)
+        if (await invoke("play-song", action.appId, action.song)) return
+        // It didn't play, so what was typed comes back with the reason.
+        if (!input.value) {
+          const notice = ui.notice.textContent ?? ""
+          show(null, query)
+          say(notice)
+        }
         return
       case "play-playlist":
         clear()
-        await invoke(
-          "play-playlist",
-          action.appId,
-          action.name,
-          action.nth,
-          query
-        )
+        await invoke("play-playlist", action.appId, action.name, action.nth)
         return
       case "pick-playlist":
         state.playlistsOf = action.appId
