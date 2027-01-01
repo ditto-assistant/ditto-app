@@ -328,38 +328,43 @@ const updateArtifactListCaches = (
   artifact: AgentArtifact,
   scope?: ArtifactListScope
 ) => {
-  queryClient.setQueriesData<
-    AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
-  >(
-    {
-      queryKey: ["agent-artifacts"],
-      exact: false,
-      ...(scope
-        ? {
-            predicate: (query) =>
-              artifactListMatchesScope(query.queryKey, scope),
-          }
-        : {}),
-    },
-    (current) => {
-      if (!current) return current
-      // Not every cache entry under this prefix is a list page — the @mention
-      // catalog is a bare array — and dereferencing a non-page as one throws
-      // inside setQueriesData, which has no try/catch. That surfaced as a file
-      // open or a save FAILING after the server write had already succeeded.
-      if (Array.isArray(current)) return current
-      if ("pages" in current) {
-        return {
-          ...current,
-          pages: current.pages.map((page) =>
-            replaceArtifactInPage(page, artifact)
-          ),
-        }
-      }
-      if (!("items" in current)) return current
-      return replaceArtifactInPage(current, artifact)
+  const updated = (current: unknown) => {
+    // Not every cache entry under this prefix is a list page — the @mention
+    // catalog is a bare array — and dereferencing a non-page as one throws
+    // here. That surfaced as a file open or a save FAILING after the server
+    // write had already succeeded.
+    if (!current || typeof current !== "object" || Array.isArray(current))
+      return current
+    if ("pages" in current) {
+      const list = current as InfiniteData<AgentArtifactListResult>
+      const pages = list.pages.map((page) =>
+        replaceArtifactInPage(page, artifact)
+      )
+      return pages.some((page, index) => page !== list.pages[index])
+        ? { ...list, pages }
+        : current
     }
-  )
+    if (!("items" in current)) return current
+    return replaceArtifactInPage(current as AgentArtifactListResult, artifact)
+  }
+  const lists = queryClient.getQueryCache().findAll({
+    queryKey: ["agent-artifacts"],
+    ...(scope
+      ? {
+          predicate: (query) => artifactListMatchesScope(query.queryKey, scope),
+        }
+      : {}),
+  })
+  for (const list of lists) {
+    const { data, dataUpdatedAt, isInvalidated } = list.state
+    const next = updated(data)
+    if (next === data) continue
+    // One row was refreshed, not the list. Writing data marks the whole list
+    // as just loaded, and a list that still lacks a new file would then not be
+    // fetched again when it is next shown.
+    queryClient.setQueryData(list.queryKey, next, { updatedAt: dataUpdatedAt })
+    if (isInvalidated) list.invalidate()
+  }
 }
 
 export const acknowledgeAgentArtifactSave = (
@@ -498,6 +503,7 @@ export function useAgentArtifactsInfinite(
   options: {
     enabled?: Accessor<boolean>
     allAgentIds?: Accessor<readonly string[]>
+    staleTime?: number
   } = {}
 ) {
   const { user: authUser } = useAuth()
@@ -552,7 +558,7 @@ export function useAgentArtifactsInfinite(
         kg !== undefined &&
         (options.enabled?.() ?? true) &&
         (!isAllAgents || currentAllAgentIds.length > 0),
-      staleTime: 30 * 1000,
+      staleTime: options.staleTime ?? 30 * 1000,
       refetchOnWindowFocus: false,
     }
   })
