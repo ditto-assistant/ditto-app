@@ -456,10 +456,11 @@ func TestRestorePrunesRevoked401TokenAndAllowsQRReconnect(t *testing.T) {
 		vault:    vault,
 		sessionOpener: func(token string) (*discordgo.Session, *discordgo.User, error) {
 			if token == revokedTok {
-				return nil, nil, fmt.Errorf("load Discord identity: %w", &discordgo.RESTError{
+				var restErr error = &discordgo.RESTError{
 					Response: &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized"},
 					Message:  &discordgo.APIErrorMessage{Message: "401: Unauthorized"},
-				})
+				}
+				return nil, nil, fmt.Errorf("load Discord identity: %w", restErr)
 			}
 			if token == freshTok {
 				return sessFresh, userFresh, nil
@@ -604,10 +605,11 @@ func TestRestoreMixed401AndNonAuthFailurePreservesBothDetails(t *testing.T) {
 		vault:    vault,
 		sessionOpener: func(token string) (*discordgo.Session, *discordgo.User, error) {
 			if token == revokedTok {
-				return nil, nil, fmt.Errorf("load Discord identity: %w", &discordgo.RESTError{
+				var restErr error = &discordgo.RESTError{
 					Response: &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized"},
 					Message:  &discordgo.APIErrorMessage{Message: "401: Unauthorized"},
-				})
+				}
+				return nil, nil, fmt.Errorf("load Discord identity: %w", restErr)
 			}
 			return nil, nil, fmt.Errorf("load Discord identity: dial tcp: temporary failure")
 		},

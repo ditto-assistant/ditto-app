@@ -2,17 +2,25 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/andybalholm/brotli"
 	"github.com/bwmarrin/discordgo"
+	"github.com/klauspost/compress/zstd"
+	utls "github.com/refraction-networking/utls"
 )
 
 func TestIsLoopbackHost(t *testing.T) {
@@ -319,8 +327,8 @@ func TestChromeRoundTripperResponseHeaderTimeoutAllowsSlowUpload(t *testing.T) {
 	t.Cleanup(func() { chromeResponseHeaderTimeout = origRespTimeout })
 
 	rt := newChromeRoundTripper()
-	if rt.h1.ResponseHeaderTimeout != 120*time.Millisecond {
-		t.Fatalf("h1 ResponseHeaderTimeout = %v, want 120ms", rt.h1.ResponseHeaderTimeout)
+	if rt.reqTransport.ResponseHeaderTimeout != 120*time.Millisecond {
+		t.Fatalf("reqTransport ResponseHeaderTimeout = %v, want 120ms", rt.reqTransport.ResponseHeaderTimeout)
 	}
 
 	// Verify ResponseHeaderTimeout fires when the server stalls before headers,
@@ -363,4 +371,158 @@ func TestChromeRoundTripperResponseHeaderTimeoutAllowsSlowUpload(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
+}
+
+func TestBuildHTTP1ChromeUTLSSpecStripsALPSAndForcesHTTP1(t *testing.T) {
+	spec, err := buildHTTP1ChromeUTLSSpec()
+	if err != nil {
+		t.Fatalf("buildHTTP1ChromeUTLSSpec: %v", err)
+	}
+	sawALPN := false
+	for _, ext := range spec.Extensions {
+		switch e := ext.(type) {
+		case *utls.ApplicationSettingsExtension:
+			t.Fatal("legacy ALPS extension (17513) must be stripped for HTTP/1.1 WebSocket handshakes")
+		case *utls.ApplicationSettingsExtensionNew:
+			t.Fatal("new ALPS extension (17613) must be stripped for HTTP/1.1 WebSocket handshakes")
+		case *utls.ALPNExtension:
+			sawALPN = true
+			if len(e.AlpnProtocols) != 1 || e.AlpnProtocols[0] != "http/1.1" {
+				t.Fatalf("ALPN = %v, want [http/1.1]", e.AlpnProtocols)
+			}
+		}
+	}
+	if !sawALPN {
+		t.Fatal("expected ALPN extension to remain present")
+	}
+}
+
+func TestChromeClientIdentityMatchesUTLSVersion(t *testing.T) {
+	wantMajor, err := strconv.Atoi(utls.HelloChrome_Auto.Version)
+	if err != nil {
+		t.Fatalf("parse HelloChrome_Auto.Version %q: %v", utls.HelloChrome_Auto.Version, err)
+	}
+	if wantMajor < 155 {
+		t.Fatalf("HelloChrome_Auto.Version = %d, want >= 155", wantMajor)
+	}
+	if discordgo.DroidBrowserMajorVersion != utls.HelloChrome_Auto.Version {
+		t.Fatalf("DroidBrowserMajorVersion = %q, want %q to match uTLS ClientHello", discordgo.DroidBrowserMajorVersion, utls.HelloChrome_Auto.Version)
+	}
+	wantChromeToken := "Chrome/" + utls.HelloChrome_Auto.Version + ".0.0.0"
+	if !strings.Contains(discordgo.DroidBrowserUserAgent, wantChromeToken) {
+		t.Fatalf("DroidBrowserUserAgent = %q, want %q", discordgo.DroidBrowserUserAgent, wantChromeToken)
+	}
+	if !strings.Contains(discordgo.DroidBaseHeaders["Sec-Ch-Ua"], `v="`+utls.HelloChrome_Auto.Version+`"`) {
+		t.Fatalf("Sec-Ch-Ua = %q, want major version %s", discordgo.DroidBaseHeaders["Sec-Ch-Ua"], utls.HelloChrome_Auto.Version)
+	}
+	if discordgo.DroidClientBuildNumber() < 600000 {
+		t.Fatalf("DroidClientBuildNumber() = %d, want modern fallback >= 600000", discordgo.DroidClientBuildNumber())
+	}
+}
+
+func TestNewChromeGatewayHTTPClientUsesSharedJarAndHTTP1(t *testing.T) {
+	jar := newChromeCookieJar()
+	client := newChromeGatewayHTTPClient(jar)
+	if client.Jar != jar {
+		t.Fatal("expected gateway HTTP client to share the session cookie jar")
+	}
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("gateway transport type = %T, want *http.Transport", client.Transport)
+	}
+	if tr.ForceAttemptHTTP2 {
+		t.Fatal("gateway HTTP client must force HTTP/1.1 for WebSocket upgrades")
+	}
+	if tr.DialTLSContext == nil {
+		t.Fatal("gateway HTTP client must use custom Chrome uTLS DialTLSContext")
+	}
+	if tr.ResponseHeaderTimeout != chromeResponseHeaderTimeout {
+		t.Fatalf("gateway ResponseHeaderTimeout = %v, want %v", tr.ResponseHeaderTimeout, chromeResponseHeaderTimeout)
+	}
+}
+
+func TestMaybeDecompressResponseHandlesAllEncodingsAndUnknown(t *testing.T) {
+	const payload = `{"fingerprint":"123.abc","ok":true}`
+
+	encode := func(enc string) []byte {
+		var buf bytes.Buffer
+		switch enc {
+		case "gzip":
+			w := gzip.NewWriter(&buf)
+			_, _ = w.Write([]byte(payload))
+			_ = w.Close()
+		case "deflate-zlib":
+			w := zlib.NewWriter(&buf)
+			_, _ = w.Write([]byte(payload))
+			_ = w.Close()
+		case "deflate-raw":
+			w, _ := flate.NewWriter(&buf, flate.DefaultCompression)
+			_, _ = w.Write([]byte(payload))
+			_ = w.Close()
+		case "br":
+			w := brotli.NewWriter(&buf)
+			_, _ = w.Write([]byte(payload))
+			_ = w.Close()
+		case "zstd":
+			w, _ := zstd.NewWriter(&buf)
+			_, _ = w.Write([]byte(payload))
+			_ = w.Close()
+		default:
+			buf.WriteString(payload)
+		}
+		return buf.Bytes()
+	}
+
+	cases := []struct {
+		name           string
+		headerEncoding string
+		encodeKind     string
+		wantUncomp     bool
+	}{
+		{"gzip", "gzip", "gzip", true},
+		{"uppercase gzip", "GZIP", "gzip", true},
+		{"deflate zlib", "deflate", "deflate-zlib", true},
+		{"deflate raw", "deflate", "deflate-raw", true},
+		{"brotli", "br", "br", true},
+		{"zstd", "zstd", "zstd", true},
+		{"identity", "identity", "plain", false},
+		{"unknown encoding", "weird-codec", "plain", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Encoding": []string{tc.headerEncoding}},
+				Body:       io.NopCloser(bytes.NewReader(encode(tc.encodeKind))),
+			}
+			maybeDecompressResponse(resp)
+			if resp.Body == nil {
+				t.Fatal("resp.Body became nil")
+			}
+			got, err := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if err != nil {
+				t.Fatalf("read body: %v", err)
+			}
+			if string(got) != payload {
+				t.Fatalf("body = %q, want %q", string(got), payload)
+			}
+			if resp.Uncompressed != tc.wantUncomp {
+				t.Fatalf("Uncompressed = %v, want %v", resp.Uncompressed, tc.wantUncomp)
+			}
+		})
+	}
+}
+
+func TestLoadDiscordMainPageBestEffortHandlesUnauthenticatedSession(t *testing.T) {
+	// Cancelled context ensures no outbound network call while verifying that
+	// unauthenticated discordgo.New("") + HeartbeatSession init never panics.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	loadDiscordMainPageBestEffort(ctx, &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return nil, context.Canceled
+		}),
+	})
 }

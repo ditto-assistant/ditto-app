@@ -1433,9 +1433,15 @@ func (s *sidecar) prepareDiscordSession(ctx context.Context, token string) (*dis
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("create Discord session: %w", err)
 	}
+	// Share a public-suffix cookie jar between REST and Gateway clients so
+	// Cloudflare cookies persist across page load, API calls, and WebSocket upgrades.
+	jar := newChromeCookieJar()
+	restClient := newChromeHTTPClient(0)
+	restClient.Jar = jar
 	// Preserve zero client-wide Timeout so large attachment uploads rely on
 	// per-request contexts rather than getting aborted at 20s.
-	session.Client = guardWrites(guardLongRateLimitsWithTracker(newChromeHTTPClient(0), &s.rateLimits))
+	session.Client = guardWrites(guardLongRateLimitsWithTracker(restClient, &s.rateLimits))
+	session.GatewayHTTPClient = newChromeGatewayHTTPClient(jar)
 	baseCtx := ctx
 	if baseCtx == nil {
 		baseCtx = s.ctx
@@ -1446,7 +1452,12 @@ func (s *sidecar) prepareDiscordSession(ctx context.Context, token string) (*dis
 	bootCtx, bootCancel := context.WithTimeout(baseCtx, 45*time.Second)
 	defer bootCancel()
 	if err := session.LoadMainPage(bootCtx); err != nil {
-		return nil, nil, false, fmt.Errorf("load Discord client metadata: %w", err)
+		var rlErr *discordRateLimitError
+		if errors.As(err, &rlErr) || bootCtx.Err() != nil {
+			return nil, nil, false, fmt.Errorf("load Discord client metadata: %w", err)
+		}
+		// Fall back to the compiled-in Discord web build number if the
+		// main-page HTML/JS layout drifts.
 	}
 	self, err := session.User("@me", discordgo.WithContext(bootCtx))
 	if err != nil {

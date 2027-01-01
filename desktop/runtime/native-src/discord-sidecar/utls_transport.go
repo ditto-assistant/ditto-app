@@ -2,21 +2,29 @@ package main
 
 import (
 	"bufio"
+	"compress/flate"
+	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/andybalholm/brotli"
 	"github.com/gorilla/websocket"
+	"github.com/imroc/req/v3"
+	reqhttp2 "github.com/imroc/req/v3/http2"
+	"github.com/klauspost/compress/zstd"
 	utls "github.com/refraction-networking/utls"
-	"golang.org/x/net/http2"
+	"golang.org/x/net/publicsuffix"
 )
 
 var (
@@ -24,6 +32,61 @@ var (
 	chromeKeepAliveInterval     = 30 * time.Second
 	chromeResponseHeaderTimeout = 30 * time.Second
 )
+
+// chromeHTTP2Settings matches modern Chrome's HTTP/2 SETTINGS frame
+// (1:65536;2:0;4:6291456;6:262144) without req's extra 3:1000 entry.
+var chromeHTTP2Settings = []reqhttp2.Setting{
+	{ID: reqhttp2.SettingHeaderTableSize, Val: 65536},
+	{ID: reqhttp2.SettingEnablePush, Val: 0},
+	{ID: reqhttp2.SettingInitialWindowSize, Val: 6291456},
+	{ID: reqhttp2.SettingMaxHeaderListSize, Val: 262144},
+}
+
+var chromePseudoHeaderOrder = []string{
+	":method",
+	":authority",
+	":scheme",
+	":path",
+}
+
+var chromeRequestHeaderOrder = []string{
+	"host",
+	"connection",
+	"content-length",
+	"pragma",
+	"cache-control",
+	"sec-ch-ua-platform",
+	"authorization",
+	"x-debug-options",
+	"sec-ch-ua",
+	"sec-ch-ua-mobile",
+	"x-discord-locale",
+	"x-super-properties",
+	"x-discord-timezone",
+	"x-fingerprint",
+	"x-captcha-key",
+	"x-captcha-rqtoken",
+	"x-captcha-session-id",
+	"user-agent",
+	"content-type",
+	"accept",
+	"origin",
+	"sec-fetch-site",
+	"sec-fetch-mode",
+	"sec-fetch-user",
+	"sec-fetch-dest",
+	"upgrade-insecure-requests",
+	"referer",
+	"accept-encoding",
+	"accept-language",
+	"cookie",
+}
+
+var chromeHeaderPriority = reqhttp2.PriorityParam{
+	StreamDep: 0,
+	Exclusive: true,
+	Weight:    255,
+}
 
 func isLoopbackHost(host string) bool {
 	h := strings.TrimSpace(strings.Trim(host, "[]"))
@@ -37,6 +100,30 @@ func isLoopbackHost(host string) bool {
 		return ip.IsLoopback()
 	}
 	return false
+}
+
+// buildHTTP1ChromeUTLSSpec clones utls.HelloChrome_Auto for HTTP/1.1-only
+// handshakes (WebSocket upgrades to Discord's gateway and remote-auth gateway).
+// It patches ALPN to advertise only http/1.1 and removes both old (17513) and
+// new (17613) ALPS extensions so the ClientHello never offers h2 ALPS alongside
+// an http/1.1-only ALPN list.
+func buildHTTP1ChromeUTLSSpec() (utls.ClientHelloSpec, error) {
+	spec, err := utls.UTLSIdToSpec(utls.HelloChrome_Auto)
+	if err != nil {
+		return utls.ClientHelloSpec{}, fmt.Errorf("build chrome uTLS spec: %w", err)
+	}
+	exts := make([]utls.TLSExtension, 0, len(spec.Extensions))
+	for _, ext := range spec.Extensions {
+		switch e := ext.(type) {
+		case *utls.ApplicationSettingsExtension, *utls.ApplicationSettingsExtensionNew:
+			continue
+		case *utls.ALPNExtension:
+			e.AlpnProtocols = []string{"http/1.1"}
+		}
+		exts = append(exts, ext)
+	}
+	spec.Extensions = exts
+	return spec, nil
 }
 
 // dialTCPMaybeProxy opens a TCP connection to targetAddr, tunneling through an
@@ -136,21 +223,17 @@ func dialChromeUTLS(ctx context.Context, network, addr string, forceHTTP1 bool, 
 
 	var uConn *utls.UConn
 	if forceHTTP1 {
-		// WebSocket upgrades and HTTP/1.1 keep-alive pools require http/1.1
-		// ALPN while retaining Chrome's TLS cipher suites, curves, and GREASE.
-		spec, specErr := utls.UTLSIdToSpec(utls.HelloChrome_Auto)
+		// WebSocket upgrades require http/1.1 ALPN without ALPS while
+		// retaining Chrome's TLS cipher suites, curves, and GREASE.
+		spec, specErr := buildHTTP1ChromeUTLSSpec()
 		if specErr != nil {
 			_ = rawConn.Close()
-			return nil, "", fmt.Errorf("build chrome uTLS spec: %w", specErr)
-		}
-		for _, ext := range spec.Extensions {
-			if alpn, ok := ext.(*utls.ALPNExtension); ok {
-				alpn.AlpnProtocols = []string{"http/1.1"}
-			}
+			return nil, "", specErr
 		}
 		uConn = utls.UClient(rawConn, &utls.Config{
 			ServerName: host,
 			MinVersion: tls.VersionTLS12,
+			NextProtos: []string{"http/1.1"},
 		}, utls.HelloCustom)
 		if applyErr := uConn.ApplyPreset(&spec); applyErr != nil {
 			_ = rawConn.Close()
@@ -176,128 +259,172 @@ func dialChromeUTLS(ctx context.Context, network, addr string, forceHTTP1 bool, 
 	return uConn, uConn.ConnectionState().NegotiatedProtocol, nil
 }
 
-// chromeRoundTripper mimics Chrome's TLS ClientHello (via uTLS) for real HTTPS
-// hosts (including through HTTP/HTTPS environment proxies) while negotiating
-// HTTP/2 or pooled HTTP/1.1 cleanly, and falls back to Go's default transport
-// for plain HTTP or loopback test servers.
+// chromeRoundTripper mimics Chrome's TLS ClientHello (via uTLS) and HTTP/2
+// fingerprint (SETTINGS, WINDOW_UPDATE, pseudo-header order, header priority,
+// and header order via imroc/req's transport) for real HTTPS hosts while
+// falling back to Go's default transport for plain HTTP or loopback servers.
 type chromeRoundTripper struct {
-	fallback http.RoundTripper
-	h1       *http.Transport
-	h2       *http2.Transport
-
-	mu       sync.Mutex
-	h2Conns  map[string]*http2.ClientConn
-	h1Hosts  map[string]bool
+	fallback     http.RoundTripper
+	reqTransport *req.Transport
 }
 
 func newChromeRoundTripper() *chromeRoundTripper {
-	h1 := &http.Transport{
-		// Proxy tunneling is handled inside DialTLSContext via dialTCPMaybeProxy
-		// so proxied HTTPS still receives Chrome's uTLS ClientHello.
-		Proxy:               nil,
-		MaxIdleConns:        32,
-		MaxIdleConnsPerHost: 8,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   chromeDialTimeout,
-		ResponseHeaderTimeout: chromeResponseHeaderTimeout,
-		ForceAttemptHTTP2:     false,
-		DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			proxyURL, _ := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: addr}})
-			conn, _, err := dialChromeUTLS(ctx, network, addr, true, proxyURL)
-			return conn, err
-		},
-	}
+	rc := req.C()
+	rc.DisableAutoDecode()
+	rc.SetProxy(http.ProxyFromEnvironment)
+	rc.SetTLSFingerprint(utls.HelloChrome_Auto)
+	rc.SetHTTP2SettingsFrame(chromeHTTP2Settings...)
+	rc.SetHTTP2ConnectionFlow(15663105)
+	rc.SetCommonPseudoHeaderOder(chromePseudoHeaderOrder...)
+	rc.SetCommonHeaderOrder(chromeRequestHeaderOrder...)
+	rc.SetHTTP2HeaderPriority(chromeHeaderPriority)
+
+	tr := rc.GetTransport()
+	tr.MaxIdleConns = 32
+	tr.MaxIdleConnsPerHost = 8
+	tr.IdleConnTimeout = 90 * time.Second
+	tr.TLSHandshakeTimeout = chromeDialTimeout
+	tr.ResponseHeaderTimeout = chromeResponseHeaderTimeout
+	tr.SetHTTP2ReadIdleTimeout(30 * time.Second)
+	tr.SetHTTP2PingTimeout(10 * time.Second)
+	tr.DialContext = (&net.Dialer{
+		Timeout:   chromeDialTimeout,
+		KeepAlive: chromeKeepAliveInterval,
+	}).DialContext
+
 	return &chromeRoundTripper{
-		fallback: http.DefaultTransport,
-		h1:       h1,
-		h2: &http2.Transport{
-			ReadIdleTimeout: 30 * time.Second,
-			PingTimeout:     10 * time.Second,
-		},
-		h2Conns: make(map[string]*http2.ClientConn),
-		h1Hosts: make(map[string]bool),
+		fallback:     http.DefaultTransport,
+		reqTransport: tr,
 	}
 }
 
-func (t *chromeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req == nil || req.URL == nil {
+const chromeAcceptEncoding = "gzip, deflate, br, zstd"
+
+func (t *chromeRoundTripper) RoundTrip(origReq *http.Request) (*http.Response, error) {
+	if origReq == nil || origReq.URL == nil {
 		return nil, errors.New("nil HTTP request")
 	}
-	if !strings.EqualFold(req.URL.Scheme, "https") || isLoopbackHost(req.URL.Hostname()) {
-		return t.fallback.RoundTrip(req)
+	if !strings.EqualFold(origReq.URL.Scheme, "https") || isLoopbackHost(origReq.URL.Hostname()) {
+		return t.fallback.RoundTrip(origReq)
 	}
+	// Clone the request header map before req's RoundTrip wrappers attach
+	// internal header-ordering keys so caller-owned requests are never mutated.
+	cloned := origReq.Clone(origReq.Context())
+	addedEncoding := false
+	if cloned.Header.Get("Accept-Encoding") == "" && cloned.Header.Get("Range") == "" && cloned.Method != http.MethodHead {
+		cloned.Header.Set("Accept-Encoding", chromeAcceptEncoding)
+		addedEncoding = true
+	}
+	resp, err := t.reqTransport.RoundTrip(cloned)
+	if err != nil || resp == nil {
+		return resp, err
+	}
+	if addedEncoding {
+		maybeDecompressResponse(resp)
+	}
+	return resp, nil
+}
 
-	host := req.URL.Hostname()
-	port := req.URL.Port()
-	if port == "" {
-		port = "443"
+// maybeDecompressResponse transparently decompresses gzip, deflate, brotli, or
+// zstd responses when chromeRoundTripper added Accept-Encoding on the caller's
+// behalf. Unknown or identity encodings are left untouched (never nil body).
+func maybeDecompressResponse(resp *http.Response) {
+	if resp == nil || resp.Body == nil || resp.Body == http.NoBody {
+		return
 	}
-	authority := net.JoinHostPort(host, port)
-	proxyURL, err := http.ProxyFromEnvironment(req)
-	if err != nil {
-		return nil, err
+	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotModified {
+		return
 	}
-	cacheKey := authority
-	if proxyURL != nil {
-		cacheKey = proxyURL.Host + "->" + authority
+	enc := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
+	if enc == "" || enc == "identity" {
+		return
 	}
+	var wrapped io.ReadCloser
+	switch enc {
+	case "gzip", "x-gzip":
+		wrapped = &lazyDecompressReader{body: resp.Body, encoding: "gzip"}
+	case "deflate":
+		wrapped = &lazyDecompressReader{body: resp.Body, encoding: "deflate"}
+	case "br":
+		wrapped = &lazyDecompressReader{body: resp.Body, encoding: "br"}
+	case "zstd":
+		wrapped = &lazyDecompressReader{body: resp.Body, encoding: "zstd"}
+	default:
+		return
+	}
+	resp.Header.Del("Content-Encoding")
+	resp.Header.Del("Content-Length")
+	resp.ContentLength = -1
+	resp.Uncompressed = true
+	resp.Body = wrapped
+}
 
-	// If this authority previously negotiated HTTP/1.1, reuse the pooled h1
-	// uTLS transport instead of performing a fresh TLS handshake per request.
-	if t.isH1Preferred(cacheKey) {
-		return t.h1.RoundTrip(req)
-	}
+type lazyDecompressReader struct {
+	body     io.ReadCloser
+	encoding string
+	reader   io.Reader
+	closer   func() error
+	initErr  error
+}
 
-	// Reuse a live HTTP/2 connection if available.
-	if cc := t.getCachedH2(cacheKey); cc != nil {
-		resp, err := cc.RoundTrip(req)
-		if err == nil {
-			return resp, nil
+func (r *lazyDecompressReader) Read(p []byte) (int, error) {
+	if r.initErr != nil {
+		return 0, r.initErr
+	}
+	if r.reader == nil {
+		switch r.encoding {
+		case "gzip":
+			gr, err := gzip.NewReader(r.body)
+			if err != nil {
+				r.initErr = err
+				return 0, err
+			}
+			r.reader = gr
+			r.closer = gr.Close
+		case "deflate":
+			br := bufio.NewReader(r.body)
+			hdr, err := br.Peek(2)
+			if err == nil && (hdr[0]&0x0f) == 8 && ((int(hdr[0])<<8)|int(hdr[1]))%31 == 0 {
+				zr, zerr := zlib.NewReader(br)
+				if zerr == nil {
+					r.reader = zr
+					r.closer = zr.Close
+					break
+				}
+			}
+			fr := flate.NewReader(br)
+			r.reader = fr
+			r.closer = fr.Close
+		case "br":
+			r.reader = brotli.NewReader(r.body)
+		case "zstd":
+			zr, err := zstd.NewReader(r.body)
+			if err != nil {
+				r.initErr = err
+				return 0, err
+			}
+			r.reader = zr
+			r.closer = func() error {
+				zr.Close()
+				return nil
+			}
+		default:
+			r.reader = r.body
 		}
-		t.evictH2(cacheKey, cc)
-		// A RoundTrip error does not prove the server never processed the
-		// request. Retry only bodyless GET/HEAD requests to avoid duplicating
-		// side effects (e.g. sending a message twice).
-		if !isSafeRetryableRequest(req) {
-			return nil, err
-		}
 	}
+	return r.reader.Read(p)
+}
 
-	uConn, proto, err := dialChromeUTLS(req.Context(), "tcp", authority, false, proxyURL)
-	if err != nil {
-		return nil, err
+func (r *lazyDecompressReader) Close() error {
+	var firstErr error
+	if r.closer != nil {
+		firstErr = r.closer()
+		r.closer = nil
 	}
-
-	if proto == "h2" {
-		cc, h2Err := t.h2.NewClientConn(uConn)
-		if h2Err != nil {
-			_ = uConn.Close()
-			return nil, h2Err
-		}
-		active := t.cacheOrReuseH2(cacheKey, cc)
-		resp, rtErr := active.RoundTrip(req)
-		if rtErr != nil {
-			t.evictH2(cacheKey, active)
-		}
-		return resp, rtErr
+	if err := r.body.Close(); err != nil && firstErr == nil {
+		firstErr = err
 	}
-
-	// Server negotiated HTTP/1.1: remember this so subsequent requests reuse
-	// the pooled keep-alive uTLS HTTP/1.1 transport, and serve the current
-	// request over the already-established uTLS connection.
-	t.markH1Preferred(cacheKey)
-	oneShot := &http.Transport{
-		DisableKeepAlives:     true,
-		ResponseHeaderTimeout: chromeResponseHeaderTimeout,
-		DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
-			return uConn, nil
-		},
-	}
-	resp, rtErr := oneShot.RoundTrip(req)
-	if rtErr != nil {
-		_ = uConn.Close()
-	}
-	return resp, rtErr
+	return firstErr
 }
 
 func isSafeRetryableRequest(req *http.Request) bool {
@@ -310,76 +437,14 @@ func isSafeRetryableRequest(req *http.Request) bool {
 	return req.Body == nil || req.Body == http.NoBody
 }
 
-func (t *chromeRoundTripper) isH1Preferred(key string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.h1Hosts[key]
-}
-
-func (t *chromeRoundTripper) markH1Preferred(key string) {
-	t.mu.Lock()
-	if len(t.h1Hosts) > 64 {
-		clear(t.h1Hosts)
+func newChromeCookieJar() http.CookieJar {
+	jar, err := cookiejar.New(&cookiejar.Options{
+		PublicSuffixList: publicsuffix.List,
+	})
+	if err != nil {
+		jar, _ = cookiejar.New(nil)
 	}
-	t.h1Hosts[key] = true
-	t.mu.Unlock()
-}
-
-func (t *chromeRoundTripper) getCachedH2(key string) *http2.ClientConn {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	cc := t.h2Conns[key]
-	if cc == nil {
-		return nil
-	}
-	if !cc.CanTakeNewRequest() {
-		delete(t.h2Conns, key)
-		go shutdownH2Gracefully(cc)
-		return nil
-	}
-	return cc
-}
-
-// cacheOrReuseH2 stores cc if no live connection is cached for key. If a
-// concurrent dial already installed a live connection, keep the incumbent so
-// its in-flight streams are never aborted, and close the redundant new one.
-func (t *chromeRoundTripper) cacheOrReuseH2(key string, cc *http2.ClientConn) *http2.ClientConn {
-	t.mu.Lock()
-	old := t.h2Conns[key]
-	if old != nil && old != cc && old.CanTakeNewRequest() {
-		t.mu.Unlock()
-		go func(redundant *http2.ClientConn) { _ = redundant.Close() }(cc)
-		return old
-	}
-	t.h2Conns[key] = cc
-	t.mu.Unlock()
-	if old != nil && old != cc {
-		go shutdownH2Gracefully(old)
-	}
-	return cc
-}
-
-// evictH2 removes an unusable HTTP/2 connection from the cache without
-// aborting sibling streams that may still be in flight on a healthy connection.
-func (t *chromeRoundTripper) evictH2(key string, cc *http2.ClientConn) {
-	if cc == nil || cc.CanTakeNewRequest() {
-		return
-	}
-	t.mu.Lock()
-	if t.h2Conns[key] == cc {
-		delete(t.h2Conns, key)
-	}
-	t.mu.Unlock()
-	go shutdownH2Gracefully(cc)
-}
-
-func shutdownH2Gracefully(cc *http2.ClientConn) {
-	if cc == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = cc.Shutdown(ctx)
+	return jar
 }
 
 var sharedChromeTransport = newChromeRoundTripper()
@@ -394,31 +459,52 @@ func newChromeHTTPClient(timeout time.Duration) *http.Client {
 	}
 }
 
+func dialChromeHTTP1TLS(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	if isLoopbackHost(host) {
+		d := &tls.Dialer{
+			NetDialer: &net.Dialer{Timeout: chromeDialTimeout},
+			Config:    &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
+		}
+		return d.DialContext(ctx, network, addr)
+	}
+	proxyURL, err := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: addr}})
+	if err != nil {
+		return nil, err
+	}
+	conn, _, err := dialChromeUTLS(ctx, network, addr, true, proxyURL)
+	return conn, err
+}
+
+// newChromeGatewayHTTPClient builds an HTTP/1.1-only Chrome uTLS client for
+// discordgo's Gateway WebSocket handshake (coder/websocket), sharing the
+// session's cookie jar when provided.
+func newChromeGatewayHTTPClient(jar http.CookieJar) *http.Client {
+	if jar == nil {
+		jar = newChromeCookieJar()
+	}
+	return &http.Client{
+		Jar: jar,
+		Transport: &http.Transport{
+			Proxy:                 nil,
+			ForceAttemptHTTP2:     false,
+			TLSHandshakeTimeout:   chromeDialTimeout,
+			ResponseHeaderTimeout: chromeResponseHeaderTimeout,
+			DialTLSContext:        dialChromeHTTP1TLS,
+		},
+	}
+}
+
 func newChromeWebSocketDialer() *websocket.Dialer {
 	return &websocket.Dialer{
 		// Proxy tunneling is handled inside NetDialTLSContext via
 		// dialTCPMaybeProxy so Gorilla WebSocket never bypasses uTLS when an
 		// HTTP/HTTPS proxy is configured in the environment.
-		Proxy:            nil,
-		HandshakeTimeout: 45 * time.Second,
-		NetDialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, _, err := net.SplitHostPort(addr)
-			if err != nil {
-				host = addr
-			}
-			if isLoopbackHost(host) {
-				d := &tls.Dialer{
-					NetDialer: &net.Dialer{Timeout: chromeDialTimeout},
-					Config:    &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
-				}
-				return d.DialContext(ctx, network, addr)
-			}
-			proxyURL, err := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: addr}})
-			if err != nil {
-				return nil, err
-			}
-			conn, _, err := dialChromeUTLS(ctx, network, addr, true, proxyURL)
-			return conn, err
-		},
+		Proxy:             nil,
+		HandshakeTimeout:  45 * time.Second,
+		NetDialTLSContext: dialChromeHTTP1TLS,
 	}
 }
