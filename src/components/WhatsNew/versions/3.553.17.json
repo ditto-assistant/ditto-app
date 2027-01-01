@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find agents in the sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell same-name agents apart",
+          "description": "When you collapse the sidebar, agents with the same name are now easier to distinguish in the rail."
+        }
+      ]
+    }
+  ]
+}

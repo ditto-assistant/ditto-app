@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize agents in memory results",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which agent found a message",
+          "description": "Memory results now show the agent’s picture beside a found message, making it easier to see which agent surfaced it."
+        }
+      ]
+    }
+  ]
+}
