@@ -122,6 +122,7 @@ vi.mock("@/lib/untrackedQueryData", async (original) => ({
   useQueryCacheRevision: () => () => mocks.cacheRevisionRead?.() ?? 0,
 }))
 vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => false,
   useFeature: () => () => false,
   useFeatures: () => ({ dataUpdatedAt: 1, isPending: false }),
 }))
@@ -230,6 +231,11 @@ vi.mock("@/hooks/useUserAvatar", () => ({
 }))
 vi.mock("@/hooks/usePersistentAvatarSrc", () => ({
   usePersistentAvatarSrc: (source: () => string | null) => source,
+}))
+
+vi.mock("@/hooks/useSovereignMemory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useSovereignMemory")>()),
+  useSovereignStatus: () => ({ isSuccess: true, data: { enrolled: false } }),
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({

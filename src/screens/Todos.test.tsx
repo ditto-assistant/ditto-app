@@ -305,6 +305,23 @@ describe("Todos", () => {
       ]
     }
 
+    it("toggles only once when Enter is held", () => {
+      render(() => <Todos />)
+      const button = toggle()
+      const enter = (repeat: boolean) => {
+        if (fireEvent.keyDown(button, { key: "Enter", repeat }))
+          fireEvent.click(button)
+        flush()
+      }
+      enter(false)
+      expect(button).toHaveAttribute("aria-expanded", "true")
+      enter(true)
+      expect(button).toHaveAttribute("aria-expanded", "true")
+      fireEvent.keyUp(button, { key: "Enter" })
+      enter(false)
+      expect(button).toHaveAttribute("aria-expanded", "false")
+    })
+
     it("opens to move a to-do back or delete it", () => {
       mocks.confirm.mockClear()
       render(() => <Todos />)
@@ -381,6 +398,25 @@ describe("Todos", () => {
         mocks.issue = ""
       }
     })
+  })
+
+  it.each([
+    ["open", true],
+    ["doing", true],
+    ["done", false],
+    ["dropped", false],
+  ])("offers to ship a to-do that is %s: %s", (status, offered) => {
+    mocks.query.data.items = [todo({ id: "s", title: "Fix login", status })]
+    render(() => <Todos />)
+    if (status === "dropped") {
+      fireEvent.click(screen.getByRole("button", { name: /^Won’t do/ }))
+      flush()
+    }
+    expand("Fix login")
+    expect(screen.getByRole("textbox", { name: "Comment" })).toBeTruthy()
+    expect(
+      screen.queryAllByRole("button", { name: "Ship in Ditto Code" })
+    ).toHaveLength(offered ? 1 : 0)
   })
 
   it("preserves long titles", () => {

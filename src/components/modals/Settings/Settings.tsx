@@ -99,6 +99,7 @@ import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { useFeatures } from "@/hooks/useFeatures"
+import { useSovereignStatus } from "@/hooks/useSovereignMemory"
 import {
   MobileSettingsSectionOwnerContext,
   SettingsSectionSelector,
@@ -142,6 +143,12 @@ function useSettingsContent(
   accountOnly: () => boolean = () => false
 ) {
   const sovereign = useFeature(FLAG_SOVEREIGN_MEMORY)
+  const sovereignStatus = useSovereignStatus(sovereign)
+  // An account whose main memory is sovereign must not add cloud protection
+  // on top. Until status answers, hold that offer back.
+  const sovereignMain = () =>
+    sovereign() &&
+    (!sovereignStatus.isSuccess || sovereignStatus.data?.enrolled === true)
   const t = useT()
   const navigate = useNavigate()
   const { signOut } = useAuth()
@@ -404,7 +411,7 @@ function useSettingsContent(
               </summary>
               <KnowledgeGraphsTabContent
                 view="encryption"
-                sovereignPersonal={sovereign()}
+                sovereignPersonal={sovereignMain()}
                 onOpenSharing={() => onTabChange("groups")}
               />
             </details>

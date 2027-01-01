@@ -2392,6 +2392,21 @@ describe("prompt autocomplete in the real composer", () => {
     return { textarea, delta, finished }
   }
 
+  it("shows the next item of a bulleted list, and Tab inserts it (DITTO-5194)", async () => {
+    const h = await begin("- pack bags\n- book taxi", "\n- charge phone")
+    h.finished.resolve(true)
+    await waitFor(() =>
+      expect(shownGhost()?.getAttribute("data-streaming")).toBe("false")
+    )
+    expect(screen.getByTestId("prompt-suggestion-text").textContent).toBe(
+      "\n- charge phone"
+    )
+    fireEvent.keyDown(h.textarea, { key: "Tab" })
+    await waitFor(() =>
+      expect(h.textarea.value).toBe("- pack bags\n- book taxi\n- charge phone")
+    )
+  })
+
   it("streams ghost text without changing the durable input; Tab accepts only a completed candidate", async () => {
     const h = await begin()
     expect(h.textarea.value).toBe("Make a")

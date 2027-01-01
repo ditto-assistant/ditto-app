@@ -1,0 +1,35 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+
+	ss "github.com/ditto-assistant/backend/pkg/services/sovereignsync"
+)
+
+func fill(b byte, n int) []byte { return bytes.Repeat([]byte{b}, n) }
+
+func main() {
+	uid, dev, agent := "user-1", "dev_"+hex.EncodeToString(fill(0x11, 16)), "dev_"+hex.EncodeToString(fill(0x22, 16))
+	add := ss.AddNamespaceRequest{DeviceID: dev, NamespaceID: fill(1, 32), Keybags: []ss.EpochKeybagJSON{
+		{TargetDeviceID: dev, HPKEEnc: fill(2, 32), HPKECT: fill(3, 48), RecoveryWrappedEK: fill(4, 80)}}}
+	g := ss.AgentGrantJSON{AgentID: agent, GrantorDeviceID: dev, NamespaceID: fill(1, 32), SignPub: fill(5, 32), KEMPub: fill(6, 32),
+		HPKEEnc: fill(7, 32), HPKECT: fill(8, 48), Epoch: 3}
+	g.KeyHash = ss.AgentKeyHash(g.HPKEEnc, g.HPKECT)
+	seed := fill(9, 32)
+	sk := ed25519.NewKeyFromSeed(seed)
+	add.Signature = ed25519.Sign(sk, ss.AddNamespaceMessage(uid, add))
+	g.Signature = ed25519.Sign(sk, ss.AgentGrantMessage(uid, g))
+	body := []byte(`{"envelopes":["AA=="]}`)
+	r := ss.AgentRequest{AgentID: agent, Method: "POST", Target: "/api/v6/sovereign/agent/sync/push?x=1", Timestamp: 1798650000000, BodyHash: sha256.Sum256(body)}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	enc.Encode(map[string]any{
+		"uid": uid, "signerPub": []byte(sk.Public().(ed25519.PublicKey)), "addNamespace": add, "grant": g,
+		"request": map[string]any{"agentId": agent, "method": r.Method, "target": r.Target, "timestamp": r.Timestamp, "body": string(body), "signature": ed25519.Sign(sk, ss.AgentRequestMessage(r))},
+	})
+}

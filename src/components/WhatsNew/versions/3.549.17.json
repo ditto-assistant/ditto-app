@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep spreadsheet edits safe when renaming sheets",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep edits after a declined sheet rename",
+          "description": "Before renaming a sheet, Ditto checks every formula. If a formula prevents the rename, Ditto keeps your other spreadsheet edits available."
+        }
+      ]
+    }
+  ]
+}

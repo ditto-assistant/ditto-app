@@ -42,6 +42,7 @@ import {
 import FileDirectoryList, { artifactIcon } from "./FileDirectoryList"
 import { FilesSidebarDirectory } from "./FilesSurface"
 import Library from "./Library"
+import { artifactLibraryType } from "./libraryModel"
 import type { ProjectSummary } from "./filesState"
 
 const artifact = {
@@ -1805,6 +1806,25 @@ describe("FilesDirectory", () => {
       }
     )
 
+    it.each([
+      ["File type", "Images"],
+      ["Source", "Uploaded"],
+    ])("keeps the %s filter selected on held Enter", async (name, option) => {
+      setup()
+      pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
+      const section = within(await screen.findByRole("region", { name }))
+      const button = section.getByRole("button", { name: option })
+      pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      if (fireEvent.keyDown(button, { key: "Enter", repeat: true }))
+        pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      fireEvent.keyUp(button, { key: "Enter" })
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+      pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "false")
+    })
+
     it("moves focus from a removed filter chip to its neighbor, then to the search field", () => {
       const directory = setup()
       directory.toggleTypeFilter("document")
@@ -1817,6 +1837,11 @@ describe("FilesDirectory", () => {
       pressKey(first)
       expect(chips()).toEqual([second])
       expect(second).toHaveFocus()
+      expect(fireEvent.keyDown(second, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      fireEvent.keyUp(second, { key: "Enter" })
+      expect(fireEvent.keyDown(second, { key: "Enter" })).toBe(true)
       pressKey(second)
       expect(field()).toHaveFocus()
     })
@@ -2064,6 +2089,18 @@ describe("FilesDirectory", () => {
         artifactIcon({ ...artifact, path, fileType, contentType }, "docs")
       ).toBe(expected)
     }
+  })
+
+  it("shows a Library spreadsheet as a spreadsheet, not a document", () => {
+    const workbook = {
+      ...artifact,
+      title: "Untitled.xlsx",
+      path: "workbooks/3f1c.md",
+      fileType: "markdown",
+      contentType: "text/markdown",
+    }
+    expect(artifactIcon(workbook, "docs")).toBe("file-xls")
+    expect(artifactLibraryType(workbook)).toBe("spreadsheet")
   })
 
   it("uses the underlying file type for markdown-wrapped code artifacts", () => {

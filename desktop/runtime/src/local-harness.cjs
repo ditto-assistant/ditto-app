@@ -28,6 +28,29 @@ const MAX_MODEL_TIMEOUT_MS = 120_000
 const PROBE_TIMEOUT_MS = 1_200
 const MAX_CONCURRENT_MODEL_RUNS = 2
 
+// Explicit Sovereign local session ceilings (bounded by `/v1/models` max_model_len up to 131,072).
+const SOVEREIGN_MAX_CONTEXT_TOKENS = 131_072
+const SOVEREIGN_MAX_OUTPUT_TOKENS = 32_768
+const SOVEREIGN_DEFAULT_OUTPUT_TOKENS = 4_096
+const SOVEREIGN_MAX_PROMPT_CHARS = 524_288
+const SOVEREIGN_MAX_SYSTEM_CHARS = 262_144
+const SOVEREIGN_MAX_RESPONSE_CHARS = 262_144
+const SOVEREIGN_MAX_IMAGES = 8
+const SOVEREIGN_MAX_IMAGE_DATA_URL_CHARS = 12 * 1024 * 1024
+const SOVEREIGN_DEFAULT_TIMEOUT_MS = 120_000
+const SOVEREIGN_MAX_TIMEOUT_MS = 300_000
+const SOVEREIGN_VISION_PATCH_SIZE = 28
+const SOVEREIGN_MIN_IMAGE_TOKENS = 16
+const SOVEREIGN_IMAGE_FRAMING_TOKENS = 4
+const SOVEREIGN_MAX_IMAGE_DIMENSION = 16_384
+const SOVEREIGN_MIN_OUTPUT_HEADROOM = 256
+const SOVEREIGN_MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
+const SOVEREIGN_MAX_SSE_BYTES = 8 * 1024 * 1024
+const SOVEREIGN_MAX_SSE_LINE_CHARS = 512 * 1024
+const SOVEREIGN_MAX_TOOL_NAME_CHARS = 128
+const SOVEREIGN_MAX_TOOL_ARGS_CHARS = 262_144
+const SOVEREIGN_MAX_TOOLS_JSON_CHARS = 131_072
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
 const ALLOWED_LOCAL_MODEL_PROVIDERS = new Set(["ollama", "openai-compatible"])
 const ALLOWED_EMBEDDERS = new Set(["auto", "ollama", "openai-compatible", "hash"])
@@ -237,19 +260,618 @@ async function probeOpenAiCompatible(baseUrl, fetchImpl = globalThis.fetch, apiK
       : Array.isArray(data?.models)
         ? data.models
         : []
-    const models = list
-      .map((item) =>
-        typeof item?.id === "string"
-          ? item.id.trim()
-          : typeof item?.name === "string"
-            ? item.name.trim()
-            : ""
-      )
+    const modelMeta = list
+      .map((item) => {
+        const id =
+          typeof item?.id === "string"
+            ? item.id.trim()
+            : typeof item?.name === "string"
+              ? item.name.trim()
+              : ""
+        const rawLen = Number(
+          item?.max_model_len ??
+            item?.context_length ??
+            item?.max_context_length ??
+            item?.meta?.n_ctx_train ??
+            0
+        )
+        const maxModelLen =
+          Number.isFinite(rawLen) && rawLen > 0
+            ? Math.min(SOVEREIGN_MAX_CONTEXT_TOKENS, Math.trunc(rawLen))
+            : null
+        return id ? { id, maxModelLen } : null
+      })
       .filter(Boolean)
       .slice(0, 24)
-    return { configured: true, reachable: true, baseUrl: safeBase, models }
+    const models = modelMeta.map((m) => m.id)
+    const maxModelLen =
+      modelMeta.find((m) => m.maxModelLen !== null)?.maxModelLen ?? null
+    return {
+      configured: true,
+      reachable: true,
+      baseUrl: safeBase,
+      models,
+      modelMeta,
+      maxModelLen,
+    }
   } catch {
     return { configured: true, reachable: false, baseUrl: safeBase, models: [] }
+  }
+}
+
+/**
+ * Decode pixel dimensions from inline PNG, JPEG, GIF, WebP, or BMP headers.
+ * Returns `{ width, height }` or `null` if the header is unrecognized/corrupt.
+ */
+function parseImageDimensionsFromBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 10) return null
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A + length(4) + "IHDR" + width(4BE) + height(4BE)
+  if (
+    buf.length >= 24 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a &&
+    buf.toString("ascii", 12, 16) === "IHDR"
+  ) {
+    const width = buf.readUInt32BE(16)
+    const height = buf.readUInt32BE(20)
+    return width > 0 && height > 0 ? { width, height } : null
+  }
+
+  // GIF: "GIF87a" or "GIF89a" + width(2LE) + height(2LE)
+  if (
+    buf.length >= 10 &&
+    (buf.toString("ascii", 0, 6) === "GIF87a" ||
+      buf.toString("ascii", 0, 6) === "GIF89a")
+  ) {
+    const width = buf.readUInt16LE(6)
+    const height = buf.readUInt16LE(8)
+    return width > 0 && height > 0 ? { width, height } : null
+  }
+
+  // WebP: "RIFF" + size(4) + "WEBP" + chunk ("VP8X" | "VP8L" | "VP8 ")
+  if (
+    buf.length >= 30 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    const chunk = buf.toString("ascii", 12, 16)
+    if (chunk === "VP8X" && buf.length >= 30) {
+      const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16))
+      const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16))
+      return width > 0 && height > 0 ? { width, height } : null
+    }
+    if (chunk === "VP8L" && buf.length >= 25 && buf[20] === 0x2f) {
+      const bits = buf.readUInt32LE(21)
+      const width = (bits & 0x3fff) + 1
+      const height = ((bits >>> 14) & 0x3fff) + 1
+      return width > 0 && height > 0 ? { width, height } : null
+    }
+    if (
+      chunk === "VP8 " &&
+      buf.length >= 30 &&
+      buf[23] === 0x9d &&
+      buf[24] === 0x01 &&
+      buf[25] === 0x2a
+    ) {
+      const width = buf.readUInt16LE(26) & 0x3fff
+      const height = buf.readUInt16LE(28) & 0x3fff
+      return width > 0 && height > 0 ? { width, height } : null
+    }
+  }
+
+  // BMP: "BM" + ... + width(4LE) at 18 + height(4LE) at 22
+  if (buf.length >= 26 && buf[0] === 0x42 && buf[1] === 0x4d) {
+    const width = Math.abs(buf.readInt32LE(18))
+    const height = Math.abs(buf.readInt32LE(22))
+    return width > 0 && height > 0 ? { width, height } : null
+  }
+
+  // JPEG: FF D8 ... walk marker segments to SOF0..SOF15 (excluding DHT/DAC/JPG)
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let pos = 2
+    while (pos + 3 < buf.length) {
+      if (buf[pos] !== 0xff) {
+        pos += 1
+        continue
+      }
+      while (pos < buf.length && buf[pos] === 0xff) pos += 1
+      if (pos >= buf.length) break
+      const marker = buf[pos]
+      pos += 1
+      if (
+        marker === 0x00 ||
+        marker === 0x01 ||
+        (marker >= 0xd0 && marker <= 0xd9)
+      ) {
+        continue
+      }
+      if (pos + 1 >= buf.length) break
+      const segLen = buf.readUInt16BE(pos)
+      if (segLen < 2) break
+      const isSof =
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf)
+      if (isSof && pos + 7 <= buf.length) {
+        const height = buf.readUInt16BE(pos + 3)
+        const width = buf.readUInt16BE(pos + 5)
+        return width > 0 && height > 0 ? { width, height } : null
+      }
+      pos += segLen
+    }
+  }
+
+  return null
+}
+
+/**
+ * Estimate visual token cost for an inline `data:image/*;base64,...` image
+ * from its actual decoded pixel dimensions (Qwen3.5 / Qwen-VL 28x28 merged
+ * patch upper bound) and enforce a maximum dimension limit fail-closed.
+ */
+function estimateInlineImageTokens(dataUrl) {
+  const commaIdx = typeof dataUrl === "string" ? dataUrl.indexOf(",") : -1
+  if (commaIdx < 0) {
+    const err = new Error("Inline image data URL is malformed.")
+    err.code = "sovereign_local_context_exceeded"
+    throw err
+  }
+  const b64 = dataUrl.slice(commaIdx + 1).trim()
+  // Decode header prefix first (fast for PNG/GIF/WebP/typical JPEG); if JPEG
+  // has large EXIF/APP segments before SOF, fall back to full buffer scan.
+  const prefixLen = Math.min(b64.length, 262_144)
+  const alignedPrefix = prefixLen - (prefixLen % 4)
+  let dims = parseImageDimensionsFromBuffer(
+    Buffer.from(b64.slice(0, alignedPrefix || b64.length), "base64")
+  )
+  if (!dims && b64.length > alignedPrefix) {
+    dims = parseImageDimensionsFromBuffer(Buffer.from(b64, "base64"))
+  }
+  if (!dims) {
+    const err = new Error(
+      "Could not read inline image dimensions (supported formats: PNG, JPEG, WebP, GIF, BMP)."
+    )
+    err.code = "sovereign_local_context_exceeded"
+    throw err
+  }
+  if (
+    dims.width > SOVEREIGN_MAX_IMAGE_DIMENSION ||
+    dims.height > SOVEREIGN_MAX_IMAGE_DIMENSION
+  ) {
+    const err = new Error(
+      `Inline image dimensions (${dims.width}x${dims.height}) exceed the local limit (${SOVEREIGN_MAX_IMAGE_DIMENSION}px).`
+    )
+    err.code = "sovereign_local_context_exceeded"
+    throw err
+  }
+  const patchTokens =
+    Math.ceil(dims.width / SOVEREIGN_VISION_PATCH_SIZE) *
+    Math.ceil(dims.height / SOVEREIGN_VISION_PATCH_SIZE)
+  return Math.max(
+    SOVEREIGN_MIN_IMAGE_TOKENS,
+    patchTokens + SOVEREIGN_IMAGE_FRAMING_TOKENS
+  )
+}
+
+/**
+ * Read an HTTP response body with a strict byte cap before parsing JSON,
+ * cancelling the Fetch reader on early exit so connections are released cleanly.
+ */
+async function readBoundedResponseText(
+  res,
+  maxBytes,
+  { code = "sovereign_local_model_failed", label = "Local Sovereign model response" } = {}
+) {
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader()
+    const chunks = []
+    let totalBytes = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        const chunk = value instanceof Uint8Array ? value : Buffer.from(value)
+        totalBytes += chunk.byteLength
+        if (totalBytes > maxBytes) {
+          const err = new Error(`${label} exceeded ${maxBytes} bytes.`)
+          if (code) err.code = code
+          throw err
+        }
+        chunks.push(chunk)
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+    return Buffer.concat(chunks).toString("utf8")
+  }
+  const text = await res.text()
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    const err = new Error(`${label} exceeded ${maxBytes} bytes.`)
+    if (code) err.code = code
+    throw err
+  }
+  return text
+}
+
+function sanitizeSovereignMessages(rawMessages) {
+  if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
+    throw new Error("Sovereign local completion requires a non-empty messages array.")
+  }
+  let totalChars = 0
+  let imageCount = 0
+  const messages = []
+
+  for (const msg of rawMessages) {
+    if (!msg || typeof msg !== "object") {
+      throw new Error("Invalid chat message object.")
+    }
+    const role = typeof msg.role === "string" ? msg.role.trim() : ""
+    if (!["system", "user", "assistant", "tool"].includes(role)) {
+      throw new Error(`Unsupported chat message role "${role}".`)
+    }
+    const clean = { role }
+    if (role === "tool" && typeof msg.tool_call_id === "string") {
+      clean.tool_call_id = msg.tool_call_id
+    }
+    if (typeof msg.name === "string" && msg.name.trim()) {
+      clean.name = msg.name.trim().slice(0, 128)
+    }
+    if (role === "assistant" && Array.isArray(msg.tool_calls)) {
+      const cleanToolCalls = []
+      for (const tc of msg.tool_calls) {
+        if (!tc || typeof tc !== "object") {
+          throw new Error("Invalid assistant tool_call entry.")
+        }
+        const fnName =
+          typeof tc.function?.name === "string" ? tc.function.name.trim() : ""
+        if (!fnName || fnName.length > SOVEREIGN_MAX_TOOL_NAME_CHARS) {
+          throw new Error("Invalid assistant tool_call function name.")
+        }
+        const fnArgs =
+          typeof tc.function?.arguments === "string"
+            ? tc.function.arguments
+            : tc.function?.arguments === undefined || tc.function?.arguments === null
+              ? ""
+              : JSON.stringify(tc.function.arguments)
+        if (fnArgs.length > SOVEREIGN_MAX_TOOL_ARGS_CHARS) {
+          const err = new Error(
+            `Assistant tool_call arguments exceed Sovereign local ceiling (${SOVEREIGN_MAX_TOOL_ARGS_CHARS} chars).`
+          )
+          err.code = "sovereign_local_context_exceeded"
+          throw err
+        }
+        const tcId = typeof tc.id === "string" ? tc.id.slice(0, 128) : ""
+        const tcType = typeof tc.type === "string" && tc.type.trim() ? tc.type.trim().slice(0, 32) : "function"
+        totalChars += tcId.length + fnName.length + fnArgs.length
+        cleanToolCalls.push({
+          id: tcId,
+          type: tcType,
+          function: {
+            name: fnName,
+            arguments: fnArgs,
+          },
+        })
+      }
+      if (cleanToolCalls.length > 0) {
+        clean.tool_calls = cleanToolCalls
+      }
+    }
+
+    if (typeof msg.content === "string") {
+      if (role === "system" && msg.content.length > SOVEREIGN_MAX_SYSTEM_CHARS) {
+        throw new Error(
+          `System prompt exceeds Sovereign local ceiling (${SOVEREIGN_MAX_SYSTEM_CHARS} chars).`
+        )
+      }
+      totalChars += msg.content.length
+      clean.content = msg.content
+    } else if (Array.isArray(msg.content)) {
+      const parts = []
+      for (const part of msg.content) {
+        if (!part || typeof part !== "object") continue
+        if (part.type === "text" && typeof part.text === "string") {
+          totalChars += part.text.length
+          parts.push({ type: "text", text: part.text })
+        } else if (part.type === "image_url" && part.image_url?.url) {
+          const url = String(part.image_url.url)
+          // Fail closed: ONLY inline `data:image/*` parts are allowed (never remote URLs).
+          if (!/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(url)) {
+            throw new Error(
+              "Sovereign local multimodal inputs only accept inline data:image/*;base64 payloads."
+            )
+          }
+          if (url.length > SOVEREIGN_MAX_IMAGE_DATA_URL_CHARS) {
+            throw new Error("Inline image exceeds Sovereign local size limit.")
+          }
+          imageCount += 1
+          if (imageCount > SOVEREIGN_MAX_IMAGES) {
+            throw new Error(`At most ${SOVEREIGN_MAX_IMAGES} images are supported per turn.`)
+          }
+          parts.push({ type: "image_url", image_url: { url } })
+        } else {
+          throw new Error(`Unsupported multimodal content part type "${String(part.type)}".`)
+        }
+      }
+      clean.content = parts
+    } else if (msg.content === null || msg.content === undefined) {
+      clean.content = ""
+    } else {
+      throw new Error("Unsupported message content type.")
+    }
+
+    if (totalChars > SOVEREIGN_MAX_PROMPT_CHARS) {
+      const err = new Error(
+        `Combined Sovereign prompt exceeds local ceiling (${SOVEREIGN_MAX_PROMPT_CHARS} chars).`
+      )
+      err.code = "sovereign_local_context_exceeded"
+      throw err
+    }
+    messages.push(clean)
+  }
+
+  return messages
+}
+
+async function consumeOpenAiSseStream(
+  response,
+  onDelta,
+  {
+    maxBytes = SOVEREIGN_MAX_SSE_BYTES,
+    maxLineChars = SOVEREIGN_MAX_SSE_LINE_CHARS,
+    maxToolNameChars = SOVEREIGN_MAX_TOOL_NAME_CHARS,
+    maxToolArgsChars = SOVEREIGN_MAX_TOOL_ARGS_CHARS,
+  } = {}
+) {
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let content = ""
+  let finishReason = null
+  let usage = null
+  let totalStreamBytes = 0
+  let totalToolArgsChars = 0
+  const toolCallsByIndex = new Map()
+
+  const failSse = (message) => {
+    const err = new Error(message)
+    err.code = "sovereign_local_model_failed"
+    return err
+  }
+
+  const processLine = (rawLine) => {
+    if (rawLine.length > maxLineChars) {
+      throw failSse(`Local model SSE line exceeded ${maxLineChars} chars.`)
+    }
+    const line = rawLine.trim()
+    if (!line || !line.startsWith("data:")) return
+    const dataStr = line.slice(5).trim()
+    if (!dataStr || dataStr === "[DONE]") return
+    let parsed
+    try {
+      parsed = JSON.parse(dataStr)
+    } catch {
+      return
+    }
+    if (parsed.usage && typeof parsed.usage === "object") {
+      usage = parsed.usage
+    }
+    const choice = parsed?.choices?.[0]
+    if (!choice) return
+    if (choice.finish_reason) {
+      finishReason = choice.finish_reason
+    }
+    const delta = choice.delta
+    if (!delta || typeof delta !== "object") return
+    if (typeof delta.content === "string" && delta.content.length > 0) {
+      const remaining = SOVEREIGN_MAX_RESPONSE_CHARS - content.length
+      if (remaining > 0) {
+        const piece =
+          delta.content.length > remaining
+            ? delta.content.slice(0, remaining)
+            : delta.content
+        content += piece
+        if (typeof onDelta === "function") {
+          onDelta({ type: "content", delta: piece })
+        }
+      }
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const tc of delta.tool_calls) {
+        const idx = Number.isInteger(tc?.index) ? tc.index : 0
+        const existing = toolCallsByIndex.get(idx) || {
+          id: "",
+          type: "function",
+          function: { name: "", arguments: "" },
+        }
+        if (typeof tc.id === "string" && tc.id) existing.id = tc.id.slice(0, 128)
+        if (typeof tc.type === "string" && tc.type) existing.type = tc.type.slice(0, 32)
+        if (typeof tc.function?.name === "string" && tc.function.name) {
+          if (existing.function.name.length + tc.function.name.length > maxToolNameChars) {
+            throw failSse(
+              `Local model tool call name exceeded ${maxToolNameChars} chars.`
+            )
+          }
+          existing.function.name += tc.function.name
+        }
+        if (typeof tc.function?.arguments === "string" && tc.function.arguments) {
+          if (totalToolArgsChars + tc.function.arguments.length > maxToolArgsChars) {
+            throw failSse(
+              `Local model tool call arguments exceeded ${maxToolArgsChars} chars.`
+            )
+          }
+          totalToolArgsChars += tc.function.arguments.length
+          existing.function.arguments += tc.function.arguments
+        }
+        toolCallsByIndex.set(idx, existing)
+      }
+    }
+  }
+
+  const consumeChunk = (chunk) => {
+    const chunkBytes =
+      typeof chunk === "string"
+        ? Buffer.byteLength(chunk, "utf8")
+        : chunk instanceof Uint8Array
+          ? chunk.byteLength
+          : Buffer.byteLength(String(chunk), "utf8")
+    totalStreamBytes += chunkBytes
+    if (totalStreamBytes > maxBytes) {
+      throw failSse(`Local model SSE stream exceeded ${maxBytes} bytes.`)
+    }
+    buffer +=
+      typeof chunk === "string"
+        ? chunk
+        : decoder.decode(chunk, { stream: true })
+    let nl
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      processLine(buffer.slice(0, nl))
+      buffer = buffer.slice(nl + 1)
+    }
+    if (buffer.length > maxLineChars) {
+      throw failSse(`Local model SSE line buffer exceeded ${maxLineChars} chars.`)
+    }
+  }
+
+  const body = response.body
+  if (!body) {
+    return { content, toolCalls: [], finishReason, usage }
+  }
+  if (typeof body.getReader === "function") {
+    const reader = body.getReader()
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (value) consumeChunk(value)
+      }
+    } finally {
+      await reader.cancel?.().catch(() => {})
+      reader.releaseLock?.()
+    }
+  } else {
+    try {
+      for await (const chunk of body) {
+        if (chunk) consumeChunk(chunk)
+      }
+    } finally {
+      body.destroy?.()
+      await body.cancel?.().catch(() => {})
+    }
+  }
+  const tail = decoder.decode()
+  if (tail) {
+    buffer += tail
+    if (buffer.length > maxLineChars) {
+      throw failSse(`Local model SSE line buffer exceeded ${maxLineChars} chars.`)
+    }
+  }
+  if (buffer.trim()) processLine(buffer)
+
+  const toolCalls = [...toolCallsByIndex.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, tc]) => tc)
+    .filter((tc) => tc.function.name)
+
+  return { content, toolCalls, finishReason, usage }
+}
+
+function normalizeSovereignToolCalls(
+  rawToolCalls,
+  {
+    maxToolNameChars = SOVEREIGN_MAX_TOOL_NAME_CHARS,
+    maxToolArgsChars = SOVEREIGN_MAX_TOOL_ARGS_CHARS,
+  } = {}
+) {
+  if (!Array.isArray(rawToolCalls) || rawToolCalls.length === 0) {
+    return []
+  }
+  const failTool = (message) => {
+    const err = new Error(message)
+    err.code = "sovereign_local_model_failed"
+    return err
+  }
+  let totalToolArgsChars = 0
+  const normalized = []
+  for (const tc of rawToolCalls) {
+    if (!tc || typeof tc !== "object") continue
+    const fnName =
+      typeof tc.function?.name === "string" ? tc.function.name : ""
+    if (fnName.length > maxToolNameChars) {
+      throw failTool(
+        `Local model tool call name exceeded ${maxToolNameChars} chars.`
+      )
+    }
+    const rawArgs = tc.function?.arguments
+    const fnArgs =
+      typeof rawArgs === "string"
+        ? rawArgs
+        : rawArgs === undefined || rawArgs === null
+          ? ""
+          : JSON.stringify(rawArgs)
+    if (totalToolArgsChars + fnArgs.length > maxToolArgsChars) {
+      throw failTool(
+        `Local model tool call arguments exceeded ${maxToolArgsChars} chars.`
+      )
+    }
+    totalToolArgsChars += fnArgs.length
+    if (!fnName) continue
+    normalized.push({
+      id: typeof tc.id === "string" ? tc.id.slice(0, 128) : "",
+      type:
+        typeof tc.type === "string" && tc.type
+          ? tc.type.slice(0, 32)
+          : "function",
+      function: {
+        name: fnName,
+        arguments: fnArgs,
+      },
+    })
+  }
+  return normalized
+}
+
+function combineAbortSignals(callerSignal, timeoutSignal) {
+  if (!callerSignal) {
+    return { signal: timeoutSignal, cleanup: () => {} }
+  }
+  if (typeof AbortSignal.any === "function") {
+    return {
+      signal: AbortSignal.any([callerSignal, timeoutSignal]),
+      cleanup: () => {},
+    }
+  }
+  const controller = new AbortController()
+  const onAbort = (src) => {
+    if (!controller.signal.aborted) {
+      controller.abort(src.reason)
+    }
+  }
+  if (callerSignal.aborted) {
+    controller.abort(callerSignal.reason)
+    return { signal: controller.signal, cleanup: () => {} }
+  }
+  if (timeoutSignal.aborted) {
+    controller.abort(timeoutSignal.reason)
+    return { signal: controller.signal, cleanup: () => {} }
+  }
+  const onCallerAbort = () => onAbort(callerSignal)
+  const onTimeoutAbort = () => onAbort(timeoutSignal)
+  callerSignal.addEventListener("abort", onCallerAbort, { once: true })
+  timeoutSignal.addEventListener("abort", onTimeoutAbort, { once: true })
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      callerSignal.removeEventListener("abort", onCallerAbort)
+      timeoutSignal.removeEventListener("abort", onTimeoutAbort)
+    },
   }
 }
 
@@ -1179,7 +1801,17 @@ class LocalHarness {
       if (!res.ok) {
         throw new Error(`Local model endpoint returned HTTP ${res.status}.`)
       }
-      const data = await res.json().catch(() => null)
+      const rawJsonText = await readBoundedResponseText(
+        res,
+        SOVEREIGN_MAX_HTTP_RESPONSE_BYTES,
+        { code: "sovereign_local_model_failed", label: "Local model response" }
+      )
+      let data = null
+      try {
+        data = rawJsonText ? JSON.parse(rawJsonText) : null
+      } catch {
+        data = null
+      }
       const rawText =
         typeof data?.choices?.[0]?.message?.content === "string"
           ? data.choices[0].message.content
@@ -1211,6 +1843,247 @@ class LocalHarness {
       if (!deferSlotReleaseToNativePromise) {
         releaseSlot()
       }
+    }
+  }
+
+  /**
+   * Explicit Sovereign local session chat completion against a strictly
+   * loopback-only OpenAI-compatible server (vllm-mlx, mlx_lm.server,
+   * mlx_vlm.server, llama-server, or ollama).
+   *
+   * - Lifts the 8k/4k/4096 caps (bounded by `/v1/models` `max_model_len`, up to 131,072).
+   * - Supports SSE streaming, `tools` / `tool_calls` pass-through (`qwen3_coder`),
+   *   `chat_template_kwargs: { enable_thinking: false }`, and `data:image/*` multimodal parts.
+   * - Strictly loopback-only and fail-closed: NEVER falls back to cloud LLMs.
+   */
+  async runSovereignLocalCompletion(rawParams = {}, { onDelta = null, signal = null } = {}) {
+    const params =
+      rawParams && typeof rawParams === "object" && !Array.isArray(rawParams)
+        ? rawParams
+        : {}
+
+    const baseUrl = assertLoopbackUrl(
+      params.baseUrl || this.openaiCompatBaseUrl || `${this.ollamaBaseUrl}/v1`,
+      "Sovereign local model baseUrl"
+    )
+    if (typeof this.fetchImpl !== "function") {
+      const err = new Error("Local HTTP fetch is unavailable in this runtime.")
+      err.code = "sovereign_local_runtime_unavailable"
+      throw err
+    }
+
+    const messages = sanitizeSovereignMessages(params.messages)
+    const compat = await probeOpenAiCompatible(baseUrl, this.fetchImpl, "")
+    if (!compat.reachable) {
+      const err = new Error(
+        `Local Sovereign model runtime is not reachable at ${baseUrl}. Start a local model before sending.`
+      )
+      err.code = "sovereign_local_runtime_unavailable"
+      throw err
+    }
+
+    const requestedModel =
+      typeof params.model === "string" ? params.model.trim() : ""
+    if (requestedModel && !SAFE_MODEL_NAME.test(requestedModel)) {
+      throw new Error("Invalid local model name.")
+    }
+    const model =
+      requestedModel ||
+      this.defaultModel ||
+      chooseChatModel(compat.models)
+    if (!model) {
+      const err = new Error(
+        `No local model is loaded at ${baseUrl}. Install and start a 2B or 9B model first.`
+      )
+      err.code = "sovereign_local_runtime_unavailable"
+      throw err
+    }
+
+    const modelEntry = (compat.modelMeta || []).find((m) => m.id === model)
+    const maxModelLen = Math.min(
+      SOVEREIGN_MAX_CONTEXT_TOKENS,
+      modelEntry?.maxModelLen || SOVEREIGN_MAX_CONTEXT_TOKENS
+    )
+
+    // Estimate prompt token footprint against the runtime's reported max_model_len.
+    // Count multimodal images from their actual decoded pixel dimensions (28x28 visual patches),
+    // plus assistant tool_calls and declared tools schemas.
+    let promptTextChars = 0
+    let promptImageTokens = 0
+    for (const m of messages) {
+      if (typeof m.content === "string") {
+        promptTextChars += m.content.length
+      } else if (Array.isArray(m.content)) {
+        for (const p of m.content) {
+          if (p.type === "text") {
+            promptTextChars += p.text.length
+          } else if (p.type === "image_url") {
+            promptImageTokens += estimateInlineImageTokens(p.image_url?.url)
+          }
+        }
+      }
+      if (Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
+        promptTextChars += JSON.stringify(m.tool_calls).length
+      }
+    }
+    if (Array.isArray(params.tools) && params.tools.length > 0) {
+      const toolsJson = JSON.stringify(params.tools)
+      if (toolsJson.length > SOVEREIGN_MAX_TOOLS_JSON_CHARS) {
+        const err = new Error(
+          `Tool definitions exceed Sovereign local ceiling (${SOVEREIGN_MAX_TOOLS_JSON_CHARS} chars).`
+        )
+        err.code = "sovereign_local_context_exceeded"
+        throw err
+      }
+      promptTextChars += toolsJson.length
+    }
+    const estimatedInputTokens =
+      Math.ceil(promptTextChars / 4) + promptImageTokens
+    const remainingContextTokens = maxModelLen - estimatedInputTokens
+    if (remainingContextTokens < SOVEREIGN_MIN_OUTPUT_HEADROOM) {
+      const err = new Error(
+        `Prompt (~${estimatedInputTokens} tokens) leaves fewer than ${SOVEREIGN_MIN_OUTPUT_HEADROOM} output tokens in the local model context window (${maxModelLen} tokens).`
+      )
+      err.code = "sovereign_local_context_exceeded"
+      throw err
+    }
+
+    const availableOutputTokens = Math.min(
+      SOVEREIGN_MAX_OUTPUT_TOKENS,
+      remainingContextTokens
+    )
+    const maxTokens = clampInt(
+      params.maxTokens,
+      Math.min(SOVEREIGN_DEFAULT_OUTPUT_TOKENS, availableOutputTokens),
+      16,
+      availableOutputTokens
+    )
+    const temperature =
+      typeof params.temperature === "number" && Number.isFinite(params.temperature)
+        ? Math.max(0, Math.min(2, params.temperature))
+        : 0.2
+    const timeoutMs = clampInt(
+      params.timeoutMs,
+      SOVEREIGN_DEFAULT_TIMEOUT_MS,
+      MIN_MODEL_TIMEOUT_MS,
+      SOVEREIGN_MAX_TIMEOUT_MS
+    )
+    const stream = params.stream === true
+
+    const chatUrl = baseUrl.endsWith("/chat/completions")
+      ? baseUrl
+      : baseUrl.endsWith("/v1")
+        ? `${baseUrl}/chat/completions`
+        : `${baseUrl}/v1/chat/completions`
+
+    const requestBody = {
+      model,
+      messages,
+      max_tokens: maxTokens,
+      temperature,
+      stream,
+      chat_template_kwargs: {
+        enable_thinking: false,
+      },
+      ...(Array.isArray(params.tools) && params.tools.length > 0
+        ? {
+            tools: params.tools,
+            tool_choice: params.toolChoice || "auto",
+          }
+        : {}),
+    }
+
+    const timeoutSignal = AbortSignal.timeout(timeoutMs)
+    const { signal: combinedSignal, cleanup: cleanupCombinedSignal } =
+      combineAbortSignals(signal, timeoutSignal)
+
+    const startedAt = this.now()
+    try {
+      const res = await this.fetchImpl(chatUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        redirect: "manual",
+        body: JSON.stringify(requestBody),
+        signal: combinedSignal,
+      })
+      if (!res.ok) {
+        await readBoundedResponseText(res, 16 * 1024, {
+          code: "sovereign_local_model_failed",
+          label: "Local Sovereign model error response",
+        }).catch(() => {})
+        const err = new Error(`Local Sovereign model endpoint returned HTTP ${res.status}.`)
+        err.code = "sovereign_local_model_failed"
+        throw err
+      }
+
+      if (stream) {
+        const streamed = await consumeOpenAiSseStream(res, onDelta)
+        const usage = streamed.usage || {}
+        return {
+          ok: true,
+          engine: "sovereign-local-loopback",
+          baseUrl,
+          model,
+          maxModelLen,
+          content: streamed.content,
+          toolCalls: streamed.toolCalls,
+          finishReason: streamed.finishReason,
+          usage: {
+            inputTokens: Number(usage.prompt_tokens) || 0,
+            outputTokens: Number(usage.completion_tokens) || 0,
+            totalTokens:
+              Number(usage.total_tokens) ||
+              (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0),
+          },
+          durationMs: Math.max(0, this.now() - startedAt),
+        }
+      }
+
+      const rawJsonText = await readBoundedResponseText(
+        res,
+        SOVEREIGN_MAX_HTTP_RESPONSE_BYTES,
+        {
+          code: "sovereign_local_model_failed",
+          label: "Local Sovereign model response",
+        }
+      )
+
+      let data = null
+      try {
+        data = rawJsonText ? JSON.parse(rawJsonText) : null
+      } catch {
+        data = null
+      }
+      const choice = data?.choices?.[0]
+      const message = choice?.message || {}
+      const rawContent = typeof message.content === "string" ? message.content : ""
+      const content =
+        rawContent.length > SOVEREIGN_MAX_RESPONSE_CHARS
+          ? rawContent.slice(0, SOVEREIGN_MAX_RESPONSE_CHARS)
+          : rawContent
+      const toolCalls = normalizeSovereignToolCalls(message.tool_calls)
+      const usage = data?.usage || {}
+
+      return {
+        ok: true,
+        engine: "sovereign-local-loopback",
+        baseUrl,
+        model,
+        maxModelLen,
+        content,
+        toolCalls,
+        finishReason: choice?.finish_reason || null,
+        usage: {
+          inputTokens: Number(usage.prompt_tokens) || 0,
+          outputTokens: Number(usage.completion_tokens) || 0,
+          totalTokens:
+            Number(usage.total_tokens) ||
+            (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0),
+        },
+        durationMs: Math.max(0, this.now() - startedAt),
+      }
+    } finally {
+      cleanupCombinedSignal()
     }
   }
 
@@ -1262,7 +2135,10 @@ module.exports = {
   MAX_QUERY_CHARS,
   MAX_PROMPT_CHARS,
   MAX_MODEL_RESPONSE_CHARS,
+  SOVEREIGN_MAX_CONTEXT_TOKENS,
+  SOVEREIGN_MAX_OUTPUT_TOKENS,
   assertLoopbackUrl,
+  sanitizeSovereignMessages,
   loadNativeBinding,
   probeOllama,
   probeOpenAiCompatible,

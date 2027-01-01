@@ -13,6 +13,8 @@ export interface ConversationFile {
   title: string
   filename?: string
   origin: "created" | "attached" | "referenced"
+  /** Known from the message, because a picture's saved title has no extension. */
+  image?: boolean
 }
 export interface ConversationSource {
   url: string
@@ -209,12 +211,17 @@ export function conversationContext(messages: readonly Memory[]) {
       str(item.name) ||
       "Untitled file"
     const old = files.get(key)
+    const image =
+      old?.image ||
+      item.artifactType === "image_generation" ||
+      str(item.contentType).toLowerCase().startsWith("image/")
     files.set(key, {
       id,
       agentId,
       filename: str(item.originalFilename) || str(item.path) || old?.filename,
       title: title === "Untitled file" && old ? old.title : title,
       origin: old?.origin === "created" ? "created" : origin,
+      ...(image ? { image } : {}),
     })
   }
   const addSource = (urlValue: unknown, titleValue?: unknown) => {
@@ -244,6 +251,7 @@ export function conversationContext(messages: readonly Memory[]) {
               artifactId: part.artifactId,
               originalFilename: part.originalFilename,
               title: part.alt,
+              contentType: part.type.startsWith("image") ? "image/*" : "",
             },
             origin
           )
@@ -289,7 +297,8 @@ export function conversationContext(messages: readonly Memory[]) {
             // Image metadata may be persisted without its originating tool call.
             // The schema strips generic result ids (for example browser sessions).
             const image = CreateImageResultSchema.safeParse(result)
-            if (image.success) addFile(image.data, "created")
+            if (image.success)
+              addFile({ ...image.data, contentType: "image/*" }, "created")
           }
           if (name === "artifacts") {
             const artifact = record(result.artifact) ?? result
@@ -318,7 +327,7 @@ export function conversationContext(messages: readonly Memory[]) {
             }
           }
           if (part.type === "tool_result" && name === "create_image")
-            addFile(result, "created")
+            addFile({ ...result, contentType: "image/*" }, "created")
         }
       }
     }
@@ -326,8 +335,15 @@ export function conversationContext(messages: readonly Memory[]) {
       recalled.set(memory.pairID, recallSummary(memory))
     }
   }
+  // A reply can link to an attached picture by its chat, where the attachment
+  // itself names none: two entries for one file, and only one knows its type.
+  const pictures = new Set(
+    [...files.values()].filter((file) => file.image).map((file) => file.id)
+  )
   return {
-    files: [...files.values()],
+    files: [...files.values()].map((file) =>
+      pictures.has(file.id) ? { ...file, image: true } : file
+    ),
     sources: [...sources.values()],
     recalled: [...recalled.values()],
   }

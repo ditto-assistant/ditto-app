@@ -55,6 +55,7 @@ function createFixtureApp(root) {
   )
   chmodSync(path.join(browserLauncher, "Contents/MacOS/DittoBrowser"), 0o755)
   for (const name of [
+    "ditto-codemode-sidecar",
     "ditto-computer-launcher",
     "ditto-computer-use",
     "ditto-device-key",
@@ -229,7 +230,7 @@ test("verify-signatures.sh passes when app, helper, and all sidecars are properl
     assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`)
     assert.match(
       res.stdout,
-      /verified_app=1 verified_helper=1 verified_browser_launcher=1 verified_sidecars=6/
+      /verified_app=1 verified_helper=1 verified_browser_launcher=1 verified_sidecars=7/
     )
 
     const quoted = runVerifier(root, app, { QUOTED_DR_TEAM: "1" })

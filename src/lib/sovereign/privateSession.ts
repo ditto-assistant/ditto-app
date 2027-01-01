@@ -1,12 +1,13 @@
 import { ApprovalRequired, desktopRelay } from "./pairedRecall"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { isConnectionError } from "@/lib/errors"
 import {
   getSovereignHybridPolicy,
   type SovereignTransport,
 } from "@/api/sovereignMemory"
 import { utf8 } from "./bytes"
-import type { LogicalOp } from "./dse1"
+import { type LogicalOp, SyncError } from "./dse1"
 import { withDeviceLock } from "./deviceLock"
 import { signPrivateMode } from "./deviceProof"
 import {
@@ -15,9 +16,24 @@ import {
   type LocalMemory,
   type SovereignDeviceStore,
 } from "./opfsStore"
-import { pullAndMerge, pushMemories } from "./vault"
+import { pullAndMerge, pushMemories, VaultError } from "./vault"
 import { createRecallIndex, LIMIT, type RecallSource } from "./recallIndex"
+import { rankPassagesWithCompanionModel } from "./localRetrieval"
 import { MemoryFactSchema } from "@/api/memoryFacts"
+
+export type SovereignInferenceMode = "local" | "cloud_zdr"
+
+/**
+ * Thrown when Sovereign Inference Mode is set to `local` (Zero cloud LLM) and
+ * the on-device loopback model runtime is unavailable or fails.
+ * Fail-closed: NEVER silently falls back to cloud LLMs.
+ */
+export class LocalModelUnavailableError extends Error {
+  constructor(readonly code = "sovereign_local_runtime_unavailable") {
+    super("Local Sovereign model unavailable")
+    this.name = "LocalModelUnavailableError"
+  }
+}
 
 const turnPrefix = "personal-chat:v1:"
 const exchange = z
@@ -227,6 +243,57 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     return (await ctx.store.readMemories(ctx.uid)).filter(
       (r) => r.namespaceId === ns
     )
+  }
+  /**
+   * Recognize genuine network/connectivity failures so offline local-mode
+   * fallback never silently masks relay HTTP, auth, validation, or vault
+   * security errors.
+   */
+  function isRelayConnectivityError(error: unknown): boolean {
+    if (error instanceof VaultError || error instanceof SyncError) return false
+    if (isConnectionError(error)) return true
+    if (
+      error instanceof Error &&
+      /\b(?:econnrefused|enotfound|eai_again|enetunreach|ehostunreach)\b/i.test(
+        error.message
+      )
+    ) {
+      return true
+    }
+    return false
+  }
+  /**
+   * Local-mode sync: pull encrypted relay updates when reachable, fall back
+   * to the local OPFS vault copy only on connectivity errors, and propagate
+   * non-network relay, vault, or security errors.
+   */
+  async function syncOrReadLocal(): Promise<{
+    rows: LocalMemory[]
+    offline: boolean
+  }> {
+    check()
+    let offline = false
+    try {
+      await pullAndMerge(ctx)
+    } catch (error) {
+      if (!isRelayConnectivityError(error)) {
+        throw error
+      }
+      offline = true
+    }
+    const state = await ctx.store.loadState(ctx.uid)
+    check()
+    if (
+      state.pendingRotation ||
+      state.namespaces[kgId] !== ns ||
+      !state.epochs[ns]
+    ) {
+      throw new Error("Sync unavailable")
+    }
+    const rows = (await ctx.store.readMemories(ctx.uid)).filter(
+      (r) => r.namespaceId === ns
+    )
+    return { rows, offline }
   }
   // Rows are listed by id, so a row that exists throughout is never skipped.
   // Answers when the listing started, and whether the server sent dates.
@@ -529,6 +596,18 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       return state.recallRerank === true
     })
   }
+  /** Read or update this device's Sovereign Inference Mode (`local` vs `cloud_zdr`). */
+  async function inferenceMode(next?: SovereignInferenceMode) {
+    return withDeviceLock(ctx.uid, async () => {
+      const state = await ctx.store.loadState(ctx.uid)
+      check()
+      if (next === "local" || next === "cloud_zdr") {
+        state.inferenceMode = next
+        await ctx.store.saveState(ctx.uid, state)
+      }
+      return state.inferenceMode === "local" ? "local" : "cloud_zdr"
+    })
+  }
   /** The best excerpts for the model. Any failure keeps this device's order. */
   async function choose(question: string, thread: string, found: string[]) {
     if (found.length <= LIMIT) return found
@@ -629,20 +708,31 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       await ctx.store.saveState(ctx.uid, state)
       guard()
     }
-    // Asked now to save a round trip, and required before anything is sent.
-    const policy = getSovereignHybridPolicy(model)
-    policy.catch(() => {})
     const prepared = await withDeviceLock(ctx.uid, async () => {
-      const [on, rows] = await together(read(), sync())
-      if (!on) throw new Error("Migration required")
+      const initialState = await ctx.store.loadState(ctx.uid)
       guard()
+      const currentMode: SovereignInferenceMode =
+        initialState.inferenceMode === "local" ? "local" : "cloud_zdr"
+      let rows: LocalMemory[]
+      if (currentMode === "local") {
+        // Local mode makes zero cloud LLM/policy calls; sync encrypted relay
+        // if reachable and fall back to the local OPFS vault copy when offline,
+        // without swallowing local sync-state or vault security errors.
+        const synced = await syncOrReadLocal()
+        rows = synced.rows
+        guard()
+      } else {
+        const [on, syncedRows] = await together(read(), sync())
+        if (!on) throw new Error("Migration required")
+        guard()
+        rows = syncedRows
+      }
       const turns = transcript(rows, ns, thread)
+      const state = await ctx.store.loadState(ctx.uid)
+      guard()
       // Reconcile only unacknowledged local writes or the exact signed remote
       // operation. Deliberate repeats after a successful send are new turns.
-      const pending = remoteOperation
-        ? [id]
-        : ((await ctx.store.loadState(ctx.uid)).pendingRecallTurns ?? [])
-      guard()
+      const pending = remoteOperation ? [id] : (state.pendingRecallTurns ?? [])
       const previous = turns.find(
         (t) => pending.includes(t.id) && t.question === question
       )
@@ -656,7 +746,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         question,
         answer: boundedText(answer),
       }))
-      const allowed = (await ctx.store.loadState(ctx.uid)).recallRerank === true
+      const allowed = currentMode === "cloud_zdr" && state.recallRerank === true
       const { loadEmbedder } = await import("./modelLoader")
       const embed = await loadEmbedder()
       const hits = await search(
@@ -664,9 +754,11 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         recallSources(rows, ns, new Set(turns.slice(-6).map((t) => t.id))),
         embed,
         guard,
-        allowed ? CANDIDATES : LIMIT
+        allowed || currentMode === "local" ? CANDIDATES : LIMIT
       )
       return {
+        mode: currentMode,
+        localModelId: state.localModelId,
         allowed,
         request: {
           question,
@@ -680,27 +772,103 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     guard()
     if (prepared.saved) return prepared.saved
     const request = prepared.request
-    await policy
-    guard()
-    // Ask again right before sending: the owner may have just turned it off.
-    request.passages =
-      prepared.allowed && (await serverOrder())
-        ? await choose(question, thread, request.passages)
-        : request.passages.slice(0, LIMIT)
-    guard()
-    const result = await fetchDittoAPIOrThrow(
-      base + "/private-answer",
-      z.union([
-        z.object({ answer: z.string().min(1) }),
-        z.object({ approval: z.object({ query: z.string().min(1) }) }),
-      ]),
-      { method: "POST", body: request }
-    )
-    guard()
-    if ("approval" in result) throw new ApprovalRequired(result.approval.query)
-    onAnswer?.(result.answer)
+
+    let answerText = ""
+    if (prepared.mode === "local") {
+      // Zero-Cloud-LLM Sovereign Local Mode:
+      // Skip getSovereignHybridPolicy(), /private-rerank, and /private-answer.
+      // Fail closed if Desktop IPC or loopback local runtime is unavailable.
+      const caps =
+        typeof window !== "undefined"
+          ? window.dittoDesktop?.capabilities
+          : undefined
+      if (!caps?.sovereignLocalAnswer) {
+        throw new LocalModelUnavailableError("sovereign_local_desktop_required")
+      }
+      const ranked = await rankPassagesWithCompanionModel(
+        ctx.uid,
+        question,
+        request.passages,
+        LIMIT
+      )
+      guard()
+      const runId = crypto.randomUUID()
+      let streamedText = ""
+      const unsubscribe = caps.onEvent?.((event) => {
+        if (
+          event.scope === "sovereign-local" &&
+          event.runId === runId &&
+          event.type === "delta" &&
+          event.delta
+        ) {
+          try {
+            guard()
+          } catch {
+            return
+          }
+          streamedText += event.delta
+          onAnswer?.(streamedText)
+        }
+      })
+      try {
+        const localResult = await caps.sovereignLocalAnswer(ctx.uid, {
+          runId,
+          question,
+          thread,
+          approvedSearch,
+          history: request.history,
+          passages: ranked.passages,
+          model: prepared.localModelId,
+          stream: true,
+        })
+        guard()
+        if (!localResult.ok) {
+          throw new LocalModelUnavailableError(localResult.code)
+        }
+        if (localResult.value.approval?.query) {
+          throw new ApprovalRequired(localResult.value.approval.query)
+        }
+        if (!localResult.value.answer) {
+          throw new LocalModelUnavailableError("sovereign_local_empty_answer")
+        }
+        answerText = localResult.value.answer
+      } finally {
+        unsubscribe?.()
+      }
+    } else {
+      await getSovereignHybridPolicy(model)
+      guard()
+      // Ask again right before sending: the owner may have just turned it off.
+      request.passages =
+        prepared.allowed && (await serverOrder())
+          ? await choose(question, thread, request.passages)
+          : request.passages.slice(0, LIMIT)
+      guard()
+      const result = await fetchDittoAPIOrThrow(
+        base + "/private-answer",
+        z.union([
+          z.object({ answer: z.string().min(1) }),
+          z.object({ approval: z.object({ query: z.string().min(1) }) }),
+        ]),
+        { method: "POST", body: request }
+      )
+      guard()
+      if ("approval" in result)
+        throw new ApprovalRequired(result.approval.query)
+      answerText = result.answer
+    }
+
+    onAnswer?.(answerText)
     return withDeviceLock(ctx.uid, async () => {
-      const rows = await sync()
+      let rows: LocalMemory[]
+      let offline = false
+      if (prepared.mode === "local") {
+        const synced = await syncOrReadLocal()
+        rows = synced.rows
+        offline = synced.offline
+      } else {
+        rows = await sync()
+      }
       guard()
       const now = rows.reduce(
         (max, r) => Math.max(max, r.updatedAt + 1),
@@ -717,8 +885,53 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         await ctx.store.saveState(ctx.uid, state)
         guard()
       }
-      const value = { thread, question, answer: result.answer }
-      await pushMemories({ ...ctx, kgId, ops: [{ id, value }], now: () => now })
+      const value = { thread, question, answer: answerText }
+      let pushed = false
+      if (!offline) {
+        try {
+          await pushMemories({
+            ...ctx,
+            kgId,
+            ops: [{ id, value }],
+            now: () => now,
+          })
+          pushed = true
+        } catch (error) {
+          if (prepared.mode !== "local" || !isRelayConnectivityError(error)) {
+            throw error
+          }
+          offline = true
+        }
+      }
+      if (!pushed && prepared.mode === "local") {
+        // Persist the local-mode answer in the encrypted OPFS vault even while
+        // the relay is offline, and queue a namespace snapshot so the next
+        // online push syncs all offline turns to other enrolled devices.
+        const device = await ctx.store.loadDevice(ctx.uid)
+        if (!device) throw new VaultError("not_enrolled_here")
+        const existing = await ctx.store.readMemories(ctx.uid)
+        guard()
+        const localRow: LocalMemory = {
+          id,
+          namespaceId: ns,
+          value,
+          deleted: false,
+          updatedAt: now,
+          deviceId: device.deviceId,
+        }
+        await ctx.store.writeMemories(ctx.uid, [
+          ...existing.filter((r) => !(r.namespaceId === ns && r.id === id)),
+          localRow,
+        ])
+        guard()
+        const latestState = await ctx.store.loadState(ctx.uid)
+        guard()
+        if (!latestState.pendingSnapshots.includes(ns)) {
+          latestState.pendingSnapshots = [...latestState.pendingSnapshots, ns]
+          await ctx.store.saveState(ctx.uid, latestState)
+          guard()
+        }
+      }
       guard()
       const saved = transcript(
         await ctx.store.readMemories(ctx.uid),
@@ -741,6 +954,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     find,
     ask,
     serverOrder,
+    inferenceMode,
     relay: desktopRelay(ctx, ask),
   }
 }

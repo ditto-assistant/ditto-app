@@ -225,7 +225,7 @@ body.platform-native.native-keyboard-animating
   color: var(--app-surface);
   font-size: 13px;
   font-weight: 750;
-  transform: translateY(-72px);
+  transform: translateY(calc(-100% - 8px));
 }
 
 .skip-link:focus,
@@ -13072,9 +13072,8 @@ html:not(.dark)
   background: transparent;
 }
 
-/* The icon-button reset clears every icon button's background, which left
-   Stop as the destructive variant's dark foreground on a dark surface. Paint
-   it like the composer's own stop control. */
+/* Paint Stop like the composer's own stop control, not like the destructive
+   variant. */
 .product-shell [data-testid="inline-voice-recorder"] button.inline-voice-stop {
   background: var(--app-danger) !important;
   /* The ink is only defined under brand-kit themes; the base tokens set the
@@ -17062,8 +17061,19 @@ html:is(.dark, :not(.dark))
   button:is(.icon-action, [data-button-size="icon"], [data-icon-only="true"]) {
   min-width: var(--app-target-min);
   min-height: var(--app-target-min);
-  border-color: transparent !important;
   padding: 0 !important;
+}
+
+/* Filled buttons (primary and destructive) keep their fill: their icon is
+   drawn in the color meant to sit on it, so it vanishes on a bare surface.
+   :where() keeps the exception from adding selector weight. */
+:is(.product-shell, .portal-scope)
+  button:is(
+    .icon-action,
+    [data-button-size="icon"],
+    [data-icon-only="true"]
+  ):not(:where([data-variant="default"], [data-variant="destructive"])) {
+  border-color: transparent !important;
   background: transparent !important;
   background-image: none !important;
   box-shadow: none !important;

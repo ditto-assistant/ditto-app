@@ -13,8 +13,12 @@ import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { SovereignStatus } from "@/api/sovereignMemory"
 import SovereignRestoreForm from "@/components/sovereign/SovereignRestoreForm"
-import SovereignVaultSetupCard from "@/components/sovereign/SovereignVaultSetupCard"
+import SovereignSpaces, {
+  SovereignSpacesIntro,
+} from "@/components/sovereign/SovereignSpaces"
+import { SovereignLocalModelsCard } from "@/components/sovereign/SovereignLocalModelsCard"
 import { sovereignErrorMessage } from "@/components/sovereign/sovereignErrors"
+import type { SovereignInferenceMode } from "@/lib/sovereign/privateSession"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -32,11 +36,7 @@ import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { SyncError } from "@/lib/sovereign/dse1"
 import type { DevicePlatform } from "@/lib/sovereign/opfsStore"
-import {
-  type EnrollResult,
-  type RestoreResult,
-  VaultError,
-} from "@/lib/sovereign/vault"
+import { type RestoreResult, VaultError } from "@/lib/sovereign/vault"
 import { pinnedLaunchMeasure, shortMeasure } from "@/lib/sovereign/shamir"
 import { getErrorStatus } from "@/types/errors"
 import { toast } from "@/lib/toast"
@@ -60,9 +60,10 @@ function PlatformIcon(props: { platform: DevicePlatform }) {
 }
 
 /**
- * Settings › Privacy & security › Sovereign Memory (DITTO-3566). Renders
- * nothing unless the `sovereign_memory` flag is on, so Standard Protection
- * accounts see the existing encryption panel exactly as before.
+ * Settings › Privacy & security › Sovereign spaces (DITTO-3566, DITTO-4967).
+ * Being sovereign is a choice per space. An account that moved its main memory
+ * with the older account setup keeps it, listed here; new accounts aren't
+ * offered that. Renders nothing unless the `sovereign_memory` flag is on.
  */
 export function SovereignMemorySection() {
   const { user } = useAuth()
@@ -91,13 +92,29 @@ export default function SovereignMemoryPanel() {
     status.isSuccess ? status.data : undefined
   )
   const sovereign = () => statusData()?.enrolled === true
-  const roster = useSovereignRoster(sovereign)
+  // Keys for sovereign spaces alone leave the account on Standard Protection.
+  const hasVault = () => sovereign() || statusData()?.spacesOnly === true
+  const roster = useSovereignRoster(hasVault)
   const local = useLocalSovereignDevice(() => true)
   const localData = createMemo(() => queryData(local))
   const revoke = useRevokeSovereignDevice()
   const { showConfirmationDialog } = useConfirmationDialog()
   const headingId = createUniqueId()
+  const [spacesSetup, setSpacesSetup] = createSignal(false)
   const [revoking, setRevoking] = createSignal<string | null>(null)
+  const [inferenceModeOverride, setInferenceModeOverride] =
+    createSignal<SovereignInferenceMode | null>(null)
+  const desktopLocalAvailable = () =>
+    typeof window !== "undefined" &&
+    Boolean(window.dittoDesktop?.capabilities?.localModelsStatus)
+  const inferenceMode = createMemo<SovereignInferenceMode | undefined>(() => {
+    const override = inferenceModeOverride()
+    if (override) return override
+    const saved = localData()?.inferenceMode
+    if (saved) return saved
+    if (desktopLocalAvailable() && local.isPending) return undefined
+    return "cloud_zdr"
+  })
 
   const localDeviceId = () => localData()?.deviceId ?? null
   const devices = createMemo(() => {
@@ -119,27 +136,9 @@ export default function SovereignMemoryPanel() {
     )
   })
 
-  // Setup and restore finish by refreshing status, which swaps the card or
-  // form for the enrolled panel before its own confirmation can render, so
-  // the panel confirms them instead.
-  const onEnrolled = (result: EnrollResult | null) => {
-    if (!result) return
-    toast.success(
-      t(
-        msg(
-          "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you."
-        )
-      )
-    )
-    if (result.mpcError)
-      toast.error(
-        sovereignErrorMessage(
-          result.mpcError,
-          t,
-          t(msg("Couldn't turn on 24/7 access"))
-        )
-      )
-  }
+  // Restore finishes by refreshing status, which swaps the form for the
+  // enrolled panel before its own confirmation can render, so the panel
+  // confirms it instead.
   const onRestored = (result: RestoreResult) =>
     toast.success(
       t(
@@ -219,32 +218,41 @@ export default function SovereignMemoryPanel() {
     >
       <section
         aria-labelledby={headingId}
-        class="space-y-4 rounded-2xl border border-border bg-card p-4 text-card-foreground"
+        class="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 text-card-foreground"
         data-testid="sovereign-memory-panel"
       >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 id={headingId} class="m-0 text-base font-semibold">
-            <T>Sovereign Memory</T>
-          </h3>
-          <Badge
-            variant={sovereign() ? "success" : "secondary"}
-            data-testid="sovereign-tier"
-          >
-            <Show when={sovereign()} fallback={<T>Standard Protection</T>}>
-              <T>On</T>
-            </Show>
-          </Badge>
-        </div>
-
-        <DataFlowContract sovereign={sovereign()} />
+        <h3 id={headingId} class="m-0 text-base font-semibold">
+          <T>Sovereign spaces</T>
+        </h3>
 
         <Show
-          when={sovereign()}
-          fallback={<SovereignVaultSetupCard onComplete={onEnrolled} />}
+          when={hasVault()}
+          fallback={
+            <SovereignSpacesIntro
+              open={spacesSetup()}
+              onOpenChange={setSpacesSetup}
+            />
+          }
         >
+          <Show when={localEnrolled()}>
+            <SovereignSpaces />
+          </Show>
+          <Show when={sovereign()}>
+            <div class="space-y-3" data-testid="sovereign-main-memory">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="m-0 text-sm font-semibold">
+                  <T>Personal Space</T>
+                </h4>
+                <Badge variant="success" data-testid="sovereign-tier">
+                  <T>Sovereign</T>
+                </Badge>
+              </div>
+              <DataFlowContract inferenceMode={inferenceMode()} />
+            </div>
+          </Show>
           <Show when={localData()?.platform === "web"}>
             <div
-              class="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground"
+              class="text-xs text-muted-foreground"
               data-testid="sovereign-web-ephemeral"
             >
               <p class="m-0 font-medium text-foreground">
@@ -266,7 +274,7 @@ export default function SovereignMemoryPanel() {
             </div>
           </Show>
 
-          <div class="space-y-2">
+          <div class="space-y-2 border-t border-border pt-4">
             <h4 class="m-0 text-sm font-semibold">
               <T>Signed device list</T>
             </h4>
@@ -309,7 +317,7 @@ export default function SovereignMemoryPanel() {
               <div class="h-16 w-full animate-pulse rounded-lg bg-muted/40" />
             </Show>
             <ul
-              class="m-0 list-none space-y-2 p-0"
+              class="m-0 list-none divide-y divide-border p-0"
               data-testid="sovereign-roster"
             >
               <For each={devices()} keyed={(device) => device.deviceId}>
@@ -322,7 +330,7 @@ export default function SovereignMemoryPanel() {
                     device().deviceId === localData()?.pendingRevocation
                   return (
                     <li
-                      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3"
+                      class="flex flex-wrap items-center justify-between gap-2 py-3"
                       data-testid="sovereign-roster-device"
                       data-device-id={device().deviceId}
                     >
@@ -410,7 +418,7 @@ export default function SovereignMemoryPanel() {
           <Show
             when={local.isSuccess && !localEnrolled() && rosterOrLeftover()}
           >
-            <div class="rounded-xl border border-border bg-muted/20 p-4">
+            <div class="border-t border-border pt-4">
               <p class="mb-3 text-sm text-muted-foreground">
                 <T>
                   This device isn't in your vault yet. Restore it with your
@@ -428,6 +436,10 @@ export default function SovereignMemoryPanel() {
             }
           >
             <EnclaveStatusCard status={statusData()!} />
+          </Show>
+
+          <Show when={sovereign()}>
+            <SovereignLocalModelsCard onModeChange={setInferenceModeOverride} />
           </Show>
         </Show>
       </section>
@@ -470,57 +482,44 @@ function ContractLine(props: {
 }
 
 /** The three-line Data Flow Contract: what holds keys, data and the model. */
-function DataFlowContract(props: { sovereign: boolean }) {
+function DataFlowContract(props: { inferenceMode?: SovereignInferenceMode }) {
   const t = useT()
   return (
-    <div
-      class="space-y-2 rounded-xl border border-border bg-muted/20 p-3"
-      data-testid="sovereign-data-flow"
-    >
+    <div class="space-y-2" data-testid="sovereign-data-flow">
       <ContractLine
         testId="sovereign-flow-credentials"
         icon={<KeyRound class="size-4" aria-hidden="true" />}
         label={t(msg("Credentials"))}
-        text={
-          props.sovereign
-            ? t(msg("Your devices hold the keys to your Sovereign vault."))
-            : t(
-                msg(
-                  "Ditto keeps a recovery copy of your encryption key so it can help you get back in."
-                )
-              )
-        }
+        text={t(msg("Your devices hold the keys to your Sovereign vault."))}
       />
       <ContractLine
         testId="sovereign-flow-storage"
         icon={<Database class="size-4" aria-hidden="true" />}
         label={t(msg("Storage"))}
-        text={
-          props.sovereign
-            ? t(
-                msg(
-                  "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there."
-                )
-              )
-            : t(
-                msg(
-                  "Encrypted at rest on Ditto's servers, which can read it to run search and cloud features."
-                )
-              )
-        }
+        text={t(
+          msg(
+            "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there."
+          )
+        )}
       />
       <ContractLine
         testId="sovereign-flow-inference"
         icon={<Cpu class="size-4" aria-hidden="true" />}
         label={t(msg("Inference"))}
         text={
-          props.sovereign
+          props.inferenceMode === "local"
             ? t(
                 msg(
-                  "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from."
+                  "Local model mode is on. Private chats run strictly on this computer over loopback with zero cloud model calls."
                 )
               )
-            : t(msg("Ditto's servers read your memories to answer you."))
+            : props.inferenceMode === "cloud_zdr"
+              ? t(
+                  msg(
+                    "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from."
+                  )
+                )
+              : t(msg("Checking inference mode…"))
         }
       />
     </div>
@@ -538,7 +537,7 @@ function EnclaveStatusCard(props: { status: SovereignStatus }) {
   const enrolled = () => props.status.mpcQuorums > 0
   return (
     <div
-      class="space-y-2 rounded-xl border border-border p-3"
+      class="space-y-2 border-t border-border pt-4"
       data-testid="sovereign-enclave"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">

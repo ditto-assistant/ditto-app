@@ -330,8 +330,8 @@ vi.mock("@/components/modals/Settings/ConsolesTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
-  default: (props: { view?: string }) => (
-    <div>
+  default: (props: { view?: string; sovereignPersonal?: boolean }) => (
+    <div data-main-sovereign={String(props.sovereignPersonal === true)}>
       {props.view === "encryption"
         ? "Encryption settings content"
         : "Groups settings content"}
@@ -339,7 +339,19 @@ vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
   ),
 }))
 
-// The Sovereign Memory section has its own tests (SovereignMemoryPanel.test).
+const sovereignStatus = vi.hoisted(() => ({ known: true, enrolled: false }))
+vi.mock("@/hooks/useSovereignMemory", () => ({
+  useSovereignStatus: () => ({
+    get isSuccess() {
+      return sovereignStatus.known
+    },
+    get data() {
+      return { enrolled: sovereignStatus.enrolled }
+    },
+  }),
+}))
+
+// The sovereign spaces section has its own tests (SovereignMemoryPanel.test).
 vi.mock("@/components/modals/Settings/SovereignMemoryPanel", () => ({
   SovereignMemorySection: () => null,
 }))
@@ -800,6 +812,31 @@ describe("SettingsSurfaceContent", () => {
       expect(content.includes("Sovereign Vault")).toBe(on)
       // Store subscriptions are named before the person confirms.
       expect(render(notice).getByTestId("my-store-notice")).toBeInTheDocument()
+    }
+  )
+
+  // Having the feature is not the same as a sovereign main memory: the first
+  // must not take cloud protection away from an account without the second.
+  it.each([
+    { on: false, known: false, enrolled: false, held: false },
+    { on: true, known: true, enrolled: false, held: false },
+    { on: true, known: true, enrolled: true, held: true },
+    { on: true, known: false, enrolled: false, held: true },
+  ])(
+    "holds back cloud protection only for a sovereign main memory: %o",
+    ({ on, known, enrolled, held }) => {
+      onTestFinished(() => {
+        mocks.featureOn = true
+        Object.assign(sovereignStatus, { known: true, enrolled: false })
+      })
+      mocks.featureOn = on
+      Object.assign(sovereignStatus, { known, enrolled })
+      mocks.settingsTab = "security"
+      render(() => <SettingsSurfaceContent />)
+      expect(screen.getByText("Encryption settings content")).toHaveAttribute(
+        "data-main-sovereign",
+        String(held)
+      )
     }
   )
 

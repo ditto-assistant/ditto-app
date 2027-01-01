@@ -10,6 +10,12 @@ import {
   restoreExpressionNames,
   workbookText,
 } from "./workbookCompatibility"
+import {
+  formattedCellText,
+  isPercentCell,
+  parseFormattedNumber,
+  setFormattedNumber,
+} from "./workbookNumbers"
 
 export const WORKBOOK_LIMITS = {
   rows: 5000,
@@ -82,6 +88,13 @@ export function safeCellText(cell: ExcelJS.Cell): string {
         : String(result)
   }
   return source.text
+}
+/** What the formula bar shows: "50%" for a percentage, else the bare value. */
+export function cellEditText(cell: ExcelJS.Cell): string {
+  return (
+    (isPercentCell(cell) ? formattedCellText(cell) : undefined) ??
+    String(cellInput(cell) ?? "")
+  )
 }
 export function parseCellInput(text: string): CellInput {
   if (text === "") return null
@@ -186,6 +199,14 @@ export function applyEdits(
   const checked = validateEdits(workbook, edits)
   for (const edit of checked) {
     const cell = workbook.getWorksheet(edit.sheet)!.getCell(edit.address)
+    const number =
+      !edit.literal && typeof edit.value === "string"
+        ? parseFormattedNumber(edit.value)
+        : undefined
+    if (number) {
+      setFormattedNumber(cell, number)
+      continue
+    }
     cell.value =
       !edit.literal &&
       typeof edit.value === "string" &&
@@ -442,7 +463,7 @@ export function workbookContext(workbook: ExcelJS.Workbook): string {
       const cells: Record<string, CellInput> = {}
       sheet.eachRow((row) =>
         row.eachCell((cell) => {
-          cells[cell.address] = cellInput(cell)
+          cells[cell.address] = formattedCellText(cell) ?? cellInput(cell)
         })
       )
       return { name: sheet.name, cells }
@@ -499,13 +520,16 @@ export function clipboardRange(
     for (let col = range.left; col <= range.right; col++) {
       const cell = sheet.findCell(row, col)
       const input = cell ? cellInput(cell) : null
-      let text = String(input ?? "")
+      let text =
+        (cell ? formattedCellText(cell) : undefined) ?? String(input ?? "")
       // TSV has no cell types. Escape text that would otherwise be parsed as a
       // formula, number, boolean or apostrophe-prefixed entry on the other end.
       if (
         cell?.type !== ExcelJS.ValueType.Formula &&
         typeof input === "string" &&
-        (text.startsWith("=") || parseCellInput(text) !== text)
+        (text.startsWith("=") ||
+          parseCellInput(text) !== text ||
+          parseFormattedNumber(text) !== undefined)
       )
         text = "'" + text
       cells.push(
@@ -659,9 +683,25 @@ export function editDimensions(
     throw new Error("The worksheet is at its supported size limit.")
   if (axis === "row") {
     if (remove) sheet.spliceRows(index, 1)
-    else sheet.spliceRows(index, 0, [])
+    else {
+      sheet.spliceRows(index, 0, [])
+      // ExcelJS leaves the height of the row that was here on the new row.
+      const inserted = sheet.getRow(index) as { height?: number }
+      inserted.height = undefined
+    }
   } else {
-    if (remove) sheet.spliceColumns(index, 1)
-    else sheet.spliceColumns(index, 0, [])
+    // ExcelJS gives every column it moves a set width, so columns on the default
+    // width would shrink. Move the widths, set or not, along with their columns.
+    const widths = (sheet.columns ?? []).map((column) => column.width)
+    if (remove) {
+      sheet.spliceColumns(index, 1)
+      widths.splice(index - 1, 1)
+    } else {
+      sheet.spliceColumns(index, 0, [])
+      widths.splice(index - 1, 0, undefined)
+    }
+    sheet.columns.forEach((column, position) => {
+      column.width = widths[position]
+    })
   }
 }

@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentMutedThreadsSection } from "./AgentMutedThreadsSection"
@@ -78,6 +78,77 @@ describe("AgentMutedThreadsSection", () => {
     setFlagOn(true)
     renderSection(false)
     expect(screen.queryByTestId("agent-muted-threads")).toBeNull()
+  })
+
+  it.each([
+    ["Muted threads", "No muted threads.", "Couldn't load threads."],
+    [
+      "Audit",
+      "No audit entries yet.",
+      "Something went wrong. Please try again.",
+    ],
+  ])(
+    "shows %s as empty only after a successful retry",
+    async (name, empty, error) => {
+      setFlagOn(true)
+      const audit = name === "Audit"
+      const load = audit ? mocks.listThreadMuteAudit : mocks.listMutedThreads
+      const failed = Promise.withResolvers<{ err: Error }>()
+      mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+      load.mockResolvedValue({ ok: [] }).mockReturnValueOnce(failed.promise)
+      renderSection()
+      if (audit) {
+        await screen.findByText("No muted threads.")
+        fireEvent.click(screen.getByRole("button", { name: "Audit" }))
+      }
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+      expect(screen.queryByText(empty)).toBeNull()
+      expect(screen.getByRole("status")).toHaveTextContent("Loading…")
+      failed.resolve({ err: new Error("Unavailable") })
+      expect(await screen.findByRole("alert")).toHaveTextContent(error)
+      expect(screen.queryByText(empty)).toBeNull()
+      fireEvent.click(
+        screen.getByRole("button", { name: `Retry loading ${name}` })
+      )
+      expect(await screen.findByText(empty)).toBeVisible()
+      expect(load).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole("alert")).toBeNull()
+    }
+  )
+
+  it("wraps translated mute actions and the heading at narrow widths", () => {
+    setFlagOn(true)
+    mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+    renderSection()
+    const mute = screen.getByRole("button", { name: "Mute" })
+    const actions = mute.parentElement
+    expect(actions?.parentElement).toHaveClass("flex-wrap", "wrap-anywhere")
+    expect(actions).toHaveClass("flex-wrap")
+    fireEvent.click(mute)
+    flush()
+    const submit = screen.getByRole("button", { name: "Mute thread" })
+    expect(submit.parentElement).toHaveClass("flex-wrap", "wrap-anywhere")
+  })
+
+  it.each(["Audit", "Mute"])("toggles %s only once per Enter press", (name) => {
+    setFlagOn(true)
+    mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+    mocks.listThreadMuteAudit.mockResolvedValue({ ok: [] })
+    renderSection(true)
+    const button = screen.getByRole("button", { name })
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(button, { key: "Enter", repeat }))
+        fireEvent.click(button)
+      flush()
+    }
+    enter(false)
+    expect(button).toHaveAttribute("aria-expanded", "true")
+    enter(true)
+    expect(button).toHaveAttribute("aria-expanded", "true")
+    fireEvent.keyUp(button, { key: "Enter" })
+    enter(false)
+    expect(button).toHaveAttribute("aria-expanded", "false")
+    expect(mocks.muteThread).not.toHaveBeenCalled()
   })
 
   it("lists muted threads and allows immediate unmute", async () => {

@@ -1,5 +1,12 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import { ArrowUpRight, Brain, ChevronRight, FileText, Link } from "lucide-solid"
+import {
+  ArrowUpRight,
+  Brain,
+  ChevronRight,
+  FileText,
+  ImageIcon,
+  Link,
+} from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
@@ -20,9 +27,11 @@ import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
+import { watchSideEdges } from "@/lib/scrollEdges"
 import {
   fileGroup,
   groupCounts,
+  isChatMedia,
   sourceGroup,
   sourceLabel,
 } from "./conversationLibrary"
@@ -44,6 +53,7 @@ export default function ConversationContext(props: {
   const t = useT()
   const [filter, setFilter] = createSignal("")
   const [limit, setLimit] = createSignal(4)
+  let groupRow: HTMLDivElement | undefined
   const links = () => props.view === "links"
   const stored = useAgentArtifactsInfinite(
     () => props.threadId,
@@ -56,6 +66,8 @@ export default function ConversationContext(props: {
     () => {
       setFilter("")
       setLimit(4)
+      // The same row now holds other groups: start at the picked "Recent".
+      if (groupRow) groupRow.scrollLeft = 0
     }
   )
   const loadWithFocus = async (
@@ -100,7 +112,9 @@ export default function ConversationContext(props: {
   }
   const allFiles = createMemo((): ConversationFile[] => {
     if (links()) return []
-    const mentioned = context().files
+    const mentioned = context().files.filter(
+      (file) => !isChatMedia(file, props.threadId)
+    )
     const seen = new Set(mentioned.map((file) => file.id))
     const rest = (queryData(stored)?.pages ?? [])
       .flatMap((page) => page.items)
@@ -200,7 +214,13 @@ export default function ConversationContext(props: {
           onClick={followDesktopLink}
         >
           <Show when={groups().length > 1}>
-            <div class="library-groups">
+            <div
+              class="library-groups"
+              ref={(row) => {
+                groupRow = row
+                watchSideEdges(row)
+              }}
+            >
               <button
                 type="button"
                 aria-pressed={!filter() ? "true" : "false"}
@@ -234,7 +254,12 @@ export default function ConversationContext(props: {
                   viewer.viewArtifact(file.id, file.agentId)
                 }}
               >
-                <FileText size={19} aria-hidden="true" />
+                <Show
+                  when={fileGroup(file) === "images"}
+                  fallback={<FileText size={19} aria-hidden="true" />}
+                >
+                  <ImageIcon size={19} aria-hidden="true" />
+                </Show>
                 <span>
                   <strong>{file.title}</strong>
                   <small>

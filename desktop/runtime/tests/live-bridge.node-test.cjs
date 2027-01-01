@@ -132,7 +132,11 @@ function fixture({
         unverified = false;
         return {
           content: [
-            { type: "image", data: "png" },
+            {
+              type: "image",
+              mimeType: "image/png",
+              data: state.helperBlind ? "" : Buffer.from("png").toString("base64"),
+            },
             { type: "text", text: "desktop" },
           ],
           structuredContent: state.desktop,
@@ -142,7 +146,13 @@ function fixture({
       if (name === "computer_get_window_state") {
         if (state.failWindowRead) throw new Error("window read failed");
         unverified = false;
-        return { structuredContent: { pid: args.pid, window_id: args.window_id } };
+        return {
+          structuredContent: {
+            pid: args.pid,
+            window_id: args.window_id,
+            elements: state.elements?.(args) ?? [],
+          },
+        };
       }
       if (unverified) return { isError: true, content: [{ type: "text", text: "barrier" }] };
       if (name === "computer_launch_app")
@@ -150,7 +160,8 @@ function fixture({
           content: [{ type: "text", text: "Launched app in background." }],
           structuredContent: { pid: state.launchedPid },
         };
-      if (name === "computer_bring_to_front" && state.activate) state.frontPid = args.pid;
+      if (name === "computer_bring_to_front" && state.activate) state.arriving = args.pid;
+      if (state.arriving && !state.slowFront) state.frontPid = state.arriving;
       unverified = true;
       return {
         content: [{ type: "text", text: `${name} done` }],
@@ -182,9 +193,17 @@ function fixture({
       getDisplayNearestPoint: (point) => (point.x < 0 ? LEFT : PRIMARY),
       getDisplayMatching: (bounds) => (bounds.x < 0 ? LEFT : PRIMARY),
     },
+    nativeImage: {
+      createFromBuffer: (data) => ({
+        isEmpty: () => data.length === 0,
+        getSize: () => ({ width: 768, height: 499 }),
+        toJPEG: (quality) => Buffer.from(`helper:${quality}`),
+      }),
+    },
     desktopCapturer: {
       async getSources(options) {
         capturer.requests.push({ options, auraOpacity: aura.opacity });
+        if (state.screenRefused) throw new Error("Failed to get sources.");
         return [PRIMARY, LEFT].map((display) => ({
           display_id: String(display.id),
           thumbnail: {
@@ -215,6 +234,10 @@ function fixture({
     electron,
     platform: "darwin",
     pid: 4242,
+    wait: async () => {
+      if (state.arriving && state.slowFront && --state.slowFront === 0)
+        state.frontPid = state.arriving;
+    },
     run: async (file, args) => {
       runs.push(args);
       if (runOverride) return runOverride(file, args);
@@ -758,6 +781,154 @@ test("computer_get_state reports frontmost and the latest frame's screen", async
   assert.deepEqual(state.result.screen, { ...LEFT.bounds, scaleFactor: 1 });
   assert.equal(state.result.frontmost.app, "Safari");
   assert.equal(state.result.displays, 2);
+});
+
+test("the front app is read from both of macOS's formats", () => {
+  // As printed by macOS 27.2.
+  const text = [
+    '"Google Chrome for Testing" ASN:0x0-0x40f10ed: (in front) ',
+    '    bundleID="com.google.chrome.for.testing"',
+    "    bundle path=[ NULL ] ",
+    "    executable path=[ NULL ] ",
+    "    pid = 124 !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none ",
+  ].join("\n");
+  assert.deepEqual(parseFrontApp(text), {
+    app: "Google Chrome for Testing",
+    bundleId: "com.google.chrome.for.testing",
+    pid: 124,
+  });
+  assert.deepEqual(parseFrontApp('"Tool" ASN:0x0-0x1: \n    bundleID=[ NULL ] \n    pid = 7 '), {
+    app: "Tool",
+    bundleId: undefined,
+    pid: 7,
+  });
+  assert.equal(parseFrontApp("").pid, undefined);
+});
+
+test("opening an app waits for macOS to put it in front", async () => {
+  const live = fixture();
+  live.state.slowFront = 3;
+  live.bridge.startSession();
+  assert.equal((await live.tool("computer_open_app", { name: "TextEdit" })).ok, true);
+  await live.tool("computer_type_text", { text: "hello" });
+  assert.equal(live.calls.at(-1)[1].pid, 88);
+});
+
+test("frames come from the Computer Use helper when macOS refuses Ditto the screen", async () => {
+  const live = fixture({ cursor: { x: -5, y: 5 } });
+  live.state.screenRefused = true;
+  live.bridge.startSession();
+  const frame = await live.invoke("capture", { maxWidth: 768 });
+  assert.equal(Buffer.from(frame.data, "base64").toString(), "helper:60");
+  assert.equal(frame.mimeType, "image/jpeg");
+  // The helper sees the main display, so clicks have to land there.
+  assert.deepEqual(frame.display, { ...PRIMARY.bounds, scaleFactor: 2 });
+  await live.tool("computer_click", { x: 500, y: 500 });
+  assert.equal(live.calls.at(-1)[1].x, 756 + 1920);
+  await live.invoke("capture", { maxWidth: 768 });
+  assert.equal(live.capturer.requests.length, 1);
+
+  live.state.helperBlind = true;
+  await assert.rejects(live.invoke("capture", {}), /could not capture this screen/);
+  assert.match((await live.tool("computer_get_state", {})).result.screenError, /could not capture/);
+  live.computer.status = async () => ({ permissionsChecked: true, screenRecording: false });
+  await assert.rejects(live.invoke("capture", {}), /Turn on Ditto Computer Use in System Settings/);
+  live.state.helperBlind = false;
+  await live.invoke("capture", {});
+  assert.equal((await live.tool("computer_get_state", {})).result.screenError, undefined);
+});
+
+test("computer_get_state reads the text of the front window, or of a named one", async () => {
+  const at = { layer: 0, bounds: { x: 0, y: 0, width: 800, height: 600 } };
+  const live = fixture({
+    windows: [
+      { ...at, pid: 4242, window_id: 1, z_index: 9, app_name: "Ditto", title: "Ditto" },
+      { ...at, pid: 10, window_id: 2, z_index: 8, app_name: "TextEdit", title: "notes.txt" },
+      { ...at, pid: 11, window_id: 3, z_index: 7, app_name: "Google Chrome", title: "Sign in" },
+      { ...at, pid: 12, window_id: 4, z_index: 6, app_name: "Hidden", title: "x", is_on_screen: false },
+    ],
+  });
+  const described = [];
+  live.computer.describePage = async (pid, on) => described.push([pid, on]) > 0;
+  live.state.elements = ({ pid }) =>
+    pid === 10
+      ? [
+          { role: "AXTextArea", value: "first line\nsecond line" },
+          { role: "AXMenuItem", title: "Save" },
+        ]
+      : described.length
+        ? [
+            { role: "AXWebArea", title: "Sign in" },
+            { role: "AXTextField", label: "Email", value: "someone" },
+            { role: "AXTextField", subrole: "AXSecureTextField", label: "Password", value: "secret" },
+            { role: "AXButton", label: "Continue" },
+            { role: "AXStaticText", value: "Continue" },
+          ]
+        : [];
+  live.bridge.startSession();
+  const front = (await live.tool("computer_get_state", {})).result;
+  assert.deepEqual(front.window, { app: "TextEdit", title: "notes.txt" });
+  assert.equal(front.text, "first line\nsecond line");
+  assert.deepEqual(front.windows.map((win) => win.app), ["TextEdit", "Google Chrome"]);
+  assert.deepEqual(described, []);
+
+  const named = (await live.tool("computer_get_state", { window: "sign in" })).result;
+  assert.equal(named.text, "Sign in\nEmail: someone\nContinue");
+  assert.deepEqual(described, [[11, true]]);
+
+  const missing = await live.tool("computer_get_state", { window: "Pages" });
+  assert.equal(missing.ok, true);
+  assert.match(missing.result.textError, /No open window/);
+
+  live.state.elements = () => [{ role: "AXTextArea", value: "x".repeat(20_000) }];
+  const long = (await live.tool("computer_get_state", {})).result;
+  assert.equal(long.text.length, 8000);
+  assert.equal(long.textTruncated, true);
+
+  live.bridge.stopSession("user");
+  assert.deepEqual(described.at(-1), [11, false]);
+});
+
+test("computer_get_state never guesses which window is in front", async () => {
+  const at = { layer: 0, z_index: null, bounds: { x: 0, y: 0, width: 800, height: 600 } };
+  const windows = [
+    { ...at, pid: 10, window_id: 2, app_name: "TextEdit", title: "notes.txt" },
+    { ...at, pid: 11, window_id: 3, app_name: "Google Chrome", title: "Sign in" },
+  ];
+  const live = fixture({ windows });
+  live.bridge.startSession();
+  const unknown = (await live.tool("computer_get_state", {})).result;
+  assert.equal(unknown.window, undefined);
+  assert.equal(unknown.windows.length, 2);
+  assert.match(unknown.textError, /which window is in front/);
+  const named = (await live.tool("computer_get_state", { window: "notes" })).result;
+  assert.equal(named.window.app, "TextEdit");
+
+  windows[1].z_index = 3;
+  const front = (await live.tool("computer_get_state", {})).result;
+  assert.equal(front.window.app, "Google Chrome");
+});
+
+test("a page described after Live ended is switched off again", async () => {
+  const at = { layer: 0, bounds: { x: 0, y: 0, width: 800, height: 600 } };
+  const live = fixture({ windows: [{ ...at, pid: 11, window_id: 3, app_name: "Chrome" }] });
+  const asked = Promise.withResolvers();
+  const answer = Promise.withResolvers();
+  const calls = [];
+  live.computer.describePage = (pid, on) => {
+    calls.push([pid, on]);
+    if (!on) return Promise.resolve(true);
+    asked.resolve();
+    return answer.promise;
+  };
+  live.bridge.startSession();
+  const read = live.tool("computer_get_state", {});
+  await asked.promise;
+  live.bridge.stopSession("user");
+  answer.resolve(true);
+  assert.equal((await read).ok, false);
+  assert.deepEqual(calls.at(-1), [11, false]);
+  assert.equal(calls.filter(([, on]) => !on).length, 2);
 });
 
 test("ditto_app drives the main window", async () => {

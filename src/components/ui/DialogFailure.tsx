@@ -50,10 +50,18 @@ export function createDialogFailure(shownFor: () => unknown = () => true) {
       )
     const failed = (
       error: unknown,
-      options: { operation: string; where?: string }
+      options: {
+        operation: string
+        where?: string
+        /** Says what to do when the dialog knows better than the error. */
+        message?: string
+      }
     ) => {
       if (gone()) {
-        notifyError(error, t, options)
+        notifyError(error, t, {
+          operation: options.operation,
+          where: options.where,
+        })
         return
       }
       const { title, message, referenceId, technical } = toUserFacingError(
@@ -62,7 +70,7 @@ export function createDialogFailure(shownFor: () => unknown = () => true) {
         { operation: options.operation }
       )
       console.warn("[dialogFailure]", referenceId ?? "", technical)
-      setCurrent({ title, message, referenceId })
+      setCurrent({ title, message: options.message ?? message, referenceId })
       restoreFocus()
     }
     const done = (title: string) => {

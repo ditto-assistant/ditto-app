@@ -1491,6 +1491,59 @@ describe("AppCatalog", () => {
     }
   })
 
+  it.each(["Cancel", "Save label"])(
+    "keeps keyboard focus in the account label controls through %s",
+    async (action) => {
+      render(() => <AppCatalog />)
+      const button = (name: string) => screen.getByRole("button", { name })
+      const activate = (name: string) => {
+        const target = button(name)
+        target.focus()
+        fireEvent.click(target, { detail: 0 })
+        flush()
+      }
+      activate("Manage")
+      // Wait for the dialog's initial autofocus before navigating its controls.
+      await waitFor(() =>
+        expect(
+          screen.getByRole("dialog").contains(document.activeElement)
+        ).toBe(true)
+      )
+      activate("Edit label")
+      const input = screen.getByRole("textbox", {
+        name: "Label for Gmail account",
+      })
+      await waitFor(() => expect(input).toHaveFocus())
+      fireEvent.input(input, { target: { value: "Travel" } })
+      flush()
+      activate(action)
+      await waitFor(() => expect(button("Edit label")).toHaveFocus())
+      expect(
+        fireEvent.keyDown(button("Edit label"), { key: "Enter", repeat: true })
+      ).toBe(false)
+      expect(fireEvent.keyDown(button("Edit label"), { key: "Enter" })).toBe(
+        true
+      )
+      expect(mocks.updateAlias).toHaveBeenCalledTimes(
+        action === "Cancel" ? 0 : 1
+      )
+    }
+  )
+
+  it("does not focus the account label input on pointer activation", async () => {
+    render(() => <AppCatalog />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Edit label" }), {
+      detail: 1,
+    })
+    flush()
+    await Promise.resolve()
+    expect(
+      screen.getByRole("textbox", { name: "Label for Gmail account" })
+    ).not.toHaveFocus()
+  })
+
   // DITTO-3798: a label could be changed but never taken off.
   it("removes an account label when its field is emptied", async () => {
     render(() => <AppCatalog />)
@@ -2001,6 +2054,24 @@ describe("AppCatalog", () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it.each([0, 1])(
+    "preserves keyboard focus on catalog retry (detail %i)",
+    (detail) => {
+      mocks.attentionError = true
+      render(() => <AppCatalog connectionDirectory />)
+      const retry = screen.getByRole("button", { name: "Try again" })
+      const search = screen.getByRole("searchbox", {
+        name: "Search connections",
+      })
+      retry.focus()
+      mocks.refetch.mockClear()
+      fireEvent.click(retry, { detail })
+      flush()
+      expect(mocks.refetch).toHaveBeenCalled()
+      expect(detail === 0 ? search : retry).toHaveFocus()
+    }
+  )
 
   it("shows a retry control without auto-retrying when loading the next page fails", () => {
     mocks.catalogHasNextPage = true

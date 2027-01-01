@@ -477,6 +477,7 @@ class ComputerService {
     return {
       get enabled() { return active(); },
       createSession: () => this.createSession({}, active),
+      describePage: (pid, on) => this.describePage(pid, on),
     };
   }
 

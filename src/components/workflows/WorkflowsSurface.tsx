@@ -101,6 +101,7 @@ import {
 } from "./workflowEditSeed"
 import { recipeSchedules } from "./recipeSchedules"
 import { useDeleteWorkflowDialog } from "./useDeleteWorkflowDialog"
+import { useWorkflowCallersWarning } from "./useWorkflowCallersWarning"
 import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
@@ -242,6 +243,7 @@ const WorkflowsSurface: Component = () => {
   const isWritable = useSelectedKgWritable()
   const runRecipe = useRunRecipeNow()
   const delRecipe = useDeleteRecipe()
+  const callersWarning = useWorkflowCallersWarning()
   const setRecipeArchived = useSetRecipeArchived()
 
   // Per-user automation cap (live automations only). Shown so the limit is
@@ -1815,6 +1817,7 @@ const WorkflowsSurface: Component = () => {
                                         when={row.kind === "automation"}
                                         fallback={
                                           <RecipeRow
+                                            callersWarning={callersWarning}
                                             recipe={
                                               (row as { recipe: Recipe }).recipe
                                             }
@@ -2341,6 +2344,8 @@ const AutomationRow: Component<{
 const RecipeRow: Component<{
   recipe: Recipe
   writable: boolean
+  /** Held by the page: a list refresh can replace this row while it asks. */
+  callersWarning: (recipeId: string) => Promise<string | null>
   onOpen: () => void
   onConfigure: () => void
   onCollectInputs: (id: string) => void
@@ -2438,15 +2443,20 @@ const RecipeRow: Component<{
         <DeleteAction
           title={t(msg("Delete {{name}}"), { name: name() })}
           aria-label={t(msg("Delete {{name}}"), { name: name() })}
-          onClick={() => {
+          onClick={async () => {
             const label = r().name || t(msg("this draft"))
             const id = r().id
+            const onDelete = props.onDelete
+            const warning = await props.callersWarning(id)
+            if (warning === null) return
             showConfirmationDialog({
               title: t(msg("Delete workflow")),
-              content: t(msg("Delete {{label}}?"), { label }),
+              content: [t(msg("Delete {{label}}?"), { label }), warning]
+                .filter(Boolean)
+                .join(" "),
               confirmLabel: t(msg("Delete")),
               variant: "destructive",
-              onConfirm: () => props.onDelete(id),
+              onConfirm: () => onDelete(id),
             })
           }}
         />

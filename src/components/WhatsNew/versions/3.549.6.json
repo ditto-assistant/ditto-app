@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage saved conversations",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the right options for bookmarked messages",
+          "description": "Bookmarked messages no longer offer Smart name, which could not rename a bookmark."
+        }
+      ]
+    }
+  ]
+}

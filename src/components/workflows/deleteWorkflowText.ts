@@ -4,6 +4,17 @@ import { msg, type useT } from "@/i18n"
 export function deleteWorkflowText(
   t: ReturnType<typeof useT>,
   name: string,
+  schedules: number,
+  // Which workflows break without it (useWorkflowCallersWarning).
+  callers = ""
+): string {
+  const question = deleteQuestion(t, name, schedules)
+  return callers ? `${question} ${callers}` : question
+}
+
+function deleteQuestion(
+  t: ReturnType<typeof useT>,
+  name: string,
   schedules: number
 ): string {
   if (schedules === 0) return t(msg('Delete workflow "{{name}}"?'), { name })

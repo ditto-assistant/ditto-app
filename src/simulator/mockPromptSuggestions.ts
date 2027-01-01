@@ -13,8 +13,11 @@ export function mockPromptSuggestions(options: RequestInit): Response {
     return new Response(null, { status: 404 })
   const body = typeof options.body === "string" ? JSON.parse(options.body) : {}
   const variant = new URLSearchParams(window.location.search).get("suggestion")
-  const candidate =
-    variant === "none" || String(body.prefix).includes("[no-suggestion]")
+  // A bulleted draft gets its next item, as the server would answer.
+  const inList = /\n[ \t]*[-*+] \S[^\n]*$/.test(String(body.prefix))
+  const candidate = inList
+    ? "\n- charge the phone"
+    : variant === "none" || String(body.prefix).includes("[no-suggestion]")
       ? ""
       : variant === "multiline"
         ? "Turn those decisions into a checklist.\nInclude owners and next steps."

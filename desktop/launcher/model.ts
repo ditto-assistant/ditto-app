@@ -6,6 +6,13 @@
 
 import type { OpenChats } from "./openChatView"
 import type { FieldDescription } from "./messageField"
+import {
+  EVERYWHERE,
+  type LauncherScope,
+  parseScopes,
+  type ScopePatch,
+  type ShownScope,
+} from "./scopes"
 import type { Size } from "./size"
 
 /** Panel <-> main. */
@@ -54,6 +61,10 @@ export interface LauncherAgent {
   space: string
   /** That Space is not the one open in Ditto. */
   elsewhere: boolean
+  /** Whose account a message leaves from, or empty when there is only one. */
+  account: string
+  /** The scopes that list it. */
+  scopes: string[]
 }
 
 export interface LauncherResult {
@@ -65,6 +76,7 @@ export interface LauncherResult {
 
 export interface LauncherSnapshot {
   agents: LauncherAgent[]
+  scopes: LauncherScope[]
 }
 
 export interface LauncherFile {
@@ -156,12 +168,17 @@ export interface LauncherSettings {
   terminal: string
 }
 
+/** `scope` changes the color or shortcut of one scope. */
+export type LauncherPatch = Partial<LauncherSettings> & { scope?: ScopePatch }
+
 /** What Ditto's settings page shows about the bar. */
 export interface LauncherPreferences extends LauncherSettings {
   shortcutActive: boolean
   spotlight: SpotlightConflict
   /** The terminals on this Mac that can be chosen. */
   terminals: string[]
+  /** Absent before the bar had scopes. */
+  scopes?: ShownScope[]
 }
 
 /** A command worth running again, or a few usually run together. */
@@ -193,6 +210,26 @@ export interface LauncherUsage {
   learned: Record<string, { id: string; at: number }>
 }
 
+export type MusicCommand = "toggle" | "next" | "previous" | "shuffle" | "repeat"
+
+/** What plays on this Mac, or is paused. Never stored, logged or sent on. */
+export interface NowPlaying {
+  /** The app in the launcher's list, or empty when it isn't one of those. */
+  appId: string
+  appName: string
+  title: string
+  artist: string
+  playing: boolean
+  /** Whether the app takes a skip: a live stream has nowhere to go. */
+  next: boolean
+  previous: boolean
+  /** Null when the app takes no word on it. */
+  repeat: "off" | "one" | "all" | null
+  shuffle: boolean | null
+  /** The cover as a data URL, or empty. */
+  art: string
+}
+
 /** What main sends the panel. */
 export type LauncherPanelEvent =
   | {
@@ -200,6 +237,7 @@ export type LauncherPanelEvent =
       apps: LauncherApp[]
       profiles: LauncherProfile[]
       snapshot: LauncherSnapshot | null
+      scopes: ShownScope[]
       usage: LauncherUsage
       settings: LauncherSettings
       shortcutActive: boolean
@@ -209,11 +247,17 @@ export type LauncherPanelEvent =
       runs: Record<string, ShellRun>
     }
   | { type: "icons"; icons: Record<string, string> }
+  | { type: "music"; music: NowPlaying | null }
   /** What another app's window lists. Read on this Mac, and kept on it. */
   | { type: "open-chats"; listed: OpenChats }
+  /** What each app listed last, for the search. */
+  | { type: "open-lists"; lists: OpenChats[] }
   /** How much of the screen there is to grow into. */
   | { type: "room"; room: Size }
-  | { type: "shown" }
+  /** `scope` is where the shortcut that opened it looks, if it was one. */
+  | { type: "shown"; scope: string | null }
+  /** The shortcut of a scope was pressed while the bar was open. */
+  | { type: "scope"; scope: string }
   /** Hidden long enough that the next open starts empty. */
   | { type: "reset" }
   | { type: "results"; query: string; results: LauncherResult[] }
@@ -267,7 +311,7 @@ export function parseSnapshot(value: unknown): LauncherSnapshot | null {
   const seen = new Set<string>()
   for (const raw of rows.slice(0, MAX_AGENTS)) {
     const row = record(raw)
-    const id = str(row?.id, 256)
+    const id = str(row?.id, 1024)
     const name = str(row?.name, 200).trim()
     if (!row || !id || !name || seen.has(id)) continue
     seen.add(id)
@@ -282,9 +326,14 @@ export function parseSnapshot(value: unknown): LauncherSnapshot | null {
       face: parseFace(row.face),
       space: str(row.space, 200).trim(),
       elsewhere: row.elsewhere === true,
+      account: str(row.account, 200).trim(),
+      // A window from before there were scopes says nothing about them.
+      scopes: Array.isArray(row.scopes)
+        ? row.scopes.slice(0, 5).map((scope) => str(scope, 1024))
+        : [EVERYWHERE],
     })
   }
-  return { agents }
+  return { agents, scopes: parseScopes(record(value)?.scopes) }
 }
 
 export function parseResults(value: unknown): LauncherResult[] {
@@ -375,7 +424,7 @@ export function parsePrompt(value: unknown): LauncherPrompt | null {
   // A chat that cannot be read must not turn into a message to an agent.
   if (row.chat && !chat) return null
   return {
-    agentId: chat ? null : str(row.agentId, 256) || null,
+    agentId: chat ? null : str(row.agentId, 1024) || null,
     chat,
     actionId,
     text,

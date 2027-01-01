@@ -71,6 +71,8 @@ const agent = (id: string, more: Partial<LauncherAgent> = {}) => ({
   face: "",
   space: "",
   elsewhere: false,
+  account: "",
+  scopes: ["everywhere"],
   ...more,
 })
 const agents = [
@@ -83,11 +85,15 @@ const view = (input: Partial<ViewInput>) =>
     text: "",
     asking: false,
     settingsOpen: false,
+    scope: null,
+    scoping: false,
+    scopes: [],
     connected: true,
     files: [],
     to: null,
     chats: { apps: [], chats: [], loading: false },
     openChats: null,
+    openLists: [],
     apps,
     profiles: [],
     profileStep: null,
@@ -101,6 +107,7 @@ const view = (input: Partial<ViewInput>) =>
     },
     commands: [],
     runs: {},
+    music: null,
     shortcutActive: true,
     spotlight: "none",
     now: NOW,
@@ -257,6 +264,27 @@ describe("launcher view", () => {
     expect(titles({ agents: [] })).not.toContain(row)
   })
 
+  it("puts what plays on top, and its buttons under the app it plays in", () => {
+    const music = {
+      appId: apps[1].id,
+      appName: "Slack",
+      title: "Tide",
+      artist: "",
+      playing: true,
+      next: true,
+      previous: true,
+      repeat: null,
+      shuffle: null,
+      art: "",
+    }
+    expect(titles({ music })[0]).toBe("Tide")
+    expect(titles({ music, text: "slack" }).slice(0, 2)).toEqual([
+      "Slack",
+      "Tide",
+    ])
+    expect(titles({ music, text: "pause" })[0]).toBe("Pause")
+  })
+
   it("keeps a name search on the app, with asking Ditto one step away", () => {
     const result = view({ text: "slack" })
     expect(result.mode).toBe("search")
@@ -338,6 +366,7 @@ describe("launcher input from other windows", () => {
       ran: [],
       nicknames: {},
       fields: {},
+      scopes: {},
     }
     expect(parseStore("nope")).toEqual(empty)
     const field = { role: "AXTextArea", label: "message", id: "", bottom: 0.9 }
@@ -441,6 +470,51 @@ describe("sending to a chat", () => {
     ])
     expect(first.rows[0].tab?.action).toEqual(first.rows[0].action)
     expect(others.flatMap(({ rows }) => rows)[0].action.type).toBe("ask")
+  })
+
+  it("finds a chat or project of an app by its name", () => {
+    const claude = { id: "/Applications/Claude.app", name: "Claude" }
+    const listed = (name: string, project = false) => ({
+      name,
+      project,
+      section: "Pinned",
+      nth: 0,
+    })
+    const given = {
+      apps: [claude],
+      openLists: [
+        {
+          appId: claude.id,
+          open: "",
+          chats: [listed("Rose garden", true), listed("Taxes")],
+        },
+        {
+          appId: "/Applications/Gone.app",
+          open: "",
+          chats: [listed("Garden")],
+        },
+      ],
+    }
+    const target = "chat:0:Rose garden"
+    const files = [{ name: "a.png", size: 1, type: "image/png" }]
+    for (const more of [{}, { files }]) {
+      const [row, ...others] = search("garden", { ...given, ...more }).groups[0]
+        .rows
+      expect(row).toMatchObject({
+        title: "Rose garden",
+        kind: "Claude project",
+      })
+      expect(row.action).toEqual({
+        type: "write-open-chat",
+        app: claude,
+        target,
+      })
+      expect(others).toEqual([])
+    }
+    const to = { step: "pick", app: null } as const
+    expect(search("garden", { ...given, to }).groups[0].rows[0].action).toEqual(
+      { type: "pick-open-chat", app: claude, target }
+    )
   })
 
   it("offers this Mac's chat apps for a message that is already written", () => {

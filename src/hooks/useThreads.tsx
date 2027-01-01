@@ -49,6 +49,7 @@ import {
   Session,
   type SessionList,
   SessionSchema,
+  ThreadMetadataSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
 import { toast } from "@/lib/toast"
@@ -288,6 +289,12 @@ interface ThreadContextType {
     sessionId: string,
     params: UpdateSessionParams
   ) => Promise<void>
+  /**
+   * The thread's metadata as stored right now, unparsed. PATCH replaces the
+   * metadata, and cached rows hold a shortened copy, so a caller that changes
+   * one key must start from this.
+   */
+  readThreadMetadata: (sessionId: string) => Promise<Record<string, unknown>>
   /** In-place pin failure message for a sidebar row, cleared on retry or scope switch. */
   pinErrorFor: (sessionId: string) => string | undefined
   /** Clear any visible in-place pin failure message for a sidebar row. */
@@ -1037,6 +1044,20 @@ export function ThreadProvider(props: {
       }
     }
     return fallback
+  }
+
+  const readThreadMetadata = async (
+    sessionId: string
+  ): Promise<Record<string, unknown>> => {
+    const uid = user()?.uid
+    if (!uid) throw new Error("Not authenticated")
+    const kgID = activeKgID()
+    if (kgID === undefined) throw new Error("Workspace scope is not resolved")
+    const res = await fetchWithDittoHeaders(
+      sessionEndpoint(uid, kgID, sessionId)
+    )
+    if (!res.ok) throw new Error("Failed to read thread")
+    return ThreadMetadataSchema.parse(await res.json()).metadata ?? {}
   }
 
   const updateThread = async (
@@ -2605,6 +2626,7 @@ export function ThreadProvider(props: {
         captureThreadWriteScope,
         captureDirectoryTitleUpdate,
         updateThread,
+        readThreadMetadata,
         pinErrorFor,
         clearPinError,
         pinWriteSequence,

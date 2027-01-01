@@ -1,3 +1,4 @@
+import { calledWorkflowText } from "@/components/recipes/recipeLabels"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { goalWithInputLabels } from "@/components/workflows/workflowInputs"
 import {
@@ -37,6 +38,7 @@ import {
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
 import { msg, T, useT, Var } from "@/i18n"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "@/lib/toast"
 import {
   canReach,
@@ -222,8 +224,18 @@ export const RecipeCanvas: Component<{
   showContext?: boolean
 }> = (props) => {
   const t = useT()
+  // Below 1024px the Settings styles give every button a 44px touch target, so
+  // the "+" between two cards needs the taller gap there, as on touch screens.
+  const largeTargets = useMediaQuery("(max-width: 1023px), (pointer: coarse)")
+  const isPhone = useMediaQuery("(max-width: 639px)")
+  const listDims = () => ({
+    ...COMPACT_DIMS,
+    gapY: largeTargets() ? CANVAS_DIMS.gapY : COMPACT_DIMS.gapY,
+    // The wide list card would run past the edge of a phone's canvas.
+    nodeW: isPhone() ? CANVAS_DIMS.nodeW : COMPACT_DIMS.nodeW,
+  })
   const dims = () => {
-    const base = props.density === "compact" ? COMPACT_DIMS : CANVAS_DIMS
+    const base = props.density === "compact" ? listDims() : CANVAS_DIMS
     const reserved = base.nodeH + (props.showContext ? CONTEXT_FOOTER_H : 0)
     // Cards share one height, so a card with more lines than the layout
     // reserves (a two-line goal, wrapped chips) makes room for all of them.
@@ -1457,20 +1469,19 @@ export const RecipeCanvas: Component<{
                     {(pa) => (
                       <button
                         type="button"
-                        class="absolute z-30 flex -translate-x-1/2 items-center justify-center rounded-full border border-dashed border-border bg-background text-muted-foreground opacity-0 transition-all group-hover/canvas:opacity-80 pointer-coarse:opacity-80 hover:!border-solid hover:!border-primary hover:!bg-primary hover:!text-primary-foreground hover:!opacity-100 focus-visible:opacity-100"
+                        class="group/add absolute z-30 flex size-[22px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full opacity-0 transition-opacity group-hover/canvas:opacity-80 hover:!opacity-100 focus-visible:opacity-100 max-lg:size-11 pointer-coarse:size-11 pointer-coarse:opacity-80"
                         style={{
                           left: `${pa().x + pa().w / 2}px`,
-                          // Push the "+" clear of the out-port. In compact density
-                          // gapY is tiny (16), so floor the drop at 22px below the
-                          // card edge; the higher z-order also keeps it clickable.
-                          top: `${pa().y + pa().h + Math.max(dims().gapY / 2, 22) - 11}px`,
-                          width: "22px",
-                          height: "22px",
+                          // Middle of the gap, clear of the out-port and of
+                          // the next card.
+                          top: `${pa().y + pa().h + dims().gapY / 2}px`,
                         }}
                         aria-label={t(msg("Add a step here"))}
                         onClick={() => props.onAddAfter?.(aKey)}
                       >
-                        <Plus size={14} />
+                        <span class="flex size-[22px] items-center justify-center rounded-full border border-dashed border-border bg-background text-muted-foreground transition-colors group-hover/add:border-solid group-hover/add:border-primary group-hover/add:bg-primary group-hover/add:text-primary-foreground">
+                          <Plus size={14} />
+                        </span>
                       </button>
                     )}
                   </Show>
@@ -1606,7 +1617,8 @@ type TranslateFn = ReturnType<typeof useT>
 function recipeStepSummary(
   s: RecipeStep,
   t: TranslateFn,
-  inputs: Recipe["inputSchema"] = []
+  inputs: Recipe["inputSchema"] = [],
+  workflowName?: (id: string) => string | undefined
 ): string {
   switch (s.kind) {
     case "agentic":
@@ -1622,9 +1634,7 @@ function recipeStepSummary(
     case "fanout":
       return s.control?.subGoal || t(msg("Runs a sub-goal over each item"))
     case "subrecipe":
-      return s.control?.recipeId
-        ? t(msg("Runs workflow {{id}}"), { id: s.control.recipeId })
-        : t(msg("Runs another workflow"))
+      return calledWorkflowText(s.control?.recipeId, t, workflowName)
     default:
       return ""
   }
@@ -1635,13 +1645,14 @@ function recipeStepSummary(
 // editor does (edge ids are carried through so a run's taken-path highlights).
 export function recipeToCanvasNodes(
   recipe: Recipe,
-  t: TranslateFn
+  t: TranslateFn,
+  workflowName?: (id: string) => string | undefined
 ): CanvasNodeVM[] {
   return (recipe.steps ?? []).map((s) => ({
     key: s.id,
     kind: s.kind,
     name: s.name || t(msg("Untitled step")),
-    summary: recipeStepSummary(s, t, recipe.inputSchema),
+    summary: recipeStepSummary(s, t, recipe.inputSchema, workflowName),
     outputKey: s.outputKey || undefined,
     ifLabel: conditionText(s.condition, t) || undefined,
     perItem: s.kind === "fanout",

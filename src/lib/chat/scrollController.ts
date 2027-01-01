@@ -54,6 +54,14 @@ const LATEST_TURN_SELECTOR = ".message-pair[data-latest-turn]"
  * the reservation leaves above it (ChatFeed.css, `.message-pair[data-latest-turn]`).
  */
 export const LIFT_TOP_INSET_PX = 12
+/** The bubble the reader sent, inside its turn (ChatMessage). */
+const PROMPT_SELECTOR = ".chat-message-row.is-user"
+/**
+ * The share of the readable feed a lifted turn keeps for its reply. A prompt
+ * too long to leave that much is held by its end instead of its start, so the
+ * reply always begins on screen.
+ */
+export const LIFT_REPLY_SHARE = 0.4
 
 /**
  * The strip at the top of the feed that a clear header floats over
@@ -341,7 +349,8 @@ export interface ChatScrollController {
   reveal: (target: HTMLElement, options?: RevealOptions) => void
   /**
    * Lifted: keep the latest turn's prompt at the top of the feed while its
-   * reply grows below it, until the reader scrolls or asks to move.
+   * reply grows below it, until the reader scrolls or asks to move. A prompt
+   * too long to leave room for the reply shows its end instead.
    */
   /**
    * Hold the latest turn at the top while it grows. `turnKey` is that turn's
@@ -380,6 +389,9 @@ export interface RevealOptions {
   smooth?: boolean
 }
 
+/** The scroller's live height, read by the send buffer in ChatFeed.css. */
+export const CHAT_VIEWPORT_HEIGHT_VAR = "--chat-viewport-height"
+
 const supportsNativeAnchoring = () =>
   typeof CSS !== "undefined" &&
   typeof CSS.supports === "function" &&
@@ -397,6 +409,20 @@ export function createChatScrollController(
   options: ControllerOptions = {}
 ): ChatScrollController {
   let restoreRun = 0
+  /* The latest turn sizes its send buffer from the live viewport height
+     (ChatFeed.css). It is measured here because a CSS size container on the
+     scroller would stop Chromium from anchoring it: any layout that also
+     touches something outside the feed (the composer's Stop button becoming
+     Send as a reply finishes) then moves the reader by whatever the feed
+     grew or shrank (DITTO-5196). */
+  let publishedHeight = 0
+  const publishViewportHeight = () => {
+    const height = element.clientHeight
+    if (height <= 0 || height === publishedHeight) return
+    publishedHeight = height
+    element.style.setProperty(CHAT_VIEWPORT_HEIGHT_VAR, `${height}px`)
+  }
+  publishViewportHeight()
   const reduced = () => options.reducedMotion?.() === true
 
   let lastClientHeight = element.clientHeight
@@ -447,8 +473,9 @@ export function createChatScrollController(
      origin is the bottom, so once a longer reply outgrows the viewport,
      staying at the origin would carry the prompt up and out of view: the feed
      would follow the stream. While lifted, a growth that moves the turn's top
-     above its inset is answered here, before paint, by scrolling up the same
-     amount via the shared column-reverse clamp. A finger, wheel, key or
+     above its place (`liftedTop`: its inset, or higher for a prompt so long
+     that its reply would start off screen) is answered here, before paint, by
+     scrolling up the same amount via the shared column-reverse clamp. A finger, wheel, key or
      pointer on the feed ends it, as does any other request (Jump to latest, a
      thread opening, a restore), or a viewport shrink (such as opening a mobile
      keyboard) while pinned to the latest message. */
@@ -477,6 +504,16 @@ export function createChatScrollController(
         element.removeEventListener(type, onUserMove)
     }
   }
+  /** Where the lifted turn's top edge belongs, from the top of the feed. */
+  const liftedTop = (row: HTMLElement) => {
+    const inset = LIFT_TOP_INSET_PX + chatTopInset(element)
+    const prompt = row.querySelector<HTMLElement>(PROMPT_SELECTOR)
+    if (!prompt) return inset
+    const promptEnd =
+      prompt.getBoundingClientRect().bottom - row.getBoundingClientRect().top
+    const replyRoom = (element.clientHeight - inset) * LIFT_REPLY_SHARE
+    return Math.min(inset, element.clientHeight - replyRoom - promptEnd)
+  }
   const holdLift = (contentShrank = false) => {
     if (!lifted) return
     const row =
@@ -493,10 +530,9 @@ export function createChatScrollController(
     if (!row.matches(LATEST_TURN_SELECTOR)) return endLift()
     lifted.row = row
     const drift =
-      LIFT_TOP_INSET_PX +
-      chatTopInset(element) -
+      liftedTop(row) -
       (row.getBoundingClientRect().top - element.getBoundingClientRect().top)
-    // Hold the lifted prompt at its top inset as the reply grows, and also
+    // Hold the lifted prompt in place as the reply grows, and also
     // when content inside the lifted turn shrinks (e.g. a tool card collapsing
     // at stream end) while already scrolled up — never during growth chunks,
     // where native overflow-anchor already holds the prompt.
@@ -679,6 +715,7 @@ export function createChatScrollController(
   element.addEventListener("scroll", onScroll, { passive: true })
   if (typeof ResizeObserver !== "undefined") {
     resizeObserver = new ResizeObserver(() => {
+      publishViewportHeight()
       const nextClientHeight = element.clientHeight
       const nextScrollHeight = element.scrollHeight
       const viewportShrank =

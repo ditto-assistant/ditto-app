@@ -55,9 +55,26 @@ const RENDERER_METHODS = new Set([
   "localHarness.unlink",
   "localChat.env",
   "localChat.history",
+  "localChat.past",
   "localChat.send",
   "localChat.cancel",
   "localChat.save-memory",
+  "localModels.status",
+  "localModels.check-updates",
+  "localModels.set-catalog-url",
+  "localModels.download",
+  "localModels.cancel-download",
+  "localModels.activate",
+  "localModels.rollback",
+  "localModels.delete",
+  "localModels.runtime-status",
+  "localModels.runtime-start",
+  "localModels.runtime-stop",
+  "sovereignLocal.answer",
+  "sovereignLocal.cancel",
+  "sovereignLocal.retrieval-status",
+  "sovereignLocal.rank-passages",
+  "sovereignLocal.pack-context",
   "t3.status",
   "t3.threads",
   "t3.start",
@@ -197,6 +214,7 @@ export function registerDesktopCapabilities(options: Registration): void {
       const { DesktopBrowser } = nativeRequire(runtimePath("src/browser.cjs"))
       runtime = new CapabilityRuntime({
         home: join(app.getPath("userData"), "local-capabilities"),
+        modelsRoot: join(app.getPath("userData"), "local-models"),
         piScript: app.isPackaged
           ? join(
               app.getAppPath(),
@@ -215,6 +233,21 @@ export function registerDesktopCapabilities(options: Registration): void {
           : resolve(
               desktopMainDir,
               "../../desktop/runtime/native/bin/ditto-harness.node"
+            ),
+        codemodeSidecar: app.isPackaged
+          ? join(
+              process.resourcesPath,
+              "channel-sidecars",
+              process.platform === "win32"
+                ? "ditto-codemode-sidecar.exe"
+                : "ditto-codemode-sidecar"
+            )
+          : resolve(
+              desktopMainDir,
+              "../../desktop/runtime/native/bin",
+              process.platform === "win32"
+                ? "ditto-codemode-sidecar.exe"
+                : "ditto-codemode-sidecar"
             ),
         emit,
         gammaTransport: options.gamma ?? null,
@@ -473,8 +506,14 @@ export function registerDesktopCapabilities(options: Registration): void {
           return { ok: false, code: "invalid-operation" }
         return { ok: true, value: await local.call(method, uid, ...args) }
       } catch (error) {
-        if ((error as { code?: unknown } | null)?.code === "feature-paused")
+        const errCode = (error as { code?: unknown } | null)?.code
+        if (errCode === "feature-paused")
           return { ok: false, code: "feature-paused" }
+        if (
+          typeof errCode === "string" &&
+          /^sovereign_local_[a-z_]{1,64}$/.test(errCode)
+        )
+          return { ok: false, code: errCode }
         options.logError("Local capability operation failed", error)
         // Detail stays in the desktop log; the renderer shows its own copy.
         return { ok: false, code: "local-operation-failed" }

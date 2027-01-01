@@ -122,9 +122,10 @@ export default function MobileAgentMenu(props: {
             class="min-h-11"
             onSelect={() => (action = props.onNotifications)}
           >
-            <BrandIcon name="bell" /> {t(msg("Notifications"))}
+            <BrandIcon name="bell" />
+            <span class="min-w-0 wrap-anywhere">{t(msg("Notifications"))}</span>
             <Show when={unreadNotificationCount() > 0}>
-              <span class="ml-auto text-xs text-muted-foreground">
+              <span class="ml-auto shrink-0 text-xs text-muted-foreground">
                 {unreadNotificationCount()}
               </span>
             </Show>

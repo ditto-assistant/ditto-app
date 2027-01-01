@@ -19,3 +19,7 @@ relay's own parsers and verifiers over them (`go run ./.tmp/sovvec check`).
 
 Every key in the vectors is a fixed test value (bytes such as `0x11...`), not
 key material from any account.
+
+`go-agent-vectors.json` holds what a device signs to start a space or approve an
+agent, made the same way by `go-agent-vectors.go.txt` (no argument), and what an
+agent signs for a request. `agents.vectors.test.ts` checks this client against it.

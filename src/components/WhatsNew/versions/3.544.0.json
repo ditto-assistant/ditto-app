@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Set up agent skills more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use app names for required apps",
+          "description": "When adding required apps to a skill, you can enter connector names as well as app IDs. If a name doesn't match a connector, Ditto points it out so you can correct it before saving."
+        }
+      ]
+    },
+    {
+      "title": "Do more from the Desktop launcher",
+      "features": [
+        {
+          "type": "new",
+          "title": "Run a terminal command",
+          "description": "Start a launcher entry with ! to run a terminal command from the launcher."
+        }
+      ]
+    },
+    {
+      "title": "Save agent edits with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save model changes with the rest of your edits",
+          "description": "A model change in Edit agent now waits for Save changes, just like other fields. If saving fails, the editor stays open so you can review and try again."
+        }
+      ]
+    }
+  ]
+}

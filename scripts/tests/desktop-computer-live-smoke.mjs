@@ -53,6 +53,7 @@ for (const entry of [
   "/desktop/runtime/src/live/aura-preload.cjs",
   "/desktop/runtime/src/live/client/session.js",
   "/desktop/runtime/src/live/client/pcm-worklet.js",
+  "/desktop/runtime/src/live/client/pixel-3d.js",
 ])
   assert.ok(asar.stdout.split("\n").includes(entry), `asar has ${entry}`)
 

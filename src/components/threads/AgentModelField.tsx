@@ -1,6 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Component,
+  createEffect,
   createMemo,
   createSignal,
   Match,
@@ -8,7 +9,6 @@ import {
   Switch,
 } from "solid-js"
 import {
-  type AgentModel,
   AgentModelSchema,
   agentModelUrl,
   saveAgentModel,
@@ -38,12 +38,10 @@ import {
   autoModelLabel,
   isAutoModel,
 } from "@/lib/autoModel"
-import { notifyError } from "@/lib/errors"
 import { isComposingKey } from "@/lib/isComposingKey"
 import { queryData } from "@/lib/queryData"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { isTEEModel, isTEEModelId } from "@/lib/tee"
-import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const AGENT_MODEL_QUERY_KEY = "agentModel"
@@ -58,8 +56,8 @@ function preventRepeatedEnter(event: KeyboardEvent) {
  * (DITTO-2130). Both come from the backend's own resolution
  * (`GET /api/v5/chat-threads/{id}/model`), so what this shows is what the
  * agent's next turn runs on: the account's model unless the agent has one
- * of its own. Changing the model saves at once; the space changes only by
- * moving the agent.
+ * of its own. A changed model waits for the editor's Save changes, like its
+ * other fields (`onPendingChange`); the space changes only by moving the agent.
  */
 export const AgentModelField: Component<{
   /** The agent's main thread. */
@@ -68,6 +66,11 @@ export const AgentModelField: Component<{
   kgId: string
   /** Closes the editor hosting this field, then opens a Settings page. */
   leave?: (open: () => void) => void
+  /**
+   * Called with what saves the changed model while one waits to be saved, and
+   * with null once none does. The save rejects when it fails.
+   */
+  onPendingChange?: (save: (() => Promise<void>) | null) => void
   /** Called after the agent moves to another Space. */
   onMoved?: () => void
 }> = (props) => {
@@ -107,8 +110,7 @@ export const AgentModelField: Component<{
   let changeButton: HTMLButtonElement | undefined
   const closePicker = () => {
     setPicking(false)
-    // Selecting or resetting can remove the focused control. Respect focus
-    // moved elsewhere while the save was pending.
+    // Selecting or resetting can remove the focused control.
     scheduleRestoreFocusIfDropped(() => changeButton)
   }
 
@@ -128,55 +130,77 @@ export const AgentModelField: Component<{
     retry: false,
     staleTime: 0,
   })
-  const view = () => queryData(query)
+  const saved = () => queryData(query)
+  // The model picked here but not saved yet ("" = the account's), and the
+  // agent it was picked for.
+  const [draft, setDraft] = createSignal<{
+    threadId: string
+    kgId: string
+    model: string
+  } | null>(null)
+  const pendingModel = createMemo(() => {
+    const picked = draft()
+    const current = saved()
+    if (
+      !picked ||
+      !current ||
+      picked.threadId !== props.threadId ||
+      picked.kgId !== props.kgId ||
+      picked.model === current.agentModel
+    )
+      return undefined
+    return picked.model
+  })
+  /** What the agent will run on once the picked model is saved. */
+  const view = createMemo(() => {
+    const current = saved()
+    const model = pendingModel()
+    if (!current || model === undefined) return current
+    return {
+      ...current,
+      model: model || current.accountModel,
+      agentModel: model,
+      source: model ? ("agent" as const) : ("account" as const),
+      agentModelUnavailable: false,
+    }
+  })
 
   const modelLabel = (id: string) =>
     autoModelLabel(id, t) ||
     models.allModels().find((m) => m.name === id)?.displayName ||
     id
 
-  const save = useMutation(() => ({
-    mutationFn: async (model: string) => {
-      const user = auth.user()
-      const current = view()
-      if (!user || !current) throw new Error("Agent model has not loaded")
-      // A Main with no stored agent yet has agentId ""; the backend resolves
-      // its thread id ("main" / "main:<kg>") and creates the agent.
-      const next = await saveAgentModel(
-        current.agentId || props.threadId,
-        props.kgId,
-        model,
-        user
-      )
-      return { next, key: [...queryKey(), user.uid] }
-    },
-    onSuccess: ({ next, key }: { next: AgentModel; key: unknown[] }) => {
-      // Cached under the account that saved it, not whoever is signed in now.
-      queryClient.setQueryData(key, next)
-      void queryClient.invalidateQueries({ queryKey: [AGENT_MODEL_QUERY_KEY] })
-      void queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
-      closePicker()
-      toast.success(
-        next.source === "agent"
-          ? t(msg("This agent now uses {{model}}"), {
-              model: modelLabel(next.model),
-            })
-          : t(msg("This agent now uses your account default"))
-      )
-    },
-    onError: (error: unknown) =>
-      notifyError(error, t, {
-        operation: t(msg("Couldn't change this agent's model")),
-      }),
-  }))
-  const choose = (model: string) => {
-    if (save.isPending) return
-    if (teeOnly() && !isAllowedInTee(model)) return
-    if (model === (view()?.agentModel ?? "")) {
-      closePicker()
-      return
+  const savePending = async () => {
+    const user = auth.user()
+    const current = saved()
+    const model = pendingModel()
+    if (model === undefined) return
+    if (!user || !current) throw new Error("Agent model has not loaded")
+    const key = [...queryKey(), user.uid]
+    // A Main with no stored agent yet has agentId ""; the backend resolves
+    // its thread id ("main" / "main:<kg>") and creates the agent.
+    const next = await saveAgentModel(
+      current.agentId || props.threadId,
+      props.kgId,
+      model,
+      user
+    )
+    // Cached under the account that saved it, not whoever is signed in now.
+    queryClient.setQueryData(key, next)
+    setDraft(null)
+    void queryClient.invalidateQueries({ queryKey: [AGENT_MODEL_QUERY_KEY] })
+    void queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
+  }
+  createEffect(
+    () => pendingModel() !== undefined,
+    (pending) => {
+      props.onPendingChange?.(pending ? savePending : null)
     }
-    void save.mutate(model).catch(() => {})
+  )
+  const choose = (model: string) => {
+    if (teeOnly() && !isAllowedInTee(model)) return
+    setDraft({ threadId: props.threadId, kgId: props.kgId, model })
+    closePicker()
   }
 
   const spaceLabel = createMemo(() => {
@@ -308,7 +332,6 @@ export const AgentModelField: Component<{
                     // Its padding has no visible edge, so line the text up
                     // with the lines above when the buttons wrap below them.
                     class="-ml-3"
-                    disabled={save.isPending}
                     onClick={() => choose("")}
                   >
                     <T>Use account default</T>
@@ -338,7 +361,6 @@ export const AgentModelField: Component<{
                   offByPickingModel
                   lockedToAuto={pickAccess() === "locked"}
                   teeOnly={teeOnly()}
-                  disabled={save.isPending}
                   onChange={(level) => {
                     if (level) choose(autoModelId(level))
                   }}

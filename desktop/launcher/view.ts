@@ -11,6 +11,8 @@ import {
   type LauncherResult,
   type LauncherSettings,
   type LauncherUsage,
+  type MusicCommand,
+  type NowPlaying,
   type ShellCommand,
   type ShellRun,
   type SpotlightConflict,
@@ -36,11 +38,27 @@ import {
   readsAsPrompt,
   runKey,
 } from "./rank"
+import {
+  acceleratorLabel,
+  agentsIn,
+  EVERYWHERE,
+  type ScopeColor,
+  type ScopeKind,
+  type ShownScope,
+} from "./scopes"
 import { calculate } from "./calculate"
-import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
+import { musicHits, nowPlayingRow } from "./music"
+import {
+  commandMatch,
+  isDue,
+  isSignIn,
+  rhythmText,
+  typedCommand,
+} from "./commands"
 import {
   chatAppId,
   openChatGroup,
+  openChatHits,
   type OpenChats,
   openChatTab,
   type OpenChatTarget,
@@ -58,10 +76,15 @@ import {
 export type RowAction =
   | { type: "open-app"; id: string }
   | { type: "run"; line: string; terminal: boolean }
+  /** Typed after "!", so it runs where its output shows. */
+  | { type: "run-typed"; line: string }
+  /** Puts a command in the field, to change it before it runs. */
+  | { type: "edit-command"; line: string }
   | { type: "open-profile"; id: string; url: string | null }
   | { type: "pick-profile"; appId: string }
   | { type: "name-profile"; id: string; nickname: string }
   | { type: "copy"; text: string }
+  | { type: "music"; command: MusicCommand }
   | { type: "open-agent"; id: string }
   | { type: "ask"; agentId: string | null }
   | { type: "pick-app"; app: LauncherChatApp }
@@ -69,12 +92,15 @@ export type RowAction =
   /** Found by name in the main search: the message comes next. */
   | { type: "write-chat"; chat: LauncherChat }
   | { type: "send-chat"; chat: LauncherChat }
-  | { type: "write-open-chat"; app: LauncherApp }
+  /** `target` is a chat of that app, when it was found by name. */
+  | { type: "write-open-chat"; app: LauncherApp; target?: OpenChatTarget }
   /** From the picker, with the message already written. */
-  | { type: "pick-open-chat"; app: LauncherApp }
+  | { type: "pick-open-chat"; app: LauncherApp; target?: OpenChatTarget }
   | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
-  | { type: "command"; command: LauncherCommand }
+  /** `agentId` is where, when that is not what is open in Ditto. */
+  | { type: "command"; command: LauncherCommand; agentId?: string }
+  | { type: "scope"; id: string }
   | { type: "settings" }
   | { type: "shortcut"; accelerator: string | null }
   | { type: "keyboard-settings" }
@@ -82,6 +108,8 @@ export type RowAction =
 export type RowIcon =
   | { type: "app"; id: string }
   | { type: "face"; src: string }
+  | { type: "dot"; color: ScopeColor | null }
+  | { type: "cover"; src: string }
   | {
       type: "glyph"
       name:
@@ -95,6 +123,9 @@ export type RowIcon =
         | "check"
         | "sum"
         | "terminal"
+        | "play"
+        | "pause"
+        | Exclude<MusicCommand, "toggle">
     }
 
 export interface Row {
@@ -109,6 +140,8 @@ export interface Row {
   action: RowAction
   /** Where Tab and Right arrow go from this row, instead of sending to a chat. */
   tab?: { label: string; action: RowAction }
+  /** This row is what plays, and shows buttons for it. */
+  music?: NowPlaying
 }
 
 export interface Group {
@@ -123,11 +156,18 @@ export interface ViewInput {
   /** The settings page is showing. */
   settingsOpen: boolean
   files: readonly { name: string; size: number; type: string }[]
+  /** Where the bar looks. Null is everywhere. */
+  scope: ShownScope | null
+  /** Choosing where, among these. */
+  scoping: boolean
+  scopes: readonly ShownScope[]
   /** Set once Tab turned this into a message to a chat. */
   to: Destination | null
   chats: LauncherChats
   /** What the app being written in lists, once it was read. */
   openChats: OpenChats | null
+  /** What each app listed last, to find a chat or project by name. */
+  openLists: readonly OpenChats[]
   apps: readonly LauncherApp[]
   profiles: readonly LauncherProfile[]
   /** Set while choosing or naming a browser profile. */
@@ -142,11 +182,20 @@ export interface ViewInput {
   spotlight: SpotlightConflict
   commands: readonly ShellCommand[]
   runs: Readonly<Record<string, ShellRun>>
+  music: NowPlaying | null
   now: number
 }
 
 export interface View {
-  mode: "search" | "prompt" | "settings" | "pick" | "chat" | "profiles"
+  mode:
+    | "search"
+    | "prompt"
+    | "settings"
+    | "pick"
+    | "chat"
+    | "profiles"
+    | "scopes"
+    | "terminal"
   groups: Group[]
 }
 
@@ -246,7 +295,11 @@ function dueCommands(input: ViewInput): ShellCommand[] {
     .slice(0, DUE_SHOWN)
 }
 
-function rankCommands(input: ViewInput, query: string) {
+function rankCommands(
+  input: ViewInput,
+  query: string,
+  limit = COMMAND_MATCHES
+) {
   return input.commands
     .map((command) => {
       const match = commandMatch(query, command)
@@ -269,7 +322,44 @@ function rankCommands(input: ViewInput, query: string) {
     })
     .filter(({ match }) => match > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, COMMAND_MATCHES)
+    .slice(0, limit)
+}
+
+/** What was typed after "!", then commands run before that it could become. */
+function terminalView(line: string, input: ViewInput): View {
+  const query = normalizeQuery(line)
+  const known = query
+    ? rankCommands(input, query, MATCHES).map(({ row }) => row)
+    : input.commands
+        .slice(0, MATCHES)
+        .map((command) => shellRow(command, input))
+  const rows = known
+    .filter(({ title }) => title !== line)
+    .map(
+      (row): Row => ({
+        ...row,
+        action: { type: "run-typed", line: row.title },
+        tab: {
+          label: "Edit",
+          action: { type: "edit-command", line: row.title },
+        },
+      })
+    )
+  const typed: Row = {
+    key: "typed-command",
+    title: line,
+    detail: "",
+    icon: { type: "glyph", name: "terminal" },
+    kind: "",
+    action: { type: "run-typed", line },
+    // As in a shell, Tab finishes what was started.
+    tab: rows[0] && { ...rows[0].tab!, label: "Complete" },
+  }
+  const groups: Group[] = [
+    { label: `Run in ${input.settings.terminal}`, rows: line ? [typed] : [] },
+    { label: "Run before", rows },
+  ]
+  return { mode: "terminal", groups: groups.filter((g) => g.rows.length > 0) }
 }
 
 const commandRow = ({ command, title, icon }: (typeof COMMANDS)[number]) => ({
@@ -310,16 +400,18 @@ const askGroup = (input: ViewInput): Group => {
       ? agents.map((agent) =>
           agentRow(agent, { type: "ask", agentId: agent.id })
         )
-      : [
-          {
-            key: "ask:",
-            title: "Ask Ditto",
-            detail: "",
-            icon: { type: "glyph", name: "ask" },
-            kind: "",
-            action: { type: "ask", agentId: null },
-          },
-        ],
+      : input.scope && !input.scope.main
+        ? []
+        : [
+            {
+              key: "ask:",
+              title: "Ask Ditto",
+              detail: "",
+              icon: { type: "glyph", name: "ask" },
+              kind: input.scope?.name ?? "",
+              action: { type: "ask", agentId: input.scope?.main || null },
+            },
+          ],
   }
 }
 
@@ -395,6 +487,15 @@ function withOpenApps(groups: Group[], input: ViewInput): Group[] {
   const found = query
     ? hits.map(({ item }) => item)
     : [...new Set([...frequentApps(apps, input.usage, input.now, 4), ...apps])]
+  const chats: Group = {
+    label: "Chats on this Mac",
+    rows: openChatHits(query, input).map(({ row, app, target }) => ({
+      ...row,
+      action: { type: "pick-open-chat", app, target },
+      tab: undefined,
+    })),
+  }
+  if (chats.rows.length) groups = [chats, ...groups]
   if (!found.length) return groups
   const here: Group = {
     label: "Apps on this Mac",
@@ -410,8 +511,96 @@ function withOpenApps(groups: Group[], input: ViewInput): Group[] {
     : [...groups, here]
 }
 
-export function buildView(input: ViewInput): View {
-  if (input.settingsOpen) return settingsView(input)
+const SCOPE_DETAIL: Record<ScopeKind, string> = {
+  space: "Only this space",
+  org: "Every space in this organization",
+  account: "Every space in this account",
+}
+const SCOPE_GROUPS: [string, (scope: ShownScope) => boolean][] = [
+  ["Organizations and accounts", ({ kind }) => kind !== "space"],
+  ["Spaces", ({ kind }) => kind === "space"],
+]
+
+function scopesView(input: ViewInput): View {
+  const query = normalizeQuery(input.text)
+  const row = (scope: ShownScope): Row => ({
+    key: `scope:${scope.id}`,
+    title: scope.name,
+    detail: SCOPE_DETAIL[scope.kind],
+    icon: { type: "dot", color: scope.color },
+    kind: scope.shortcut ? acceleratorLabel(scope.shortcut) : "",
+    action: { type: "scope", id: scope.id },
+  })
+  const everywhere: Row = {
+    key: `scope:${EVERYWHERE}`,
+    title: "Everywhere",
+    detail: "Every space and account",
+    icon: { type: "dot", color: null },
+    kind: "",
+    action: { type: "scope", id: EVERYWHERE },
+  }
+  const manage: Row = {
+    key: "scope-settings",
+    title: "Set Shortcuts and Colors",
+    detail: "",
+    icon: { type: "glyph", name: "settings" },
+    kind: "Ditto",
+    action: { type: "command", command: "launcher-settings" },
+  }
+  const found = (rows: Row[]) =>
+    rows.filter(({ title }) => !query || matchScore(query, title) > 0)
+  return {
+    mode: "scopes",
+    groups: [
+      { label: "Look in", rows: found([everywhere]) },
+      ...SCOPE_GROUPS.map(([label, holds]) => ({
+        label,
+        rows: found(input.scopes.filter(holds).map(row)),
+      })),
+      { label: "Ditto", rows: found([manage]) },
+    ].filter(({ rows }) => rows.length > 0),
+  }
+}
+
+/** Only what is in the scope: an app or a chat elsewhere is not. */
+function scopedInput(input: ViewInput, scope: ShownScope): ViewInput {
+  return {
+    ...input,
+    agents: agentsIn(input.agents, scope),
+    apps: [],
+    openLists: [],
+    profiles: [],
+    commands: [],
+    music: null,
+    chats: { apps: [], chats: [], loading: false },
+    // Ditto searches the Space that is open in it.
+    results: scope.open ? input.results : [],
+  }
+}
+
+const openDittoGroup = (connected: boolean): Group => ({
+  label: "Your agents",
+  rows: connected
+    ? []
+    : [
+        {
+          key: "connect",
+          title: "Open Ditto to See Your Agents",
+          detail: "Sign in there if it asks",
+          icon: { type: "glyph", name: "ask" },
+          kind: "Ditto",
+          action: { type: "command", command: "new-chat" },
+        },
+      ],
+})
+
+export function buildView(given: ViewInput): View {
+  if (given.settingsOpen) return settingsView(given)
+  if (given.scoping) return scopesView(given)
+  const { scope } = given
+  const input = scope
+    ? scopedInput(given, scope)
+    : { ...given, agents: agentsIn(given.agents, null) }
   const { apps, agents, profiles, usage, now, to } = input
   if (input.profileStep)
     return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
@@ -435,7 +624,35 @@ export function buildView(input: ViewInput): View {
     }
   }
   const hasFiles = input.files.length > 0
+  const typed = input.asking || hasFiles ? null : typedCommand(input.text)
+  if (typed !== null) return terminalView(typed, input)
   const query = normalizeQuery(input.text)
+
+  // The settings are the bar's own, and everything else is somewhere else.
+  const commands = scope
+    ? COMMANDS.filter(({ command }) => command === "new-chat" && scope.main)
+        .map(commandRow)
+        .map((row) => ({
+          ...row,
+          action: { ...row.action, agentId: scope.main },
+        }))
+    : COMMANDS.map(commandRow)
+
+  if (!query && !input.asking && !hasFiles && scope) {
+    const groups: Group[] = [
+      {
+        label: "Agents",
+        rows: orderAgents(agents, usage, now)
+          .slice(0, 8)
+          .map((agent) =>
+            agentRow(agent, { type: "open-agent", id: agent.id })
+          ),
+      },
+      openDittoGroup(input.connected),
+      { label: "Ditto", rows: input.connected ? commands : [] },
+    ]
+    return { mode: "search", groups: groups.filter((g) => g.rows.length > 0) }
+  }
 
   if (!query && !input.asking && !hasFiles) {
     // Fewer without agents, so the line about them shows without scrolling.
@@ -448,6 +665,10 @@ export function buildView(input: ViewInput): View {
         })
         .map((command) => shellRow(command, input))
     const groups: Group[] = [
+      {
+        label: input.music?.playing ? "Now playing" : "Paused",
+        rows: input.music ? [nowPlayingRow(input.music)] : [],
+      },
       {
         label: "Commands",
         rows: ran(false),
@@ -476,24 +697,10 @@ export function buildView(input: ViewInput): View {
           appRow(app, profiles)
         ),
       },
-      {
-        label: "Your agents",
-        rows: input.connected
-          ? []
-          : [
-              {
-                key: "connect",
-                title: "Open Ditto to See Your Agents",
-                detail: "Sign in there if it asks",
-                icon: { type: "glyph", name: "ask" },
-                kind: "Ditto",
-                action: { type: "command", command: "new-chat" },
-              },
-            ],
-      },
+      openDittoGroup(input.connected),
       {
         label: "Ditto",
-        rows: [...COMMANDS.map(commandRow), settingsRow(input.settings)],
+        rows: [...commands, settingsRow(input.settings)],
       },
     ]
     // Until there is a shortcut, choosing one is the thing to do here.
@@ -526,19 +733,26 @@ export function buildView(input: ViewInput): View {
       row: agentRow(hit.item, { type: "open-agent", id: hit.item.id }),
     })),
     ...rankCommands(input, query),
-    ...[...COMMANDS.map(commandRow), settings].map((row) => {
+    ...musicHits(query, input.music),
+    ...[...commands, settings].map((row) => {
       const match = matchScore(query, row.title)
       // An app or agent of the same name is what was meant.
       return { row, match, score: match - 50 }
     }),
   ]
-  const scored = (hasFiles ? toWrite : toFind())
+  const inApps = input.asking ? [] : openChatHits(query, input)
+  const scored = [...(hasFiles ? toWrite : toFind()), ...inApps]
     .filter((hit) => hit.match > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, MATCHES)
   const matches: Group = {
     label: "Results",
-    rows: scored.map((hit) => hit.row),
+    rows: scored.flatMap(({ row }) =>
+      // The app that plays has its buttons right under it.
+      input.music && !hasFiles && row.key === `app:${input.music.appId}`
+        ? [row, nowPlayingRow(input.music)]
+        : [row]
+    ),
   }
   const named = input.asking ? [] : namedChats(input)
   const message: Group = { label: "Message", rows: named.map((hit) => hit.row) }
@@ -592,7 +806,7 @@ export function buildView(input: ViewInput): View {
       ),
     }
   }
-  const main = ask.rows[0]
+  const main = ask.rows.at(0)
   return {
     mode: "search",
     groups: [
@@ -600,14 +814,16 @@ export function buildView(input: ViewInput): View {
       resultGroup(input.results),
       {
         label: "Ask",
-        rows: [
-          {
-            ...main,
-            title: `Ask ${main.title.replace(/^Ask /, "")}`,
-            detail: input.text.trim(),
-            badge: undefined,
-          },
-        ],
+        rows: main
+          ? [
+              {
+                ...main,
+                title: `Ask ${main.title.replace(/^Ask /, "")}`,
+                detail: input.text.trim(),
+                badge: undefined,
+              },
+            ]
+          : [],
       },
     ].filter((group) => group.rows.length > 0),
   }

@@ -5,7 +5,7 @@ import type {
   LauncherResult,
   LauncherSnapshot,
   LauncherPreferences,
-  LauncherSettings,
+  LauncherPatch,
 } from "../../desktop/launcher/model"
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
@@ -34,9 +34,7 @@ export interface DittoDesktopLauncherAPI {
   fieldPicked?(id: string, index?: number | null): Promise<unknown>
   /** For the settings page. Absent on desktop builds without one. */
   preferences?(): Promise<LauncherPreferences | false>
-  configure?(
-    patch: Partial<LauncherSettings>
-  ): Promise<LauncherPreferences | false>
+  configure?(patch: LauncherPatch): Promise<LauncherPreferences | false>
   openKeyboardSettings?(): Promise<unknown>
   onEvent(callback: (event: LauncherAppEvent) => void): () => void
 }
@@ -792,6 +790,7 @@ export interface DesktopLiveMirrorSnapshot {
   tint: string
   rimColor: string
   coreColor: string
+  headColor: string
   startedAt: number | null
   cameraOn: boolean
   cameraVisible: boolean
@@ -854,7 +853,11 @@ export interface DittoDesktopComputerLiveAPI {
   setAvailable(
     available: boolean
   ): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
-  setSignedIn?(signedIn: boolean): Promise<DesktopComputerLiveResult<boolean>>
+  /** `uid` lets main turn Computer Use back on for an account that enabled it. */
+  setSignedIn?(
+    signedIn: boolean,
+    uid?: string
+  ): Promise<DesktopComputerLiveResult<boolean>>
   openSetup(): Promise<DesktopComputerLiveResult<boolean>>
   revoke(): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
   liveToggle(): Promise<DesktopComputerLiveResult<boolean>>

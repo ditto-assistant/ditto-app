@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while managing connectors",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus through edits and retries",
+          "description": "Editing an account label in the app catalog now keeps keyboard focus in place. If loading the catalog fails, you can retry without losing your place."
+        }
+      ]
+    }
+  ]
+}

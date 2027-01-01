@@ -18,6 +18,7 @@ import {
 import {
   simulatorAccountBySlot,
   simulatorAccountUser,
+  simulatorSecondaryAccounts,
 } from "./simulatorAccounts"
 
 const fakeUser = {
@@ -109,7 +110,10 @@ export function listAccountSessions(): Array<{ id: string; uid: string }> {
 export async function listSignedInUsers(): Promise<
   Array<{ accountID: string; user: unknown }>
 > {
-  return []
+  return simulatorSecondaryAccounts().map((account) => ({
+    accountID: account.id,
+    user: simulatorAccountUser(account),
+  }))
 }
 
 // Mirrors lib/firebase: the single fake account is the only one that restores.

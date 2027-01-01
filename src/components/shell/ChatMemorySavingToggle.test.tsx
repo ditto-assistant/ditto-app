@@ -456,6 +456,47 @@ describe("ChatMemorySavingToggle thread mute controls", () => {
   })
   afterEach(cleanup)
 
+  it.each([telegram(), dittoChat])(
+    "waits for mute status before offering actions for $type chats",
+    async (session) => {
+      const request = Promise.withResolvers<{ err: Error }>()
+      mocks.listMutedThreads
+        .mockReturnValueOnce(request.promise)
+        .mockResolvedValue({
+          ok: [{ sessionId: session.id, active: true, scope: "until_revoked" }],
+        })
+      renderToggle(session)
+      const expectUnavailable = () => {
+        expect(
+          screen.queryByRole("button", { name: /^(Mute|Snooze 24h|Unmute)$/ })
+        ).toBeNull()
+        expect(screen.queryByText(/^Silence this chat/)).toBeNull()
+      }
+      await waitFor(() => expect(mocks.listMutedThreads).toHaveBeenCalledOnce())
+      expectUnavailable()
+      expect(screen.getByRole("status")).toHaveTextContent("Loading…")
+      request.resolve({ err: new Error("Unavailable") })
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Couldn't load threads."
+      )
+      expectUnavailable()
+      const retry = screen.getByRole("button", {
+        name: "Retry loading Muted threads",
+      })
+      retry.focus()
+      expect(fireEvent.keyDown(retry, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      fireEvent.click(retry, { detail: 0 })
+      expect(
+        await screen.findByRole("button", { name: "Unmute" })
+      ).toBeVisible()
+      expect(screen.getByText("Mute chat")).toHaveFocus()
+      expect(mocks.muteThread).not.toHaveBeenCalled()
+      expect(mocks.unmuteThread).not.toHaveBeenCalled()
+    }
+  )
+
   it("lets mute actions wrap before they squeeze the chat description", async () => {
     mocks.listMutedThreads.mockResolvedValue({ ok: [] })
     renderToggle(dittoChat)

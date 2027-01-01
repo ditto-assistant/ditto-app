@@ -205,6 +205,42 @@ describe("compact conversation details", () => {
       "https://example.com/ref"
     )
   })
+  it("starts the row of groups over when the tab changes", async () => {
+    mocks.messages = [
+      message({
+        input: [
+          {
+            type: "text",
+            content:
+              "https://a.com https://b.com [P](ditto://artifact/a/1) [Q](ditto://artifact/a/2)",
+          },
+          {
+            type: "text/csv",
+            content: "https://cdn.example/n.csv",
+            artifactId: "n",
+            originalFilename: "n.csv",
+          },
+        ],
+      }),
+    ]
+    const [view, setView] = createSignal<"files" | "links">("files")
+    const { container } = render(() => (
+      <ConversationContext threadId="main" view={view()} />
+    ))
+    const row = () => container.querySelector(".library-groups")!
+    row().scrollLeft = 80
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Spreadsheets 1" })
+    )
+    expect(row().scrollLeft).toBe(80)
+    setView("links")
+    flush()
+    expect(screen.getByRole("button", { name: "Recent" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(row().scrollLeft).toBe(0)
+  })
   it("lists stored files once beside the ones the messages mention", async () => {
     mocks.messages = [
       message({
@@ -237,6 +273,45 @@ describe("compact conversation details", () => {
       screen.getByRole("button", { name: "Spreadsheets 1" })
     )
     expect(screen.queryByRole("button", { name: /^Plan/ })).toBeNull()
+  })
+  it("leaves this chat's pictures to Media and shows another chat's as images", () => {
+    mocks.messages = [
+      message({
+        input: [
+          {
+            type: "image",
+            content: "https://cdn.example/1",
+            artifactId: "img-1",
+            alt: "QA Test on Green",
+          },
+          {
+            type: "text/markdown",
+            content: "https://cdn.example/2",
+            artifactId: "doc-1",
+            originalFilename: "notes.txt",
+          },
+        ],
+        output: [
+          {
+            type: "tool_result_image",
+            content: "https://cdn.example/3",
+            toolCallResponse: {
+              id: "call-1",
+              output: JSON.stringify({
+                title: "Poster",
+                artifactId: "img-2",
+                agentId: "agent-2",
+              }),
+            },
+          },
+        ],
+      }),
+    ]
+    render(() => <ConversationContext threadId="thread-1" view="files" />)
+    expect(screen.queryByText("QA Test on Green")).toBeNull()
+    expect(screen.getByRole("button", { name: /^notes.txt/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: /^Poster/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Images 1" })).toBeVisible()
   })
   it("offers a retry when the stored files fail to load", async () => {
     mocks.storedError = true

@@ -75,6 +75,7 @@ import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   holdFocusWhileDropped,
+  ignoreHeldEnter,
   moveFocusFromPressed,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
@@ -401,7 +402,11 @@ function LibraryActiveFilters(props: { searchField: SearchField }) {
     directory.agentFilter() !== null
   return (
     <Show when={visible()}>
-      <div class="library-chips" aria-label={t(msg("Active filters"))}>
+      <div
+        class="library-chips"
+        aria-label={t(msg("Active filters"))}
+        onKeyDown={ignoreHeldEnter}
+      >
         <For each={typeChips()}>
           {(type) => (
             <button

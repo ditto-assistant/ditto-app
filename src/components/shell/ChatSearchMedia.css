@@ -1,7 +1,10 @@
 /* Search and media for the open chat (DITTO-1996), at the top of Chat
    details. One set of tabs, or the matches while something is typed. */
+/* The set column keeps a long row of file or link groups scrolling by itself.
+   An automatic column would grow to fit it and push the rest off the pane. */
 .chat-search-media {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -81,6 +84,7 @@ html
 
 .chat-search-media__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 

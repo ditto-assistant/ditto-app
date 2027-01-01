@@ -1089,6 +1089,22 @@ export function deleteRecipe(
   )
 }
 
+/** A workflow that runs another one as a step. */
+export type RecipeCaller = { id: string; name: string }
+
+/** The workflows that stop working once this one is deleted. */
+export function getRecipeCallers(
+  userId: string,
+  id: string
+): Promise<Result<{ callers: RecipeCaller[] }>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/callers`,
+    z.object({
+      callers: z.array(z.object({ id: z.string(), name: z.string() })),
+    })
+  )
+}
+
 export function setRecipeArchived(
   userId: string,
   id: string,

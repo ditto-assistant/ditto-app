@@ -12,7 +12,13 @@ import {
   pushMemories,
   restoreFromRecovery,
 } from "./vault"
-import { recallSources } from "./privateSession"
+import { LocalModelUnavailableError, recallSources } from "./privateSession"
+import {
+  ApprovalRequired,
+  desktopRelay,
+  pairedDevices,
+  pairedSession,
+} from "./pairedRecall"
 import { type Bytes, fromB64 } from "./bytes"
 import { createRecallIndex, type RecallSource } from "./recallIndex"
 import { unpackVectors } from "./recallVectors"
@@ -902,4 +908,404 @@ it("gets the dates of what it copied while the server sent none", async () => {
     expect(await v.dates()).toEqual({ ...DATES, c: "later" })
   )
   expect(v.cloud.since.at(-1)).toBe(recallCopiedAt)
+})
+
+it("runs strictly via Desktop local model IPC in local mode, fails closed, and routes paired mobile turns locally", async () => {
+  const uid = "synthetic-local-mode",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const desktopCtx = {
+    uid,
+    store: createMemoryDeviceStore(),
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...desktopCtx, kgId, recoveryCode: code })
+  const request = { kind: "recovery" as const, code }
+  const { recall } = await openFactSession(desktopCtx, request)
+
+  // Seed one personal memory locally in the vault.
+  await pushMemories({
+    ...desktopCtx,
+    kgId,
+    ops: [
+      {
+        id: "personal-import:v1:home",
+        value: {
+          id: "home",
+          prompt: "home",
+          response: "Austin",
+          title: "",
+          description: "",
+        },
+      },
+    ],
+  })
+
+  // Switch vault inferenceMode to local.
+  expect(await recall.inferenceMode()).toBe("cloud_zdr")
+  expect(await recall.inferenceMode("local")).toBe("local")
+  expect(await recall.inferenceMode()).toBe("local")
+
+  // Cloud endpoints must NEVER be called in local mode (even if serverOrder is enabled).
+  await recall.serverOrder(true)
+  const cloudCalls: string[] = []
+  api.mockImplementation(async (url: string) => {
+    cloudCalls.push(url)
+    throw new Error(`Unexpected cloud API call in local mode: ${url}`)
+  })
+
+  // 1. Fail-closed when Desktop IPC is absent (NEVER falls back to cloud).
+  const prevWindow = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = {}
+  try {
+    await expect(recall.ask("Where do I live?")).rejects.toBeInstanceOf(
+      LocalModelUnavailableError
+    )
+    expect(cloudCalls).toEqual([])
+
+    // 2. Wire mock Desktop capabilities bridge and verify local execution + streaming + vault write.
+    const ipcRequests: Array<Record<string, unknown>> = []
+    let eventCb: ((event: Record<string, unknown>) => void) | null = null
+    let nextIpcResult:
+      | { ok: true; value: Record<string, unknown> }
+      | { ok: false; code?: string; message?: string } = {
+      ok: true,
+      value: { runId: "r-1", answer: "You live in Austin.", rounds: 1 },
+    }
+
+    ;(globalThis as { window?: unknown }).window = {
+      dittoDesktop: {
+        capabilities: {
+          onEvent: (cb: (event: Record<string, unknown>) => void) => {
+            eventCb = cb
+            return () => {
+              eventCb = null
+            }
+          },
+          sovereignLocalAnswer: async (
+            _accountId: string,
+            req: Record<string, unknown>
+          ) => {
+            ipcRequests.push(req)
+            if (nextIpcResult.ok && typeof req.runId === "string") {
+              eventCb?.({
+                scope: "sovereign-local",
+                type: "delta",
+                runId: req.runId,
+                delta: "You live in ",
+              })
+              eventCb?.({
+                scope: "sovereign-local",
+                type: "delta",
+                runId: req.runId,
+                delta: "Austin.",
+              })
+            }
+            return nextIpcResult
+          },
+        },
+      },
+    }
+
+    const streamed: string[] = []
+    const turns = await recall.ask(
+      "Where do I live?",
+      "main",
+      undefined,
+      () => true,
+      (partial) => streamed.push(partial)
+    )
+    expect(cloudCalls).toEqual([])
+    expect(ipcRequests).toHaveLength(1)
+    expect(ipcRequests[0]).toMatchObject({
+      question: "Where do I live?",
+      passages: ["home\nAustin"],
+      stream: true,
+    })
+    expect(streamed).toContain("You live in ")
+    expect(streamed.at(-1)).toBe("You live in Austin.")
+    expect(turns).toHaveLength(1)
+    expect(turns[0]?.answer).toBe("You live in Austin.")
+
+    // Verify turn was written into encrypted OPFS vault (`personal-chat:v1:*`).
+    const vaultRecords = await desktopCtx.store.readMemories(uid)
+    expect(
+      vaultRecords.some(
+        (r) => !r.deleted && r.id.startsWith("personal-chat:v1:")
+      )
+    ).toBe(true)
+
+    // 3. Approval-gated local search_web pauses and surfaces ApprovalRequired.
+    nextIpcResult = {
+      ok: true,
+      value: {
+        runId: "r-approval",
+        approval: { query: "Austin weather" },
+        rounds: 1,
+      },
+    }
+    await expect(recall.ask("Weather in Austin?")).rejects.toMatchObject({
+      query: "Austin weather",
+    })
+    await expect(recall.ask("Weather in Austin?")).rejects.toBeInstanceOf(
+      ApprovalRequired
+    )
+
+    // 4. Local runtime error fails closed with LocalModelUnavailableError (still zero cloud LLM calls).
+    nextIpcResult = {
+      ok: false,
+      code: "sovereign_local_runtime_unavailable",
+      message: "No local model running",
+    }
+    await expect(recall.ask("Still local?")).rejects.toBeInstanceOf(
+      LocalModelUnavailableError
+    )
+    expect(cloudCalls).toEqual([])
+
+    // 5. Paired mobile/web turn over /private-relay automatically routes through Desktop's local 2B/9B model!
+    nextIpcResult = {
+      ok: true,
+      value: {
+        runId: "r-relay",
+        answer: "Local 9B answer for phone",
+        rounds: 1,
+      },
+    }
+    const phoneCtx = {
+      ...desktopCtx,
+      platform: "web" as const,
+      store: createMemoryDeviceStore(),
+    }
+    await restoreFromRecovery({ ...phoneCtx, code, kgIds: [kgId] })
+    const { device: phoneDevice, peers } = await pairedDevices(phoneCtx)
+    const relayHost = desktopRelay(
+      desktopCtx,
+      async (q, thread, approved, active, reply) => {
+        const result = await recall.ask(q, thread, approved, active, reply)
+        reply(result.at(-1)?.answer || "")
+      }
+    )
+    const { head } = await relayHost.settings()
+    await relayHost.settings({ head, peers: [phoneDevice] })
+
+    const signal = new AbortController().signal
+    const phoneSession = pairedSession(phoneCtx, peers[0]!, signal)
+    type RelayPacket = Parameters<typeof relayHost.handle>[0]
+    let outgoing: RelayPacket | undefined
+    const relayApiCalls: string[] = []
+    api.mockImplementation(
+      async (
+        url: string,
+        _schema: unknown,
+        opts?: { body?: { action?: string; packet?: RelayPacket } }
+      ) => {
+        relayApiCalls.push(url)
+        // Only encrypted /private-relay transport is allowed; NEVER hybrid/policy, private-answer, or private-rerank.
+        expect(url).toContain("private-relay")
+        expect(url).not.toContain("private-answer")
+        expect(url).not.toContain("private-rerank")
+        expect(url).not.toContain("hybrid/policy")
+        if (opts?.body?.action === "reply") {
+          outgoing = opts.body.packet
+          return { packet: null }
+        }
+        await relayHost.handle(opts!.body!.packet!, signal)
+        return { packet: outgoing }
+      }
+    )
+
+    const phoneReply = await phoneSession.ask(
+      "Where do I live?",
+      "phone-thread"
+    )
+    expect(phoneReply.at(-1)?.answer).toBe("Local 9B answer for phone")
+    expect(relayApiCalls.length).toBeGreaterThan(0)
+    expect(ipcRequests.some((r) => r.question === "Where do I live?")).toBe(
+      true
+    )
+
+    // 6. Offline local-mode answer still saves locally to OPFS vault & queues snapshot.
+    const prevKeybag = relay.transport.keybag
+    const prevPush = relay.transport.push
+    relay.transport.keybag = async () => {
+      throw new Error("Failed to fetch (offline)")
+    }
+    relay.transport.push = async () => {
+      throw new Error("Failed to fetch (offline)")
+    }
+    try {
+      nextIpcResult = {
+        ok: true,
+        value: {
+          runId: "r-offline",
+          answer: "Saved locally while offline.",
+          rounds: 1,
+        },
+      }
+      const offlineTurns = await recall.ask("Are we offline?", "offline-thread")
+      expect(offlineTurns.at(-1)?.answer).toBe("Saved locally while offline.")
+      const offlineState = await desktopCtx.store.loadState(uid)
+      expect(offlineState.pendingSnapshots.length).toBeGreaterThan(0)
+    } finally {
+      relay.transport.keybag = prevKeybag
+      relay.transport.push = prevPush
+    }
+
+    // 6b. Non-network relay errors during pull or push MUST propagate (never masked as offline).
+    const prevKeybagErr = relay.transport.keybag
+    relay.transport.keybag = async () => {
+      throw new Error("Invalid relay signature")
+    }
+    try {
+      await expect(
+        recall.ask("Should propagate pull error?", "err-pull-thread")
+      ).rejects.toThrow("Invalid relay signature")
+    } finally {
+      relay.transport.keybag = prevKeybagErr
+    }
+
+    const prevPushErr = relay.transport.push
+    relay.transport.push = async () => {
+      throw new Error("Relay rejected envelope")
+    }
+    try {
+      nextIpcResult = {
+        ok: true,
+        value: {
+          runId: "r-push-err",
+          answer: "Local answer before push rejection",
+          rounds: 1,
+        },
+      }
+      await expect(
+        recall.ask("Should propagate push error?", "err-push-thread")
+      ).rejects.toThrow("Relay rejected envelope")
+    } finally {
+      relay.transport.push = prevPushErr
+    }
+
+    // 7. Local sync-state errors (Sync unavailable) must NOT be misclassified as offline.
+    const stateBeforeRotation = await desktopCtx.store.loadState(uid)
+    stateBeforeRotation.pendingRotation = {
+      targetDeviceId: "revoked-dev",
+      namespaces: Object.values(stateBeforeRotation.namespaces),
+    }
+    await desktopCtx.store.saveState(uid, stateBeforeRotation)
+    try {
+      await expect(recall.ask("During rotation?")).rejects.toThrow(
+        "Sync unavailable"
+      )
+    } finally {
+      const cleanState = await desktopCtx.store.loadState(uid)
+      cleanState.pendingRotation = null
+      await desktopCtx.store.saveState(uid, cleanState)
+    }
+
+    // 8. sovereign-local delta listener ignores deltas once inactive/superseded.
+    let isActive = true
+    const receivedDeltas: string[] = []
+    ;(globalThis as { window?: unknown }).window = {
+      dittoDesktop: {
+        capabilities: {
+          onEvent: (cb: (event: Record<string, unknown>) => void) => {
+            eventCb = cb
+            return () => {
+              eventCb = null
+            }
+          },
+          sovereignLocalAnswer: async (
+            _accountId: string,
+            req: Record<string, unknown>
+          ) => {
+            eventCb?.({
+              scope: "sovereign-local",
+              type: "delta",
+              runId: req.runId,
+              delta: "before-pause ",
+            })
+            isActive = false
+            // Late delta after inactive must be ignored cleanly without throwing.
+            eventCb?.({
+              scope: "sovereign-local",
+              type: "delta",
+              runId: req.runId,
+              delta: "after-pause",
+            })
+            return {
+              ok: true,
+              value: { runId: String(req.runId), answer: "done", rounds: 1 },
+            }
+          },
+        },
+      },
+    }
+    await expect(
+      recall.ask(
+        "Superseded delta test",
+        "delta-thread",
+        undefined,
+        () => isActive,
+        (partial) => receivedDeltas.push(partial)
+      )
+    ).rejects.toThrow("Paused")
+    expect(receivedDeltas).toEqual(["before-pause "])
+
+    // 9. sovereign-local delta listener also ignores deltas when session is locked/superseded (ctx.current() -> false).
+    const lockedDeltas: string[] = []
+    let isCurrent = true
+    desktopCtx.current = () => isCurrent
+    ;(globalThis as { window?: unknown }).window = {
+      dittoDesktop: {
+        capabilities: {
+          onEvent: (cb: (event: Record<string, unknown>) => void) => {
+            eventCb = cb
+            return () => {
+              eventCb = null
+            }
+          },
+          sovereignLocalAnswer: async (
+            _accountId: string,
+            req: Record<string, unknown>
+          ) => {
+            eventCb?.({
+              scope: "sovereign-local",
+              type: "delta",
+              runId: req.runId,
+              delta: "before-lock ",
+            })
+            isCurrent = false
+            eventCb?.({
+              scope: "sovereign-local",
+              type: "delta",
+              runId: req.runId,
+              delta: "after-lock",
+            })
+            return {
+              ok: true,
+              value: { runId: String(req.runId), answer: "done", rounds: 1 },
+            }
+          },
+        },
+      },
+    }
+    try {
+      await expect(
+        recall.ask(
+          "Locked delta test",
+          "delta-lock-thread",
+          undefined,
+          () => true,
+          (partial) => lockedDeltas.push(partial)
+        )
+      ).rejects.toThrow("Locked")
+      expect(lockedDeltas).toEqual(["before-lock "])
+    } finally {
+      desktopCtx.current = () => true
+    }
+  } finally {
+    ;(globalThis as { window?: unknown }).window = prevWindow
+  }
 })

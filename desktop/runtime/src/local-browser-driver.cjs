@@ -460,6 +460,14 @@ function computeAxDiff(prevLines, nextLines) {
   };
 }
 
+const FRAME_LOAD_TIMEOUT_MS = 2_000;
+/** Until its own page arrives, a frame holds an empty about:blank document. */
+const FRAMES_LOADING = `[...document.querySelectorAll("iframe[src],frame[src]")].some((el) => {
+  if (el.loading === "lazy" || !el.src.startsWith(location.origin + "/")) return false;
+  const doc = el.contentDocument;
+  return Boolean(doc) && (doc.URL === "about:blank" || doc.readyState === "loading");
+})`;
+
 class LocalBrowserDriver {
   constructor({
     runtime,
@@ -1909,12 +1917,21 @@ class LocalBrowserDriver {
       try {
         const state = await this._evalInTarget(sessionId, "document.readyState");
         if (state === "interactive" || state === "complete") {
+          if (state === "interactive") await this._waitForFrames(sessionId, deadline);
           return;
         }
       } catch {
         // Navigation in progress.
       }
       await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  /** A same-site frame is part of what gets read, and it loads after the page around it. */
+  async _waitForFrames(sessionId, deadline) {
+    const until = Math.min(deadline, Date.now() + FRAME_LOAD_TIMEOUT_MS);
+    while (Date.now() < until && (await this._evalInTarget(sessionId, FRAMES_LOADING)) === true) {
+      await new Promise((r) => setTimeout(r, 50));
     }
   }
 

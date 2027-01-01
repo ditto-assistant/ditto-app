@@ -177,6 +177,7 @@ export default function DesktopComputerController() {
       tint: look.tint,
       rimColor: look.rimColor,
       coreColor: look.coreColor,
+      headColor: look.headColor,
       startedAt: live.callStartedAt(),
       cameraOn: live.cameraOn(),
       cameraVisible: false,
@@ -206,12 +207,13 @@ export default function DesktopComputerController() {
     void desktop.overlayUpdate?.({ ...snapshot, level })
   }
 
-  // 1. Report sign-in state so global Cmd+Shift+L works for every signed-in user.
+  // 1. Report who is signed in, for global Cmd+Shift+L and so that Computer Use
+  //    comes back on for the account that enabled it.
   createEffect(
-    () => !!auth.user(),
-    (signedIn) => {
-      void desktop.setSignedIn?.(signedIn)
-      if (!signedIn) {
+    () => auth.user()?.uid,
+    (uid) => {
+      void desktop.setSignedIn?.(!!uid, uid)
+      if (!uid) {
         setDesktopOverlayOpen(false)
         void desktop.overlayClose?.()
       }

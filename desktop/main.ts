@@ -1513,6 +1513,11 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountForgotten: async (uid) => {
     if (messagesOwner === uid) endMessagesSession()
+    try {
+      getSharedComputerLocalPolicy().setComputerUseOn(uid, false)
+    } catch (error) {
+      logDesktopError("Failed to forget Computer Use on sign-out", error)
+    }
     void launcher?.forgetAccount(uid)
     void messagesWeb.forget(uid).catch(() => {
       logDesktopError(

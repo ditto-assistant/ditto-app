@@ -1,6 +1,6 @@
 import { z } from "zod"
 import type { FriendUser } from "@/api/friends"
-import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
 // Company-handle typeahead (GET /api/v5/companies/search?q=). Shaped into
@@ -67,6 +67,8 @@ export const AppResponseSchema = z.object({
   parentAppID: z.string().optional().default(""),
   parentGroupId: z.string().optional(),
   ownerCompanyID: z.string().optional(),
+  // Only its owner's devices and the agents they approved can read it.
+  sovereign: z.boolean().optional(),
   createdAt: z.string().optional().default(""),
 })
 export type AppResponse = z.infer<typeof AppResponseSchema>
@@ -106,6 +108,19 @@ export function listGraphs(): Promise<
   Result<z.infer<typeof GraphsListResponseSchema>>
 > {
   return fetchDittoAPI("/api/v5/graphs", GraphsListResponseSchema)
+}
+
+// An empty personal space whose content the server only ever holds encrypted. A
+// server without the feature answers 404 and makes nothing.
+export function createSovereignGraph(
+  name: string,
+  expectedUserID: string
+): Promise<AppResponse> {
+  return fetchDittoAPIOrThrow("/api/v5/graphs/sovereign", AppResponseSchema, {
+    method: "POST",
+    body: { name },
+    expectedUserID,
+  })
 }
 
 // Create a lightweight dedicated graph — does NOT enable a developer org or

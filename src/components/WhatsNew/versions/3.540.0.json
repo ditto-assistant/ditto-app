@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See your launcher lists together",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse lists from one shared cache",
+          "description": "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results."
+        }
+      ]
+    }
+  ]
+}

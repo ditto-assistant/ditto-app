@@ -42,7 +42,7 @@ export function sovereignErrorMessage(
       default:
         return t(
           msg(
-            "This browser can't run the encryption Sovereign Memory needs. Try Ditto Desktop or a current browser."
+            "This browser can't run the encryption your vault needs. Try Ditto Desktop or a current browser."
           )
         )
     }
@@ -82,13 +82,13 @@ export function sovereignErrorMessage(
       case "earlier_setup_here":
         return t(
           msg(
-            "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF."
+            "An earlier setup on this device didn't finish. Set up your vault in another browser or on another device, then add this one with your recovery PDF."
           )
         )
       case "no_tab_lock":
         return t(
           msg(
-            "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app."
+            "This browser is too old to set up your vault safely. Update it, or use the Ditto app."
           )
         )
       case "no_matching_factor":
@@ -129,6 +129,18 @@ export function sovereignErrorMessage(
             "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later."
           )
         )
+      case "bad_connect_code":
+        return t(
+          msg(
+            "That isn't a complete connect code. Copy all of it, from dac1_ to the end."
+          )
+        )
+      case "unknown_space":
+        return t(
+          msg(
+            "This device doesn't have this space's keys yet. Open Ditto on the device where you made the space, then try again."
+          )
+        )
       case "receipt_mismatch":
         return t(
           msg(
@@ -163,7 +175,7 @@ export function sovereignErrorMessage(
       case "sovereign_recent_sign_in_required":
         return t(
           msg(
-            "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed."
+            "To protect your account, setting up your vault needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed."
           )
         )
       case "sovereign_account_leaving":
@@ -181,15 +193,17 @@ export function sovereignErrorMessage(
       case "sovereign_legacy_wallet_challenge":
         return t(
           msg(
-            "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory."
+            "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up your vault."
           )
         )
       case "sovereign_encrypted_content":
         return t(
           msg(
-            "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed."
+            "Your account uses Ditto's earlier encryption, which a vault can't move yet. Nothing was changed."
           )
         )
+      case "sovereign_not_enrolled":
+        return t(msg("Set up keys for sovereign spaces first."))
       case "sovereign_mpc_unavailable":
       case "sovereign_mpc_quorum_unavailable":
         return t(

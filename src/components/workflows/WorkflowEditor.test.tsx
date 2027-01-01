@@ -3062,6 +3062,28 @@ describe("the editor opened on a draft from a chat", () => {
     }
   )
 
+  it("does not close or reopen the workflow title on held Enter", async () => {
+    renderFromChat()
+    fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
+    flush()
+    await Promise.resolve()
+    const field = screen.getByLabelText("Workflow name")
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    flush()
+    expect(field).toHaveFocus()
+
+    fireEvent.input(field, { target: { value: "Monday digest" } })
+    flush()
+    fireEvent.keyDown(field, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    const title = screen.getByRole("button", { name: "Monday digest" })
+    expect(title).toHaveFocus()
+    expect(fireEvent.keyDown(title, held)).toBe(false)
+    expect(fireEvent.keyDown(title, { key: "Enter" })).toBe(true)
+  })
+
   it("keeps focus on the next control when leaving the workflow title", async () => {
     renderFromChat()
     fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
@@ -4194,30 +4216,85 @@ describe("bounded schedule run limits", () => {
     )
   })
 
-  it("blocks saving a cron schedule when maxRuns is negative", () => {
-    render(() => (
-      <WorkflowEditor
-        seedName="Bounded digest"
-        seedSteps={[{ type: "agentic", goal: "Write digest" }]}
-        seedSchedule={{
-          runMode: "cron",
-          cronExpr: "0 9 * * *",
-          timezone: "UTC",
-        }}
-        onDone={vi.fn()}
-      />
-    ))
+  describe("the run limit", () => {
+    const problem =
+      "To limit the runs, enter a whole number from 1 to 1000. For no limit, leave it blank."
+    const daily = {
+      runMode: "cron" as const,
+      cronExpr: "0 9 * * *",
+      timezone: "UTC",
+    }
+    const field = () =>
+      screen.getByLabelText(/Stop after N runs/) as HTMLInputElement
+    const type = (value: string) => {
+      fireEvent.input(field(), { target: { value } })
+      flush()
+    }
 
-    const input = screen.getByLabelText(/Stop after N runs/) as HTMLInputElement
-    fireEvent.input(input, { target: { value: "-2" } })
-    flush()
+    it.each(["0", "-3", "2.5", "1001"])(
+      "asks beside the field when it is %s, and holds Create",
+      (value) => {
+        render(() => (
+          <WorkflowEditor
+            seedName="Bounded digest"
+            seedSteps={[{ type: "agentic", goal: "Write digest" }]}
+            seedSchedule={daily}
+            onDone={vi.fn()}
+          />
+        ))
+        const create = screen.getByRole("button", { name: "Create workflow" })
+        type(value)
+        expect(field()).toHaveAttribute("aria-invalid", "true")
+        expect(field()).toHaveAccessibleDescription(problem)
+        expect(create).toBeDisabled()
 
-    expect(
-      screen.getByText("Stop after N runs must be a non-negative number.")
-    ).toBeTruthy()
-    expect(
-      screen.getByRole("button", { name: "Create workflow" })
-    ).toBeDisabled()
+        for (const fine of ["1", "1000", ""]) {
+          type(fine)
+          expect(field()).not.toHaveAttribute("aria-invalid")
+          expect(screen.queryByText(problem)).toBeNull()
+          expect(create).toBeEnabled()
+        }
+      }
+    )
+
+    it.each([
+      { saved: 0, shown: "" },
+      { saved: 5000, shown: "5000" },
+    ])("keeps a saved limit of $saved as it is", async ({ saved, shown }) => {
+      state.promote.mockResolvedValueOnce({ id: "recipe-limit", kgId: "" })
+      state.updateSchedule.mockResolvedValueOnce({ id: "auto-limit" })
+      render(() => (
+        <WorkflowEditor
+          seedName="Saved digest"
+          seedSteps={[{ type: "agentic", goal: "Write digest" }]}
+          seedSchedule={{ ...daily, maxRuns: saved }}
+          existing={{
+            recipeId: "recipe-limit",
+            automationId: "auto-limit",
+            kgId: "",
+            keepAutomation: {
+              name: "Saved digest",
+              triggerType: "cron",
+              cronExpr: daily.cronExpr,
+              timezone: "UTC",
+              executionMode: "recipe",
+              recipeId: "recipe-limit",
+              maxRuns: saved,
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      ))
+      expect(field().value).toBe(shown)
+      expect(screen.queryByText(problem)).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1))
+      expect(state.updateSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spec: expect.objectContaining({ maxRuns: saved }),
+        })
+      )
+    })
   })
 
   it("includes normalized run limits in the schedule idempotency key on retry", async () => {

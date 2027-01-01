@@ -266,6 +266,15 @@ export function nextOrderedMarkerText(marker: string): string {
   return `${next.length <= 9 ? next : numberText}${delimiter}`
 }
 
+/**
+ * Whether an inline suggestion can be drawn after this draft. Plain text and
+ * lists render at the suggestion's own text size. Headings, quotes, rules and
+ * code blocks don't, so the grey text would not line up with them.
+ */
+export function canDrawSuggestionAfter(text: string): boolean {
+  return !/(?:^|\n)[ \t]*(?:#{1,6} |> |```|~~~|---|___|\*\*\*)/.test(text)
+}
+
 /** Fast check for whether markdown text contains block structures that benefit from an expanded composer card. */
 export function hasBlockMarkdownSyntax(text: string): boolean {
   if (!text) return false

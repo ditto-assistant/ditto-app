@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Make your usage last longer",
+      "features": [
+        {
+          "type": "new",
+          "title": "Get suggestions to save usage",
+          "description": "Settings > Receipts can suggest pausing workflows with unread results or repeated failures, quieting chatty agents, or switching an expensive model to Auto. Review the estimated savings, approve a change, undo it, or choose Not now."
+        }
+      ]
+    },
+    {
+      "title": "Keep Chat details in view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Scroll long file and link lists on their own",
+          "description": "When Chat details has many file or link groups, the list now scrolls within its pane instead of pushing the search box and other rows offscreen."
+        }
+      ]
+    }
+  ]
+}

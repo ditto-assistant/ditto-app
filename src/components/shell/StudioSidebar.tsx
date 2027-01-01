@@ -2,6 +2,7 @@ import { Gauge, Megaphone, Palette, ScreenShare } from "lucide-solid"
 import { useQuery } from "@tanstack/solid-query"
 import { getUsageForecast } from "@/api/usageForecast"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { useWeeklyLimit } from "@/hooks/useWeeklyLimit"
 import { queryData } from "@/lib/queryData"
 import { planForecast } from "./planForecast"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -38,6 +39,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  setSignedOutChatsOpen,
+  signedOutChatCount,
+} from "@/desktop/signedOutChats"
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
@@ -53,7 +58,11 @@ import {
   desktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
 import { msg, T, useAppLocale, useT } from "@/i18n"
-import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
+import {
+  formatCreditAmount,
+  formatCredits,
+  formatWeeklyRemaining,
+} from "@/lib/billingFormat"
 import { resourcePlanDisplayName } from "@/lib/planTierNames"
 import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
@@ -735,6 +744,26 @@ function StudioAccount(props: {
     return current && resourcePlanDisplayName(current, t)
   }
   const allowance = () => plan()?.flexibleAllowance
+  const weeklyLimit = useWeeklyLimit(plan)
+  // Weekly plans are described as usage, never as a credit amount.
+  const planUsage = () => {
+    const weekly = weeklyLimit()
+    if (weekly)
+      return weekly.unlimitedActive
+        ? t(msg("Weekly limit temporarily lifted"))
+        : t(msg("{{percent}} of weekly usage left"), {
+            percent: formatWeeklyRemaining(weekly),
+          })
+    const included = allowance()
+    return (
+      included &&
+      t(msg("{{amount}} plan credits remaining"), {
+        amount: formatCreditAmount(included.remaining),
+      })
+    )
+  }
+  // The forecast covers the monthly allowance, so it cannot speak for a week.
+  const canForecast = () => !!allowance()?.remaining && !weeklyLimit()
   const subtitle = () => {
     const amount = credits()
     if (!amount) return identity.detail()
@@ -765,11 +794,7 @@ function StudioAccount(props: {
   const forecast = useQuery(() => ({
     queryKey: ["billingUsageForecast", user()?.uid],
     queryFn: getUsageForecast,
-    enabled:
-      menuOpen() &&
-      !!user()?.uid &&
-      !!credits() &&
-      !!plan()?.flexibleAllowance?.remaining,
+    enabled: menuOpen() && !!user()?.uid && !!credits() && canForecast(),
     retry: false,
     staleTime: 60 * 60_000,
     refetchOnWindowFocus: false,
@@ -780,7 +805,8 @@ function StudioAccount(props: {
     if (
       !menuOpen() ||
       !credits() ||
-      !current?.flexibleAllowance?.remaining ||
+      !current ||
+      !canForecast() ||
       !forecast.isSuccess ||
       forecast.isPlaceholderData
     )
@@ -878,6 +904,22 @@ function StudioAccount(props: {
           // Inside the pane the account's own row is right below.
           hideOnlyAccount={!!props.inline}
         >
+          {/* Ditto Desktop: chats made signed out belong to no account. */}
+          <Show when={signedOutChatCount() > 0}>
+            <DropdownMenuItem
+              onSelect={() => go(() => setSignedOutChatsOpen(true))}
+            >
+              <BrandIcon name="chats" size={16} aria-hidden="true" />
+              <span class="studio-account-copy">
+                <span>
+                  <T>Local chats</T>
+                </span>
+                <small>
+                  <T>Only on this device</T>
+                </small>
+              </span>
+            </DropdownMenuItem>
+          </Show>
           <Show when={chrome.shows("settings")}>
             <DropdownMenuItem
               onSelect={() => go(() => surfaces.openSettings("usage"))}
@@ -894,14 +936,8 @@ function StudioAccount(props: {
                       : credits()}
                   </span>
                 </span>
-                <Show when={allowance()}>
-                  {(included) => (
-                    <small class="studio-plan-forecast">
-                      {t(msg("{{amount}} plan credits remaining"), {
-                        amount: formatCreditAmount(included().remaining),
-                      })}
-                    </small>
-                  )}
+                <Show when={planUsage()}>
+                  <small class="studio-plan-forecast">{planUsage()}</small>
                 </Show>
                 <Show when={outlook()}>
                   <small class="studio-plan-forecast">{outlook()}</small>

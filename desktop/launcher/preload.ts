@@ -22,6 +22,8 @@ import {
   type LauncherUsage,
   MAX_FILE_BYTES,
   MAX_FILES,
+  type MusicCommand,
+  type NowPlaying,
   type ShellCommand,
   type ShellRun,
   type SpotlightConflict,
@@ -33,8 +35,11 @@ import {
   type OpenChatTarget,
   parseChatTarget,
 } from "./openChatView"
+import { isRunnable, typedCommand } from "./commands"
+import { commandGlyph, commandTitle, musicKeys, offered } from "./music"
 import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
+import { agentsIn, EVERYWHERE, type ShownScope } from "./scopes"
 import {
   FIELD_HEIGHT,
   fitHeight,
@@ -56,6 +61,14 @@ const GLYPHS = {
     "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h.01M11 10h.01M15 10h.01M8 14h8",
   sum: "M8 5v6M5 8h6M14 8h5M5.5 14.5l5 5M10.5 14.5l-5 5M14 15.5h5M14 18.5h5",
   terminal: "m5 7 5 5-5 5M12.5 17H19",
+  play: "M8 5.5v13l10.5-6.5Z",
+  pause: "M9 5.5v13M15 5.5v13",
+  next: "M6 6v12l8.5-6ZM18 6v12",
+  previous: "M18 6v12l-8.5-6ZM6 6v12",
+  shuffle:
+    "M4 7h2.5c4.5 0 6.5 10 11 10H20M4 17h2.5c1.6 0 2.9-1.3 4-3M13.5 10c1.1-1.7 2.4-3 4-3H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5",
+  repeat:
+    "M4 11V9.5A2.5 2.5 0 0 1 6.5 7H20M17.5 4.5 20 7l-2.5 2.5M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5H4M6.5 14.5 4 17l2.5 2.5",
   check: "m5 12.5 4.5 4.5L19 7.5",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-6 8a6 6 0 0 0 12 0M12 17v4",
 } as const
@@ -68,6 +81,14 @@ const state = {
   /** Choosing or naming a browser profile, with what to go back to. */
   profileSteps: [] as { step: ProfileStep; text: string }[],
   snapshot: null as LauncherSnapshot | null,
+  scopes: [] as ShownScope[],
+  /**
+   * Where the bar looks. Null is everywhere. One that is gone stays until the
+   * person picks another, so a message never goes somewhere else instead.
+   */
+  scope: null as ShownScope | null,
+  /** Choosing where, with the text to go back to. */
+  scoping: null as string | null,
   usage: { items: {}, learned: {} } as LauncherUsage,
   settings: {
     shortcut: null,
@@ -78,6 +99,7 @@ const state = {
   spotlight: "none" as SpotlightConflict,
   commands: [] as ShellCommand[],
   runs: {} as Record<string, ShellRun>,
+  music: null as NowPlaying | null,
   results: [] as LauncherResult[],
   resultsQuery: "",
   asking: false,
@@ -95,6 +117,7 @@ const state = {
   /** What found the app being written in, to go back to. */
   openChatSearch: "",
   openChats: null as OpenChats | null,
+  openLists: [] as OpenChats[],
   /** A message is on its way into another app. */
   openChatBusy: false,
   /** The name typed to find the chat being written to, to go back to. */
@@ -162,12 +185,44 @@ function picture(src: string): HTMLImageElement {
   return image
 }
 
+function dot(color: string | null): HTMLElement {
+  const node = element("span", "dot")
+  if (color) node.dataset.color = color
+  return node
+}
+
 function rowIcon(row: Row): Node {
   const { icon } = row
+  if (icon.type === "dot") return dot(icon.color)
+  if (icon.type === "cover") {
+    const cover = picture(icon.src)
+    cover.className = "row__cover"
+    return cover
+  }
   if (icon.type === "glyph") return glyph(icon.name)
   if (icon.type === "face") return picture(icon.src)
   const src = icons.get(icon.id)
   return src ? picture(src) : document.createTextNode("")
+}
+
+/** For a pointer. musicKeys tells a screen reader the keys that do the same. */
+function musicButtons(music: NowPlaying): HTMLElement {
+  const box = element("span", "music")
+  box.setAttribute("aria-hidden", "true")
+  for (const command of offered(music)) {
+    const button = element("button", "music__button")
+    button.type = "button"
+    button.tabIndex = -1
+    button.dataset.music = command
+    button.title = commandTitle(command, music)
+    const on =
+      (command === "shuffle" && music.shuffle) ||
+      (command === "repeat" && music.repeat !== "off")
+    button.classList.toggle("is-on", !!on)
+    button.append(glyph(commandGlyph(command, music)))
+    box.append(button)
+  }
+  return box
 }
 
 function build() {
@@ -193,6 +248,10 @@ function build() {
     node.addEventListener("mousedown", (event) => event.preventDefault())
     return node
   }
+  const scope = element("button", "scope")
+  scope.type = "button"
+  scope.title = "Choose where to look"
+  scope.addEventListener("mousedown", (event) => event.preventDefault())
   const mic = button("Speak a prompt", "mic")
   const live = button("Start Live Mode", "live")
   const quote = element("div", "quote")
@@ -209,13 +268,16 @@ function build() {
   notice.setAttribute("role", "status")
   const hints = element("div", "foot__hints")
   const foot = element("footer", "foot")
-  foot.append(notice, hints)
+  const who = element("div", "foot__who")
+  foot.append(scope, notice, who, hints)
   document.body.append(bar, quote, attachments, list, foot)
   return {
     input,
     field,
     bar,
     foot,
+    scope,
+    who,
     mark,
     mic,
     live,
@@ -236,8 +298,10 @@ function run(ui: Elements) {
     ui.notice.textContent = text
   }
 
+  /** Enter without looking opens an agent, as it does when nothing plays. */
+  const firstRow = () => rows.find((row) => !row.music) ?? rows[0]
   const selectedRow = () =>
-    rows.find((row) => row.key === state.selected) ?? rows[0]
+    rows.find((row) => row.key === state.selected) ?? firstRow()
 
   /** On an untouched bar, Tab keeps meaning "Send to a chat". */
   const tabOf = (row: Row | undefined): Row["tab"] =>
@@ -255,9 +319,21 @@ function run(ui: Elements) {
     if (!selected) input.removeAttribute("aria-activedescendant")
     // Writing to an agent shows whose face will answer.
     const asking = selected?.action.type === "ask" && view.mode === "prompt"
+    const face = asking || view.mode === "chat"
+    const terminal = view.mode === "terminal"
     ui.mark.replaceChildren(
-      asking || view.mode === "chat" ? rowIcon(selected) : glyph("search")
+      face ? rowIcon(selected) : glyph(terminal ? "terminal" : "search")
     )
+    const agentId =
+      selected?.action.type === "ask"
+        ? selected.action.agentId
+        : selected?.action.type === "open-agent"
+          ? selected.action.id
+          : null
+    const account = state.snapshot?.agents.find(
+      ({ id }) => id === agentId
+    )?.account
+    ui.who.textContent = account ? `As ${account}` : ""
     const verb = !selected
       ? ""
       : selected.action.type === "ask" ||
@@ -276,9 +352,12 @@ function run(ui: Elements) {
               ? "Open"
               : selected.action.type === "copy"
                 ? "Copy"
-                : selected.action.type === "run"
+                : selected.action.type === "run" ||
+                    selected.action.type === "run-typed"
                   ? "Run"
-                  : "Choose"
+                  : selected.action.type === "music" && state.music
+                    ? commandTitle(selected.action.command, state.music)
+                    : "Choose"
     const hint = (key: string, text: string) => {
       const node = element("span")
       node.append(element("kbd", "", key), document.createTextNode(text))
@@ -289,14 +368,21 @@ function run(ui: Elements) {
     if (selected?.action.type === "open-agent") hints.push(hint("→", "Write"))
     if (selected?.action.type === "run" && !selected.action.terminal)
       hints.push(hint("⌥↵", `Run in ${state.settings.terminal}`))
+    const music = selected?.music
+    if (music && !input.value && (music.next || music.previous))
+      hints.push(hint("←→", "Skip"))
     if (view.mode === "prompt") hints.push(hint("↑↓", "Pick agent"))
     if (selected?.action.type === "open-profile")
       hints.push(hint("⌘E", "Nickname"))
-    if (view.mode === "pick" || view.mode === "profiles")
+    if (view.mode === "search" && !input.value && !state.selected)
+      hints.push(hint("!", "Terminal"))
+    if (["pick", "profiles", "scopes"].includes(view.mode))
       hints.push(hint("esc", "Back"))
     else if (tab) {
       // Not said twice when Enter does the same.
       if (tab.action !== selected?.action) hints.push(hint("⇥", tab.label))
+    } else if (state.scope) {
+      // Chats in other apps are not in a scope.
     } else if (view.mode === "chat") hints.push(hint("⇥", "Change chat"))
     else if (view.mode === "prompt" || !input.value)
       hints.push(hint("⇥", "Send to a chat"))
@@ -304,8 +390,28 @@ function run(ui: Elements) {
     ui.hints.replaceChildren(...hints)
   }
 
+  const drawScope = () => {
+    const { scope } = state
+    ui.scope.hidden = !scope && state.scopes.length === 0
+    ui.scope.replaceChildren(
+      dot(scope?.color ?? null),
+      element("span", "scope__name", scope?.name ?? "Everywhere"),
+      element("kbd", "", "⌘K")
+    )
+    ui.scope.setAttribute(
+      "aria-label",
+      `Looking in ${scope?.name ?? "every space"}. Change`
+    )
+    ui.scope.setAttribute("aria-expanded", String(state.scoping !== null))
+    document.body.dataset.color = scope?.color ?? ""
+  }
+
   const draw = () => {
+    drawScope()
     view = buildView({
+      scope: state.scope,
+      scoping: state.scoping !== null,
+      scopes: state.scopes,
       text: input.value,
       asking: state.asking,
       settingsOpen: state.settingsOpen,
@@ -317,6 +423,7 @@ function run(ui: Elements) {
       to: state.to,
       chats: state.chats,
       openChats: state.openChats,
+      openLists: state.openLists,
       apps: state.apps,
       profiles: state.profiles,
       profileStep: state.profileSteps.at(-1)?.step ?? null,
@@ -330,9 +437,11 @@ function run(ui: Elements) {
       spotlight: state.spotlight,
       commands: state.commands,
       runs: state.runs,
+      music: state.music,
       now: Date.now(),
     })
     rows = view.groups.flatMap((group) => group.rows)
+    ui.bar.classList.toggle("is-terminal", view.mode === "terminal")
     const picking = state.to?.step === "pick"
     if (!picking && !lookingForChats()) doneListing()
     ui.quote.textContent = picking ? state.message : ""
@@ -365,7 +474,14 @@ function run(ui: Elements) {
                 row.badge.text
               )
             )
-          if (row.kind) node.append(element("span", "row__kind", row.kind))
+          if (row.music) {
+            node.append(musicButtons(row.music))
+            node.setAttribute(
+              "aria-description",
+              musicKeys(row.music, !!input.value)
+            )
+          } else if (row.kind)
+            node.append(element("span", "row__kind", row.kind))
           box.append(node)
         }
         return box
@@ -387,13 +503,29 @@ function run(ui: Elements) {
         )
       )
     }
+    if (view.mode === "terminal" && rows.length === 0)
+      ui.list.append(
+        element(
+          "div",
+          "empty",
+          `Type a command to run in ${state.settings.terminal}`
+        )
+      )
     if (view.mode === "profiles" && rows.length === 0 && input.value)
       ui.list.append(element("div", "empty", "No profile by that name"))
+    if (view.mode === "scopes" && rows.length === 0)
+      ui.list.append(element("div", "empty", "No space by that name"))
+    const looking = view.mode === "search" || view.mode === "prompt"
+    if (looking && state.scope && rows.length === 0)
+      ui.list.append(
+        element("div", "empty", `No agents found in ${state.scope.name}`)
+      )
     highlight(false)
   }
 
   const placeholder = () => {
-    const { to } = state
+    const { to, scope } = state
+    if (state.scoping !== null) return "Choose where to look"
     if (state.settingsOpen) return "Choose a shortcut"
     if (state.dictation !== "off") return "Listening…"
     const step = state.profileSteps.at(-1)?.step
@@ -409,7 +541,9 @@ function run(ui: Elements) {
       ? [`Message ${row?.title ?? "Ditto"}`, row?.kind]
           .filter(Boolean)
           .join(" in ")
-      : "Search apps, agents and people, or ask Ditto"
+      : scope
+        ? `Search or ask in ${scope.name}`
+        : "Search apps, agents and people, or ask Ditto"
   }
 
   /** The window's size once it has grown, and the screen it can grow into. */
@@ -484,12 +618,14 @@ function run(ui: Elements) {
     clearTimeout(searchTimer)
     clearTimeout(nameTimer)
     const query = normalizeQuery(input.value)
-    if (state.profileSteps.length) return
+    if (state.profileSteps.length || state.scoping !== null) return
     if (state.to) {
       if (state.to.step === "pick")
         searchTimer = setTimeout(() => void findChats(), 120)
       return
     }
+    // A command can hold a password. It stays on this Mac.
+    if (view.mode === "terminal") return
     // Names answer at once; Ditto's own search follows when typing pauses.
     if (query.length >= 2 && query.length <= 64)
       searchTimer = setTimeout(() => void invoke("search", query), 120)
@@ -501,9 +637,12 @@ function run(ui: Elements) {
   /** What is typed in the main search may be, or become, someone's name. */
   const lookingForChats = () =>
     !state.to &&
+    !state.scope &&
+    state.scoping === null &&
     !state.asking &&
     !state.settingsOpen &&
     !state.profileSteps.length &&
+    typedCommand(input.value) === null &&
     (couldBeName(input.value) || normalizeQuery(input.value).length === 1)
 
   /** Ditto keeps its chat list fresh only while the bar is looking for one. */
@@ -587,6 +726,49 @@ function run(ui: Elements) {
     while (state.profileSteps.length) leaveProfiles()
   }
 
+  const closeScopes = () => {
+    if (state.scoping === null) return
+    input.value = state.scoping
+    state.scoping = null
+    state.selected = null
+    edited()
+  }
+  const openScopes = () => {
+    if (state.scoping !== null) return closeScopes()
+    if (state.sending || state.dictation !== "off" || ui.scope.hidden) return
+    while (state.to?.step === "pick") back()
+    closeProfiles()
+    state.settingsOpen = false
+    state.scoping = input.value
+    state.selected = `scope:${state.scope?.id ?? EVERYWHERE}`
+    input.value = ""
+    draw()
+    fit()
+    highlight(true)
+  }
+  /** What is written stays, and goes to the new place's main agent. */
+  const setScope = (id: string) => {
+    if (state.sending) return
+    closeScopes()
+    closeProfiles()
+    while (state.to?.step === "pick") back()
+    const scope = state.scopes.find((one) => one.id === id) ?? null
+    if (scope?.id === state.scope?.id) return
+    state.scope = scope
+    state.to = null
+    state.asking = false
+    state.selected = null
+    state.results = []
+    state.resultsQuery = ""
+    edited()
+  }
+  /** Who a message goes to when nobody was picked. */
+  const defaultAgent = (): string | null =>
+    state.scope
+      ? state.scope.main || null
+      : (agentsIn(state.snapshot?.agents ?? [], null).find(({ main }) => main)
+          ?.id ?? null)
+
   const drawFiles = () => {
     ui.attachments.replaceChildren(
       ...files.map((attached) => {
@@ -615,6 +797,7 @@ function run(ui: Elements) {
 
   const attach = async (picked: File[]) => {
     if (state.sending) return
+    closeScopes()
     closeProfiles()
     for (const file of picked) {
       if (files.length >= MAX_FILES) {
@@ -654,6 +837,7 @@ function run(ui: Elements) {
     input.readOnly = false
     state.sending = null
     state.profileSteps = []
+    state.scoping = null
     state.to = null
     doneListing()
     state.message = ""
@@ -688,6 +872,7 @@ function run(ui: Elements) {
   const toggleDictation = () => {
     if (state.sending) return
     input.focus()
+    closeScopes()
     // What is said is the message, not the name of a chat.
     while (state.to?.step === "pick") back()
     closeProfiles()
@@ -740,6 +925,11 @@ function run(ui: Elements) {
     const problem = chat && chatProblem(chat, text, sizes)
     if (problem) {
       say(problem)
+      return
+    }
+    // Without an agent it would go to the Space that is open in Ditto.
+    if (state.scope && !agentId) {
+      say(`Choose an agent in ${state.scope.name}`)
       return
     }
     const actionId = attemptId(chat, text)
@@ -831,6 +1021,20 @@ function run(ui: Elements) {
     fit()
   }
 
+  const writeInApp = (
+    app: LauncherApp,
+    target: OpenChatTarget | undefined,
+    text: string
+  ) => {
+    // One that was found by name is picked already, in the list it came from.
+    const list = target && state.openLists.find(({ appId }) => appId === app.id)
+    state.openChats = list ?? null
+    state.selected = target ? `open-chat:${target}` : null
+    show({ step: "open-chat", app }, text)
+    highlight(true)
+    void invoke("open-chats", app.id)
+  }
+
   const act = async (action: RowAction, inTerminal = false) => {
     if (state.sending) return
     const query = input.value
@@ -841,15 +1045,11 @@ function run(ui: Elements) {
         return ask(null, action.chat)
       case "write-open-chat":
         state.openChatSearch = query
-        state.openChats = null
-        show({ step: "open-chat", app: action.app }, "")
-        void invoke("open-chats", action.app.id)
+        writeInApp(action.app, action.target, "")
         return
       case "pick-open-chat":
         state.openChatSearch = ""
-        state.openChats = null
-        show({ step: "open-chat", app: action.app }, state.message)
-        void invoke("open-chats", action.app.id)
+        writeInApp(action.app, action.target, state.message)
         return
       case "send-open-chat":
         return sendOpenChat(action.app, action.target)
@@ -868,6 +1068,10 @@ function run(ui: Elements) {
         clear()
         await invoke("copy", action.text)
         return
+      case "music":
+        clear()
+        await invoke("music", action.command, true)
+        return
       case "open-app":
         clear()
         await invoke("open-app", action.id, query)
@@ -875,6 +1079,23 @@ function run(ui: Elements) {
       case "run":
         clear()
         await invoke("run", action.line, query, inTerminal || action.terminal)
+        return
+      case "run-typed":
+        if (!isRunnable(action.line)) {
+          say("That command can’t be run from here")
+          return
+        }
+        clear()
+        if (await invoke("run-typed", action.line)) return
+        // It didn't open, so what was typed comes back with the reason.
+        if (!input.value) {
+          const notice = ui.notice.textContent ?? ""
+          show(null, `!${action.line}`)
+          say(notice)
+        }
+        return
+      case "edit-command":
+        show(null, `!${action.line}`)
         return
       case "open-profile":
         clear()
@@ -898,7 +1119,10 @@ function run(ui: Elements) {
         return
       case "command":
         clear()
-        await invoke("command", action.command)
+        await invoke("command", action.command, action.agentId)
+        return
+      case "scope":
+        setScope(action.id)
         return
       case "settings":
         // What was typed was the search that found this row.
@@ -907,13 +1131,16 @@ function run(ui: Elements) {
         return
       case "shortcut": {
         const ok = await invoke("shortcut", action.accelerator)
-        say(ok ? "" : "Another app is using that shortcut")
+        say(ok ? "" : "That shortcut is already in use")
         return
       }
       case "keyboard-settings":
         await invoke("keyboard-settings")
     }
   }
+
+  /** From a button: the bar stays, to press another. */
+  const press = (command: MusicCommand) => void invoke("music", command, false)
 
   const move = (step: number) => {
     if (rows.length === 0) return
@@ -939,6 +1166,7 @@ function run(ui: Elements) {
       void invoke("dictation", "cancel")
       edited()
     } else if (state.sending) void invoke("hide")
+    else if (state.scoping !== null) closeScopes()
     else if (state.settingsOpen) {
       state.settingsOpen = false
       state.selected = null
@@ -971,10 +1199,16 @@ function run(ui: Elements) {
     const tab = tabOf(row)
     let handled = true
     // With a chat chosen, no key sends the message anywhere else.
-    if (event.key === "Enter" && command && !state.to && !step) {
-      const agents = state.snapshot?.agents ?? []
-      void ask(agents.find((agent) => agent.main)?.id ?? null)
-    } else if (event.key === "Enter" && !event.shiftKey) {
+    if (event.metaKey && event.key === "k") openScopes()
+    else if (
+      event.key === "Enter" &&
+      command &&
+      !state.to &&
+      !step &&
+      state.scoping === null
+    )
+      void ask(defaultAgent())
+    else if (event.key === "Enter" && !event.shiftKey) {
       if (!event.repeat && row) void act(row.action, event.altKey)
     } else if (event.key === "Escape") escape()
     else if (event.key === "ArrowDown") move(1)
@@ -990,6 +1224,14 @@ function run(ui: Elements) {
     )
       startAsking(row.action.id)
     else if (
+      (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
+      !input.value &&
+      !command &&
+      !event.shiftKey &&
+      row?.music
+    ) {
+      if (!event.repeat) press(event.key === "ArrowRight" ? "next" : "previous")
+    } else if (
       event.key === "ArrowRight" &&
       atEnd &&
       !command &&
@@ -1016,6 +1258,13 @@ function run(ui: Elements) {
     else if (
       (event.key === "Backspace" || event.key === "ArrowLeft") &&
       !input.value &&
+      state.scoping !== null
+    ) {
+      // Before what the picker lies over, such as a chat being written to.
+      if (!event.repeat) closeScopes()
+    } else if (
+      (event.key === "Backspace" || event.key === "ArrowLeft") &&
+      !input.value &&
       state.to
     )
       back()
@@ -1028,10 +1277,17 @@ function run(ui: Elements) {
       state.selected = null
       draw()
       fit()
-    } else if (event.metaKey && event.key === ",")
+    } else if (
+      event.key === "Backspace" &&
+      !input.value &&
+      !event.repeat &&
+      state.scope
+    )
+      setScope(EVERYWHERE)
+    else if (event.metaKey && event.key === ",")
       void act({ type: "command", command: "launcher-settings" })
     else if (event.metaKey && /^[1-9]$/.test(event.key)) {
-      const nth = rows[Number(event.key) - 1]
+      const nth = rows.filter((one) => !one.music)[Number(event.key) - 1]
       if (nth) void act(nth.action)
     } else if (event.key === "Tab") {
       // Focus stays in the field; the list is driven from here.
@@ -1044,6 +1300,12 @@ function run(ui: Elements) {
         if (step.step === "pick") move(1)
       } else if (tab) {
         void act(tab.action)
+      } else if (state.scoping !== null) {
+        move(1)
+      } else if (state.scope) {
+        // Chats in other apps are not in a scope.
+      } else if (view.mode === "terminal") {
+        // Nothing to complete, and a command is no message for a chat.
       } else if (state.to?.step !== "pick") pick(null)
       else if (row) void act(row.action)
     } else handled = false
@@ -1056,9 +1318,19 @@ function run(ui: Elements) {
     void attach(pasted)
   })
 
+  ui.scope.addEventListener("click", () => {
+    openScopes()
+    input.focus()
+  })
   ui.mic.addEventListener("click", toggleDictation)
   ui.live.addEventListener("click", () => {
-    void act({ type: "command", command: "live" })
+    // Without an agent it would start in the Space that is open in Ditto.
+    if (state.scope && !state.scope.main) {
+      say(`Live Mode needs a main agent in ${state.scope.name}`)
+      return
+    }
+    const agentId = state.scope?.main
+    void act({ type: "command", command: "live", agentId })
   })
 
   const rowAt = (event: Event) => {
@@ -1077,6 +1349,10 @@ function run(ui: Elements) {
   ui.list.addEventListener("click", (event) => {
     const row = rowAt(event)
     if (!row) return
+    const button = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-music]"
+    )
+    if (button) return press(button.dataset.music as MusicCommand)
     state.selected = row.key
     void act(row.action)
   })
@@ -1143,11 +1419,7 @@ function run(ui: Elements) {
       )
     } else if (phase === "done" && send) {
       const row = rows.find((candidate) => candidate.key === chosen)
-      void ask(
-        row?.action.type === "ask"
-          ? row.action.agentId
-          : (state.snapshot?.agents.find((agent) => agent.main)?.id ?? null)
-      )
+      void ask(row?.action.type === "ask" ? row.action.agentId : defaultAgent())
     }
   }
 
@@ -1159,6 +1431,10 @@ function run(ui: Elements) {
           state.apps = message.apps
           state.profiles = message.profiles
           state.snapshot = message.snapshot
+          state.scopes = message.scopes
+          state.scope =
+            message.scopes.find(({ id }) => id === state.scope?.id) ??
+            state.scope
           // Signed out: the last account's chats must not linger either.
           if (!message.snapshot) state.chats = NO_CHATS
           state.usage = message.usage
@@ -1172,6 +1448,10 @@ function run(ui: Elements) {
         case "icons":
           for (const [id, src] of Object.entries(message.icons))
             icons.set(id, src)
+          draw()
+          break
+        case "music":
+          state.music = message.music
           draw()
           break
         case "results":
@@ -1207,7 +1487,18 @@ function run(ui: Elements) {
           // Another chat may be open by the time the bar is back.
           state.openChats = null
           break
+        case "scope":
+          if (state.scope?.id === message.scope) void invoke("hide")
+          else setScope(message.scope)
+          break
         case "shown":
+          // The plain shortcut goes on with what was left in the bar.
+          if (
+            message.scope !== null &&
+            (message.scope !== EVERYWHERE ||
+              !(input.value || files.length || state.to || state.asking))
+          )
+            setScope(message.scope)
           void findChats()
           if (state.to?.step === "open-chat")
             void invoke("open-chats", state.to.app.id)
@@ -1224,7 +1515,12 @@ function run(ui: Elements) {
           )
           draw()
           break
+        case "open-lists":
+          state.openLists = message.lists
+          draw()
+          break
         case "reset":
+          state.scope = null
           clear()
           break
         case "dictation":
@@ -1248,6 +1544,17 @@ function run(ui: Elements) {
           state.to =
             prompt.chat && !mixed ? { step: "chat", chat: prompt.chat } : null
           state.found = ""
+          closeScopes()
+          // Back to where that agent is, so trying again sends it there.
+          if (
+            prompt.agentId
+              ? !agentsIn(state.snapshot?.agents ?? [], state.scope).some(
+                  ({ id }) => id === prompt.agentId
+                ) && state.scope?.main !== prompt.agentId
+              : state.scope
+          )
+            state.scope =
+              state.scopes.find(({ main }) => main === prompt.agentId) ?? null
           state.asking = prompt.agentId !== null
           state.settingsOpen = false
           input.value = typed ? `${prompt.text} ${typed}` : prompt.text

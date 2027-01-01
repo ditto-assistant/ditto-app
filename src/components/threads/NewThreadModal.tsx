@@ -26,7 +26,7 @@ import { isConnectionError, toUserFacingError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { msg, T, useT, Var } from "@/i18n"
-import { ThoughtTrainSeedItem } from "@/api/sessions"
+import { ThoughtTrainSeedItem, UpdateSessionParams } from "@/api/sessions"
 import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
 import {
   createNoteEdits,
@@ -163,6 +163,7 @@ export function NewThreadModal() {
     activeThreadId,
     createThread,
     updateThread,
+    readThreadMetadata,
     editingSession,
     setEditingSession,
     setActiveThreadId,
@@ -254,6 +255,10 @@ export function NewThreadModal() {
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
   const noteEdits = createNoteEdits()
   const [isSaving, setIsSaving] = createSignal(false)
+  // Saves the model picked in AgentModelField; null while none waits.
+  const [saveModel, setSaveModel] = createSignal<(() => Promise<void>) | null>(
+    null
+  )
   const [searchTerm, setSearchTerm] = createSignal("")
   const [noteText, updateNoteText] = createSignal("")
   const [noteNeedsAction, setNoteNeedsAction] = createSignal(false)
@@ -320,7 +325,8 @@ export function NewThreadModal() {
     !isEditingChat() &&
     agentNameTooLong(title()) &&
     !(isEditing() && title().trim() === savedFields().title)
-  const hasUnsavedEdits = () => {
+  const hasUnsavedEdits = () => !!saveModel() || hasEditsBesidesModel()
+  const hasEditsBesidesModel = () => {
     if (!isEditing()) return true
     const saved = savedFields()
     if (title().trim() !== saved.title) return true
@@ -600,6 +606,7 @@ export function NewThreadModal() {
     setAvatarCustomized(false)
     setCreateWithoutName(false)
     setFailure(null)
+    setSaveModel(null)
     setMatchedAgentId(null)
     setCapabilityDialog(null)
     setEditorKgID(undefined)
@@ -698,6 +705,7 @@ export function NewThreadModal() {
       if (!finishNotes(notes())) return
       flush()
     }
+    const onlyModelChanged = !hasEditsBesidesModel()
     const editing = isEditing()
     const editingChat = isEditingChat()
     // Saving disables the form, which drops focus from the control in use.
@@ -742,6 +750,22 @@ export function NewThreadModal() {
         assertCurrent()
         const items = allItems()
         let ttId = thoughtTrainId()
+        const saved = savedFields()
+        const detailsChanged = details() !== saved.details
+        const contextChanged = () =>
+          ttId !== (session.metadata?.thought_train_id ?? null)
+        // Another tab, or the agent itself, may have changed the agent since
+        // this editor opened. PATCH replaces the metadata, so build on what is
+        // stored now, not on the copy the editor opened with (DITTO-5182).
+        const stored =
+          detailsChanged || contextChanged() || (!ttId && items.length > 0)
+            ? await readThreadMetadata(session.id)
+            : undefined
+        assertCurrent()
+        if (!ttId && typeof stored?.thought_train_id === "number") {
+          ttId = stored.thought_train_id
+          setThoughtTrainId(ttId)
+        }
         const trainURL = `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
 
         // Keep successful steps in local state so a retry does not duplicate
@@ -827,30 +851,41 @@ export function NewThreadModal() {
           }
         }
         assertCurrent()
-        const detailsChanged =
-          details() !== (session.metadata?.description ?? "")
-        const contextChanged =
-          ttId !== (session.metadata?.thought_train_id ?? null)
-        await updateThread(session.id, {
-          title: title().trim() || undefined,
-          allowedTools: toolMode() === "all" ? [] : selectedTools(),
-          ...(detailsChanged || contextChanged
+        const linkTrain =
+          !!ttId && contextChanged() && ttId !== stored?.thought_train_id
+        // The server keeps the stored tool list unless `allowedTools` is sent,
+        // so an older copy must not travel along in the metadata.
+        const { allowed_tools: _allowedTools, ...storedMetadata } = stored ?? {}
+        const changes: UpdateSessionParams = {
+          ...(title().trim() !== saved.title ? { title: title().trim() } : {}),
+          ...(!sameSet(currentTools(), saved.tools)
+            ? { allowedTools: currentTools() }
+            : {}),
+          ...(detailsChanged || linkTrain
             ? {
                 metadata: {
-                  ...session.metadata,
-                  description: details(),
-                  ...(ttId ? { thought_train_id: ttId } : {}),
+                  ...storedMetadata,
+                  ...(detailsChanged ? { description: details() } : {}),
+                  ...(linkTrain ? { thought_train_id: ttId } : {}),
                 },
               }
             : {}),
+        }
+        if (Object.keys(changes).length > 0)
+          await updateThread(session.id, changes)
+        // Saved from here on: if the avatar or model fails below, discarding
+        // must not claim to undo these.
+        setSavedFields({
+          title: title().trim(),
+          details: details(),
+          tools: currentTools(),
         })
         let avatarSaveFailed = false
         const targetAgentId = matchedAgentId()
         if (avatarChanged() && targetAgentId) {
           try {
             // Backend PATCH /api/v5/chat-agents/{id} materializes virtual Main
-            // (personal and owned Spaces) idempotently, and updateThread above
-            // already touched the session row.
+            // (personal and owned Spaces) idempotently.
             const avatarResult = await updateChatAgent(
               targetAgentId,
               { avatar: { color: avatarColor(), shape: avatarShape() } },
@@ -872,11 +907,35 @@ export function NewThreadModal() {
           }
         }
         assertCurrent()
+        let modelError: unknown
+        try {
+          await saveModel()?.()
+        } catch (error) {
+          modelError = error ?? new Error("Could not save agent model")
+          console.warn("[agentModel]", error)
+        }
+        assertCurrent()
 
         track("threads", {
           action: "update",
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
+        if (modelError) {
+          // The picked model stays, so Save changes tries it again.
+          showSaveFailure(
+            t(
+              avatarSaveFailed
+                ? msg(
+                    "Saved agent details, but couldn’t update the avatar or model"
+                  )
+                : onlyModelChanged
+                  ? msg("Couldn't change this agent's model")
+                  : msg("Saved agent details, but couldn’t change the model")
+            ),
+            toUserFacingError(modelError, t).message
+          )
+          return
+        }
         if (avatarSaveFailed) {
           showSaveFailure(
             t(msg("Saved agent details, but couldn’t update the avatar"))
@@ -1580,6 +1639,7 @@ export function NewThreadModal() {
                       threadId={session().id}
                       kgId={activeKgID() ?? ""}
                       leave={requestClose}
+                      onPendingChange={(save) => setSaveModel(() => save)}
                       onMoved={() => {
                         const movedAgentId =
                           sessionAgentId(session()) || session().id

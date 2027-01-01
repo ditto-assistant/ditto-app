@@ -63,6 +63,67 @@ body.is-dropping {
   width: 28px;
   height: 28px;
 }
+.scope[hidden] {
+  display: none;
+}
+[data-color="teal"] {
+  --accent: light-dark(oklch(58% 0.1 200), oklch(80% 0.12 200));
+}
+[data-color="violet"] {
+  --accent: light-dark(oklch(54% 0.2 293), oklch(72% 0.16 293));
+}
+[data-color="amber"] {
+  --accent: light-dark(oklch(62% 0.13 80), oklch(82% 0.14 83));
+}
+[data-color="pink"] {
+  --accent: light-dark(oklch(58% 0.19 350), oklch(74% 0.16 350));
+}
+[data-color="green"] {
+  --accent: light-dark(oklch(56% 0.14 152), oklch(78% 0.16 152));
+}
+[data-color="blue"] {
+  --accent: light-dark(oklch(55% 0.17 255), oklch(72% 0.14 255));
+}
+[data-color="orange"] {
+  --accent: light-dark(oklch(60% 0.17 45), oklch(76% 0.15 50));
+}
+body[data-color]:not([data-color=""]) {
+  border-color: var(--accent);
+}
+body[data-color]:not([data-color=""]) .bar {
+  background: color-mix(in oklab, var(--accent) 24%, var(--canvas));
+}
+.scope {
+  flex: none;
+  height: 28px;
+  max-width: 220px;
+  margin-left: -8px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+}
+.scope:hover,
+.scope[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--raised);
+}
+.scope__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--muted);
+  border-radius: 50%;
+}
+.dot[data-color] {
+  background: var(--accent);
+}
 /* The text is already laid out at its full size, and shows as this grows. */
 .bar__field {
   flex: 1;
@@ -91,6 +152,10 @@ textarea {
   scrollbar-width: thin;
   scrollbar-color: var(--rule) transparent;
   app-region: no-drag;
+}
+.is-terminal textarea {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 18px;
 }
 textarea::placeholder {
   color: var(--muted);
@@ -254,6 +319,41 @@ button:focus-visible {
   color: var(--muted);
   font-size: 12px;
 }
+.row__icon .row__cover {
+  object-fit: cover;
+  border-radius: 6px;
+}
+.music {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.music__button {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.music__button:hover {
+  color: var(--ink);
+  background: var(--raised);
+}
+.music__button.is-on {
+  color: var(--ink);
+}
+.music__button.is-on::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  border-radius: 50%;
+}
 .foot {
   flex: none;
   display: flex;
@@ -272,8 +372,30 @@ button:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.foot kbd {
+.foot__who {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A notice needs the room, and names the place itself. */
+.foot__notice:not(:empty) + .foot__who {
+  display: none;
+}
+/* Still there for screen readers, which announce what appears in it. */
+.foot__notice:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.foot__hints {
+  margin-left: auto;
+}
+.foot__hints kbd {
   margin-right: 5px;
+}
+.foot kbd {
   font: inherit;
   font-weight: 600;
   color: var(--ink);

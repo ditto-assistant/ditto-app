@@ -65,6 +65,7 @@ import {
   untrack,
 } from "solid-js"
 import { Dynamic } from "@solidjs/web"
+import { forgetStoredWorkbook } from "@/components/workbook/workbookDrafts"
 import { forgetRecentFile } from "@/lib/recentFiles"
 import { toast, type ToastId } from "@/lib/toast"
 import {
@@ -914,6 +915,10 @@ const isAppProjectArtifact = (artifact: AgentArtifact) => {
   return meta?.projectType === "app"
 }
 
+const canSmartNameArtifact = (artifact: AgentArtifact) =>
+  artifactActionCapabilities(artifact).canSmartName &&
+  !isAppProjectArtifact(artifact)
+
 const projectDirForArtifact = (artifact: AgentArtifact) => {
   const meta = artifact.metadata as Record<string, unknown> | undefined
   return typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
@@ -1010,13 +1015,24 @@ export const nextImageEditVersionsForSelection = (
     : [artifact]
 }
 
-const getBookmarkTitle = (artifact: AgentArtifact) =>
-  truncateText(
-    metadataString(artifact, "userMessage") ||
-      metadataString(artifact, "assistantMessage") ||
-      artifact.title,
-    64
-  ) || "Saved conversation"
+/**
+ * The bookmark's own title comes first: it starts as the message and a rename
+ * changes only it. The server falls back to the conversation id for an untitled
+ * bookmark, which says nothing, so the message is shown then.
+ */
+export const getBookmarkTitle = (artifact: AgentArtifact) => {
+  const title = artifact.title.trim()
+  const named = title !== metadataString(artifact, "conversationId")
+  return (
+    truncateText(
+      (named && title) ||
+        metadataString(artifact, "userMessage") ||
+        metadataString(artifact, "assistantMessage") ||
+        title,
+      64
+    ) || "Saved conversation"
+  )
+}
 
 const getBookmarkPreview = (artifact: AgentArtifact) =>
   truncateText(
@@ -2323,6 +2339,19 @@ export const canBeginHippiusPublish = (options: {
   hasNativeArtifact: boolean
 }) => !options.loading || options.hasNativeArtifact
 
+/** Room for Smart name, a readable path and the document tools side by side. */
+const VIEWER_HEADER_ONE_LINE_WIDTH = 760
+
+/** A 404 with nothing loaded. Content already on screen may hold unsaved edits. */
+export const artifactSelectionIsGone = (options: {
+  error: unknown
+  isFetching: boolean
+  hasContent: boolean
+}) =>
+  !options.isFetching &&
+  !options.hasContent &&
+  hasErrorStatus(options.error, 404)
+
 export type LoadableQueryData<T> = {
   isLoading: boolean
   isPending: boolean
@@ -2975,8 +3004,14 @@ export const HippiusBucketArtifactViewer: Component<{
     !isHtmlWrappedArtifact(artifact, draftContent())
   const activeViewMode = (artifact: AgentArtifact): ViewMode =>
     shouldAutoEditArtifact(artifact) ? "edit" : viewMode()
+  // The draft is filled by an effect whose writes can be held while a fetch
+  // runs. Until then it is empty or still holds the previous file.
+  const draftIsLoaded = () =>
+    !!props.artifact && loadedSignature().startsWith(`${props.artifact.id}:`)
   const isDirty = () =>
-    !!actionArtifact()?.editable && draftContent() !== savedContent()
+    !!actionArtifact()?.editable &&
+    draftIsLoaded() &&
+    draftContent() !== savedContent()
   const isSaving = () => updateContent.isPending
   const canStartEdit = () =>
     !!props.artifact &&
@@ -3006,6 +3041,7 @@ export const HippiusBucketArtifactViewer: Component<{
       toast.error(t(msg("Cannot save a truncated file")))
       return
     }
+    const viewedId = props.artifact?.id ?? artifact.id
     try {
       const updated = await updateContent.mutate({
         agentId: artifact.agentId,
@@ -3016,7 +3052,7 @@ export const HippiusBucketArtifactViewer: Component<{
       })
       props.onSaved(updated, draftContent())
       setLoadedSignature(
-        `${updated.id}:${updated.revision}:${draftContent().length}`
+        `${viewedId}:${updated.revision}:${draftContent().length}`
       )
     } catch (error) {
       console.error("Failed to save Hippius artifact:", error)
@@ -3537,7 +3573,10 @@ export const HippiusBucketArtifactViewer: Component<{
                     <ArtifactBody
                       artifact={artifact()}
                       contentArtifact={actionArtifact()}
-                      readLoading={bodyLoading() && !draftContent()}
+                      readLoading={
+                        (bodyLoading() && !draftContent()) ||
+                        (!props.loading && !draftIsLoaded())
+                      }
                       readError={props.error}
                       viewMode={activeViewMode(artifact())}
                       content={draftContent()}
@@ -4522,6 +4561,12 @@ export const ArtifactsWorkspace: Component<{
     string | null
   >(null)
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
+  // The file whose text is in the draft. The draft is filled by an effect, and
+  // Solid holds those writes while a fetch is running, so for a while after a
+  // file is selected the draft is still empty or still holds the previous file.
+  const [draftLoadedArtifactId, setDraftLoadedArtifactId] = createSignal<
+    string | null
+  >(null)
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
   const [draftBaseRevision, setDraftBaseRevision] = createSignal(0)
   // Set when an autosave fails with a 409 revision conflict (someone else
@@ -4659,6 +4704,9 @@ export const ArtifactsWorkspace: Component<{
       // don't run the file-artifact infinite query for it. That's what used to
       // page through every project file (per agent) and spam /artifacts.
       enabled: () => filter() !== "projects" && !isHippiusWorkspace(),
+      // Files sent in chat reach the list without a change made here, so
+      // opening the window or a tab always checks for them.
+      staleTime: 0,
     }
   )
   const isAllConversationsList = () =>
@@ -4803,6 +4851,13 @@ export const ArtifactsWorkspace: Component<{
     if (read?.artifact.id !== selectedArtifactId()) return null
     return read
   }
+  // The window reopens on the file it last showed, which may be deleted since.
+  const selectionIsGone = () =>
+    artifactSelectionIsGone({
+      error: readQuery.error,
+      isFetching: readQuery.isFetching,
+      hasContent: !!selectedRead(),
+    })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
     const read = selectedRead()
@@ -5106,6 +5161,8 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
+    // Save what was just typed before the draft turns to the next file.
+    if (artifact.id !== selectedArtifactId()) flushAutosave()
     preserveListScroll(() => {
       if (shouldTrack) {
         track("artifacts", { action: "select", type: artifact.artifactType })
@@ -5771,6 +5828,11 @@ export const ArtifactsWorkspace: Component<{
   // Conflicts are per-artifact: switching files clears any pending banner.
   const conflictArtifactKey = createMemo(() => selectedArtifactId())
 
+  const draftIsLoaded = () => {
+    const id = selectedArtifactId()
+    return !!id && draftLoadedArtifactId() === id
+  }
+
   const currentDraftSignature = () => {
     const artifact = selectedArtifact()
     if (!artifact) return ""
@@ -5800,6 +5862,7 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const isDirty = () =>
+    draftIsLoaded() &&
     (contentIsDirty() || metadataIsDirty()) &&
     currentDraftSignature() !== lastSavedDraftSignature()
   const isSaving = () => updateContent.isPending || renameArtifact.isPending
@@ -6054,6 +6117,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftPath(read.artifact.path)
       setDraftContent(read.content)
       setDraftSourceArtifactId(read.artifact.id)
+      setDraftLoadedArtifactId(read.artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
       setDraftBaseRevision(read.revision)
@@ -7020,6 +7084,9 @@ ${instruction}`
     void handleSave({ auto: true })
   }
 
+  // Closing the window within the autosave delay must not drop the last words.
+  onCleanup(() => flushAutosave())
+
   const navigateBackToBrowser = () => {
     flushAutosave()
     setWorkspaceScreen("browser")
@@ -7138,7 +7205,10 @@ ${instruction}`
       if (!artifactWriteTargetStillActive(writeTarget)) return
       try {
         await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
-        if (uid) forgetRecentFile(uid, writeTarget.kgID, artifact)
+        if (uid) {
+          forgetRecentFile(uid, writeTarget.kgID, artifact)
+          void forgetStoredWorkbook(uid, writeTarget.kgID, artifact.id)
+        }
         deleted++
       } catch {
         // continue deleting remaining files
@@ -8346,6 +8416,20 @@ ${instruction}`
     </aside>
   )
 
+  const [viewerHeaderIsNarrow, setViewerHeaderIsNarrow] = createSignal(false)
+  let viewerHeaderObserver: ResizeObserver | undefined
+  onCleanup(() => viewerHeaderObserver?.disconnect())
+  const watchViewerHeaderWidth = (header: HTMLElement) => {
+    if (typeof ResizeObserver === "undefined") return
+    viewerHeaderObserver?.disconnect()
+    viewerHeaderObserver = new ResizeObserver(([entry]) =>
+      setViewerHeaderIsNarrow(
+        entry.contentRect.width < VIEWER_HEADER_ONE_LINE_WIDTH
+      )
+    )
+    viewerHeaderObserver.observe(header)
+  }
+
   const viewerPane = (className = "") => (
     <section
       class={cn(
@@ -8402,7 +8486,10 @@ ${instruction}`
           >
             <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
               <Show
-                when={readQuery.error}
+                when={
+                  readQuery.error &&
+                  !(selectionIsGone() && artifactsQuery.isFetching)
+                }
                 fallback={
                   <>
                     <Loader2 class="h-5 w-5 animate-spin" />
@@ -8467,16 +8554,27 @@ ${instruction}`
             artifactAssistantBusy() ||
             (isDocxArtifact(artifact) && artifactAssistantDocxJobRunning())
           const artifactBodyReadLoading = () =>
-            readQuery.isLoading || (readQuery.isFetching && !selectedRead())
+            readQuery.isLoading ||
+            (readQuery.isFetching && !selectedRead()) ||
+            (!!selectedRead() && !draftIsLoaded())
           const artifactAssistantEmptyText = () =>
             isImageArtifact(artifact)
               ? t(msg("Ask Ditto to edit this image"))
               : t(msg("Ask Ditto to edit this file"))
+          // Smart name, the path and the document tools don't fit on one line
+          // in a narrow pane, so the tools move to a second line there.
+          const wrapsHeader = () =>
+            viewerHeaderIsNarrow() &&
+            !isSidebarContext() &&
+            !isReaderMode() &&
+            shouldShowDocumentChrome(artifact, draftContent())
           return (
             <>
               <div
+                ref={watchViewerHeaderWidth}
                 class={cn(
                   "flex shrink-0 border-b border-border/70 px-3 py-0 md:h-[52px] md:items-center md:px-4",
+                  wrapsHeader() && "md:h-auto md:py-2",
                   isSidebarContext() &&
                     "md:h-auto md:min-h-[88px] md:items-stretch md:py-2"
                 )}
@@ -8484,6 +8582,7 @@ ${instruction}`
                 <div
                   class={cn(
                     "flex min-h-0 min-w-0 flex-1 flex-col items-stretch gap-1 md:flex-row md:items-center md:gap-4",
+                    wrapsHeader() && "md:flex-col md:items-stretch md:gap-1",
                     isSidebarContext() &&
                       "md:flex-col md:items-stretch md:gap-2"
                   )}
@@ -8494,7 +8593,14 @@ ${instruction}`
                       isSidebarContext() && "md:w-full"
                     )}
                   >
-                    <div class="flex min-w-0 flex-1 items-center gap-2 text-[11px] leading-4 text-muted-foreground">
+                    <div
+                      class={cn(
+                        "flex items-center gap-2 text-[11px] leading-4 text-muted-foreground",
+                        shouldShowDocumentChrome(artifact, draftContent())
+                          ? "shrink-0"
+                          : "min-w-0 flex-1"
+                      )}
+                    >
                       <Show when={usesSinglePaneFlow() && !isReaderMode()}>
                         <Button
                           size="sm"
@@ -8535,7 +8641,7 @@ ${instruction}`
                         when={
                           isGraphWritable() &&
                           !isReaderMode() &&
-                          !isAppProjectArtifact(artifact)
+                          canSmartNameArtifact(artifact)
                         }
                       >
                         <SmartNameArtifactButton
@@ -9031,7 +9137,7 @@ ${instruction}`
                           when={
                             isGraphWritable() &&
                             !isReaderMode() &&
-                            !isAppProjectArtifact(artifact)
+                            canSmartNameArtifact(artifact)
                           }
                         >
                           <span class="md:hidden">
@@ -9149,7 +9255,7 @@ ${instruction}`
                             onClick={() =>
                               handleCopy(draftContent(), t(msg("Markdown")))
                             }
-                            disabled={readQuery.isLoading && !draftContent()}
+                            disabled={!draftIsLoaded()}
                             class="hidden md:inline-flex"
                           >
                             <Copy class="h-4 w-4" />
@@ -9647,7 +9753,7 @@ ${instruction}`
                           when={
                             isGraphWritable() &&
                             !isReaderMode() &&
-                            !isAppProjectArtifact(artifact)
+                            canSmartNameArtifact(artifact)
                           }
                         >
                           <span class="md:hidden">
@@ -9675,9 +9781,7 @@ ${instruction}`
                               )}
                             >
                               <DropdownMenuItem
-                                disabled={
-                                  readQuery.isLoading && !draftContent()
-                                }
+                                disabled={!draftIsLoaded()}
                                 onSelect={() =>
                                   handleCopy(draftContent(), t(msg("Markdown")))
                                 }
@@ -9802,7 +9906,14 @@ ${instruction}`
                       }
                       content={draftContent()}
                       attachment={selectedRead()?.attachment}
-                      setContent={updateDraftContent}
+                      setContent={(value) => {
+                        // An editor that is going away can still report its text.
+                        if (
+                          selectedArtifactId() === artifact.id &&
+                          draftIsLoaded()
+                        )
+                          updateDraftContent(value)
+                      }}
                       onSave={async () => {
                         await handleSave()
                       }}
@@ -10329,6 +10440,7 @@ ${instruction}`
       readQuery.isFetching,
       readQuery.error,
       listIsLoading(),
+      artifactsQuery.isFetching,
       shouldAutoSelectFirstItem(),
     ],
     () => {
@@ -10362,10 +10474,15 @@ ${instruction}`
       // opened (right pane stuck on "Pick a file to preview").
       if (filter() === "projects") return
 
+      // Pick again below once the list is current: its newest file may have
+      // replaced the deleted one.
+      const pickAgain = selectionIsGone() && !artifactsQuery.isFetching
+
       // A direct file link can select an image while the Docs list is empty.
       // Keep the independently loaded selection before reconciling list filters.
       if (
         selectedKey &&
+        !pickAgain &&
         (readQuery.isLoading ||
           readQuery.isFetching ||
           readQuery.error ||
@@ -10413,6 +10530,7 @@ ${instruction}`
         setDraftPath("")
         setDraftContent("")
         setDraftSourceArtifactId(null)
+        setDraftLoadedArtifactId(null)
         setDraftSourceSignature("")
         setLastSavedDraftSignature("")
         setDraftBaseRevision(0)
@@ -10432,6 +10550,7 @@ ${instruction}`
         setDraftPath(artifact.path)
         setDraftContent("")
         setDraftSourceArtifactId(artifact.id)
+        setDraftLoadedArtifactId(selectedRead() ? artifact.id : null)
         setDraftSourceSignature(signature)
         setLastSavedDraftSignature(signature)
         setDraftBaseRevision(artifact.revision)
@@ -10454,8 +10573,14 @@ ${instruction}`
           read.content
         )
         const currentSignature = currentDraftSignature()
+        const firstLoad = artifactChanged || !draftIsLoaded()
+        // Renamed while the text was still loading: keep the new name.
+        const keepName =
+          !artifactChanged &&
+          firstLoad &&
+          currentSignature !== draftSourceSignature()
         const reconciliation = reconcileArtifactEditorRead({
-          artifactChanged,
+          artifactChanged: firstLoad,
           draftSourceSignature: draftSourceSignature(),
           currentDraftSignature: currentSignature,
           nextSourceSignature,
@@ -10472,7 +10597,7 @@ ${instruction}`
         }
 
         if (
-          !artifactChanged &&
+          !firstLoad &&
           editHistory()?.future.length &&
           currentSignature === nextSourceSignature
         ) {
@@ -10482,16 +10607,16 @@ ${instruction}`
           return
         }
 
-        setDraftTitle(read.artifact.title)
-        setDraftPath(read.artifact.path)
+        if (!keepName) {
+          setDraftTitle(read.artifact.title)
+          setDraftPath(read.artifact.path)
+        }
         setDraftContent(read.content)
         setDraftSourceArtifactId(artifact.id)
+        setDraftLoadedArtifactId(artifact.id)
         setDraftSourceSignature(nextSourceSignature)
         setLastSavedDraftSignature(nextSourceSignature)
-        if (
-          artifactChanged ||
-          editHistory()?.current.artifactId !== artifact.id
-        ) {
+        if (firstLoad || editHistory()?.current.artifactId !== artifact.id) {
           resetEditHistory({
             artifactId: artifact.id,
             title: read.artifact.title,
@@ -10513,6 +10638,7 @@ ${instruction}`
         setDraftPath(artifact.path)
         setDraftContent("")
         setDraftSourceArtifactId(artifact.id)
+        setDraftLoadedArtifactId(null)
         setDraftSourceSignature(signature)
         setLastSavedDraftSignature(signature)
         setDraftBaseRevision(artifact.revision)
@@ -10544,15 +10670,15 @@ ${instruction}`
       selectedArtifact()?.editable,
       selectedRead(),
     ],
-    () => {
+    ([dirty, saving, error, truncated, conflict, editable, read]) => {
       if (
-        !isDirty() ||
-        isSaving() ||
-        readQuery.error ||
-        selectedIsTruncated() ||
-        saveConflict() ||
-        !selectedArtifact()?.editable ||
-        !selectedRead()
+        !dirty ||
+        saving ||
+        error ||
+        truncated ||
+        conflict ||
+        !editable ||
+        !read
       ) {
         return
       }

@@ -53,6 +53,8 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  /* Keeps a cell reached by keyboard clear of the row and column headers. */
+  scroll-padding: 30px 0 0 40px;
 }
 .workbook-grid {
   border-collapse: separate;
@@ -178,6 +180,11 @@
   display: block;
   width: 100%;
   text-align: left;
+}
+.workbook-sidebar > button.workbook-add-sheet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 @media (max-width: 600px) {
   .workbook-tabs > span {
@@ -401,7 +408,6 @@
   font-weight: 600;
 }
 .workbook-extra-tools select {
-  max-width: 160px;
   border-color: transparent;
   padding: 6px 28px 6px 8px;
   min-height: 34px;
@@ -488,6 +494,9 @@
   outline: 2px solid var(--app-ink);
   outline-offset: -2px;
 }
+.workbook-scroll.has-frozen-row {
+  scroll-padding-top: 62px;
+}
 .has-frozen-row tbody tr:first-child {
   position: sticky;
   top: 28px;
@@ -568,8 +577,9 @@
   .workbook-sheet-tabs button {
     min-height: 44px;
   }
-  .workbook-row-navigation {
-    display: none;
+  .workbook-row-navigation button {
+    min-width: 44px;
+    min-height: 44px;
   }
   .workbook-selection-stats {
     width: 100%;
@@ -665,6 +675,12 @@
   }
   .has-frozen-row tbody tr:first-child {
     top: 44px;
+  }
+  .workbook-scroll {
+    scroll-padding-top: 46px;
+  }
+  .workbook-scroll.has-frozen-row {
+    scroll-padding-top: 90px;
   }
 }
 

@@ -55,6 +55,7 @@ import DocumentAssistantSheet, {
 import {
   applyEdits,
   calculateWorkbook,
+  cellEditText,
   cellInput,
   clipboardRange,
   columnName,
@@ -75,15 +76,28 @@ import {
 } from "./workbookEngine"
 import {
   legacyWorkbookRecoveryWarning,
-  type LegacyWorkbookSnapshot,
   parseLegacyWorkbook,
   recoverLegacyWorkbook,
 } from "./legacyWorkbookSnapshot"
+import { cellFontName, cellFontStack } from "./workbookFonts"
+import {
+  openWorkbookSession,
+  readStoredWorkbook,
+  WorkbookDeletedError,
+  workbookSlot,
+  writeStoredWorkbook,
+} from "./workbookDrafts"
 import {
   fillCellRange,
   parseRangeAddress,
   summarizeRange,
 } from "./workbookOperations"
+import { renameSheet, sheetNameTaken } from "./workbookSheets"
+import {
+  formatNumber,
+  isPercentCell,
+  parseFormattedNumber,
+} from "./workbookNumbers"
 import "../artifacts/DocumentEditor.css"
 import "./WorkbookWorkflowPreview.css"
 
@@ -97,53 +111,16 @@ const escapeHTML = (value: unknown) =>
   )
 /** A failure whose message is already written for the person, in their language. */
 class WorkbookAssistantError extends Error {}
+const firstRowFrozen = (sheet: ExcelJS.Worksheet): boolean => {
+  const view = sheet.views?.[0]
+  return view?.state === "frozen" && !!view.ySplit
+}
 /** Runs read, and says what its failure means in place of a parser's own words. */
 function readable<T>(read: () => T, message: (cause: unknown) => string): T {
   try {
     return read()
   } catch (cause) {
     throw new WorkbookAssistantError(message(cause), { cause })
-  }
-}
-interface StoredWorkbook {
-  sourceIdentity?: string
-  name: string
-  model?: ExcelJS.Workbook["model"]
-  native?: LegacyWorkbookSnapshot
-  baseRevision?: number
-  dirty?: boolean
-  isCopy?: boolean
-  copyArtifactId?: string
-}
-function database(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open("ditto-local-workbooks", 1)
-    request.onupgradeneeded = () =>
-      request.result.createObjectStore("workbooks")
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-}
-async function storage(
-  key: string,
-  value?: StoredWorkbook
-): Promise<StoredWorkbook | undefined> {
-  const db = await database()
-  try {
-    return await new Promise((resolve, reject) => {
-      const transaction = db.transaction(
-        "workbooks",
-        value ? "readwrite" : "readonly"
-      )
-      const request = value
-        ? transaction.objectStore("workbooks").put(value, key)
-        : transaction.objectStore("workbooks").get(key)
-      transaction.oncomplete = () => resolve(value ?? request.result)
-      transaction.onerror = () => reject(transaction.error)
-      transaction.onabort = () => reject(transaction.error)
-    })
-  } finally {
-    db.close()
   }
 }
 /** Workbook values and AI patches are real; storage is explicitly local to this browser. */
@@ -170,6 +147,7 @@ export default function WorkbookEditor(props: {
 }) {
   const { user } = useAuth()
   const { requestConfirmation } = useConfirmationDialog()
+  const session = openWorkbookSession()
   let replacementPending = false
   let disposed = false
   onCleanup(() => {
@@ -211,13 +189,16 @@ export default function WorkbookEditor(props: {
   let dragging = false
   let draggedRange = false
   const [rowStart, setRowStart] = createSignal(1)
-  const [input, setInput] = createSignal("")
+  // Text being typed in the value bar. It counts only while `editing`.
+  const [draft, setDraft] = createSignal("")
   const [editing, setEditing] = createSignal(false)
   const [assistant, setAssistant] = createSignal(false)
   const [outline, setOutline] = createSignal(false)
   const [prompt, setPrompt] = createSignal("")
   const [error, setError] = createSignal("")
-  const [status, setStatus] = createSignal("Local workbook")
+  const [status, setStatus] = createSignal(
+    props.artifactId ? "" : "Local workbook"
+  )
   const [loading, setLoading] = createSignal(true)
   const [hydrated, setHydrated] = createSignal(false)
   const [messages, setMessages] = createSignal<
@@ -264,13 +245,23 @@ export default function WorkbookEditor(props: {
           : ["new"]
     )
   const scope = () =>
-    `${user()?.uid ?? "anonymous"}:${graph().kgID}:${props.artifactId || (props.sourceId ? `source:${props.sourceId}` : "new")}`
+    workbookSlot({
+      uid: user()?.uid,
+      kgID: graph().kgID,
+      artifactId: props.artifactId,
+      sourceId: props.sourceId,
+    })
+  // Taking back a refused edit builds the sheets anew. That is no new revision:
+  // the cells are as they were, and what was saved or proposed still fits them.
+  const [takenBack, setTakenBack] = createSignal(0)
   const currentSheet = createMemo(() => {
     revision()
+    takenBack()
     return book().getWorksheet(sheetName()) ?? book().worksheets[0]
   })
   const sheets = createMemo(() => {
     revision()
+    takenBack()
     return book().worksheets.filter((sheet) => sheet.state === "visible")
   })
   const calculated = createMemo(() => {
@@ -295,10 +286,10 @@ export default function WorkbookEditor(props: {
   }
   const address = () => `${columnName(selected().column)}${selected().row}`
   const selectedCell = () => currentSheet().getCell(address())
-  const rawValue = (row: number, column: number) => {
+  const editText = (row: number, column: number) => {
     revision()
     const cell = currentSheet().findCell(row, column)
-    return cell ? cellInput(cell) : null
+    return cell ? cellEditText(cell) : ""
   }
   const value = (row: number, column: number) => {
     revision()
@@ -311,18 +302,29 @@ export default function WorkbookEditor(props: {
         ? (calculated().get(`${currentSheet().name}!${cell.address}`) ??
           "#VALUE!")
         : cell.value
-    if (typeof result === "number") {
-      if (cell.numFmt === "0.00%") return `${(result * 100).toFixed(2)}%`
-      if (cell.numFmt === "$#,##0.00")
-        return result.toLocaleString("en-US", {
-          style: "currency",
-          currency: "USD",
-        })
-      if (cell.numFmt === "0.00") return result.toFixed(2)
-    }
+    const formatted = formatNumber(result, cell.numFmt)
+    if (formatted !== undefined) return formatted
     return cell.type === ExcelJS.ValueType.Formula
       ? String(result)
       : safeCellText(cell)
+  }
+  /**
+   * What the value bar shows: the text being typed, or else what the selected
+   * cell holds now. Never a stored copy of the cell, which a sort or a deleted
+   * row would leave behind, and the next edit would then write back.
+   */
+  const input = () =>
+    editing() ? draft() : editText(selected().row, selected().column)
+  /** The option a dropdown cell holds: "$5" as it looks, or its bare value. */
+  const dropdownValue = () => {
+    const { row, column } = selected()
+    const shown = value(row, column)
+    return String(selectedCell().dataValidation?.formulae?.[0] ?? "")
+      .slice(1, -1)
+      .split(",")
+      .includes(shown)
+      ? shown
+      : editText(row, column)
   }
   // Of its own, so that Stop shows at once and not when the request has ended.
   const [asking, setAsking] = createSignal(false)
@@ -377,7 +379,7 @@ export default function WorkbookEditor(props: {
     if (!quiet) setStatus("Saving locally…")
     persistence = persistence.then(async () => {
       try {
-        await storage(key, record)
+        await writeStoredWorkbook(key, record, session)
         if (
           !quiet &&
           scope() === key &&
@@ -385,11 +387,13 @@ export default function WorkbookEditor(props: {
           status() === "Saving locally…"
         )
           setStatus("Saved locally")
-      } catch {
+      } catch (cause) {
         if (scope() === key) {
           setStatus("Not saved")
           setError(
-            "Browser storage is unavailable. Download the workbook to keep your changes."
+            cause instanceof WorkbookDeletedError
+              ? "This spreadsheet was deleted. Download the workbook to keep your changes."
+              : "Browser storage is unavailable. Download the workbook to keep your changes."
           )
         }
       }
@@ -403,6 +407,17 @@ export default function WorkbookEditor(props: {
     persist()
   }
   const snapshot = () => structuredClone(book().model)
+  // What went wrong with one edit is over once a later one works. Failures to
+  // save, and conflicts, stay until they are dealt with.
+  let editError = ""
+  const failEdit = (message: string) => {
+    editError = message
+    setError(message)
+  }
+  const clearEditError = () => {
+    if (editError && error() === editError) setError("")
+    editError = ""
+  }
   const mutate = (action: () => void): boolean => {
     if (
       loading() ||
@@ -418,25 +433,45 @@ export default function WorkbookEditor(props: {
       action()
       setUndoStack([...undoStack().slice(-19), before])
       setRedoStack([])
+      clearEditError()
       changed()
       return true
     } catch (cause) {
       book().model = before
-      setError(
+      setTakenBack(takenBack() + 1)
+      failEdit(
         cause instanceof Error ? cause.message : "Could not edit this workbook."
       )
+      // The next edit may follow at once, and must not land on the old sheets.
+      flush()
       return false
     }
   }
   const commit = () => {
     if (!editing()) return
+    const typed = draft()
     setEditing(false)
-    const next = parseCellInput(input())
-    const literal = input().startsWith("'")
+    const literal = typed.startsWith("'")
+    let next = parseCellInput(typed)
+    // As in Excel, 60 typed over a percentage is 60%, and 0.6 is too.
+    if (
+      typeof next === "number" &&
+      Math.abs(next) >= 1 &&
+      selectedCell().dataValidation?.type !== "list" &&
+      isPercentCell(selectedCell())
+    )
+      next = `${next}%`
     const wantsFormula =
       !literal && typeof next === "string" && next.startsWith("=")
     if (
+      typeof selectedCell().value === "number" &&
+      typed === cellEditText(selectedCell())
+    )
+      return
+    if (
       next === cellInput(selectedCell()) &&
+      // Retyping an amount that an older file holds as text makes it count.
+      (literal || typeof next !== "string" || !parseFormattedNumber(next)) &&
       wantsFormula === (selectedCell().type === ExcelJS.ValueType.Formula)
     )
       return
@@ -451,8 +486,7 @@ export default function WorkbookEditor(props: {
         .split(",")
         .some((option) => option.toLowerCase() === String(next).toLowerCase())
     ) {
-      setError(rule.error || "Choose one of this cell's dropdown values.")
-      setInput(String(cellInput(selectedCell()) ?? ""))
+      failEdit(rule.error || "Choose one of this cell's dropdown values.")
       return
     }
     mutate(() =>
@@ -474,7 +508,6 @@ export default function WorkbookEditor(props: {
   const cancelEdit = (event: KeyboardEvent) => {
     const wasEditing = editing()
     setEditing(false)
-    setInput(String(rawValue(selected().row, selected().column) ?? ""))
     setRowStart(Math.floor((selected().row - 1) / 100) * 100 + 1)
     // Leaving the formula bar commits, so the edit has to be gone first.
     flush()
@@ -490,14 +523,45 @@ export default function WorkbookEditor(props: {
     setRangeEnd({ row, column })
     if (extend) return
     setSelected({ row, column })
-    setInput(String(rawValue(row, column) ?? ""))
+  }
+  /**
+   * Move the selection by a step and put focus on the cell it lands on. When
+   * extending, the far end moves and focus stays on the first cell, unless that
+   * cell is on another page of rows.
+   */
+  const moveSelection = (
+    from: { row: number; column: number },
+    rows: number,
+    columnsAcross: number,
+    extend = false
+  ) => {
+    const row = Math.max(1, Math.min(5000, from.row + rows))
+    const column = Math.max(1, Math.min(100, from.column + columnsAcross))
+    select(row, column, extend)
+    if (row < rowStart() || row >= rowStart() + 100)
+      setRowStart(Math.floor((row - 1) / 100) * 100 + 1)
+    queueMicrotask(() => {
+      const first = document.querySelector<HTMLElement>(
+        ".workbook-grid .is-selected"
+      )
+      if (!extend) {
+        first?.focus()
+        return
+      }
+      const end = document.querySelector<HTMLElement>(
+        ".workbook-grid .is-range-end"
+      )
+      ;(first ?? end)?.focus({ preventScroll: true })
+      end?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+    })
   }
   const jumpToRange = (text: string) => {
     const next = parseRangeAddress(text)
     if (!next) {
-      setError("Enter a cell or range from A1 to CV5000, for example B2:D6.")
+      failEdit("Enter a cell or range from A1 to CV5000, for example B2:D6.")
       return
     }
+    clearEditError()
     select(next.top, next.left)
     setRangeEnd({ row: next.bottom, column: next.right })
     setRowStart(Math.floor((next.top - 1) / 100) * 100 + 1)
@@ -563,6 +627,9 @@ export default function WorkbookEditor(props: {
       row.eachCell((cell) => {
         if (
           safeCellText(cell).toLowerCase().includes(term) ||
+          value(Number(cell.row), Number(cell.col))
+            .toLowerCase()
+            .includes(term) ||
           String(cellInput(cell) ?? "")
             .toLowerCase()
             .includes(term)
@@ -578,7 +645,7 @@ export default function WorkbookEditor(props: {
             (c.row === current.row && c.column > current.column)
         ) ?? matches[0]
     if (!next) {
-      setError("No matching cells in this sheet.")
+      failEdit("No matching cells in this sheet.")
       return
     }
     jumpToRange(`${columnName(next.column)}${next.row}`)
@@ -587,28 +654,50 @@ export default function WorkbookEditor(props: {
     commit()
     mutate(() => {
       let index = book().worksheets.length + 1
-      while (book().getWorksheet(`Sheet${index}`)) index++
+      while (sheetNameTaken(book(), `Sheet${index}`)) index++
       const sheet = book().addWorksheet(`Sheet${index}`)
       setSheetName(sheet.name)
       setSelected({ row: 1, column: 1 })
       setRangeEnd({ row: 1, column: 1 })
       setRowStart(1)
-      setInput("")
       setFilterText("")
     })
+  }
+  const renameCurrentSheet = () => {
+    const title = sheetTitle().trim()
+    if (!title) return
+    commit()
+    const sheet = currentSheet()
+    if (
+      title !== sheet.name &&
+      !mutate(() => renameSheet(book(), sheet, title))
+    )
+      return
+    setSheetName(sheet.name)
+    setSheetTitle("")
   }
   const chooseSheet = (sheet: string) => {
     commit()
     setSheetName(sheet)
-    setFreezeFirstRow(
-      currentSheet().views?.[0]?.state === "frozen" &&
-        !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
-    )
+    const chosen = book().getWorksheet(sheet)
+    setFreezeFirstRow(!!chosen && firstRowFrozen(chosen))
     setSelected({ row: 1, column: 1 })
     setRangeEnd({ row: 1, column: 1 })
     setFilterText("")
     setRowStart(1)
-    setInput(String(rawValue(1, 1) ?? ""))
+  }
+  /** Undo and redo: take the other model, and stay on the same sheet if it is there. */
+  const takeModel = (model: ExcelJS.Workbook["model"]) => {
+    const { id } = currentSheet()
+    book().model = structuredClone(model)
+    const sheet =
+      book().getWorksheet(id) ??
+      book().worksheets.find((candidate) => candidate.state === "visible") ??
+      book().worksheets[0]
+    setSheetName(sheet.name)
+    setFreezeFirstRow(firstRowFrozen(sheet))
+    changed()
+    setEditing(false)
   }
   const undo = () => {
     if (loading() || !hydrated() || !canWrite()) return
@@ -616,18 +705,7 @@ export default function WorkbookEditor(props: {
     if (!previous) return
     setRedoStack([...redoStack(), snapshot()])
     setUndoStack(undoStack().slice(0, -1))
-    book().model = structuredClone(previous)
-    changed()
-    if (!book().getWorksheet(sheetName()))
-      setSheetName(
-        book().worksheets.find((sheet) => sheet.state === "visible")?.name ??
-          book().worksheets[0].name
-      )
-    setFreezeFirstRow(
-      currentSheet().views?.[0]?.state === "frozen" &&
-        !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
-    )
-    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    takeModel(previous)
   }
   const redo = () => {
     if (loading() || !hydrated() || !canWrite()) return
@@ -635,18 +713,12 @@ export default function WorkbookEditor(props: {
     if (!next) return
     setUndoStack([...undoStack(), snapshot()])
     setRedoStack(redoStack().slice(0, -1))
-    book().model = structuredClone(next)
-    changed()
-    if (!book().getWorksheet(sheetName()))
-      setSheetName(
-        book().worksheets.find((sheet) => sheet.state === "visible")?.name ??
-          book().worksheets[0].name
-      )
-    setFreezeFirstRow(
-      currentSheet().views?.[0]?.state === "frozen" &&
-        !!(currentSheet().views[0] as ExcelJS.WorksheetViewFrozen).ySplit
-    )
-    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    takeModel(next)
+  }
+  /** Show another hundred rows, from the first of them. */
+  const showRows = (start: number) => {
+    setRowStart(Math.max(1, start))
+    document.querySelector(".workbook-scroll")?.scrollTo?.({ top: 0 })
   }
   const replace = async (workbook: ExcelJS.Workbook, filename: string) => {
     if (replacementPending) return
@@ -708,9 +780,8 @@ export default function WorkbookEditor(props: {
         setProposal(null)
         setMessages([])
         setError("")
+        setEditing(false)
         changed()
-        flush()
-        setInput(String(rawValue(1, 1) ?? ""))
       }
     } catch {
       if (!disposed && scope() === startedScope)
@@ -1029,7 +1100,7 @@ export default function WorkbookEditor(props: {
     if (!mutate(() => applyEdits(book(), candidate.edits))) return
     setProposal(null)
     setApplied(true)
-    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    setEditing(false)
   }
   const formatRange = (action: (cell: ExcelJS.Cell) => void) => {
     commit()
@@ -1058,7 +1129,8 @@ export default function WorkbookEditor(props: {
       cell.font = { ...cell.font, [property]: enabled }
     })
   }
-  const clearRange = () =>
+  const clearRange = () => {
+    setEditing(false)
     mutate(() => {
       const r = range()
       const edits = []
@@ -1070,8 +1142,8 @@ export default function WorkbookEditor(props: {
             value: null,
           })
       applyEdits(book(), edits)
-      setInput("")
     })
+  }
   const pasteGrid = (text: string) => {
     if (!text) return
     commit()
@@ -1088,7 +1160,6 @@ export default function WorkbookEditor(props: {
         row: Math.max(...cells.map((cell) => Number(cell.row))),
         column: Math.max(...cells.map((cell) => Number(cell.col))),
       })
-      setInput(String(rawValue(selected().row, selected().column) ?? ""))
     })
   }
   const sortRange = (descending: boolean) => {
@@ -1117,7 +1188,7 @@ export default function WorkbookEditor(props: {
     setLocalRecoveryNotice(false)
     try {
       await persistence
-      const record = await storage(key)
+      const record = await readStoredWorkbook(key)
       // A saved copy belongs to the read source that created it, not merely
       // to this user's last open workbook. Never recover a copy target from
       // an unproven legacy record or a different attachment with the same name.
@@ -1188,7 +1259,8 @@ export default function WorkbookEditor(props: {
       setIsCopy(!!saved?.isCopy)
       setCopyArtifactId(saved?.copyArtifactId)
       setBaseRevision(saved ? saved.baseRevision : sourceRevision)
-      setDirty(saved ? saved.dirty !== false : false)
+      const unsaved = !!saved && saved.dirty !== false
+      setDirty(unsaved)
       setSaveConflict(conflict)
       setError(conflict ? conflictMessage : "")
       setHydrated(true)
@@ -1213,9 +1285,19 @@ export default function WorkbookEditor(props: {
       setRedoStack([])
       setProposal(null)
       setMessages([])
-      setStatus(saved ? "Saved locally" : "Local workbook")
+      setStatus(
+        unsaved
+          ? "Saved locally"
+          : saved?.isCopy
+            ? "Copy saved to Library"
+            : props.artifactId
+              ? "Saved to Library"
+              : saved
+                ? "Saved locally"
+                : "Local workbook"
+      )
+      setEditing(false)
       flush()
-      setInput(String(rawValue(1, 1) ?? ""))
     } catch (cause) {
       if (key !== scope() || requestVersion !== restoreVersion) return
       console.error(
@@ -1314,7 +1396,7 @@ export default function WorkbookEditor(props: {
         }
       persistence = persistence
         .then(async () => {
-          await storage(key, record)
+          await writeStoredWorkbook(key, record, session)
         })
         .catch(() => {})
     }
@@ -1702,11 +1784,11 @@ export default function WorkbookEditor(props: {
             </button>
             <select
               aria-label="Cell font"
-              value={(revision(), selectedCell().font?.name ?? "Arial")}
+              value={(revision(), cellFontName(selectedCell().font))}
               onChange={(event) => {
                 const name = event.currentTarget.value
                 formatRange((cell) => {
-                  cell.font = { ...cell.font, name }
+                  cell.font = { ...cell.font, name, scheme: undefined }
                 })
               }}
             >
@@ -1805,7 +1887,6 @@ export default function WorkbookEditor(props: {
                   setSelected({ row: 1, column: 1 })
                   setRangeEnd({ row: 1, column: 1 })
                   setRowStart(1)
-                  setInput(summary.getCell("A1").text)
                   setFreezeFirstRow(true)
                   setFilterText("")
                 })
@@ -1839,7 +1920,7 @@ export default function WorkbookEditor(props: {
                   options.join(",").length > 250 ||
                   options.some((option) => option.includes('"'))
                 ) {
-                  setError(
+                  failEdit(
                     "Use a dropdown list under 250 characters without quotes."
                   )
                   return
@@ -2023,15 +2104,37 @@ export default function WorkbookEditor(props: {
           value={input()}
           disabled={loading()}
           onInput={(event) => {
-            setInput(event.currentTarget.value)
+            setDraft(event.currentTarget.value)
             setEditing(true)
           }}
           onBlur={commit}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
+            // Focus stays here, so a phone's keyboard stays open. The next
+            // cell's value is selected, so that typing replaces it.
+            if (event.key === "Enter" && !event.isComposing) {
+              const field = event.currentTarget
               event.preventDefault()
-              commit()
-              select(Math.min(5000, selected().row + 1), selected().column)
+              const row = Math.min(5000, selected().row + 1)
+              select(row, selected().column)
+              if (row >= rowStart() + 100)
+                setRowStart(Math.floor((row - 1) / 100) * 100 + 1)
+              // The field has to hold the next value before it is selected.
+              flush()
+              field.select()
+            }
+            // Tab saves and moves across, as Enter moves down. Shift+Tab with
+            // nothing typed still leaves the field, so the keyboard has a way
+            // back to the toolbar.
+            if (
+              event.key === "Tab" &&
+              !event.isComposing &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey &&
+              (!event.shiftKey || editing())
+            ) {
+              event.preventDefault()
+              moveSelection(selected(), 0, event.shiftKey ? -1 : 1)
             }
             if (event.key === "Escape" && !event.isComposing) cancelEdit(event)
           }}
@@ -2050,9 +2153,9 @@ export default function WorkbookEditor(props: {
           <span>{address()}</span>
           <select
             aria-label="Cell dropdown value"
-            value={String(rawValue(selected().row, selected().column) ?? "")}
+            value={dropdownValue()}
             onChange={(event) => {
-              setInput(event.currentTarget.value)
+              setDraft(event.currentTarget.value)
               setEditing(true)
               commit()
             }}
@@ -2196,6 +2299,9 @@ export default function WorkbookEditor(props: {
                                 "is-selected":
                                   selected().row === row &&
                                   selected().column === column,
+                                "is-range-end":
+                                  rangeEnd().row === row &&
+                                  rangeEnd().column === column,
                               }}
                               style={{
                                 "background-color":
@@ -2229,8 +2335,9 @@ export default function WorkbookEditor(props: {
                                     : "nowrap"),
                                 "font-family":
                                   (revision(),
-                                  currentSheet().findCell(row, column)?.font
-                                    ?.name ?? "Arial"),
+                                  cellFontStack(
+                                    currentSheet().findCell(row, column)?.font
+                                  )),
                                 "font-size":
                                   (revision(),
                                   `${currentSheet().findCell(row, column)?.font?.size ?? 11}pt`),
@@ -2299,32 +2406,13 @@ export default function WorkbookEditor(props: {
                                 if (delta[event.key]) {
                                   event.preventDefault()
                                   const [r, c] = delta[event.key]
-                                  const nextRow = Math.max(
-                                    1,
-                                    Math.min(5000, row + r)
-                                  )
-                                  const nextCol = Math.max(
-                                    1,
-                                    Math.min(100, column + c)
-                                  )
-                                  select(
-                                    nextRow,
-                                    nextCol,
+                                  const extend =
                                     event.key !== "Tab" && event.shiftKey
-                                  )
-                                  if (
-                                    nextRow < rowStart() ||
-                                    nextRow >= rowStart() + 100
-                                  )
-                                    setRowStart(
-                                      Math.floor((nextRow - 1) / 100) * 100 + 1
-                                    )
-                                  queueMicrotask(() =>
-                                    document
-                                      .querySelector<HTMLButtonElement>(
-                                        ".workbook-grid .is-selected"
-                                      )
-                                      ?.focus()
+                                  moveSelection(
+                                    extend ? rangeEnd() : { row, column },
+                                    r,
+                                    c,
+                                    extend
                                   )
                                 } else if (
                                   event.key === "Enter" ||
@@ -2344,7 +2432,7 @@ export default function WorkbookEditor(props: {
                                 ) {
                                   event.preventDefault()
                                   select(row, column)
-                                  setInput(event.key)
+                                  setDraft(event.key)
                                   setEditing(true)
                                   document
                                     .querySelector<HTMLInputElement>(
@@ -2357,7 +2445,6 @@ export default function WorkbookEditor(props: {
                                 ) {
                                   event.preventDefault()
                                   clearRange()
-                                  setInput("")
                                 }
                               }}
                             >
@@ -2391,53 +2478,32 @@ export default function WorkbookEditor(props: {
                 aria-label="New sheet name"
                 value={sheetTitle()}
                 onInput={(event) => setSheetTitle(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.isComposing) return
+                  event.preventDefault()
+                  renameCurrentSheet()
+                }}
               />
             </label>
             <button
               disabled={!sheetTitle().trim()}
-              onClick={() =>
-                mutate(() => {
-                  if (
-                    book().worksheets.some(
-                      (sheet) => sheet.name === sheetTitle().trim()
-                    )
-                  )
-                    throw new Error("That sheet name is already used.")
-                  // Renaming formula-bearing sheets needs reference rewriting; do not silently break formulas.
-                  if (
-                    book().worksheets.some((sheet) => {
-                      let found = false
-                      sheet.eachRow((row) =>
-                        row.eachCell((cell) => {
-                          if (cell.type === ExcelJS.ValueType.Formula)
-                            found = true
-                        })
-                      )
-                      return found
-                    })
-                  )
-                    throw new Error(
-                      "Sheet renaming with formulas is not supported yet."
-                    )
-                  currentSheet().name = sheetTitle().trim()
-                  setSheetName(currentSheet().name)
-                  setSheetTitle("")
-                })
-              }
+              onClick={renameCurrentSheet}
             >
               Rename current sheet
             </button>
             <For each={sheets()}>
               {(sheet) => (
                 <button
-                  aria-pressed={sheetName() === sheet.name ? "true" : "false"}
+                  aria-pressed={
+                    (revision(), sheetName() === sheet.name) ? "true" : "false"
+                  }
                   onClick={() => chooseSheet(sheet.name)}
                 >
-                  {sheet.name}
+                  {(revision(), sheet.name)}
                 </button>
               )}
             </For>
-            <button onClick={addSheet}>
+            <button class="workbook-add-sheet" onClick={addSheet}>
               <Plus size={16} /> Add sheet
             </button>
           </aside>
@@ -2451,10 +2517,12 @@ export default function WorkbookEditor(props: {
           <For each={sheets()}>
             {(sheet) => (
               <button
-                aria-pressed={sheetName() === sheet.name ? "true" : "false"}
+                aria-pressed={
+                  (revision(), sheetName() === sheet.name) ? "true" : "false"
+                }
                 onClick={() => chooseSheet(sheet.name)}
               >
-                {sheet.name}
+                {(revision(), sheet.name)}
               </button>
             )}
           </For>
@@ -2463,7 +2531,7 @@ export default function WorkbookEditor(props: {
           <button
             aria-label="Previous rows"
             disabled={rowStart() === 1}
-            onClick={() => setRowStart(Math.max(1, rowStart() - 100))}
+            onClick={() => showRows(rowStart() - 100)}
           >
             <ChevronLeft size={16} />
           </button>
@@ -2473,7 +2541,7 @@ export default function WorkbookEditor(props: {
           <button
             aria-label="Next rows"
             disabled={rowStart() >= 4901}
-            onClick={() => setRowStart(rowStart() + 100)}
+            onClick={() => showRows(rowStart() + 100)}
           >
             <ChevronRight size={16} />
           </button>

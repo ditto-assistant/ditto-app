@@ -18,6 +18,10 @@
       "hash": "23a269817b0b2ad7",
       "source": "{{count}}w"
     },
+    "{{name}} already uses that.": {
+      "hash": "857431b63c87e52c",
+      "source": "{{name}} already uses that."
+    },
     "{{online}} of {{total}} computers online": {
       "hash": "83e694ead44bf332",
       "source": "{{online}} of {{total}} computers online"
@@ -26,6 +30,18 @@
       "hash": "21876888a2c880b4",
       "source": "A file with this name already exists. Choose another name and try again."
     },
+    "Add ⌥ or ⌃ to those keys.": {
+      "hash": "77ab887341a54181",
+      "source": "Add ⌥ or ⌃ to those keys."
+    },
+    "Add a space": {
+      "hash": "db491cb3088f65c8",
+      "source": "Add a space"
+    },
+    "Add shortcut": {
+      "hash": "239314aefce69686",
+      "source": "Add shortcut"
+    },
     "All of Google in one sign-in": {
       "hash": "991109a369940a97",
       "source": "All of Google in one sign-in"
@@ -33,6 +49,14 @@
     "Anywhere": {
       "hash": "911b14a9b9aeba4a",
       "source": "Anywhere"
+    },
+    "Color for {{name}}": {
+      "hash": "e1eb1595c66457e7",
+      "source": "Color for {{name}}"
+    },
+    "Check that Ditto Computer Use is on in System Settings, under Screen & System Audio Recording.": {
+      "hash": "837daef2a3d8c2a3",
+      "source": "Check that Ditto Computer Use is on in System Settings, under Screen & System Audio Recording."
     },
     "Choose one Google sign-in or individual services": {
       "hash": "f7e794b8579180ec",
@@ -57,6 +81,22 @@
     "Couldn't refresh remote sessions. Showing their last known status.": {
       "hash": "b06493f6c2a0920f",
       "source": "Couldn't refresh remote sessions. Showing their last known status."
+    },
+    "Enter another person's @username or email address.": {
+      "hash": "e2e73848620f84c4",
+      "source": "Enter another person's @username or email address."
+    },
+    "Every space in this account": {
+      "hash": "c212c84d0de45e76",
+      "source": "Every space in this account"
+    },
+    "Every space in this organization": {
+      "hash": "b19c5826dd68d465",
+      "source": "Every space in this organization"
+    },
+    "Ditto can't see your screen": {
+      "hash": "e39502d5029a265c",
+      "source": "Ditto can't see your screen"
     },
     "Failed, can resume": {
       "hash": "9d481d71c933e268",
@@ -94,6 +134,10 @@
       "hash": "05cd23f016619e13",
       "source": "No computers connected yet. Connect one from Devices to run tasks on it and see its sessions here."
     },
+    "No one on Ditto has that username. Check the spelling, or enter their email address to invite them.": {
+      "hash": "50aff69b190b22f3",
+      "source": "No one on Ditto has that username. Check the spelling, or enter their email address to invite them."
+    },
     "Nothing here yet.": {
       "hash": "2de5247a982a1cd6",
       "source": "Nothing here yet."
@@ -110,13 +154,33 @@
       "hash": "ac6fc1c2f4c3b1d9",
       "source": "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed."
     },
+    "Only this space": {
+      "hash": "0bb480d49081f76d",
+      "source": "Only this space"
+    },
+    "Open in one place": {
+      "hash": "6c122d1410a8a523",
+      "source": "Open in one place"
+    },
     "Open the full pull request inbox": {
       "hash": "793d6ba42e82a19a",
       "source": "Open the full pull request inbox"
     },
+    "Orange": {
+      "hash": "78e7771b8b46e11d",
+      "source": "Orange"
+    },
     "Pin to top": {
       "hash": "e961fa7ba88517f8",
       "source": "Pin to top"
+    },
+    "Pink": {
+      "hash": "bd38ed7732402b1a",
+      "source": "Pink"
+    },
+    "Press keys…": {
+      "hash": "7f3420211df62686",
+      "source": "Press keys…"
     },
     "Pull request inbox": {
       "hash": "5d4c13c0b6b9a0ac",
@@ -130,6 +194,10 @@
       "hash": "95a333d85a715c9c",
       "source": "Remove filter: {{name}}"
     },
+    "Remove the shortcut for {{name}}": {
+      "hash": "0829f424c7b10acc",
+      "source": "Remove the shortcut for {{name}}"
+    },
     "Router chats": {
       "hash": "55698c9610dc4054",
       "source": "Router chats"
@@ -141,6 +209,10 @@
     "Search history": {
       "hash": "df165949f5ddf03d",
       "source": "Search history"
+    },
+    "Shortcut for {{name}}": {
+      "hash": "3b99d95ad4e573d2",
+      "source": "Shortcut for {{name}}"
     },
     "Show one sign-in for all of Google": {
       "hash": "1c44761c3bb83ab6",
@@ -645,6 +717,10 @@
     "View, pause or revoke the computers on this account, and approve new ones.": {
       "source": "View, pause or revoke the computers on this account, and approve new ones.",
       "hash": "ead209d0afd702b4"
+    },
+    "You've shared with many email addresses in a short time. Try again in an hour.": {
+      "hash": "6587d0c768099de4",
+      "source": "You've shared with many email addresses in a short time. Try again in an hour."
     },
     "Your computer": {
       "hash": "493611954285e785",
@@ -1493,6 +1569,10 @@
     "Add a step here": {
       "hash": "3acb8ddd24c092b1",
       "source": "Add a step here"
+    },
+    "Select a step to edit it. Use the + between two steps to add one there.": {
+      "hash": "eb05ebf9e9e6a9fb",
+      "source": "Select a step to edit it. Use the + between two steps to add one there."
     },
     "Add account": {
       "hash": "ee7ee5830f091690",
@@ -28462,6 +28542,70 @@
       "hash": "5e8284d30d66a561",
       "source": "Runs workflow {{id}}"
     },
+    "Choose a workflow": {
+      "hash": "b900afa8e97c3f0e",
+      "source": "Choose a workflow"
+    },
+    "Workflow not found": {
+      "hash": "9da5ec489f63052f",
+      "source": "Workflow not found"
+    },
+    "The workflow chosen before": {
+      "hash": "09cee646b74f9435",
+      "source": "The workflow chosen before"
+    },
+    "Workflow to call": {
+      "hash": "bca15d2e255b4a5b",
+      "source": "Workflow to call"
+    },
+    "Couldn't load your workflows.": {
+      "hash": "f2e2b28c2ae1fc0a",
+      "source": "Couldn't load your workflows."
+    },
+    "The workflow this step calls can't be found, so the run will stop here. Choose another one.": {
+      "hash": "9518b953048515a1",
+      "source": "The workflow this step calls can't be found, so the run will stop here. Choose another one."
+    },
+    "“{{name}}” is archived, so the run will stop here. Restore it or choose another one.": {
+      "hash": "5e43e5a1e9c74787",
+      "source": "“{{name}}” is archived, so the run will stop here. Restore it or choose another one."
+    },
+    "“{{name}}” runs as a chat, so a step can't call it. Choose another one.": {
+      "hash": "5dd43bf150dd9c61",
+      "source": "“{{name}}” runs as a chat, so a step can't call it. Choose another one."
+    },
+    "“{{name}}” is still a draft, so the run will stop here. Finish it or choose another one.": {
+      "hash": "117414388d50edc3",
+      "source": "“{{name}}” is still a draft, so the run will stop here. Finish it or choose another one."
+    },
+    "There is no other workflow here to call yet. Create one first, then choose it here.": {
+      "hash": "506b59ae3e66e3bb",
+      "source": "There is no other workflow here to call yet. Create one first, then choose it here."
+    },
+    "What it gets": {
+      "hash": "2069c580f45e0b5b",
+      "source": "What it gets"
+    },
+    "For each input, pick one of this workflow's inputs or an earlier step's result.": {
+      "hash": "b253b2a5d6289fd7",
+      "source": "For each input, pick one of this workflow's inputs or an earlier step's result."
+    },
+    "(required)": {
+      "hash": "89db19f651b18285",
+      "source": "(required)"
+    },
+    "No step or input here is called “{{key}}”, so this gets no value. Pick one from the list.": {
+      "hash": "e72bc87a154df19d",
+      "source": "No step or input here is called “{{key}}”, so this gets no value. Pick one from the list."
+    },
+    "The workflow it calls has no such input.": {
+      "hash": "68083ba280bb1136",
+      "source": "The workflow it calls has no such input."
+    },
+    "{{name}}: the workflow it calls needs a value for “{{input}}”.": {
+      "hash": "0ac019a5455e50c5",
+      "source": "{{name}}: the workflow it calls needs a value for “{{input}}”."
+    },
     "Runtime limit: {0} hours": {
       "hash": "3855b701dd2b90cb",
       "source": "Runtime limit: {0} hours"
@@ -32942,9 +33086,17 @@
       "hash": "e37cd5ab943914aa",
       "source": "Available for new work"
     },
-    "Available to this Ditto": {
-      "hash": "5000edb3f199f9be",
-      "source": "Available to this Ditto"
+    "Available to this agent": {
+      "hash": "656cd06406ce392f",
+      "source": "Available to this agent"
+    },
+    "Saved. Available to this agent in all its chats.": {
+      "hash": "b04723a398cf78f5",
+      "source": "Saved. Available to this agent in all its chats."
+    },
+    "Imported as a draft. Review it and save to add it to this agent.": {
+      "hash": "b30f600d758ba20f",
+      "source": "Imported as a draft. Review it and save to add it to this agent."
     },
     "Balance threshold (USD)": {
       "hash": "96ef9978840fd0d8",
@@ -33810,9 +33962,17 @@
       "hash": "0cd2b208dd68e3cd",
       "source": "Keep it here"
     },
-    "Keep the Markdown as reusable instructions for this Ditto. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead.": {
-      "hash": "2f2052d25d96fd30",
-      "source": "Keep the Markdown as reusable instructions for this Ditto. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead."
+    "Keep the Markdown as reusable instructions for this agent. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead.": {
+      "hash": "d09364006a89b4ce",
+      "source": "Keep the Markdown as reusable instructions for this agent. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead."
+    },
+    "Not found in Connectors: {{apps}}. Check the spelling, or remove what you don't need.": {
+      "hash": "1fe43300ca421316",
+      "source": "Not found in Connectors: {{apps}}. Check the spelling, or remove what you don't need."
+    },
+    "Couldn't check the required apps. Check your connection and try again.": {
+      "hash": "07b78d958fc16b46",
+      "source": "Couldn't check the required apps. Check your connection and try again."
     },
     "Keep the org cap equal to the included allowance": {
       "hash": "e3cfe894a19f9ddc",
@@ -44846,14 +45006,6 @@
       "hash": "566db402e794d35c",
       "source": "This agent is set to {0}, which your plan can't use, so it runs on your account default."
     },
-    "This agent now uses {{model}}": {
-      "hash": "f8b51173a5c33b4e",
-      "source": "This agent now uses {{model}}"
-    },
-    "This agent now uses your account default": {
-      "hash": "b5ce84b53e7e9c94",
-      "source": "This agent now uses your account default"
-    },
     "This grants access to your personal Space, which is private to you.": {
       "hash": "62428efe67d7e1da",
       "source": "This grants access to your personal Space, which is private to you."
@@ -48725,6 +48877,26 @@
     "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.": {
       "source": "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.",
       "hash": "deb081ec69bce4c1"
+    },
+    "Started by another workflow": {
+      "hash": "8eefebc26150ff2e",
+      "source": "Started by another workflow"
+    },
+    "{{name}} runs it as a step and will fail without it.": {
+      "hash": "8b57f4bf27be21a8",
+      "source": "{{name}} runs it as a step and will fail without it."
+    },
+    "These workflows run it as a step and will fail without it: {{names}}.": {
+      "hash": "cb022b329d6bd703",
+      "source": "These workflows run it as a step and will fail without it: {{names}}."
+    },
+    "These workflows run it as a step and will fail without it: {{names}} and {{count}} more.": {
+      "hash": "723307144a9f8535",
+      "source": "These workflows run it as a step and will fail without it: {{names}} and {{count}} more."
+    },
+    "Ditto couldn't check whether other workflows run it.": {
+      "hash": "299bcd69661befea",
+      "source": "Ditto couldn't check whether other workflows run it."
     },
     "Keep Home readable on small screens": {
       "source": "Keep Home readable on small screens",
@@ -59566,9 +59738,17 @@
       "hash": "1a145dd7125ddedc",
       "source": "Save new password"
     },
+    "Saved agent details, but couldn’t change the model": {
+      "hash": "3d005a611d10b40a",
+      "source": "Saved agent details, but couldn’t change the model"
+    },
     "Saved agent details, but couldn’t update the avatar": {
       "hash": "66679de4039c7f09",
       "source": "Saved agent details, but couldn’t update the avatar"
+    },
+    "Saved agent details, but couldn’t update the avatar or model": {
+      "hash": "5f5e87579ea51494",
+      "source": "Saved agent details, but couldn’t update the avatar or model"
     },
     "Saving new website logins requires a vault passphrase for now. Set a passphrase with your recovery kit to add more.": {
       "hash": "c7c7edf9d7cbf47f",
@@ -60177,6 +60357,26 @@
     "The merge went through, but its status couldn't be loaded": {
       "hash": "1bffed3ee66a26f6",
       "source": "The merge went through, but its status couldn't be loaded"
+    },
+    "A large Space can take several minutes. It finishes on its own, even if you close Ditto.": {
+      "hash": "89065e308c85e321",
+      "source": "A large Space can take several minutes. It finishes on its own, even if you close Ditto."
+    },
+    "Ditto is merging this Space. A large Space can take several minutes. You can close this window; the merge goes on.": {
+      "hash": "c59295e89bb21fef",
+      "source": "Ditto is merging this Space. A large Space can take several minutes. You can close this window; the merge goes on."
+    },
+    "Ditto is still merging your Spaces": {
+      "hash": "4f68289b046af70b",
+      "source": "Ditto is still merging your Spaces"
+    },
+    "Refresh the page to see whether your Spaces were merged.": {
+      "hash": "e6ac04b7867c060f",
+      "source": "Refresh the page to see whether your Spaces were merged."
+    },
+    "The merge's status couldn't be loaded": {
+      "hash": "3acbac68ff33979e",
+      "source": "The merge's status couldn't be loaded"
     },
     "The native security key helper is not built in this desktop shell yet.": {
       "hash": "a84fe6e5e12e5530",
@@ -63386,9 +63586,9 @@
       "hash": "603ac09159317bb7",
       "source": "Stop after N runs (optional)"
     },
-    "Stop after N runs must be a non-negative number.": {
-      "hash": "5d27c02fe7e2ee38",
-      "source": "Stop after N runs must be a non-negative number."
+    "To limit the runs, enter a whole number from 1 to {{max}}. For no limit, leave it blank.": {
+      "hash": "10af6a66f1e38ca1",
+      "source": "To limit the runs, enter a whole number from 1 to {{max}}. For no limit, leave it blank."
     },
     "View final run": {
       "hash": "a5a182dd27f94d3b",
@@ -69649,6 +69849,66 @@
     "Untitled workflow": {
       "source": "Untitled workflow",
       "hash": "211402ff959ec0d0"
+    },
+    "Couldn't make that change": {
+      "hash": "07931be8128e0412",
+      "source": "Couldn't make that change"
+    },
+    "It failed the last {{count}} times and each try counts toward your usage.": {
+      "hash": "d199ce9491563638",
+      "source": "It failed the last {{count}} times and each try counts toward your usage."
+    },
+    "It messaged you about {{count}} results in {{days}} days and you replied to {{answered}}. You'd still get the results, and a message when something needs you.": {
+      "hash": "8a830b2e77b7b516",
+      "source": "It messaged you about {{count}} results in {{days}} days and you replied to {{answered}}. You'd still get the results, and a message when something needs you."
+    },
+    "Its last {{count}} results are unread.": {
+      "hash": "9e37268f97c62a01",
+      "source": "Its last {{count}} results are unread."
+    },
+    "Make your usage last longer": {
+      "hash": "d9de97826b5df3ef",
+      "source": "Make your usage last longer"
+    },
+    "Pause “{{name}}”": {
+      "hash": "266b39357c94eb6d",
+      "source": "Pause “{{name}}”"
+    },
+    "Paused “{{name}}”": {
+      "hash": "bf8e34ae2f018c74",
+      "source": "Paused “{{name}}”"
+    },
+    "Quiet the updates from “{{name}}”": {
+      "hash": "cb671734bf19662e",
+      "source": "Quiet the updates from “{{name}}”"
+    },
+    "Quieted “{{name}}”": {
+      "hash": "15ec7dd918305ca8",
+      "source": "Quieted “{{name}}”"
+    },
+    "Saves about {{amount}} a week": {
+      "hash": "5714f1663cfd9126",
+      "source": "Saves about {{amount}} a week"
+    },
+    "Saves about {{percent}} of your plan's usage": {
+      "hash": "7d7944c6e2589d12",
+      "source": "Saves about {{percent}} of your plan's usage"
+    },
+    "Saves about {{percent}} of your weekly limit": {
+      "hash": "0cdfc82a27a9d5b3",
+      "source": "Saves about {{percent}} of your weekly limit"
+    },
+    "Switch back to Auto": {
+      "hash": "7dbc22ab6b4c6816",
+      "source": "Switch back to Auto"
+    },
+    "Switched to Auto": {
+      "hash": "934f3bd8671a70b8",
+      "source": "Switched to Auto"
+    },
+    "You sent {{count}} messages in {{days}} days with {{model}}. Auto picks a cheaper model when it can do the job.": {
+      "hash": "ce205737b2e44070",
+      "source": "You sent {{count}} messages in {{days}} days with {{model}}. Auto picks a cheaper model when it can do the job."
     },
     "Update account limits": {
       "source": "Update account limits",
@@ -84006,13 +84266,49 @@
       "hash": "f25793c19146473e",
       "source": "{0} used · {1} reserved · {2} remaining"
     },
-    "6× the monthly usage of Plus": {
-      "hash": "e205d279ecba45a9",
-      "source": "6× the monthly usage of Plus"
+    "{{percent}} of weekly usage left": {
+      "hash": "2d1574dad49ee897",
+      "source": "{{percent}} of weekly usage left"
     },
-    "6× the weekly usage of Plus": {
-      "hash": "d260d35bee22a803",
-      "source": "6× the weekly usage of Plus"
+    "{{percent}} of weekly usage left + {{topUp}} top-up": {
+      "hash": "6db864d4e3e0ac68",
+      "source": "{{percent}} of weekly usage left + {{topUp}} top-up"
+    },
+    "{{ratio}}× the monthly usage of Plus": {
+      "hash": "cde92d198c1b4654",
+      "source": "{{ratio}}× the monthly usage of Plus"
+    },
+    "{{ratio}}× the weekly usage of Plus": {
+      "hash": "be289355ac7d4ef9",
+      "source": "{{ratio}}× the weekly usage of Plus"
+    },
+    "Weekly usage, projected pace, and resource capacities.": {
+      "hash": "fb15a6d394bedec6",
+      "source": "Weekly usage, projected pace, and resource capacities."
+    },
+    "{{percent}} of weekly usage": {
+      "hash": "684bf789c9bd92d1",
+      "source": "{{percent}} of weekly usage"
+    },
+    "{{amount}} Ditto usage credits": {
+      "hash": "0a77886110d62cb7",
+      "source": "{{amount}} Ditto usage credits"
+    },
+    "Included in your plan": {
+      "hash": "262d7593174263d5",
+      "source": "Included in your plan"
+    },
+    "Plan usage": {
+      "hash": "eb55e9232d2a7503",
+      "source": "Plan usage"
+    },
+    "Usage credits": {
+      "hash": "fbc841b791a14110",
+      "source": "Usage credits"
+    },
+    "Plan usage and usage credits": {
+      "hash": "5cdc142a0ee33500",
+      "source": "Plan usage and usage credits"
     },
     "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used.": {
       "hash": "83ef3436edfd184f",
@@ -84237,6 +84533,10 @@
     "JSON attachments now keep their file type when sent, and Ditto can open signed JSON links even when file metadata is missing.": {
       "hash": "82c5996cb7f38cb5",
       "source": "JSON attachments now keep their file type when sent, and Ditto can open signed JSON links even when file metadata is missing."
+    },
+    "Text file": {
+      "hash": "0eaa5cb3ed9fe9c1",
+      "source": "Text file"
     },
     "JSON file": {
       "hash": "125829d7b5018f2f",
@@ -94162,6 +94462,18 @@
       "hash": "8c128d9ca2f1c608",
       "source": "No step or input here is called “{{key}}”, so there is nothing to check."
     },
+    "No step or input here is called “{{key}}”, so this step will have no items to run for. Pick one from the list.": {
+      "hash": "d37dc9947151e483",
+      "source": "No step or input here is called “{{key}}”, so this step will have no items to run for. Pick one from the list."
+    },
+    "There was no list called “{{key}}”, so this step had nothing to run for.": {
+      "hash": "df6d0cab60d1145c",
+      "source": "There was no list called “{{key}}”, so this step had nothing to run for."
+    },
+    "Only the first {{ran}} of {{total}} items are included, because Max items is {{ran}}.": {
+      "hash": "a401231b3aae833f",
+      "source": "Only the first {{ran}} of {{total}} items are included, because Max items is {{ran}}."
+    },
     "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over.": {
       "hash": "c4768b6d462d110e",
       "source": "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over."
@@ -96629,6 +96941,1130 @@
     "your connected Google account": {
       "hash": "91cb671fcc238c55",
       "source": "your connected Google account"
+    },
+    "Browse lists from one shared cache": {
+      "source": "Browse lists from one shared cache",
+      "hash": "3d96dbf79e6c1a64"
+    },
+    "See your launcher lists together": {
+      "source": "See your launcher lists together",
+      "hash": "0f897a6c2fb8628a"
+    },
+    "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results.": {
+      "source": "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results.",
+      "hash": "c741a7abb4474f2d"
+    },
+    "Chat details now identify assistant files and images as attached or created here, with the time, instead of showing a storage path. Chat details call text attachments 'Text file' and show images in the Media tab.": {
+      "hash": "564555790bc3a2d4",
+      "source": "Chat details now identify assistant files and images as attached or created here, with the time, instead of showing a storage path. Chat details call text attachments 'Text file' and show images in the Media tab."
+    },
+    "Control music from the Desktop launcher": {
+      "hash": "e9169c9a3fbd91ed",
+      "source": "Control music from the Desktop launcher"
+    },
+    "Find file details in chat": {
+      "hash": "641ba742ff3c4975",
+      "source": "Find file details in chat"
+    },
+    "Focus the composer only for pointer clicks": {
+      "hash": "b1bb55c3dfb17127",
+      "source": "Focus the composer only for pointer clicks"
+    },
+    "Holding Enter while changing an agent's model no longer triggers repeated actions.": {
+      "hash": "6182e3230e613c2d",
+      "source": "Holding Enter while changing an agent's model no longer triggers repeated actions."
+    },
+    "Keep keyboard and pointer controls predictable": {
+      "hash": "4423a31fe5beff61",
+      "source": "Keep keyboard and pointer controls predictable"
+    },
+    "Leave the Drive folder filter behind": {
+      "hash": "af23c27aaf454b6d",
+      "source": "Leave the Drive folder filter behind"
+    },
+    "Make file actions clearer": {
+      "hash": "5fb1ea9d97ee8966",
+      "source": "Make file actions clearer"
+    },
+    "Opening a chat focuses the message box when you click with a mouse or trackpad, while touch, pen, keyboard, and assistive-technology navigation keep their place without unexpectedly opening the keyboard.": {
+      "hash": "862aa2fa563e94fa",
+      "source": "Opening a chat focuses the message box when you click with a mouse or trackpad, while touch, pen, keyboard, and assistive-technology navigation keep their place without unexpectedly opening the keyboard."
+    },
+    "Prevent held Enter from repeating model actions": {
+      "hash": "b9714b24d4dfd075",
+      "source": "Prevent held Enter from repeating model actions"
+    },
+    "See what's playing and control playback": {
+      "hash": "db8c03a550e3fbd1",
+      "source": "See what's playing and control playback"
+    },
+    "See where chat files came from": {
+      "hash": "608c6f09ea7f4200",
+      "source": "See where chat files came from"
+    },
+    "The Files view clears the Google Drive-only filter when you leave its folder, so it won't unexpectedly narrow a later view. File actions also explain invalid names and keep folder filtering from lingering after navigation.": {
+      "hash": "ec197609d5945bfc",
+      "source": "The Files view clears the Google Drive-only filter when you leave its folder, so it won't unexpectedly narrow a later view. File actions also explain invalid names and keep folder filtering from lingering after navigation."
+    },
+    "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback.": {
+      "hash": "43b86de98b05c369",
+      "source": "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback."
+    },
+    "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "06cc79f461c5e8ba",
+      "source": "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "Model verified and installed, but couldn't save it as your selected local model.": {
+      "hash": "f72daf3d5e9fa410",
+      "source": "Model verified and installed, but couldn't save it as your selected local model."
+    },
+    "Switched active local model, but couldn't save your selection.": {
+      "hash": "33d984779bec8b80",
+      "source": "Switched active local model, but couldn't save your selection."
+    },
+    "All local models are up to date.": {
+      "hash": "d3af4548adab21a9",
+      "source": "All local models are up to date."
+    },
+    "Check for model updates": {
+      "hash": "5f62eb89d1051115",
+      "source": "Check for model updates"
+    },
+    "Checking inference mode…": {
+      "hash": "83972ed72f855d25",
+      "source": "Checking inference mode…"
+    },
+    "Cloud Zero-Data-Retention": {
+      "hash": "29946b89dc6b1f61",
+      "source": "Cloud Zero-Data-Retention"
+    },
+    "Couldn't check for model updates.": {
+      "hash": "330527abfc4863b6",
+      "source": "Couldn't check for model updates."
+    },
+    "Couldn't delete local model.": {
+      "hash": "bf41cdaa04c38855",
+      "source": "Couldn't delete local model."
+    },
+    "Local model removed, but couldn't clear your saved selection.": {
+      "hash": "9de3354c6a92280d",
+      "source": "Local model removed, but couldn't clear your saved selection."
+    },
+    "Couldn't roll back to previous model version.": {
+      "hash": "fcca4866a002cde8",
+      "source": "Couldn't roll back to previous model version."
+    },
+    "Couldn't save inference mode.": {
+      "hash": "5083f29a4a7433ed",
+      "source": "Couldn't save inference mode."
+    },
+    "Couldn't start local runtime. Install a model and a local engine (MLX or llama-server).": {
+      "hash": "a719852824bd8159",
+      "source": "Couldn't start local runtime. Install a model and a local engine (MLX or llama-server)."
+    },
+    "Couldn't switch active local model.": {
+      "hash": "3901fae876d0bd56",
+      "source": "Couldn't switch active local model."
+    },
+    "Downloadable Local Models (2B & 9B)": {
+      "hash": "b2d3f928f8d414a2",
+      "source": "Downloadable Local Models (2B & 9B)"
+    },
+    "Found {{count}} model update(s).": {
+      "hash": "2a6f436986bf34a6",
+      "source": "Found {{count}} model update(s)."
+    },
+    "Hardware profile: {{ram}} GB · {{format}}": {
+      "hash": "ed4f0d52323ffdcc",
+      "source": "Hardware profile: {{ram}} GB · {{format}}"
+    },
+    "Local loopback model runtime is running.": {
+      "hash": "057414052cd54ee6",
+      "source": "Local loopback model runtime is running."
+    },
+    "Local model (Zero cloud LLM)": {
+      "hash": "048a5205ab95de6e",
+      "source": "Local model (Zero cloud LLM)"
+    },
+    "Local model mode is on. Private chats run strictly on this computer over loopback with zero cloud model calls.": {
+      "hash": "999d4d0d0140ca65",
+      "source": "Local model mode is on. Private chats run strictly on this computer over loopback with zero cloud model calls."
+    },
+    "Local model removed from this device.": {
+      "hash": "69050376c44bdd7e",
+      "source": "Local model removed from this device."
+    },
+    "Local model runtime stopped.": {
+      "hash": "8c8c3c9abeeba98a",
+      "source": "Local model runtime stopped."
+    },
+    "Loopback runtime": {
+      "hash": "c33595ee7c5ef048",
+      "source": "Loopback runtime"
+    },
+    "Model download failed. Check connection and retry.": {
+      "hash": "f2866d87783f8c4e",
+      "source": "Model download failed. Check connection and retry."
+    },
+    "Model verified and installed.": {
+      "hash": "2ae6929186773880",
+      "source": "Model verified and installed."
+    },
+    "Optional Local Retrieval & Context Packing Models": {
+      "hash": "d2ef59d2dd7a66b7",
+      "source": "Optional Local Retrieval & Context Packing Models"
+    },
+    "Rollback": {
+      "hash": "c591f5574995c740",
+      "source": "Rollback"
+    },
+    "Rolled back to previous verified model revision.": {
+      "hash": "3b2a68c94bee1204",
+      "source": "Rolled back to previous verified model revision."
+    },
+    "Runs strictly on your computer over loopback with zero cloud LLM calls. Never silently falls back to cloud models.": {
+      "hash": "721b9943c5018779",
+      "source": "Runs strictly on your computer over loopback with zero cloud LLM calls. Never silently falls back to cloud models."
+    },
+    "Sends your message and relevant excerpts to a zero data retention cloud model provider.": {
+      "hash": "55848d4aa4997d26",
+      "source": "Sends your message and relevant excerpts to a zero data retention cloud model provider."
+    },
+    "Sovereign Inference Mode": {
+      "hash": "5b508bd6fc97e581",
+      "source": "Sovereign Inference Mode"
+    },
+    "Sovereign Inference Mode & Local Models": {
+      "hash": "e15442a883613e96",
+      "source": "Sovereign Inference Mode & Local Models"
+    },
+    "Sovereign local mode enabled. Private chats run strictly on this device.": {
+      "hash": "cbd230c97d8d5343",
+      "source": "Sovereign local mode enabled. Private chats run strictly on this device."
+    },
+    "Start runtime": {
+      "hash": "839284789c35bb42",
+      "source": "Start runtime"
+    },
+    "Stop runtime": {
+      "hash": "c0c27880142cb57d",
+      "source": "Stop runtime"
+    },
+    "Switched active local model.": {
+      "hash": "71fdcd8a86b906af",
+      "source": "Switched active local model."
+    },
+    "Switched to Cloud Zero-Data-Retention mode.": {
+      "hash": "c3b18c6d9ad5fe57",
+      "source": "Switched to Cloud Zero-Data-Retention mode."
+    },
+    "This conversation exceeded your local model’s context limit. Start a new thread or shorten your message, then send again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "035d79354736f086",
+      "source": "This conversation exceeded your local model’s context limit. Start a new thread or shorten your message, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "Use model": {
+      "hash": "cb1c1ca37393587b",
+      "source": "Use model"
+    },
+    "Verifying SHA-256…": {
+      "hash": "762a517a5a019794",
+      "source": "Verifying SHA-256…"
+    },
+    "Vision": {
+      "hash": "c587c2601ccfc456",
+      "source": "Vision"
+    },
+    "Your local model returned an empty reply. Try sending your message again or switch local models in Settings under Sovereign Memory. Ditto never falls back to cloud models in local mode.": {
+      "hash": "86bb7d27516600bd",
+      "source": "Your local model returned an empty reply. Try sending your message again or switch local models in Settings under Sovereign Memory. Ditto never falls back to cloud models in local mode."
+    },
+    "Your local model returned an error while answering. Check the local model runtime in Settings under Sovereign Memory and try again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "3594eba72b1a1b26",
+      "source": "Your local model returned an error while answering. Check the local model runtime in Settings under Sovereign Memory and try again. Ditto never falls back to cloud models in local mode."
+    },
+    "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode.": {
+      "hash": "ca5842d6ff5e2616",
+      "source": "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one.": {
+      "hash": "765d8ef8df485cf8",
+      "source": "Chats from when you were signed out. They are saved on this computer, not in your Ditto account. Log out to continue one."
+    },
+    "Couldn't read the chats on this computer.": {
+      "hash": "81aac9655ab2628b",
+      "source": "Couldn't read the chats on this computer."
+    },
+    "Finish in your browser": {
+      "hash": "ea9b49f3100ef4d8",
+      "source": "Finish in your browser"
+    },
+    "Open the browser again": {
+      "hash": "96e91bde168e25b9",
+      "source": "Open the browser again"
+    },
+    "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve.": {
+      "hash": "7a02c01f713409fc",
+      "source": "We opened auth.heyditto.ai. Sign in there, check that it shows this code, and approve."
+    },
+    "You're signed in. Your local chats are in the account menu.": {
+      "hash": "1507a5241b2b4d23",
+      "source": "You're signed in. Your local chats are in the account menu."
+    },
+    "Your local chats stay on this computer.": {
+      "hash": "47ee2c5a26644070",
+      "source": "Your local chats stay on this computer."
+    },
+    "Your local chats stay on this computer. After you sign in, open them from the account menu.": {
+      "hash": "650aee54c229d7c8",
+      "source": "Your local chats stay on this computer. After you sign in, open them from the account menu."
+    },
+    "Add a memory": {
+      "hash": "1ca019e5ce035355",
+      "source": "Add a memory"
+    },
+    "Agent removed. The space has a new key.": {
+      "hash": "5eac550d1c326a20",
+      "source": "Agent removed. The space has a new key."
+    },
+    "Agent {{id}}": {
+      "hash": "ca9119c4b65db13c",
+      "source": "Agent {{id}}"
+    },
+    "Agents with access": {
+      "hash": "4b51fefff8965bd9",
+      "source": "Agents with access"
+    },
+    "Approve agent": {
+      "hash": "65b17eebf5ba677a",
+      "source": "Approve agent"
+    },
+    "Back to sovereign spaces": {
+      "hash": "7d67d89fe819fa66",
+      "source": "Back to sovereign spaces"
+    },
+    "By agent {{id}}": {
+      "hash": "fa6cbda973d8de59",
+      "source": "By agent {{id}}"
+    },
+    "Changing the key…": {
+      "hash": "903de49f8ca6fbd6",
+      "source": "Changing the key…"
+    },
+    "Connect code": {
+      "hash": "d683327e935c35f2",
+      "source": "Connect code"
+    },
+    "Couldn't approve the agent": {
+      "hash": "b2737e343eba9829",
+      "source": "Couldn't approve the agent"
+    },
+    "Couldn't copy. Select the text instead.": {
+      "hash": "1243bb5d5e923b58",
+      "source": "Couldn't copy. Select the text instead."
+    },
+    "Couldn't delete the memory": {
+      "hash": "53d28fb8ea78c6f6",
+      "source": "Couldn't delete the memory"
+    },
+    "Couldn't load your sovereign spaces.": {
+      "hash": "9f515dace64f9623",
+      "source": "Couldn't load your sovereign spaces."
+    },
+    "Couldn't open this space": {
+      "hash": "9df504c8910c6159",
+      "source": "Couldn't open this space"
+    },
+    "Couldn't remove the agent": {
+      "hash": "e5e125e11a53cf54",
+      "source": "Couldn't remove the agent"
+    },
+    "Couldn't save the memory": {
+      "hash": "d4f23066c70e6d38",
+      "source": "Couldn't save the memory"
+    },
+    "Couldn't set up the space": {
+      "hash": "5a94d417c1c095d3",
+      "source": "Couldn't set up the space"
+    },
+    "Create space": {
+      "hash": "9040527554ae8d6e",
+      "source": "Create space"
+    },
+    "Delete this memory?": {
+      "hash": "cb4c956be27ca31a",
+      "source": "Delete this memory?"
+    },
+    "Ditto can read the name, so keep it general.": {
+      "hash": "d8cdc5e990b1f666",
+      "source": "Ditto can read the name, so keep it general."
+    },
+    "Edit memory": {
+      "hash": "b38b78726a7028ea",
+      "source": "Edit memory"
+    },
+    "Finish setup": {
+      "hash": "bc01ae77f37cf304",
+      "source": "Finish setup"
+    },
+    "It disappears from all your devices and from the agents in this space.": {
+      "hash": "12829684b5fea13b",
+      "source": "It disappears from all your devices and from the agents in this space."
+    },
+    "Keep some memories in a space that only your devices, and the agents you approve, can read. Ditto stores it encrypted and has no key. The rest of your account stays as it is.": {
+      "hash": "6b8be71f01c04f06",
+      "source": "Keep some memories in a space that only your devices, and the agents you approve, can read. Ditto stores it encrypted and has no key. The rest of your account stays as it is."
+    },
+    "Keys for your sovereign spaces": {
+      "hash": "eb0c77a61e51c473",
+      "source": "Keys for your sovereign spaces"
+    },
+    "New sovereign space": {
+      "hash": "554348e56c9df5bf",
+      "source": "New sovereign space"
+    },
+    "Nothing in this space yet.": {
+      "hash": "a9bce61a202b0ced",
+      "source": "Nothing in this space yet."
+    },
+    "On the agent's computer, run “heyditto sovereign connect” and paste its code here. The agent can then read and change everything in this space, and sends what it reads to the AI model it uses.": {
+      "hash": "b06cc7df317b41a1",
+      "source": "On the agent's computer, run “heyditto sovereign connect” and paste its code here. The agent can then read and change everything in this space, and sends what it reads to the AI model it uses."
+    },
+    "Only your devices and the agents you approve can read these spaces. Ditto can see a space's name, how much is in it and when it changes. Chat, search and connected apps can't use them.": {
+      "hash": "9f7666d4a46d9d66",
+      "source": "Only your devices and the agents you approve can read these spaces. Ditto can see a space's name, how much is in it and when it changes. Chat, search and connected apps can't use them."
+    },
+    "Remove agent": {
+      "hash": "88eaed84c8b5a751",
+      "source": "Remove agent"
+    },
+    "Remove this agent?": {
+      "hash": "3557af5285fdee43",
+      "source": "Remove this agent?"
+    },
+    "Set up keys for sovereign spaces first.": {
+      "hash": "9efcfde204c98a40",
+      "source": "Set up keys for sovereign spaces first."
+    },
+    "Set up sovereign spaces": {
+      "hash": "3870b672d36fcd5d",
+      "source": "Set up sovereign spaces"
+    },
+    "Sovereign spaces": {
+      "hash": "2526683068c190ca",
+      "source": "Sovereign spaces"
+    },
+    "That isn't a complete connect code. Copy all of it, from dac1_ to the end.": {
+      "hash": "4d1d3ee0b0c498d7",
+      "source": "That isn't a complete connect code. Copy all of it, from dac1_ to the end."
+    },
+    "That passphrase or code doesn't open your vault. Nothing was changed.": {
+      "hash": "7a010e9754833761",
+      "source": "That passphrase or code doesn't open your vault. Nothing was changed."
+    },
+    "The agent is approved. On its computer, run this to finish:": {
+      "hash": "dad79f4b14d37188",
+      "source": "The agent is approved. On its computer, run this to finish:"
+    },
+    "The space gets a new key that this agent never sees. It may have kept what it already read.": {
+      "hash": "1e889a124661c7bc",
+      "source": "The space gets a new key that this agent never sees. It may have kept what it already read."
+    },
+    "These keys open only your sovereign spaces. The rest of your account stays as it is.": {
+      "hash": "786bc0307dbb6690",
+      "source": "These keys open only your sovereign spaces. The rest of your account stays as it is."
+    },
+    "This device doesn't have this space's keys yet. Open Ditto on the device where you made the space, then try again.": {
+      "hash": "137f1cd10274b7c5",
+      "source": "This device doesn't have this space's keys yet. Open Ditto on the device where you made the space, then try again."
+    },
+    "This space has no keys on this device yet. Confirm it's you to finish setting it up.": {
+      "hash": "bf083003eaa83484",
+      "source": "This space has no keys on this device yet. Confirm it's you to finish setting it up."
+    },
+    "Vault passphrase or recovery code": {
+      "hash": "2df5a9298f3ac13d",
+      "source": "Vault passphrase or recovery code"
+    },
+    "An earlier setup on this device didn't finish. Set up your vault in another browser or on another device, then add this one with your recovery PDF.": {
+      "hash": "7bda4d833bb061af",
+      "source": "An earlier setup on this device didn't finish. Set up your vault in another browser or on another device, then add this one with your recovery PDF."
+    },
+    "Copy your Personal Space conversations and current facts into your vault. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": {
+      "hash": "b2db6fc09a750dc7",
+      "source": "Copy your Personal Space conversations and current facts into your vault. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories."
+    },
+    "Couldn't unlock your vault": {
+      "hash": "fc806d1abbe99c69",
+      "source": "Couldn't unlock your vault"
+    },
+    "On your desktop, open this chat, unlock it and allow this device under Paired device access.": {
+      "hash": "4a2b70604b09f971",
+      "source": "On your desktop, open this chat, unlock it and allow this device under Paired device access."
+    },
+    "Removed from your vault.": {
+      "hash": "46f4dd2fbd93fd55",
+      "source": "Removed from your vault."
+    },
+    "This browser can't run the encryption your vault needs. Try Ditto Desktop or a current browser.": {
+      "hash": "ae1cc2ece4b54590",
+      "source": "This browser can't run the encryption your vault needs. Try Ditto Desktop or a current browser."
+    },
+    "This browser is too old to set up your vault safely. Update it, or use the Ditto app.": {
+      "hash": "422b53b0c47e0e33",
+      "source": "This browser is too old to set up your vault safely. Update it, or use the Ditto app."
+    },
+    "To protect your account, setting up your vault needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.": {
+      "hash": "f47735948075ef17",
+      "source": "To protect your account, setting up your vault needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed."
+    },
+    "Unable to verify your vault. Check your connection and unlock a trusted device.": {
+      "hash": "57dd06462c7fba70",
+      "source": "Unable to verify your vault. Check your connection and unlock a trusted device."
+    },
+    "You can also unlock your vault on this device.": {
+      "hash": "71a00c6dd984d7b4",
+      "source": "You can also unlock your vault on this device."
+    },
+    "Your account uses Ditto's earlier encryption, which a vault can't move yet. Nothing was changed.": {
+      "hash": "94b67e7807db87e3",
+      "source": "Your account uses Ditto's earlier encryption, which a vault can't move yet. Nothing was changed."
+    },
+    "Your desktop received this message but could not answer. On the desktop, check that this chat is open, unlocked and online, then send again.": {
+      "hash": "e8dc986ec8c5de3c",
+      "source": "Your desktop received this message but could not answer. On the desktop, check that this chat is open, unlocked and online, then send again."
+    },
+    "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up your vault.": {
+      "hash": "fa397666816cd232",
+      "source": "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up your vault."
+    },
+    "Your vault is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted.": {
+      "hash": "d0f9384039ee236c",
+      "source": "Your vault is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted."
+    },
+    "Couldn't set up your vault": {
+      "hash": "93950a90e1bbdd63",
+      "source": "Couldn't set up your vault"
+    },
+    "Restore your vault": {
+      "hash": "fa878906856c82ae",
+      "source": "Restore your vault"
+    },
+    "Sovereign": {
+      "hash": "a5d9c1443c88c95b",
+      "source": "Sovereign"
+    },
+    "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security.": {
+      "hash": "0aa4111ba99d1ecd",
+      "source": "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security."
+    },
+    "A model change in Edit agent now waits for Save changes, just like other fields. If saving fails, the editor stays open so you can review and try again.": {
+      "source": "A model change in Edit agent now waits for Save changes, just like other fields. If saving fails, the editor stays open so you can review and try again.",
+      "hash": "0edf6fcdecfd2a70"
+    },
+    "After signing in to Ditto Desktop, you can find chats created while signed out from the account menu and open them read-only. The account you signed into stays active, and the sign-in step now appears in the main area.": {
+      "source": "After signing in to Ditto Desktop, you can find chats created while signed out from the account menu and open them read-only. The account you signed into stays active, and the sign-in step now appears in the main area.",
+      "hash": "0a3d1c99e6f21866"
+    },
+    "Billing and usage views describe weekly plans in terms of the resources you can use, making it clearer how your plan relates to your usage.": {
+      "source": "Billing and usage views describe weekly plans in terms of the resources you can use, making it clearer how your plan relates to your usage.",
+      "hash": "c456ecaf196e6f20"
+    },
+    "Build and run workflows more easily": {
+      "source": "Build and run workflows more easily",
+      "hash": "5538e2e690a5546e"
+    },
+    "Choose a Space, organization, or account": {
+      "source": "Choose a Space, organization, or account",
+      "hash": "de2ff691541169c6"
+    },
+    "Choose how many runs to start": {
+      "source": "Choose how many runs to start",
+      "hash": "70445e34e477d8f7"
+    },
+    "Create private Sovereign Spaces": {
+      "source": "Create private Sovereign Spaces",
+      "hash": "052c415e364ddca5"
+    },
+    "Desktop Live can read text from the front window or a window you name, and can use its Computer Use helper when macOS blocks direct screen capture. Your Computer Use setting stays on across launches until you turn it off, press STOP, or sign out.": {
+      "source": "Desktop Live can read text from the front window or a window you name, and can use its Computer Use helper when macOS blocks direct screen capture. Your Computer Use setting stays on across launches until you turn it off, press STOP, or sign out.",
+      "hash": "4c47240889a0f7ef"
+    },
+    "Ditto Browser now waits for same-site frames that load after the main page, so their text is less likely to be missing when Desktop Live reads a page. When macOS can't identify the active window, Live lists the open windows instead of guessing.": {
+      "source": "Ditto Browser now waits for same-site frames that load after the main page, so their text is less likely to be missing when Desktop Live reads a page. When macOS can't identify the active window, Live lists the open windows instead of guessing.",
+      "hash": "2e40ef5ded73f7d6"
+    },
+    "Do more from the Desktop launcher": {
+      "source": "Do more from the Desktop launcher",
+      "hash": "2cd363e7fa750ba9"
+    },
+    "Done and Won't do items no longer show Ship as their main action. Reopen a to-do to make Ship available again.": {
+      "source": "Done and Won't do items no longer show Ship as their main action. Reopen a to-do to make Ship available again.",
+      "hash": "5179b6ff8c00cad6"
+    },
+    "Download 2B and 9B models for local use": {
+      "source": "Download 2B and 9B models for local use",
+      "hash": "e11e8397494c1cf9"
+    },
+    "Editing an account label in the app catalog now keeps keyboard focus in place. If loading the catalog fails, you can retry without losing your place.": {
+      "source": "Editing an account label in the app catalog now keeps keyboard focus in place. If loading the catalog fails, you can retry without losing your place.",
+      "hash": "5dc1c1da07594b27"
+    },
+    "Find a chat or project by name in the launcher and open it directly, so you can get to the conversation or work you need without searching elsewhere.": {
+      "source": "Find a chat or project by name in the launcher and open it directly, so you can get to the conversation or work you need without searching elsewhere.",
+      "hash": "03d7771f38f1e7fb"
+    },
+    "Find groups in Chat details": {
+      "source": "Find groups in Chat details",
+      "hash": "e13473a7652c566f"
+    },
+    "Focus the Desktop launcher where you need it": {
+      "source": "Focus the Desktop launcher where you need it",
+      "hash": "4412c29c12661884"
+    },
+    "Follow Space merges to completion": {
+      "source": "Follow Space merges to completion",
+      "hash": "2522819183355b64"
+    },
+    "Get clearer launcher account-switch feedback": {
+      "source": "Get clearer launcher account-switch feedback",
+      "hash": "6ae6083b6a7fc7dc"
+    },
+    "Get suggestions to save usage": {
+      "source": "Get suggestions to save usage",
+      "hash": "bae1a7b68a023740"
+    },
+    "Go straight to a result by name": {
+      "source": "Go straight to a result by name",
+      "hash": "33558c3cc00175cb"
+    },
+    "Hear when Skip is available": {
+      "source": "Hear when Skip is available",
+      "hash": "970d20ce7fa05533"
+    },
+    "Hide Ship for finished to-dos": {
+      "source": "Hide Ship for finished to-dos",
+      "hash": "1d7b6330421d59f9"
+    },
+    "Holding Enter after opening the app menu or a shared agent no longer reopens it when the key repeats.": {
+      "source": "Holding Enter after opening the app menu or a shared agent no longer reopens it when the key repeats.",
+      "hash": "0012c35feff595e3"
+    },
+    "Holding Enter while renaming a workflow or expanding a Won't do item no longer repeats the action.": {
+      "source": "Holding Enter while renaming a workflow or expanding a Won't do item no longer repeats the action.",
+      "hash": "c6b988e54641e9d8"
+    },
+    "In Chat details, the group row resets when you switch tabs and fades at the edge when more groups are available to scroll through.": {
+      "source": "In Chat details, the group row resets when you switch tabs and fades at the edge when more groups are available to scroll through.",
+      "hash": "5232057d362ad747"
+    },
+    "Include frames that finish loading later": {
+      "source": "Include frames that finish loading later",
+      "hash": "340d9cb580e98eeb"
+    },
+    "Keep Chat details in view": {
+      "source": "Keep Chat details in view",
+      "hash": "3efd7ab8f70a2682"
+    },
+    "Keep completed to-dos focused on their status": {
+      "source": "Keep completed to-dos focused on their status",
+      "hash": "7ba65036b0a9c51d"
+    },
+    "Keep keyboard focus through edits and retries": {
+      "source": "Keep keyboard focus through edits and retries",
+      "hash": "2ca1bba7f478ca15"
+    },
+    "Keep signed-out chats available after signing in": {
+      "source": "Keep signed-out chats available after signing in",
+      "hash": "793a1ffa2c702234"
+    },
+    "Keep the app menu and shared agents from reopening": {
+      "source": "Keep the app menu and shared agents from reopening",
+      "hash": "7d2ffe9b92cea8d3"
+    },
+    "Keep your place while managing connectors": {
+      "source": "Keep your place while managing connectors",
+      "hash": "2bc57154354ed1da"
+    },
+    "Make launcher music controls clearer": {
+      "source": "Make launcher music controls clearer",
+      "hash": "da0b68ebf4d92c66"
+    },
+    "Manage Spaces and choose their agents": {
+      "source": "Manage Spaces and choose their agents",
+      "hash": "2ac05ed1c48dedf9"
+    },
+    "Move through spreadsheets more easily": {
+      "source": "Move through spreadsheets more easily",
+      "hash": "5da67e7cbd60a1de"
+    },
+    "Navigate cells with Tab": {
+      "source": "Navigate cells with Tab",
+      "hash": "42a22a8bc7025b31"
+    },
+    "Open chats and projects from the Desktop launcher": {
+      "source": "Open chats and projects from the Desktop launcher",
+      "hash": "a397b8ab2b17a7aa"
+    },
+    "Prevent held Enter from repeating workflow actions": {
+      "source": "Prevent held Enter from repeating workflow actions",
+      "hash": "3a7865ac9fe34440"
+    },
+    "Read more of your browser pages in Desktop Live": {
+      "source": "Read more of your browser pages in Desktop Live",
+      "hash": "f3b36b7017929967"
+    },
+    "Read windows and keep Computer Use ready": {
+      "source": "Read windows and keep Computer Use ready",
+      "hash": "ac9c5b9711f9e40b"
+    },
+    "Reopen chats you started while signed out": {
+      "source": "Reopen chats you started while signed out",
+      "hash": "6303d780546d118e"
+    },
+    "Run a terminal command": {
+      "source": "Run a terminal command",
+      "hash": "a01d36711585f142"
+    },
+    "Run local models with Sovereign Memory": {
+      "source": "Run local models with Sovereign Memory",
+      "hash": "f64f74f496f36de2"
+    },
+    "Save agent edits with confidence": {
+      "source": "Save agent edits with confidence",
+      "hash": "a1bd176ef8921fbe"
+    },
+    "Save model changes with the rest of your edits": {
+      "source": "Save model changes with the rest of your edits",
+      "hash": "c18a6757bb34e748"
+    },
+    "Screen readers can now announce the Desktop launcher's music controls. The Skip hint appears only when Ditto can skip the current track.": {
+      "source": "Screen readers can now announce the Desktop launcher's music controls. The Skip hint appears only when Ditto can skip the current track.",
+      "hash": "cf000c5b43fa47f3"
+    },
+    "Scroll long file and link lists on their own": {
+      "source": "Scroll long file and link lists on their own",
+      "hash": "0461bbbc480a5c1c"
+    },
+    "See account-switch failures right away": {
+      "source": "See account-switch failures right away",
+      "hash": "ea6478b4911be6f7"
+    },
+    "See Ditto in the floating Live window": {
+      "source": "See Ditto in the floating Live window",
+      "hash": "476c67229a961940"
+    },
+    "See weekly plans as usage": {
+      "source": "See weekly plans as usage",
+      "hash": "fc8e2d645bc38905"
+    },
+    "See when more groups are available": {
+      "source": "See when more groups are available",
+      "hash": "4ef32714b98bcd88"
+    },
+    "Set up agent skills more easily": {
+      "source": "Set up agent skills more easily",
+      "hash": "0da34c2b8420f92d"
+    },
+    "Settings > Receipts can suggest pausing workflows with unread results or repeated failures, quieting chatty agents, or switching an expensive model to Auto. Review the estimated savings, approve a change, undo it, or choose Not now.": {
+      "source": "Settings > Receipts can suggest pausing workflows with unread results or repeated failures, quieting chatty agents, or switching an expensive model to Auto. Review the estimated savings, approve a change, undo it, or choose Not now.",
+      "hash": "2380c20535e28595"
+    },
+    "Sovereign Memory now supports Spaces for organizing private work and selecting the agents you want to use with each one.": {
+      "source": "Sovereign Memory now supports Spaces for organizing private work and selecting the agents you want to use with each one.",
+      "hash": "7f243520f367336f"
+    },
+    "Start a launcher entry with ! to run a terminal command from the launcher.": {
+      "source": "Start a launcher entry with ! to run a terminal command from the launcher.",
+      "hash": "e40a7307cbd208ab"
+    },
+    "Stay with large Space merges": {
+      "source": "Stay with large Space merges",
+      "hash": "d1250b19861cd5f1"
+    },
+    "The Desktop launcher now reports a failed account switch immediately. Until Ditto confirms the account, agents stay hidden from launcher scopes, and screen readers can announce the empty status line.": {
+      "source": "The Desktop launcher now reports a failed account switch immediately. Until Ditto confirms the account, agents stay hidden from launcher scopes, and screen readers can announce the empty status line.",
+      "hash": "3e65007e698cc351"
+    },
+    "The floating Live window now shows Ditto's 3D character, with a matching flat version when 3D graphics aren't available.": {
+      "source": "The floating Live window now shows Ditto's 3D character, with a matching flat version when 3D graphics aren't available.",
+      "hash": "5a33456a226fab06"
+    },
+    "The graph editor and its cards now fit phone screens without widening the page, and its controls are easier to use on touch devices.": {
+      "source": "The graph editor and its cards now fit phone screens without widening the page, and its controls are easier to use on touch devices.",
+      "hash": "865ddcff933e9290"
+    },
+    "The workflow editor now asks beside the run field for one or more runs, making the expected number clear as you set up a workflow.": {
+      "source": "The workflow editor now asks beside the run field for one or more runs, making the expected number clear as you set up a workflow.",
+      "hash": "6ff9687c614e4e41"
+    },
+    "Understand your weekly usage": {
+      "source": "Understand your weekly usage",
+      "hash": "66e5a19c538fb78f"
+    },
+    "Use app names for required apps": {
+      "source": "Use app names for required apps",
+      "hash": "388facb9ff114710"
+    },
+    "Use Desktop Live with more confidence": {
+      "source": "Use Desktop Live with more confidence",
+      "hash": "f82f49fe3e9c7e82"
+    },
+    "Use the workflow editor on a phone": {
+      "source": "Use the workflow editor on a phone",
+      "hash": "0be2d98d0bf751b9"
+    },
+    "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs.": {
+      "source": "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs.",
+      "hash": "ab9380b2da39af5c"
+    },
+    "When adding required apps to a skill, you can enter connector names as well as app IDs. If a name doesn't match a connector, Ditto points it out so you can correct it before saving.": {
+      "source": "When adding required apps to a skill, you can enter connector names as well as app IDs. If a name doesn't match a connector, Ditto points it out so you can correct it before saving.",
+      "hash": "aa1d33c935e8e532"
+    },
+    "When Chat details has many file or link groups, the list now scrolls within its pane instead of pushing the search box and other rows offscreen.": {
+      "source": "When Chat details has many file or link groups, the list now scrolls within its pane instead of pushing the search box and other rows offscreen.",
+      "hash": "aa777096d8f9956d"
+    },
+    "When Sovereign Memory is available, download 2B or 9B models to run locally, with over-the-air updates to keep them current. A local Code Mode runtime can also work with files in your workspace.": {
+      "source": "When Sovereign Memory is available, download 2B or 9B models to run locally, with over-the-air updates to keep them current. A local Code Mode runtime can also work with files in your workspace.",
+      "hash": "c3afaa5072db5b58"
+    },
+    "While editing a spreadsheet, press Tab to move to the next cell. Spreadsheets also have a sheet icon in the Library, and the Rows & columns menu stays visible instead of being cut off.": {
+      "source": "While editing a spreadsheet, press Tab to move to the next cell. Spreadsheets also have a sheet icon in the Library, and the Rows & columns menu stays visible instead of being cut off.",
+      "hash": "e42c465cae9e3a0b"
+    },
+    "You can scope launcher results to a Space, an organization, or your account, making it easier to find and act on the right chats and agents.": {
+      "source": "You can scope launcher results to a Space, an organization, or your account, making it easier to find and act on the right chats and agents.",
+      "hash": "8e4e0f784a0ba864"
+    },
+    "Count typed money and percentages correctly": {
+      "hash": "551293af70843a19",
+      "source": "Count typed money and percentages correctly"
+    },
+    "Get accurate totals in spreadsheets": {
+      "hash": "59c548736714e350",
+      "source": "Get accurate totals in spreadsheets"
+    },
+    "Spreadsheet totals now include values entered as money or percentages, so calculations reflect the numbers you typed.": {
+      "hash": "bfc1971c7a09e793",
+      "source": "Spreadsheet totals now include values entered as money or percentages, so calculations reflect the numbers you typed."
+    },
+    "Customize agents more easily": {
+      "source": "Customize agents more easily",
+      "hash": "bc6a7e7f4508ee6c"
+    },
+    "Keep Customize actions visible": {
+      "source": "Keep Customize actions visible",
+      "hash": "055c194c61610e5e"
+    },
+    "The Customize actions remain visible when translated text takes up more space, so you can still finish updating your agent.": {
+      "source": "The Customize actions remain visible when translated text takes up more space, so you can still finish updating your agent.",
+      "hash": "76c6ca35a0cefd3d"
+    },
+    "After you press Enter to move to the next spreadsheet cell, its existing value is selected. Start typing to replace it instead of accidentally adding text to the end.": {
+      "hash": "b57432f50f30981d",
+      "source": "After you press Enter to move to the next spreadsheet cell, its existing value is selected. Start typing to replace it instead of accidentally adding text to the end."
+    },
+    "Bookmarked messages no longer offer Smart name, which could not rename a bookmark.": {
+      "hash": "ea99094522a34adf",
+      "source": "Bookmarked messages no longer offer Smart name, which could not rename a bookmark."
+    },
+    "Edit spreadsheet cells more smoothly": {
+      "hash": "b10376eff077e2e2",
+      "source": "Edit spreadsheet cells more smoothly"
+    },
+    "Manage saved conversations": {
+      "hash": "6532fe79ba703d87",
+      "source": "Manage saved conversations"
+    },
+    "Replace the next cell's value after pressing Enter": {
+      "hash": "38dcafb20c3b987d",
+      "source": "Replace the next cell's value after pressing Enter"
+    },
+    "See the right options for bookmarked messages": {
+      "hash": "90de5f020bc3de6b",
+      "source": "See the right options for bookmarked messages"
+    },
+    "Clearer sharing and navigation": {
+      "source": "Clearer sharing and navigation",
+      "hash": "b40fee9143335b6d"
+    },
+    "Get helpful feedback when sharing agents": {
+      "source": "Get helpful feedback when sharing agents",
+      "hash": "f7c254de14d42323"
+    },
+    "Keep notification details open": {
+      "source": "Keep notification details open",
+      "hash": "1fe59df5cf744420"
+    },
+    "Keep skip links clear of header controls": {
+      "source": "Keep skip links clear of header controls",
+      "hash": "fc8f145de6e30e14"
+    },
+    "Keep spreadsheet edits and status clear": {
+      "source": "Keep spreadsheet edits and status clear",
+      "hash": "511b29e8c19e508b"
+    },
+    "More reliable spreadsheets": {
+      "source": "More reliable spreadsheets",
+      "hash": "81a12c4ad82b9b65"
+    },
+    "Sharing and access-revocation results now appear beside the controls. If a username is unknown or unusable, or you reach the hourly email limit, you’ll see what to do next.": {
+      "source": "Sharing and access-revocation results now appear beside the controls. If a username is unknown or unusable, or you reach the hourly email limit, you’ll see what to do next.",
+      "hash": "ab4a6458e96329ba"
+    },
+    "The editor keeps unsaved edits if you move a spreadsheet to Trash, while deleting a spreadsheet removes its contents from the browser. Saved amounts now match the formatting of other cells, and reopened spreadsheets clearly show that they remain in your Library.": {
+      "source": "The editor keeps unsaved edits if you move a spreadsheet to Trash, while deleting a spreadsheet removes its contents from the browser. Saved amounts now match the formatting of other cells, and reopened spreadsheets clearly show that they remain in your Library.",
+      "hash": "3868491c6fa428e4"
+    },
+    "The Technical details panel stays open when you hold Enter.": {
+      "source": "The Technical details panel stays open when you hold Enter.",
+      "hash": "ecb3606800abb34e"
+    },
+    "Wrapped skip links no longer overlap header controls when they are not focused.": {
+      "source": "Wrapped skip links no longer overlap header controls when they are not focused.",
+      "hash": "5280eea2fb1adb6a"
+    },
+    "Edit agent now updates only fields you changed and applies metadata changes to the latest saved details. This helps prevent an editor left open from overwriting updates made elsewhere.": {
+      "hash": "52647c026e61503a",
+      "source": "Edit agent now updates only fields you changed and applies metadata changes to the latest saved details. This helps prevent an editor left open from overwriting updates made elsewhere."
+    },
+    "Keep agent edits up to date": {
+      "hash": "3500c89a63cb0b0e",
+      "source": "Keep agent edits up to date"
+    },
+    "Save only the agent details you changed": {
+      "hash": "93f206394163bc5f",
+      "source": "Save only the agent details you changed"
+    },
+    "A to-do now shows its new status as soon as you change it, and returns to the previous status if saving fails. Search also matches typed words in any order, and Ditto shortens long titles on cards and in the delete dialog without changing the saved title.": {
+      "source": "A to-do now shows its new status as soon as you change it, and returns to the previous status if saving fails. Search also matches typed words in any order, and Ditto shortens long titles on cards and in the delete dialog without changing the saved title.",
+      "hash": "e008b0eda143a4f5"
+    },
+    "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.": {
+      "source": "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.",
+      "hash": "915439d5dba59f5f"
+    },
+    "Before deleting a workflow that's used as a step by another workflow, Ditto now names the workflows that depend on it. Runs started by a parent workflow are also labeled as started by another workflow.": {
+      "source": "Before deleting a workflow that's used as a step by another workflow, Ditto now names the workflows that depend on it. Runs started by a parent workflow are also labeled as started by another workflow.",
+      "hash": "f695bc41a1a8e692"
+    },
+    "Browse folders and filters more easily": {
+      "source": "Browse folders and filters more easily",
+      "hash": "542653f8272fa58e"
+    },
+    "Choose workflows more easily": {
+      "source": "Choose workflows more easily",
+      "hash": "d32de4431b0511ea"
+    },
+    "Distinguish loading problems from an empty list": {
+      "source": "Distinguish loading problems from an empty list",
+      "hash": "70e5b1e343a2dfac"
+    },
+    "Holding Enter on a muted thread's controls no longer closes them unexpectedly.": {
+      "source": "Holding Enter on a muted thread's controls no longer closes them unexpectedly.",
+      "hash": "afb0bcf4889dd17a"
+    },
+    "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters.": {
+      "source": "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters.",
+      "hash": "31cc99d403f44981"
+    },
+    "Inserting or deleting rows and columns now keeps spreadsheet column widths in place, and new rows use the expected default height.": {
+      "source": "Inserting or deleting rows and columns now keeps spreadsheet column widths in place, and new rows use the expected default height.",
+      "hash": "b5216a4c3c5cce13"
+    },
+    "Keep Files and spreadsheets in sync": {
+      "source": "Keep Files and spreadsheets in sync",
+      "hash": "6f685007163b38a0"
+    },
+    "Keep icon button fills visible": {
+      "source": "Keep icon button fills visible",
+      "hash": "88cc94facc16a071"
+    },
+    "Keep keyboard filter choices steady": {
+      "source": "Keep keyboard filter choices steady",
+      "hash": "1fb2fe1cd670861b"
+    },
+    "Keep long folder names readable": {
+      "source": "Keep long folder names readable",
+      "hash": "7a1bb8cf68ea14d5"
+    },
+    "Keep muted thread controls open": {
+      "source": "Keep muted thread controls open",
+      "hash": "6dff3eae3a0ef686"
+    },
+    "Keep spreadsheet layouts and buttons consistent": {
+      "source": "Keep spreadsheet layouts and buttons consistent",
+      "hash": "20eb8e78c53890bb"
+    },
+    "Keep the Files bookmark list up to date": {
+      "source": "Keep the Files bookmark list up to date",
+      "hash": "de00710f3ebe5dc9"
+    },
+    "Long folder names now wrap within Library cards instead of overflowing.": {
+      "source": "Long folder names now wrap within Library cards instead of overflowing.",
+      "hash": "ff61ecbf2d19afd4"
+    },
+    "Muted threads now show an error and a retry option when the list can't be loaded, instead of appearing empty.": {
+      "source": "Muted threads now show an error and a retry option when the list can't be loaded, instead of appearing empty.",
+      "hash": "f71f6d4e629e2825"
+    },
+    "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.": {
+      "source": "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.",
+      "hash": "951c094d8e95379e"
+    },
+    "Pick a workflow for a workflow step": {
+      "source": "Pick a workflow for a workflow step",
+      "hash": "0ed1576e5ad538da"
+    },
+    "Preserve spreadsheet column widths": {
+      "source": "Preserve spreadsheet column widths",
+      "hash": "7238cef3dcc4892e"
+    },
+    "Primary and destructive icon buttons now consistently show their fill.": {
+      "source": "Primary and destructive icon buttons now consistently show their fill.",
+      "hash": "28b0ba51ea4f1b7e"
+    },
+    "See and manage chats more easily": {
+      "source": "See and manage chats more easily",
+      "hash": "b056e55de6a65435"
+    },
+    "See to-do status changes right away": {
+      "source": "See to-do status changes right away",
+      "hash": "e695ec7f97ab6fd5"
+    },
+    "See unread counts in the mobile chat menu": {
+      "source": "See unread counts in the mobile chat menu",
+      "hash": "8ec9bd70d06b0f51"
+    },
+    "See which workflows depend on one you delete": {
+      "source": "See which workflows depend on one you delete",
+      "hash": "d9f10f3eeebf21ba"
+    },
+    "Show the selected spreadsheet cell's current value": {
+      "source": "Show the selected spreadsheet cell's current value",
+      "hash": "f2986d05be49b12c"
+    },
+    "Tell when muted threads couldn't load": {
+      "source": "Tell when muted threads couldn't load",
+      "hash": "c2bacdc75a3e6f37"
+    },
+    "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.": {
+      "source": "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.",
+      "hash": "2117e81ae3b5edc1"
+    },
+    "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.": {
+      "source": "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.",
+      "hash": "4646f88837aaca8c"
+    },
+    "Understand workflow dependencies": {
+      "source": "Understand workflow dependencies",
+      "hash": "73c05ff9ebb39701"
+    },
+    "Update and find to-dos more easily": {
+      "source": "Update and find to-dos more easily",
+      "hash": "0e2f41808d0a0ef4"
+    },
+    "Wait for file text before autosaving": {
+      "source": "Wait for file text before autosaving",
+      "hash": "6864d429db2a5fdd"
+    },
+    "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it.": {
+      "source": "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it.",
+      "hash": "48705d21fed37bbd"
+    },
+    "Before renaming a sheet, Ditto checks every formula. If a formula prevents the rename, Ditto keeps your other spreadsheet edits available.": {
+      "hash": "2d9a4880d236c4e8",
+      "source": "Before renaming a sheet, Ditto checks every formula. If a formula prevents the rename, Ditto keeps your other spreadsheet edits available."
+    },
+    "Keep edits after a declined sheet rename": {
+      "hash": "454ea9162729133d",
+      "source": "Keep edits after a declined sheet rename"
+    },
+    "Keep spreadsheet edits safe when renaming sheets": {
+      "hash": "73d93be6b873b01e",
+      "source": "Keep spreadsheet edits safe when renaming sheets"
+    },
+    "After you send a long message, chat now keeps more of the reply visible instead of placing it below the screen.": {
+      "hash": "e361ebcc2c8e153b",
+      "source": "After you send a long message, chat now keeps more of the reply visible instead of placing it below the screen."
+    },
+    "Keep mute controls within reach": {
+      "hash": "7254dbd9d0425ae7",
+      "source": "Keep mute controls within reach"
+    },
+    "Keep replies in view": {
+      "hash": "f03d1ce429455fce",
+      "source": "Keep replies in view"
+    },
+    "Mute controls for agent conversations now stay easier to reach on narrow screens.": {
+      "hash": "aaa21383c31466af",
+      "source": "Mute controls for agent conversations now stay easier to reach on narrow screens."
+    },
+    "Reach mute controls on narrow screens": {
+      "hash": "bc5cf582853b59de",
+      "source": "Reach mute controls on narrow screens"
+    },
+    "See replies after sending a long message": {
+      "hash": "cd95daeeac4c7fc6",
+      "source": "See replies after sending a long message"
+    },
+    "Chat details now wait for Ditto to load the chat's mute setting before showing mute actions, so the controls reflect whether the chat is muted.": {
+      "hash": "664d212e7dcaaf25",
+      "source": "Chat details now wait for Ditto to load the chat's mute setting before showing mute actions, so the controls reflect whether the chat is muted."
+    },
+    "Keep launcher search clear": {
+      "hash": "b51a77d83d9128d2",
+      "source": "Keep launcher search clear"
+    },
+    "More room to search in the launcher": {
+      "hash": "9c4342870d8e3313",
+      "source": "More room to search in the launcher"
+    },
+    "Show chat mute actions when ready": {
+      "hash": "364cc72b42a8a5b8",
+      "source": "Show chat mute actions when ready"
+    },
+    "The scope control now sits in the launcher footer, giving your search more room while keeping the scope's color visible.": {
+      "hash": "388a3b1be3933888",
+      "source": "The scope control now sits in the launcher footer, giving your search more room while keeping the scope's color visible."
+    },
+    "Wait for mute status before showing chat actions": {
+      "hash": "c6977dde9aa0dca6",
+      "source": "Wait for mute status before showing chat actions"
+    },
+    "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear.": {
+      "source": "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear.",
+      "hash": "e818e55d3b0be2d2"
+    },
+    "See and insert suggestions in lists": {
+      "source": "See and insert suggestions in lists",
+      "hash": "2dc32627d8aa23b1"
+    },
+    "Use suggestions in formatted lists": {
+      "source": "Use suggestions in formatted lists",
+      "hash": "8c8192d7efd97152"
+    },
+    "Holding Enter while opening a tool no longer toggles the Tools panel closed again.": {
+      "hash": "abbc6eb18fec500b",
+      "source": "Holding Enter while opening a tool no longer toggles the Tools panel closed again."
+    },
+    "Keep Tools open while navigating": {
+      "hash": "1bb9be707083b961",
+      "source": "Keep Tools open while navigating"
+    },
+    "Prevent held Enter from closing Tools": {
+      "hash": "be1c1cec9d669145",
+      "source": "Prevent held Enter from closing Tools"
+    },
+    "Stay anchored while a reply finishes": {
+      "hash": "f26ab797ae984510",
+      "source": "Stay anchored while a reply finishes"
+    },
+    "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size.": {
+      "hash": "2d249613699c5bd7",
+      "source": "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size."
     }
   }
 }

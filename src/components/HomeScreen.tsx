@@ -19,6 +19,9 @@ import { readerSpace } from "./reader/reader"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import MissingSpaceNotice from "@/components/MissingSpaceNotice"
+import SovereignSpaceNotice, {
+  isOwnSovereignSpace,
+} from "@/components/sovereign/SovereignSpaceNotice"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import {
@@ -479,6 +482,11 @@ export default function HomeScreen() {
                                       />
                                     </Loading>
                                   </Errored>
+                                </Match>
+                                <Match
+                                  when={isOwnSovereignSpace(activeGraph())}
+                                >
+                                  <SovereignSpaceNotice />
                                 </Match>
                                 <Match
                                   when={!activeGraphCanChat(activeGraph())}

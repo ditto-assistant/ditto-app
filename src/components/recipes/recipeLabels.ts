@@ -20,6 +20,19 @@ export function triggerLabel(trigger: string): string {
   }
 }
 
+/**
+ * Who or what started this run. A run another workflow started is stored as
+ * "manual" (or "repeat", inside a repeat run), and only its parent says so.
+ */
+export function runTriggerLabel(run: {
+  trigger: string
+  parentRunId?: string
+}): string {
+  return run.parentRunId
+    ? msg("Started by another workflow")
+    : triggerLabel(run.trigger)
+}
+
 /** A step kind as a reader names it, not the executor's wire value. */
 export function stepKindLabel(kind: string): string {
   switch (kind) {
@@ -60,4 +73,19 @@ export function humanizeStepSummary(
   return line.replace(SUMMARY_KIND, (_, kind: string) =>
     showKind ? ` · ${t(stepKindLabel(kind))}` : ""
   )
+}
+
+/**
+ * What a Sub-workflow step does, by the other workflow's name. Its id means
+ * nothing to a person, so without a name it is just "another workflow".
+ */
+export function calledWorkflowText(
+  recipeId: string | undefined,
+  t: TranslateFn,
+  workflowName?: (id: string) => string | undefined
+): string {
+  const name = recipeId && workflowName?.(recipeId)?.trim()
+  return name
+    ? t(msg("Runs workflow {{id}}"), { id: name })
+    : t(msg("Runs another workflow"))
 }

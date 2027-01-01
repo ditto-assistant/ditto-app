@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
+import { DittoBackendError, getErrorStatus } from "@/types/errors"
 
 // Space merge (DITTO-2669): fold one of your own Spaces into another one you
 // own (or into your personal Space). The source Space is deleted; there is no
@@ -9,7 +10,9 @@ import type { Result } from "@/types/common"
 // encrypted too (DITTO-3024).
 //
 //   GET  /api/v5/graphs/{app_id}/merge?into=main|<appId> → SpaceMergePreview
-//   POST /api/v5/graphs/{app_id}/merge {into, confirmName} → SpaceMergeResult
+//   POST /api/v5/graphs/{app_id}/merge {into, confirmName, async} → SpaceMergeResult,
+//        or 202 SpaceMergeStatus for a large Space, which merges as a job (DITTO-5038)
+//   GET  /api/v5/space-merges/{id} → SpaceMergeStatus
 
 /** The personal Space, as `into` names it. */
 export const MERGE_INTO_MAIN = "main"
@@ -74,6 +77,14 @@ const SpaceMergeResultSchema = z.object({
 })
 export type SpaceMergeResult = z.infer<typeof SpaceMergeResultSchema>
 
+const SpaceMergeStatusSchema = z.object({
+  id: z.string().min(1),
+  status: z.enum(["running", "completed", "failed"]),
+  result: SpaceMergeResultSchema.nullish(),
+  errorCode: z.string().nullish(),
+})
+type SpaceMergeStatus = z.infer<typeof SpaceMergeStatusSchema>
+
 function spaceMergePath(sourceAppID: string): string {
   return `/api/v5/graphs/${encodeURIComponent(sourceAppID)}/merge`
 }
@@ -93,15 +104,76 @@ export interface MergeSpaceInput {
   confirmName: string
 }
 
+interface MergeSpaceOptions {
+  /** The account that asked; following a merge stops when it is switched. */
+  userID?: string
+  /** The server merges this one as a job, which can take several minutes. */
+  onQueued?: () => void
+  wait?: (ms: number) => Promise<void>
+}
+
+const POLL_FIRST_MS = 2_000
+const POLL_MAX_MS = 10_000
+
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Merge a Space, following the server's job to its end when it is a large one. */
 export async function mergeSpace(
-  input: MergeSpaceInput
+  input: MergeSpaceInput,
+  options: MergeSpaceOptions = {}
 ): Promise<Result<SpaceMergeResult>> {
-  return fetchDittoAPI(
+  const answer = await fetchDittoAPI(
     spaceMergePath(input.sourceAppID),
-    SpaceMergeResultSchema,
+    z.union([SpaceMergeStatusSchema, SpaceMergeResultSchema]),
     {
       method: "POST",
-      body: { into: input.into, confirmName: input.confirmName },
+      body: { into: input.into, confirmName: input.confirmName, async: true },
+      expectedUserID: options.userID,
     }
   )
+  if (answer.err) return { err: answer.err }
+  const ok = answer.ok as SpaceMergeStatus | SpaceMergeResult
+  if (!("status" in ok)) return { ok }
+  options.onQueued?.()
+  return followSpaceMerge(ok, options)
+}
+
+async function followSpaceMerge(
+  first: SpaceMergeStatus,
+  options: MergeSpaceOptions
+): Promise<Result<SpaceMergeResult>> {
+  let merge = first
+  let delay = POLL_FIRST_MS
+  while (merge.status === "running") {
+    await (options.wait ?? wait)(delay)
+    delay = Math.min(delay * 1.5, POLL_MAX_MS)
+    const next = await fetchDittoAPI(
+      `/api/v5/space-merges/${encodeURIComponent(first.id)}`,
+      SpaceMergeStatusSchema,
+      { expectedUserID: options.userID }
+    )
+    if (!next.err) {
+      merge = next.ok as SpaceMergeStatus
+      continue
+    }
+    if (next.err.name === "AbortError") return { err: next.err }
+    // The merge goes on without the app, so a lost connection or a server
+    // restart only delays the answer. A refusal will not change.
+    const status = getErrorStatus(next.err)
+    if (status !== undefined && status >= 400 && status < 500 && status !== 429)
+      return { err: mergeError(status, "space_merge_status_unavailable") }
+  }
+  if (merge.status === "completed" && merge.result) return { ok: merge.result }
+  return {
+    err:
+      merge.status === "failed"
+        ? mergeError(409, merge.errorCode || "space_merge_failed")
+        : mergeError(500, "space_merge_status_unavailable"),
+  }
+}
+
+/** The error the merge request would have answered with, had it waited. */
+function mergeError(status: number, code: string): Error {
+  return new DittoBackendError({ status, code, message: code })
 }

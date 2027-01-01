@@ -156,6 +156,8 @@ describe("canonical simulator agent configuration", () => {
     })
     expect((await replaced.json()).metadata).toEqual({
       description: "Whole replacement",
+      // The server keeps the tool list through a metadata replace.
+      allowed_tools: ["search_memory"],
     })
   })
 

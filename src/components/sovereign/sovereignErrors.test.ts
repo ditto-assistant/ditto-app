@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { TranslateFn } from "@/i18n"
 import { DittoBackendError } from "@/types/errors"
+import { VaultError } from "@/lib/sovereign/vault"
 import { sovereignErrorMessage } from "./sovereignErrors"
 
 const t: TranslateFn = (key) => String(key)
@@ -12,12 +13,12 @@ describe("sovereignErrorMessage for relay codes", () => {
     [
       409,
       "sovereign_legacy_wallet_challenge",
-      "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.",
+      "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up your vault.",
     ],
     [
       428,
       "sovereign_recent_sign_in_required",
-      "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.",
+      "To protect your account, setting up your vault needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.",
     ],
     [
       409,
@@ -32,7 +33,7 @@ describe("sovereignErrorMessage for relay codes", () => {
     [
       409,
       "sovereign_encrypted_content",
-      "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.",
+      "Your account uses Ditto's earlier encryption, which a vault can't move yet. Nothing was changed.",
     ],
     [
       403,
@@ -49,4 +50,11 @@ describe("sovereignErrorMessage for relay codes", () => {
     expect(text).toBe(copy)
     expect(text).not.toContain("backend text")
   })
+})
+
+it("speaks of a space only for a space's own keys", () => {
+  const text = (code: "unknown_space" | "no_epoch_key") =>
+    sovereignErrorMessage(new VaultError(code), t, "Couldn't restore")
+  expect(text("unknown_space")).toContain("this space's keys")
+  expect(text("no_epoch_key")).toContain("Couldn't update your vault")
 })

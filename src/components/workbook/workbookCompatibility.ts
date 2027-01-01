@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs"
 import JSZip from "jszip"
 import SSF from "fast-formula-parser/ssf/ssf.js"
+import { sheetQualifier } from "./workbookSheets"
 
 const addressRange =
   /^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/
@@ -16,7 +17,21 @@ export function compatibleWorkbook(): ExcelJS.Workbook {
   )!
   let expressions: ExcelJS.DefinedNamesModel = []
   Object.defineProperty(names, "model", {
-    get: () => [...descriptor.get!.call(names), ...expressions],
+    get: () => [
+      // ExcelJS leaves names such as 2026 or Q1 bare, which Excel can't read.
+      ...(descriptor.get!.call(names) as ExcelJS.DefinedNamesModel).map(
+        (entry) => ({
+          ...entry,
+          ranges: entry.ranges.map((range) =>
+            range.replace(
+              /^([A-Za-z0-9]+)!/,
+              (_match, sheet: string) => `${sheetQualifier(sheet)}!`
+            )
+          ),
+        })
+      ),
+      ...expressions,
+    ],
     set: (model: ExcelJS.DefinedNamesModel = []) => {
       expressions = model
         .filter(

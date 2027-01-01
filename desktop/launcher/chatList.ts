@@ -26,6 +26,8 @@ export interface ChatRow extends ListedChat {
 export interface ChatList {
   /** What is open now, or "" when the app does not say. */
   open: string
+  /** Where its title is, when that is at the top of the page. */
+  title?: Frame
   rows: ChatRow[]
 }
 
@@ -230,7 +232,7 @@ export function readChats(elements: unknown, window: Frame): ChatList {
     .filter(({ frame, label }) => label && frame!.x >= edge - 4)
     .filter(({ frame }) => frame!.y < under)
     .sort((a, b) => a.frame!.y - b.frame!.y || a.frame!.x - b.frame!.x)[0]
-  if (top) return { open: top.label, rows }
+  if (top) return { open: top.label, title: top.frame!, rows }
   const titles = list.flatMap(({ role, label, frame }) =>
     role === "AXWindow" ||
     (role === "AXWebArea" && frame && frame.w > window.w * 0.9)

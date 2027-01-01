@@ -11,6 +11,7 @@ import {
   createUniqueId,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import RecoveryKit from "@/components/modals/Settings/secrets/RecoveryKit"
 import { Button } from "@/components/ui/button"
@@ -56,6 +57,8 @@ export default function SovereignVaultSetupCard(props: {
   /** `null` when the account was already on Sovereign Memory. */
   onComplete?: (result: EnrollResult | null) => void
   onSkip?: () => void
+  /** Keys for sovereign spaces alone. The rest of the account stays as it is. */
+  spacesOnly?: boolean
   /** Called with true while the recovery kit is on screen. */
   onHoldChange?: (holding: boolean) => void
 }) {
@@ -66,7 +69,10 @@ export default function SovereignVaultSetupCard(props: {
   const passphraseId = createUniqueId()
   const savedId = createUniqueId()
   const quorumId = createUniqueId()
-  const [step, setStepRaw] = createSignal<Step>("intro")
+  const [step, setStepRaw] = createSignal<Step>(
+    // The spaces section has explained it already.
+    untrack(() => props.spacesOnly) ? "unlock" : "intro"
+  )
   const [passkey, setPasskey] = createSignal<PasskeyFactorInput | null>(null)
   const [passkeyBusy, setPasskeyBusy] = createSignal(false)
   /** This authenticator made a credential without PRF: don't register again. */
@@ -105,7 +111,7 @@ export default function SovereignVaultSetupCard(props: {
   /** Offered only when the relay has brokers and this build pins an enclave image. */
   const quorumAvailable = createMemo(() => {
     const data = statusData()
-    return !!data && quorumFromStatus(data) !== null
+    return !props.spacesOnly && !!data && quorumFromStatus(data) !== null
   })
   const passphraseOk = () =>
     passphrase().length === 0 || passphrase().length >= MIN_PASSPHRASE_LENGTH
@@ -155,6 +161,7 @@ export default function SovereignVaultSetupCard(props: {
         passphrase: passphrase() || undefined,
         passkey: factor ?? undefined,
         quorum: quorum() && quorumAvailable(),
+        spacesOnly: props.spacesOnly,
       })
       .finally(() => {
         enrolling = false
@@ -183,11 +190,7 @@ export default function SovereignVaultSetupCard(props: {
       .catch((err: unknown) => {
         if (disposed) return
         setError(
-          sovereignErrorMessage(
-            err,
-            t,
-            t(msg("Couldn't turn on Sovereign Memory"))
-          )
+          sovereignErrorMessage(err, t, t(msg("Couldn't set up your vault")))
         )
       })
   }
@@ -197,7 +200,9 @@ export default function SovereignVaultSetupCard(props: {
       <div class="flex items-center gap-2 text-sm font-semibold">
         <ShieldCheck class="size-4 shrink-0" aria-hidden="true" />
         <h4 class="m-0 text-sm font-semibold">
-          <T>Sovereign Memory</T>
+          <Show when={props.spacesOnly} fallback={<T>Sovereign Memory</T>}>
+            <T>Keys for your sovereign spaces</T>
+          </Show>
         </h4>
       </div>
 
@@ -253,7 +258,14 @@ export default function SovereignVaultSetupCard(props: {
                 <T>Try again</T>
               </Button>
             </Show>
-            <Show when={status.isSuccess && statusData()?.enrolled === false}>
+            {/* Keys for spaces alone can't become the account's vault yet. */}
+            <Show
+              when={
+                status.isSuccess &&
+                statusData()?.enrolled === false &&
+                !statusData()?.spacesOnly
+              }
+            >
               <Button
                 type="button"
                 class="min-h-11"
@@ -293,7 +305,7 @@ export default function SovereignVaultSetupCard(props: {
       </Show>
 
       <Show when={step() === "unlock"}>
-        <div class="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+        <div class="space-y-3">
           <Show when={passkeyVaultAvailable()}>
             <div class="flex flex-wrap items-center gap-2">
               <Button
@@ -367,7 +379,8 @@ export default function SovereignVaultSetupCard(props: {
               onClick={() => {
                 wipe()
                 setError(null)
-                setStep("intro")
+                if (props.spacesOnly) props.onSkip?.()
+                else setStep("intro")
               }}
             >
               <T>Back</T>
@@ -377,7 +390,7 @@ export default function SovereignVaultSetupCard(props: {
       </Show>
 
       <Show when={step() === "kit" && code()}>
-        <div class="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+        <div class="space-y-3">
           <p class="text-sm">
             <T>
               Save your Ditto Vault Recovery PDF. It's the only way back in if
@@ -423,11 +436,21 @@ export default function SovereignVaultSetupCard(props: {
             </label>
           </Show>
           <p class="text-xs text-muted-foreground">
-            <T>
-              Turning this on deletes Ditto's own recovery copy of your key and
-              adds this device to your signed device list. Ditto can still read
-              memories already saved in the cloud.
-            </T>
+            <Show
+              when={props.spacesOnly}
+              fallback={
+                <T>
+                  Turning this on deletes Ditto's own recovery copy of your key
+                  and adds this device to your signed device list. Ditto can
+                  still read memories already saved in the cloud.
+                </T>
+              }
+            >
+              <T>
+                These keys open only your sovereign spaces. The rest of your
+                account stays as it is.
+              </T>
+            </Show>
           </p>
           <Show when={error()}>
             {(message) => (
@@ -455,7 +478,12 @@ export default function SovereignVaultSetupCard(props: {
                   aria-hidden="true"
                 />
               </Show>
-              <T>Turn on Sovereign Memory</T>
+              <Show
+                when={props.spacesOnly}
+                fallback={<T>Turn on Sovereign Memory</T>}
+              >
+                <T>Finish setup</T>
+              </Show>
             </Button>
             <Button
               type="button"

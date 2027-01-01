@@ -14,11 +14,12 @@
  *   EK[ns, epoch] (32 random bytes) HPKE-sealed to each active device, with a
  *   recovery wrap beside each; each device ratchets its own send chain from it.
  *
- * The relay holds one namespace per account (the main memory graph); rotation
- * deletes older epoch keybags, so the device that rotates re-publishes its
+ * The relay holds one namespace for the main memory graph and one for each
+ * sovereign space (`spaces.ts`); rotation deletes older epoch keybags, so the device that rotates re-publishes its
  * merged memories as a snapshot in the new epoch.
  */
 import type {
+  AgentGrantWire,
   Broker,
   EnrollReceipt,
   EnrollRequest,
@@ -50,6 +51,15 @@ import {
   utf8,
   zeroize,
 } from "./bytes"
+import {
+  buildAgentGrant,
+  recordAgentWatermarks,
+  SPACE_INFO_ID,
+  SPACE_INFO_PREFIX,
+  verifiedAgents,
+  verifiedSpaceInfo,
+  withAgents,
+} from "./agents"
 import { signMpcEnroll } from "./deviceProof"
 import {
   namespaceId as deriveNamespaceId,
@@ -89,6 +99,7 @@ import {
   OP_SNAPSHOT_CHUNK,
   openEnvelope,
   receiverKey,
+  type RosterDevice,
   rosterEntryHash,
   sealEnvelope,
   SyncError,
@@ -129,6 +140,8 @@ export type VaultErrorCode =
   | "roster_rejected_new_device"
   | "quorum_reseal_unavailable"
   | "rotation_incomplete"
+  | "unknown_space"
+  | "bad_connect_code"
 
 export class VaultError extends Error {
   constructor(
@@ -178,7 +191,8 @@ export async function sealEpochKeybag(input: {
   }
 }
 
-const rowNamespace = (row: EpochKeybagRow) => toHex(wireBytes(row.namespaceId))
+export const rowNamespace = (row: EpochKeybagRow) =>
+  toHex(wireBytes(row.namespaceId))
 
 /** Open a keybag row sealed to this device. */
 export async function openEpochKeybag(
@@ -314,8 +328,11 @@ export interface EnrollInput {
   transport: SovereignTransport
   store: SovereignDeviceStore
   platform: DevicePlatform
-  /** The graph to protect: the main memory graph. */
-  kgId: string
+  /**
+   * The graph to protect: the main memory graph. Left out, the keys are for
+   * sovereign spaces alone and the rest of the account stays as it is.
+   */
+  kgId?: string
   recoveryCode: string
   passphrase?: string
   passkey?: PasskeyFactorInput
@@ -326,7 +343,8 @@ export interface EnrollInput {
 export interface EnrollResult {
   receipt: EnrollReceipt
   deviceId: string
-  namespaceId: string
+  /** `null` when the keys are for spaces only. */
+  namespaceId: string | null
   mpc: MpcEnrollResult | null
   /** Set when the vault enrolled but the optional quorum step failed. */
   mpcError: unknown
@@ -441,21 +459,26 @@ export async function enrollSovereignVault(
       kemPub: toB64(device.kem.publicKey),
       signer: root.identity,
     })
-    const ns = await deriveNamespaceId(root.metaKey, input.kgId)
-    epochKey = randomBytes(KEY_BYTES)
-    const keybag = await sealEpochKeybag({
-      uid,
-      namespaceId: ns,
-      epoch: 1,
-      targetDeviceId: device.deviceId,
-      targetKemPub: device.kem.publicKey,
-      recoveryKemPub: recoveryKem.publicKey,
-      epochKey,
-    })
-    // Build (and so validate) the quorum before anything reaches the relay:
-    // a requested quorum that cannot be built stops enrollment here.
-    const mpcRequest: MpcEnrollRequest | null = input.quorum
-      ? await buildQuorumEnrollment({
+    let state = emptyVaultState()
+    let ns: string | null = null
+    let keybag: EpochKeybagWire | null = null
+    let mpcRequest: MpcEnrollRequest | null = null
+    if (input.kgId !== undefined) {
+      ns = await deriveNamespaceId(root.metaKey, input.kgId)
+      epochKey = randomBytes(KEY_BYTES)
+      keybag = await sealEpochKeybag({
+        uid,
+        namespaceId: ns,
+        epoch: 1,
+        targetDeviceId: device.deviceId,
+        targetKemPub: device.kem.publicKey,
+        recoveryKemPub: recoveryKem.publicKey,
+        epochKey,
+      })
+      // Build (and so validate) the quorum before anything reaches the relay:
+      // a requested quorum that cannot be built stops enrollment here.
+      if (input.quorum)
+        mpcRequest = await buildQuorumEnrollment({
           userId: uid,
           namespaceId: ns,
           epoch: 1,
@@ -463,26 +486,24 @@ export async function enrollSovereignVault(
           rootIdentityPub,
           ...input.quorum,
         })
-      : null
-
-    const state = storeEpochKey(emptyVaultState(), ns, 1, epochKey)
-    state.senders[ns] = await newSenderState(
-      epochKey,
-      uid,
-      ns,
-      1,
-      device.deviceId
-    )
-    state.namespaces[input.kgId] = ns
+      state = storeEpochKey(state, ns, 1, epochKey)
+      state.senders[ns] = await newSenderState(
+        epochKey,
+        uid,
+        ns,
+        1,
+        device.deviceId
+      )
+      state.namespaces[input.kgId] = ns
+    }
     // Persist the device before the relay call so a crash between the two
     // never leaves an enrolled roster entry whose private keys are gone.
     const existing = await input.store.loadDevice(uid)
     if (existing) {
       const standing = await deviceStanding(input.store, existing)
-      if (
-        standing === "confirmed" ||
-        (await input.transport.status(uid)).enrolled
-      )
+      const status =
+        standing === "confirmed" ? null : await input.transport.status(uid)
+      if (!status || status.enrolled || status.spacesOnly)
         throw new VaultError("already_enrolled_here")
       // The relay's word alone is not enough to give up keys that may be real.
       if (standing === "unknown") throw new VaultError("earlier_setup_here")
@@ -499,8 +520,9 @@ export async function enrollSovereignVault(
       wrappedPassphrase: wrappedPassphrase && toB64(wrappedPassphrase),
       passphraseSalt: passphraseSalt && toB64(passphraseSalt),
       wrappedRecovery: toB64(wrappedRecovery),
-      namespaceId: toB64(fromHex(ns)),
-      epochKeybags: [keybag],
+      ...(ns && keybag
+        ? { namespaceId: toB64(fromHex(ns)), epochKeybags: [keybag] }
+        : { spacesOnly: true as const }),
       rootVersion: ROOT_VERSION,
       acknowledgeServerRecoveryDestroyed: true,
     }
@@ -521,10 +543,12 @@ export async function enrollSovereignVault(
     const expectedHead = toHex(await rosterEntryHash(unsignedGenesis, uid))
     if (
       receipt.userId !== uid ||
-      receipt.namespaceId !== ns ||
-      receipt.epoch !== 1 ||
+      receipt.namespaceId !== (ns ?? "") ||
+      receipt.epoch !== (ns ? 1 : 0) ||
+      (receipt.spacesOnly === true) !== (ns === null) ||
       receipt.rootVersion !== ROOT_VERSION ||
-      receipt.serverWrapPresent ||
+      // With keys for spaces only, the older vault rightly keeps its wrapping.
+      (ns !== null && receipt.serverWrapPresent) ||
       receipt.rosterHead !== expectedHead ||
       receipt.keybagCommitment !== expectedCommitment
     )
@@ -654,7 +678,7 @@ const toLocal = (
     deviceId: typeof op.by === "string" ? op.by : deviceId,
   }))
 
-async function requireDevice(store: SovereignDeviceStore, uid: string) {
+export async function requireDevice(store: SovereignDeviceStore, uid: string) {
   const device = await store.loadDevice(uid)
   if (!device) throw new VaultError("not_enrolled_here")
   return device
@@ -861,6 +885,32 @@ function recordRevocationWatermarks(state: VaultState, roster: VerifiedRoster) {
       state.revokedCutoffs[key] = receiver.nextSeq
 }
 
+/**
+ * Learn which space a namespace belongs to. Only the root key can work that
+ * out, so the device that made the space wrote it down. What is known here
+ * already is never replaced.
+ */
+async function adoptSpaceInfo(
+  device: DeviceRecord,
+  state: VaultState,
+  ns: string,
+  incoming: readonly LocalMemory[]
+) {
+  if (Object.values(state.namespaces).includes(ns)) return
+  for (const memory of incoming) {
+    if (memory.id !== SPACE_INFO_ID) continue
+    const kgId = await verifiedSpaceInfo(
+      device.uid,
+      fromB64(device.identityPub),
+      ns,
+      memory.value
+    )
+    if (!kgId || Object.hasOwn(state.namespaces, kgId)) continue
+    state.namespaces[kgId] = ns
+    return
+  }
+}
+
 export interface PullResult {
   merged: number
   /** Envelopes skipped: unreadable older epochs, or a revoked device's. */
@@ -967,6 +1017,16 @@ export async function pullAndMerge(input: {
     for (const [ns, perNs] of keys) {
       const incoming: LocalMemory[] = []
       const newest = Math.max(...perNs.keys())
+      const agents = await verifiedAgents(
+        input.uid,
+        roster,
+        keybag.agents ?? [],
+        ns,
+        newest
+      )
+      recordAgentWatermarks(state, ns, agents)
+      const agentIds = new Set(agents.map((agent) => agent.agentId))
+      const writers = withAgents(roster, agents)
       let after = state.cursors[ns] ?? 0
       for (;;) {
         const page = await (early.get(ns) ?? input.transport.pull(ns, after))
@@ -980,7 +1040,7 @@ export async function pullAndMerge(input: {
               wireBytes(row.envelope),
               {
                 userId: input.uid,
-                roster,
+                roster: writers,
                 epochKey: (epoch) => perNs.get(epoch),
                 receivers,
                 revokedCutoff: (key) => state.revokedCutoffs[key],
@@ -988,12 +1048,19 @@ export async function pullAndMerge(input: {
             )
             if (envelope.namespaceId !== ns)
               throw new SyncError("ERR_SYNC_AAD_MISMATCH")
+            const fromAgent = agentIds.has(envelope.deviceId)
+            if (fromAgent && envelope.opKind !== OP_DELTA_BATCH)
+              throw new SyncError("ERR_SYNC_MALFORMED")
             incoming.push(
               ...toLocal(
                 ns,
                 envelope.deviceId,
                 payload.hlc.physicalMs,
-                payload.ops
+                fromAgent
+                  ? payload.ops
+                      .filter((op) => !op.id.startsWith(SPACE_INFO_PREFIX))
+                      .map((op) => ({ ...op, by: envelope.deviceId }))
+                  : payload.ops
               )
             )
           } catch (error) {
@@ -1007,12 +1074,17 @@ export async function pullAndMerge(input: {
             const revoked =
               error instanceof SyncError &&
               error.code === "ERR_SYNC_REVOKED_DEVICE"
-            if (!oldEpoch && !revoked) throw error
+            // An agent that sends something broken must not stop the space for
+            // everyone. Its own chain ends there.
+            const brokenAgent =
+              error instanceof SyncError && agentIds.has(row.deviceId)
+            if (!oldEpoch && !revoked && !brokenAgent) throw error
             skipped += 1
           }
         }
         after = page.nextCursor
       }
+      await adoptSpaceInfo(device, state, ns, incoming)
       // Checkpoint each namespace: a later namespace failing must not send
       // this one back to its old cursor (and re-decrypt its history).
       // Usually nothing is new, or only this device's own last push came back.
@@ -1262,6 +1334,146 @@ export const rotationMessage = (uid: string, request: RotateRequest): Bytes =>
   )
 
 /**
+ * Move one namespace to a fresh epoch, sealed to `peers` and to the agents that
+ * keep their access. An agent that a device outside `peers` approved loses it:
+ * whoever holds a lost device may have approved it.
+ */
+export async function rotateNamespace(input: {
+  uid: string
+  transport: SovereignTransport
+  store: SovereignDeviceStore
+  device: DeviceRecord
+  state: VaultState
+  keybag: Keybag
+  roster: VerifiedRoster
+  peers: readonly RosterDevice[]
+  namespaceId: string
+  revoke?: RosterEntryWire | null
+  dropAgentId?: string
+  quorum?: QuorumInput & { required: boolean }
+  /** Changes the state that is saved once the relay has rotated. */
+  committed?: () => void
+}): Promise<{ epoch: number; mpcError?: unknown; snapshotPending: boolean }> {
+  const { uid, device, state, keybag, namespaceId: ns, revoke } = input
+  const relayEpoch = Math.max(
+    0,
+    ...keybag.epochKeybags
+      .filter((row) => rowNamespace(row) === ns)
+      .map((row) => row.epoch)
+  )
+  const epoch = Math.max(state.epochs[ns]?.epoch ?? 0, relayEpoch) + 1
+  const trusted = new Set(input.peers.map((peer) => peer.deviceId))
+  const ek = randomBytes(KEY_BYTES)
+  try {
+    const keybags: EpochKeybagWire[] = []
+    for (const peer of input.peers)
+      keybags.push(
+        await sealEpochKeybag({
+          uid,
+          namespaceId: ns,
+          epoch,
+          targetDeviceId: peer.deviceId,
+          targetKemPub: fromB64(peer.kemPub),
+          recoveryKemPub: fromB64(device.recoveryKemPub),
+          epochKey: ek,
+        })
+      )
+    const agents: AgentGrantWire[] = []
+    for (const agent of await verifiedAgents(
+      uid,
+      input.roster,
+      keybag.agents ?? [],
+      ns,
+      epoch - 1
+    ))
+      if (
+        agent.active &&
+        agent.agentId !== input.dropAgentId &&
+        trusted.has(agent.grantorDeviceId)
+      )
+        agents.push(
+          await buildAgentGrant({
+            uid,
+            device,
+            namespaceId: ns,
+            epoch,
+            epochKey: ek,
+            agent,
+          })
+        )
+    let mpcRequest: MpcEnrollRequest | null = null
+    if (input.quorum) {
+      try {
+        mpcRequest = await buildQuorumEnrollment({
+          userId: uid,
+          namespaceId: ns,
+          epoch,
+          epochKey: ek,
+          rootIdentityPub: fromB64(device.identityPub),
+          ...input.quorum,
+        })
+      } catch (error) {
+        if (input.quorum.required)
+          throw new VaultError("quorum_reseal_unavailable", { cause: error })
+      }
+    }
+    const request: RotateRequest = {
+      ...(revoke ? { revoke } : {}),
+      ...(agents.length ? { agents } : {}),
+      deviceId: device.deviceId,
+      namespaceId: toB64(fromHex(ns)),
+      keybags,
+      newEpoch: epoch,
+      purgeOldEnvelopes: false,
+    }
+    // The REVOKE entry has a signature of its own, but it says nothing about
+    // the new keys.
+    request.signature = toB64(
+      await sign(device.signing.privateKey, rotationMessage(uid, request))
+    )
+    try {
+      await input.transport.rotate(request)
+    } catch (error) {
+      // Before the REVOKE commits, the caller can simply try again. After,
+      // the target is gone from the roster and only a resume finishes.
+      if (revoke) throw error
+      throw new VaultError("rotation_incomplete", { cause: error })
+    }
+    Object.assign(state, storeEpochKey(state, ns, epoch, ek))
+    state.senders[ns] = await newSenderState(
+      ek,
+      uid,
+      ns,
+      epoch,
+      device.deviceId
+    )
+    input.committed?.()
+    if (!state.pendingSnapshots.includes(ns)) state.pendingSnapshots.push(ns)
+    await input.store.saveState(uid, state)
+    // Optional follow-ups: the rotation is already durable here.
+    let mpcError: unknown
+    if (mpcRequest) {
+      try {
+        await input.transport.mpcEnroll(
+          await signMpcEnroll(uid, device, mpcRequest)
+        )
+      } catch (error) {
+        mpcError = error
+      }
+    }
+    let snapshotPending = false
+    try {
+      await pushSnapshot({ ...input, device, state, namespaceId: ns })
+    } catch {
+      snapshotPending = true
+    }
+    return { epoch, mpcError, snapshotPending }
+  } finally {
+    zeroize(ek)
+  }
+}
+
+/**
  * Revoke a device and move every namespace to a fresh epoch sealed only to
  * the devices that remain, carrying the signed REVOKE in the first rotation
  * so the relay applies both in one transaction. The revoked device cannot
@@ -1291,8 +1503,11 @@ export async function revokeDeviceAndRotate(input: {
   // everything this device can read, and the epoch numbers must be current.
   await pullAndMerge(input)
   const keybag = await input.transport.keybag()
-  const identityPub = fromB64(device.identityPub)
-  const roster = await verifyRoster(keybag.roster, identityPub, input.uid)
+  const roster = await verifyRoster(
+    keybag.roster,
+    fromB64(device.identityPub),
+    input.uid
+  )
   if (roster.devices.get(device.deviceId)?.status !== "active")
     throw new VaultError("device_revoked")
   const state = await input.store.loadState(input.uid)
@@ -1335,112 +1550,34 @@ export async function revokeDeviceAndRotate(input: {
   const remaining = [...roster.devices.values()].filter(
     (d) => d.status === "active" && d.deviceId !== input.targetDeviceId
   )
-  const recoveryKemPub = fromB64(device.recoveryKemPub)
   const result: RevokeResult = {
     rotated: {},
     mpcErrors: [],
     pendingSnapshots: [],
   }
   for (const ns of namespaces) {
-    const local = state.epochs[ns]?.epoch ?? 0
-    const relayEpoch = Math.max(
-      0,
-      ...keybag.epochKeybags
-        .filter((row) => rowNamespace(row) === ns)
-        .map((row) => row.epoch)
-    )
-    const epoch = Math.max(local, relayEpoch) + 1
-    const ek = randomBytes(KEY_BYTES)
-    try {
-      const keybags: EpochKeybagWire[] = []
-      for (const peer of remaining)
-        keybags.push(
-          await sealEpochKeybag({
-            uid: input.uid,
-            namespaceId: ns,
-            epoch,
-            targetDeviceId: peer.deviceId,
-            targetKemPub: fromB64(peer.kemPub),
-            recoveryKemPub,
-            epochKey: ek,
-          })
-        )
-      let mpcRequest: MpcEnrollRequest | null = null
-      if (input.quorum) {
-        try {
-          mpcRequest = await buildQuorumEnrollment({
-            userId: input.uid,
-            namespaceId: ns,
-            epoch,
-            epochKey: ek,
-            rootIdentityPub: identityPub,
-            ...input.quorum,
-          })
-        } catch (error) {
-          if (input.quorum.required)
-            throw new VaultError("quorum_reseal_unavailable", { cause: error })
+    const done = await rotateNamespace({
+      ...input,
+      device,
+      state,
+      keybag,
+      roster,
+      peers: remaining,
+      namespaceId: ns,
+      revoke,
+      committed: () => {
+        state.pendingRotation = {
+          targetDeviceId: input.targetDeviceId,
+          namespaces: (state.pendingRotation?.namespaces ?? []).filter(
+            (pending) => pending !== ns
+          ),
         }
-      }
-      const request: RotateRequest = {
-        ...(revoke ? { revoke } : {}),
-        deviceId: device.deviceId,
-        namespaceId: toB64(fromHex(ns)),
-        keybags,
-        newEpoch: epoch,
-        purgeOldEnvelopes: false,
-      }
-      // The REVOKE entry has a signature of its own, but it says nothing about
-      // the new keys.
-      request.signature = toB64(
-        await sign(
-          device.signing.privateKey,
-          rotationMessage(input.uid, request)
-        )
-      )
-      try {
-        await input.transport.rotate(request)
-      } catch (error) {
-        // Before the REVOKE commits, the caller can simply try again. After,
-        // the target is gone from the roster and only a resume finishes.
-        if (revoke) throw error
-        throw new VaultError("rotation_incomplete", { cause: error })
-      }
-      revoke = null
-      Object.assign(state, storeEpochKey(state, ns, epoch, ek))
-      state.senders[ns] = await newSenderState(
-        ek,
-        input.uid,
-        ns,
-        epoch,
-        device.deviceId
-      )
-      state.pendingRotation = {
-        targetDeviceId: input.targetDeviceId,
-        namespaces: (state.pendingRotation?.namespaces ?? []).filter(
-          (pending) => pending !== ns
-        ),
-      }
-      if (!state.pendingSnapshots.includes(ns)) state.pendingSnapshots.push(ns)
-      await input.store.saveState(input.uid, state)
-      result.rotated[ns] = epoch
-      // Optional follow-ups: the rotation is already durable here.
-      if (mpcRequest) {
-        try {
-          await input.transport.mpcEnroll(
-            await signMpcEnroll(input.uid, device, mpcRequest)
-          )
-        } catch (error) {
-          result.mpcErrors.push(error)
-        }
-      }
-      try {
-        await pushSnapshot({ ...input, device, state, namespaceId: ns })
-      } catch {
-        result.pendingSnapshots.push(ns)
-      }
-    } finally {
-      zeroize(ek)
-    }
+      },
+    })
+    revoke = null
+    result.rotated[ns] = done.epoch
+    if (done.mpcError !== undefined) result.mpcErrors.push(done.mpcError)
+    if (done.snapshotPending) result.pendingSnapshots.push(ns)
   }
   // No namespace to rotate here: the revoke still has to reach the roster.
   if (revoke) await input.transport.appendRoster(revoke)

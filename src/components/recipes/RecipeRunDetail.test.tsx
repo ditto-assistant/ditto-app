@@ -211,6 +211,42 @@ describe("RecipeRunDetail", () => {
     ).toEqual(["**Title:** R&D &lt;plan>", "**Title:** R&D &lt;plan>"])
   })
 
+  // DITTO-5198: both looked like a step that simply finished.
+  it.each([
+    [
+      "items_left_out",
+      { ran: 2, total: 3 },
+      "Only the first 2 of 3 items are included, because Max items is 2.",
+    ],
+    [
+      "list_missing",
+      { source: "fruits" },
+      "There was no list called “fruits”, so this step had nothing to run for.",
+    ],
+  ])(
+    "says on a fan-out step what it didn't run for: %s",
+    (type, payload, text) => {
+      mocks.run = run({
+        stepRuns: [
+          step({ kind: "script", output: "Done" }),
+          step({
+            id: "s2",
+            name: "Each fruit",
+            kind: "fanout",
+            output: "Done",
+          }),
+        ],
+        events: [
+          { id: "e1", stepRunId: "s2", type, payload, createdAt: FIRST },
+        ],
+      })
+      render(() => <RecipeRunDetail runId="run-1" />)
+      expect(screen.getByText(text).closest("li")).toHaveTextContent(
+        "Each fruit"
+      )
+    }
+  )
+
   it("says a run that found nothing finished but found nothing, with Fix it", () => {
     const onFix = vi.fn()
     mocks.run = run({
@@ -387,6 +423,34 @@ describe("RecipeRunDetail", () => {
         .getAllByTestId("markdown")
         .some((el) => el.textContent?.includes("### Results"))
     ).toBe(true)
+  })
+
+  // DITTO-5199: the server pauses a run for a Parallel step's items too.
+  it("says a run is running while its Parallel step works on items", () => {
+    mocks.run = run({
+      status: "awaiting_child",
+      finishedAt: null,
+      stepRuns: [
+        step({ kind: "script", name: "List fruit" }),
+        step({ id: "s2", kind: "fanout", name: "Shout", status: "running" }),
+      ],
+    })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    expect(screen.queryByText(/sub-workflow/)).toBeNull()
+    expect(screen.getByText(/Running…/)).toBeVisible()
+  })
+
+  it("says a run waits on a sub-workflow while another workflow runs", () => {
+    mocks.run = run({
+      status: "awaiting_child",
+      finishedAt: null,
+      stepRuns: [step({ kind: "subrecipe", status: "running" })],
+    })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    expect(screen.getByText("Waiting on a sub-workflow")).toBeVisible()
+    expect(
+      screen.getByText("Waiting for a sub-workflow to finish.")
+    ).toBeVisible()
   })
 
   describe("a failed run", () => {

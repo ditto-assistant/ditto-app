@@ -422,6 +422,19 @@ describe("artifactCapabilities", () => {
     expect(urlOnlyWithBody.canDownloadFile).toBe(true)
   })
 
+  it("offers Smart name on files but not on bookmarked messages", () => {
+    const canSmartName = (overrides: Partial<AgentArtifact> = {}) =>
+      artifactActionCapabilities(artifact("item", overrides)).canSmartName
+
+    expect(canSmartName()).toBe(true)
+    expect(canSmartName({ artifactType: "attachment", fileType: "pdf" })).toBe(
+      true
+    )
+    expect(
+      canSmartName({ artifactType: "bookmark", fileType: "bookmark" })
+    ).toBe(false)
+  })
+
   it("enables editing, copying, and CSV download for CSV artifacts", () => {
     const csv = artifactActionCapabilities(
       artifact("data", {

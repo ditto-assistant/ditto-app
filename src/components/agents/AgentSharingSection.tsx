@@ -8,16 +8,19 @@ import {
 import { FLAG_SHARED_AGENTS } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
+import {
   useAgentShares,
   useShareAgentMutation,
   useUnshareAgentMutation,
 } from "@/hooks/useAgentShares"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
-import { notifyError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
-import { toast } from "@/lib/toast"
 import { isComposingKey } from "@/lib/isComposingKey"
+import { hasErrorStatus } from "@/types/errors"
 
 const inputClass =
   "w-full min-w-0 rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
@@ -53,6 +56,9 @@ export const AgentSharingSection: Component<{
   const unshareMutation = useUnshareAgentMutation()
 
   const [target, setTarget] = createSignal("")
+  // Shown here because notifications wait until the window closes.
+  const shareResult = createDialogFailure(() => props.agentId)
+  const revokeResult = createDialogFailure(() => props.agentId)
   const [revokingId, setRevokingId] = createSignal<string | null>(null)
 
   const shares = createMemo<AgentShare[]>(
@@ -66,24 +72,30 @@ export const AgentSharingSection: Component<{
     const value = target().trim()
     const agentId = props.agentId
     if (!value || !agentId || shareMutation.isPending) return
+    revokeResult.clear()
+    const report = shareResult.begin()
     try {
       const res = await shareMutation.mutate({ agentId, target: value })
       setTarget("")
       if (res.invite) {
-        toast.success(
+        report.done(
           t(msg("Invited {{email}} to this agent"), { email: res.invite.email })
         )
       } else if (res.share) {
         const who = res.share.username
           ? `@${res.share.username}`
           : res.share.displayName || value
-        toast.success(t(msg("Shared agent with {{who}}"), { who }))
+        report.done(t(msg("Shared agent with {{who}}"), { who }))
       } else {
-        toast.success(t(msg("Shared agent with {{who}}"), { who: value }))
+        report.done(t(msg("Shared agent with {{who}}"), { who: value }))
       }
     } catch (error) {
-      notifyError(error, t, {
+      report(error, {
         operation: t(msg("Couldn't share this agent")),
+        // A 400 means the text isn't a name or address, or is the owner's own.
+        message: hasErrorStatus(error, 400)
+          ? t(msg("Enter another person's @username or email address."))
+          : undefined,
       })
     }
   }
@@ -92,11 +104,13 @@ export const AgentSharingSection: Component<{
     const agentId = props.agentId
     if (revokingId() || !agentId) return
     setRevokingId(id)
+    shareResult.clear()
+    const report = revokeResult.begin()
     try {
       await unshareMutation.mutate({ agentId, shareId: id })
-      toast.success(t(msg("Removed {{label}} from this agent"), { label }))
+      report.done(t(msg("Removed {{label}} from this agent"), { label }))
     } catch (error) {
-      notifyError(error, t, {
+      report(error, {
         operation: t(msg("Couldn't revoke access to this agent")),
       })
     } finally {
@@ -134,7 +148,10 @@ export const AgentSharingSection: Component<{
           <input
             type="text"
             value={target()}
-            onInput={(e) => setTarget(e.currentTarget.value)}
+            onInput={(e) => {
+              setTarget(e.currentTarget.value)
+              shareResult.clear()
+            }}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.isComposing) return
               // IME confirmation can clear isComposing before keydown.
@@ -158,6 +175,8 @@ export const AgentSharingSection: Component<{
             <T>Share</T>
           </Button>
         </div>
+
+        <DialogFailure failure={shareResult.current()} />
 
         <Show when={shares().length > 0 || invites().length > 0}>
           <ul class="divide-y divide-border/60 rounded-lg border border-border/60 bg-background">
@@ -242,6 +261,7 @@ export const AgentSharingSection: Component<{
             </For>
           </ul>
         </Show>
+        <DialogFailure failure={revokeResult.current()} />
       </section>
     </Show>
   )

@@ -5118,13 +5118,14 @@ describe("BotSidebar", () => {
     const rowButton = screen.getByRole("button", {
       name: /Broken Shared Agent/i,
     })
-    fireEvent.click(rowButton)
+    fireEvent.click(rowButton, { detail: 1 })
     flush()
+    expect(mocks.focusMainInput).not.toHaveBeenCalled()
     expect(mocks.register).not.toHaveBeenCalled()
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
-  it("unregisters locally registered shared thread metadata when a share is revoked", () => {
+  function renderSharedOps() {
     const [sharedList, setSharedList] = createSignal<SharedAgentSummary[]>([
       {
         id: "shared-agent-1",
@@ -5156,7 +5157,50 @@ describe("BotSidebar", () => {
       </QueryClientProvider>
     ))
     flush()
-    fireEvent.click(screen.getByRole("button", { name: /Shared Ops/i }))
+    return {
+      button: screen.getByRole("button", { name: /Shared Ops/i }),
+      setSharedList,
+    }
+  }
+
+  it.each([
+    ["mouse", 1, true],
+    ["touch", 1, false],
+    ["keyboard", 0, false],
+  ] as const)(
+    "opens a shared agent with %s and respects composer focus",
+    (input, detail, focus) => {
+      const { button } = renderSharedOps()
+      const click = new MouseEvent("click", { bubbles: true, detail })
+      if (input !== "keyboard")
+        Object.defineProperty(click, "pointerType", { value: input })
+      fireEvent(button, click)
+      flush()
+      expect(mocks.openThread).toHaveBeenCalledWith("shared-thread-1")
+      expect(mocks.focusMainInput).toHaveBeenCalledTimes(focus ? 1 : 0)
+    }
+  )
+
+  it("opens a shared agent only once per Enter press", () => {
+    const { button } = renderSharedOps()
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(button, { key: "Enter", repeat }))
+        fireEvent.click(button, { detail: 0 })
+      flush()
+    }
+    enter(false)
+    enter(true)
+    enter(true)
+    expect(mocks.register).toHaveBeenCalledTimes(1)
+    expect(mocks.openThread).toHaveBeenCalledTimes(1)
+    fireEvent.keyUp(button, { key: "Enter" })
+    enter(false)
+    expect(mocks.openThread).toHaveBeenCalledTimes(2)
+  })
+
+  it("unregisters locally registered shared thread metadata when a share is revoked", () => {
+    const { button, setSharedList } = renderSharedOps()
+    fireEvent.click(button)
     flush()
     expect(mocks.register).toHaveBeenCalledTimes(1)
     expect(mocks.openThread).toHaveBeenCalledWith("shared-thread-1")

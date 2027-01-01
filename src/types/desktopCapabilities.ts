@@ -224,6 +224,172 @@ export type DesktopCapabilityEvent =
   | { scope: "terminal"; key: string; type: "data" | "exit"; data?: string }
   | { scope: "browser"; type?: "open"; status?: DesktopBrowserStatus }
   | { scope: "engines"; provider: string; updating: boolean; detail: string }
+  | {
+      scope: "local-models"
+      type:
+        | "catalog-updated"
+        | "download-progress"
+        | "installed"
+        | "download-error"
+        | "activated"
+        | "rolled-back"
+        | "deleted"
+        | "runtime-status"
+      modelId?: string
+      revision?: string
+      phase?: string
+      receivedBytes?: number
+      totalBytes?: number
+      progress?: number
+      status?: string
+      message?: string
+      cancelled?: boolean
+    }
+  | {
+      scope: "sovereign-local"
+      type: "delta" | "done" | "approval"
+      runId: string
+      delta?: string
+      model?: string
+      query?: string
+      rounds?: number
+      toolCalls?: number
+    }
+
+export interface DesktopLocalModelManifest {
+  schema_version: "ditto-local-model-manifest-v1"
+  model_id: string
+  family?: string
+  version?: string
+  display_name?: string
+  sn118_epoch?: number
+  hf_repo: string
+  revision: string
+  role:
+    | "executor"
+    | "chat"
+    | "context_packet"
+    | "reranker"
+    | "extractor"
+    | "tools_head"
+    | "doc_pointer"
+  format: "openai_compatible" | "mlx" | "gguf" | "ollama" | "onnx"
+  sha256: string
+  publish_status?: "published" | "pending_catalog_sync"
+  quantization: string
+  context_window: number
+  memory_mb_estimate: number
+  size_bytes?: number
+  license: string
+  base_model?: string
+  runtime?: {
+    base_url?: string
+    served_model?: string
+    engine?: string
+    tool_call_parser?: string
+    tool_parser_type?: string
+    supports_vision?: boolean
+    timeout_ms?: number
+  }
+}
+
+export interface DesktopLocalModelEntry {
+  manifest: DesktopLocalModelManifest
+  recommended: boolean
+  recommendedPrimary: boolean
+  installed: boolean
+  active: boolean
+  activeRevision: string | null
+  installedDir: string | null
+  installedBytes: number
+  canRollback: boolean
+  priorRevisions: string[]
+  updateAvailable: boolean
+  updateInfo: {
+    modelId: string
+    nextModelId?: string
+    currentRevision: string
+    latestRevision: string
+    version: string | null
+  } | null
+  downloading: {
+    revision: string
+    receivedBytes: number
+    totalBytes: number
+    progress: number
+    phase: string
+  } | null
+}
+
+export interface DesktopLocalModelsStatus {
+  catalogUrl: string
+  catalogVersion: string
+  lastCheckedAt: number | null
+  activeModelId: string | null
+  hardware: {
+    platform: string
+    arch: string
+    totalMemBytes: number
+    totalRamGb: number
+    isAppleSilicon: boolean
+    tier: string
+    preferredFormat: string
+    recommendedExecutorId: string
+    recommendedQuantization: string
+    companionMode: string
+    rationale: string
+  }
+  recommendation: {
+    primaryExecutorId: string | null
+    companionModelIds: string[]
+  }
+  updates: {
+    modelId: string
+    nextModelId?: string
+    currentRevision: string
+    latestRevision: string
+    version: string | null
+  }[]
+  models: DesktopLocalModelEntry[]
+}
+
+export interface DesktopLocalModelRuntimeStatus {
+  status: "stopped" | "starting" | "running" | "error"
+  managed: boolean
+  engine: string | null
+  baseUrl: string
+  modelId: string | null
+  servedModel: string | null
+  pid: number | null
+  healthy: boolean
+  reachable: boolean
+  models: { id: string; maxModelLen: number | null }[]
+  maxModelLen: number | null
+  lastError: string | null
+  availableEngines: {
+    id: string
+    command: string
+    available: boolean
+    binaryPath: string | null
+  }[]
+}
+
+export interface DesktopSovereignLocalAnswerResult {
+  runId: string
+  answer?: string
+  approval?: { query: string }
+  model: string
+  rounds: number
+  toolCalls: number
+  codeModeUsed?: boolean
+}
+
+export interface DesktopSovereignRetrievalStatus {
+  fallbackEmbedder: string
+  docPointer: { installed: boolean; running: boolean; modelId?: string }
+  toolsHead: { installed: boolean; running: boolean; modelId?: string }
+  cpm: { installed: boolean; running: boolean; modelId?: string }
+}
 
 export interface DesktopT3Status {
   available: boolean
@@ -400,6 +566,8 @@ export interface DesktopCapabilitiesBridge {
     uid?: string,
     sessionId?: string
   ): Call<DesktopLocalChatHistory>
+  /** Chats made signed out, for the signed-in account `uid`. Read-only. */
+  localChatPast?(uid: string, sessionId?: string): Call<DesktopLocalChatHistory>
   localChatSend?(
     uid: string,
     request: {
@@ -431,6 +599,84 @@ export interface DesktopCapabilitiesBridge {
     uid: string,
     note: { sessionId?: string; prompt: string; response?: string }
   ): Call<unknown>
+  localModelsStatus?(uid: string): Call<DesktopLocalModelsStatus>
+  localModelsCheckUpdates?(
+    uid: string,
+    opts?: { force?: boolean }
+  ): Call<{
+    checkedAt: number
+    notModified: boolean
+    catalogVersion: string
+    updates: DesktopLocalModelsStatus["updates"]
+  }>
+  localModelsSetCatalogUrl?(
+    uid: string,
+    url: string
+  ): Call<{ catalogUrl: string }>
+  localModelsDownload?(
+    uid: string,
+    modelId: string,
+    opts?: { activate?: boolean }
+  ): Call<{
+    modelId: string
+    revision: string
+    dir: string
+    bytes: number
+  }>
+  localModelsCancelDownload?(uid: string, modelId: string): Call<boolean>
+  localModelsActivate?(
+    uid: string,
+    modelId: string,
+    revision?: string
+  ): Call<{ modelId: string; revision: string; dir: string }>
+  localModelsRollback?(
+    uid: string,
+    modelId: string
+  ): Call<{ modelId: string; revision: string; dir: string }>
+  localModelsDelete?(
+    uid: string,
+    modelId: string,
+    revision?: string
+  ): Call<{ deleted: boolean }>
+  localModelsRuntimeStatus?(
+    uid: string,
+    opts?: { probe?: boolean; externalBaseUrl?: string }
+  ): Call<DesktopLocalModelRuntimeStatus>
+  localModelsRuntimeStart?(
+    uid: string,
+    opts?: { modelId?: string; engine?: string; port?: number }
+  ): Call<DesktopLocalModelRuntimeStatus>
+  localModelsRuntimeStop?(uid: string): Call<{ stopped: boolean }>
+  sovereignLocalAnswer?(
+    uid: string,
+    request: {
+      runId?: string
+      question: string
+      thread?: string
+      approvedSearch?: string
+      history?: { question: string; answer: string }[]
+      passages?: string[]
+      artifacts?: Record<string, string>
+      images?: string[]
+      model?: string
+      baseUrl?: string
+      stream?: boolean
+      systemPrompt?: string
+      allowWebSearch?: boolean
+    }
+  ): Call<DesktopSovereignLocalAnswerResult>
+  sovereignLocalCancel?(uid: string, runId?: string): Call<boolean>
+  sovereignLocalRetrievalStatus?(
+    uid: string
+  ): Call<DesktopSovereignRetrievalStatus>
+  sovereignLocalRankPassages?(
+    uid: string,
+    request: { query: string; passages: string[]; limit?: number }
+  ): Call<{ used: boolean; provider: string; passages: string[] }>
+  sovereignLocalPackContext?(
+    uid: string,
+    request: { query: string; passages: string[]; budgetTokens?: number }
+  ): Call<{ used: boolean; provider: string; passages: string[] }>
   videoStudioStatus?(uid: string): Call<DesktopVideoStudioStatus>
   videoStudioSetEnabled?(
     uid: string,

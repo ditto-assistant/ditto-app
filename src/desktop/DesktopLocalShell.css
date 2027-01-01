@@ -373,6 +373,16 @@
   letter-spacing: 0.24em;
 }
 
+.desktop-local-pairing-code.is-large {
+  padding-left: 0.24em;
+  font-size: 32px;
+  line-height: 1.3;
+}
+
+.desktop-local-shell .shell-main-layer > .contents[hidden] {
+  display: none;
+}
+
 /* Main stage chat container matching ChatFeed's layout */
 .desktop-local-feed {
   display: flex;

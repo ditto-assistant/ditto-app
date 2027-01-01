@@ -20,6 +20,7 @@ import { onboardingProfileRoutes } from "./onboarding"
 import { orchestrationRoutes } from "./orchestration"
 import { createRouter } from "./router"
 import { todoRoutes } from "./todos"
+import { usageTipRoutes } from "./usageTips"
 import { workspaceRoutes } from "./workspace"
 
 export const handleSimulatorRoutes = createRouter([
@@ -32,6 +33,7 @@ export const handleSimulatorRoutes = createRouter([
   ...googleMoveRoutes,
   ...agentRoutes,
   ...billingRoutes,
+  ...usageTipRoutes,
   ...alphaLockRoutes,
   ...chainGammaRoutes,
   // Before workspaceRoutes: /graphs/:id/merge sits under its graph paths.

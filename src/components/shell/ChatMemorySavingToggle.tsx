@@ -9,6 +9,7 @@ import { useMutedThreads, useThreadMuteActions } from "@/hooks/useThreadMutes"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
+import { ignoreHeldEnter } from "@/lib/restoreFocusIfDropped"
 import { SettingsRow } from "./SettingsPrimitives"
 
 function isActiveMute(mutedUntil?: string | null): boolean {
@@ -48,6 +49,8 @@ export default function ChatMemorySavingToggle() {
   const mutedQ = useMutedThreads(canMuteCurrent)
   const muteActions = useThreadMuteActions()
 
+  let muteTitle: HTMLSpanElement | undefined
+  const muteStatusKnown = () => queryData(mutedQ) !== undefined
   const activeMuteRecord = createMemo(() => {
     const current = session()
     if (!current || !canMuteCurrent()) return null
@@ -158,63 +161,103 @@ export default function ChatMemorySavingToggle() {
       <Show when={canMuteCurrent()}>
         <SettingsRow
           class="chat-thread-mute"
-          title={t(msg("Mute chat"))}
+          title={
+            <span tabindex={-1} ref={muteTitle}>
+              <T>Mute chat</T>
+            </span>
+          }
           description={
-            activeMuteRecord()
-              ? t(
-                  msg(
-                    "{{status}} Excluded from memory, while-you-were-away summaries, and notifications."
-                  ),
-                  { status: formatSnoozeUntil(activeMuteRecord()?.mutedUntil) }
+            !muteStatusKnown() ? (
+              mutedQ.isError ? (
+                <span role="alert">
+                  <T>Couldn't load threads.</T>
+                </span>
+              ) : (
+                <span role="status">
+                  <T>Loading…</T>
+                </span>
+              )
+            ) : activeMuteRecord() ? (
+              t(
+                msg(
+                  "{{status}} Excluded from memory, while-you-were-away summaries, and notifications."
+                ),
+                { status: formatSnoozeUntil(activeMuteRecord()?.mutedUntil) }
+              )
+            ) : (
+              t(
+                msg(
+                  "Silence this chat so it stops producing memories, while-you-were-away summaries, and alerts."
                 )
-              : t(
-                  msg(
-                    "Silence this chat so it stops producing memories, while-you-were-away summaries, and alerts."
-                  )
-                )
+              )
+            )
           }
           action={
             <Show
-              when={activeMuteRecord()}
+              when={muteStatusKnown()}
               fallback={
-                <div class="flex flex-wrap items-center justify-end gap-1.5">
+                <Show when={mutedQ.isError}>
                   <button
                     type="button"
-                    disabled={muteActions.isMuting()}
-                    class="chat-thread-mute__action inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                    onClick={() => muteCurrent()}
+                    class="chat-thread-mute__action min-h-11 px-2 underline"
+                    aria-label={t(msg("Retry loading {{what}}"), {
+                      what: t(msg("Muted threads")),
+                    })}
+                    onKeyDown={ignoreHeldEnter}
+                    onClick={(event) => {
+                      if (event.detail === 0) muteTitle?.focus()
+                      void mutedQ.refetch()
+                    }}
                   >
-                    <BellOff size={12} aria-hidden="true" />
-                    <span>
-                      <T>Mute</T>
-                    </span>
+                    <T>Retry</T>
                   </button>
-                  <button
-                    type="button"
-                    disabled={muteActions.isMuting()}
-                    class="chat-thread-mute__action rounded border border-border px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                    onClick={() => muteCurrent(24)}
-                  >
-                    <T>Snooze 24h</T>
-                  </button>
-                </div>
+                </Show>
               }
             >
-              {(record) => (
-                <button
-                  type="button"
-                  disabled={muteActions.isUnmuting()}
-                  class="chat-thread-mute__action inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                  onClick={() => {
-                    void muteActions.unmute(record().sessionId).catch(() => {})
-                  }}
-                >
-                  <Volume2 size={12} aria-hidden="true" />
-                  <span>
-                    <T>Unmute</T>
-                  </span>
-                </button>
-              )}
+              <Show
+                when={activeMuteRecord()}
+                fallback={
+                  <div class="flex flex-wrap items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      disabled={muteActions.isMuting()}
+                      class="chat-thread-mute__action inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                      onClick={() => muteCurrent()}
+                    >
+                      <BellOff size={12} aria-hidden="true" />
+                      <span>
+                        <T>Mute</T>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={muteActions.isMuting()}
+                      class="chat-thread-mute__action rounded border border-border px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                      onClick={() => muteCurrent(24)}
+                    >
+                      <T>Snooze 24h</T>
+                    </button>
+                  </div>
+                }
+              >
+                {(record) => (
+                  <button
+                    type="button"
+                    disabled={muteActions.isUnmuting()}
+                    class="chat-thread-mute__action inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                    onClick={() => {
+                      void muteActions
+                        .unmute(record().sessionId)
+                        .catch(() => {})
+                    }}
+                  >
+                    <Volume2 size={12} aria-hidden="true" />
+                    <span>
+                      <T>Unmute</T>
+                    </span>
+                  </button>
+                )}
+              </Show>
             </Show>
           }
         />
