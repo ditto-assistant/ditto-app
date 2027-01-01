@@ -98117,6 +98117,30 @@
     "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete.": {
       "hash": "3e1fb77e227d22df",
       "source": "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete."
+    },
+    "Choose the right sidebar section": {
+      "source": "Choose the right sidebar section",
+      "hash": "a80272fd94835c52"
+    },
+    "Keep actions distinct for sections with matching names": {
+      "source": "Keep actions distinct for sections with matching names",
+      "hash": "9e41e5b7a72d3d6e"
+    },
+    "When sidebar sections share a name with each other or a built-in group, their actions now stay associated with the correct section.": {
+      "source": "When sidebar sections share a name with each other or a built-in group, their actions now stay associated with the correct section.",
+      "hash": "c0cd8466feedacac"
+    },
+    "If loading more files fails, files you already loaded stay visible so you can keep working with them.": {
+      "hash": "b22b0fc916bf64aa",
+      "source": "If loading more files fails, files you already loaded stay visible so you can keep working with them."
+    },
+    "Keep earlier files available": {
+      "hash": "b7a518b169da1ff3",
+      "source": "Keep earlier files available"
+    },
+    "Keep loaded files visible if more fail to load": {
+      "hash": "4ce6eef65d6478db",
+      "source": "Keep loaded files visible if more fail to load"
     }
   }
 }
