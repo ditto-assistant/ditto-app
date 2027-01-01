@@ -66766,6 +66766,10 @@
       "hash": "8da2b008cbe1cb67",
       "source": "Enter a complete phone number."
     },
+    "Enter a day from 1 to 31.": {
+      "hash": "fdffeb100c0d3544",
+      "source": "Enter a day from 1 to 31."
+    },
     "Enter a valid 32-character Chrome extension ID (lowercase letters a–p).": {
       "source": "Enter a valid 32-character Chrome extension ID (lowercase letters a–p).",
       "hash": "0bfc70920192e46b"
@@ -73705,6 +73709,10 @@
     "Enter a file name.": {
       "hash": "c660726ed6289b2b",
       "source": "Enter a file name."
+    },
+    "Enter a minute from 0 to 59.": {
+      "hash": "b2687359468b1a10",
+      "source": "Enter a minute from 0 to 59."
     },
     "Remove the last /, or add a file name after it.": {
       "hash": "fe980d7ef0768e74",
@@ -95637,6 +95645,10 @@
     "Pick a Chrome profile and choose from the chats or projects listed by a supported AI app. Ditto keeps your chosen conversation selected even if the app reorders its list.": {
       "hash": "0a7357028cc5dead",
       "source": "Pick a Chrome profile and choose from the chats or projects listed by a supported AI app. Ditto keeps your chosen conversation selected even if the app reorders its list."
+    },
+    "Pick a time.": {
+      "hash": "20976b660b274e5b",
+      "source": "Pick a time."
     },
     "Send messages and pictures to your open chats": {
       "hash": "5e287d179ada4d38",

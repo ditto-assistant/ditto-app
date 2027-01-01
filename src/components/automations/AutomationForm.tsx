@@ -72,9 +72,8 @@ import { CodeModeDocsPanel } from "./CodeModeDocsPanel"
 import { CodeModeEditor } from "./CodeModeEditor"
 import { CodeModeValidator } from "./CodeModeValidator"
 import { ToolAccessMatrix } from "./ToolAccessMatrix"
-import { CronBuilder } from "./CronBuilder"
+import { CronBuilder, missingFromSchedule } from "./CronBuilder"
 import { cronError, formatCron } from "./cronFormat"
-import { isCronWithoutDay } from "./cronWithoutDay"
 import type { JSX } from "@solidjs/web"
 
 // millicents <-> dollars (100_000 millicents = $1).
@@ -655,7 +654,7 @@ export const AutomationForm: Component<{
   })
   // Live plain-language preview of the chosen recurring schedule.
   const schedulePreview = createMemo(() =>
-    f.cronExpr.trim() && !isCronWithoutDay(f.cronExpr)
+    f.cronExpr.trim() && !missingFromSchedule(f.cronExpr)
       ? formatCron(f.cronExpr, f.timezone)
       : ""
   )
@@ -691,7 +690,8 @@ export const AutomationForm: Component<{
   const validationError = createMemo<string | null>(() => {
     if (!f.name.trim()) return t(msg("Name is required."))
     if (f.triggerType === "cron") {
-      if (isCronWithoutDay(f.cronExpr)) return t(msg("Pick a day."))
+      const missing = missingFromSchedule(f.cronExpr)
+      if (missing) return t(missing)
       const ce = cronError(f.cronExpr)
       if (ce) return ce
     }

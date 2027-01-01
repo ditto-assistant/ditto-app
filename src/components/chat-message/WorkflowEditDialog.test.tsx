@@ -99,7 +99,8 @@ vi.mock("@/hooks/useAutomations", () => {
     }),
   }
 })
-vi.mock("@/components/automations/CronBuilder", () => ({
+vi.mock("@/components/automations/CronBuilder", async (original) => ({
+  ...(await original<typeof import("@/components/automations/CronBuilder")>()),
   CronBuilder: (props: { value: string }) => <p>cron {props.value}</p>,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))

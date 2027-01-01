@@ -1,4 +1,11 @@
-import { Component, createEffect, For, Show, untrack } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createUniqueId,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
 import { createStore } from "solid-js"
 import { msg, T, useT } from "@/i18n"
 import { isCronWithoutDay } from "./cronWithoutDay"
@@ -15,6 +22,8 @@ type Freq = "hourly" | "daily" | "weekly" | "monthly" | "custom"
 
 export interface BuilderState {
   freq: Freq
+  // NaN while the field is blank; minute and dom can also hold an out of range
+  // number somebody typed. Nothing is filled in for them.
   minute: number
   hour: number
   days: number[] // 0=Sun … 6=Sat
@@ -32,12 +41,28 @@ export const DOW_LABELS = [
 ]
 const pad = (n: number) => String(n).padStart(2, "0")
 const isNum = (s: string) => /^\d+$/.test(s)
-const clamp = (n: number, lo: number, hi: number) =>
-  Math.max(lo, Math.min(hi, Number.isFinite(n) ? n : lo))
+
+// A field left blank is written as "-". That isn't valid cron, so it can't be
+// saved ("?" would be: the backend reads it as "every"), but it keeps the rest
+// of the schedule when the builder mounts again.
+const BLANK = "-"
+const isPart = (s: string) => isNum(s) || s === BLANK
+const readPart = (s: string) => (s === BLANK ? NaN : +s)
+const writePart = (n: number) =>
+  Number.isSafeInteger(n) && n >= 0 ? String(n) : BLANK
+const within = (n: number, lo: number, hi: number) =>
+  Number.isInteger(n) && n >= lo && n <= hi
+const hasTime = (b: BuilderState) =>
+  within(b.hour, 0, 23) && within(b.minute, 0, 59)
 
 function defaults(): BuilderState {
   return { freq: "daily", minute: 0, hour: 9, days: [1], dom: 1 }
 }
+
+const readTime = (hour: string, minute: string) => ({
+  hour: readPart(hour),
+  minute: readPart(minute),
+})
 
 export function parseCron(cron: string): BuilderState {
   const base = defaults()
@@ -54,21 +79,21 @@ export function parseCron(cron: string): BuilderState {
 
   const f = c.split(/\s+/)
   if (isCronWithoutDay(c))
-    return { ...base, freq: "weekly", hour: +f[1], minute: +f[0], days: [] }
+    return { ...base, freq: "weekly", ...readTime(f[1], f[0]), days: [] }
   if (f.length !== 5) return { ...base, freq: "custom" }
   const [m, h, dom, mon, dow] = f
   if (mon !== "*") return { ...base, freq: "custom" }
 
-  if (h === "*" && dom === "*" && dow === "*" && isNum(m))
-    return { ...base, freq: "hourly", minute: +m }
-  if (dom === "*" && dow === "*" && isNum(h) && isNum(m))
-    return { ...base, freq: "daily", hour: +h, minute: +m }
-  if (dom === "*" && dow !== "*" && isNum(h) && isNum(m)) {
+  if (h === "*" && dom === "*" && dow === "*" && isPart(m))
+    return { ...base, freq: "hourly", minute: readPart(m) }
+  if (dom === "*" && dow === "*" && isPart(h) && isPart(m))
+    return { ...base, freq: "daily", ...readTime(h, m) }
+  if (dom === "*" && dow !== "*" && isPart(h) && isPart(m)) {
     const days = weekdayList(dow)
-    if (days) return { ...base, freq: "weekly", hour: +h, minute: +m, days }
+    if (days) return { ...base, freq: "weekly", ...readTime(h, m), days }
   }
-  if (dow === "*" && isNum(dom) && isNum(h) && isNum(m))
-    return { ...base, freq: "monthly", hour: +h, minute: +m, dom: +dom }
+  if (dow === "*" && isPart(dom) && isPart(h) && isPart(m))
+    return { ...base, freq: "monthly", ...readTime(h, m), dom: readPart(dom) }
 
   return { ...base, freq: "custom" }
 }
@@ -90,22 +115,39 @@ function weekdayList(dow: string): number[] | null {
 }
 
 function buildCron(b: BuilderState): string {
+  const time = hasTime(b) ? `${b.minute} ${b.hour}` : `${BLANK} ${BLANK}`
   switch (b.freq) {
     case "hourly":
-      return `${b.minute} * * * *`
+      return `${writePart(b.minute)} * * * *`
     case "daily":
-      return `${b.minute} ${b.hour} * * *`
+      return `${time} * * *`
     case "weekly": {
       // No day picked: leave it out (see isCronWithoutDay) so the form asks for
       // one instead of saving a day nobody chose.
       const days = [...b.days].sort((x, y) => x - y)
-      return `${b.minute} ${b.hour} * * ${days.join(",")}`.trim()
+      return `${time} * * ${days.join(",")}`.trim()
     }
     case "monthly":
-      return `${b.minute} ${b.hour} ${b.dom} * *`
+      return `${time} ${writePart(b.dom)} * *`
     default:
       return "" // custom: builder does not control the expression
   }
+}
+
+/**
+ * What a schedule from the builder still needs before it can run, as a message
+ * to translate, or null when every field is filled in.
+ */
+export function missingFromSchedule(cron: string): string | null {
+  const b = parseCron(cron)
+  if (b.freq === "custom") return null
+  if (b.freq === "hourly")
+    return within(b.minute, 0, 59) ? null : msg("Enter a minute from 0 to 59.")
+  if (!hasTime(b)) return msg("Pick a time.")
+  if (b.freq === "weekly" && !b.days.length) return msg("Pick a day.")
+  if (b.freq === "monthly" && !within(b.dom, 1, 31))
+    return msg("Enter a day from 1 to 31.")
+  return null
 }
 
 const selectClass =
@@ -113,6 +155,41 @@ const selectClass =
 const inputClass =
   "h-9 w-fit rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const optionClass = "bg-background text-foreground"
+
+// A half-erased time and a half-typed number both read as "". Writing that back
+// would erase the rest of what is in the field, so the field is only written to
+// when it doesn't already hold the value.
+const ScheduleInput: Component<{
+  type: "time" | "number"
+  value: string
+  onInput: (value: string) => void
+  min?: string
+  max?: string
+  describedBy?: string
+}> = (props) => {
+  let el!: HTMLInputElement
+  createEffect(
+    () => props.value,
+    (value) => {
+      const same =
+        el.value === value ||
+        (el.type === "number" && !!el.value && !!value && +el.value === +value)
+      if (!same) el.value = value
+    }
+  )
+  return (
+    <input
+      ref={el}
+      type={props.type}
+      min={props.min}
+      max={props.max}
+      class={inputClass}
+      aria-invalid={props.describedBy ? "true" : undefined}
+      aria-describedby={props.describedBy}
+      onInput={(e) => props.onInput(e.currentTarget.value)}
+    />
+  )
+}
 
 export const CronBuilder: Component<{
   value: string
@@ -149,10 +226,16 @@ export const CronBuilder: Component<{
     props.onChange(c)
   }
 
-  const timeValue = () => `${pad(b.hour)}:${pad(b.minute)}`
+  const timeValue = () => (hasTime(b) ? `${pad(b.hour)}:${pad(b.minute)}` : "")
+  const numberValue = (n: number) => (Number.isNaN(n) ? "" : String(n))
+  const readNumber = (v: string) => (v.trim() ? +v : NaN)
+  const missing = () =>
+    b.freq === "custom" ? null : missingFromSchedule(buildCron(b))
+  const missingId = createUniqueId()
+  const describe = (invalid: boolean) => (invalid ? missingId : undefined)
   const setTime = (v: string) => {
-    const [hh, mm] = v.split(":")
-    patch({ hour: clamp(+hh, 0, 23), minute: clamp(+mm, 0, 59) })
+    const [hour, minute] = v ? v.split(":").map(Number) : [NaN, NaN]
+    patch({ hour, minute })
   }
   const toggleDay = (d: number) => {
     const set = new Set(b.days)
@@ -196,15 +279,13 @@ export const CronBuilder: Component<{
       <Show when={b.freq === "hourly"}>
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
           <T>at minute</T>
-          <input
+          <ScheduleInput
             type="number"
             min="0"
             max="59"
-            class={inputClass}
-            value={b.minute}
-            onInput={(e) =>
-              patch({ minute: clamp(+e.currentTarget.value, 0, 59) })
-            }
+            value={numberValue(b.minute)}
+            onInput={(v) => patch({ minute: readNumber(v) })}
+            describedBy={describe(!within(b.minute, 0, 59))}
           />
         </label>
       </Show>
@@ -212,11 +293,11 @@ export const CronBuilder: Component<{
       <Show when={b.freq === "daily" || b.freq === "monthly"}>
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
           <T>at</T>
-          <input
+          <ScheduleInput
             type="time"
-            class={inputClass}
             value={timeValue()}
-            onInput={(e) => setTime(e.currentTarget.value)}
+            onInput={setTime}
+            describedBy={describe(!hasTime(b))}
           />
         </label>
       </Show>
@@ -224,20 +305,18 @@ export const CronBuilder: Component<{
       <Show when={b.freq === "monthly"}>
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
           <T>on day</T>
-          <input
+          <ScheduleInput
             type="number"
             min="1"
             max="31"
-            class={inputClass}
-            value={b.dom}
-            onInput={(e) =>
-              patch({ dom: clamp(+e.currentTarget.value, 1, 31) })
-            }
+            value={numberValue(b.dom)}
+            onInput={(v) => patch({ dom: readNumber(v) })}
+            describedBy={describe(!within(b.dom, 1, 31))}
           />
           <T>of the month</T>
         </label>
         {/* Cron skips a month without that day; it doesn't use the last one. */}
-        <Show when={b.dom > 28}>
+        <Show when={within(b.dom, 29, 31)}>
           <p class="w-full text-xs text-muted-foreground">
             {t(msg("Months without a day {{day}} are skipped."), {
               day: b.dom,
@@ -271,13 +350,21 @@ export const CronBuilder: Component<{
         </div>
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
           <T>at</T>
-          <input
+          <ScheduleInput
             type="time"
-            class={inputClass}
             value={timeValue()}
-            onInput={(e) => setTime(e.currentTarget.value)}
+            onInput={setTime}
+            describedBy={describe(!hasTime(b))}
           />
         </label>
+      </Show>
+
+      <Show when={missing()}>
+        {(message) => (
+          <p id={missingId} class="w-full text-xs text-destructive">
+            {t(message())}
+          </p>
+        )}
       </Show>
 
       <Show when={b.freq === "custom"}>
