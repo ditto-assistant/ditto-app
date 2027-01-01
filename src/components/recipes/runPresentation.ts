@@ -617,6 +617,36 @@ export function stepToolNames(events: RecipeRunEvent[]): string[] {
 }
 
 /**
+ * What a fan-out step didn't run for: its list wasn't there, or was longer than
+ * the step takes. The step finishes as usual either way, so only the backend's
+ * events (recipes/fanout.go) tell.
+ */
+export function fanoutNote(events: RecipeRunEvent[], t: TranslateFn): string {
+  for (const e of events) {
+    const p = asRecord(e.payload)
+    if (e.type === "list_missing" && typeof p?.source === "string")
+      return t(
+        msg(
+          "There was no list called “{{key}}”, so this step had nothing to run for."
+        ),
+        { key: p.source }
+      )
+    if (
+      e.type === "items_left_out" &&
+      typeof p?.ran === "number" &&
+      typeof p.total === "number"
+    )
+      return t(
+        msg(
+          "Only the first {{ran}} of {{total}} items are included, because Max items is {{ran}}."
+        ),
+        { ran: p.ran, total: p.total }
+      )
+  }
+  return ""
+}
+
+/**
  * True when the recipe's graph actually branches, loops or fans out — the
  * only case where a drawn flow says more than the step list already does.
  */
@@ -625,6 +655,20 @@ export function hasBranching(recipe: Recipe | undefined): boolean {
   if (recipe.steps.some((s) => s.kind !== "agentic" && s.kind !== "script"))
     return true
   return recipe.edges.some((e) => e.kind !== "seq")
+}
+
+/**
+ * Whether a run is paused for another workflow. The server also pauses a run
+ * ("awaiting_child") while a Parallel step's items are worked on, and that is
+ * the run's own step, so it reads as running.
+ */
+export function waitsOnSubWorkflow(run: RecipeRun): boolean {
+  return (
+    run.status === "awaiting_child" &&
+    (run.stepRuns ?? []).some(
+      (s) => s.kind === "subrecipe" && s.status === "running"
+    )
+  )
 }
 
 export interface RunProgress {

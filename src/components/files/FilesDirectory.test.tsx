@@ -655,6 +655,38 @@ describe("FilesDirectory", () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
+  it("says when a file type isn't supported instead of asking to try again", async () => {
+    mocks.createArtifact.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 400,
+        message: "This file type isn't supported.",
+        code: "artifact_type_unsupported",
+      })
+    )
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: {
+        files: [new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" })],
+      },
+    })
+    await waitFor(() =>
+      expect(mocks.fileError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Couldn't upload logo.svg",
+          message:
+            "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT.",
+          retryable: false,
+          reportable: false,
+        }),
+        expect.anything()
+      )
+    )
+  })
+
   it("confirms several uploads once and counts only the files that uploaded", async () => {
     mocks.createArtifact
       .mockResolvedValueOnce(artifact)

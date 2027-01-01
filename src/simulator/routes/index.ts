@@ -9,6 +9,7 @@ import { billingRoutes } from "./billing"
 import { alphaLockRoutes } from "./alphaLock"
 import { chainGammaRoutes } from "./chainGamma"
 import { conversationFeedRoutes } from "./conversationFeed"
+import { googleMoveRoutes } from "./googleMove"
 import { connectionRoutes } from "./connections"
 import { documentAssistantRoutes } from "./documentAssistant"
 import { memoryRoutes } from "./memory"
@@ -28,6 +29,8 @@ export const handleSimulatorRoutes = createRouter([
   ...memoryRoutes,
   ...memoryFactRoutes,
   ...documentAssistantRoutes,
+  // Before agentRoutes: /recipes/:id/google-move sits under its recipe paths.
+  ...googleMoveRoutes,
   ...agentRoutes,
   ...billingRoutes,
   ...usageTipRoutes,

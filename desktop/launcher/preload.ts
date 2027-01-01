@@ -76,7 +76,6 @@ const GLYPHS = {
   repeat:
     "M4 11V9.5A2.5 2.5 0 0 1 6.5 7H20M17.5 4.5 20 7l-2.5 2.5M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5H4M6.5 14.5 4 17l2.5 2.5",
   check: "m5 12.5 4.5 4.5L19 7.5",
-  down: "m8 10 4 4 4-4",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-6 8a6 6 0 0 0 12 0M12 17v4",
 } as const
 
@@ -258,15 +257,17 @@ function build() {
     node.addEventListener("mousedown", (event) => event.preventDefault())
     return node
   }
-  const scope = button("Choose where to look (⌘K)", "down")
-  scope.className = "scope"
+  const scope = element("button", "scope")
+  scope.type = "button"
+  scope.title = "Choose where to look"
+  scope.addEventListener("mousedown", (event) => event.preventDefault())
   const mic = button("Speak a prompt", "mic")
   const live = button("Start Live Mode", "live")
   const quote = element("div", "quote")
   const field = element("div", "bar__field")
   field.append(input)
   const bar = element("header", "bar")
-  bar.append(scope, mark, field, mic, live)
+  bar.append(mark, field, mic, live)
   const attachments = element("div", "files")
   const list = element("div", "list")
   list.id = "list"
@@ -277,7 +278,7 @@ function build() {
   const hints = element("div", "foot__hints")
   const foot = element("footer", "foot")
   const who = element("div", "foot__who")
-  foot.append(notice, who, hints)
+  foot.append(scope, notice, who, hints)
   document.body.append(bar, quote, attachments, list, foot)
   return {
     input,
@@ -332,8 +333,6 @@ function run(ui: Elements) {
     ui.mark.replaceChildren(
       face ? rowIcon(selected) : glyph(terminal ? "terminal" : "search")
     )
-    // The scope stands where the search sign is otherwise.
-    ui.mark.hidden = !ui.scope.hidden && !face && !terminal
     const agentId =
       selected?.action.type === "ask"
         ? selected.action.agentId
@@ -409,7 +408,7 @@ function run(ui: Elements) {
     ui.scope.replaceChildren(
       dot(scope?.color ?? null),
       element("span", "scope__name", scope?.name ?? "Everywhere"),
-      glyph("down")
+      element("kbd", "", "⌘K")
     )
     ui.scope.setAttribute(
       "aria-label",
@@ -1492,8 +1491,6 @@ function run(ui: Elements) {
           state.commands = message.commands
           state.runs = message.runs
           draw()
-          // The scope button takes room from the text.
-          fit()
           break
         case "icons":
           for (const [id, src] of Object.entries(message.icons))

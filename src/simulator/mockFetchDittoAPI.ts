@@ -9173,6 +9173,22 @@ const handleSimulatorRequest = (
         assistantMessage?: string
         metadata?: Record<string, unknown>
         keepBoth?: boolean
+        contentBase64?: string
+        contentType?: string
+        fileType?: string
+      }
+      // Like the server, which stores a fixed list of types.
+      if (body.contentBase64 && body.contentType === "image/svg+xml") {
+        return {
+          handled: true,
+          status: 400,
+          body: {
+            status: 400,
+            code: "artifact_type_unsupported",
+            message:
+              "This file type isn't supported. Choose a different type of file.",
+          },
+        }
       }
       const content = body.content ?? ""
       const isBookmark = body.artifactType === "bookmark"
@@ -9218,9 +9234,19 @@ const handleSimulatorRequest = (
           contentType: isBookmark
             ? "application/vnd.ditto.bookmark+json"
             : "text/markdown; charset=utf-8",
-          editable: !isBookmark,
+          editable: !isBookmark && !body.contentBase64,
           totalLines: isBookmark ? 0 : countLines(content),
           sizeBytes: isBookmark ? 0 : new TextEncoder().encode(content).length,
+          ...(body.contentBase64
+            ? {
+                artifactType: "attachment",
+                fileType: body.fileType,
+                contentType: body.contentType,
+                totalLines: 0,
+                sizeBytes: atob(body.contentBase64).length,
+                downloadURL: `data:${body.contentType};base64,${body.contentBase64}`,
+              }
+            : {}),
           metadata: {
             ...(body.metadata ?? { source: "simulator" }),
             ...(body.conversationId

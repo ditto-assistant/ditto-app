@@ -63,7 +63,6 @@ body.is-dropping {
   width: 28px;
   height: 28px;
 }
-.bar__mark[hidden],
 .scope[hidden] {
   display: none;
 }
@@ -96,24 +95,19 @@ body[data-color]:not([data-color=""]) .bar {
 }
 .scope {
   flex: none;
-  height: 36px;
+  height: 28px;
   max-width: 220px;
-  margin-left: -6px;
-  padding: 0 8px 0 12px;
+  margin-left: -8px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  background: color-mix(in oklab, var(--ink) 12%, transparent);
-  border-radius: 10px;
+  gap: 6px;
+  border-radius: 8px;
 }
-.scope:hover {
-  background: color-mix(in oklab, var(--ink) 18%, transparent);
-}
-.scope svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
+.scope:hover,
+.scope[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--raised);
 }
 .scope__name {
   overflow: hidden;
@@ -398,8 +392,10 @@ button:focus-visible {
 .foot__hints {
   margin-left: auto;
 }
-.foot kbd {
+.foot__hints kbd {
   margin-right: 5px;
+}
+.foot kbd {
   font: inherit;
   font-weight: 600;
   color: var(--ink);

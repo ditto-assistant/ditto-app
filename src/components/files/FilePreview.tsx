@@ -201,6 +201,11 @@ import {
   previewStatusLabel,
   previewTitle,
 } from "@/components/files/filePreviewChrome"
+import {
+  canDeleteFile,
+  canMoveFile,
+  canRenameFile,
+} from "@/components/files/fileAccess"
 import FileDeleteDialog from "@/components/files/FileDeleteDialog"
 import {
   renamedFile,
@@ -217,6 +222,7 @@ function preventRepeatedEnter(event: KeyboardEvent) {
 }
 
 const FileDiscussion = lazy(() => import("./FileDiscussion"))
+const SpaceFileDialog = lazy(() => import("./SpaceFileDialog"))
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
 const AppDomainsDialog = lazy(() => import("@/components/AppDomainsDialog"))
@@ -254,6 +260,8 @@ export default function FilePreview(props: {
   onFullscreenChange?: (fullscreen: boolean) => void
   onOpenInLibrary?: () => void
   onArtifactResolved?: (artifact: AgentArtifact) => void
+  /** Folders "Move to folder…" offers. */
+  folders?: () => readonly string[]
   projectActions?: JSX.Element
 }) {
   if (
@@ -319,6 +327,8 @@ export default function FilePreview(props: {
   /** An open workbook is showing the file's title and actions in its header. */
   const [workbookHeader, setWorkbookHeader] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  /** The ID of the file whose "Move to folder…" window is open. */
+  const [movingId, setMovingId] = createSignal("")
   const [deleteError, setDeleteError] = createSignal("")
   const [documentOutlineHost, setDocumentOutlineHost] =
     createSignal<HTMLElement>()
@@ -566,6 +576,18 @@ export default function FilePreview(props: {
   })
   const canCopyContent = createMemo(() => canShowSource() && !!draft())
   const editable = () => !!artifact()?.editable
+  // A PDF, recording or video can't be edited here, but it can still be
+  // renamed, moved and deleted, as in its row.
+  const canRename = () => {
+    const file = artifact()
+    return !!file && (editable() || canRenameFile(file, activeGraph()))
+  }
+  // Not for a file that is edited here: a move saves a new revision under the
+  // open editor, and its unsaved text would then count as a conflict.
+  const canMove = () => {
+    const file = artifact()
+    return !!file && !editable() && canMoveFile(file, activeGraph())
+  }
   // A bounded read is a preview, never a complete replacement document, and
   // a file whose body did not load has nothing to edit: saving the empty
   // editor would overwrite the stored file (DITTO-955).
@@ -2462,7 +2484,7 @@ export default function FilePreview(props: {
       agentId: file.agentId,
       artifactId: file.id,
       ...renamed,
-      baseRevision: detail()?.revision,
+      baseRevision: detail()?.revision ?? file.revision,
     })
     track("files", { action: "rename", entry: "v2_preview" })
   }
@@ -2538,23 +2560,11 @@ export default function FilePreview(props: {
     if (file) setReporting({ ...snapshot(file), kg: activeKgID() })
   }
 
-  // A Space admin can trash a recording without editing its binary content.
-  // Keep personal files on the existing editable-only deletion path.
   const canRemove = () => {
     const file = artifact()
     const kg = activeKgID()
     if (!file || kg === undefined || (file.kgId ?? "") !== kg) return false
-    if (editable()) return true
-    const graph = activeGraph()
-    return !!(
-      kg &&
-      graph.ready &&
-      graph.kgID === kg &&
-      graph.canAdminister &&
-      graph.canWrite &&
-      file.revision &&
-      displayKind() === "audio"
-    )
+    return editable() || canDeleteFile(file, activeGraph())
   }
 
   const remove = async (): Promise<void> => {
@@ -2617,15 +2627,15 @@ export default function FilePreview(props: {
           }}
           type="button"
           class="preview-title"
-          disabled={!editable()}
+          disabled={!canRename()}
           title={artifact()?.path || title()}
-          aria-label={editable() ? `Rename ${title()}` : `File: ${title()}`}
+          aria-label={canRename() ? `Rename ${title()}` : `File: ${title()}`}
           onClick={() => {
-            if (editable()) setRenaming(true)
+            if (canRename()) setRenaming(true)
           }}
         >
           <span class="preview-title-text">{title()}</span>
-          <Show when={editable()}>
+          <Show when={canRename()}>
             <Pencil class="preview-title-pencil" size={16} aria-hidden="true" />
           </Show>
         </button>
@@ -2823,11 +2833,18 @@ export default function FilePreview(props: {
             )}
           </Show>
           <DrawerAction icon="info" label="Details" onSelect={openDetails} />
-          <Show when={editable()}>
+          <Show when={canRename()}>
             <DrawerAction
               icon="edit"
               label="Rename"
               onSelect={() => setRenaming(true)}
+            />
+          </Show>
+          <Show when={canMove()}>
+            <DrawerAction
+              icon="folder"
+              label={t(msg("Move to folder…"))}
+              onSelect={() => setMovingId(artifact()?.id ?? "")}
             />
           </Show>
         </div>
@@ -3703,6 +3720,20 @@ export default function FilePreview(props: {
             }}
             returnFocus={() => actionsTrigger}
           />
+        )}
+      </Show>
+
+      <Show when={canMove() && movingId() === artifact()?.id && artifact()}>
+        {(file) => (
+          <Loading>
+            <SpaceFileDialog
+              file={file()}
+              action="move"
+              folders={props.folders?.()}
+              trigger={() => actionsTrigger}
+              onClose={() => setMovingId("")}
+            />
+          </Loading>
         )}
       </Show>
 

@@ -3460,6 +3460,7 @@ const StepInspector: Component<{
           <FanoutControlFields
             control={s().control}
             priorKeys={props.priorKeys}
+            contextKeys={props.contextKeys}
             onChange={(c) => props.onField("control", c)}
           />
         </Show>
@@ -4067,6 +4068,8 @@ function mergeControl(
 const FanoutControlFields: Component<{
   control: NodeControl | null
   priorKeys: string[]
+  // Every key in the workflow, for telling a list that doesn't exist.
+  contextKeys: string[]
   onChange: (c: NodeControl) => void
 }> = (props) => {
   const c = () => props.control ?? {}
@@ -4088,6 +4091,11 @@ const FanoutControlFields: Component<{
           />
         )}
       </Field>
+      <UnknownKeyNote
+        list
+        value={c().sourceKey ?? ""}
+        keys={props.contextKeys}
+      />
       <Field label="Sub-goal (run for each item)">
         {(id) => (
           <Textarea

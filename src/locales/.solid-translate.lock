@@ -230,6 +230,14 @@
       "hash": "3c1863d35eba3107",
       "source": "That name is taken"
     },
+    "File type not supported": {
+      "hash": "8ae7419118b2f46d",
+      "source": "File type not supported"
+    },
+    "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT.": {
+      "hash": "1fba27c819d0e24f",
+      "source": "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT."
+    },
     "These agents have too many skills to merge": {
       "hash": "7e872650bf493e61",
       "source": "These agents have too many skills to merge"
@@ -94462,6 +94470,18 @@
       "hash": "8c128d9ca2f1c608",
       "source": "No step or input here is called “{{key}}”, so there is nothing to check."
     },
+    "No step or input here is called “{{key}}”, so this step will have no items to run for. Pick one from the list.": {
+      "hash": "d37dc9947151e483",
+      "source": "No step or input here is called “{{key}}”, so this step will have no items to run for. Pick one from the list."
+    },
+    "There was no list called “{{key}}”, so this step had nothing to run for.": {
+      "hash": "df6d0cab60d1145c",
+      "source": "There was no list called “{{key}}”, so this step had nothing to run for."
+    },
+    "Only the first {{ran}} of {{total}} items are included, because Max items is {{ran}}.": {
+      "hash": "a401231b3aae833f",
+      "source": "Only the first {{ran}} of {{total}} items are included, because Max items is {{ran}}."
+    },
     "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over.": {
       "hash": "c4768b6d462d110e",
       "source": "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over."
@@ -96874,6 +96894,62 @@
       "hash": "7bd2e2a6d9517292",
       "source": "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent."
     },
+    "Couldn't move this workflow": {
+      "hash": "ef2c9fb64092db11",
+      "source": "Couldn't move this workflow"
+    },
+    "Ditto can't confirm that “{{workflow}}” uses this Google account today. After the move, it reads and writes in {{account}}.": {
+      "hash": "04b596622850d724",
+      "source": "Ditto can't confirm that “{{workflow}}” uses this Google account today. After the move, it reads and writes in {{account}}."
+    },
+    "Edit by hand": {
+      "hash": "a6407722127240c5",
+      "source": "Edit by hand"
+    },
+    "Move": {
+      "hash": "6ecc3df6bffdd06c",
+      "source": "Move"
+    },
+    "Move a workflow to your one Google sign-in. Ditto rewrites its steps, tries it without sending or changing anything, and saves it only if the try passes.": {
+      "hash": "7104f94b270117bf",
+      "source": "Move a workflow to your one Google sign-in. Ditto rewrites its steps, tries it without sending or changing anything, and saves it only if the try passes."
+    },
+    "Move {{name}}": {
+      "hash": "4de5e781aec032c9",
+      "source": "Move {{name}}"
+    },
+    "Moved to your one Google sign-in": {
+      "hash": "941715c81564b2a5",
+      "source": "Moved to your one Google sign-in"
+    },
+    "Nothing was changed.": {
+      "hash": "54ca5460e9428a6b",
+      "source": "Nothing was changed."
+    },
+    "Rewriting its steps…": {
+      "hash": "d116294d47208c40",
+      "source": "Rewriting its steps…"
+    },
+    "The try didn't pass.": {
+      "hash": "1ad949a538188630",
+      "source": "The try didn't pass."
+    },
+    "Trying it. Keep this open for a minute or two…": {
+      "hash": "83f3b7540d9e0d04",
+      "source": "Trying it. Keep this open for a minute or two…"
+    },
+    "Workflows on older connections": {
+      "hash": "3a21e00fa163328f",
+      "source": "Workflows on older connections"
+    },
+    "You've used today's 5 workflow tries. Try again tomorrow.": {
+      "hash": "30fa060bb06d3ce3",
+      "source": "You've used today's 5 workflow tries. Try again tomorrow."
+    },
+    "your connected Google account": {
+      "hash": "91cb671fcc238c55",
+      "source": "your connected Google account"
+    },
     "Browse lists from one shared cache": {
       "source": "Browse lists from one shared cache",
       "hash": "3d96dbf79e6c1a64"
@@ -97769,6 +97845,278 @@
     "Save only the agent details you changed": {
       "hash": "93f206394163bc5f",
       "source": "Save only the agent details you changed"
+    },
+    "A to-do now shows its new status as soon as you change it, and returns to the previous status if saving fails. Search also matches typed words in any order, and Ditto shortens long titles on cards and in the delete dialog without changing the saved title.": {
+      "source": "A to-do now shows its new status as soon as you change it, and returns to the previous status if saving fails. Search also matches typed words in any order, and Ditto shortens long titles on cards and in the delete dialog without changing the saved title.",
+      "hash": "e008b0eda143a4f5"
+    },
+    "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.": {
+      "source": "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.",
+      "hash": "915439d5dba59f5f"
+    },
+    "Before deleting a workflow that's used as a step by another workflow, Ditto now names the workflows that depend on it. Runs started by a parent workflow are also labeled as started by another workflow.": {
+      "source": "Before deleting a workflow that's used as a step by another workflow, Ditto now names the workflows that depend on it. Runs started by a parent workflow are also labeled as started by another workflow.",
+      "hash": "f695bc41a1a8e692"
+    },
+    "Browse folders and filters more easily": {
+      "source": "Browse folders and filters more easily",
+      "hash": "542653f8272fa58e"
+    },
+    "Choose workflows more easily": {
+      "source": "Choose workflows more easily",
+      "hash": "d32de4431b0511ea"
+    },
+    "Distinguish loading problems from an empty list": {
+      "source": "Distinguish loading problems from an empty list",
+      "hash": "70e5b1e343a2dfac"
+    },
+    "Holding Enter on a muted thread's controls no longer closes them unexpectedly.": {
+      "source": "Holding Enter on a muted thread's controls no longer closes them unexpectedly.",
+      "hash": "afb0bcf4889dd17a"
+    },
+    "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters.": {
+      "source": "Holding Enter while using Library controls no longer reverses folder navigation or removes extra filters.",
+      "hash": "31cc99d403f44981"
+    },
+    "Inserting or deleting rows and columns now keeps spreadsheet column widths in place, and new rows use the expected default height.": {
+      "source": "Inserting or deleting rows and columns now keeps spreadsheet column widths in place, and new rows use the expected default height.",
+      "hash": "b5216a4c3c5cce13"
+    },
+    "Keep Files and spreadsheets in sync": {
+      "source": "Keep Files and spreadsheets in sync",
+      "hash": "6f685007163b38a0"
+    },
+    "Keep icon button fills visible": {
+      "source": "Keep icon button fills visible",
+      "hash": "88cc94facc16a071"
+    },
+    "Keep keyboard filter choices steady": {
+      "source": "Keep keyboard filter choices steady",
+      "hash": "1fb2fe1cd670861b"
+    },
+    "Keep long folder names readable": {
+      "source": "Keep long folder names readable",
+      "hash": "7a1bb8cf68ea14d5"
+    },
+    "Keep muted thread controls open": {
+      "source": "Keep muted thread controls open",
+      "hash": "6dff3eae3a0ef686"
+    },
+    "Keep spreadsheet layouts and buttons consistent": {
+      "source": "Keep spreadsheet layouts and buttons consistent",
+      "hash": "20eb8e78c53890bb"
+    },
+    "Keep the Files bookmark list up to date": {
+      "source": "Keep the Files bookmark list up to date",
+      "hash": "de00710f3ebe5dc9"
+    },
+    "Long folder names now wrap within Library cards instead of overflowing.": {
+      "source": "Long folder names now wrap within Library cards instead of overflowing.",
+      "hash": "ff61ecbf2d19afd4"
+    },
+    "Muted threads now show an error and a retry option when the list can't be loaded, instead of appearing empty.": {
+      "source": "Muted threads now show an error and a retry option when the list can't be loaded, instead of appearing empty.",
+      "hash": "f71f6d4e629e2825"
+    },
+    "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.": {
+      "source": "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.",
+      "hash": "951c094d8e95379e"
+    },
+    "Pick a workflow for a workflow step": {
+      "source": "Pick a workflow for a workflow step",
+      "hash": "0ed1576e5ad538da"
+    },
+    "Preserve spreadsheet column widths": {
+      "source": "Preserve spreadsheet column widths",
+      "hash": "7238cef3dcc4892e"
+    },
+    "Primary and destructive icon buttons now consistently show their fill.": {
+      "source": "Primary and destructive icon buttons now consistently show their fill.",
+      "hash": "28b0ba51ea4f1b7e"
+    },
+    "See and manage chats more easily": {
+      "source": "See and manage chats more easily",
+      "hash": "b056e55de6a65435"
+    },
+    "See to-do status changes right away": {
+      "source": "See to-do status changes right away",
+      "hash": "e695ec7f97ab6fd5"
+    },
+    "See unread counts in the mobile chat menu": {
+      "source": "See unread counts in the mobile chat menu",
+      "hash": "8ec9bd70d06b0f51"
+    },
+    "See which workflows depend on one you delete": {
+      "source": "See which workflows depend on one you delete",
+      "hash": "d9f10f3eeebf21ba"
+    },
+    "Show the selected spreadsheet cell's current value": {
+      "source": "Show the selected spreadsheet cell's current value",
+      "hash": "f2986d05be49b12c"
+    },
+    "Tell when muted threads couldn't load": {
+      "source": "Tell when muted threads couldn't load",
+      "hash": "c2bacdc75a3e6f37"
+    },
+    "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.": {
+      "source": "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.",
+      "hash": "2117e81ae3b5edc1"
+    },
+    "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.": {
+      "source": "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.",
+      "hash": "4646f88837aaca8c"
+    },
+    "Understand workflow dependencies": {
+      "source": "Understand workflow dependencies",
+      "hash": "73c05ff9ebb39701"
+    },
+    "Update and find to-dos more easily": {
+      "source": "Update and find to-dos more easily",
+      "hash": "0e2f41808d0a0ef4"
+    },
+    "Wait for file text before autosaving": {
+      "source": "Wait for file text before autosaving",
+      "hash": "6864d429db2a5fdd"
+    },
+    "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it.": {
+      "source": "When a workflow step calls another workflow, you can now choose it from a list instead of entering it manually. The list excludes a workflow while you're creating it.",
+      "hash": "48705d21fed37bbd"
+    },
+    "Before renaming a sheet, Ditto checks every formula. If a formula prevents the rename, Ditto keeps your other spreadsheet edits available.": {
+      "hash": "2d9a4880d236c4e8",
+      "source": "Before renaming a sheet, Ditto checks every formula. If a formula prevents the rename, Ditto keeps your other spreadsheet edits available."
+    },
+    "Keep edits after a declined sheet rename": {
+      "hash": "454ea9162729133d",
+      "source": "Keep edits after a declined sheet rename"
+    },
+    "Keep spreadsheet edits safe when renaming sheets": {
+      "hash": "73d93be6b873b01e",
+      "source": "Keep spreadsheet edits safe when renaming sheets"
+    },
+    "After you send a long message, chat now keeps more of the reply visible instead of placing it below the screen.": {
+      "hash": "e361ebcc2c8e153b",
+      "source": "After you send a long message, chat now keeps more of the reply visible instead of placing it below the screen."
+    },
+    "Keep mute controls within reach": {
+      "hash": "7254dbd9d0425ae7",
+      "source": "Keep mute controls within reach"
+    },
+    "Keep replies in view": {
+      "hash": "f03d1ce429455fce",
+      "source": "Keep replies in view"
+    },
+    "Mute controls for agent conversations now stay easier to reach on narrow screens.": {
+      "hash": "aaa21383c31466af",
+      "source": "Mute controls for agent conversations now stay easier to reach on narrow screens."
+    },
+    "Reach mute controls on narrow screens": {
+      "hash": "bc5cf582853b59de",
+      "source": "Reach mute controls on narrow screens"
+    },
+    "See replies after sending a long message": {
+      "hash": "cd95daeeac4c7fc6",
+      "source": "See replies after sending a long message"
+    },
+    "Chat details now wait for Ditto to load the chat's mute setting before showing mute actions, so the controls reflect whether the chat is muted.": {
+      "hash": "664d212e7dcaaf25",
+      "source": "Chat details now wait for Ditto to load the chat's mute setting before showing mute actions, so the controls reflect whether the chat is muted."
+    },
+    "Keep launcher search clear": {
+      "hash": "b51a77d83d9128d2",
+      "source": "Keep launcher search clear"
+    },
+    "More room to search in the launcher": {
+      "hash": "9c4342870d8e3313",
+      "source": "More room to search in the launcher"
+    },
+    "Show chat mute actions when ready": {
+      "hash": "364cc72b42a8a5b8",
+      "source": "Show chat mute actions when ready"
+    },
+    "The scope control now sits in the launcher footer, giving your search more room while keeping the scope's color visible.": {
+      "hash": "388a3b1be3933888",
+      "source": "The scope control now sits in the launcher footer, giving your search more room while keeping the scope's color visible."
+    },
+    "Wait for mute status before showing chat actions": {
+      "hash": "c6977dde9aa0dca6",
+      "source": "Wait for mute status before showing chat actions"
+    },
+    "Due date": {
+      "hash": "e1cb6d30fa3f17ee",
+      "source": "Due date"
+    },
+    "Remove due date": {
+      "hash": "35aa267abef0997f",
+      "source": "Remove due date"
+    },
+    "Set the due date to {{date}}": {
+      "hash": "6c6e777e1561eba3",
+      "source": "Set the due date to {{date}}"
+    },
+    "Changed the due date from {{from}} to {{to}}": {
+      "hash": "078b2415fc2f52f0",
+      "source": "Changed the due date from {{from}} to {{to}}"
+    },
+    "{{name}}, with an agent": {
+      "hash": "d30af06372569487",
+      "source": "{{name}}, with an agent"
+    },
+    "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear.": {
+      "source": "Prompt suggestions now appear in bulleted and numbered lists. Press Tab to insert a suggestion while it is visible; suggestions are no longer requested after headings, quotes, or code where they cannot appear.",
+      "hash": "e818e55d3b0be2d2"
+    },
+    "See and insert suggestions in lists": {
+      "source": "See and insert suggestions in lists",
+      "hash": "2dc32627d8aa23b1"
+    },
+    "Use suggestions in formatted lists": {
+      "source": "Use suggestions in formatted lists",
+      "hash": "8c8192d7efd97152"
+    },
+    "Holding Enter while opening a tool no longer toggles the Tools panel closed again.": {
+      "hash": "abbc6eb18fec500b",
+      "source": "Holding Enter while opening a tool no longer toggles the Tools panel closed again."
+    },
+    "Keep Tools open while navigating": {
+      "hash": "1bb9be707083b961",
+      "source": "Keep Tools open while navigating"
+    },
+    "Prevent held Enter from closing Tools": {
+      "hash": "be1c1cec9d669145",
+      "source": "Prevent held Enter from closing Tools"
+    },
+    "Stay anchored while a reply finishes": {
+      "hash": "f26ab797ae984510",
+      "source": "Stay anchored while a reply finishes"
+    },
+    "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size.": {
+      "hash": "2d249613699c5bd7",
+      "source": "When you’re reading older messages, the chat now keeps your view in place as a reply finishes, even when the composer changes size."
+    },
+    "Follow parallel workflow runs more clearly": {
+      "hash": "104e4f763b501190",
+      "source": "Follow parallel workflow runs more clearly"
+    },
+    "Keep parallel items out of notifications": {
+      "hash": "c21a5be6b68cae35",
+      "source": "Keep parallel items out of notifications"
+    },
+    "Know when a parallel step's item list is missing or shortened": {
+      "hash": "b3056af930ee35c9",
+      "source": "Know when a parallel step's item list is missing or shortened"
+    },
+    "Notifications now show the workflow run without listing each item from a parallel step, and the run stays marked as running while that work is in progress.": {
+      "hash": "1c8a5d0d4c8313d1",
+      "source": "Notifications now show the workflow run without listing each item from a parallel step, and the run stays marked as running while that work is in progress."
+    },
+    "See when a workflow's parallel work is incomplete": {
+      "hash": "d4537e06ce434a72",
+      "source": "See when a workflow's parallel work is incomplete"
+    },
+    "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete.": {
+      "hash": "3e1fb77e227d22df",
+      "source": "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete."
     }
   }
 }

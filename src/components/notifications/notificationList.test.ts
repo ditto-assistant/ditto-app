@@ -290,6 +290,29 @@ describe("notificationList", () => {
     })
   })
 
+  // DITTO-5199: a Parallel step starts a job per item, and the workflow sends
+  // the one notice for the run.
+  it("leaves a workflow's own items out of the feed", () => {
+    setNotificationScope("user-1")
+    const workflowSource = { recipeId: "r1", runId: "run-1" }
+    const finished = (id: string, data: object) =>
+      ingestSocketNotification(
+        { type: "agent.job", id, data: { status: "completed", ...data } },
+        { userId: "user-1" }
+      )
+    finished("item", { title: "item-pear", workflowId: "w1", workflowSource })
+    expect(notificationList()).toEqual([])
+
+    // A task with several agents, and a task that a workflow step started.
+    finished("several", { title: "Several", workflowId: "w1" })
+    finished("step", { title: "Step", workflowId: null, workflowSource })
+    expect(
+      notificationList()
+        .map((entry) => entry.title)
+        .sort()
+    ).toEqual(["Several", "Step"])
+  })
+
   it("ignores compaction.status socket events", () => {
     setNotificationScope("user-1")
     ingestSocketNotification({

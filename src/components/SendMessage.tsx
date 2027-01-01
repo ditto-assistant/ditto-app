@@ -110,7 +110,10 @@ import {
   isComposerTextElement,
 } from "@/lib/chat/composerField"
 import { createComposerScrollFollow } from "@/lib/chat/composerScrollFollow"
-import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichText"
+import {
+  canDrawSuggestionAfter,
+  hasBlockMarkdownSyntax,
+} from "@/lib/chat/tiptap/composerRichText"
 import {
   detectComposerMentionTrigger,
   mentionMatchesQuery,
@@ -10594,6 +10597,9 @@ export default function SendMessage(props: SendMessageProps) {
       codeThreadComposerActive() ||
       !!editingMessage() ||
       mentionActive() ||
+      // Never ask for a suggestion that can't be shown: Tab would insert it
+      // unseen.
+      !canDrawSuggestionAfter(composerText()) ||
       isVoiceRecording() ||
       validatingDocuments() ||
       images().length > 0 ||
@@ -12458,7 +12464,7 @@ export default function SendMessage(props: SendMessageProps) {
                   data-has-prompt-suggestion={
                     !accountTransitionMasked() &&
                     !mentionActive() &&
-                    !hasBlockMarkdownSyntax(composerText()) &&
+                    canDrawSuggestionAfter(composerText()) &&
                     promptSuggestions.suggestion()
                       ? "true"
                       : "false"
@@ -12556,7 +12562,7 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     !accountTransitionMasked() &&
                     !mentionActive() &&
-                    !hasBlockMarkdownSyntax(composerText()) &&
+                    canDrawSuggestionAfter(composerText()) &&
                     promptSuggestions.suggestion()
                       ? ""
                       : isVisibleAgentStreaming() && !composerHasText()
@@ -12586,7 +12592,7 @@ export default function SendMessage(props: SendMessageProps) {
                   suggestion={
                     accountTransitionMasked() ||
                     mentionActive() ||
-                    hasBlockMarkdownSyntax(composerText())
+                    !canDrawSuggestionAfter(composerText())
                       ? null
                       : promptSuggestions.suggestion()
                   }

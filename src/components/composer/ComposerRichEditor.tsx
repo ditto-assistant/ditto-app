@@ -544,6 +544,11 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
               )
             }
             if (listItemTypeAt(view.state.selection.$from) !== null) {
+              // A suggestion on screen offers Tab; otherwise Tab indents.
+              if (!event.shiftKey && currentProps.hasSuggestion === "true") {
+                props.onKeyDown?.(event)
+                if (event.defaultPrevented) return true
+              }
               event.preventDefault()
               event.stopPropagation()
               return indentListItem(instance, event.shiftKey ? "out" : "in")

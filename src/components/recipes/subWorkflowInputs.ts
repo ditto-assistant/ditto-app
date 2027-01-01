@@ -77,16 +77,23 @@ export function callWorkflow(
   }
 }
 
-/** The control as it is saved: a typed source without the spaces around it. */
+/**
+ * The control as it is saved: typed sources, a fan-out's list among them,
+ * without the spaces around them. A run looks a key up exactly as saved.
+ */
 export function trimmedSources(
   control: NodeControl | null
 ): NodeControl | null {
-  if (!control?.inputMap) return control
+  if (!control) return control
+  const { inputMap, sourceKey } = control
   return {
     ...control,
-    inputMap: Object.fromEntries(
-      Object.entries(control.inputMap).map(([k, v]) => [k, v.trim()])
-    ),
+    ...(sourceKey && { sourceKey: sourceKey.trim() }),
+    ...(inputMap && {
+      inputMap: Object.fromEntries(
+        Object.entries(inputMap).map(([k, v]) => [k, v.trim()])
+      ),
+    }),
   }
 }
 

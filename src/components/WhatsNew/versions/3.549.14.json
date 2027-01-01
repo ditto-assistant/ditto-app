@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep spreadsheet layouts and buttons consistent",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve spreadsheet column widths",
+          "description": "Inserting or deleting rows and columns now keeps spreadsheet column widths in place, and new rows use the expected default height."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep icon button fills visible",
+          "description": "Primary and destructive icon buttons now consistently show their fill."
+        }
+      ]
+    }
+  ]
+}

@@ -385,6 +385,21 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
+  it("publishes the live viewport height for the send buffer", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    createChatScrollController(el, content)
+    const published = () => el.style.getPropertyValue("--chat-viewport-height")
+    expect(published()).toBe("600px")
+    state.viewport = 320
+    resize()
+    expect(published()).toBe("320px")
+    // A hidden feed measures 0 and keeps the last real height.
+    state.viewport = 0
+    resize()
+    expect(published()).toBe("320px")
+  })
+
   it("keeps the prompt at its inset as the reply outgrows the viewport", () => {
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })
@@ -420,6 +435,74 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     turnHeight = 900
     resize()
     expect(state.top).toBe(-368)
+  })
+
+  /** The sent bubble, `height` px tall, at the top of its turn. */
+  const promptIn = (row: HTMLElement, height: number) => {
+    const prompt = document.createElement("div")
+    prompt.className = "chat-message-row is-user"
+    prompt.getBoundingClientRect = () => {
+      const { top } = row.getBoundingClientRect()
+      return { top, bottom: top + height, height } as DOMRect
+    }
+    row.appendChild(prompt)
+    return prompt
+  }
+
+  it("holds a prompt taller than the feed by its end, so the reply starts on screen", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 5000, viewport: 612 })
+    let turnHeight = 1700
+    const prompt = promptIn(
+      latestTurn(content, state, () => turnHeight),
+      1600
+    )
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+    // The waiting row under the prompt fits: the feed stays at the latest.
+    expect(state.top).toBe(0)
+    turnHeight = 1800
+    resize()
+    expect(state.top).toBe(0)
+    // 40% of the 600px below the inset is the reply's; more grows off screen.
+    turnHeight = 2400
+    resize()
+    expect(prompt.getBoundingClientRect().bottom).toBe(612 - 240)
+    turnHeight = 3000
+    resize()
+    expect(prompt.getBoundingClientRect().bottom).toBe(612 - 240)
+  })
+
+  it("keeps a prompt that leaves the reply its share at the top", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 5000, viewport: 612 })
+    let turnHeight = 500
+    const row = latestTurn(content, state, () => turnHeight)
+    promptIn(row, 360)
+    const controller = createChatScrollController(el, content)
+    controller.liftLatest()
+    turnHeight = 1500
+    resize()
+    expect(row.getBoundingClientRect().top).toBe(12)
+  })
+
+  it("leaves a reader who scrolled alone while the reply to a long prompt grows", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 5000, viewport: 612 })
+    let turnHeight = 1700
+    promptIn(
+      latestTurn(content, state, () => turnHeight),
+      1600
+    )
+    const controller = createChatScrollController(el, content)
+    controller.liftLatest()
+    el.dispatchEvent(new Event("wheel"))
+    state.top = -900
+    turnHeight = 2600
+    resize()
+    expect(controller.isLifted()).toBe(false)
+    expect(window.__dittoChatScrollWrites?.lift).toBeUndefined()
   })
 
   it("waits for the send's own row instead of lifting the previous turn", () => {

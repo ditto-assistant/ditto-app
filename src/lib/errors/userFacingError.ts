@@ -543,6 +543,21 @@ function classify(
     }
   }
 
+  // A file the Library doesn't store, such as an SVG: trying again won't help.
+  if (code === "artifact_type_unsupported") {
+    return {
+      title: t(msg("File type not supported")),
+      message: t(
+        msg(
+          "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+
   // Space and account merges: before the status fallbacks, which would call
   // a refused merge "not found" or "conflict" without saying what to do.
   const merge = mergeRefusal(code, t)

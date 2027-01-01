@@ -4,7 +4,9 @@ import {
   type ConnectorMessagesPage,
 } from "@/api/connectors"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import type { OlderGoogleUse } from "@/api/googleMove"
 import { navigationCommand } from "@/lib/surfaceNavigation"
+import { setSimulatorOlderGoogleUses } from "./routes/googleMove"
 import {
   type RehearsalOutcome,
   setSimulatorRehearsalScript,
@@ -521,6 +523,8 @@ declare global {
        */
       setRehearsalScript: (outcomes: RehearsalOutcome[]) => void
       setRehearsalUnavailable: (off: boolean) => void
+      /** Which workflows still use an older Google connection (Settings > Apps > Google). */
+      setOlderGoogleUses: (uses: OlderGoogleUse[]) => void
       /** Suggested workflows switched off (404 workflow_recommendations_unavailable). */
       setRecommendationsUnavailable: (off: boolean) => void
       /**
@@ -1706,6 +1710,7 @@ export function installSimulatorControls(
     },
     setRehearsalScript: (outcomes) => setSimulatorRehearsalScript(outcomes),
     setRehearsalUnavailable: (off) => setSimulatorRehearsalUnavailable(off),
+    setOlderGoogleUses: (uses) => setSimulatorOlderGoogleUses(uses),
     setRecommendationsUnavailable: (off) => {
       setSimulatorRecommendationsUnavailable(off)
       void queryClient.resetQueries({ queryKey: ["workflow-recommendations"] })

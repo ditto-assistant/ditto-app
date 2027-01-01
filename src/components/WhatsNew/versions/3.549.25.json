@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See when a workflow's parallel work is incomplete",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when a parallel step's item list is missing or shortened",
+          "description": "Workflow run details now make it clear when a parallel step could not load its full list of items, so you can tell when the displayed results are incomplete."
+        }
+      ]
+    }
+  ]
+}

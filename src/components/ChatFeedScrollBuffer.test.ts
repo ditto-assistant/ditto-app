@@ -16,9 +16,19 @@ describe("ChatFeed latest-turn scroll buffer", () => {
 
     expect(reserveRule).toBeDefined()
     expect(reserveRule).toContain("min(")
-    expect(reserveRule).toContain("28cqh")
+    expect(reserveRule).toContain("0.28 * var(--chat-viewport-height, 100dvh)")
     expect(reserveRule).toContain("220px")
     expect(reserveRule).toContain("--chat-feed-list-bottom-padding")
+  })
+
+  it("never makes the scroller a size container, which breaks Chromium's scroll anchoring (DITTO-5196)", () => {
+    const scrollerRule = feedStyles.match(
+      /\.chat-scroll-view,\s*\.messages-scroll-view \{([\s\S]*?)\n\}/
+    )?.[1]
+
+    expect(scrollerRule).toContain("overflow-anchor: auto;")
+    expect(scrollerRule).not.toContain("container-type")
+    expect(feedStyles).not.toMatch(/\dcqh\b/)
   })
 
   it("publishes studio-shell messages-list bottom padding so the buffer never overshoots", () => {

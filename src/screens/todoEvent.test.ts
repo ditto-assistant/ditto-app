@@ -32,6 +32,19 @@ describe("todoEventText", () => {
   ])("%s: %s → %s", (field, from, to, text) => {
     expect(todoEventText(event({ field, from, to }), t)).toBe(text)
   })
+  // Noon UTC is the same day in every zone tests run in.
+  it.each([
+    ["", "2026-01-09T12:00:00Z", "Set the due date to Jan 9, 2026"],
+    [
+      "2026-01-09T12:00:00Z",
+      "2026-01-02T12:00:00Z",
+      "Changed the due date from Jan 9, 2026 to Jan 2, 2026",
+    ],
+    ["2026-01-09T12:00:00Z", "2026-01-09T13:00:00Z", "Changed the due date"],
+    ["2026-01-09T12:00:00Z", "", "Removed the due date"],
+  ])("due times: %s → %s", (from, to, text) => {
+    expect(todoEventText(event({ field: "due", from, to }), t)).toBe(text)
+  })
   it("reads events whose empty ends the server left out", () => {
     expect(todoEventText(event({ field: "due", to: "2026-12-25" }), t)).toBe(
       "Set the due date"
@@ -46,6 +59,12 @@ describe("todoEventActor", () => {
     expect(actor({ actorUid: "me-uid", actorName: "Maya" })).toBe("You")
     expect(actor({ actorUid: "sam-uid", actorName: "Sam Lee" })).toBe("Sam Lee")
     expect(actor({ actorUid: "sam-uid" })).toBe("Someone")
+    expect(actor({ actorUid: "me-uid", via: "agent" })).toBe(
+      "You, with an agent"
+    )
+    expect(
+      actor({ actorUid: "sam-uid", actorName: "Sam Lee", via: "agent" })
+    ).toBe("Sam Lee, with an agent")
     expect(actor({ to: "extracted" })).toBe("Ditto")
     expect(actor({ to: "user" })).toBeUndefined()
   })

@@ -13,11 +13,15 @@ export type TodoDraft = {
   title?: string
   comment?: string
   link?: string
-  /** An open edit, and the to-do's text when it was opened. */
+  /**
+   * An open edit, and the to-do as it was when it was opened. `due` is a
+   * calendar day or ""; edits kept before the field existed have none.
+   */
   edit?: {
     title: string
     notes: string
-    base: { title: string; notes: string }
+    due?: string
+    base: { title: string; notes: string; due?: string }
   }
   /** Open edits of posted comments, by comment ID. */
   comments?: Record<string, { text: string; original: string }>
@@ -41,7 +45,12 @@ const isDraft = (value: unknown): value is TodoDraft =>
   (value.edit === undefined ||
     (isRecord(value.edit) &&
       hasText(value.edit, "title", "notes") &&
-      hasText(value.edit.base, "title", "notes"))) &&
+      hasText(value.edit.base, "title", "notes") &&
+      [value.edit, value.edit.base].every(
+        (edit) =>
+          isRecord(edit) &&
+          (edit.due === undefined || typeof edit.due === "string")
+      ))) &&
   (value.comments === undefined ||
     (isRecord(value.comments) &&
       Object.values(value.comments).every((edit) =>
@@ -140,7 +149,10 @@ export function dropUntouchedEdits(uid: string | undefined, id: string) {
       ([, comment]) => comment.text !== comment.original
     )
     const untouched =
-      !!edit && edit.title === edit.base.title && edit.notes === edit.base.notes
+      !!edit &&
+      edit.title === edit.base.title &&
+      edit.notes === edit.base.notes &&
+      edit.due === edit.base.due
     if (!untouched && touched.length === Object.keys(comments).length)
       return draft
     return {

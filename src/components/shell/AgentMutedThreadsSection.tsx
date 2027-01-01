@@ -173,7 +173,7 @@ export const AgentMutedThreadsSection: Component<{
         aria-label={t(msg("Muted threads"))}
         class="mt-2 border-t border-border/50 pt-2"
       >
-        <div class="flex items-center justify-between gap-2 px-2 pb-1">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-2 pb-1 wrap-anywhere">
           <p class="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
             <BellOff size={12} aria-hidden="true" />
             <span>
@@ -185,7 +185,7 @@ export const AgentMutedThreadsSection: Component<{
               </span>
             </Show>
           </p>
-          <div class="flex items-center gap-1">
+          <div class="flex flex-wrap items-center gap-1">
             <button
               type="button"
               class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -304,7 +304,7 @@ export const AgentMutedThreadsSection: Component<{
                 </p>
               )}
             </Show>
-            <div class="flex justify-end gap-1.5 pt-1">
+            <div class="flex flex-wrap justify-end gap-1.5 pt-1 wrap-anywhere">
               <button
                 type="button"
                 class="rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted"

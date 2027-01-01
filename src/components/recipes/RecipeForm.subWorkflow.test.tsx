@@ -279,6 +279,39 @@ describe("Sub-workflow step", () => {
   })
 })
 
+// DITTO-5198: the run then finished with nothing, and nothing said why.
+describe("a fan-out's list", () => {
+  const note = /so this step will have no items to run for/
+  const fan = (sourceKey: string) => {
+    const form = open(
+      { name: "List", key: "list", kind: "script", script: "return []" },
+      {
+        name: "Each",
+        key: "each",
+        kind: "fanout",
+        control: { sourceKey, subGoal: "Say it", maxItems: 2 },
+      }
+    )
+    openStep("each")
+    return form
+  }
+
+  it("says when no step or input has its name, until one is picked", () => {
+    const form = fan("fruits")
+    expect(screen.getByText(note)).toHaveTextContent("“fruits”")
+    // A note: the workflow can still be saved.
+    expect(form.error()).toBeNull()
+    type(/^Source list/, "inputs.word")
+    expect(screen.queryByText(note)).toBeNull()
+  })
+
+  it("is quiet about a list that exists, and saves it without spaces", () => {
+    const form = fan("inputs.word ")
+    expect(screen.queryByText(note)).toBeNull()
+    expect(form.step().control?.sourceKey).toBe("inputs.word")
+  })
+})
+
 describe("steps that can't use tools", () => {
   it.each(["router", "subrecipe", "fanout"] as const)(
     "%s offers no tools and saves none",

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More room to search in the launcher",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep launcher search clear",
+          "description": "The scope control now sits in the launcher footer, giving your search more room while keeping the scope's color visible."
+        }
+      ]
+    }
+  ]
+}

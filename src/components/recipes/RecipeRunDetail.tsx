@@ -100,6 +100,7 @@ import {
   addCreditsFixes,
   elapsedMs,
   emptyRunTone,
+  fanoutNote,
   findNextSteps,
   findSavedFiles,
   firstRunCheckSummary,
@@ -125,6 +126,7 @@ import {
   toolLabel,
   triggerLabel,
   upcomingSteps,
+  waitsOnSubWorkflow,
 } from "./runPresentation"
 import { useRunClock } from "./runClock"
 import type { JSX } from "@solidjs/web"
@@ -691,7 +693,10 @@ export const RecipeRunDetail: Component<{
             {/* Live progress: which step is running right now. */}
             <Show
               when={
-                (r().status === "running" || r().status === "pending") &&
+                (r().status === "running" ||
+                  r().status === "pending" ||
+                  (r().status === "awaiting_child" &&
+                    !waitsOnSubWorkflow(r()))) &&
                 pending().length === 0
               }
             >
@@ -704,7 +709,7 @@ export const RecipeRunDetail: Component<{
               />
             </Show>
 
-            <Show when={r().status === "awaiting_child"}>
+            <Show when={waitsOnSubWorkflow(r())}>
               <div
                 class={cn(
                   "flex items-center gap-2 text-sm text-muted-foreground",
@@ -1456,7 +1461,7 @@ const RunStatusLine: Component<{
           <CirclePause size={16} class="text-[var(--status-warning)]" />
           <T>Waiting for your answer</T>
         </Match>
-        <Match when={props.run.status === "awaiting_child"}>
+        <Match when={waitsOnSubWorkflow(props.run)}>
           <Hourglass size={16} class="text-muted-foreground" />
           <T>Waiting on a sub-workflow</T>
         </Match>
@@ -1648,6 +1653,7 @@ const StepRow: Component<{
   // "Show data" (the run's result is shown above, in full).
   const preview = createMemo(() => outputPreview(s().output))
   const tools = createMemo(() => stepToolNames(props.events))
+  const leftOut = createMemo(() => fanoutNote(props.events, t))
   const KindIcon = () => KIND_ICON[s().kind] ?? Sparkles
   const duration = () => {
     const ms = elapsedMs(
@@ -1697,6 +1703,14 @@ const StepRow: Component<{
               data-step-preview
             >
               {line()}
+            </span>
+          </Show>
+          <Show when={leftOut()}>
+            <span
+              class="mt-1 block wrap-anywhere text-xs leading-snug text-amber-700 dark:text-amber-400"
+              data-step-left-out
+            >
+              {leftOut()}
             </span>
           </Show>
           <span

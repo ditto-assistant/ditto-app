@@ -1,4 +1,5 @@
 import { formatFileSize } from "@/components/files/fileSize"
+import { canDeleteFile, canMoveFile, canRenameFile } from "./fileAccess"
 import { canCopyFile, spaceFileLink } from "./spaceFileActions"
 import SpaceFileDialog from "./SpaceFileDialog"
 import GeneratedImageReportDialog from "./GeneratedImageReportDialog"
@@ -126,18 +127,6 @@ export default function FileRowMenu(props: {
   }
 
   const isAudio = (): boolean => isAudioArtifact(props.artifact)
-  // The files of a Ditto Code project belong together, so only the ones the
-  // file view can edit are renamed or deleted one by one.
-  const canManage = (): boolean =>
-    activeGraph().ready &&
-    activeGraph().canWrite &&
-    (props.artifact.kgId ?? "") === activeGraph().kgID &&
-    props.artifact.revision > 0 &&
-    (props.artifact.editable || !props.artifact.metadata?.projectDir)
-  // Only an admin can move a Space's recording to its Trash.
-  const canDelete = (): boolean =>
-    canManage() &&
-    (!isAudio() || !activeGraph().kgID || activeGraph().canAdminister === true)
   const canDownloadAudio = (): boolean =>
     isAudio() && activeGraph().canAdminister === true
   // A stored file downloads the way it does inside the open file: its bytes,
@@ -283,20 +272,14 @@ export default function FileRowMenu(props: {
                 <span>{t(msg("Make a copy…"))}</span>
               </DropdownMenuItem>
             </Show>
-            <Show
-              when={
-                activeGraph().canWrite &&
-                props.artifact.revision > 0 &&
-                !props.artifact.metadata?.projectDir
-              }
-            >
+            <Show when={canMoveFile(props.artifact, activeGraph())}>
               <DropdownMenuItem onSelect={() => setAction("move")}>
                 <BrandIcon name="folder" />
                 <span>{t(msg("Move to folder…"))}</span>
               </DropdownMenuItem>
             </Show>
           </Show>
-          <Show when={canManage()}>
+          <Show when={canRenameFile(props.artifact, activeGraph())}>
             <DropdownMenuItem onSelect={() => setManaging("rename")}>
               <BrandIcon name="edit" />
               <span>{t(msg("Rename"))}</span>
@@ -342,7 +325,7 @@ export default function FileRowMenu(props: {
               <span>Download</span>
             </DropdownMenuItem>
           </Show>
-          <Show when={canDelete()}>
+          <Show when={canDeleteFile(props.artifact, activeGraph())}>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"

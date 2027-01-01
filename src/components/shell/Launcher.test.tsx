@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { setTestFlags } from "@/test/featureFlags"
+import { createInlineMenus } from "./inlineMenu"
 import Launcher from "./Launcher"
 
 const mocks = vi.hoisted(() => ({
@@ -105,6 +106,25 @@ const openLauncher = async (): Promise<HTMLElement> => {
 }
 
 describe("Tools launcher", () => {
+  it("prevents held Enter from toggling inline Tools again", async () => {
+    const inline = createInlineMenus()("tools", () => document.body)
+    render(() => <Launcher inline={inline} />)
+    const trigger = screen.getByRole("button", { name: "Tools" })
+    expect(await fireEvent.keyDown(trigger, { key: "Enter" })).toBe(true)
+    await fireEvent.click(trigger)
+    flush()
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    const repeat = { key: "Enter", repeat: true }
+    expect(await fireEvent.keyDown(trigger, repeat)).toBe(false)
+    expect(
+      await fireEvent.keyDown(trigger, { ...repeat, isComposing: true })
+    ).toBe(true)
+    await fireEvent.keyDown(trigger, { key: "Escape" })
+    flush()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
+  })
+
   it("keeps all Router shortcuts, Chat apps and Settings out of Tools", async () => {
     mocks.routers = Array.from({ length: 43 }, (_, i) =>
       ChatAgentSchema.parse({ id: "inference:" + i, name: "router-" + i })
