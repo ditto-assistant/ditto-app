@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage agents with similar names",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review matching names before deleting an agent",
+          "description": "When an agent name matches another agent, Ditto now distinguishes the matching names so you can identify the right agent before permanently deleting it."
+        }
+      ]
+    }
+  ]
+}

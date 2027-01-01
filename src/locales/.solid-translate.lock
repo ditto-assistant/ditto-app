@@ -99549,6 +99549,30 @@
     "You can now delete an agent directly from its menu, alongside the option to archive it.": {
       "hash": "0781a468f4f224ef",
       "source": "You can now delete an agent directly from its menu, alongside the option to archive it."
+    },
+    "Prevent held Enter from affecting a new chat": {
+      "source": "Prevent held Enter from affecting a new chat",
+      "hash": "7725a7ce424b59e7"
+    },
+    "Start new chats more smoothly": {
+      "source": "Start new chats more smoothly",
+      "hash": "3b99fccf03c8e9e7"
+    },
+    "Starting a new agent chat while holding Enter no longer triggers another action.": {
+      "source": "Starting a new agent chat while holding Enter no longer triggers another action.",
+      "hash": "95caa2ea94369768"
+    },
+    "Manage agents with similar names": {
+      "hash": "8123ff97cff98e73",
+      "source": "Manage agents with similar names"
+    },
+    "Review matching names before deleting an agent": {
+      "hash": "2ec994a5181ecf5e",
+      "source": "Review matching names before deleting an agent"
+    },
+    "When an agent name matches another agent, Ditto now distinguishes the matching names so you can identify the right agent before permanently deleting it.": {
+      "hash": "3b5e8192f052c9cd",
+      "source": "When an agent name matches another agent, Ditto now distinguishes the matching names so you can identify the right agent before permanently deleting it."
     }
   }
 }
