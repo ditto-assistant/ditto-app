@@ -38,6 +38,8 @@ export interface LauncherProfile {
   browser: string
   directory: string
   name: string
+  /** What the browser's own Profiles menu calls it. */
+  menuName: string
   email: string
   /** What the person calls it here, or empty. */
   nickname: string
