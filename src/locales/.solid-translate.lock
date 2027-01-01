@@ -98701,6 +98701,26 @@
     "When you search an agent's tools, Select all and Clear now affect only the matching tools and show how many are selected. Searching connected apps also finds actions by words in any order and by app name, and opens the apps with matching actions.": {
       "hash": "ad08563026da4fb1",
       "source": "When you search an agent's tools, Select all and Clear now affect only the matching tools and show how many are selected. Searching connected apps also finds actions by words in any order and by app name, and opens the apps with matching actions."
+    },
+    "Chat now shows when older messages are loading and gets you to them faster.": {
+      "hash": "cecb9ef204e1603e",
+      "source": "Chat now shows when older messages are loading and gets you to them faster."
+    },
+    "Holding a key while revealing an email or navigating mobile Settings no longer causes the email to reappear or switches sections unexpectedly.": {
+      "hash": "bbb16fa4a37f8f88",
+      "source": "Holding a key while revealing an email or navigating mobile Settings no longer causes the email to reappear or switches sections unexpectedly."
+    },
+    "Keep account details and settings in place": {
+      "hash": "9b92ab96be951509",
+      "source": "Keep account details and settings in place"
+    },
+    "Load older messages more clearly": {
+      "hash": "3c46ff27a2f2b227",
+      "source": "Load older messages more clearly"
+    },
+    "Smoother settings and chat history": {
+      "hash": "e4abb8a6428b095c",
+      "source": "Smoother settings and chat history"
     }
   }
 }
