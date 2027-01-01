@@ -66,6 +66,28 @@ const renderDialog = () =>
   ))
 
 describe("AppTemplateDialog", () => {
+  it("prevents held Enter from creating an app or reopening a template after Back", async () => {
+    mocks.list.mockResolvedValue([CRM])
+    renderDialog()
+    const checkKeys = async (control: HTMLElement) => {
+      const held = { key: "Enter", repeat: true }
+      expect.soft(await fireEvent.keyDown(control, held)).toBe(false)
+      expect(
+        await fireEvent.keyDown(control, { ...held, isComposing: true })
+      ).toBe(true)
+      expect(await fireEvent.keyDown(control, { key: "Enter" })).toBe(true)
+      expect(await fireEvent.keyDown(control, { key: " ", repeat: true })).toBe(
+        true
+      )
+    }
+    const card = () => screen.findByRole("button", { name: /Ditto CRM/ })
+    await fireEvent.click(await card())
+    await checkKeys(screen.getByLabelText(/Project folder/))
+    await fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    await checkKeys(await card())
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
   it("creates an app in the active space and opens it", async () => {
     mocks.list.mockResolvedValue([CRM])
     mocks.create.mockResolvedValue(instance)

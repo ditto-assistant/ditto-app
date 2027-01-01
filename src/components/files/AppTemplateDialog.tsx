@@ -23,9 +23,16 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, T, useT } from "@/i18n"
 import { openDeployedAppInNewTab } from "@/lib/deployedAppUrl"
 import { notifyError } from "@/lib/errors"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { hasErrorStatus } from "@/types/errors"
 
 import "./AppTemplateDialog.css"
+
+// Focus moves between the card and folder before Enter may be released.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 type Step =
   | { kind: "gallery" }
@@ -148,6 +155,7 @@ export default function AppTemplateDialog(props: {
                           <button
                             type="button"
                             class="app-template-card"
+                            onKeyDown={preventRepeatedEnter}
                             onClick={() => choose(template)}
                           >
                             <span class="app-template-icon" aria-hidden="true">
@@ -208,6 +216,7 @@ export default function AppTemplateDialog(props: {
                   </span>
                   <input
                     value={folder()}
+                    onKeyDown={preventRepeatedEnter}
                     onInput={(event) => {
                       setFolder(appFolderDraft(event.currentTarget.value))
                       setFolderTaken(false)
