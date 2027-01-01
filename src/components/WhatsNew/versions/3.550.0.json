@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Manage due dates for to-dos",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Change or remove a to-do’s due date",
+          "description": "You can now set, change, or clear a due date on a to-do, with dates handled consistently in your local time zone."
+        }
+      ]
+    },
+    {
+      "title": "Move workflows to Google sign-in",
+      "features": [
+        {
+          "type": "new",
+          "title": "Update workflows to use your Google connection",
+          "description": "Settings lists workflows that still use an older Google connection. Choose Move to try a workflow with your current Google sign-in and save the change only if the test succeeds."
+        }
+      ]
+    }
+  ]
+}
