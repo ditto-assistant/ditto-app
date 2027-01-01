@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Forward to the right agent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell same-name agents apart when forwarding",
+          "description": "When multiple agents have the same name, the forwarding menu now shows their sidebar codes so you can choose the right one."
+        }
+      ]
+    }
+  ]
+}

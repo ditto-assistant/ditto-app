@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow step notes open while editing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your place when another step changes",
+          "description": "When you edit a workflow step, open text boxes for other steps now stay open if those steps haven't changed."
+        }
+      ]
+    }
+  ]
+}

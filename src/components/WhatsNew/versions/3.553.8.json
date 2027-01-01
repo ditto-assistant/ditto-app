@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find Library files by their names",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search names by words, in any order",
+          "description": "Library search now finds files when your search words appear in a different order, and ignores extra spaces and accents."
+        }
+      ]
+    }
+  ]
+}
