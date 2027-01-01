@@ -409,7 +409,7 @@ export default function FilePreview(props: {
   )
   const updateArtifact = useUpdateAgentArtifactContent({ failOffline: true })
   const createArtifact = useCreateAgentArtifact()
-  const renameArtifact = useRenameAgentArtifact()
+  const renameArtifact = useRenameAgentArtifact({ failOffline: true })
   // The open dialog hides toasts, so it shows its own failures.
   const reportDeleteError = (message: string): void => {
     if (!disposed && confirmingDelete()) setDeleteError(message)

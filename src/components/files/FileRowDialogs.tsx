@@ -54,6 +54,7 @@ export function FileRenameDialog(props: FileRowDialogProps) {
     disposed = true
   })
   const rename = useRenameAgentArtifact({
+    failOffline: true,
     onFailure: (message) => {
       if (!disposed) setError(message)
     },

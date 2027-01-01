@@ -10,7 +10,7 @@ import {
   useQueryClient,
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
-import { notifyError } from "@/lib/errors"
+import { isConnectionError, notifyError } from "@/lib/errors"
 import { forgetStoredWorkbook } from "@/components/workbook/workbookDrafts"
 import { forgetRecentFile } from "@/lib/recentFiles"
 import { toast } from "@/lib/toast"
@@ -1312,9 +1312,15 @@ export function useUpdateAgentArtifactContent(
   }))
 }
 
-/** A caller with its own dialog up passes `onFailure`; see the delete below. */
+/**
+ * A caller with its own dialog up passes `onFailure`; see the delete below.
+ * `failOffline` works as it does for saving the content.
+ */
 export function useRenameAgentArtifact(
-  options: { onFailure?: (message: string) => void } = {}
+  options: {
+    onFailure?: (message: string) => void
+    failOffline?: boolean
+  } = {}
 ) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -1326,6 +1332,7 @@ export function useRenameAgentArtifact(
     { kg: string; userId: string | undefined }
   >()
   return useMutation(() => ({
+    networkMode: options.failOffline ? "always" : "online",
     mutationFn: (input: RenameAgentArtifactInput) =>
       renameAgentArtifact({
         ...input,
@@ -1362,8 +1369,15 @@ export function useRenameAgentArtifact(
     onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
       if (input.silent) return
+      const failure = isConnectionError(error)
+        ? t(
+            msg(
+              "Couldn't rename the file. Check your connection and try again."
+            )
+          )
+        : t(msg("Failed to rename file"))
       if (!options.onFailure) {
-        toast.error(t(msg("Failed to rename file")))
+        toast.error(failure)
         return
       }
       options.onFailure(
@@ -1373,7 +1387,7 @@ export function useRenameAgentArtifact(
                 "The file changed or that path is already taken. Refresh the Library or choose a different name."
               )
             )
-          : t(msg("Failed to rename file"))
+          : failure
       )
     },
   }))
@@ -1452,6 +1466,9 @@ export function useDeleteAgentArtifact(
     openedBy?: string
   }
   const mutation = useMutation(() => ({
+    // The file leaves the lists at once, so a delete that waited for a
+    // connection would look done.
+    networkMode: "always" as const,
     mutationFn: async (input: Removal) => {
       if (input.retention) {
         await changeRetainedFile(
@@ -1508,7 +1525,13 @@ export function useDeleteAgentArtifact(
           ? input.retention
             ? t(msg("The file changed. Reopen it before moving it to Trash."))
             : t(msg("The file changed. Reopen it before deleting it."))
-          : t(msg("Failed to delete file"))
+          : isConnectionError(error)
+            ? t(
+                msg(
+                  "Couldn't delete the file. Check your connection and try again."
+                )
+              )
+            : t(msg("Failed to delete file"))
       if (options.onFailure) options.onFailure(message)
       else toast.error(message)
     },
