@@ -790,7 +790,18 @@ export const simulatorAgentWorkflowById = (
 ): AgentWorkflow | undefined => {
   settleSimulatorAgentJobs()
   const workflow = SIMULATOR_AGENT_WORKFLOWS.find((w) => w.id === id)
-  return workflow ? { ...workflow } : undefined
+  if (!workflow) return undefined
+  const jobs = workflow.jobIds.flatMap((jobId, i) => {
+    const job = storedJob(jobId)
+    if (!job) return []
+    return {
+      id: jobId,
+      label: workflow.plan?.subTasks[i]?.label ?? "",
+      status: job.status,
+      actualMillicents: job.estimatedCostMillicents,
+    }
+  })
+  return { ...workflow, jobs }
 }
 
 export function addSimulatorAgentWorkflow(

@@ -104,10 +104,14 @@ vi.mock("@/hooks/useAgentWorkflows", () => ({
   }),
 }))
 vi.mock("./AgentJobDetail", () => ({
-  AgentJobDetail: (props: { job: AgentJob; onBack: () => void }) => (
+  AgentJobDetail: (props: {
+    job: AgentJob
+    onBack: () => void
+    backLabel?: string
+  }) => (
     <section aria-label={`Job ${props.job.id}`}>
       <button type="button" onClick={props.onBack}>
-        Back to tasks
+        {props.backLabel ?? "Back to tasks"}
       </button>
     </section>
   ),
@@ -116,11 +120,21 @@ vi.mock("./AgentWorkflowDetail", () => ({
   AgentWorkflowDetail: (props: {
     workflow: AgentWorkflow
     onBack: () => void
+    onSelectJob?: (jobId: string) => void
   }) => (
     <section aria-label={`Workflow ${props.workflow.id}`}>
       <button type="button" onClick={props.onBack}>
         Back to tasks
       </button>
+      {props.workflow.jobIds.map((id) => (
+        <button
+          type="button"
+          data-part-job-id={id}
+          onClick={() => props.onSelectJob?.(id)}
+        >
+          Open part {id}
+        </button>
+      ))}
     </section>
   ),
 }))
@@ -678,6 +692,56 @@ describe("task detail dismissal across surface lifecycles", () => {
     expect(
       screen.getByRole("region", { name: "Workflow workflow-a" })
     ).toBeInTheDocument()
+  })
+
+  it("returns from a part to its task, and from the task to the list", async () => {
+    mocks.workflows = () => [
+      {
+        id: "workflow-a",
+        status: "failed",
+        kgId: "kg-a",
+        jobIds: ["part-1", "part-2"],
+      } as unknown as AgentWorkflow,
+    ]
+    mocks.jobs = () =>
+      ["part-1", "part-2", "own-task"].map(
+        (id) => ({ id, status: "cancelled", kgId: "kg-a" }) as AgentJob
+      )
+    render(() => <AgentJobsList />)
+    flush()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open workflow workflow-a" })
+    )
+    flush()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open part part-2" })
+    )
+    flush()
+    expect(screen.getByRole("region", { name: "Job part-2" })).toBeVisible()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to the task" })
+    )
+    flush()
+    expect(
+      screen.getByRole("region", { name: "Workflow workflow-a" })
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open part part-2" })
+      ).toHaveFocus()
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    flush()
+    expect(screen.getByRole("button", { name: "New task" })).toBeVisible()
+
+    // A task opened from the list still goes back to the list.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open job own-task" })
+    )
+    flush()
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    flush()
+    expect(screen.getByRole("button", { name: "New task" })).toBeVisible()
   })
 
   it("keeps a backed-out running job in the list after remount, but honors a new explicit request", async () => {

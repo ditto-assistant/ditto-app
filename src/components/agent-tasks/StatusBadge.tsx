@@ -2,8 +2,11 @@ import type { AgentJobStatus } from "@/api/agentJobs"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
+/** A part of a multi-step task can also end without ever having had a job. */
+export type TaskPartStatus = AgentJobStatus | "not_started"
+
 const STATUS_STYLES: Record<
-  AgentJobStatus,
+  TaskPartStatus,
   { dot: string; text: string; bg: string; label: string }
 > = {
   awaiting_approval: {
@@ -42,10 +45,16 @@ const STATUS_STYLES: Record<
     bg: "bg-muted/50",
     label: msg("Cancelled"),
   },
+  not_started: {
+    dot: "bg-muted-foreground",
+    text: "text-muted-foreground",
+    bg: "bg-muted/50",
+    label: msg("Not started"),
+  },
 }
 
 interface StatusBadgeProps {
-  status: AgentJobStatus
+  status: TaskPartStatus
   class?: string
 }
 

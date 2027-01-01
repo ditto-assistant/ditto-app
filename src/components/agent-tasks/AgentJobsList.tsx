@@ -60,6 +60,10 @@ export function AgentJobsList(
   const [selectedWorkflowId, setSelectedWorkflowId] = createSignal<
     string | undefined
   >()
+  // The multi-step task whose part is open. Back from the part returns there.
+  const [partOfWorkflowId, setPartOfWorkflowId] = createSignal<
+    string | undefined
+  >()
   // Keep the chosen list view when opening a task and returning to the queue.
   const [search, setSearch] = createSignal("")
   const [statusFilter, setStatusFilter] = createSignal("all")
@@ -78,6 +82,18 @@ export function AgentJobsList(
     })
   }
 
+  // Back from a part: the card it was opened from takes the focus, which also
+  // brings it into view when the task has many.
+  const focusPart = (jobId: string | undefined) => {
+    requestAnimationFrame(() => {
+      const cards =
+        containerRef?.querySelectorAll<HTMLElement>("[data-part-job-id]") ?? []
+      for (const card of cards) {
+        if (card.dataset.partJobId === jobId) card.focus()
+      }
+    })
+  }
+
   const selectJob = (id: string) => {
     setSelectedJobId(id)
     if (!activeGraph().ready) return
@@ -87,7 +103,14 @@ export function AgentJobsList(
 
   const deselectJob = () => {
     const jobId = selectedJobId()
+    const workflowId = partOfWorkflowId()
     setSelectedJobId(undefined)
+    if (workflowId) {
+      setPartOfWorkflowId(undefined)
+      setSelectedWorkflowId(workflowId)
+      focusPart(jobId)
+      return
+    }
     if (activeGraph().ready) {
       dismissAgentTaskSelection(user()?.uid ?? "", activeGraph().kgID, {
         jobId,
@@ -102,6 +125,7 @@ export function AgentJobsList(
   createEffect(
     () => [user()?.uid ?? "", activeGraph(), requestedAgentTask()] as const,
     ([uid, graph, requested]) => {
+      setPartOfWorkflowId(undefined)
       if (!uid || !graph.ready) {
         setSelectedWorkflowId(undefined)
         setSelectedJobId(undefined)
@@ -363,10 +387,9 @@ export function AgentJobsList(
     })
   }
 
-  // When a workflow's sub-agent row is clicked, jump to that job's detail view.
-  // Workflow stays open implicitly (back button on job detail returns to list,
-  // user can re-open the workflow from there).
+  // Open one part of a multi-step task, and remember the task for Back.
   const openJobFromWorkflow = (jobId: string) => {
+    setPartOfWorkflowId(selectedWorkflowId())
     setSelectedWorkflowId(undefined)
     setSelectedJobId(jobId)
   }
@@ -408,6 +431,9 @@ export function AgentJobsList(
               job={selectedJob()!}
               canMutate={canMutateJob(selectedJob())}
               onBack={deselectJob}
+              backLabel={
+                partOfWorkflowId() ? t(msg("Back to the task")) : undefined
+              }
               onApprove={guardedApproveJob}
               onDelete={handleDelete}
               onCancel={guardedCancelJob}
@@ -604,7 +630,7 @@ function CombinedListView(props: {
           role="search"
           aria-label={t(msg("Find tasks"))}
         >
-          <label class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
+          <label class="task-search flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:border-foreground/40">
             <Search
               class="h-4 w-4 shrink-0 text-muted-foreground"
               aria-hidden="true"
@@ -615,7 +641,7 @@ function CombinedListView(props: {
               onInput={(event) => props.onSearch(event.currentTarget.value)}
               placeholder={t(msg("Search recent tasks"))}
               aria-label={t(msg("Search recent tasks"))}
-              class="h-11 w-full min-w-0 bg-transparent text-base text-foreground outline-none sm:text-sm"
+              class="library-search-input h-11 w-full min-w-0 bg-transparent text-base text-foreground outline-none sm:text-sm"
             />
           </label>
           <Show
