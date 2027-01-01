@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose the right agent in a mention",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell agents with the same name apart",
+          "description": "When agents share a name, @ mentions now show each agent’s sidebar code. The code stays with your draft and appears in the sent message, so the selected agent remains clear even after reloading."
+        }
+      ]
+    }
+  ]
+}
