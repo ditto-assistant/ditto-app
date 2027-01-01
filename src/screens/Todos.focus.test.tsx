@@ -527,6 +527,18 @@ it("drops the offer once the pasted text is edited", () => {
   expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull()
 })
 
+it.each(["typing", "pasting"])(
+  "does not revive an old list when %s the joined title as one line",
+  (method) => {
+    const box = paste("milk\neggs", "milk eggs")
+    expect(screen.getByText(/^You pasted 2 lines/)).toBeTruthy()
+    type(box, "")
+    if (method === "typing") type(box, "milk eggs")
+    else paste("milk eggs", "milk eggs")
+    expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull()
+  }
+)
+
 it("keeps text already in the box with the first line", async () => {
   const box = screen.getByLabelText<HTMLInputElement>("New to-do")
   type(box, "Buy ")
