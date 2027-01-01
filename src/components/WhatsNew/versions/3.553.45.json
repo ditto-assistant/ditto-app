@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer document previews",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when a document is read-only",
+          "description": "Library document previews now label documents you can't edit as read-only and provide a way to open their source."
+        }
+      ]
+    }
+  ]
+}

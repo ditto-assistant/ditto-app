@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Better images in documents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep inline pictures when editing",
+          "description": "Pictures now display correctly when they appear within a line of a document, including in links, lists, headings, quotes, and tables. Saving the document preserves the original Markdown picture."
+        }
+      ]
+    }
+  ]
+}
