@@ -15,7 +15,7 @@ import (
 )
 
 func TestOnlyDiscordsAPISignsAnAccountOut(t *testing.T) {
-	refused := &discordgo.RESTError{Response: &http.Response{Status: "401 Unauthorized", StatusCode: http.StatusUnauthorized}}
+	var refused error = &discordgo.RESTError{Response: &http.Response{Status: "401 Unauthorized", StatusCode: http.StatusUnauthorized}}
 	if !isUnauthorizedError(fmt.Errorf("list Discord messages: %w", refused)) {
 		t.Error("a 401 from Discord's API must sign the account out")
 	}

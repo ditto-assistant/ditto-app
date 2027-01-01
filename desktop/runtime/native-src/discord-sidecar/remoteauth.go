@@ -19,7 +19,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"strings"
@@ -28,6 +27,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
 
@@ -77,6 +77,9 @@ type remoteAuthClient struct {
 	httpClient          *http.Client
 	loginEndpoint       string
 	experimentsEndpoint string
+	launchID            uuid.UUID
+	launchSignature     discordgo.LaunchSignature
+	heartbeatSessionID  uuid.UUID
 	fingerprintMu       sync.Mutex
 	fingerprintLoaded   bool
 	fingerprint         string
@@ -132,16 +135,63 @@ func detectLocalTimezone() string {
 
 func newRemoteAuthHTTPClient() *http.Client {
 	client := newChromeHTTPClient(20 * time.Second)
-	if jar, err := cookiejar.New(nil); err == nil {
-		client.Jar = jar
-	}
+	client.Jar = newChromeCookieJar()
 	return client
+}
+
+func encodeRemoteAuthSuperProperties(launchID uuid.UUID, sig discordgo.LaunchSignature, heartbeatSessionID uuid.UUID) (string, error) {
+	if launchID == uuid.Nil {
+		launchID = uuid.New()
+	}
+	if heartbeatSessionID == uuid.Nil {
+		heartbeatSessionID = discordgo.NewHeartbeatSession().ID
+	}
+	if sig == (discordgo.LaunchSignature{}) {
+		var err error
+		sig, err = discordgo.NewVanillaSignature()
+		if err != nil {
+			return "", err
+		}
+	}
+	props := discordgo.SuperProperties{
+		BaseProperties: discordgo.BaseProperties{
+			OS:                "Windows",
+			OSVersion:         "10",
+			Browser:           "Chrome",
+			BrowserVersion:    discordgo.DroidBrowserVersion,
+			BrowserUserAgent:  discordgo.DroidBrowserUserAgent,
+			ClientBuildNumber: discordgo.DroidClientBuildNumber(),
+			ReleaseChannel:    "stable",
+			SystemLocale:      "en-US",
+			ClientLaunchID:    launchID,
+		},
+		LaunchSignature:          sig,
+		ClientAppState:           "focused",
+		ClientHeartbeatSessionID: heartbeatSessionID,
+	}
+	raw, err := json.Marshal(props)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
+}
+
+func (c *remoteAuthClient) encodedSuperProperties() string {
+	encoded, err := encodeRemoteAuthSuperProperties(c.launchID, c.launchSignature, c.heartbeatSessionID)
+	if err != nil {
+		return ""
+	}
+	return encoded
 }
 
 func newRemoteAuthClient() (*remoteAuthClient, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, fmt.Errorf("generate remote-auth key: %w", err)
+	}
+	sig, err := discordgo.NewVanillaSignature()
+	if err != nil {
+		return nil, fmt.Errorf("generate remote-auth launch signature: %w", err)
 	}
 	header := http.Header{}
 	for name, value := range discordgo.DroidWSHeaders {
@@ -156,6 +206,9 @@ func newRemoteAuthClient() (*remoteAuthClient, error) {
 		httpClient:          httpClient,
 		loginEndpoint:       discordgo.EndpointRemoteAuthLogin,
 		experimentsEndpoint: remoteAuthExperimentsURL,
+		launchID:            uuid.New(),
+		launchSignature:     sig,
+		heartbeatSessionID:  discordgo.NewHeartbeatSession().ID,
 	}
 	return client, nil
 }
@@ -166,12 +219,31 @@ func (c *remoteAuthClient) defaultExchangeWithCaptcha(ctx context.Context, ticke
 		endpoint = discordgo.EndpointRemoteAuthLogin
 	}
 	fp := c.ensureLoginBootstrap(ctx, endpoint)
-	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, c.httpClient, ticket, c.rateLimits, fp, sol)
+	superProps := c.encodedSuperProperties()
+	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, c.httpClient, ticket, c.rateLimits, fp, superProps, sol)
 }
 
-// ensureLoginBootstrap performs a best-effort GET /api/v9/experiments on the
-// login client's cookie jar so Discord sets __dcfduid/__sdcfduid/_cfuvid and
-// issues an X-Fingerprint header before remote-auth/login is posted.
+// loadDiscordMainPageBestEffort warms the login cookie jar and updates
+// discordgo's live client_build_number once per process before QR auth calls.
+func loadDiscordMainPageBestEffort(ctx context.Context, httpClient *http.Client) {
+	if httpClient == nil {
+		return
+	}
+	sess, err := discordgo.New("")
+	if err != nil {
+		return
+	}
+	sess.Client = httpClient
+	sess.HeartbeatSession = discordgo.NewHeartbeatSession()
+	loadCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_ = sess.LoadMainPage(loadCtx)
+}
+
+// ensureLoginBootstrap performs a best-effort main-page load (when targeting
+// discord.com) plus GET /api/v9/experiments on the login client's cookie jar so
+// Discord sets __dcfduid/__sdcfduid/_cfuvid/__cf_bm and issues an X-Fingerprint
+// header and live client_build_number before remote-auth/login is posted.
 func (c *remoteAuthClient) ensureLoginBootstrap(ctx context.Context, targetEndpoint string) string {
 	c.fingerprintMu.Lock()
 	if c.fingerprintLoaded {
@@ -193,10 +265,17 @@ func (c *remoteAuthClient) ensureLoginBootstrap(ctx context.Context, targetEndpo
 	if expURL == "" || c.httpClient == nil {
 		return ""
 	}
+	isLiveDiscord := false
 	if expURL == remoteAuthExperimentsURL {
 		if parsed, err := url.Parse(targetEndpoint); err != nil || !strings.EqualFold(parsed.Hostname(), "discord.com") {
 			return ""
 		}
+		isLiveDiscord = true
+	}
+
+	guarded := guardLongRateLimitsWithTracker(c.httpClient, c.rateLimits)
+	if isLiveDiscord {
+		loadDiscordMainPageBestEffort(ctx, guarded)
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -217,8 +296,10 @@ func (c *remoteAuthClient) ensureLoginBootstrap(ctx context.Context, targetEndpo
 	req.Header.Set("X-Debug-Options", "bugReporterEnabled")
 	req.Header.Set("X-Discord-Locale", "en-US")
 	req.Header.Set("X-Discord-Timezone", detectLocalTimezone())
+	if superProps := c.encodedSuperProperties(); superProps != "" {
+		req.Header.Set("X-Super-Properties", superProps)
+	}
 
-	guarded := guardLongRateLimitsWithTracker(c.httpClient, c.rateLimits)
 	resp, err := guarded.Do(req)
 	if err != nil {
 		return ""
@@ -251,18 +332,18 @@ func (c *remoteAuthClient) ensureLoginBootstrap(ctx context.Context, targetEndpo
 // browser headers (never the default DiscordBot User-Agent), fails fast on
 // Cloudflare 429 / 1015 rate limits, and surfaces CAPTCHA challenges cleanly.
 func exchangeRemoteAuthTicket(ctx context.Context, ticket string) (string, error) {
-	return exchangeRemoteAuthTicketWithSession(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, nil, "", nil)
+	return exchangeRemoteAuthTicketWithSession(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, nil, "", "", nil)
 }
 
 func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient *http.Client, ticket string) (string, error) {
-	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, httpClient, ticket, nil, "", nil)
+	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, httpClient, ticket, nil, "", "", nil)
 }
 
 func exchangeRemoteAuthTicketWithTracker(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, tracker *rateLimitTracker) (string, error) {
-	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, httpClient, ticket, tracker, "", nil)
+	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, httpClient, ticket, tracker, "", "", nil)
 }
 
-func exchangeRemoteAuthTicketWithSession(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, tracker *rateLimitTracker, fingerprint string, sol *discordCaptchaSolution) (string, error) {
+func exchangeRemoteAuthTicketWithSession(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, tracker *rateLimitTracker, fingerprint string, superProps string, sol *discordCaptchaSolution) (string, error) {
 	session, err := discordgo.New("")
 	if err != nil {
 		return "", err
@@ -275,6 +356,12 @@ func exchangeRemoteAuthTicketWithSession(ctx context.Context, endpoint string, h
 		session.Client = guardLongRateLimitsWithTracker(httpClient, tracker)
 	} else {
 		session.Client = guardLongRateLimitsWithTracker(newRemoteAuthHTTPClient(), tracker)
+	}
+
+	if superProps == "" {
+		if encoded, spErr := encodeRemoteAuthSuperProperties(uuid.Nil, discordgo.LaunchSignature{}, uuid.Nil); spErr == nil {
+			superProps = encoded
+		}
 	}
 
 	localTZ := detectLocalTimezone()
@@ -292,6 +379,9 @@ func exchangeRemoteAuthTicketWithSession(ctx context.Context, endpoint string, h
 			cfg.Request.Header.Set("X-Debug-Options", "bugReporterEnabled")
 			cfg.Request.Header.Set("X-Discord-Locale", "en-US")
 			cfg.Request.Header.Set("X-Discord-Timezone", localTZ)
+			if superProps != "" {
+				cfg.Request.Header.Set("X-Super-Properties", superProps)
+			}
 			if fingerprint != "" {
 				cfg.Request.Header.Set("X-Fingerprint", fingerprint)
 			}

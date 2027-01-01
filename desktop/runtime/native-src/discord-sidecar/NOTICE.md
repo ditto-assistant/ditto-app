@@ -24,13 +24,17 @@ Third-party Go modules, with their license texts in `THIRD_PARTY_LICENSES/`:
 - Beeper's fork of `discordgo`, BSD-3-Clause. The module imports
   `github.com/bwmarrin/discordgo` and pins the fork with a `replace` directive
   because the fork keeps the upstream module path. The pinned fork commit is
-  `8051e14a447170269a615268c4d83b55e6fcf2fe`.
+  `254c365ffed5`.
 - `github.com/gorilla/websocket`, BSD-2-Clause.
+- `github.com/imroc/req/v3`, MIT.
+- `github.com/refraction-networking/utls`, BSD-3-Clause.
 - `github.com/zalando/go-keyring`, MIT.
 
-Indirect modules (`coder/websocket` ISC, `google/uuid` BSD-3-Clause,
-`danieljoos/wincred` MIT, `godbus/dbus` BSD-2-Clause, `golang.org/x/sys`
-BSD-3-Clause) carry their own license files in their module sources.
+Additional direct/indirect modules (`google/uuid` BSD-3-Clause,
+`andybalholm/brotli` MIT, `klauspost/compress` BSD-3-Clause/Apache-2.0,
+`coder/websocket` ISC, `danieljoos/wincred` MIT, `godbus/dbus` BSD-2-Clause,
+`golang.org/x/net` and `golang.org/x/sys` BSD-3-Clause) carry their own license
+files in their module sources.
 
 This component uses undocumented Discord client behavior. It is not endorsed
 by Discord and may stop working or expose the connected Discord account to

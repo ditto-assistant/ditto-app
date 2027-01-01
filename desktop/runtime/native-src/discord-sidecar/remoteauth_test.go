@@ -290,12 +290,13 @@ func TestRemoteAuthDialFailureIsSynchronousTransportError(t *testing.T) {
 }
 
 func TestExchangeRemoteAuthTicketUsesBrowserHeadersAndParsesToken(t *testing.T) {
-	var gotUA, gotOrigin, gotReferer, gotSecChUA string
+	var gotUA, gotOrigin, gotReferer, gotSecChUA, gotSuperProps string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotUA = r.Header.Get("User-Agent")
 		gotOrigin = r.Header.Get("Origin")
 		gotReferer = r.Header.Get("Referer")
 		gotSecChUA = r.Header.Get("Sec-Ch-Ua")
+		gotSuperProps = r.Header.Get("X-Super-Properties")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"encrypted_token":"synthetic-enc-token"}`))
 	}))
@@ -319,6 +320,9 @@ func TestExchangeRemoteAuthTicketUsesBrowserHeadersAndParsesToken(t *testing.T) 
 	}
 	if gotSecChUA == "" {
 		t.Error("expected Sec-Ch-Ua header")
+	}
+	if gotSuperProps == "" {
+		t.Error("expected X-Super-Properties header")
 	}
 }
 
@@ -420,6 +424,7 @@ func TestRemoteAuthLoginBootstrapSendsCookiesFingerprintAndTimezone(t *testing.T
 
 	var mu sync.Mutex
 	var gotCookie, gotFingerprint, gotOrigin, gotTimezone string
+	var gotExpSuperProps, gotLoginSuperProps string
 	var expCalls int
 	var clientKey *rsa.PublicKey
 
@@ -428,6 +433,7 @@ func TestRemoteAuthLoginBootstrapSendsCookiesFingerprintAndTimezone(t *testing.T
 		case "/api/v9/experiments":
 			mu.Lock()
 			expCalls++
+			gotExpSuperProps = r.Header.Get("X-Super-Properties")
 			mu.Unlock()
 			http.SetCookie(w, &http.Cookie{Name: "__dcfduid", Value: "cookie-abc", Path: "/"})
 			w.Header().Set("Content-Type", "application/json")
@@ -438,6 +444,7 @@ func TestRemoteAuthLoginBootstrapSendsCookiesFingerprintAndTimezone(t *testing.T
 			gotFingerprint = r.Header.Get("X-Fingerprint")
 			gotOrigin = r.Header.Get("Origin")
 			gotTimezone = r.Header.Get("X-Discord-Timezone")
+			gotLoginSuperProps = r.Header.Get("X-Super-Properties")
 			pub := clientKey
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
@@ -502,6 +509,41 @@ func TestRemoteAuthLoginBootstrapSendsCookiesFingerprintAndTimezone(t *testing.T
 	}
 	if gotTimezone != "America/New_York" {
 		t.Errorf("X-Discord-Timezone = %q, want America/New_York", gotTimezone)
+	}
+	if gotExpSuperProps == "" || gotLoginSuperProps == "" {
+		t.Fatalf("expected X-Super-Properties on both /experiments (%q) and /remote-auth/login (%q)", gotExpSuperProps, gotLoginSuperProps)
+	}
+	decodeSuperProps := func(raw string) map[string]any {
+		t.Helper()
+		b, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			t.Fatalf("decode X-Super-Properties: %v", err)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatalf("unmarshal X-Super-Properties: %v", err)
+		}
+		return out
+	}
+	expProps := decodeSuperProps(gotExpSuperProps)
+	loginProps := decodeSuperProps(gotLoginSuperProps)
+	if loginProps["browser_version"] != discordgo.DroidBrowserVersion {
+		t.Errorf("browser_version = %v, want %q", loginProps["browser_version"], discordgo.DroidBrowserVersion)
+	}
+	if loginProps["browser_user_agent"] != discordgo.DroidBrowserUserAgent {
+		t.Errorf("browser_user_agent = %v, want %q", loginProps["browser_user_agent"], discordgo.DroidBrowserUserAgent)
+	}
+	if int(loginProps["client_build_number"].(float64)) != discordgo.DroidClientBuildNumber() {
+		t.Errorf("client_build_number = %v, want %d", loginProps["client_build_number"], discordgo.DroidClientBuildNumber())
+	}
+	if loginProps["client_launch_id"] == "" || loginProps["client_launch_id"] != expProps["client_launch_id"] {
+		t.Errorf("client_launch_id mismatch between /experiments (%v) and /login (%v)", expProps["client_launch_id"], loginProps["client_launch_id"])
+	}
+	if loginProps["launch_signature"] == "" || loginProps["client_heartbeat_session_id"] == "" {
+		t.Errorf("expected launch_signature and client_heartbeat_session_id in %+v", loginProps)
+	}
+	if loginProps["client_app_state"] != "focused" {
+		t.Errorf("client_app_state = %v, want focused", loginProps["client_app_state"])
 	}
 }
 

@@ -15,9 +15,10 @@ licensing-policy decision or authorization to distribute a release.
   and gotd/td and go-keyring under MIT; credential material is not bundled by
   ordinary private builds.
 - Discord is a separate executable under the repository license. Its Beeper
-  discordgo dependency at 8051e14a447170269a615268c4d83b55e6fcf2fe is
-  BSD-3-Clause, gorilla/websocket is BSD-2-Clause and go-keyring is MIT; their
-  texts are in the helper's `THIRD_PARTY_LICENSES/`. See the native source NOTICE.
+  discordgo dependency at 254c365ffed5 is BSD-3-Clause, gorilla/websocket is
+  BSD-2-Clause, imroc/req/v3 is MIT, refraction-networking/utls is BSD-3-Clause
+  and go-keyring is MIT; their texts are in the helper's
+  `THIRD_PARTY_LICENSES/`. See the native source NOTICE.
 
 Discord helper lineage (DITTO-1606):
 
