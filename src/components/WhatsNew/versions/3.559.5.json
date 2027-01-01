@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "To-dos and confirmations",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep failed confirmation actions from repeating",
+          "description": "After a confirmation fails, holding Enter no longer retries the action again. You can review the failure before choosing whether to try again."
+        },
+        {
+          "type": "improved",
+          "title": "Keep to-do actions together on phones",
+          "description": "The Try again and Remove actions now stay together in the to-do list on smaller screens, making them easier to find and use."
+        }
+      ]
+    }
+  ]
+}

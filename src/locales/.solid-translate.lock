@@ -99637,6 +99637,66 @@
     "To-dos and live calls": {
       "hash": "8f8361197ea9de33",
       "source": "To-dos and live calls"
+    },
+    "After a confirmation fails, holding Enter no longer retries the action again. You can review the failure before choosing whether to try again.": {
+      "source": "After a confirmation fails, holding Enter no longer retries the action again. You can review the failure before choosing whether to try again.",
+      "hash": "b45ea965533a571e"
+    },
+    "Clearer file-action errors when you’re offline": {
+      "source": "Clearer file-action errors when you’re offline",
+      "hash": "6ae820c56eb654e5"
+    },
+    "Copy, move, rename, and delete now explain when a connection is preventing the action. Rename and delete also stop promptly when you’re offline, so the screen no longer stays on “Saving…” or makes a file appear to have disappeared.": {
+      "source": "Copy, move, rename, and delete now explain when a connection is preventing the action. Rename and delete also stop promptly when you’re offline, so the screen no longer stays on “Saving…” or makes a file appear to have disappeared.",
+      "hash": "ecf9ff46e153e883"
+    },
+    "Forms": {
+      "source": "Forms",
+      "hash": "858451263b1b9b41"
+    },
+    "Full HTML pages saved in Markdown files now open as pages instead of code. Links within a page stay in the page, while web links open outside it.": {
+      "source": "Full HTML pages saved in Markdown files now open as pages instead of code. Links within a page stay in the page, while web links open outside it.",
+      "hash": "23966d4d497e6df4"
+    },
+    "Keep failed confirmation actions from repeating": {
+      "source": "Keep failed confirmation actions from repeating",
+      "hash": "03d65b60038142b3"
+    },
+    "Keep to-do actions together on phones": {
+      "source": "Keep to-do actions together on phones",
+      "hash": "bde7294139e0ba50"
+    },
+    "Labels now sit farther above their fields in more forms, keeping them clear of the focus outline when you move through a form.": {
+      "source": "Labels now sit farther above their fields in more forms, keeping them clear of the focus outline when you move through a form.",
+      "hash": "32efb778ab7cd4ff"
+    },
+    "More breathing room around form labels": {
+      "source": "More breathing room around form labels",
+      "hash": "b666d4a6567323d4"
+    },
+    "Open HTML files as readable pages": {
+      "source": "Open HTML files as readable pages",
+      "hash": "0a2b230bda6c27fb"
+    },
+    "Read HTML files on your phone": {
+      "source": "Read HTML files on your phone",
+      "hash": "979b973ffb45f0f2"
+    },
+    "The Try again and Remove actions now stay together in the to-do list on smaller screens, making them easier to find and use.": {
+      "source": "The Try again and Remove actions now stay together in the to-do list on smaller screens, making them easier to find and use.",
+      "hash": "1147490090988f4a"
+    },
+    "To-dos and confirmations": {
+      "source": "To-dos and confirmations",
+      "hash": "d8add2ce192b9d78"
+    },
+    "If a copy fails while you’re offline, the Create copy dialog now keeps your Space selected and the action available, so you can try again when you’re ready.": {
+      "hash": "3c75e8b790a6f56b",
+      "source": "If a copy fails while you’re offline, the Create copy dialog now keeps your Space selected and the action available, so you can try again when you’re ready."
+    },
+    "Retry a file copy while offline": {
+      "hash": "87c770cc411dd620",
+      "source": "Retry a file copy while offline"
     }
   }
 }
