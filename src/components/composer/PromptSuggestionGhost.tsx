@@ -78,6 +78,19 @@ export function measureRichPrefixEnd(
   const blockRect = lastBlock.getBoundingClientRect()
   if (blockRect.width === 0 && blockRect.height === 0) return null
 
+  // An empty last list item has no text to measure; its caret sits after the
+  // bullet, not at the field's edge.
+  if (lastBlock.matches("ul, ol")) {
+    const lastLine = Array.from(lastBlock.querySelectorAll("p")).at(-1)
+    if (lastLine && !(lastLine.textContent ?? "").replace(/\u200b/g, "")) {
+      const lineRect = lastLine.getBoundingClientRect()
+      return {
+        x: Math.max(0, lineRect.left - contentLeft),
+        top: Math.max(0, lineRect.bottom - lineHeight - contentTop),
+      }
+    }
+  }
+
   const walker = document.createTreeWalker(lastBlock, NodeFilter.SHOW_TEXT)
   let lastRect: DOMRect | null = null
   let lastParent: HTMLElement | null = null

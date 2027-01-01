@@ -1,4 +1,7 @@
-import { hasBlockMarkdownSyntax } from "./composerRichText"
+import {
+  canDrawSuggestionAfter,
+  hasBlockMarkdownSyntax,
+} from "./composerRichText"
 import { Editor, type JSONContent } from "@tiptap/core"
 import { Paragraph } from "@tiptap/extension-paragraph"
 import { TextSelection } from "@tiptap/pm/state"
@@ -302,6 +305,13 @@ describe("composerRichTextDoc", () => {
     const offset = "- alpha\n- be".length
     const pm = flatToPm(map, markdownToFlat(map, offset))
     expect(flatToMarkdown(map, pmToFlat(map, pm))).toBe(offset)
+  })
+
+  it("draws suggestions after plain text and lists only", () => {
+    for (const text of ["plain", "- a\n- b", "1. a\n2. b", "- [ ] task"])
+      expect(canDrawSuggestionAfter(text)).toBe(true)
+    for (const text of ["# Heading", "- a\n> quote", "---", "```ts\nx"])
+      expect(canDrawSuggestionAfter(text)).toBe(false)
   })
 
   it("detects block markdown syntax for composer card expansion", () => {

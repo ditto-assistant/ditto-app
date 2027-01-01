@@ -275,6 +275,7 @@ const layoutCases = [
     viewport: { width: 1280, height: 800 },
     hasTouch: false,
     text: "Make a",
+    typed: undefined,
     expectKeys: true,
     verifyKeyboard: "accept" as const,
   },
@@ -301,6 +302,24 @@ const layoutCases = [
     text: "First line of the plan\nSecond line with",
     expectKeys: true,
     verifyKeyboard: null,
+  },
+  {
+    name: "desktop-1280-bulleted-list",
+    viewport: { width: 1280, height: 800 },
+    hasTouch: false,
+    text: "- pack bags\n- book taxi",
+    typed: "- pack bags\nbook taxi",
+    expectKeys: true,
+    verifyKeyboard: "accept" as const,
+  },
+  {
+    name: "phone-390-bulleted-list",
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    text: "- pack bags\n- book taxi",
+    typed: "- pack bags\nbook taxi",
+    expectKeys: false,
+    verifyKeyboard: "accept" as const,
   },
   {
     name: "phone-390-plain-accept",
@@ -337,7 +356,8 @@ try {
     const page = await context.newPage()
     try {
       await openPromptAutocompleteChat(page)
-      await typeDraft(page, testCase.text)
+      // Shift+Enter in a list adds the next bullet by itself.
+      await typeDraft(page, testCase.typed ?? testCase.text)
 
       const ghost = page.locator(
         '[data-testid="prompt-suggestion-ghost"][data-streaming="false"]'
