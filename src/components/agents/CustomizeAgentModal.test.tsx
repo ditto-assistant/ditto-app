@@ -159,6 +159,49 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
+  it.each([customAgent, mainAgent])(
+    "checks trimmed code points for a changed $kind name",
+    (agent) => {
+      mountModal()
+      openCustomizeAgentModal(agent, { focusField: "name" })
+      flush()
+      const input = screen.getByTestId("customize-agent-name-input")
+      const save = screen.getByTestId("customize-agent-save")
+      fireEvent.input(input, { target: { value: "a".repeat(101) } })
+      flush()
+      expect(save).toBeDisabled()
+      expect(input).toHaveAttribute("aria-invalid", "true")
+      expect(input).toHaveAccessibleDescription("Use 100 characters or fewer.")
+      fireEvent.submit(input.closest("form")!)
+      flush()
+      expect(mocks.updateChatAgent).not.toHaveBeenCalled()
+      // Native maxlength counts UTF-16 units and would truncate valid emoji.
+      expect(input).not.toHaveAttribute("maxlength")
+      fireEvent.input(input, {
+        target: { value: "  " + "😀".repeat(100) + "  " },
+      })
+      flush()
+      expect(input).not.toHaveAttribute("aria-invalid")
+      expect(input).not.toHaveAttribute("aria-describedby")
+      expect(save).toBeEnabled()
+    }
+  )
+
+  it("allows avatar-only edits for an unchanged legacy long name", async () => {
+    const agent = { ...customAgent, name: "a".repeat(130) }
+    mocks.updateChatAgent.mockResolvedValue({ ok: agent, err: null })
+    mountModal()
+    openCustomizeAgentModal(agent)
+    flush()
+    fireEvent.click(screen.getByTestId("customize-agent-new-clothes"))
+    flush()
+    const save = screen.getByTestId("customize-agent-save")
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent.mock.calls[0]![1]).not.toHaveProperty("name")
+  })
+
   it.each(["New Chat", " Main Agent "])(
     "focuses the rejected Ditto name and clears the error on edit (%s)",
     (value) => {
