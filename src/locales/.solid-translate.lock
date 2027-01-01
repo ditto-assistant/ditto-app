@@ -78446,6 +78446,22 @@
       "source": "Finish setup before entering Ditto",
       "hash": "2fd37417df057d25"
     },
+    "Leave out the change you typed?": {
+      "source": "Leave out the change you typed?",
+      "hash": "bd52d8c281457017"
+    },
+    "It isn't in the workflow yet, because Ditto hasn't made the change.": {
+      "source": "It isn't in the workflow yet, because Ditto hasn't made the change.",
+      "hash": "47be9f74a5762500"
+    },
+    "Save without it": {
+      "source": "Save without it",
+      "hash": "2f45b142af1e4abc"
+    },
+    "Create without it": {
+      "source": "Create without it",
+      "hash": "eb041d87fac4deee"
+    },
     "Keep editing": {
       "source": "Keep editing",
       "hash": "e76fd2add01005ae"

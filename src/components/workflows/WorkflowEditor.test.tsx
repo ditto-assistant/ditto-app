@@ -1677,6 +1677,142 @@ describe("the plan comes first", () => {
     expect(state.replan).not.toHaveBeenCalled()
   })
 
+  const typeOnOutline = (text: string) => {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Change Write the recap" })
+    )
+    flush()
+    const box = within(screen.getByTestId("workflow-outline-edit")).getByRole(
+      "textbox"
+    )
+    fireEvent.input(box, { target: { value: text } })
+    flush()
+    return box
+  }
+  const pressSave = (name: string) => {
+    fireEvent.submit(screen.getByRole("button", { name }).closest("form")!)
+    flush()
+  }
+
+  it("asks before creating without words typed on the outline", async () => {
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        seedName="Morning recap"
+        seedSteps={[{ type: "agentic", goal: "Recap the day." }]}
+        seedPlan={recapPlan()}
+        onDone={closed}
+      />
+    ))
+    const box = typeOnOutline("Recap the day. Only meetings.")
+    state.confirm.mockResolvedValue(false)
+    pressSave("Create workflow")
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Leave out the change you typed?",
+      confirmLabel: "Create without it",
+      cancelLabel: "Keep editing",
+    })
+    // The dialog gives focus back to where it was: the typed words.
+    expect(box).toHaveFocus()
+    await new Promise((done) => setTimeout(done, 0))
+    expect(closed).not.toHaveBeenCalled()
+    expect(state.promote).not.toHaveBeenCalled()
+    expect(box).toHaveValue("Recap the day. Only meetings.")
+
+    state.confirm.mockResolvedValue(true)
+    pressSave("Create workflow")
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.confirm).toHaveBeenCalledTimes(2)
+  })
+
+  it("doesn't ask about a box that was opened and not changed", async () => {
+    renderRecap()
+    typeOnOutline("Recap the day.")
+    pressSave("Save workflow")
+    await waitFor(() => expect(state.promote).toHaveBeenCalledTimes(1))
+    expect(state.confirm).not.toHaveBeenCalled()
+  })
+
+  it("asks before saving without a change described in the box", async () => {
+    renderRecap()
+    const box = screen.getByLabelText("Describe a change, and Ditto makes it")
+    fireEvent.input(box, { target: { value: "only vegan meals" } })
+    flush()
+    state.confirm.mockResolvedValue(false)
+    pressSave("Save workflow")
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      confirmLabel: "Save without it",
+    })
+    expect(box).toHaveFocus()
+    expect(state.promote).not.toHaveBeenCalled()
+  })
+
+  it("asks before leaving with words typed on the outline", async () => {
+    state.confirm.mockResolvedValue(false)
+    renderRecap()
+    typeOnOutline("Recap only meetings.")
+    const elsewhere = vi.fn()
+    runAfterSurfaceLeave(elsewhere)
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Discard unsaved changes?",
+    })
+    await waitFor(() => expect(hasPendingSurfaceLeaveTransaction()).toBe(false))
+    expect(elsewhere).not.toHaveBeenCalled()
+
+    // Put away with the box's own Cancel, they are not asked about.
+    fireEvent.click(
+      within(screen.getByTestId("workflow-outline-edit")).getByRole("button", {
+        name: "Cancel",
+      })
+    )
+    flush()
+    runAfterSurfaceLeave(elsewhere)
+    await waitFor(() => expect(elsewhere).toHaveBeenCalledTimes(1))
+    expect(state.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  it("doesn't speak of a draft when a new workflow has none", async () => {
+    state.confirm.mockResolvedValue(false)
+    render(() => (
+      <WorkflowEditor
+        seedName="Morning recap"
+        seedSteps={[{ type: "agentic", goal: "Recap the day." }]}
+        seedPlan={recapPlan()}
+        onDone={() => {}}
+      />
+    ))
+    typeOnOutline("Recap only meetings.")
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Discard unsaved changes?",
+    })
+  })
+
+  it("says a new workflow's draft can't keep a typed change", async () => {
+    state.confirm.mockResolvedValue(false)
+    const closed = renderEditor()
+    editGoal("Recap the day")
+    fireEvent.input(
+      screen.getByLabelText("Describe a change, and Ditto makes it"),
+      { target: { value: "make it shorter" } }
+    )
+    flush()
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
+    flush()
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Some changes won't be kept",
+    })
+    expect(closed).not.toHaveBeenCalled()
+  })
+
   it("keeps a declined change made on the outline out of the request box", async () => {
     renderRecap()
     state.replan.mockResolvedValueOnce(

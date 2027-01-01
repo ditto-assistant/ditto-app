@@ -9,7 +9,14 @@ import {
   Send,
   Sparkles,
 } from "lucide-solid"
-import { type Component, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import type {
   OutlineBlock,
@@ -57,6 +64,15 @@ export type OutlineEdit = { block: string } & (
   | { change: string; about: string }
 )
 
+/** Words typed on the outline that "Change it" hasn't been pressed for. */
+export interface UnsentEdit {
+  text: string
+  /** Puts the person back in the box they typed in. */
+  focus: () => void
+}
+/** One reader for each block on the page; undefined when nothing is unsent. */
+export type UnsentEdits = Set<() => UnsentEdit | undefined>
+
 /**
  * The plain words a chip stands for, when it stands for words: the full
  * instruction behind a reasoning step, or a watch's condition. Undefined for a
@@ -100,6 +116,8 @@ type EditProps = {
   changed?: string
   /** What a block came back with when the workflow was last tried. */
   resultFor?: (block: OutlineBlock) => BlockResult | undefined
+  /** Filled by the blocks, so the page can ask before it drops typed words. */
+  unsent?: UnsentEdits
   /** The results are a real run's, not a try's. */
   real?: boolean
 }
@@ -123,9 +141,21 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
   const editId = `wf-outline-edit-${props.block.id}`
   // Where focus goes back to when the change is cancelled.
   let opener: HTMLElement | undefined
+  // The words the box opened with, and the box itself.
+  let openedWith = ""
+  let box: HTMLElement | undefined
+  const readUnsent = (): UnsentEdit | undefined => {
+    const text = draft().trim()
+    if (!editing() || !text || text === openedWith) return undefined
+    return { text, focus: () => box?.focus() }
+  }
+  const unsent = untrack(() => props.unsent)
+  unsent?.add(readUnsent)
+  onCleanup(() => unsent?.delete(readUnsent))
   const begin = (part: OutlinePart, from?: HTMLElement) => {
     opener = from
-    setDraft(wordsOf(props.block, part)?.text ?? "")
+    openedWith = wordsOf(props.block, part)?.text ?? ""
+    setDraft(openedWith)
     setEditing(part)
   }
   const cancel = () => {
@@ -336,9 +366,10 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                       <Input
                         value={draft()}
                         onInput={(e) => setDraft(e.currentTarget.value)}
-                        ref={(el: HTMLInputElement) =>
+                        ref={(el: HTMLInputElement) => {
+                          box = el
                           queueMicrotask(() => el.focus())
-                        }
+                        }}
                       />
                     }
                   >
@@ -346,9 +377,10 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                       rows={4}
                       value={draft()}
                       onInput={(e) => setDraft(e.currentTarget.value)}
-                      ref={(el: HTMLTextAreaElement) =>
+                      ref={(el: HTMLTextAreaElement) => {
+                        box = el
                         queueMicrotask(() => el.focus())
-                      }
+                      }}
                     />
                   </Show>
                 </label>
@@ -414,6 +446,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
           pending={props.pending}
           changed={props.changed}
           resultFor={props.resultFor}
+          unsent={props.unsent}
           real={props.real}
         />
       </Show>
@@ -437,6 +470,7 @@ const Blocks: Component<
           pending={props.pending}
           changed={props.changed}
           resultFor={props.resultFor}
+          unsent={props.unsent}
           real={props.real}
         />
       )}
@@ -460,6 +494,7 @@ export const WorkflowOutline: Component<
       pending={props.pending}
       changed={props.changed}
       resultFor={props.resultFor}
+      unsent={props.unsent}
       real={props.real}
     />
   </div>

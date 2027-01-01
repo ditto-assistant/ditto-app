@@ -119,7 +119,12 @@ import {
   type SaveStep,
   WorkflowSaveProgress,
 } from "./WorkflowSaveProgress"
-import { type OutlineEdit, WorkflowOutline } from "./WorkflowOutline"
+import {
+  type OutlineEdit,
+  type UnsentEdit,
+  type UnsentEdits,
+  WorkflowOutline,
+} from "./WorkflowOutline"
 import { blockResult } from "./outlineResults"
 import {
   setShowTechnicalDetails,
@@ -809,6 +814,7 @@ export const WorkflowEditor: Component<{
     // ones it assembles into. After a step is changed by hand the plan would
     // put the old steps back, so the change is made to the steps as they are.
     const through = planNow()
+    leftOut = undefined
     setChangedBlock(null)
     setPendingBlock(edit?.block ?? null)
     setOnOutline(!!edit)
@@ -2229,14 +2235,41 @@ export const WorkflowEditor: Component<{
       !f.expiresAt
     )
   }
+  // A change made on the outline is in the steps only once Ditto has made it:
+  // until then it is words in an open box, or a request on its way.
+  const unsentOnOutline: UnsentEdits = new Set()
+  const outlineChange = (): UnsentEdit | undefined => {
+    for (const read of unsentOnOutline) {
+      const edit = read()
+      if (edit) return edit
+    }
+    const block = pendingBlock()
+    return block ? { text: block, focus: () => {} } : undefined
+  }
+  // Every change asked for that the steps don't have: saving leaves it out.
+  const unmadeChange = (): UnsentEdit | undefined => {
+    const onOutline = outlineChange()
+    if (onOutline) return onOutline
+    // Folded away with Cancel, a request from a chat was given up.
+    const text = fromChat() && !reviseOpen() ? "" : requestContent()
+    return text
+      ? {
+          text,
+          focus: () => document.getElementById("wf-describe")?.focus(),
+        }
+      : undefined
+  }
   const hasUnsavedEdits = (): boolean => {
+    if (outlineChange()) return true
     if (savedWorkflow()) return editedSinceOpen()
     // Created, and the page is still open: its schedule didn't save, and later
     // edits are no longer kept as a draft.
     if (createdId()) return true
     if (createdElsewhere()) return !continuing() || editedSinceOpen()
+    // A first description is kept for the next time (see onDescription); a
+    // change to the workflow here is not.
+    if (!continuing()) return describingChange() && !!unmadeChange()
     return (
-      continuing() &&
       editedSinceOpen() &&
       (requestContent() !== requestAtOpen || !draftKeepsSchedule())
     )
@@ -2361,7 +2394,9 @@ export const WorkflowEditor: Component<{
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
     if (disposed || user()?.uid !== editorUserID) return false
-    if (savedWorkflow() || createdId() || createdElsewhere()) {
+    // Also a new workflow nothing was changed in: it has no draft to say
+    // anything is saved in.
+    if (!leavingKeepsDraft()) {
       if (!hasUnsavedEdits()) return true
       return requestConfirmation({
         title: t(msg("Discard unsaved changes?")),
@@ -2552,6 +2587,39 @@ export const WorkflowEditor: Component<{
   // A Create that never got an answer may have worked. The next one must then
   // go through, or its schedule would never be saved.
   let createUnanswered = false
+  // The typed change the person agreed to leave out, so a retry doesn't ask
+  // about the same words again.
+  let leftOut: string | undefined
+  let askingToLeaveOut = false
+  const askToLeaveOut = async (change: UnsentEdit, event: Event) => {
+    if (askingToLeaveOut) return
+    askingToLeaveOut = true
+    // The dialog gives focus back to where it was: "Keep editing" then lands
+    // in the words it is about.
+    change.focus()
+    try {
+      const ok = await requestConfirmation({
+        title: t(msg("Leave out the change you typed?")),
+        content: t(
+          msg(
+            "It isn't in the workflow yet, because Ditto hasn't made the change."
+          )
+        ),
+        confirmLabel:
+          savedWorkflow() || createdId()
+            ? t(msg("Save without it"))
+            : t(msg("Create without it")),
+        cancelLabel: t(msg("Keep editing")),
+        variant: "destructive",
+      })
+      // Made while this was asked: the workflow is not the one agreed to.
+      if (!ok || disposed || unmadeChange()?.text !== change.text) return
+      leftOut = change.text
+    } finally {
+      askingToLeaveOut = false
+    }
+    await save(event)
+  }
 
   const save = async (e: Event) => {
     e.preventDefault()
@@ -2570,6 +2638,11 @@ export const WorkflowEditor: Component<{
       return
     const base = recipeSpec()
     if (!base) return
+    const unmade = unmadeChange()
+    if (unmade && unmade.text !== leftOut) {
+      await askToLeaveOut(unmade, e)
+      return
+    }
     // Saved inputs keep the names they were saved with.
     for (const i of f.inputs) fixInputName(i.id)
     setServerError("")
@@ -4047,6 +4120,7 @@ export const WorkflowEditor: Component<{
               pending={pendingBlock() ?? undefined}
               changed={changedBlock() ?? undefined}
               resultFor={triedResult()}
+              unsent={unsentOnOutline}
             />
             <Show when={outlineEditable() && !generating()}>
               <p class={helperText} data-testid="workflow-outline-hint">
