@@ -97,6 +97,182 @@ describe("AgentToolPicker filters", () => {
   )
 })
 
+describe("AgentToolPicker search", () => {
+  const appTool = (
+    app: string,
+    name: string,
+    label: string,
+    access: "read_only" | "write" | "destructive"
+  ) => ({
+    name,
+    label,
+    description: `${label} in the workspace`,
+    group: "composio",
+    connectionId: app.toLowerCase(),
+    connectionName: app,
+    personalConnection: true,
+    access,
+    available: true,
+    blockedReason: "",
+  })
+  const appTools = [
+    appTool("Confluence", "confluence_get_page", "Get page", "read_only"),
+    appTool("Confluence", "confluence_create_page", "Create page", "write"),
+    appTool(
+      "Confluence",
+      "confluence_delete_page",
+      "Delete page",
+      "destructive"
+    ),
+    appTool("Jira", "jira_get_issue", "Get issue", "read_only"),
+    appTool("Jira", "jira_create_issue", "Create issue", "write"),
+    appTool("Jira", "jira_delete_issue", "Delete issue", "destructive"),
+    appTool("Jira", "jira_delete_comment", "Delete comment", "destructive"),
+  ]
+  const dittoTools = [
+    "create_workflow",
+    "run_workflow",
+    "search_web",
+    "search_x",
+    "save_memory",
+    "create_space",
+    "read_links",
+  ].map((name) => ({
+    name,
+    label: name.replaceAll("_", " "),
+    description: "",
+    group: "ditto",
+    connectionId: "",
+    connectionName: "",
+    personalConnection: false,
+    available: true,
+    blockedReason: "",
+  }))
+
+  /** Renders the picker as its editor does, keeping what was chosen. */
+  function renderPicker(
+    tools: AgentToolsResponse["tools"],
+    initial: string[],
+    source: RegExp
+  ) {
+    const [selected, setSelected] = createSignal(initial)
+    render(() => (
+      <AgentToolPicker
+        catalog={{
+          ...memberCatalog,
+          workspaceKind: "personal",
+          tools,
+          connections: [],
+        }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={selected()}
+        onModeChange={vi.fn()}
+        onSelectedChange={setSelected}
+      />
+    ))
+    openDisclosure(screen.getByRole("button", { name: source }))
+    const search = (value: string) => {
+      fireEvent.input(screen.getByRole("textbox"), { target: { value } })
+      flush()
+    }
+    const press = (name: string | RegExp) => {
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+    }
+    const actions = () =>
+      screen
+        .queryAllByRole("button", { name: /^(Enable|Disable) / })
+        .map((button) =>
+          button.getAttribute("aria-label")?.replace(/^\w+ /, "")
+        )
+    return { selected, search, press, actions }
+  }
+  const names = (tools: { name: string }[]) => tools.map((tool) => tool.name)
+
+  it("clears and selects only the tools a search found", () => {
+    const { selected, search, press } = renderPicker(
+      dittoTools,
+      names(dittoTools),
+      /Ditto tools/
+    )
+    search("workflow")
+    press("Clear matching (2)")
+    expect(selected()).toEqual(names(dittoTools.slice(2)))
+    press("Select matching (2)")
+    expect(new Set(selected())).toEqual(new Set(names(dittoTools)))
+
+    search("nothing like this")
+    expect(
+      screen.getByRole("button", { name: "Select matching (0)" })
+    ).toBeDisabled()
+
+    search("")
+    press("Clear")
+    expect(selected()).toEqual([])
+  })
+
+  it("clears and selects only the app actions a search found", () => {
+    const { selected, search, press } = renderPicker(
+      appTools,
+      [],
+      /Connected apps/
+    )
+    search("delete")
+    press("Select matching (3)")
+    expect(selected()).toEqual([
+      "confluence_delete_page",
+      "jira_delete_issue",
+      "jira_delete_comment",
+    ])
+    press("Clear matching (3)")
+    expect(selected()).toEqual([])
+  })
+
+  it("shows found actions at once, whatever the word order", () => {
+    const { search, press, actions } = renderPicker(
+      appTools,
+      [],
+      /Connected apps/
+    )
+    expect(actions()).toEqual([])
+    expect(screen.getByText("Access levels")).toBeInTheDocument()
+
+    search("delete")
+    expect(actions()).toEqual(["Delete page", "Delete issue", "Delete comment"])
+    // The levels cover every action, so they step aside for the matches.
+    expect(screen.queryByText("Access levels")).toBeNull()
+
+    search("issue create")
+    expect(actions()).toEqual(["Create issue"])
+    search("jira delete")
+    expect(actions()).toEqual(["Delete issue", "Delete comment"])
+
+    // An app can still be closed, until the search changes.
+    press(/^Jira/)
+    expect(actions()).toEqual([])
+    search("delete jira")
+    expect(actions()).toEqual(["Delete issue", "Delete comment"])
+
+    search("")
+    expect(actions()).toEqual([])
+  })
+
+  it("keeps an app found by its name alone closed", () => {
+    const { search, press, actions } = renderPicker(
+      appTools,
+      [],
+      /Connected apps/
+    )
+    search("jira")
+    expect(screen.queryByRole("button", { name: /^Confluence/ })).toBeNull()
+    expect(actions()).toEqual([])
+    press(/^Jira/)
+    expect(actions()).toHaveLength(4)
+  })
+})
+
 it("lets tool access options stack and wrap beside the checkmark", () => {
   render(() => (
     <AgentToolPicker
