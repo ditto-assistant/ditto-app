@@ -233,7 +233,7 @@ describe("Todos", () => {
     expect(screen.getByTestId("todo-source").textContent).toBe(
       "I need to send Dana the deck by Friday"
     )
-    expect(screen.getByText("Due Nov 6, 2026")).toBeTruthy()
+    expect(screen.getByText("Overdue · Nov 6, 2026")).toBeTruthy()
   })
 
   it("keeps the board quiet and exposes audit export through settings", () => {
@@ -534,7 +534,7 @@ describe("Todos", () => {
         ],
       }
       render(() => <Todos />)
-      expect(screen.getByText("Due Nov 20, 2026")).toBeTruthy()
+      expect(screen.getByText("Overdue · Nov 20, 2026")).toBeTruthy()
     } finally {
       process.env.TZ = tz
     }
@@ -1255,6 +1255,45 @@ describe("Space to-dos", () => {
       id: "abc",
       expectedUserID: "alice",
       patch: { notes: body },
+    })
+  })
+  describe("late to-dos", () => {
+    const at = (day: number) => new Date(2027, 0, day, 12).toISOString()
+    const tags = () =>
+      screen.getAllByTestId("todo-due").map((tag) => tag.textContent)
+    beforeEach(() => {
+      vi.useFakeTimers({ now: new Date(2027, 0, 10, 23, 58) })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it("says so on unfinished ones only", () => {
+      mocks.query.data = {
+        items: [
+          todo({ id: "late", title: "Late", dueAt: at(9) }),
+          todo({ id: "today", title: "Today", dueAt: at(10), status: "doing" }),
+          todo({ id: "done", title: "Done", dueAt: at(9), status: "done" }),
+        ],
+        extractionEnabled: false,
+      }
+      render(() => <Todos />)
+      expect(tags()).toEqual(["Overdue · Jan 9", "Due today", "Due Jan 9"])
+    })
+
+    it("changes when midnight passes on an open page", () => {
+      mocks.query.data = {
+        items: [
+          todo({ id: "today", title: "Today", dueAt: at(10) }),
+          todo({ id: "next", title: "Next", dueAt: at(11) }),
+        ],
+        extractionEnabled: false,
+      }
+      render(() => <Todos />)
+      expect(tags()).toEqual(["Due today", "Due Jan 11"])
+      vi.advanceTimersByTime(3 * 60_000)
+      flush()
+      expect(tags()).toEqual(["Overdue · Jan 10", "Due today"])
     })
   })
   describe("due date", () => {
