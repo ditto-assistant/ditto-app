@@ -40,6 +40,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
   announceSidebarBurrowIfSwitching,
@@ -325,11 +326,21 @@ function RailAgents(props: {
     }
     focusAfterOpen()
   }
-  const agentName = (agent: ChatAgent): string =>
+  const baseName = (agent: ChatAgent): string =>
     agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
 
+  // Match the expanded pane even when a namesake is outside the render budget.
+  const labels = createMemo(() => {
+    const main = primary()
+    return agentDisplayLabels(
+      main ? [main, ...pane.others()] : pane.others(),
+      baseName
+    )
+  })
+  const agentName = (agent: ChatAgent) =>
+    labels().get(agent.id) ?? baseName(agent)
   const agentLabel = (agent: ChatAgent) =>
     working().has(agent.id)
       ? agentName(agent) + " · " + t(msg("Working"))
@@ -530,6 +541,7 @@ function RailAgents(props: {
             suppressMenu={isStudent()}
             onContextMenu={(event) => {
               contextMenus.openAgentContextMenu(event, main(), {
+                displayName: agentName(main()),
                 onShowHistory: () => openAgentHistory(main()),
                 onNavigate: navigateToChats,
               })
@@ -649,6 +661,7 @@ function RailAgents(props: {
                 ? undefined
                 : (event) => {
                     contextMenus.openAgentContextMenu(event, agent(), {
+                      displayName: agentName(agent()),
                       onShowHistory: () => openAgentHistory(agent()),
                       onNavigate: navigateToChats,
                     })

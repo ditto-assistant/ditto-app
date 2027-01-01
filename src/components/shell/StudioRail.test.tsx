@@ -292,6 +292,22 @@ describe("StudioRail", () => {
     expect(faces()).toEqual(["calm", "calm"])
   })
 
+  it("keeps namesakes distinct across reorders and drops the suffix when unique", () => {
+    const main = agent({ id: "main", kind: "main", name: "" })
+    const first = agent({ id: "agent-111111", kind: "chat", name: "Ditto" })
+    const second = agent({ id: "agent-222222", kind: "chat", name: "Ditto" })
+    setAgents([main, first, second])
+    renderRail()
+    const button = (name: string) => screen.getByRole("button", { name })
+    expect(button("Ditto · main")).toBeVisible()
+    const original = button("Ditto · 111111")
+    expect(button("Ditto · 222222")).toBeVisible()
+    setAgents([main, second, first])
+    expect(button("Ditto · 111111")).toBe(original)
+    setAgents([main])
+    expect(button("Ditto")).toBeVisible()
+  })
+
   it("lists Ditto, the chat apps and the agents as named, badged icons", async () => {
     renderRail()
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
