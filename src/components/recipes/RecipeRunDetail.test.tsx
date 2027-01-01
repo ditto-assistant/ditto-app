@@ -211,6 +211,42 @@ describe("RecipeRunDetail", () => {
     ).toEqual(["**Title:** R&D &lt;plan>", "**Title:** R&D &lt;plan>"])
   })
 
+  // DITTO-5198: both looked like a step that simply finished.
+  it.each([
+    [
+      "items_left_out",
+      { ran: 2, total: 3 },
+      "Only the first 2 of 3 items are included, because Max items is 2.",
+    ],
+    [
+      "list_missing",
+      { source: "fruits" },
+      "There was no list called “fruits”, so this step had nothing to run for.",
+    ],
+  ])(
+    "says on a fan-out step what it didn't run for: %s",
+    (type, payload, text) => {
+      mocks.run = run({
+        stepRuns: [
+          step({ kind: "script", output: "Done" }),
+          step({
+            id: "s2",
+            name: "Each fruit",
+            kind: "fanout",
+            output: "Done",
+          }),
+        ],
+        events: [
+          { id: "e1", stepRunId: "s2", type, payload, createdAt: FIRST },
+        ],
+      })
+      render(() => <RecipeRunDetail runId="run-1" />)
+      expect(screen.getByText(text).closest("li")).toHaveTextContent(
+        "Each fruit"
+      )
+    }
+  )
+
   it("says a run that found nothing finished but found nothing, with Fix it", () => {
     const onFix = vi.fn()
     mocks.run = run({

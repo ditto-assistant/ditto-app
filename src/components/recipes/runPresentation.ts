@@ -617,6 +617,36 @@ export function stepToolNames(events: RecipeRunEvent[]): string[] {
 }
 
 /**
+ * What a fan-out step didn't run for: its list wasn't there, or was longer than
+ * the step takes. The step finishes as usual either way, so only the backend's
+ * events (recipes/fanout.go) tell.
+ */
+export function fanoutNote(events: RecipeRunEvent[], t: TranslateFn): string {
+  for (const e of events) {
+    const p = asRecord(e.payload)
+    if (e.type === "list_missing" && typeof p?.source === "string")
+      return t(
+        msg(
+          "There was no list called “{{key}}”, so this step had nothing to run for."
+        ),
+        { key: p.source }
+      )
+    if (
+      e.type === "items_left_out" &&
+      typeof p?.ran === "number" &&
+      typeof p.total === "number"
+    )
+      return t(
+        msg(
+          "Only the first {{ran}} of {{total}} items are included, because Max items is {{ran}}."
+        ),
+        { ran: p.ran, total: p.total }
+      )
+  }
+  return ""
+}
+
+/**
  * True when the recipe's graph actually branches, loops or fans out — the
  * only case where a drawn flow says more than the step list already does.
  */
