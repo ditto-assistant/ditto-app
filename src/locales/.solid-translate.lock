@@ -98865,6 +98865,26 @@
     "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files.": {
       "hash": "e1a3c174167ef79e",
       "source": "When you can't attach a file to a chat, the notice now names it and explains why, with supported file types listed before the history-import option. Ditto identifies plain-text files such as .log as text files."
+    },
+    "See distinct agent names in chat details and memory": {
+      "source": "See distinct agent names in chat details and memory",
+      "hash": "286bd49b7c8f0b1e"
+    },
+    "When agents in the same Space share a name, chat details and the agent memory view now include a distinguishing label so you can tell which agent you’re viewing.": {
+      "source": "When agents in the same Space share a name, chat details and the agent memory view now include a distinguishing label so you can tell which agent you’re viewing.",
+      "hash": "b791a2f83d515a6d"
+    },
+    "Confirm before discarding unsaved changes": {
+      "hash": "17d7a361d9bef922",
+      "source": "Confirm before discarding unsaved changes"
+    },
+    "If you changed an agent’s name or appearance, closing Customize, clicking outside, or choosing Cancel now asks before discarding your edits. Choose Keep editing to return to the control you were using.": {
+      "hash": "bf2a6879b5a038f5",
+      "source": "If you changed an agent’s name or appearance, closing Customize, clicking outside, or choosing Cancel now asks before discarding your edits. Choose Keep editing to return to the control you were using."
+    },
+    "Keep agent changes when you leave Customize": {
+      "hash": "a39751e85c5b24d6",
+      "source": "Keep agent changes when you leave Customize"
     }
   }
 }
