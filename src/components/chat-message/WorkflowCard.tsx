@@ -181,16 +181,18 @@ export const WorkflowCard: Component<{
   const [starting, setStarting] = createSignal(false)
   const delRecipe = useDeleteRecipe()
   const [editing, setEditing] = createSignal(false)
-  const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  // The user and workflow the open question is about: it goes away when the
+  // card shows another one, which Delete would act on.
+  const [confirmingScope, setConfirmingScope] = createSignal("")
+  const confirmingDelete = () => confirmingScope() === recipeScope()
   const callersWarning = useWorkflowCallersWarning()
   const [brokenCallers, setBrokenCallers] = createSignal("")
   const askToDelete = async () => {
     const scope = recipeScope()
     const warning = await callersWarning(props.card.recipeId)
-    // The card may show another workflow by now, which Delete would act on.
     if (warning === null || recipeScope() !== scope) return
     setBrokenCallers(warning)
-    setConfirmingDelete(true)
+    setConfirmingScope(scope)
   }
   const [deleting, setDeleting] = createSignal(false)
   // Schedules this card deleted, or found already gone, by id. Only these are
@@ -671,7 +673,7 @@ export const WorkflowCard: Component<{
                     </DeleteAction>
                     <SecondaryAction
                       disabled={deleting()}
-                      onClick={() => setConfirmingDelete(false)}
+                      onClick={() => setConfirmingScope("")}
                     >
                       <T>Keep it</T>
                     </SecondaryAction>

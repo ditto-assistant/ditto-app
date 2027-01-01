@@ -2,7 +2,7 @@ import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { __resetDeletedRecipes, markRecipeDeleted } from "@/lib/deletedRecipes"
 import { DittoHTTPError } from "@/types/errors"
 
@@ -671,35 +671,57 @@ describe("WorkflowCard", () => {
       mocks.callersWarning = ""
     })
 
-    it("asks nothing when the card shows another workflow by the time it knows", async () => {
-      let answer!: (warning: string) => void
-      mocks.callersWarning = new Promise((resolve) => (answer = resolve))
-      const cardFor = (recipeId: string) =>
-        WorkflowCardSchema.parse({
-          kind: "workflow_card",
-          recipeId,
-          name: "Pending Promises",
-          state: "manual",
-        })
-      const [card, setCard] = createSignal(cardFor("r1"))
-      render(() => (
-        <QueryClientProvider client={new QueryClient()}>
-          <WorkflowCard card={card()} />
-        </QueryClientProvider>
-      ))
-      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
-      setCard(cardFor("r2"))
-      flush()
-      answer('"Parent" runs it as a step.')
-      // The check, then the card's own handler behind it.
-      await mocks.callersWarning
-      for (let i = 0; i < 5; i++) await Promise.resolve()
-      flush()
-      expect(screen.queryByText(/runs it as a step/)).toBeNull()
-      expect(
-        screen.queryByRole("button", { name: /Delete workflow/ })
-      ).toBeNull()
-      mocks.callersWarning = ""
+    describe("when the card starts to show another workflow", () => {
+      const renderSwappable = () => {
+        const cardFor = (recipeId: string) =>
+          WorkflowCardSchema.parse({
+            kind: "workflow_card",
+            recipeId,
+            name: "Pending Promises",
+            state: "manual",
+          })
+        const [card, setCard] = createSignal(cardFor("r1"))
+        render(() => (
+          <QueryClientProvider client={new QueryClient()}>
+            <WorkflowCard card={card()} />
+          </QueryClientProvider>
+        ))
+        fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+        return () => {
+          setCard(cardFor("r2"))
+          flush()
+        }
+      }
+      const expectNoQuestion = () => {
+        expect(screen.queryByText(/runs it as a step/)).toBeNull()
+        expect(
+          screen.queryByRole("button", { name: /Delete workflow/ })
+        ).toBeNull()
+      }
+      afterEach(() => {
+        mocks.callersWarning = ""
+      })
+
+      it("drops a check that was still on its way", async () => {
+        let answer!: (warning: string) => void
+        mocks.callersWarning = new Promise((resolve) => (answer = resolve))
+        const swap = renderSwappable()
+        swap()
+        answer('"Parent" runs it as a step.')
+        // The check, then the card's own handler behind it.
+        await mocks.callersWarning
+        for (let i = 0; i < 5; i++) await Promise.resolve()
+        flush()
+        expectNoQuestion()
+      })
+
+      it("closes the question that was open", async () => {
+        mocks.callersWarning = '"Parent" runs it as a step.'
+        const swap = renderSwappable()
+        expect(await screen.findByText(/runs it as a step/)).toBeVisible()
+        swap()
+        expectNoQuestion()
+      })
     })
 
     it("keeps the workflow when its schedule can't be removed", async () => {
