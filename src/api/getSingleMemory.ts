@@ -9,6 +9,8 @@ const SingleMemorySchema = z.object({
   timestamp: z.coerce.date(),
   // The graph the memory is in.
   kgID: z.string().optional(),
+  // The chat it is from.
+  sessionID: z.string().optional(),
   // Where this memory came from (e.g. an MCP `source` like a CI run, agent, or
   // app). The backend already returns these; the FE schema was dropping them.
   source: z.string().optional(),

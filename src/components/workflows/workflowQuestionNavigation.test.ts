@@ -8,6 +8,7 @@ import {
   deferQuestionJump,
   mayFindNearer,
   requestApprovalCard,
+  requestChatMessage,
   requestWorkflowQuestion,
 } from "./workflowQuestionNavigation"
 
@@ -35,6 +36,22 @@ describe("opening a workflow question", () => {
     expect(requestedThread()).toEqual(target)
     expect(consumeChatThreadRequest("space", "me")).toEqual(target)
     expect(consumeChatThreadRequest("space", "me")).toBeNull()
+  })
+
+  it("opens a chat at one of its messages, for the same account only", () => {
+    const message = { ...thread, message: { uid: "me", pairId: "pair" } }
+    requestChatMessage(thread, "pair")
+    flush()
+    expect(consumeChatThreadRequest("space", undefined)).toBeNull()
+    expect(consumeChatThreadRequest("space", "me")).toEqual(message)
+    const jump = deferQuestionJump(message, "me:space:previous")
+    expect(jump?.pairId).toBe("pair")
+    expect(jump?.question).toBeUndefined()
+    expect(jump?.action("me:space:author", true)).toBe("jump")
+
+    requestChatMessage(thread, "pair")
+    flush()
+    expect(consumeChatThreadRequest("space", "someone-else")).toBeNull()
   })
 
   it("discards a request for the previous account", () => {

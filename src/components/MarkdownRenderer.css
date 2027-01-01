@@ -880,6 +880,16 @@
   z-index: 10;
 }
 
+/* With a language name, the header lays the button out on the name's line. */
+.code-block-header:has(> .copy-button-container) {
+  padding-block: 2px;
+  padding-inline-end: 4px;
+}
+
+.code-block-header > .copy-button-container {
+  position: static;
+}
+
 /* Override styles for horizontal scrolling */
 .code-container pre {
   white-space: pre !important; /* Ensure pre preserves whitespace */
