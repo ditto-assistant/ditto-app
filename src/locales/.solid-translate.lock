@@ -99117,6 +99117,42 @@
     "The onboarding billing card now shows the number of free credits remaining and presents the option to add a credit card more clearly.": {
       "hash": "92e8f5beb4b62f35",
       "source": "The onboarding billing card now shows the number of free credits remaining and presents the option to add a credit card more clearly."
+    },
+    "Choose the model your agent uses": {
+      "hash": "0c583f44b29496e7",
+      "source": "Choose the model your agent uses"
+    },
+    "Choosing “Maybe later” for Google setup now gets a reply from Ditto. Skipping setup on a phone also opens Ditto's chat so you can continue there.": {
+      "hash": "9e2dc6d34fec3e93",
+      "source": "Choosing “Maybe later” for Google setup now gets a reply from Ditto. Skipping setup on a phone also opens Ditto's chat so you can continue there."
+    },
+    "Continue onboarding your way": {
+      "hash": "57e067e69111b27a",
+      "source": "Continue onboarding your way"
+    },
+    "Get a response when you postpone Google setup": {
+      "hash": "f833369e192db326",
+      "source": "Get a response when you postpone Google setup"
+    },
+    "See and change an agent's own model": {
+      "hash": "8b69fd281416be47",
+      "source": "See and change an agent's own model"
+    },
+    "The Models window now shows the model used for the agent you're chatting with, rather than the account default. It also makes clear whether a choice changes that agent or your account, and avoids changing the model while the agent's setting is still unknown.": {
+      "hash": "092ad8a1515be303",
+      "source": "The Models window now shows the model used for the agent you're chatting with, rather than the account default. It also makes clear whether a choice changes that agent or your account, and avoids changing the model while the agent's setting is still unknown."
+    },
+    "Understand model change errors": {
+      "hash": "79b7898c3c42269e",
+      "source": "Understand model change errors"
+    },
+    "Understand why a model change can't proceed": {
+      "hash": "8b7639fcb043cebe",
+      "source": "Understand why a model change can't proceed"
+    },
+    "When your plan rejects a model change or saving fails, Ditto now explains what happened instead of silently reverting your choice or suggesting that you ran out of credits.": {
+      "hash": "e003284b0c3b5cad",
+      "source": "When your plan rejects a model change or saving fails, Ditto now explains what happened instead of silently reverting your choice or suggesting that you ran out of credits."
     }
   }
 }
