@@ -69,9 +69,7 @@ export function nodeSummary(s: RecipeStepSpec): string {
     case "fanout":
       return s.control?.subGoal || "Runs a sub-goal over each item"
     case "subrecipe":
-      return s.control?.recipeId
-        ? `Calls workflow ${s.control.recipeId}`
-        : "Calls another workflow"
+      return "Calls another workflow"
     default:
       return ""
   }

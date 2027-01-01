@@ -4607,6 +4607,9 @@ export const WorkflowEditor: Component<{
             <div class={cardBox}>
               <RecipeForm
                 embedded
+                ownRecipeId={
+                  props.existing?.recipeId ?? createdId() ?? undefined
+                }
                 initialSpec={advSpec() ?? undefined}
                 onReady={setAdvHandle}
                 onDone={requestClose}

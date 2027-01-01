@@ -61,3 +61,18 @@ export function humanizeStepSummary(
     showKind ? ` · ${t(stepKindLabel(kind))}` : ""
   )
 }
+
+/**
+ * What a Sub-workflow step does, by the other workflow's name. Its id means
+ * nothing to a person, so without a name it is just "another workflow".
+ */
+export function calledWorkflowText(
+  recipeId: string | undefined,
+  t: TranslateFn,
+  workflowName?: (id: string) => string | undefined
+): string {
+  const name = recipeId && workflowName?.(recipeId)?.trim()
+  return name
+    ? t(msg("Runs workflow {{id}}"), { id: name })
+    : t(msg("Runs another workflow"))
+}
