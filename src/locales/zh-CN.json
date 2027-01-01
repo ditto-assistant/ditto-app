@@ -21529,6 +21529,7 @@
   "This suggested team is no longer available.": "此推荐团队已不再可用。",
   "This task belongs to {{label}}. Switch back to open it.": "此任务属于 {{label}}。切换回去以打开它。",
   "This task didn't start. Nothing ran, so you can start it again.": "此任务未启动。没有任何内容运行，因此你可以再次启动它。",
+  "This task was stopped.": "此任务已停止。",
   "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time.": "该队友接受后即可通过你的账户使用此连接，即使他们自己没有访问权限。你可以随时停止共享。",
   "This template copies only the Space's name and description.": "此模板只会复制 Space 的名称和描述。",
   "This template couldn't load.": "此模板无法加载。",

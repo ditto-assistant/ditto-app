@@ -243,6 +243,31 @@ describe("jobTranscript", () => {
     expect(turns[0].parts.filter((p) => p.content === "done")).toHaveLength(1)
   })
 
+  it("leaves out the refusal a stopped run's last model call gets", () => {
+    const refusal =
+      '403: {"code":"code_task_ended","message":"This Ditto Code run has ended, so its key no longer works. Send a new message on the task to continue it.","type":"authentication_error"}'
+    const turns = jobTranscript({
+      jobId: "stopped",
+      prompt: "",
+      createdAt: "2027-01-01T06:16:00Z",
+      output: refusal,
+      events: [
+        event(1, "agent_action", "bash", "sleep 60"),
+        event(2, "agent_observation", "Error", refusal),
+        event(3, "agent_observation", "Error", refusal),
+        event(4, "agent_observation", "Error", "500: try again"),
+      ],
+    })
+    expect(turns[0].parts.map((part) => part.type)).toEqual([
+      "tool_call",
+      "tool_result",
+      "text",
+    ])
+    expect(JSON.stringify(turns)).not.toContain("code_task_ended")
+    // Any other error still shows.
+    expect(turns[0].parts.at(-1)?.content).toBe("500: try again")
+  })
+
   it("reads pi's Reasoning and Assistant fragments as prose, joined as streamed", () => {
     const turns = jobTranscript({
       jobId: "pi",
