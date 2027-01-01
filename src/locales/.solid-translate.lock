@@ -98729,6 +98729,58 @@
     "Smoother settings and chat history": {
       "hash": "e4abb8a6428b095c",
       "source": "Smoother settings and chat history"
+    },
+    "Find agents in the sidebar": {
+      "source": "Find agents in the sidebar",
+      "hash": "a85db9774247c17f"
+    },
+    "Keep changes made elsewhere": {
+      "source": "Keep changes made elsewhere",
+      "hash": "4fdcd1bc13ca1c55"
+    },
+    "Memory results now show the agent’s picture beside a found message, making it easier to see which agent surfaced it.": {
+      "source": "Memory results now show the agent’s picture beside a found message, making it easier to see which agent surfaced it.",
+      "hash": "e1d75bd4ab46cfe7"
+    },
+    "Recognize agents in memory results": {
+      "source": "Recognize agents in memory results",
+      "hash": "af0a9320e0ba7bd5"
+    },
+    "See which agent found a message": {
+      "source": "See which agent found a message",
+      "hash": "d20e603036244d3e"
+    },
+    "Tell same-name agents apart": {
+      "source": "Tell same-name agents apart",
+      "hash": "6f002e019707c406"
+    },
+    "When you collapse the sidebar, agents with the same name are now easier to distinguish in the rail.": {
+      "source": "When you collapse the sidebar, agents with the same name are now easier to distinguish in the rail.",
+      "hash": "9a6a95a0c001d037"
+    },
+    "Workflow edits now start from the latest saved version and preserve changes made elsewhere while you work. If the same part changed in both places, you can resolve the conflict before saving.": {
+      "source": "Workflow edits now start from the latest saved version and preserve changes made elsewhere while you work. If the same part changed in both places, you can resolve the conflict before saving.",
+      "hash": "42bd14f624d785ed"
+    },
+    "Add to-dos from lists and follow links": {
+      "hash": "487ec9a6030684f3",
+      "source": "Add to-dos from lists and follow links"
+    },
+    "Open web addresses in to-do titles": {
+      "hash": "934e6a76e1ab45f7",
+      "source": "Open web addresses in to-do titles"
+    },
+    "Turn a pasted list into separate to-dos": {
+      "hash": "d73119f8eba00557",
+      "source": "Turn a pasted list into separate to-dos"
+    },
+    "Web addresses in to-do titles now appear as links you can open in a new tab, including addresses that start with www.": {
+      "hash": "97d5177fb2a0f140",
+      "source": "Web addresses in to-do titles now appear as links you can open in a new tab, including addresses that start with www."
+    },
+    "When you paste a multi-line list into the new to-do field, Ditto offers to add each line as its own to-do. You can also keep the pasted text together as one to-do.": {
+      "hash": "a6becc3409e8f589",
+      "source": "When you paste a multi-line list into the new to-do field, Ditto offers to add each line as its own to-do. You can also keep the pasted text together as one to-do."
     }
   }
 }

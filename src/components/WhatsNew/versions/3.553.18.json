@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Add to-dos from lists and follow links",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Turn a pasted list into separate to-dos",
+          "description": "When you paste a multi-line list into the new to-do field, Ditto offers to add each line as its own to-do. You can also keep the pasted text together as one to-do."
+        },
+        {
+          "type": "improved",
+          "title": "Open web addresses in to-do titles",
+          "description": "Web addresses in to-do titles now appear as links you can open in a new tab, including addresses that start with www."
+        }
+      ]
+    }
+  ]
+}
