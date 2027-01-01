@@ -98781,6 +98781,14 @@
     "When you paste a multi-line list into the new to-do field, Ditto offers to add each line as its own to-do. You can also keep the pasted text together as one to-do.": {
       "hash": "a6becc3409e8f589",
       "source": "When you paste a multi-line list into the new to-do field, Ditto offers to add each line as its own to-do. You can also keep the pasted text together as one to-do."
+    },
+    "After you add a fact in About you, focus now returns to the editor so you can continue updating your details without losing your place.": {
+      "hash": "ebfc5863a2ad02d0",
+      "source": "After you add a fact in About you, focus now returns to the editor so you can continue updating your details without losing your place."
+    },
+    "Keep your place when adding a fact": {
+      "hash": "e58887f436518b8e",
+      "source": "Keep your place when adding a fact"
     }
   }
 }
