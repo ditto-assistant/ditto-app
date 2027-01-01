@@ -1566,6 +1566,9 @@ function run(ui: Elements) {
           requestAnimationFrame(() => void invoke("painted"))
           break
         case "open-chats":
+          // What Enter would do for a written message stays what it is.
+          if (input.value.trim() && state.to?.step === "open-chat")
+            state.selected ??= selectedRow()?.key ?? null
           state.openChats = keepChosen(
             message.listed,
             state.openChats,

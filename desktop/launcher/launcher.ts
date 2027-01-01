@@ -59,6 +59,7 @@ import {
   chatAppId,
   findTarget,
   hasNewChat,
+  isT3Code,
   openChatProblem,
   type OpenChats,
   parseChatTarget,
@@ -107,6 +108,7 @@ import {
 } from "./size"
 import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
 import { isLauncherShortcut, LauncherStore } from "./store"
+import { T3Code } from "./t3Code"
 import { markLauncherWindow } from "./windows"
 
 /** Reopening sooner than this continues where the person left off. */
@@ -233,6 +235,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let dictating = false
   let shownAt = 0
   const home = options.home ?? app.getPath("home")
+  const t3Code = new T3Code({ home })
   let commands: ShellCommand[] = []
   const runs: Record<string, ShellRun> = {}
   const quietRuns = new QuietRuns(home)
@@ -266,6 +269,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   const chatsOf = (chatApp: LauncherApp): ListSource<OpenChats> => ({
     key: `chats:${chatApp.id}`,
     read: async () => {
+      if (isT3Code(chatApp)) {
+        const chats = await t3Code.chats()
+        return {
+          ...{ appId: chatApp.id, open: "", chats: chats ?? [] },
+          ...(chats ? {} : { hidden: true as const }),
+        }
+      }
       const read = await readOpenChats(chatApp, options.computer())
       if (!read) return null
       const { pictured: has, ...list } = read
@@ -1089,24 +1099,26 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
                   placed: undefined,
                 })
               )
-            : await sendToOpenChat(chatApp, text, {
-                chat: chat ?? undefined,
-                start: target === "new" ? start : undefined,
-                pictures: pictures.map(({ bytes }) => bytes),
-                computer: options.computer,
-                pickField,
-                pickBox: (over, boxes) =>
-                  pickBox(options.boxPicker, over, boxes, text, pictures),
-                known: store.fields,
-                remember: (id, field) => {
-                  const { [id]: _old, ...rest } = store.fields
-                  void store.update({
-                    fields: field ? { ...rest, [id]: field } : rest,
-                  })
-                },
-                holdClipboard: (value) =>
-                  holdClipboard(options.computerHelper, value),
-              })
+            : chat?.ref
+              ? await t3Code.send(chatApp, chat.ref, text)
+              : await sendToOpenChat(chatApp, text, {
+                  chat: chat ?? undefined,
+                  start: target === "new" ? start : undefined,
+                  pictures: pictures.map(({ bytes }) => bytes),
+                  computer: options.computer,
+                  pickField,
+                  pickBox: (over, boxes) =>
+                    pickBox(options.boxPicker, over, boxes, text, pictures),
+                  known: store.fields,
+                  remember: (id, field) => {
+                    const { [id]: _old, ...rest } = store.fields
+                    void store.update({
+                      fields: field ? { ...rest, [id]: field } : rest,
+                    })
+                  },
+                  holdClipboard: (value) =>
+                    holdClipboard(options.computerHelper, value),
+                })
         // Without the permission to press Enter there, the link still fills in
         // a new chat for the person to send.
         const outcome =

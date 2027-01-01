@@ -6,6 +6,7 @@
  * reads. The names stay on this Mac: they go to the bar and nowhere else.
  */
 import { type Frame, parseFrame } from "./messageField"
+import type { T3Ref } from "./openChatView"
 
 /** A conversation someone can choose in the bar. */
 export interface ListedChat {
@@ -15,6 +16,8 @@ export interface ListedChat {
   /** Which one it is among those with the same name. */
   nth: number
   project: boolean
+  /** The app's own id for it, where it gives one. */
+  ref?: T3Ref
 }
 
 export interface ChatRow extends ListedChat {
