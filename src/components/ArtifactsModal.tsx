@@ -380,6 +380,7 @@ import {
   collectDroppedArtifactFiles,
   fileToBase64,
 } from "@/lib/artifactDrop"
+import { fileNamesForNotice } from "@/lib/attachmentNames"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import { getPlatformInfo } from "@/lib/platform"
 import {
@@ -1387,19 +1388,19 @@ const ArtifactChatBox: Component<{
       setAudios((current) => [...current, ...nextAudios])
     if (unsupported.length > 0) {
       toast.error(
-        docxEnabled()
-          ? t(
-              msg(
-                "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio."
-              ),
-              { count: unsupported.length }
-            )
-          : t(
-              msg(
-                "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio."
-              ),
-              { count: unsupported.length }
-            )
+        t(
+          msg(
+            "Not supported: {{files}}. Supported types: images, audio, {{formats}}."
+          ),
+          {
+            files: fileNamesForNotice(unsupported, t),
+            formats: [
+              "PDF",
+              "Markdown",
+              ...(docxEnabled() ? ["DOCX"] : []),
+            ].join(", "),
+          }
+        )
       )
     }
   }

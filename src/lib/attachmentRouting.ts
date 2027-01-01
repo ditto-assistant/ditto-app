@@ -39,6 +39,22 @@ export type UploadedDocumentContentType =
 const isNativeJSON = (file: File) =>
   file.type === "application/json" && /[.]json$/i.test(file.name)
 
+/** Gives a .json file its own type, which many systems leave out. */
+export const withJSONType = (file: File): File =>
+  /\.json$/i.test(file.name) &&
+  [
+    "",
+    "application/json",
+    "text/json",
+    "text/plain",
+    "application/octet-stream",
+  ].includes(file.type)
+    ? new File([file], file.name, {
+        type: "application/json",
+        lastModified: file.lastModified,
+      })
+    : file
+
 /**
  * Plain text is sent as Markdown, which every account can attach and the model
  * reads word for word. The server takes `text/plain` only behind a flag. The
@@ -235,6 +251,16 @@ export function routeAttachmentFiles(
   }
 
   return routing
+}
+
+/** Whether chat takes this kind of text file, whatever the file holds. */
+export function isAttachableText(
+  file: File,
+  capabilities: Pick<AttachmentRoutingCapabilities, "jsonInspected">
+): boolean {
+  const typed = withJSONType(file)
+  if (isNativeJSON(typed)) return !!capabilities.jsonInspected
+  return isMarkdownFile(typed) || isPlainTextFile(typed) || isCsvFile(typed)
 }
 
 /** True when `documents` contains a .docx needing async structural validation. */

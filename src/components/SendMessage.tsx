@@ -496,11 +496,14 @@ import {
   type AttachmentRouting,
   type AttachmentRoutingCapabilities,
   documentContentTypeFor,
+  isAttachableText,
   needsDocxValidation,
   routeAttachmentFiles,
   supportedDocumentFormats,
   validateDocxDocuments,
+  withJSONType,
 } from "@/lib/attachmentRouting"
+import { fileNamesForNotice } from "@/lib/attachmentNames"
 import { clipboardFiles, textBesideFiles } from "@/lib/clipboardFiles"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
@@ -9512,16 +9515,53 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         t(
           msg(
-            "{{count}} file(s) not supported. Supported types: images, audio, {{formats}}."
+            "Not supported: {{files}}. Supported types: images, audio, {{formats}}."
           ),
           {
-            count: routing.unsupported.length,
+            files: fileNamesForNotice(routing.unsupported, t),
             formats: supportedDocumentFormats(attachmentCapabilities()).join(
               ", "
             ),
           }
         ),
         { retention: "transient" }
+      )
+    }
+  }
+
+  /**
+   * Files that may hold exported history, picked in a chat that can't import
+   * it. Most people attaching a .zip aren't importing anything, so the notice
+   * starts with what happened to their file.
+   */
+  const reportHistoryFilesNotAttached = (files: File[]) => {
+    const capabilities = attachmentCapabilities()
+    const unsupported = files.filter(
+      (file) => !isAttachableText(file, capabilities)
+    )
+    const exports = files.filter((file) => isAttachableText(file, capabilities))
+    if (unsupported.length > 0) {
+      toast.error(
+        t(
+          msg(
+            "Not supported: {{files}}. Supported types: images, audio, {{formats}}. To import chat history, open a private Main chat in your Personal Space."
+          ),
+          {
+            files: fileNamesForNotice(unsupported, t),
+            formats: supportedDocumentFormats(capabilities).join(", "),
+          }
+        ),
+        { retention: "transient" }
+      )
+    }
+    if (exports.length > 0) {
+      toast.info(
+        t(
+          msg(
+            "Not attached: {{files}}. To import chat history, open a private Main chat in your Personal Space."
+          ),
+          { files: fileNamesForNotice(exports, t) }
+        )
       )
     }
   }
@@ -9558,7 +9598,11 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       if (index >= 0) {
-        if (!scope || consentHold()) {
+        if (!scope) {
+          reportHistoryFilesNotAttached(
+            files.filter((_, i) => types[i] !== null || skills[i])
+          )
+        } else if (consentHold()) {
           toast.info(historyBlocked())
         } else if (
           files.length !== 1 ||
@@ -9591,21 +9635,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
       // Only offer ordinary JSON to the document queue after the
       // history detector has reserved exports and uncertain matches.
-      ordinaryFiles = ordinaryFiles.map((file) =>
-        /\.json$/i.test(file.name) &&
-        [
-          "",
-          "application/json",
-          "text/json",
-          "text/plain",
-          "application/octet-stream",
-        ].includes(file.type)
-          ? new File([file], file.name, {
-              type: "application/json",
-              lastModified: file.lastModified,
-            })
-          : file
-      )
+      ordinaryFiles = ordinaryFiles.map(withJSONType)
     }
     const routing = routeAttachmentFiles(
       ordinaryFiles,

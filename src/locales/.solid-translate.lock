@@ -1430,14 +1430,6 @@
       "hash": "bedaddd6f19d84c8",
       "source": "{{count}} / {{max}} runs"
     },
-    "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio.": {
-      "hash": "2055fddbcf6d181c",
-      "source": "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio."
-    },
-    "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio.": {
-      "hash": "ac1de1eeec0b81f7",
-      "source": "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio."
-    },
     "{{count}} orphaned subjects": {
       "hash": "2a00d4ced1e6a293",
       "source": "{{count}} orphaned subjects"
@@ -22309,10 +22301,6 @@
     "{{count}} failed": {
       "hash": "4d0a375e62efdc3c",
       "source": "{{count}} failed"
-    },
-    "{{count}} file(s) not supported. Supported types: images, audio, {{formats}}.": {
-      "hash": "257128eac35e6ad8",
-      "source": "{{count}} file(s) not supported. Supported types: images, audio, {{formats}}."
     },
     "{{count}} files from your chats": {
       "hash": "b89a09caa693621e",
@@ -72485,6 +72473,18 @@
     "Open a private Main chat in your Personal Space to import history.": {
       "hash": "f255ea9d9348e4c7",
       "source": "Open a private Main chat in your Personal Space to import history."
+    },
+    "Not attached: {{files}}. To import chat history, open a private Main chat in your Personal Space.": {
+      "hash": "fdcc7042a2bb2cc6",
+      "source": "Not attached: {{files}}. To import chat history, open a private Main chat in your Personal Space."
+    },
+    "Not supported: {{files}}. Supported types: images, audio, {{formats}}.": {
+      "hash": "b79c1ef244027e5e",
+      "source": "Not supported: {{files}}. Supported types: images, audio, {{formats}}."
+    },
+    "Not supported: {{files}}. Supported types: images, audio, {{formats}}. To import chat history, open a private Main chat in your Personal Space.": {
+      "hash": "9ba4527f6e0d76d8",
+      "source": "Not supported: {{files}}. Supported types: images, audio, {{formats}}. To import chat history, open a private Main chat in your Personal Space."
     },
     "Open copy": {
       "hash": "2c6d8d9c7563f4cb",
