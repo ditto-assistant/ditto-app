@@ -235,6 +235,35 @@
 .studio-shell .files-surface .file-row-wrap .person-copy {
   min-width: 0;
 }
+/* A row that opens in place shows which way it is. */
+.studio-shell .files-surface .file-row-wrap > .file-row[aria-expanded] {
+  grid-template-columns: 36px minmax(0, 1fr) 16px;
+}
+.studio-shell
+  .files-surface
+  .file-row-wrap
+  > .file-row[aria-expanded]
+  > .brand-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  color: var(--app-muted);
+  transition: transform 140ms ease;
+}
+.studio-shell
+  .files-surface
+  .file-row-wrap
+  > .file-row.is-expanded
+  > .brand-icon {
+  transform: rotate(90deg);
+}
+.studio-shell
+  .files-surface
+  .file-list:not(.is-grid)
+  .file-row-wrap
+  > .file-row.is-nested {
+  padding-left: calc(var(--app-file-row-depth, 1) * 32px);
+}
 .studio-shell .file-location {
   display: flex;
   align-items: center;

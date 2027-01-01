@@ -1,5 +1,13 @@
 import { libraryThumbnailURL } from "./libraryThumbnail"
-import { For, Match, onSettled, Show, Switch } from "solid-js"
+import {
+  type Accessor,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
 import { createListMotion } from "../shell/listMotion"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -13,7 +21,11 @@ import {
 import { knownFileSize } from "@/components/files/fileSize"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { fileFolder, fileIdentity } from "@/lib/filePreferences"
-import type { FileCategory } from "@/components/files/filesState"
+import type {
+  FileCategory,
+  ProjectRow,
+  ProjectSummary,
+} from "@/components/files/filesState"
 import FileRowMenu from "@/components/files/FileRowMenu"
 import AppProjectMenu from "@/components/files/AppProjectMenu"
 import { msg, useT } from "@/i18n"
@@ -150,6 +162,27 @@ function artifactPreviewURL(artifact: AgentArtifact): string {
   return libraryThumbnailURL(artifact)
 }
 
+function asProject(row: ProjectRow): ProjectSummary | undefined {
+  return row.kind === "project" ? row.project : undefined
+}
+
+function asRuns(
+  row: ProjectRow
+): Extract<ProjectRow, { kind: "runs" }> | undefined {
+  return row.kind === "runs" ? row : undefined
+}
+
+/** Runs on one repository share its name, so a run is told by its time. */
+function runTitle(run: ProjectSummary): string {
+  const time = Date.parse(run.updatedAt || run.createdAt)
+  return Number.isFinite(time)
+    ? new Date(time).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : run.name
+}
+
 function emptyDescription(category: FileCategory): string {
   if (category === "recents")
     return "Files you open will appear here, newest first."
@@ -174,10 +207,16 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
     props.limit == null
       ? directory.artifacts()
       : directory.artifacts().slice(0, props.limit)
-  const projects = () =>
+  const projectRows = () =>
     props.limit == null
-      ? directory.projects()
-      : directory.projects().slice(0, props.limit)
+      ? directory.projectRows()
+      : directory.projectRows().slice(0, props.limit)
+  const [openRuns, setOpenRuns] = createSignal<ReadonlySet<string>>(new Set())
+  const toggleRuns = (key: string): void => {
+    const next = new Set(openRuns())
+    if (!next.delete(key)) next.add(key)
+    setOpenRuns(next)
+  }
   const stateClass = () => (isSidebar() ? "sidebar-state" : "directory-state")
 
   const createFile = (): void => {
@@ -188,12 +227,12 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
     directory.openArtifact(artifact)
     props.onNavigate?.()
   }
-  const openProject = async (
-    project: ReturnType<typeof projects>[number]
-  ): Promise<void> => {
+  const openProject = async (project: ProjectSummary): Promise<void> => {
     await directory.openProject(project)
     props.onNavigate?.()
   }
+
+  const rowCount = () => artifacts().length + projectRows().length
 
   const artifactDetail = (artifact: AgentArtifact): string =>
     directory.sort() === "size"
@@ -253,6 +292,84 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
     </For>
   )
 
+  const agentNames = (runs: readonly ProjectSummary[]): string => {
+    const names = new Set(
+      runs.map((run) => directory.agentDisplayName(run.agentId))
+    )
+    return names.size === 1 ? [...names][0] : ""
+  }
+
+  /** `run` is a row under its repository, named by when it ran. */
+  const projectRow = (project: Accessor<ProjectSummary>, run = false) => (
+    <FileDirectoryRow
+      class={isSidebar() ? "is-sidebar" : undefined}
+      depth={run ? 1 : undefined}
+      disabled={directory.openingProject() === project().projectDir}
+      icon="folder"
+      kind={project().projectType === "app" ? "APP" : "CODE"}
+      title={run ? runTitle(project()) : project().name}
+      detail={[
+        project().description,
+        `${project().fileCount} ${project().fileCount === 1 ? "file" : "files"}`,
+        directory.agentDisplayName(project().agentId),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      layoutKey={`project:${project().agentId}:${project().projectDir}`}
+      location={isSidebar() ? undefined : project().projectDir}
+      addedAt={project().createdAt}
+      onLocation={() => void openProject(project())}
+      actions={
+        isSidebar() ? undefined : (
+          <Show
+            when={
+              project().projectType === "app" && directory.canPublishProjects()
+            }
+            fallback={<span class="file-project-spacer" />}
+          >
+            <AppProjectMenu project={project()} />
+          </Show>
+        )
+      }
+      onClick={() => void openProject(project())}
+    />
+  )
+
+  const runsRow = (row: Accessor<Extract<ProjectRow, { kind: "runs" }>>) => {
+    const count = () =>
+      t(msg("{{count}} Ditto Code tasks"), { count: row().runs.length })
+    const open = () => openRuns().has(row().key)
+    return (
+      <>
+        <FileDirectoryRow
+          class={isSidebar() ? "is-sidebar" : undefined}
+          icon="folder"
+          kind="CODE"
+          title={row().name}
+          label={`${row().name}, ${count()}`}
+          detail={[count(), agentNames(row().runs)].filter(Boolean).join(" · ")}
+          expanded={open()}
+          layoutKey={row().key}
+          location={isSidebar() ? undefined : row().folder}
+          addedAt={row().runs[0].createdAt}
+          onLocation={() => toggleRuns(row().key)}
+          actions={
+            isSidebar() ? undefined : <span class="file-project-spacer" />
+          }
+          onClick={() => toggleRuns(row().key)}
+        />
+        <Show when={open()}>
+          <For
+            each={row().runs}
+            keyed={(run) => `${run.agentId}:${run.projectDir}`}
+          >
+            {(run) => projectRow(run, true)}
+          </For>
+        </Show>
+      </>
+    )
+  }
+
   const emptyReason = (): "filtered" | "search" | "empty" => {
     if (directory.query().trim()) return "search"
     if (directory.filtersActive()) return "filtered"
@@ -279,7 +396,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
         <p class="file-result-count" aria-live="polite" aria-atomic="true">
           {directory.categoryPending()
             ? "Loading files…"
-            : `${artifacts().length + projects().length}${directory.hasMoreFiles() ? "+" : ""} ${artifacts().length + projects().length === 1 && !directory.hasMoreFiles() ? "file" : "files"}${directory.filtersActive() ? " matching" : ""}`}
+            : `${rowCount()}${directory.hasMoreFiles() ? "+" : ""} ${rowCount() === 1 && !directory.hasMoreFiles() ? "file" : "files"}${directory.filtersActive() ? " matching" : ""}`}
         </p>
         <Show
           when={!directory.categoryEmpty() && directory.layout() === "list"}
@@ -388,46 +505,15 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
             </section>
           </Show>
         </Match>
-        <Match
-          when={
-            directory.category() === "projects" &&
-            (projects().length > 0 || artifacts().length > 0)
-          }
-        >
-          <For each={projects()}>
-            {(project) => (
-              <FileDirectoryRow
-                class={isSidebar() ? "is-sidebar" : undefined}
-                disabled={directory.openingProject() === project.projectDir}
-                icon="folder"
-                kind={project.projectType === "app" ? "APP" : "CODE"}
-                title={project.name}
-                detail={[
-                  project.description,
-                  `${project.fileCount} ${project.fileCount === 1 ? "file" : "files"}`,
-                  directory.agentDisplayName(project.agentId),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                layoutKey={`project:${project.agentId}:${project.projectDir}`}
-                location={isSidebar() ? undefined : project.projectDir}
-                addedAt={project.createdAt}
-                onLocation={() => void openProject(project)}
-                actions={
-                  isSidebar() ? undefined : (
-                    <Show
-                      when={
-                        project.projectType === "app" &&
-                        directory.canPublishProjects()
-                      }
-                      fallback={<span class="file-project-spacer" />}
-                    >
-                      <AppProjectMenu project={project} />
-                    </Show>
-                  )
-                }
-                onClick={() => void openProject(project)}
-              />
+        <Match when={directory.category() === "projects" && rowCount() > 0}>
+          <For each={projectRows()} keyed={(row) => row.key}>
+            {(row) => (
+              <Switch>
+                <Match when={asProject(row())}>
+                  {(project) => projectRow(project)}
+                </Match>
+                <Match when={asRuns(row())}>{(runs) => runsRow(runs)}</Match>
+              </Switch>
             )}
           </For>
           {fileRows(artifacts)}
@@ -453,6 +539,13 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
           isFetching={directory.loadingMoreFiles}
           fetchNext={directory.loadMoreFiles}
           label={t(msg("files"))}
+          loadLabel={t(msg("Load more files"))}
+          loadAriaLabel={t(msg("Load more files"))}
+          hideButtonWhileAuto
+          maxAutoPages={Infinity}
+          // Pages that add no rows must not run through the whole Library.
+          maxAutoPagesPerScroll={5}
+          resetKey={directory.listKey}
         />
       </Show>
       <Show
