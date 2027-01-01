@@ -97749,6 +97749,54 @@
     "Save only the agent details you changed": {
       "hash": "93f206394163bc5f",
       "source": "Save only the agent details you changed"
+    },
+    "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end.": {
+      "hash": "915439d5dba59f5f",
+      "source": "After sorting a spreadsheet or deleting a row, the value bar now shows the selected cell's value instead of stale text. Shift+arrow also extends the selection from its end."
+    },
+    "Holding Enter on a muted thread's controls no longer closes them unexpectedly.": {
+      "hash": "afb0bcf4889dd17a",
+      "source": "Holding Enter on a muted thread's controls no longer closes them unexpectedly."
+    },
+    "Keep Files and spreadsheets in sync": {
+      "hash": "6f685007163b38a0",
+      "source": "Keep Files and spreadsheets in sync"
+    },
+    "Keep muted thread controls open": {
+      "hash": "6dff3eae3a0ef686",
+      "source": "Keep muted thread controls open"
+    },
+    "Keep the Files bookmark list up to date": {
+      "hash": "de00710f3ebe5dc9",
+      "source": "Keep the Files bookmark list up to date"
+    },
+    "Opening a file no longer risks saving an empty or previous draft over it while its text is loading.": {
+      "hash": "951c094d8e95379e",
+      "source": "Opening a file no longer risks saving an empty or previous draft over it while its text is loading."
+    },
+    "See and manage chats more easily": {
+      "hash": "b056e55de6a65435",
+      "source": "See and manage chats more easily"
+    },
+    "See unread counts in the mobile chat menu": {
+      "hash": "8ec9bd70d06b0f51",
+      "source": "See unread counts in the mobile chat menu"
+    },
+    "Show the selected spreadsheet cell's current value": {
+      "hash": "f2986d05be49b12c",
+      "source": "Show the selected spreadsheet cell's current value"
+    },
+    "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items.": {
+      "hash": "2117e81ae3b5edc1",
+      "source": "The Files window now refreshes its bookmark list when bookmarks change, so it reflects your latest saved items."
+    },
+    "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention.": {
+      "hash": "4646f88837aaca8c",
+      "source": "The mobile chat menu now keeps the unread count visible, making it easier to spot conversations that need your attention."
+    },
+    "Wait for file text before autosaving": {
+      "hash": "6864d429db2a5fdd",
+      "source": "Wait for file text before autosaving"
     }
   }
 }
