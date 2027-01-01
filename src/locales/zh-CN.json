@@ -24714,5 +24714,7 @@
   "Skills were changed elsewhere": "技能已在其他位置更改",
   "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.": "自您打开此窗口后，以下内容也在其他位置被更改或删除：{{names}}。保存后将替换为您的版本。",
   "{{name}} (not in your version)": "{{name}}（不在您的版本中）",
-  "Couldn't save skills. Check your connection and try again.": "无法保存技能。请检查网络连接后重试。"
+  "Couldn't save skills. Check your connection and try again.": "无法保存技能。请检查网络连接后重试。",
+  "Left blank, this run uses the usual value: {{value}}": "留空时，本次运行将使用常用值：{{value}}",
+  "Choose…": "请选择…"
 }

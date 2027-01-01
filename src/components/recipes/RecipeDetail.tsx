@@ -17,6 +17,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onCleanup,
   onSettled,
@@ -1162,6 +1163,20 @@ function usualText(p: InputParam): string {
   return String(v)
 }
 
+/** Whether a plain field's text gives no answer: blank, or only commas. */
+function isBlankText(p: InputParam, raw: string): boolean {
+  return p.type === "array" ? /^[\s,]*$/.test(raw) : raw.trim() === ""
+}
+
+/**
+ * Whether the form asks for the input with a chat card's field. A number never
+ * is: a browser's number box hides text that isn't a number, so the form could
+ * not say what is wrong with it.
+ */
+function usesCardField(p: InputParam): boolean {
+  return isTypedInput(p) && p.type !== "number"
+}
+
 /**
  * RunInputsForm renders a typed form from the recipe's declared input_schema so a
  * manual run fills the same contract a scheduled/chat trigger does. Each field
@@ -1175,29 +1190,28 @@ export const RunInputsForm: Component<{
   onCancel: () => void
 }> = (props) => {
   const t = useT()
-  // Each field starts at its usual value, so a run as usual is one click.
-  const [values, setValues] = createSignal<Record<string, string>>(
-    Object.fromEntries(
-      props.params
-        .filter((p) => hasUsualValue(p))
-        .map((p) => [p.name, usualText(p)])
-    )
-  )
+  const formId = createUniqueId()
+  // Each field starts at its usual value, so a run as usual is one click. Only
+  // text the person changed is kept here (see `drafts` below).
+  const [values, setValues] = createSignal<Record<string, string>>({})
+  const textFor = (p: InputParam): string =>
+    values()[p.name] ?? (hasUsualValue(p) ? usualText(p) : "")
+  const setText = (p: InputParam, text: string) =>
+    setValues((v) => ({ ...v, [p.name]: text }))
 
   const coerce = (p: InputParam, raw: string): unknown => {
-    // Left blank or left as shown: the usual value itself, not the text the
-    // field showed it as (a list item with a comma would split in two).
-    if (hasUsualValue(p) && (raw.trim() === "" || raw === usualText(p)))
-      return p.default
+    // Left blank: the usual value if there is one (the field says so), else
+    // nothing, so a needed input still counts as missing.
+    if (isBlankText(p, raw)) return hasUsualValue(p) ? p.default : undefined
+    // Left as shown: the usual value itself, not the text the field showed it
+    // as (a list item with a comma would split in two).
+    if (hasUsualValue(p) && raw === usualText(p)) return p.default
     switch (p.type) {
       case "number":
-        return raw === "" ? undefined : Number(raw)
+        return Number(raw)
       case "boolean":
         return raw === "true"
       case "array":
-        // Left blank: nothing given, so a required list still counts as
-        // missing and an optional one leaves the backend's default alone.
-        if (raw.trim() === "") return undefined
         // A list of plain words reads as "a, b, c"; JSON still works.
         if (!raw.trim().startsWith("["))
           return raw
@@ -1211,7 +1225,7 @@ export const RunInputsForm: Component<{
         }
       case "object":
         try {
-          return raw ? JSON.parse(raw) : undefined
+          return JSON.parse(raw)
         } catch {
           return raw
         }
@@ -1239,18 +1253,65 @@ export const RunInputsForm: Component<{
       },
     }))
   const needed = (p: InputParam) => p.required && !hasUsualValue(p)
-  const typedError = (p: InputParam): string | undefined => {
+  const tooLow = (p: InputParam) =>
+    t(msg("Use {{min}} or more."), { min: p.min ?? 0 })
+  const tooHigh = (p: InputParam) =>
+    t(msg("Use {{max}} or less."), { max: p.max ?? 0 })
+  const fieldError = (p: InputParam): string | undefined => {
+    if (!usesCardField(p)) {
+      // Sent as it is, text that isn't a number would count as no answer and
+      // the run would use the usual value without a word.
+      if (p.type !== "number" || isBlankText(p, textFor(p))) return undefined
+      const n = Number(textFor(p))
+      if (!Number.isFinite(n))
+        return t(msg("Use a number here, like 10 or 2.5."))
+      if (p.min !== undefined && n < p.min) return tooLow(p)
+      if (p.max !== undefined && n > p.max) return tooHigh(p)
+      return undefined
+    }
     switch (typedProblem(p, draftFor(p), needed(p))) {
       case "otherEmpty":
         return t(msg("Say what the other answer is, or pick a listed one."))
       case "tooLow":
-        return t(msg("Use {{min}} or more."), { min: p.min ?? 0 })
+        return tooLow(p)
       case "tooHigh":
-        return t(msg("Use {{max}} or less."), { max: p.max ?? 0 })
+        return tooHigh(p)
       default:
         // Nothing given yet is said once, under the form.
         return undefined
     }
+  }
+
+  /** The usual value in the words the field uses for it. */
+  const usualWords = (p: InputParam): string => {
+    if (typeof p.default === "boolean")
+      return p.default ? t(msg("Yes")) : t(msg("No"))
+    // The date box shows a day the browser's own way, so this does too.
+    if (p.kind === "date" && typeof p.default === "string") {
+      const day = new Date(`${p.default}T00:00:00Z`)
+      return Number.isNaN(day.getTime())
+        ? p.default
+        : day.toLocaleDateString(undefined, { timeZone: "UTC" })
+    }
+    if (!p.options?.length) return usualText(p)
+    const label = (v: unknown) =>
+      p.options?.find((o) => o.value === v)?.label?.trim() || String(v)
+    return Array.isArray(p.default)
+      ? p.default.map(label).join(", ")
+      : label(p.default)
+  }
+  // A blank answer runs with the usual value, as it does for a scheduled run
+  // or one started in chat. The form says so, or a cleared answer would seem
+  // to come back by itself.
+  const blankNote = (p: InputParam): string | undefined => {
+    if (!hasUsualValue(p) || fieldError(p) !== undefined) return undefined
+    const blank = usesCardField(p)
+      ? typedAnswer(p, draftFor(p)) === undefined
+      : isBlankText(p, textFor(p))
+    if (!blank) return undefined
+    return t(msg("Left blank, this run uses the usual value: {{value}}"), {
+      value: usualWords(p),
+    })
   }
 
   // Values actually sent: anything left blank is omitted so the backend applies
@@ -1258,15 +1319,15 @@ export const RunInputsForm: Component<{
   const resolved = createMemo(() => {
     const out: Record<string, unknown> = {}
     for (const p of props.params) {
-      const v = isTypedInput(p)
+      const v = usesCardField(p)
         ? typedAnswer(p, draftFor(p))
-        : coerce(p, values()[p.name] ?? "")
+        : coerce(p, textFor(p))
       if (v !== undefined && v !== "") out[p.name] = v
     }
     return out
   })
   const hasFieldErrors = createMemo(() =>
-    props.params.some((p) => isTypedInput(p) && typedError(p) !== undefined)
+    props.params.some((p) => fieldError(p) !== undefined)
   )
 
   // A required param with no value AND no default would be rejected by the
@@ -1302,7 +1363,7 @@ export const RunInputsForm: Component<{
   return (
     // `novalidate`: the form says itself what is missing or out of range.
     <form
-      class={cardBox}
+      class={cn(cardBox, "workflow-run-inputs")}
       novalidate
       onSubmit={submit}
       onKeyDown={(event) => {
@@ -1323,80 +1384,125 @@ export const RunInputsForm: Component<{
         {/* By name: the fetched workflow replaces the list row this can open
             from, and the field being typed in must stay. */}
         <For each={props.params} keyed={(p) => p.name}>
-          {(p) => (
-            <Show
-              when={!isTypedInput(p())}
-              fallback={
-                <GenUIField
-                  input={toGenUIInput(p(), { required: needed(p()) })}
-                  values={draftFor(p()).values}
-                  otherText={draftFor(p()).otherText}
-                  error={typedError(p())}
-                  disabled={props.pending}
-                  onChange={(values) => setDraft(p(), { values })}
-                  onOtherChange={(otherText) => setDraft(p(), { otherText })}
-                />
-              }
-            >
-              <label class={fieldStack}>
-                <span class={fieldLabel}>
-                  {inputLabel(p())}
-                  {/* Only an input with nothing to start from asks for one. */}
-                  <Show when={p().required && !hasUsualValue(p())}>
-                    <span class="ml-1 font-normal text-muted-foreground">
-                      <T>(needed)</T>
-                    </span>
-                  </Show>
-                </span>
-                <Show
-                  when={p().type === "boolean"}
-                  fallback={
-                    <Input
-                      class="min-h-11 md:min-h-9"
-                      placeholder={
-                        p().type === "object"
-                          ? "JSON"
-                          : p().type === "array"
-                            ? t(msg("Separate with commas"))
-                            : ""
-                      }
-                      value={values()[p().name] ?? ""}
-                      onInput={(e) =>
-                        setValues((v) => ({
-                          ...v,
-                          [p().name]: e.currentTarget.value,
-                        }))
-                      }
-                    />
-                  }
-                >
-                  <select
-                    data-slot="input"
-                    class={fieldControl}
-                    value={values()[p().name] ?? "false"}
-                    onChange={(e) =>
-                      setValues((v) => ({
-                        ...v,
-                        [p().name]: e.currentTarget.value,
-                      }))
+          {(p) => {
+            const id = () => `${formId}-${p().name}`
+            const describedBy = () =>
+              [
+                fieldError(p()) ? `${id()}-error` : "",
+                p().description ? `${id()}-help` : "",
+                blankNote(p()) ? `${id()}-note` : "",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            return (
+              <Show
+                when={!usesCardField(p())}
+                fallback={
+                  <GenUIField
+                    input={toGenUIInput(p(), { required: needed(p()) })}
+                    values={draftFor(p()).values}
+                    otherText={draftFor(p()).otherText}
+                    error={fieldError(p())}
+                    note={blankNote(p())}
+                    requiredText={t(msg("(needed)"))}
+                    disabled={props.pending}
+                    onChange={(values) => setDraft(p(), { values })}
+                    onOtherChange={(otherText) => setDraft(p(), { otherText })}
+                  />
+                }
+              >
+                <div class={fieldStack}>
+                  <label for={id()} class={fieldLabel}>
+                    {inputLabel(p())}
+                    {/* Only an input with nothing to start from asks for one. */}
+                    <Show when={needed(p())}>
+                      <span class="ml-1 font-normal text-muted-foreground">
+                        <T>(needed)</T>
+                      </span>
+                    </Show>
+                  </label>
+                  <Show
+                    when={p().type === "boolean"}
+                    fallback={
+                      <Input
+                        id={id()}
+                        class="min-h-11 md:min-h-9"
+                        placeholder={
+                          p().type === "object"
+                            ? "JSON"
+                            : p().type === "array"
+                              ? t(msg("Separate with commas"))
+                              : ""
+                        }
+                        value={textFor(p())}
+                        aria-invalid={fieldError(p()) ? "true" : undefined}
+                        aria-describedby={describedBy()}
+                        onInput={(e) => setText(p(), e.currentTarget.value)}
+                      />
                     }
                   >
-                    <option class="bg-background text-foreground" value="false">
-                      {t(msg("No"))}
-                    </option>
-                    <option class="bg-background text-foreground" value="true">
-                      {t(msg("Yes"))}
-                    </option>
-                  </select>
-                </Show>
-                {/* Label, control, then the helper: the same order as every
+                    <select
+                      id={id()}
+                      data-slot="input"
+                      class={fieldControl}
+                      value={textFor(p())}
+                      aria-describedby={describedBy()}
+                      onChange={(e) => setText(p(), e.currentTarget.value)}
+                    >
+                      {/* With nothing to start from, it starts unanswered. */}
+                      <Show when={!hasUsualValue(p())}>
+                        <option
+                          class="bg-background text-foreground"
+                          value=""
+                          selected={textFor(p()) === ""}
+                        >
+                          {t(msg("Choose…"))}
+                        </option>
+                      </Show>
+                      <option
+                        class="bg-background text-foreground"
+                        value="false"
+                        selected={textFor(p()) === "false"}
+                      >
+                        {t(msg("No"))}
+                      </option>
+                      <option
+                        class="bg-background text-foreground"
+                        value="true"
+                        selected={textFor(p()) === "true"}
+                      >
+                        {t(msg("Yes"))}
+                      </option>
+                    </select>
+                  </Show>
+                  {/* Label, control, then the helper: the same order as every
                   other workflow form. */}
-                <Show when={p().description}>
-                  <span class={helperText}>{p().description}</span>
-                </Show>
-              </label>
-            </Show>
-          )}
+                  <Show when={p().description}>
+                    <span id={`${id()}-help`} class={helperText}>
+                      {p().description}
+                    </span>
+                  </Show>
+                  <Show when={blankNote(p())}>
+                    <span
+                      id={`${id()}-note`}
+                      class={cn(helperText, "break-words")}
+                    >
+                      {blankNote(p())}
+                    </span>
+                  </Show>
+                  <Show when={fieldError(p())}>
+                    <span
+                      id={`${id()}-error`}
+                      class="text-xs font-semibold text-destructive"
+                      role="alert"
+                    >
+                      {fieldError(p())}
+                    </span>
+                  </Show>
+                </div>
+              </Show>
+            )
+          }}
         </For>
       </div>
       <Show when={missingRequired().length > 0}>

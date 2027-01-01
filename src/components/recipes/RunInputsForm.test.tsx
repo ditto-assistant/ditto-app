@@ -239,6 +239,138 @@ describe("RunInputsForm", () => {
     expect(onRun).toHaveBeenCalledWith({ tone: "brief", depth: "deep" })
   })
 
+  const input = (over: Partial<InputParam>): InputParam => ({
+    name: "x",
+    label: "Amount",
+    type: "string",
+    required: false,
+    description: "",
+    ...over,
+  })
+  const open = (list: InputParam[]) => {
+    const onRun = vi.fn()
+    const { container } = render(() => (
+      <RunInputsForm
+        params={list}
+        pending={false}
+        onRun={onRun}
+        onCancel={() => {}}
+      />
+    ))
+    flush()
+    return { onRun, form: container.querySelector("form")! }
+  }
+  const type = (label: string, value: string) => {
+    fireEvent.input(screen.getByLabelText(label), { target: { value } })
+    flush()
+  }
+
+  // DITTO-5251: the run used the usual value without a word.
+  it.each([
+    ["with a usual value", { default: 2.5 }],
+    ["without a usual value", {}],
+    ["saved with the number kind", { kind: "number" as const, default: 2.5 }],
+  ])("refuses text that isn't a number, %s", (_, over) => {
+    const { onRun, form } = open([input({ type: "number", ...over })])
+    type("Amount", "10,5 km")
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Use a number here, like 10 or 2.5."
+    )
+    expect(screen.getByLabelText("Amount")).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    )
+    fireEvent.submit(form)
+    expect(onRun).not.toHaveBeenCalled()
+
+    type("Amount", "10.5")
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.submit(form)
+    expect(onRun).toHaveBeenCalledExactlyOnceWith({ x: 10.5 })
+  })
+
+  it("keeps a number inside its bounds", () => {
+    const { onRun, form } = open([input({ type: "number", min: 1, max: 5 })])
+    type("Amount", "9")
+    expect(screen.getByRole("alert").textContent).toBe("Use 5 or less.")
+    fireEvent.submit(form)
+    expect(onRun).not.toHaveBeenCalled()
+  })
+
+  // DITTO-5252: cleared answers came back without a word.
+  it("says which usual value a cleared answer runs with", () => {
+    const { onRun, form } = open([
+      input({ name: "n", type: "number", default: 2.5 }),
+      input({ name: "l", label: "List", type: "array", default: ["a", "b"] }),
+      input({
+        name: "c",
+        label: "Color",
+        kind: "select",
+        options: [
+          { value: "r", label: "Red" },
+          { value: "b", label: "Blue" },
+        ],
+        default: "b",
+      }),
+      input({
+        name: "m",
+        label: "Several",
+        type: "array",
+        kind: "multiselect",
+        options: [{ value: "One" }, { value: "Two" }],
+        default: ["One"],
+      }),
+    ])
+    expect(screen.queryByText(/Left blank/)).toBeNull()
+    type("Amount", "")
+    type("List", " , ")
+    fireEvent.click(screen.getByRole("radio", { name: "Blue" }))
+    flush()
+    fireEvent.click(screen.getByRole("checkbox", { name: "One" }))
+    flush()
+    expect(
+      screen
+        .getAllByText(/Left blank/)
+        .map((e) => e.textContent?.split(": ")[1])
+    ).toEqual(["2.5", "a, b", "Blue", "One"])
+    const described = screen
+      .getByLabelText("Amount")
+      .getAttribute("aria-describedby")!
+    expect(document.getElementById(described)?.textContent).toMatch(/2\.5$/)
+    fireEvent.submit(form)
+    // The same values a scheduled run gives a missing answer.
+    expect(onRun.mock.calls[0][0]).toMatchObject({ n: 2.5, l: ["a", "b"] })
+    expect(onRun.mock.calls[0][0]).not.toHaveProperty("c")
+    expect(onRun.mock.calls[0][0]).not.toHaveProperty("m")
+  })
+
+  it("lets a yes or no stay unanswered, and asks for a needed one", () => {
+    const { onRun, form } = open([input({ type: "boolean" })])
+    const select = screen.getByLabelText<HTMLSelectElement>("Amount")
+    expect(select.value).toBe("")
+    fireEvent.submit(form)
+    expect(onRun).toHaveBeenLastCalledWith({})
+    fireEvent.change(select, { target: { value: "false" } })
+    flush()
+    fireEvent.submit(form)
+    expect(onRun).toHaveBeenLastCalledWith({ x: false })
+  })
+
+  it("does not run with a needed yes or no unanswered", () => {
+    const { onRun, form } = open([input({ type: "boolean", required: true })])
+    fireEvent.submit(form)
+    expect(onRun).not.toHaveBeenCalled()
+  })
+
+  it("starts a yes or no at its usual value", () => {
+    const { onRun, form } = open([input({ type: "boolean", default: true })])
+    const select = screen.getByLabelText<HTMLSelectElement>("Amount")
+    expect(select.value).toBe("true")
+    expect(select.options).toHaveLength(2)
+    fireEvent.submit(form)
+    expect(onRun).toHaveBeenCalledWith({ x: true })
+  })
+
   // DITTO-5129: the form ignored the keyboard.
   describe("from the keyboard", () => {
     const field = () => screen.getByLabelText<HTMLInputElement>(/Repository/)

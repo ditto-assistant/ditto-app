@@ -43,6 +43,10 @@ type FieldProps = {
   /** Marks the answer as needed (aria-invalid) without an error line: a
    *  required question left blank, named by the summary beside Save. */
   invalid?: boolean
+  /** What a blank answer means here, said under the field. */
+  note?: string
+  /** Words that mark a required field in place of the star. */
+  requiredText?: string
   disabled?: boolean
   onChange: (next: string[]) => void
   onOtherChange: (next: string) => void
@@ -293,8 +297,13 @@ export const GenUIField: Component<FieldProps> = (props) => {
   const fieldId = () => `gen-ui-field-${props.input.id}`
   const errorId = () => `${fieldId()}-error`
   const helpId = () => `${fieldId()}-help`
+  const noteId = () => `${fieldId()}-note`
   const describedBy = () =>
-    [props.error ? errorId() : "", props.input.help ? helpId() : ""]
+    [
+      props.error ? errorId() : "",
+      props.input.help ? helpId() : "",
+      props.note ? noteId() : "",
+    ]
       .filter(Boolean)
       .join(" ") || undefined
   const control = createMemo<GenUIControl>(() =>
@@ -351,7 +360,12 @@ export const GenUIField: Component<FieldProps> = (props) => {
           <label for={fieldId()}>
             {props.input.label}
             <Show when={props.input.required}>
-              <span aria-hidden="true"> *</span>
+              <Show
+                when={props.requiredText}
+                fallback={<span aria-hidden="true"> *</span>}
+              >
+                <span class="gen-ui-required-text"> {props.requiredText}</span>
+              </Show>
             </Show>
           </label>
         }
@@ -359,10 +373,19 @@ export const GenUIField: Component<FieldProps> = (props) => {
         <span class="gen-ui-field-label" id={`${fieldId()}-label`}>
           {props.input.label}
           <Show when={props.input.required}>
-            <span aria-hidden="true"> *</span>
-            {/* A group of buttons has no `required` to set, and the star is
-                for the eye only: say it in the group's name. */}
-            <span class="sr-only"> (required)</span>
+            <Show
+              when={props.requiredText}
+              fallback={
+                <>
+                  <span aria-hidden="true"> *</span>
+                  {/* A group of buttons has no `required` to set, and the star
+                      is for the eye only: say it in the group's name. */}
+                  <span class="sr-only"> (required)</span>
+                </>
+              }
+            >
+              <span class="gen-ui-required-text"> {props.requiredText}</span>
+            </Show>
           </Show>
         </span>
       </Show>
@@ -558,6 +581,9 @@ export const GenUIField: Component<FieldProps> = (props) => {
 
       <Show when={props.input.help}>
         <small id={helpId()}>{props.input.help}</small>
+      </Show>
+      <Show when={props.note}>
+        <small id={noteId()}>{props.note}</small>
       </Show>
       <Show when={props.error}>
         <small id={errorId()} class="gen-ui-field-error" role="alert">

@@ -24714,5 +24714,7 @@
   "Skills were changed elsewhere": "スキルが別の場所で変更されました",
   "Since you opened this window, these were also changed or removed somewhere else: {{names}}. Saving replaces that with your version.": "このウィンドウを開いてから、別の場所でも次のスキルが変更または削除されました: {{names}}。保存すると、あなたの内容に置き換えられます。",
   "{{name}} (not in your version)": "{{name}}（あなたの内容にはありません）",
-  "Couldn't save skills. Check your connection and try again.": "スキルを保存できませんでした。接続を確認して、もう一度お試しください。"
+  "Couldn't save skills. Check your connection and try again.": "スキルを保存できませんでした。接続を確認して、もう一度お試しください。",
+  "Left blank, this run uses the usual value: {{value}}": "空欄の場合、この実行では通常の値を使います: {{value}}",
+  "Choose…": "選択…"
 }
