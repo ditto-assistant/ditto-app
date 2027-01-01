@@ -97,6 +97,65 @@ function subsequenceSpread(query: string, target: string): number | null {
   return null
 }
 
+/**
+ * How well `query` (normalized) names `name` with a slip of the fingers in it:
+ * "chorm" for Google Chrome. 0 when that is too much of a guess.
+ *
+ * Above letters found here and there, and below a NAMED_SCORE even when it is
+ * what gets opened most, so a sentence stays a prompt.
+ */
+export function typoScore(query: string, name: string): number {
+  if (query.length < 4 || query.length > MAX_LEARNED_QUERY) return 0
+  const slips = query.length < 8 ? 1 : 2
+  const words = normalizeQuery(name.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"))
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  let best = 0
+  for (let word = 0; word < words.length; word++) {
+    const rest = words.slice(word).join(" ")
+    const swapped = query[0] === rest[1] && query[1] === rest[0]
+    // The first letter is rarely wrong, and "motion" is not Notion.
+    if (query[0] !== rest[0] && !swapped) continue
+    const typed = slipsIn(query, rest)
+    if (typed.slips > slips) continue
+    // Four letters are one letter away from too many words: "test", "text".
+    if (query.length === 4 && !typed.onlySwaps) continue
+    best = Math.max(best, typed.slips > 1 ? 410 : 440)
+  }
+  return best
+}
+
+/**
+ * The fewest slips (a letter wrong, missing, extra, or two swapped) that turn
+ * `query` into the start of `target`, and whether swaps alone do it.
+ */
+function slipsIn(query: string, target: string) {
+  const width = Math.min(target.length, query.length + 2)
+  let before: number[] = []
+  let above = Array.from({ length: width + 1 }, (_, i) => i)
+  for (let i = 1; i <= query.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= width; j++) {
+      const wrong = query[i - 1] === target[j - 1] ? 0 : 1
+      row[j] = Math.min(above[j] + 1, row[j - 1] + 1, above[j - 1] + wrong)
+      if (
+        i > 1 &&
+        j > 1 &&
+        query[i - 1] === target[j - 2] &&
+        query[i - 2] === target[j - 1]
+      )
+        row[j] = Math.min(row[j], before[j - 2] + 1)
+    }
+    before = above
+    above = row
+  }
+  const letters = (text: string) => [...text].sort().join("")
+  return {
+    slips: Math.min(...above),
+    onlySwaps: letters(query) === letters(target.slice(0, query.length)),
+  }
+}
+
 export function decayed(entry: UsageEntry | undefined, now: number): number {
   if (!entry) return 0
   const age = Math.max(0, now - entry.at)
@@ -173,9 +232,14 @@ function rank<T>(
   limit: number
 ): Ranked<T>[] {
   const ranked: Ranked<T>[] = []
-  for (const item of items) {
+  const spelled = items.map((item) => matchScore(query, read(item).name))
+  // Something is named exactly that, so it was no slip.
+  const meant = spelled.some((match) => match >= NAMED_SCORE)
+  for (const [index, item] of items.entries()) {
     const { key, name, used } = read(item)
-    const match = matchScore(query, name)
+    const match = meant
+      ? spelled[index]
+      : Math.max(spelled[index], typoScore(query, name))
     if (match === 0) continue
     ranked.push({
       item,
