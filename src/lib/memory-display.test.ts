@@ -4,6 +4,7 @@ import {
   connectorMemoryDisplay,
   memoryExcerpt,
   memorySearchDisplay,
+  memorySourceDisplay,
 } from "./memory-display"
 
 const envelope = (body: string, sender = "Maya Chen"): Memory => ({
@@ -160,5 +161,41 @@ describe("connector memory display", () => {
     expect(excerpt).toContain("Pricing includes unlimited seats")
     expect(excerpt).toMatch(/^…/)
     expect(excerpt.length).toBeLessThanOrEqual(162)
+  })
+})
+
+describe("where a memory came from", () => {
+  const record = JSON.stringify({
+    v: 1,
+    kind: "chat",
+    requestedModel: "ditto-auto",
+  })
+  it.each([
+    ["inference:ditto-code", record, "Ditto Code"],
+    ["inference:ditto-code-1a2b3c4d", ` ${record}`, "Ditto Code"],
+    ["claude-code", "project website", "Claude Code · project website"],
+    // Starts like JSON but is a person's own words.
+    ["cursor", "[draft] launch notes", "Cursor · [draft] launch notes"],
+    ["chat:slack:channel", "#pricing", "Slack · #pricing"],
+    ["mcp", "Research", "Research"],
+    ["ditto", undefined, ""],
+    [undefined, undefined, ""],
+  ])("shows %s in words", (source, sourceContext, shown) => {
+    const memory: Memory = {
+      id: "origin",
+      timestamp: new Date(),
+      source,
+      sourceContext,
+      input: [{ type: "text", content: "Hello" }],
+    }
+    expect(memorySearchDisplay(memory).metadata).toBe(shown)
+    expect(memory.sourceContext).toBe(sourceContext)
+  })
+
+  it("still names an imported memory where there is no heading", () => {
+    expect(memorySourceDisplay({ source: "mcp" })).toEqual({
+      source: "Imported memory",
+      context: "",
+    })
   })
 })

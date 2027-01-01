@@ -11,7 +11,10 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { msg, T, useT } from "@/i18n"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { getMemoryText } from "@/lib/memory-utils"
-import { connectorMemoryDisplay } from "@/lib/memory-display"
+import {
+  connectorMemoryDisplay,
+  memorySourceDisplay,
+} from "@/lib/memory-display"
 import { requestChatMessage } from "../workflows/workflowQuestionNavigation"
 import ChatMessage from "../chat-message/ChatMessage"
 import {
@@ -38,6 +41,12 @@ export default function MemoryNodeModal() {
     const memory = nodeData()
     return memory ? connectorMemoryDisplay(memory) : null
   })
+  const origin = createMemo(() => memorySourceDisplay(nodeData() ?? {}))
+  const sourceLabel = () => {
+    const label = connector()?.provider ?? origin().source
+    return label === "Imported memory" ? t(msg("Imported memory")) : label
+  }
+  const sourceContext = () => connector()?.conversation || origin().context
 
   // Clears both the context and the store.
   const closeMemory = () => {
@@ -123,21 +132,19 @@ export default function MemoryNodeModal() {
                       </div>
                     )}
                   </Show>
-                  <Show when={data().source}>
+                  <Show when={sourceLabel() || sourceContext()}>
                     <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground">
                       <span class="font-medium text-foreground/70">
                         <T>Source</T>
                       </span>
-                      <span class="break-all">
-                        {connector()?.provider ?? data().source}
-                      </span>
-                      <Show
-                        when={connector()?.conversation || data().sourceContext}
-                      >
-                        <span class="opacity-50">·</span>
-                        <span class="break-all">
-                          {connector()?.conversation ?? data().sourceContext}
-                        </span>
+                      <Show when={sourceLabel()}>
+                        <span class="break-all">{sourceLabel()}</span>
+                      </Show>
+                      <Show when={sourceContext()}>
+                        <Show when={sourceLabel()}>
+                          <span class="opacity-50">·</span>
+                        </Show>
+                        <span class="break-all">{sourceContext()}</span>
                       </Show>
                       <Show when={connector()?.timestamp}>
                         <span class="opacity-50">·</span>

@@ -1,3 +1,4 @@
+import { formatMemorySource } from "@/components/chat-message/memory-result-preview"
 import type { ContentV2, Memory } from "@/types/memory"
 import {
   type ConnectorPlatform,
@@ -107,6 +108,36 @@ export function connectorMemoryDisplay(
   }
 }
 
+const isJSONDocument = (text: string): boolean => {
+  if (!/^\s*[{[]/.test(text)) return false
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Where a memory came from, in words. `source` is stored as a code
+ * ("inference:ditto-code", "chat:slack:channel") and Router turns keep a JSON
+ * record in `sourceContext`; neither is for reading. Both are empty when they
+ * say nothing to a person.
+ */
+export function memorySourceDisplay(
+  memory: Pick<Memory, "source" | "sourceContext">
+): { source: string; context: string } {
+  const connector = parseConnectorSource(memory.source)
+  const label = connector
+    ? PLATFORM_LABEL[connector.platform]
+    : formatMemorySource(memory.source)
+  const context = memory.sourceContext?.trim() ?? ""
+  return {
+    source: label === "Conversation" ? "" : label,
+    context: isJSONDocument(context) ? "" : context,
+  }
+}
+
 /** Show the matched words in a long body rather than always its first line. */
 export function memoryExcerpt(text: string, query = "", limit = 160): string {
   const normalized = text.replace(/\s+/g, " ").trim()
@@ -124,6 +155,7 @@ export function memoryExcerpt(text: string, query = "", limit = 160): string {
 
 export function memorySearchDisplay(memory: Memory, query = "") {
   const connector = connectorMemoryDisplay(memory)
+  const origin = memorySourceDisplay(memory)
   const prompt = textFromParts(memory.input)
   const response = textFromParts(memory.output)
   const bodies = connector
@@ -156,6 +188,12 @@ export function memorySearchDisplay(memory: Memory, query = "") {
       ? [connector.provider, connector.conversation, senders]
           .filter(Boolean)
           .join(" · ")
-      : [memory.source, memory.sourceContext].filter(Boolean).join(" · "),
+      : [
+          // The generic word only repeats the section's own heading.
+          origin.source === "Imported memory" ? "" : origin.source,
+          origin.context,
+        ]
+          .filter(Boolean)
+          .join(" · "),
   }
 }

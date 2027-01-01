@@ -141,7 +141,11 @@ export function formatMemoryDate(value: string | undefined): string {
 }
 
 export function formatMemorySource(value: string | undefined): string {
+  // A Router endpoint's memories are stored under "inference:<slug>", and the
+  // built-in endpoint's slug in a Space ends in a hash. Neither is a name.
   const source = cleanMemoryText(value)
+    .replace(/^inference:\s*/i, "")
+    .replace(/^(ditto-code)-[0-9a-f]{8}$/i, "$1")
   if (!source || looksLikeIdentifier(source)) return "Conversation"
 
   const normalized = source.toLowerCase()
