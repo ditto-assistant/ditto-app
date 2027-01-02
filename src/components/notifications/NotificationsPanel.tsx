@@ -1518,6 +1518,14 @@ export const NotificationList: Component<{
     const revision = getNotificationScopeRevision()
     const detailId = createUniqueId()
     const previewId = createUniqueId()
+    const title = () =>
+      closedWorkflowRequest(entry())
+        ? t(msg("Workflow run"))
+        : notificationTitle(entry(), t)
+    const content = () =>
+      closedWorkflowRequest(entry())
+        ? undefined
+        : getNotificationContent(entry().id)
     const expanded = () => !!entry().error && expandedErrorId() === entry().id
     return (
       <li
@@ -1575,19 +1583,14 @@ export const NotificationList: Component<{
             />
           </span>
           <span class="notification-copy">
-            <strong>
-              {closedWorkflowRequest(entry())
-                ? t(msg("Workflow run"))
-                : (getNotificationContent(entry().id)?.title ??
-                  notificationTitle(entry(), t))}
-            </strong>
+            <strong>{content()?.title ?? title()}</strong>
             <Show when={!expanded()}>
               <span id={previewId}>
                 <NotificationPreview
                   text={
                     closedWorkflowRequest(entry())
                       ? historicalWorkflowName(entry())
-                      : (getNotificationContent(entry().id)?.description ??
+                      : (content()?.description ??
                         replyNotificationText(
                           entry(),
                           notificationPreviewText(entry()),
@@ -1709,7 +1712,7 @@ export const NotificationList: Component<{
             class="notification-dismiss"
             disabled={isNotificationPending(entry().id)}
             aria-label={t(msg("Dismiss: {{title}}"), {
-              title: notificationTitle(entry(), t),
+              title: title(),
             })}
             aria-describedby={expanded() ? undefined : previewId}
             onClick={(event) => {
