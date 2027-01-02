@@ -3670,20 +3670,24 @@ describe("FilesDirectory", () => {
             at("a", "messages/a94694ee-17c/output-5/screenshot.png"),
             at("b", "chat-attachments/slack/0123456789abcdef-photo.png"),
             at("c", "instagram-media/upload/0123456789abcdef-photo.png"),
-            at("d", "canva-carousels/launch/abc/slide-01.png"),
-            at("e", "meetings/meeting-42.mp4"),
+            at("d", "canva-carousels/launch/url-0123456789abcdef/slide-01.png"),
+            at(
+              "e",
+              "meetings/meeting-5641c4ac-0000-4000-8000-000000000000.mp4"
+            ),
             at("f", "browser/bx_1-1735790000000000000-0.png"),
             at("g", "workbooks/5641c4ac-0000-4000-8000-000000000000.md"),
             // The same words, as a person's own folders.
-            at("h", "meetings/Notes.md"),
+            at("h", "meetings/meeting-agenda.md"),
             at("i", "messages/Draft.md"),
-            at("j", "workbooks/Budget.md"),
+            at("j", "workbooks/quarterly-budget-summary.md"),
+            at("k", "canva-carousels/notes.md"),
           ],
         },
       ]
       mocks.feed.bump()
       flush()
-      const named = ["meetings", "messages", "workbooks"]
+      const named = ["canva-carousels", "meetings", "messages", "workbooks"]
       expect(directory.ownFolders()).toEqual(
         named.map((path) => ({ path, count: 1 }))
       )
