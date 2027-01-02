@@ -2102,6 +2102,27 @@ describe("ThreadProvider", () => {
     }
   )
 
+  it("remembers only successful local archives until restore or graph reset", async () => {
+    const threads = renderThreadProvider()
+    threadMocks.fetchWithDittoHeaders.mockResolvedValueOnce({ ok: false })
+    await expect(
+      threads().updateThread("filed", { status: "archived" })
+    ).rejects.toThrow()
+    expect(threads().isLocallyArchived("filed")).toBe(false)
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    })
+    await threads().updateThread("filed", { status: "archived" })
+    expect(threads().isLocallyArchived("filed")).toBe(true)
+    await threads().updateThread("filed", { status: "active" })
+    expect(threads().isLocallyArchived("filed")).toBe(false)
+    await threads().updateThread("filed", { status: "archived" })
+    threadMocks.resetGraphState()
+    flush()
+    expect(threads().isLocallyArchived("filed")).toBe(false)
+  })
+
   it("prunes a registered search row once it is deleted or archived", async () => {
     threadMocks.fetchWithDittoHeaders.mockResolvedValue({
       ok: true,
