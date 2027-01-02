@@ -101017,6 +101017,30 @@
     "When you double-click a remove button in a list, Ditto now ignores the second click so it won't remove the next item that moves into its place.": {
       "hash": "1cae18490ebf1fca",
       "source": "When you double-click a remove button in a list, Ditto now ignores the second click so it won't remove the next item that moves into its place."
+    },
+    "Clicking Try it now avoids triggering another control when the page scrolls to the report, including on a double-click.": {
+      "hash": "94dc3faa6d989668",
+      "source": "Clicking Try it now avoids triggering another control when the page scrolls to the report, including on a double-click."
+    },
+    "Holding Enter while retrying an Edit agent no longer cancels the retry.": {
+      "hash": "15fcb1749ea509cb",
+      "source": "Holding Enter while retrying an Edit agent no longer cancels the retry."
+    },
+    "Keep Enter from canceling an Edit agent retry": {
+      "hash": "d3d8e93cc25cfe22",
+      "source": "Keep Enter from canceling an Edit agent retry"
+    },
+    "Prevent extra actions after clicking Try it": {
+      "hash": "5cb36270d3ba8316",
+      "source": "Prevent extra actions after clicking Try it"
+    },
+    "Retry agent edits reliably": {
+      "hash": "afa1d65a0751ae32",
+      "source": "Retry agent edits reliably"
+    },
+    "Use Try it with confidence": {
+      "hash": "d5808923b2c687c3",
+      "source": "Use Try it with confidence"
     }
   }
 }

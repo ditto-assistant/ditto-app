@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Try it with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent extra actions after clicking Try it",
+          "description": "Clicking Try it now avoids triggering another control when the page scrolls to the report, including on a double-click."
+        }
+      ]
+    }
+  ]
+}

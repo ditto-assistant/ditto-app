@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry agent edits reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Enter from canceling an Edit agent retry",
+          "description": "Holding Enter while retrying an Edit agent no longer cancels the retry."
+        }
+      ]
+    }
+  ]
+}
