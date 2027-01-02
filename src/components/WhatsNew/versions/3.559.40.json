@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to memory search after a keyboard retry",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place when retrying a memory action",
+          "description": "After retrying an agent memory action with the keyboard, focus now returns to search so you can continue navigating results."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find agents when merging",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Search for agents by their displayed name",
+          "description": "The agent merge search now finds Ditto using the name shown in the app, so you can locate it even when that differs from its internal name."
+        }
+      ]
+    }
+  ]
+}
