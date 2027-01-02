@@ -258,6 +258,51 @@ it("adds a to-do typed during a reload while searching", async () => {
   expect(box).toHaveValue("")
 })
 
+// Adding clears the search, so cards it had hidden are drawn again.
+for (const reloading of [false, true])
+  it(`draws hidden cards again after adding from a search${reloading ? " during a reload" : ""}`, async () => {
+    server.rows = [
+      ...server.rows,
+      { ...server.rows[0]!, id: "x2", key: "LIFE-2", title: "Book the venue" },
+    ]
+    await open()
+    await type(screen.getByRole("searchbox"), "passport")
+    expect(screen.queryByText("Book the venue")).toBeNull()
+    if (reloading) await reload()
+    await type(screen.getByLabelText("New to-do"), "milk")
+    await click("Add")
+    release()
+    await screen.findByText("Book the venue")
+    await screen.findByText("milk")
+  })
+
+it("draws hidden cards again while typed words wait for a reload", async () => {
+  server.rows = [
+    ...server.rows,
+    { ...server.rows[0]!, id: "x2", key: "LIFE-2", title: "Book the venue" },
+  ]
+  await open()
+  const search = screen.getByRole("searchbox")
+  await type(search, "passport")
+  await click("Details for Renew passport")
+  await screen.findByText("First post")
+  await click("Edit Renew passport")
+  await reload()
+  await type(screen.getByLabelText("To-do title"), "Renew passport this week")
+  await type(search, "")
+  release()
+  await screen.findByText("Book the venue")
+  await click("Details for Book the venue")
+  await click("Edit Book the venue")
+  expect(
+    screen
+      .getAllByLabelText<HTMLTextAreaElement>("To-do title")
+      .map((field) => field.value)
+  ).toEqual(
+    expect.arrayContaining(["Renew passport this week", "Book the venue"])
+  )
+})
+
 for (const [where, issue] of [
   ["on the board", undefined],
   ["on its own page", "LIFE-1"],

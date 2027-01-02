@@ -1394,7 +1394,9 @@ function TodoCard(props: {
   const { user } = useAuth()
   const uid = untrack(() => user()?.uid)
   const cardKey = untrack(() => props.item.id)
-  const draft = createMemo(() => todoDraft(uid, cardKey))
+  // Not a memo: one made while a draft is being shown ahead of a reload reads
+  // as undefined at first, which took the page down (DITTO-5374).
+  const draft = () => todoDraft(uid, cardKey)
   const editing = () => !!draft().edit
   const url = () => draft().link ?? ""
   const setUrl = (link: string) =>
@@ -2050,7 +2052,7 @@ function IssueEditor(props: { item: Todo }) {
   const expectedUserID = user()?.uid
   const update = useUpdateTodo()
   const todoId = untrack(() => props.item.id)
-  const edit = createMemo(() => todoDraft(expectedUserID, todoId).edit)
+  const edit = () => todoDraft(expectedUserID, todoId).edit
   const setEdit = (change: (edit: TodoEdit) => TodoEdit | undefined) =>
     updateTodoDraft(expectedUserID, todoId, (kept) =>
       kept.edit ? { ...kept, edit: change(kept.edit) } : kept
