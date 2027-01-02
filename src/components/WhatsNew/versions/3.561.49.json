@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep editing comments",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the cursor in the comment field",
+          "description": "When you click Edit comment twice quickly, focus stays in the comment field so you can start typing right away."
+        }
+      ]
+    }
+  ]
+}
