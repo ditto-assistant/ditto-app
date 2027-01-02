@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { flush, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -68,6 +68,47 @@ function Harness() {
     </>
   )
 }
+
+it.each(["dialog", "tabpanel"] as const)(
+  "keeps keyboard retries in the notification %s",
+  async (role) => {
+    const [state, setState] = createSignal<"error" | "pending" | "ready">(
+      "error"
+    )
+    const status = vi.spyOn(inbox, "inboxStatus").mockImplementation(state)
+    const refresh = vi
+      .spyOn(inbox, "refreshNotificationInbox")
+      .mockImplementation(() => {
+        setState("pending")
+      })
+    try {
+      if (role === "dialog") {
+        render(() => <NotificationsPopover />)
+        toggleNotificationsPopover(true)
+        flush()
+      } else render(() => <NotificationsSurface />)
+      const panel = screen.getByRole(role)
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: 0 })
+      flush()
+      expect(refresh).toHaveBeenCalledOnce()
+      expect(retry).not.toBeInTheDocument()
+      expect(panel).toHaveFocus()
+      setState("error")
+      flush()
+      const again = screen.getByRole("button", { name: "Try again" })
+      again.focus()
+      fireEvent.click(again, { detail: 1 })
+      flush()
+      expect(panel).not.toHaveFocus()
+      expect(refresh).toHaveBeenCalledTimes(2)
+    } finally {
+      refresh.mockRestore()
+      status.mockRestore()
+    }
+  }
+)
 
 describe("Notifications full view focus (DITTO-4020)", () => {
   it("prevents held Enter from loading another page of notifications", () => {

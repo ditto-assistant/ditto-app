@@ -1724,7 +1724,17 @@ export const NotificationList: Component<{
                 <button
                   type="button"
                   class="notification-action"
-                  onClick={refreshNotificationInbox}
+                  onClick={(event) => {
+                    // Refresh removes Retry. Stay in the active drawer or full inbox.
+                    const button = event.currentTarget
+                    if (event.detail === 0 && document.activeElement === button)
+                      button
+                        .closest<HTMLElement>(
+                          '[role="dialog"], [role="tabpanel"]'
+                        )
+                        ?.focus({ preventScroll: true })
+                    refreshNotificationInbox()
+                  }}
                 >
                   {t(msg("Try again"))}
                 </button>
