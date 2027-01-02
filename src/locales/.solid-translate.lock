@@ -100969,6 +100969,18 @@
     "The Files view now shows a loading state while it loads folders, so you can tell when the list is still on its way.": {
       "hash": "c1719f0fb17f2bd8",
       "source": "The Files view now shows a loading state while it loads folders, so you can tell when the list is still on its way."
+    },
+    "Mark all read targets the right agent": {
+      "hash": "6d5b9362fcdcc1ce",
+      "source": "Mark all read targets the right agent"
+    },
+    "Mark same-name agents as read": {
+      "hash": "514a030a31072d68",
+      "source": "Mark same-name agents as read"
+    },
+    "When agents share a name, using “Mark all read” now updates the intended agent instead of confusing it with another.": {
+      "hash": "41d71b4781be2557",
+      "source": "When agents share a name, using “Mark all read” now updates the intended agent instead of confusing it with another."
     }
   }
 }
