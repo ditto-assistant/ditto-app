@@ -263,6 +263,46 @@ it("defaults to topic list when the host has no matchMedia API", async () => {
   }
 })
 
+it.each(["keyboard", "pointer", "moved", "failed"])(
+  "respects focus after retrying memory topics (%s)",
+  async (scenario) => {
+    mocks.overview.mockRejectedValueOnce(new Error("offline"))
+    if (scenario === "failed")
+      mocks.overview.mockRejectedValueOnce(new Error("still offline"))
+    else mocks.overview.mockResolvedValue({ ok: graph([cluster(1, "Travel")]) })
+    renderOverview()
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    const heading = screen.getByRole("heading", { name: "Memory topics" })
+    retry.focus()
+    fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+    if (scenario === "moved") {
+      render(() => <button type="button">Elsewhere</button>)
+      screen.getByRole("button", { name: "Elsewhere" }).focus()
+    }
+    flush()
+    if (scenario === "failed") {
+      await waitFor(() => expect(mocks.overview).toHaveBeenCalledTimes(2))
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus()
+      )
+      return
+    }
+    await screen.findByRole("searchbox")
+    if (scenario === "pointer") expect(heading).not.toHaveFocus()
+    else if (scenario === "moved")
+      expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus()
+    else await waitFor(() => expect(heading).toHaveFocus())
+  }
+)
+
+it("ignores held Enter on memory topic retry", async () => {
+  mocks.overview.mockRejectedValueOnce(new Error("offline"))
+  renderOverview()
+  const retry = await screen.findByRole("button", { name: "Try again" })
+  expect(fireEvent.keyDown(retry, { key: "Enter", repeat: true })).toBe(false)
+  expect(fireEvent.keyDown(retry, { key: "Enter" })).toBe(true)
+})
+
 it("keeps failures local and recovers through an uncached retry", async () => {
   mocks.overview.mockRejectedValueOnce(new Error("offline"))
   mocks.overview.mockResolvedValue({ ok: graph([cluster(1, "Travel")]) })

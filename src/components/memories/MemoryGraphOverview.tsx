@@ -16,6 +16,7 @@ import { msg, Plural, T, useT } from "@/i18n"
 import {
   holdFocusWhileDropped,
   ignoreHeldEnter,
+  restoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { clusterColor } from "./map/colors"
@@ -84,8 +85,18 @@ const MemoryGraphOverview: Component<{
     }
   })
   const [settled, setSettled] = createSignal<ReturnType<typeof request>>()
+  let retryFocusKg: string | undefined
   createEffect(request, (value) => {
     setSettled(value)
+    // A failed retry keeps the button. Success removes it, so return
+    // keyboard users to this graph only if focus fell off the page.
+    const kg = retryFocusKg
+    retryFocusKg = undefined
+    if (kg !== undefined && kg === value.kg && !value.error) {
+      queueMicrotask(() => {
+        if (kg === activeKgID()) restoreFocusIfDropped(topicsHeading)
+      })
+    }
   })
   const overview = {
     get state() {
@@ -263,7 +274,15 @@ const MemoryGraphOverview: Component<{
                 </p>
                 <button
                   type="button"
-                  onClick={refreshOverview}
+                  onKeyDown={ignoreHeldEnter}
+                  onClick={(event) => {
+                    retryFocusKg =
+                      event.detail === 0 &&
+                      event.currentTarget === document.activeElement
+                        ? activeKgID()
+                        : undefined
+                    refreshOverview()
+                  }}
                   class="rounded-md border border-border px-3 py-2 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <T>Try again</T>
