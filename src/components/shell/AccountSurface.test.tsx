@@ -153,6 +153,10 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/simulator/useSimulatorGate", () => ({
   useSimulatorGate: () => ({ gate: vi.fn(), isSimulator: false }),
 }))
+// Covered by ProfileIdentitiesSection.test.tsx. It needs a query client.
+vi.mock("@/components/modals/Settings/ProfileIdentitiesSection", () => ({
+  ProfileIdentitiesSection: () => null,
+}))
 vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
   default: () => {
     const ready = createMemo(

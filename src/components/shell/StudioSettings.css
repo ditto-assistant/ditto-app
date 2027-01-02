@@ -1104,8 +1104,16 @@ body.platform-native
   padding: 0;
   gap: 0;
 }
-.studio-shell .studio-profile-editor .settings-group-heading {
+/* The form's own heading repeats the page. The accounts need theirs: it says
+   what Verified means. */
+.studio-shell
+  .studio-profile-editor
+  .settings-group:not(.profile-accounts)
+  .settings-group-heading {
   display: none;
+}
+.studio-shell .studio-profile-editor .profile-accounts {
+  margin-top: 32px;
 }
 .studio-shell .studio-profile-editor .settings-group-body > .p-4 {
   padding: 0;

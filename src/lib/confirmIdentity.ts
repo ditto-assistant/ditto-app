@@ -17,6 +17,7 @@ export type ConfirmStep =
   | "account:merge"
   | "account:delete"
   | "account:export"
+  | "profile:address"
 
 /** Who confirmed, and the passkey proof if they used one. */
 export type Confirmed = { user: User; passkeyProof?: string }
