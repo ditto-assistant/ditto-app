@@ -100525,6 +100525,42 @@
     "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs.": {
       "hash": "5e8334b1ea414a54",
       "source": "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs."
+    },
+    "Go to the right chat from Needs you": {
+      "source": "Go to the right chat from Needs you",
+      "hash": "75ffa78bd6a51922"
+    },
+    "Holding Enter on Try again no longer closes the Projects dialog after the first retry, so you can keep working there while the list reloads.": {
+      "source": "Holding Enter on Try again no longer closes the Projects dialog after the first retry, so you can keep working there while the list reloads.",
+      "hash": "141568202e762233"
+    },
+    "Keep Projects open while retrying": {
+      "source": "Keep Projects open while retrying",
+      "hash": "794baadfba03ea29"
+    },
+    "Open the chat behind a question": {
+      "source": "Open the chat behind a question",
+      "hash": "c14813a15e43e8d4"
+    },
+    "Question cards in Needs you now identify the agent asking and open the chat where the question appears. If someone deletes that chat, its row leaves the list.": {
+      "source": "Question cards in Needs you now identify the agent asking and open the chat where the question appears. If someone deletes that chat, its row leaves the list.",
+      "hash": "e6d4ac235adf7557"
+    },
+    "Retry loading Projects without closing the dialog": {
+      "source": "Retry loading Projects without closing the dialog",
+      "hash": "ee4734ab21cb5f7e"
+    },
+    "Recognize deleted agents by name": {
+      "hash": "fee30d0a70387ae6",
+      "source": "Recognize deleted agents by name"
+    },
+    "See an agent’s name after it’s deleted": {
+      "hash": "82464237c42a6b93",
+      "source": "See an agent’s name after it’s deleted"
+    },
+    "The Library now shows a deleted agent’s former name instead of its ID, making it easier to recognize files and references connected to that agent.": {
+      "hash": "91586fac200266aa",
+      "source": "The Library now shows a deleted agent’s former name instead of its ID, making it easier to recognize files and references connected to that agent."
     }
   }
 }

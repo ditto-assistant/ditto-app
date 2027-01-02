@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize deleted agents by name",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See an agent’s name after it’s deleted",
+          "description": "The Library now shows a deleted agent’s former name instead of its ID, making it easier to recognize files and references connected to that agent."
+        }
+      ]
+    }
+  ]
+}
