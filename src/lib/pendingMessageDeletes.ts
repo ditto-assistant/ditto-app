@@ -202,6 +202,10 @@ export function setPendingDeleteHost(next: PendingDeleteHost): () => void {
   }
 }
 
+/** The chat on screen, as the composer reports it. */
+export const openChatScope = (): PendingDeleteScope =>
+  host.currentScope?.() ?? {}
+
 function findTombstone(id: string): Tombstone | undefined {
   return tombstones.find((entry) => entry.ids.includes(id))
 }
@@ -324,7 +328,7 @@ export function requestPendingMessageDelete(
 ): void {
   if (!id || findTombstone(id)) return
   const now = options.now ?? Date.now()
-  const scope = host.currentScope?.() ?? {}
+  const scope = openChatScope()
   const entry: Tombstone = {
     ids: [id],
     deleted: [],

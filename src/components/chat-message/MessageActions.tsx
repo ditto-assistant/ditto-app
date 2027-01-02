@@ -120,6 +120,8 @@ interface MessageActionsProps {
    */
   onMenuOpen?: () => void
   pairID: string
+  /** The chat it is shown in; left out for one opened on its own. */
+  sessionID?: string
   /** Copies count as engagement with a model's reply (src/lib/engagement.ts). */
   tracksEngagement?: boolean
   /** Immutable canonical KG of the rendered source pair. */
@@ -854,7 +856,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               disabled={props.isOptimistic}
               onSelect={() => {
                 triggerLightHaptic()
-                bookmarks.toggleBookmark(props.pairID)
+                void bookmarks.toggleBookmark(props.pairID, {
+                  kgID: props.kgID,
+                  sessionID: props.sessionID,
+                })
               }}
             >
               <Show

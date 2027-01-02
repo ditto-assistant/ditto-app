@@ -66,6 +66,7 @@ describe("useMessageContextMenu", () => {
           onContextMenu={(event) =>
             openMessageContextMenu(event, {
               pairID: "pair-1",
+              sessionID: "thread-a",
               isUser: false,
               canCopy: true,
               canDelete: true,
@@ -101,7 +102,10 @@ describe("useMessageContextMenu", () => {
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "Bookmark" }))
     flush()
-    expect(toggleBookmark).toHaveBeenCalledWith("pair-1")
+    expect(toggleBookmark).toHaveBeenCalledWith("pair-1", {
+      kgID: undefined,
+      sessionID: "thread-a",
+    })
 
     // First click on Delete arms inline confirmation without closing or deleting.
     fireEvent.contextMenu(bubble, { clientX: 200, clientY: 200 })
