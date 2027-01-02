@@ -10,7 +10,7 @@ require (
 	github.com/imroc/req/v3 v3.61.0
 	github.com/klauspost/compress v1.20.5
 	github.com/refraction-networking/utls v1.8.3-0.20261118233537-360383f893fb
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/net v0.65.0
 )
 
@@ -23,7 +23,7 @@ require (
 	github.com/molecule-man/go-brrr v1.2.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.61.0 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
