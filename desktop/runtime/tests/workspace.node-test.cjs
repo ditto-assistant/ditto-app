@@ -43,7 +43,8 @@ test("an explicitly selected project remains selected instead of being replaced 
   try {
     const project = path.join(data, "project");
     fs.mkdirSync(project);
-    assert.equal(resolveWorkspace(data, project), fs.realpathSync(project));
+    // pi.set-workspace saves what projectFolder returns.
+    assert.equal(resolveWorkspace(data, projectFolder(project)), fs.realpathSync(project));
     assert.equal(fs.existsSync(path.join(data, "workspaces", "default")), false);
   } finally {
     fs.rmSync(data, { recursive: true, force: true });
