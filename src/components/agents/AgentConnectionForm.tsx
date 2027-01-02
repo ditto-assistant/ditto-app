@@ -63,10 +63,16 @@ export function cooldownLabel(seconds: SessionCooldown) {
   }
 }
 
-/** Agents a connection may attach to: chat agents and the Main Agent only. */
-function attachableAgents(agents: ChatAgent[] | undefined): ChatAgent[] {
+/**
+ * Agents a connection may attach to, without the Main Agent. The one already
+ * chosen stays listed, so an existing connection never shows an empty choice.
+ */
+function attachableAgents(
+  agents: ChatAgent[] | undefined,
+  chosenId: string
+): ChatAgent[] {
   return (agents ?? []).filter(
-    (a) => a.id !== MAIN_AGENT_ID && isAttachableAgent(a)
+    (a) => a.id !== MAIN_AGENT_ID && (a.id === chosenId || isAttachableAgent(a))
   )
 }
 
@@ -93,7 +99,7 @@ export function AgentPicker(props: {
         t(msg("Ditto"))
       ),
     },
-    ...attachableAgents(props.agents).map((a) => ({
+    ...attachableAgents(props.agents, props.value).map((a) => ({
       value: a.id,
       label: a.name || t(msg("Untitled agent")),
     })),

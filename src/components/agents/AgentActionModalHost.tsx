@@ -10,8 +10,10 @@ import {
 } from "@/components/agents/agentMoveMerge"
 import MergeAgentsDialog from "@/components/agents/MergeAgentsDialog"
 import TransferAgentDialog from "@/components/agents/TransferAgentDialog"
+import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useChatAgents } from "@/hooks/useChatAgents"
+import { useThreads } from "@/hooks/useThreads"
 import { queryData } from "@/lib/queryData"
 
 const closeOnDismiss = (open: boolean) => {
@@ -28,7 +30,11 @@ const closeOnDismiss = (open: boolean) => {
  */
 function MergeAgentModal(props: { target: AgentActionModalTarget }) {
   const activeKgID = useActiveGraphKgID()
-  const agents = useChatAgents({ kg: () => props.target.currentKgID })
+  const agents = useChatAgents({
+    kg: () => props.target.currentKgID,
+    dittoAgentsOnly: true,
+  })
+  const threads = useThreads()
   const inAgentSpace = () => {
     const active = activeKgID()
     return (
@@ -48,7 +54,11 @@ function MergeAgentModal(props: { target: AgentActionModalTarget }) {
     }
   )
   const candidates = createMemo(() =>
-    mergeCandidates(queryData(agents)?.agents ?? [], props.target.agent.id)
+    mergeCandidates(
+      queryData(agents)?.agents ?? [],
+      props.target.agent.id,
+      dittoCodeAgentIds(threads.sessions())
+    )
   )
   return (
     <Show when={inAgentSpace()}>

@@ -72,6 +72,19 @@ const agents: ChatAgent[] = [
     metadata: {},
     connections: [],
   },
+  {
+    id: "external:inference-abcdef012345",
+    kind: "chat",
+    name: "inference:ditto-code",
+    mainThreadId: "external:inference-abcdef012345",
+    kgId: "",
+    status: "active",
+    pinned: false,
+    threadCount: 1,
+    lastActivityAt: null,
+    metadata: {},
+    connections: [],
+  },
 ]
 
 function renderForm(initial: Partial<AgentConnectionValue> = {}) {
@@ -88,11 +101,18 @@ function renderForm(initial: Partial<AgentConnectionValue> = {}) {
 }
 
 describe("AgentConnectionForm", () => {
-  it("offers Main Agent, chat agents and a new-agent option, not connectors", async () => {
+  it("offers Main Agent, chat agents and a new-agent option, not connectors or Router endpoints", async () => {
     renderForm()
     const select = screen.getByLabelText("Agent") as HTMLSelectElement
     const labels = Array.from(select.options).map((o) => o.textContent)
     expect(labels).toEqual(["Ditto", "Work", "New agent…"])
+  })
+
+  it("keeps listing the agent a connection already uses", () => {
+    renderForm({ agentId: "external:inference-abcdef012345" })
+    expect(screen.getByLabelText("Agent")).toHaveValue(
+      "external:inference-abcdef012345"
+    )
   })
 
   it("reveals the new agent name field and validates it", async () => {

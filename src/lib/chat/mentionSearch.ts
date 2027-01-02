@@ -12,10 +12,10 @@ import {
 import type { MentionOption } from "@/components/RepoMentionPopover"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import type { ComposerContextMention } from "@/lib/contextMentions"
+import { isRouterEndpointAgentId } from "@/lib/routerEndpointAgentId"
 
 const EMPTY_CODE_AGENT_IDS: ReadonlySet<string> = new Set()
 const MAX_MENTION_QUERY_LENGTH = 80
-const INFERENCE_ENDPOINT_AGENT_ID_RE = /^external:inference-[0-9a-f]{12}$/
 const RAW_STRUCTURED_MENTION_WITH_SPACE_RE = /^[a-z_]+:[^\s]+\s/i
 
 export interface ComposerMentionTrigger {
@@ -38,7 +38,7 @@ export function isMentionableDittoAgent(
   if (agent.id === LEGACY_INSTRUCTION_KEEPER_ID) return false
   if (isMCPContainer(agent) || isCodingClient(agent)) return false
   if (
-    INFERENCE_ENDPOINT_AGENT_ID_RE.test(agent.id) ||
+    isRouterEndpointAgentId(agent.id) ||
     isRouterEndpointAgent(agent) ||
     isDittoCodeAgent(agent, codeAgentIds)
   ) {

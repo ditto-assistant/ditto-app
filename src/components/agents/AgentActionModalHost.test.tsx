@@ -7,6 +7,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 const mocks = vi.hoisted(() => ({
   agents: [] as ChatAgent[],
   agentsKg: [] as (string | undefined)[],
+  dittoOnly: [] as (boolean | undefined)[],
   merge: [] as Record<string, unknown>[],
   transfer: [] as Record<string, unknown>[],
 }))
@@ -17,14 +18,23 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 
 vi.mock("@/hooks/useChatAgents", () => ({
-  useChatAgents: (options: { kg?: () => string | undefined }) => ({
+  useChatAgents: (options: {
+    kg?: () => string | undefined
+    dittoAgentsOnly?: boolean
+  }) => ({
     get data() {
+      mocks.dittoOnly.push(options.dittoAgentsOnly)
       mocks.agentsKg.push(options.kg?.())
       return { agents: mocks.agents }
     },
     isSuccess: true,
     isRefetchError: false,
   }),
+}))
+
+vi.mock("@/hooks/useThreads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useThreads")>()),
+  useThreads: () => ({ sessions: () => [] }),
 }))
 
 // The dialogs have their own tests; here they only record what the host hands
@@ -77,6 +87,7 @@ describe("AgentActionModalHost", () => {
     mocks.merge.length = 0
     mocks.transfer.length = 0
     mocks.agentsKg.length = 0
+    mocks.dittoOnly.length = 0
     setActiveKgID("")
     flush()
   })
@@ -100,6 +111,8 @@ describe("AgentActionModalHost", () => {
     ])
     expect(props.onMerged).toBe(onMerged)
     expect(new Set(mocks.agentsKg)).toEqual(new Set([""]))
+    // Only the server can tell an app's inbox from an agent in this list.
+    expect(new Set(mocks.dittoOnly)).toEqual(new Set([true]))
     expect(screen.queryByRole("dialog", { name: "transfer" })).toBeNull()
 
     // Dismissing the dialog closes the host.
