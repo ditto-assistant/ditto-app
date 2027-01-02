@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow tools in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Remove Auto-run after you turn off a tool",
+          "description": "When you turn off a tool, Ditto removes its Auto-run setting too. Workflow forms also omit tools that are no longer allowed, including ones left over from earlier settings."
+        }
+      ]
+    }
+  ]
+}
