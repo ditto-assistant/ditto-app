@@ -64,7 +64,8 @@ export interface SpaceContent {
   /** False until this space has keys: an earlier setup did not finish. */
   ready: boolean
   memories: SpaceMemory[]
-  agents: { agentId: string }[]
+  /** `returned`: this agent stops the space from syncing. */
+  agents: { agentId: string; returned: boolean }[]
 }
 
 /** The space as this device decrypts it. Never written to the saved cache. */
@@ -84,7 +85,7 @@ export function useSovereignSpace(appID: Accessor<string>) {
       return withDeviceLock(uid, async () => {
         const opened = await openSpace(space)
         if (!opened) return { ready: false, memories: [], agents: [] }
-        const { namespaceId, agents } = opened
+        const { namespaceId, agents, returned } = opened
         const { devices } = opened.roster
         const memories = (await space.store.readMemories(uid)).flatMap(
           (memory): SpaceMemory[] => {
@@ -111,7 +112,10 @@ export function useSovereignSpace(appID: Accessor<string>) {
           memories: memories.sort((a, b) => b.updatedAt - a.updatedAt),
           agents: agents
             .filter((agent) => agent.active)
-            .map(({ agentId }) => ({ agentId })),
+            .map((agent) => ({
+              agentId: agent.agentId,
+              returned: returned.includes(agent),
+            })),
         }
       })
     },

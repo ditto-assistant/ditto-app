@@ -59,6 +59,8 @@ export function sovereignErrorMessage(
         )
   }
   if (error instanceof SyncError) {
+    // The space itself says which agent to remove.
+    if (error.code === "ERR_SYNC_AGENT_RETURNED") return operation
     if (error.code === "ERR_SYNC_CHAIN_GAP")
       return t(
         msg(

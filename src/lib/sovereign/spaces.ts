@@ -30,7 +30,13 @@ import {
   sign,
   wireBytes,
 } from "./crypto"
-import { newSenderState, type VerifiedRoster, verifyRoster } from "./dse1"
+import { returnedAgents } from "./agentChains"
+import {
+  newSenderState,
+  SyncError,
+  type VerifiedRoster,
+  verifyRoster,
+} from "./dse1"
 import { type SovereignDeviceStore, storeEpochKey } from "./opfsStore"
 import {
   pullAndMerge,
@@ -164,13 +170,27 @@ export async function startSovereignSpace(
   }
 }
 
-/** The space as it is now, after a pull. Null until it has keys. */
+/**
+ * The space as it is now, after a pull. Null until it has keys. `returned` are
+ * the agents that stop this space from syncing until the owner removes them.
+ */
 export async function openSpace(
   ctx: SpaceContext,
-  /** See `pullAndMerge`. */
+  /** See `removingFrom` in `pullAndMerge`. */
   options: { removingAgent?: boolean } = {}
 ) {
-  await pullAndMerge({ ...ctx, ...options })
+  try {
+    await pullAndMerge({
+      ...ctx,
+      ...(options.removingAgent && { removingFrom: ctx.kgId }),
+    })
+  } catch (error) {
+    // The other spaces were read, and this one may not be the one that stopped.
+    if (
+      !(error instanceof SyncError && error.code === "ERR_SYNC_AGENT_RETURNED")
+    )
+      throw error
+  }
   const state = await ctx.store.loadState(ctx.uid)
   const namespaceId = state.namespaces[ctx.kgId]
   if (!namespaceId) return null
@@ -184,7 +204,9 @@ export async function openSpace(
     namespaceId,
     held.epoch
   )
-  return { ...trusted, state, namespaceId, held, agents }
+  const chains = state.agentChains?.[namespaceId]
+  const returned = chains ? returnedAgents(chains, agents) : []
+  return { ...trusted, state, namespaceId, held, agents, returned }
 }
 
 async function currentSpace(
@@ -200,8 +222,7 @@ async function currentSpace(
 export async function listSpaceAgents(
   ctx: SpaceContext
 ): Promise<SpaceAgent[]> {
-  // Also when one of them stops the sync: the owner has to see it to remove it.
-  const { agents } = await currentSpace(ctx, { removingAgent: true })
+  const { agents } = await currentSpace(ctx)
   return agents.filter((agent) => agent.active)
 }
 
@@ -219,6 +240,7 @@ export async function approveSpaceAgent(
   const agent = await decodeConnectCode(connectCode)
   if (!agent) throw new VaultError("bad_connect_code")
   const space = await currentSpace(ctx)
+  if (space.returned.length) throw new SyncError("ERR_SYNC_AGENT_RETURNED")
   const approval = {
     agent,
     checkCode: await agentCheckCode({

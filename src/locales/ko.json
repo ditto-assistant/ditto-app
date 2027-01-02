@@ -1681,6 +1681,7 @@
   "agent": "에이전트",
   "Agent": "에이전트",
   "Agent {{id}}": "에이전트 {{id}}",
+  "Agent {{id}} lost and regained its access, so something it wrote may be missing. Remove it to keep this space in sync.": "에이전트 {{id}}이(가) 액세스 권한을 잃었다가 다시 얻어, 작성한 내용 일부가 누락되었을 수 있습니다. 이 스페이스를 계속 동기화하려면 에이전트를 제거하세요.",
   "Agent {{name}} created": "에이전트 {{name}} 생성됨",
   "Agent access": "에이전트 액세스",
   "Agent access is paused. Your chat connection is managed separately.": "에이전트 액세스가 일시 중지되었습니다. 채팅 연결은 별도로 관리됩니다.",

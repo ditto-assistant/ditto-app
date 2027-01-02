@@ -1023,10 +1023,10 @@ export async function pullAndMerge(input: {
   store: SovereignDeviceStore
   keybag?: Keybag
   /**
-   * The owner is removing an agent, so one that came back after the relay hid
-   * something of it is read as an agent without access instead of stopping.
+   * The owner is removing an agent from this space, so one that came back after
+   * the relay hid something of it is read there as an agent without access.
    */
-  removingAgent?: boolean
+  removingFrom?: string
   /** Extra epoch keys (history unlocked by the root key on restore). */
   epochKeys?: Map<string, Map<number, Bytes>>
 }): Promise<PullResult> {
@@ -1061,11 +1061,20 @@ export async function pullAndMerge(input: {
   const keys = new Map<string, Map<number, Bytes>>()
   const add = (ns: string, epoch: number, key: Bytes) => {
     const perNs = keys.get(ns) ?? new Map<number, Bytes>()
-    if (!perNs.has(epoch)) perNs.set(epoch, key)
-    else zeroize(key)
+    const known = perNs.get(epoch)
+    if (!known) perNs.set(epoch, key)
     keys.set(ns, perNs)
+    if (!known) return
+    const same = equalBytes(known, key)
+    zeroize(key)
+    if (!same) throw new VaultError("keybag_mismatch")
   }
   try {
+    // What this device holds comes first. Anyone can seal a keybag to it, so one
+    // for the same epoch has to agree.
+    for (const [ns, entry] of Object.entries(state.epochs))
+      for (const held of [entry, ...(state.replacedEpochs?.[ns] ?? [])])
+        add(ns, held.epoch, fromB64u(held.key))
     for (const [ns, epochs] of input.epochKeys ?? [])
       for (const [epoch, key] of epochs) add(ns, epoch, copyBytes(key))
     for (const row of keybag.epochKeybags)
@@ -1075,9 +1084,6 @@ export async function pullAndMerge(input: {
           row.epoch,
           await openEpochKeybag(row, input.uid, device)
         )
-    for (const [ns, entry] of Object.entries(state.epochs))
-      for (const held of [entry, ...(state.replacedEpochs?.[ns] ?? [])])
-        add(ns, held.epoch, fromB64u(held.key))
 
     // Begin counting before a newer epoch is adopted and saved below.
     const spaceAgents = new Map<string, SpaceAgent[]>()
@@ -1141,6 +1147,7 @@ export async function pullAndMerge(input: {
     const receivers = new Map(Object.entries(state.receivers))
     let merged = 0
     let skipped = 0
+    const returnedTo: string[] = []
     for (const [ns, perNs] of keys) {
       const incoming: LocalMemory[] = []
       const newest = Math.max(...perNs.keys())
@@ -1148,7 +1155,11 @@ export async function pullAndMerge(input: {
       const chains = loadAgentChains(state, ns, newest, agents)
       const returned = returnedAgents(chains, agents)
       if (returned.length) {
-        if (!input.removingAgent) throw new SyncError("ERR_SYNC_REVOKED_DEVICE")
+        // Only this space stops. The caller hears of it after the others.
+        if (ns !== state.namespaces[input.removingFrom ?? ""]) {
+          returnedTo.push(ns)
+          continue
+        }
         agents = agents.map((agent) =>
           returned.includes(agent) ? { ...agent, active: false } : agent
         )
@@ -1250,6 +1261,7 @@ export async function pullAndMerge(input: {
     }
     state.receivers = Object.fromEntries(receivers)
     await input.store.saveState(input.uid, state)
+    if (returnedTo.length) throw new SyncError("ERR_SYNC_AGENT_RETURNED")
     return { merged, skipped }
   } finally {
     for (const perNs of keys.values())

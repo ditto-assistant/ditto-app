@@ -396,6 +396,18 @@ function SovereignSpace(props: {
           />
         </div>
       </Show>
+      <For each={(content()?.agents ?? []).filter((agent) => agent.returned)}>
+        {(agent) => (
+          <p role="alert" class="text-xs text-destructive">
+            {t(
+              msg(
+                "Agent {{id}} lost and regained its access, so something it wrote may be missing. Remove it to keep this space in sync."
+              ),
+              { id: shortAgentId(agent.agentId) }
+            )}
+          </p>
+        )}
+      </For>
       <Show when={content()?.ready}>
         <form
           class="space-y-2"

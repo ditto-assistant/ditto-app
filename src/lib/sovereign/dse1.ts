@@ -53,6 +53,8 @@ export type SyncErrorCode =
   | "ERR_SYNC_REPLAY"
   | "ERR_SYNC_MALFORMED"
   | "ERR_SYNC_CURSOR_STALLED"
+  /** An agent has access again after the relay showed it without. */
+  | "ERR_SYNC_AGENT_RETURNED"
   | "ERR_ROSTER_MALFORMED"
   | "ERR_ROSTER_BROKEN_CHAIN"
   | "ERR_ROSTER_BAD_SIGNATURE"

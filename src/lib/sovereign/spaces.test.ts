@@ -14,13 +14,14 @@ import {
   SPACE_INFO_ID,
   verifiedAgents,
 } from "./agents"
-import { fromB64, randomBytes, toB64, toHex } from "./bytes"
+import { fromB64, fromHex, randomBytes, toB64 } from "./bytes"
 import {
   epochKeybagInfo,
   generateKemKey,
   generateRecoveryCode,
   generateSigningKey,
   hpkeOpen,
+  hpkeSeal,
 } from "./crypto"
 import {
   deviceIdFromBytes,
@@ -34,6 +35,7 @@ import {
 import {
   approveSpaceAgent,
   listSpaceAgents,
+  openSpace,
   removeSpaceAgent,
   startSovereignSpace,
 } from "./spaces"
@@ -938,20 +940,10 @@ describe("what the relay says beside an envelope", () => {
     await relay.agentPush(await seal("b"))
     // The other space is saved first, with the new epoch of this one.
     await pushMemories({ ...space, kgId, ops: [{ id: "x", value: {} }] })
+    await readFirst(reader, second.namespaceId)
     await expect(
       pull({
         ...transport,
-        keybag: async () => {
-          const bag = await transport.keybag()
-          const first = (row: { namespaceId: string }) =>
-            toHex(fromB64(row.namespaceId)) === second.namespaceId ? 0 : 1
-          return {
-            ...bag,
-            epochKeybags: bag.epochKeybags.toSorted(
-              (x, y) => first(x) - first(y)
-            ),
-          }
-        },
         pull: async (ns, ...rest) => {
           if (ns === namespaceId) throw new Error("lost")
           return transport.pull(ns, ...rest)
@@ -1001,6 +993,18 @@ describe("what the relay says beside an envelope", () => {
       ).toMatchObject([{ active: true }])
   })
 
+  /** A pull reads the spaces in the order in which this device got them. */
+  const readFirst = async (
+    store: ReturnType<typeof createMemoryDeviceStore>,
+    ns: string
+  ) => {
+    const state = await store.loadState(uid)
+    await store.saveState(uid, {
+      ...state,
+      epochs: { [ns]: state.epochs[ns]!, ...state.epochs },
+    })
+  }
+
   const withoutGrant =
     (setup: Awaited<ReturnType<typeof withReader>>, epoch: number) =>
     async () => {
@@ -1032,7 +1036,7 @@ describe("what the relay says beside an envelope", () => {
       await pull({ ...transport, keybag: withoutGrant(setup, 2) })
     ).toMatchObject({ skipped: 1 })
     await expect(pull()).rejects.toMatchObject({
-      code: "ERR_SYNC_REVOKED_DEVICE",
+      code: "ERR_SYNC_AGENT_RETURNED",
     })
     // Removing the agent for good lets the space go on, also from here.
     const { agentId } = setup.agent.keys
@@ -1103,7 +1107,7 @@ describe("what the relay says beside an envelope", () => {
     const sameKeys = await forge(agent.keys)
     await pull({ ...transport, keybag: keybag([sameKeys], false) })
     await expect(pull()).rejects.toMatchObject({
-      code: "ERR_SYNC_REVOKED_DEVICE",
+      code: "ERR_SYNC_AGENT_RETURNED",
     })
   })
 
@@ -1196,19 +1200,9 @@ describe("what the relay says beside an envelope", () => {
     rows.forEach((row, index) => (row.relayCursor = index + 1))
     await pushMemories({ ...space, kgId, ops: [{ id: "x", value: {} }] })
     let lost = true
-    const first = (row: { namespaceId: string }) =>
-      toHex(fromB64(row.namespaceId)) === second.namespaceId ? 0 : 1
+    await readFirst(reader, second.namespaceId)
     const flaky = {
       ...transport,
-      keybag: async () => {
-        const bag = await transport.keybag()
-        return {
-          ...bag,
-          epochKeybags: bag.epochKeybags.toSorted(
-            (x, y) => first(x) - first(y)
-          ),
-        }
-      },
       pull: async (ns: string, after: number, limit?: number) => {
         if (lost && ns === namespaceId) throw new Error("lost")
         return transport.pull(ns, after, limit)
@@ -1243,5 +1237,67 @@ describe("what the relay says beside an envelope", () => {
     expect(await values(setup, reader)).toMatchObject({
       unread: { id: "unread" },
     })
+  })
+
+  it("cannot replace a key that this device holds", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport, reader, namespaceId } = setup
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("a"))
+    const { deviceId, kem } = (await reader.loadDevice(uid))!
+    const forged = await hpkeSeal(
+      kem.publicKey,
+      epochKeybagInfo(uid, fromHex(namespaceId), 1, deviceId),
+      new Uint8Array(0),
+      randomBytes(32)
+    )
+    const keybag = async () => {
+      const bag = await transport.keybag()
+      return {
+        ...bag,
+        epochKeybags: [
+          {
+            ...bag.epochKeybags[0]!,
+            targetDeviceId: deviceId,
+            hpkeEnc: toB64(forged.enc),
+            hpkeCt: toB64(forged.ciphertext),
+          },
+        ],
+      }
+    }
+    await expect(pull({ ...transport, keybag })).rejects.toThrow(
+      "keybag_mismatch"
+    )
+    await pull()
+    expect(await values(setup, reader)).toMatchObject({ a: { id: "a" } })
+  })
+
+  it("stops only the space of an agent that came back", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport, reader, space, namespaceId, cursor } = setup
+    const second = { ...space, kgId: `app_second_${uid}` }
+    const { namespaceId: secondNs } = await startSovereignSpace(second, factor)
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("hidden"))
+    await rotate(setup)
+    await pull({ ...transport, keybag: withoutGrant(setup, 2) })
+    const renewed = await chainOf(setup)
+    await relay.agentPush(await renewed("unread"))
+    await pushMemories({ ...second, ops: [{ id: "s", value: { n: 1 } }] })
+    const before = await cursor()
+    const state = await reader.loadState(uid)
+    await reader.saveState(uid, {
+      ...state,
+      namespaces: { [kgId]: namespaceId, [second.kgId]: secondNs },
+    })
+    const here = { ...second, store: reader }
+    expect((await openSpace(here))!.returned).toEqual([])
+    await listSpaceAgents({ ...here, kgId })
+    expect(await values(setup, reader)).toMatchObject({ s: { n: 1 } })
+    // Looking at either space passes nothing over in the one that stopped.
+    expect(await cursor()).toBe(before)
+    expect(
+      (await openSpace({ ...here, kgId }))!.returned.map((a) => a.agentId)
+    ).toEqual([setup.agent.keys.agentId])
   })
 })

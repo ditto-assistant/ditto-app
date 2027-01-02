@@ -224,12 +224,34 @@ it("approves an agent by its connect code and removes it", async () => {
       `Agent ${agent.agentId.slice(4, 12)}`
     )
   )
+
+  // One that came back after the relay hid something of it stops the space, and
+  // the owner sees which one to remove.
+  const device = createBrowserDeviceStore()
+  const state = await device.loadState(uid)
+  const [ns, chains] = Object.entries(state.agentChains!)[0]!
+  await device.saveState(uid, {
+    ...state,
+    agentChains: { [ns]: { ...chains, ended: [agent.agentId] } },
+  })
+  await type("Add a memory", "Not while it is stopped.")
+  await press("Save")
+  await screen.findByText(
+    new RegExp(`^Agent ${agent.agentId.slice(4, 12)} lost and regained`)
+  )
+  await screen.findByText("Couldn't save the memory")
+
   await press("Remove")
+  await waitFor(() =>
+    expect(screen.queryByText(/lost and regained/)).toBeNull()
+  )
   await waitFor(() =>
     expect(screen.getByTestId("sovereign-space-agents").children).toHaveLength(
       0
     )
   )
+  await press("Save")
+  await screen.findByText("Not while it is stopped.")
   expect(screen.queryByTestId("sovereign-check-code")).toBeNull()
 
   // The recovery code still opens the space on a new device.
