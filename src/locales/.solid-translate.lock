@@ -100025,6 +100025,202 @@
     "Keep agent name suggestions current": {
       "hash": "b0069d39208814a6",
       "source": "Keep agent name suggestions current"
+    },
+    "After retrying an agent memory action with the keyboard, focus now returns to search so you can continue navigating results.": {
+      "source": "After retrying an agent memory action with the keyboard, focus now returns to search so you can continue navigating results.",
+      "hash": "9463776d37579e29"
+    },
+    "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats.": {
+      "source": "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats.",
+      "hash": "f9b317172cd145e1"
+    },
+    "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly.": {
+      "source": "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly.",
+      "hash": "b191e9311df9ea4d"
+    },
+    "Chat history search no longer lists Ditto's main chat twice. Searching for its stored name finds the same chat, and in a Space, its result opens that Space's main chat.": {
+      "source": "Chat history search no longer lists Ditto's main chat twice. Searching for its stored name finds the same chat, and in a Space, its result opens that Space's main chat.",
+      "hash": "5265d8995dd64e85"
+    },
+    "Ditto Browser control and Live View no longer expose protected pages to an agent. Live View skips those pages and continues with the next one.": {
+      "source": "Ditto Browser control and Live View no longer expose protected pages to an agent. Live View skips those pages and continues with the next one.",
+      "hash": "9d021d4c800014f0"
+    },
+    "Ditto caches queued, running, and failed prompts separately for each account in use instead of saving them to the device. Removing or signing out of an account clears its cached prompts without affecting other accounts.": {
+      "source": "Ditto caches queued, running, and failed prompts separately for each account in use instead of saving them to the device. Removing or signing out of an account clears its cached prompts without affecting other accounts.",
+      "hash": "1228e9ccdddb8941"
+    },
+    "Ditto checks Obsidian commands and their options. It limits paths, including links, to the vault you selected.": {
+      "source": "Ditto checks Obsidian commands and their options. It limits paths, including links, to the vault you selected.",
+      "hash": "6b5ba5242aac0bf7"
+    },
+    "Each coding task now uses its own settings and has more limited access to your computer. Your saved settings stay read-only, and Ditto passes credentials separately from the task environment.": {
+      "source": "Each coding task now uses its own settings and has more limited access to your computer. Your saved settings stay read-only, and Ditto passes credentials separately from the task environment.",
+      "hash": "a521edfe53c6f004"
+    },
+    "Find agents when merging": {
+      "source": "Find agents when merging",
+      "hash": "9fd7cde1507b5bff"
+    },
+    "Find the main chat in history search": {
+      "source": "Find the main chat in history search",
+      "hash": "f04a6b1bbb175eac"
+    },
+    "Find your agents more easily": {
+      "source": "Find your agents more easily",
+      "hash": "963daf300137ea5c"
+    },
+    "Get a suggested name when copying a file": {
+      "source": "Get a suggested name when copying a file",
+      "hash": "02e638003100db8e"
+    },
+    "Get clearer spreadsheet error messages": {
+      "source": "Get clearer spreadsheet error messages",
+      "hash": "7d0b9b3080279a93"
+    },
+    "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations.": {
+      "source": "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations.",
+      "hash": "997cb2efc1477f2b"
+    },
+    "Holding Enter on an agent memory control no longer causes it to toggle repeatedly.": {
+      "source": "Holding Enter on an agent memory control no longer causes it to toggle repeatedly.",
+      "hash": "341275245faf06b5"
+    },
+    "Isolate desktop coding tasks": {
+      "source": "Isolate desktop coding tasks",
+      "hash": "85ee050141a5d504"
+    },
+    "Keep calls and listening with the right account": {
+      "source": "Keep calls and listening with the right account",
+      "hash": "a0a30f0ed658c9ab"
+    },
+    "Keep memory controls steady": {
+      "source": "Keep memory controls steady",
+      "hash": "da10417fccee7c07"
+    },
+    "Keep Obsidian actions inside your vault": {
+      "source": "Keep Obsidian actions inside your vault",
+      "hash": "495faff44ff7b3e9"
+    },
+    "Keep protected browser pages private": {
+      "source": "Keep protected browser pages private",
+      "hash": "2e0f0edf210968a4"
+    },
+    "Keep recovery actions easy to use": {
+      "source": "Keep recovery actions easy to use",
+      "hash": "2ace01b8ad245e34"
+    },
+    "Keep recovery buttons at their intended size": {
+      "source": "Keep recovery buttons at their intended size",
+      "hash": "f56dc5f8ee4e7022"
+    },
+    "Keep your place when retrying a memory action": {
+      "source": "Keep your place when retrying a memory action",
+      "hash": "651caa6e6adbf58d"
+    },
+    "Keep your work and accounts private": {
+      "source": "Keep your work and accounts private",
+      "hash": "b26b59fd1da2cedd"
+    },
+    "Live calls, camera and microphone access, and listening for the wake word now end or stop when an account signs out or another account takes over. Each account can choose whether to enable the wake word.": {
+      "source": "Live calls, camera and microphone access, and listening for the wake word now end or stop when an account signs out or another account takes over. Each account can choose whether to enable the wake word.",
+      "hash": "125d467989e0f220"
+    },
+    "Make file actions easier": {
+      "source": "Make file actions easier",
+      "hash": "7582b72ea4688836"
+    },
+    "Navigate custom chat sections reliably": {
+      "source": "Navigate custom chat sections reliably",
+      "hash": "96c3e7a16af5ac6d"
+    },
+    "Open notification links in the app": {
+      "source": "Open notification links in the app",
+      "hash": "191c4d3638529896"
+    },
+    "Opening an alert from a notification now loads it from the inbox for your account. Ditto checks each alert link before storing it and again before opening it, ensuring it leads to a page in the app.": {
+      "source": "Opening an alert from a notification now loads it from the inbox for your account. Ditto checks each alert link before storing it and again before opening it, ensuring it leads to a page in the app.",
+      "hash": "b6d0d59c580c1e88"
+    },
+    "Prevent repeated chat activation from a held key": {
+      "source": "Prevent repeated chat activation from a held key",
+      "hash": "650718bbc41b257d"
+    },
+    "Restore archived agents right away": {
+      "source": "Restore archived agents right away",
+      "hash": "cdf559888678817e"
+    },
+    "Return to memory search after a keyboard retry": {
+      "source": "Return to memory search after a keyboard retry",
+      "hash": "31dde5d59be311cb"
+    },
+    "Saving, opening, importing, and downloading spreadsheets now show clear messages instead of browser or server text. If your connection drops during a save, the message tells you to check it; export errors also explain why Ditto couldn't safely export the file.": {
+      "source": "Saving, opening, importing, and downloading spreadsheets now show clear messages instead of browser or server text. If your connection drops during a save, the message tells you to check it; export errors also explain why Ditto couldn't safely export the file.",
+      "hash": "ccb2adb4746d220f"
+    },
+    "Search for agents by their displayed name": {
+      "source": "Search for agents by their displayed name",
+      "hash": "922624e10e6b3c7e"
+    },
+    "Separate queued prompts by account": {
+      "source": "Separate queued prompts by account",
+      "hash": "c8fc808febb618cc"
+    },
+    "Show the main chat only once": {
+      "source": "Show the main chat only once",
+      "hash": "554f73945425bdfd"
+    },
+    "Show unarchived agents in the sidebar": {
+      "source": "Show unarchived agents in the sidebar",
+      "hash": "ffb60018d1db87f4"
+    },
+    "Show your agents in pickers": {
+      "source": "Show your agents in pickers",
+      "hash": "8c464a4cffb86929"
+    },
+    "The agent merge search now finds Ditto using the name shown in the app, so you can locate it even when that differs from its internal name.": {
+      "source": "The agent merge search now finds Ditto using the name shown in the app, so you can locate it even when that differs from its internal name.",
+      "hash": "fee4fd38606c19fe"
+    },
+    "Understand spreadsheet issues": {
+      "source": "Understand spreadsheet issues",
+      "hash": "bc6478f20b314234"
+    },
+    "Use Enter without toggling memory controls repeatedly": {
+      "source": "Use Enter without toggling memory controls repeatedly",
+      "hash": "de1bd1274eb6a2f4"
+    },
+    "When you make a copy, Ditto now suggests the first available name. If a name is already taken, the message explains that for copies, moves, and renames.": {
+      "source": "When you make a copy, Ditto now suggests the first available name. If a name is already taken, the message explains that for copies, moves, and renames.",
+      "hash": "d0fe4c1cdcf5eae7"
+    },
+    "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload.": {
+      "source": "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload.",
+      "hash": "4c54116635f3b1bc"
+    },
+    "Copied spreadsheets now open in the spreadsheet editor instead of as text documents, including copies made before this update.": {
+      "hash": "079c377df44e90d2",
+      "source": "Copied spreadsheets now open in the spreadsheet editor instead of as text documents, including copies made before this update."
+    },
+    "If a Library file can't load, Ditto now explains that it may be a connection issue and offers a Try again button. Offline previews no longer remain stuck on Opening file.": {
+      "hash": "bdc750927edae0ef",
+      "source": "If a Library file can't load, Ditto now explains that it may be a connection issue and offers a Try again button. Offline previews no longer remain stuck on Opening file."
+    },
+    "Open copied spreadsheets correctly": {
+      "hash": "d17bdcad0ddd75dc",
+      "source": "Open copied spreadsheets correctly"
+    },
+    "Recognize spreadsheet copies": {
+      "hash": "85d3712584e7854e",
+      "source": "Recognize spreadsheet copies"
+    },
+    "Retry file previews when your connection is unavailable": {
+      "hash": "709aefb841c52816",
+      "source": "Retry file previews when your connection is unavailable"
+    },
+    "Retry Library files that won't load": {
+      "hash": "0785614121f0c2dc",
+      "source": "Retry Library files that won't load"
     }
   }
 }
