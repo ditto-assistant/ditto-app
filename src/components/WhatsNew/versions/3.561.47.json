@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Move agent retries on track",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from choosing a destination",
+          "description": "After retrying a Move agent action, holding Enter no longer triggers a destination choice unexpectedly."
+        }
+      ]
+    }
+  ]
+}

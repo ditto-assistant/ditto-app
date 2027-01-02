@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make menu clicks more reliable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Apply menu actions only once",
+          "description": "Double-clicking a menu item now triggers its action just once, so the second click won't remove a file you just added to favorites."
+        }
+      ]
+    }
+  ]
+}
