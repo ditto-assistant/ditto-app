@@ -1076,6 +1076,34 @@ describe("AuthProvider signOut", () => {
     }
   )
 
+  it("forgets the wake word choice of the account that signs out, and no other", async () => {
+    const wakeWord = await import("@/lib/wakeWord/preferences")
+    const on = { enabled: true, sensitivity: "default" } as const
+    firebaseMocks.state.emittedUser = { uid: "user-a", email: null }
+    firebaseMocks.state.sessions = []
+    render(() => (
+      <AuthProvider>
+        <CurrentAccount />
+        <SignOutButton />
+      </AuthProvider>
+    ))
+    await waitFor(() =>
+      expect(screen.getByTestId("current-account")).toHaveTextContent("user-a")
+    )
+    wakeWord.setWakeWordPreference("user-a", on)
+    wakeWord.setWakeWordPreference("user-b", on)
+    flush()
+    expect(wakeWord.wakeWordPreference("user-a")).toEqual(on)
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+    await waitFor(() =>
+      expect(wakeWord.wakeWordPreference("user-a").enabled).toBe(false)
+    )
+    expect(
+      JSON.parse(localStorage.getItem(wakeWord.WAKE_WORD_STORAGE_KEY) ?? "{}")
+    ).toEqual({ accounts: { "user-b": on } })
+  })
+
   it("forgets drafts when removing an active user not yet in the registry", async () => {
     firebaseMocks.state.emittedUser = { uid: "unregistered-removal" }
     firebaseMocks.state.sessions = []

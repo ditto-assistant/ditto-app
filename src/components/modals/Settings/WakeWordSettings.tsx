@@ -5,10 +5,12 @@ import {
   SettingsGroup,
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
 import type { WakeWordSensitivity } from "@/lib/wakeWord/detector"
 import {
   setWakeWordPreference,
+  type WakeWordPreference,
   wakeWordPreference,
   wakeWordScore,
   wakeWordStatus,
@@ -17,7 +19,10 @@ import {
 /** "Hey Ditto" hands-free start for Live mode (Settings -> Voice & audio). */
 export function WakeWordSettings() {
   const t = useT()
-  const pref = wakeWordPreference
+  const auth = useAuth()
+  const pref = () => wakeWordPreference(auth.user()?.uid)
+  const choose = (next: Partial<WakeWordPreference>) =>
+    setWakeWordPreference(auth.user()?.uid, { ...pref(), ...next })
   const statusText = () => {
     const status = wakeWordStatus()
     switch (status.kind) {
@@ -76,9 +81,7 @@ export function WakeWordSettings() {
         action={
           <Switch
             checked={pref().enabled}
-            onChange={(enabled) =>
-              setWakeWordPreference({ ...pref(), enabled })
-            }
+            onChange={(enabled) => choose({ enabled })}
             aria-label={t(msg("Listen for Hey Ditto"))}
           />
         }
@@ -90,9 +93,7 @@ export function WakeWordSettings() {
             <ThemedSelect
               value={pref().sensitivity}
               options={sensitivityOptions()}
-              onChange={(sensitivity) =>
-                setWakeWordPreference({ ...pref(), sensitivity })
-              }
+              onChange={(sensitivity) => choose({ sensitivity })}
               aria-label={t(msg("Wake word sensitivity"))}
             />
           }

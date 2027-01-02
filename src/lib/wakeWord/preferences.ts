@@ -1,7 +1,8 @@
 /**
  * "Hey Ditto" wake word preference. Device-local (it controls this device's
- * microphone), off by default, shared by Settings and the controller through
- * module-level signals so a toggle applies immediately.
+ * microphone) and off by default. Each account chooses for itself: the
+ * microphone never opens on a choice somebody else made on this device. Shared
+ * by Settings and the controller, so a toggle applies immediately.
  */
 import { createSignal } from "solid-js"
 import type { WakeWordSensitivity } from "./detector"
@@ -13,47 +14,98 @@ export interface WakeWordPreference {
   sensitivity: WakeWordSensitivity
 }
 
+type WakeWordChoices = Record<string, WakeWordPreference>
+
 const DEFAULT_PREFERENCE: WakeWordPreference = {
   enabled: false,
   sensitivity: "default",
 }
 
-export function readWakeWordPreference(): WakeWordPreference {
+function readStored(): Record<string, unknown> {
   try {
-    const raw = localStorage.getItem(WAKE_WORD_STORAGE_KEY)
-    if (!raw) return DEFAULT_PREFERENCE
-    const value = JSON.parse(raw) as Partial<WakeWordPreference> | null
-    return {
-      enabled: value?.enabled === true,
-      sensitivity:
-        value?.sensitivity === "low" || value?.sensitivity === "high"
-          ? value.sensitivity
-          : "default",
-    }
+    const value: unknown = JSON.parse(
+      localStorage.getItem(WAKE_WORD_STORAGE_KEY) ?? "null"
+    )
+    return value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : {}
   } catch {
-    return DEFAULT_PREFERENCE
+    return {}
   }
 }
 
-const [preference, setPreferenceSignal] = createSignal<WakeWordPreference>(
-  readWakeWordPreference()
-)
+function toPreference(value: unknown): WakeWordPreference {
+  const saved = (value ?? {}) as Partial<WakeWordPreference>
+  return {
+    enabled: saved.enabled === true,
+    sensitivity:
+      saved.sensitivity === "low" || saved.sensitivity === "high"
+        ? saved.sensitivity
+        : "default",
+  }
+}
 
-export const wakeWordPreference = preference
+const readChoices = (): WakeWordChoices =>
+  Object.fromEntries(
+    Object.entries(readStored().accounts ?? {}).map(([uid, value]) => [
+      uid,
+      toPreference(value),
+    ])
+  )
 
-export function setWakeWordPreference(next: WakeWordPreference): void {
-  setPreferenceSignal(next)
+// The signal publishes a write on the next flush; this is current at once.
+let latest = readChoices()
+const [choices, setChoices] = createSignal(latest)
+
+function save(next: WakeWordChoices): void {
+  latest = next
+  setChoices(next)
   try {
-    localStorage.setItem(WAKE_WORD_STORAGE_KEY, JSON.stringify(next))
+    localStorage.setItem(
+      WAKE_WORD_STORAGE_KEY,
+      JSON.stringify({ accounts: next })
+    )
   } catch {
     // Storage is a convenience; this page still honours the choice.
   }
 }
 
+/** What this account chose here. Nobody signed in means off. */
+export function wakeWordPreference(
+  uid: string | undefined
+): WakeWordPreference {
+  return (uid && choices()[uid]) || DEFAULT_PREFERENCE
+}
+
+export function setWakeWordPreference(
+  uid: string | undefined,
+  next: WakeWordPreference
+): void {
+  if (uid) save({ ...latest, [uid]: next })
+}
+
+/** For an account that leaves this device. */
+export function forgetWakeWordPreference(uid: string): void {
+  const { [uid]: _left, ...rest } = latest
+  save(rest)
+}
+
+/**
+ * Gives a choice saved before choices had an owner to `uid`. Only for the one
+ * account on this device: with several, nobody can tell who made it. Signing
+ * out always cleared it, so it is not from someone who left.
+ */
+export function adoptWakeWordPreference(uid: string): void {
+  const stored = readStored()
+  if ("accounts" in stored || typeof stored.enabled !== "boolean") return
+  save({ ...latest, [uid]: toPreference(stored) })
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
-    if (event.key === WAKE_WORD_STORAGE_KEY) {
-      setPreferenceSignal(readWakeWordPreference())
+    if (event.key === WAKE_WORD_STORAGE_KEY || event.key === null) {
+      latest = readChoices()
+      setChoices(latest)
     }
   })
 }

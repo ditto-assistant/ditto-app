@@ -55,6 +55,10 @@ vi.mock("@/hooks/useVoices", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
 vi.mock("@/hooks/useVoicePreference", () => ({
   useVoicePreference: () => ({
     voice: () => "en-US-Chirp3-HD-Charon",

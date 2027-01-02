@@ -1,12 +1,16 @@
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useAuth } from "@/hooks/useAuth"
+import { listAccountSessions } from "@/lib/firebase"
 import { isSimulator } from "@/simulator/useSimulatorGate"
 import { canCompileWebAssembly } from "@/lib/wakeWord/support"
 import {
+  adoptWakeWordPreference,
   setWakeWordScore,
   setWakeWordStatus,
   wakeWordPreference,
 } from "@/lib/wakeWord/preferences"
+import type { WakeWordSensitivity } from "@/lib/wakeWord/detector"
 import type { WakeWordEngine } from "@/lib/wakeWord/runtime"
 
 /** Grace period after a call ends so its tail audio cannot re-trigger. */
@@ -17,10 +21,14 @@ const RESUME_AFTER_CALL_MS = 1500
  * is running, then starts Live mode. The microphone is released before the
  * call starts and re-opened after it ends. Ditto Desktop keeps listening with
  * the window in the background; browsers and mobile web views pause while the
- * page is hidden (a call started from a hidden tab cannot play audio).
+ * page is hidden (a call started from a hidden tab cannot play audio). It
+ * listens only for the signed-in account that turned it on.
  */
 export function WakeWordController() {
   const live = useLiveMode()
+  const auth = useAuth()
+  // A memo, so republishing the same user does not restart the microphone.
+  const uid = createMemo(() => auth.user()?.uid)
   const keepsListeningHidden = !!window.dittoDesktop
   const [visible, setVisible] = createSignal(
     document.visibilityState === "visible"
@@ -49,13 +57,13 @@ export function WakeWordController() {
     void current?.stop()
   }
 
-  const start = async () => {
+  const start = async (sensitivity: WakeWordSensitivity) => {
     const mine = ++run.generation
     setWakeWordStatus({ kind: "starting" })
     try {
       const { startWakeWordEngine } = await import("@/lib/wakeWord/runtime")
       const started = await startWakeWordEngine({
-        sensitivity: wakeWordPreference().sensitivity,
+        sensitivity,
         onScore: (p) => setWakeWordScore(p),
         onInterrupted: () => {
           if (mine !== run.generation) return
@@ -101,9 +109,13 @@ export function WakeWordController() {
     }
   }
 
+  createEffect(uid, (uid) => {
+    if (uid && listAccountSessions().length <= 1) adoptWakeWordPreference(uid)
+  })
+
   createEffect(
     () => {
-      const pref = wakeWordPreference()
+      const pref = wakeWordPreference(uid())
       return {
         enabled: pref.enabled && !isSimulator,
         sensitivity: pref.sensitivity,
@@ -136,7 +148,7 @@ export function WakeWordController() {
         setWakeWordStatus({ kind: "paused", reason: "hidden" })
         return
       }
-      void start()
+      void start(want.sensitivity)
     }
   )
 

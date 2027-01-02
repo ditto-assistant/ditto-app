@@ -12,6 +12,10 @@ import { deleteRecordingsForUser } from "@/lib/dictation/recordingStore"
 import { resetChatEmotes } from "@/lib/chatEmote"
 import { resetChatProgress } from "@/lib/chatProgress"
 import { resetBackgroundTaskStatus } from "@/lib/backgroundTaskStatus"
+import {
+  forgetWakeWordPreference,
+  WAKE_WORD_STORAGE_KEY,
+} from "@/lib/wakeWord/preferences"
 import { runAccountTransition } from "@/lib/accountTransition"
 import {
   admitPrincipal,
@@ -133,6 +137,8 @@ const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
   "hasSeenTOS",
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
+  // Kept by account; the one that leaves is forgotten on its own.
+  WAKE_WORD_STORAGE_KEY,
 ]
 
 function shouldPreserveLogoutStorageKey(key: string) {
@@ -709,6 +715,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     forgetSurfaceDrafts(removedUID)
     forgetAccountDrafts(removedUID)
     void deleteRecordingsForUser(removedUID)
+    forgetWakeWordPreference(removedUID)
     clearMainFeedSnapshot(removedUID)
     clearAgentsHomeSnapshot(removedUID)
     clearTermsConsentSnapshot(removedUID)
@@ -742,6 +749,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     forgetSurfaceDrafts(signedOutUID)
     forgetAccountDrafts(signedOutUID)
     void deleteRecordingsForUser(signedOutUID)
+    forgetWakeWordPreference(signedOutUID)
     clearMainFeedSnapshot(signedOutUID)
     clearAgentsHomeSnapshot(signedOutUID)
     clearTermsConsentSnapshot(signedOutUID)
@@ -777,6 +785,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
         forgetSurfaceDrafts(uid)
         forgetAccountDrafts(uid)
         void deleteRecordingsForUser(uid)
+        forgetWakeWordPreference(uid)
         clearMainFeedSnapshot(uid)
         clearAgentsHomeSnapshot(uid)
         clearTermsConsentSnapshot(uid)

@@ -561,6 +561,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   })
   const [callStartedAt, setCallStartedAt] = createSignal<number | null>(null)
 
+  /** The account on the call, from its start until cleanupSession. */
+  let callOwnerUid = ""
+  const isSignedInAs = (uid: string) =>
+    !!uid && auth.user()?.uid === uid && auth.isCurrentPrincipal()
+  /** Nothing crosses the call's socket for anyone but its owner. */
+  const callOwnerIsPresent = () => isSignedInAs(callOwnerUid)
+
   // Invalidate the call thread's conversation history so its chat feed
   // re-fetches the realtime turns the backend just persisted. Called on
   // every session-end path (server-acked, ws close, error, manual stop).
@@ -1262,6 +1269,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function sendLiveMessage(message: LiveClientMessage) {
+    if (!callOwnerIsPresent()) return false
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(message))
       return true
@@ -1440,6 +1448,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         return
       }
       if (generation !== connectionGeneration || !isActive()) return
+      // The token is the active account's; the call and its resume token may
+      // still be the previous one's. The account change ends that call.
+      if (!callOwnerIsPresent()) return
       if (!token) {
         markResumeUnavailable(
           t(msg("Please sign in again to continue Live Mode."))
@@ -1699,7 +1710,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     isReconnect: boolean,
     step?: VoiceStep
   ) {
-    if (ws !== socket) return
+    if (ws !== socket || !callOwnerIsPresent()) return
     let data: Record<string, unknown>
     try {
       data = JSON.parse(event.data as string)
@@ -2298,10 +2309,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (providerDisposed || isActive() || activeStartup !== null) return
     const generation = ++startupGeneration
     activeStartup = generation
+    const ownerUid = auth.user()?.uid ?? ""
     const isCurrentStart = () =>
       !providerDisposed &&
       startupGeneration === generation &&
-      activeStartup === generation
+      activeStartup === generation &&
+      (auth.user()?.uid ?? "") === ownerUid &&
+      auth.isCurrentPrincipal()
     const isCurrentSession = () =>
       !providerDisposed && startupGeneration === generation && isActive()
     try {
@@ -2317,7 +2331,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       const token = await auth.getToken()
       if (!isCurrentStart()) return
-      if (!token) {
+      if (!token || !ownerUid) {
         toast.error(
           nextMode === "meeting"
             ? t(msg("Please sign in to use meeting mode"))
@@ -2325,6 +2339,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         )
         return
       }
+
+      callOwnerUid = ownerUid
 
       // Show tasteful notice for free tier users
       const user = userQuery.isPending ? undefined : userQuery.data
@@ -2746,7 +2762,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }, 30_000)
   }
 
-  function cleanupSession(options: { preserveSocket?: boolean } = {}) {
+  function cleanupSession(
+    options: { preserveSocket?: boolean; accountChanged?: boolean } = {}
+  ) {
     stopDesktopExtension("Live session ended", true)
     quietCall.stop()
     clientActions.sessionEnded()
@@ -2767,7 +2785,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     // ends — covers ws close, error, balance-depleted, and manual stop paths.
     // The session_ended handler also calls this directly; invalidateQueries is
     // idempotent within React Query's bookkeeping so duplicate calls are safe.
-    if (isActive()) {
+    // After an account change there is no such chat to refresh.
+    if (isActive() && !options.accountChanged) {
       invalidateConversationHistory()
       if (shouldPollForSummary) {
         startSummaryPolling()
@@ -2804,6 +2823,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       ws.onmessage = null
       ws.onerror = null
       ws.onclose = null
+      // Say so, or the server holds the call open for a reconnect.
+      if (options.accountChanged && ws.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({ type: "stop_session" }))
       if (
         ws.readyState === WebSocket.OPEN ||
         ws.readyState === WebSocket.CONNECTING
@@ -2812,6 +2834,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
       ws = null
     }
+    callOwnerUid = ""
 
     setState("idle")
     setIsActive(false)
@@ -2887,7 +2910,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Video is disposable realtime input. Never queue stale frames for reconnect,
   // and skip encoding/transmission while audio/data already fills the socket.
   function canSendCameraFrame(): boolean {
-    return cameraAvailable() && !!ws && ws.bufferedAmount < 256 * 1024
+    return (
+      cameraAvailable() &&
+      callOwnerIsPresent() &&
+      !!ws &&
+      ws.bufferedAmount < 256 * 1024
+    )
   }
 
   function sendImage(base64: string, mimeType: string): void {
@@ -2952,6 +2980,22 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
+  // This provider outlives a sign-out. End the call, or a start that is still
+  // asking for consent or the microphone, when its account leaves, and keep
+  // nothing that was said. Keyed on the uid alone: a refreshed token, or adding
+  // or removing some other saved account, must not hang up.
+  createEffect(
+    () => auth.user()?.uid ?? "",
+    (uid, previous) => {
+      if (!previous || uid === previous) return
+      cleanupSession({ accountChanged: true })
+      for (const socket of endingSockets.keys()) closeEndingSocket(socket)
+      clearSummarizing()
+      setTranscripts([])
+      setMeetingSummary("")
+    }
+  )
+
   onCleanup(() => {
     providerDisposed = true
     cleanupSession()
@@ -3013,7 +3057,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // sent, so model-claimed success never drives the UI.
   function respondToApproval(approved: boolean) {
     const approval = pendingApproval()
-    if (!approval) return
+    if (!approval || !callOwnerIsPresent()) return
     quietCall.heard()
     sendLiveMessage({
       type: "user_approval_response",
