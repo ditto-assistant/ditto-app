@@ -460,12 +460,15 @@ export default function BotSidebar(props: {
         // Folded chats are pills in their agent's chat, not section rows. A
         // section row whose thread has not loaded yet could be either, so it
         // waits; sessions (MCP, coding clients) stay.
-        threadIds: threadsFolded()
-          ? section.threadIds.filter((id) => {
-              const session = sessionById().get(id)
-              return !!session && !isFoldedChat(session)
-            })
-          : section.threadIds,
+        threadIds: section.threadIds.filter((id) => {
+          const session = sessionById().get(id)
+          if (!session)
+            return !threadsFolded() && !threads.isLocallyArchived(id)
+          return (
+            session.status !== "archived" &&
+            (!threadsFolded() || !isFoldedChat(session))
+          )
+        }),
         agents: sectionAgentIds
           ? all.filter((agent) => sectionAgentIds.has(agent.id))
           : [],

@@ -117,6 +117,7 @@ const mocks = vi.hoisted(() => ({
   historyPhase: (): string => "settled",
   historyRetry: vi.fn(),
   sessions: [] as Session[],
+  locallyArchived: new Set<string>(),
   recentSessions: undefined as (() => Session[]) | undefined,
   streaming: [] as string[],
   activeThreadId: null as string | null,
@@ -248,6 +249,7 @@ vi.mock("@/hooks/useThreads", () => ({
   isSupersededPinError: () => false,
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
+    isLocallyArchived: (id: string) => mocks.locallyArchived.has(id),
     sessions: () => mocks.recentSessions?.() ?? mocks.sessions,
     isThreadUnread: (session: Session) =>
       !!session.unread || (session.unreadMessages ?? 0) > 0,
@@ -461,6 +463,7 @@ describe("BotSidebar", () => {
     mocks.fetching = () => false
     mocks.counts = null
     mocks.sessions = []
+    mocks.locallyArchived.clear()
     mocks.recentSessions = undefined
     mocks.streaming = []
     mocks.activeThreadId = null
@@ -888,6 +891,37 @@ describe("BotSidebar", () => {
       "Ops agent"
     )
     expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
+  })
+
+  it("hides archived section chats after eviction but keeps unloaded chats and restores on undo", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: [],
+        threadIds: ["filed", "unloaded", "already-archived"],
+      },
+    ]
+    const filed = thread("filed", { title: "Filed chat" })
+    const archived = thread("already-archived", { status: "archived" })
+    const [rows, setRows] = createSignal([filed, archived])
+    mocks.recentSessions = rows
+    render(() => <BotSidebar />)
+    const section = () => within(screen.getByRole("list", { name: "Work" }))
+    expect(section().getByText("Filed chat")).toBeInTheDocument()
+    mocks.locallyArchived.add("filed")
+    setRows([archived])
+    flush()
+    expect(section().getAllByRole("button")).toHaveLength(1)
+    fireEvent.click(section().getByRole("button", { name: "Chat" }))
+    expect(mocks.openThread).toHaveBeenCalledWith("unloaded")
+    // A restored row from a fresh read outranks a previous local archive.
+    setRows([filed, archived])
+    flush()
+    expect(section().getByText("Filed chat")).toBeInTheDocument()
+    expect(section().getAllByRole("button")).toHaveLength(2)
   })
 
   it("shows filed recent chats once while keeping pinned chats under their agent", () => {

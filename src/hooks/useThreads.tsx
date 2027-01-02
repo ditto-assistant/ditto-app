@@ -191,6 +191,7 @@ interface ThreadContextType {
   editingSession: Accessor<Session | null>
   setEditingSession: (session: Session | null) => void
   sessions: Accessor<Session[]>
+  isLocallyArchived: (id: string) => boolean
   /** Query has no data yet (disabled or first load) */
   isPending: Accessor<boolean>
   /** First load with no cached data, actively fetching */
@@ -333,6 +334,9 @@ export function ThreadProvider(props: {
   const [registeredSessions, setRegisteredSessions] = createSignal<Session[]>(
     []
   )
+  // A section keeps its chat IDs even when archived rows leave active lanes.
+  // Remember successful writes for unloaded IDs only, within this scope.
+  const [localArchives, setLocalArchives] = createSignal(new Set<string>())
   const [registeredAgents, setRegisteredAgents] = createSignal<ChatAgent[]>([])
   // The space whose loaded data the current selection was resolved from, when
   // the caller knows it (see `resolvedIn`). Plain state: only the unreadable
@@ -482,6 +486,7 @@ export function ThreadProvider(props: {
       selectionOrigin = undefined
       setActiveThreadIdSignal(null)
       setEditingSession(null)
+      setLocalArchives(new Set<string>())
       setRegisteredSessions([])
       setRegisteredAgents([])
     },
@@ -823,6 +828,7 @@ export function ThreadProvider(props: {
       selectionOrigin = undefined
       setActiveThreadIdSignal(null)
       setEditingSession(null)
+      setLocalArchives(new Set<string>())
       setRegisteredSessions([])
       setRegisteredAgents([])
       clearPendingAgentThread()
@@ -1227,6 +1233,14 @@ export function ThreadProvider(props: {
       if (!inScope()) return
       // Directory-only mode has no active global lane to refetch. Publish
       // successful edits to every loaded copy, including registered rows.
+      if (patch.status === "archived" || patch.status === "active") {
+        setLocalArchives((previous) => {
+          const next = new Set(previous)
+          if (patch.status === "archived") next.add(sessionId)
+          else next.delete(sessionId)
+          return next
+        })
+      }
       patchSidebarSession(sessionId, patch)
       patchAgentFromMainThread(kgID, uid, sessionId, params)
       if (patch.status !== undefined && patch.status !== "active") {
@@ -2616,6 +2630,7 @@ export function ThreadProvider(props: {
         editingSession,
         setEditingSession,
         sessions: sortedSessions,
+        isLocallyArchived: (id) => localArchives().has(id),
         isPending: () =>
           !props.directoryOnly &&
           (recentQuery.isPending || pinnedQuery.isPending),
