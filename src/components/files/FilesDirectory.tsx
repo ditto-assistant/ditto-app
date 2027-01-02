@@ -61,13 +61,13 @@ import {
 import {
   dittoLibraryEntry,
   driveLibraryEntry,
-  LIBRARY_SUGGESTED_LIMIT,
   type LibraryEntry,
   libraryEntryMatchesQuery,
   libraryEntryMatchesTypes,
   type LibraryTab,
   type LibraryTypeFilter,
   sortLibraryEntries,
+  suggestedLibraryEntries,
 } from "@/components/files/libraryModel"
 import { useLibraryItems } from "@/hooks/useLibraryItems"
 import {
@@ -1059,10 +1059,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     ]
       .filter((entry) => libraryEntryMatchesTypes(entry, typeFilter()))
       .filter((entry) => libraryEntryMatchesQuery(entry, query()))
-    const sorted = sortLibraryEntries(entries, sort())
     return category() === "recents"
-      ? sorted.slice(0, LIBRARY_SUGGESTED_LIMIT)
-      : sorted
+      ? suggestedLibraryEntries(entries, sort())
+      : sortLibraryEntries(entries, sort())
   })
 
   const isEntryFavorite = (entry: LibraryEntry): boolean =>
