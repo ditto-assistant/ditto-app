@@ -240,6 +240,32 @@ describe("Apps connected to your memory: loading and recovery", () => {
     }
   )
 
+  it.each(["keyboard", "pointer", "moved"])(
+    "keeps connection retry focus local for %s input",
+    async (input) => {
+      const { setGrants } = setup()
+      setGrants({ ...failed, data: { grants: [] } })
+      render(() => (
+        <>
+          <AgentConnectionsCard />
+          <button>Elsewhere</button>
+        </>
+      ))
+      const retry = screen.getByRole("button", { name: "Retry connections" })
+      const title = screen.getByText("Apps connected to your memory")
+      const elsewhere = screen.getByRole("button", { name: "Elsewhere" })
+      retry.focus()
+      await fireEvent.click(retry, { detail: input === "pointer" ? 1 : 0 })
+      if (input === "moved") elsewhere.focus()
+      setGrants({ isSuccess: true, isError: false, data: { grants: [grant] } })
+      flush()
+      await screen.findByText("Claude Desktop")
+      expect(retry).not.toBeInTheDocument()
+      if (input === "moved") expect(elsewhere).toHaveFocus()
+      else expect(document.activeElement === title).toBe(input === "keyboard")
+    }
+  )
+
   it("hands keyboard focus to the name and back to the same row on Cancel", async () => {
     const { setGrants } = setup()
     setGrants({
