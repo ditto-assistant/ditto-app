@@ -24,6 +24,7 @@ on the recorder's events (built-in palettes or a sample kit).
 """
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -81,6 +82,24 @@ def chrome_for(scene, url, manifest=None):
     return c[-1]["variant"]
 
 
+def inside(folder, file):
+    """folder/file, which must be a plain file name that leads (links resolved)
+    to a file in the folder."""
+    if not isinstance(file, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*\.[a-z0-9]+", file):
+        sys.exit(f"build: {file!r} is not a plain file name")
+    path = folder / file
+    if not path.resolve().is_relative_to(folder.resolve()):
+        sys.exit(f"build: {path} is outside {folder}")
+    return path
+
+
+def picture(folder, prefix, name):
+    """<folder>/<prefix><name>.png, for a name from the manifest."""
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
+        sys.exit(f"build: {name!r} is not a name of letters, digits, - and _")
+    return inside(folder, f"{prefix}{name}.png")
+
+
 vo_d = json.loads((W / "audio/vo/durations.json").read_text())
 intro, outro = M.get("intro"), M.get("outro")
 INTRO = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", rel(intro)], capture_output=True, text=True, check=True).stdout) if intro else 0.0
@@ -118,8 +137,8 @@ else:
         lines = ["ffconcat version 1.0"]
         for i, f in enumerate(frames):
             nxt = frames[i + 1]["ts"] if i + 1 < len(frames) else end
-            lines += [f"file '{REC / name / f['file']}'", f"duration {max(0.001, nxt - max(f['ts'], t0)):.4f}"]
-        lines.append(f"file '{REC / name / frames[-1]['file']}'")
+            lines += [f"file '{inside(REC / name, f['file'])}'", f"duration {max(0.001, nxt - max(f['ts'], t0)):.4f}"]
+        lines.append(f"file '{inside(REC / name, frames[-1]['file'])}'")
         (TMP / f"{name}.ffconcat").write_text("\n".join(lines) + "\n")
         total, pad = audio.scene_length(end - t0, vo, off, vo_d)
         urls = [(e["t"], e["data"]) for e in events if e["type"] == "url"]
@@ -128,7 +147,7 @@ else:
         inputs = ["-f", "concat", "-safe", "0", "-i", str(TMP / f"{name}.ffconcat"),
                   "-loop", "1", "-i", str(CH / "bg.png"), "-loop", "1", "-i", str(CH / "mask.png")]
         for _, _, c in segs:
-            inputs += ["-loop", "1", "-i", str(CH / f"chrome-{c}.png")]
+            inputs += ["-loop", "1", "-i", str(picture(CH, "chrome-", c))]
         fc = [f"[0:v]fps={FPS},scale=1600:900,setsar=1,tpad=stop_mode=clone:stop_duration={pad + 0.2:.3f},format=rgba[v]",
               "[2:v]format=gray,scale=1600:900[m]", "[v][m]alphamerge[vm]", "[1:v]format=rgba[bg]",
               "[bg][vm]overlay=160:118:shortest=0[c0]"]
@@ -139,7 +158,7 @@ else:
         # scene; render it with the chrome stage first.
         lt = audio.lower_third(sc)
         if lt:
-            lt_png = CH / f"lower-third-{name}.png"
+            lt_png = picture(CH, "lower-third-", name)
             if not lt_png.exists():
                 sys.exit(f"build: {name} has a lowerThird but {lt_png} is missing; run the chrome stage first")
             inputs += ["-loop", "1", "-i", str(lt_png)]

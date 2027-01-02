@@ -841,8 +841,15 @@ export function confinementErrors(
   // record.ts opens simRoute and each scene's route in the browser, so an
   // off-app route is refused here, before any Chromium preflight, and never
   // reaches a Desktop recording.
+  // The chrome stage renders /chrome in Chromium. Scene, line and variant names
+  // become the files every stage writes and reads.
   for (const e of validateManifest(m))
-    if (/^\/(simRoute|scenes\/\d+\/route) /.test(e)) errors.push(e)
+    if (
+      /^\/(simRoute |chrome\b|scenes\/\d+\/(route |chrome |name must)|vo\/[^]*: line keys)/.test(
+        e
+      )
+    )
+      errors.push(e)
   if (typeof m !== "object" || m === null || Array.isArray(m)) return errors
   const o = m as Record<string, unknown>
   const roots = [dirname(a.manifest), a.work]

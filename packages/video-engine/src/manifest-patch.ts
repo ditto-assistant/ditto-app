@@ -203,7 +203,71 @@ export function applyPatch(doc: unknown, ops: unknown): unknown {
   return out
 }
 
-const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+/** Names that become file names: scenes, lines and chrome variants. */
+export const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+const MAX_VARIANTS = 32
+const MAX_TABS = 16
+const MAX_ICON = 20_000
+/** Inline images only: an address would be fetched while the frame renders. */
+const TAB_ICON =
+  /^(ditto|discord|data:image\/(svg\+xml|png|jpeg|webp|gif)[;,][^]*)$/
+
+/** `chrome`: the window frames render-chrome.ts draws (src/frame.html). */
+export function chromeErrors(chrome: unknown): string[] {
+  if (chrome === undefined || chrome === null) return []
+  if (!isObject(chrome)) return ["/chrome must be an object of variants"]
+  const errors: string[] = []
+  const text = (v: unknown, at: string, max: number) => {
+    if (v !== undefined && (typeof v !== "string" || v.length > max))
+      errors.push(`${at} must be text of at most ${max} characters`)
+  }
+  const variants = Object.entries(chrome)
+  if (variants.length > MAX_VARIANTS)
+    errors.push(`/chrome has more than ${MAX_VARIANTS} variants`)
+  for (const [name, v] of variants) {
+    const at = `/chrome/${name}`
+    if (!NAME.test(name))
+      errors.push(`${at}: variant names are letters, digits, - and _`)
+    if (!isObject(v)) {
+      errors.push(`${at} must be an object`)
+      continue
+    }
+    text(v.app, `${at}/app`, 200)
+    text(v.url, `${at}/url`, 2000)
+    const tabs = v.tabs ?? []
+    if (!Array.isArray(tabs) || tabs.length > MAX_TABS || !tabs.every(isObject))
+      errors.push(`${at}/tabs must be an array of at most ${MAX_TABS} tabs`)
+    else
+      tabs.forEach((tab, i) => {
+        text(tab.title, `${at}/tabs/${i}/title`, 200)
+        const { icon } = tab
+        if (
+          icon !== undefined &&
+          (typeof icon !== "string" ||
+            icon.length > MAX_ICON ||
+            !TAB_ICON.test(icon))
+        )
+          errors.push(
+            `${at}/tabs/${i}/icon must be ditto, discord or a data:image/ URL`
+          )
+      })
+    if (v.profile === undefined) continue
+    if (!isObject(v.profile)) {
+      errors.push(`${at}/profile must be {name, color?}`)
+      continue
+    }
+    text(v.profile.name, `${at}/profile/name`, 80)
+    const { color } = v.profile
+    if (
+      color !== undefined &&
+      (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
+    )
+      errors.push(`${at}/profile/color must be a #rrggbb color`)
+  }
+  return errors
+}
+
 /**
  * The manifest fields that name files the build reads: the logo intro/outro,
  * the music track or stems and the sfx kit. Each must stay inside the project
@@ -298,9 +362,7 @@ export function validateManifest(
       ? new Set(Object.keys(vo))
       : new Set<string>()
   const chrome = o.chrome
-  if (chrome !== undefined && (!isContainer(chrome) || Array.isArray(chrome))) {
-    errors.push("/chrome must be an object of variants")
-  }
+  errors.push(...chromeErrors(chrome))
   const variants =
     isContainer(chrome) && !Array.isArray(chrome)
       ? new Set(Object.keys(chrome))
@@ -382,9 +444,15 @@ export function validateManifest(
           : null
     if (!names)
       errors.push(`${at}/chrome must be a variant name or [{match, variant}]`)
-    else if (variants)
+    else
       for (const n of names)
-        if (!variants.has(n)) errors.push(`${at}/chrome ${n} is not in /chrome`)
+        // build.py opens chrome-<variant>.png, whether or not /chrome names it.
+        if (!NAME.test(n))
+          errors.push(
+            `${at}/chrome must name variants with letters, digits, - and _`
+          )
+        else if (variants && !variants.has(n))
+          errors.push(`${at}/chrome ${n} is not in /chrome`)
   })
   return errors
 }
