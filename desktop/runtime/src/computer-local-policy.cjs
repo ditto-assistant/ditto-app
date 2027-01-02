@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { withoutBlobPrefix } = require("./browser-page-site.cjs");
 
 const POLICY_FILENAME = "computer-local-policy.json";
 const LOG_FILENAME = "computer-actions.jsonl";
@@ -182,7 +183,7 @@ function extractUrlScheme(raw) {
 function extractHostname(raw) {
   if (typeof raw !== "string" || !raw.trim()) return "";
   try {
-    const trimmed = raw.trim();
+    const trimmed = withoutBlobPrefix(raw);
     const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
       ? trimmed
       : `https://${trimmed}`;

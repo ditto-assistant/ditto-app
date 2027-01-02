@@ -14,6 +14,7 @@ const {
   isAllowedBrowserUrl,
   normalizeToolbarUrlInput,
 } = require("../src/electron-browser-runtime.cjs");
+const { BrowserSettingsStore } = require("../src/browser-settings-store.cjs");
 const { parseChromeExtensionId } = require("../src/browser-extensions-bridge.cjs");
 
 function createFakeElectron() {
@@ -902,4 +903,55 @@ test("tabs follow server redirects to web pages only", async (t) => {
     assert.equal(blocked(event, `https://example.org/?state=${"x".repeat(4000)}`), false);
   }
   await runtime.close("done");
+});
+
+test("Downloads without a web address follow the rule of the site they came from", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-electron-dl-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const settings = new BrowserSettingsStore({ dataDir: tmpDir });
+  settings.upsertSitePermission({ pattern: "bank.example.com", downloads: "deny" });
+  settings.upsertSitePermission({ pattern: "ask.example.com", downloads: "ask" });
+  const fake = createFakeElectron();
+  const asked = [];
+  const runtime = new ElectronBrowserRuntime({
+    userDataDir: path.join(tmpDir, "userData"),
+    profileDir: path.join(tmpDir, "profile"),
+    downloadsDir: path.join(tmpDir, "downloads"),
+    electronModules: fake.electron,
+    browserSettings: settings,
+    confirmDownload: async ({ url }) => asked.push(url) < 0,
+  });
+  await runtime.launch({ initialUrl: "https://docs.example.com/" });
+  const frame = (url, origin = new URL(url).origin) => ({ url, origin, name: "" });
+  const download = async (url, page, ...embedded) => {
+    page.framesInSubtree = [page, ...embedded];
+    let cancelled = false;
+    const item = Object.assign(new EventEmitter(), {
+      getURL: () => url,
+      getFilename: () => "statement.pdf",
+      setSavePath() {},
+      pause() {},
+      resume() {},
+      cancel: () => {
+        cancelled = true;
+      },
+    });
+    fake.fakeSession.emit("will-download", {}, item, { mainFrame: page });
+    await new Promise((resolve) => setImmediate(resolve));
+    return cancelled;
+  };
+  const docs = () => frame("https://docs.example.com/");
+  const bank = () => frame("https://bank.example.com/");
+  const data = "data:application/pdf;base64,AA==";
+
+  assert.equal(await download("blob:https://bank.example.com/1f0c", bank()), true);
+  assert.equal(await download(data, bank()), true);
+  assert.equal(await download(data, frame("about:blank", "https://bank.example.com")), true);
+  assert.equal(await download("blob:null/1f0c", docs(), bank()), true, "a frame with its own rule");
+  assert.equal(await download(data, docs(), frame("https://ads.example.net/")), false);
+  assert.equal(await download("blob:https://docs.example.com/1f0c", docs(), bank()), false);
+  assert.equal(await download("https://docs.example.com/a.pdf", docs(), bank()), false);
+  assert.deepEqual(asked, []);
+  await download(data, frame("https://ask.example.com/"));
+  assert.deepEqual(asked, ["https://ask.example.com"]);
 });

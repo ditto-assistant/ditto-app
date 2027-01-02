@@ -9,9 +9,10 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
-const { app } = require("electron");
+const { app, nativeImage } = require("electron");
 const { ElectronBrowserRuntime } = require("../../src/electron-browser-runtime.cjs");
 const { LocalBrowserDriver } = require("../../src/local-browser-driver.cjs");
+const { ComputerLocalPolicy } = require("../../src/computer-local-policy.cjs");
 
 const RESULT_PREFIX = "DITTO_CASE ";
 const CASE_TIMEOUT_MS = 20_000;
@@ -34,6 +35,11 @@ const PAGES = {
   "/names": `<title>Names</title><button onclick="document.title='Wrong'">Do not save</button><button onclick="document.title='Right'">Save</button><label>PIN <input type="password"></label>`,
   "/select-all": `<title>Keys</title><input value="old text" autofocus>`,
   "/permissions": `<title>Permissions</title><script>(async()=>{const states=[];for(const name of ["camera","microphone","geolocation","notifications"])states.push(name+"="+(await navigator.permissions.query({name})).state);const asked=await Notification.requestPermission();document.body.innerText=states.join(" ")+" asked="+asked})()</script><body></body>`,
+  // Solid red, so that a picture shows whether any of it got through.
+  "/bank": `<title>Private title</title><body style="background:red"><p>Private text</p></body>`,
+  "/bank-blank": `<title>Bank</title><script>setTimeout(()=>{location="about:blank"},200)</script>`,
+  "/plain": `<title>Plain</title><p>Plain text</p>`,
+  "/ordinary": `<title>Ordinary</title><p>Plain text</p><iframe srcdoc="Inside"></iframe><iframe sandbox srcdoc="Ad"></iframe><iframe sandbox="allow-scripts" src="data:text/html,Ad"></iframe><iframe src="about:blank"></iframe>`,
   "/never-done": `<title>Never done</title><p>Readable</p><img src="/no-answer">`,
 };
 
@@ -60,7 +66,158 @@ const server = http.createServer((req, res) => {
   else res.end(page);
 });
 
+const at = (host, page) => base.replace("127.0.0.1", host) + page;
+
+/** True when a picture has any of the red that only protected pages use. */
+function hasRed(data) {
+  const pixels = nativeImage.createFromBuffer(Buffer.from(data, "base64")).toBitmap();
+  for (let i = 0; i < pixels.length; i += 4)
+    if (pixels[i] < 60 && pixels[i + 1] < 60 && pixels[i + 2] > 200) return true;
+  return false;
+}
+
+/** What the agent and Live View get of the tab that is open now. */
+async function seen({ driver }) {
+  const call = (action) => driver.call("computer_browser", { action });
+  const [shot, page] = [await call("screenshot"), await call("snapshot")];
+  const source = driver.createLiveViewSource();
+  let live = null;
+  // A page that just changed, or was protected, is shown a moment later.
+  for (let i = 0; i < 20 && !live; i += 1) {
+    if (i > 0) await wait(100);
+    live = await source.capture();
+  }
+  await source.stop();
+  const image = shot.content.find((part) => part.type === "image");
+  return {
+    screenshot: image ? (hasRed(image.data) ? "leaked" : "shown") : shot.structuredContent.code,
+    text: page.structuredContent.text?.trim() ?? page.structuredContent.code,
+    live: live?.protected ? "protected" : live?.data ? (hasRed(live.data) ? "leaked" : "shown") : "waiting",
+    named: /bank\.localhost|Private/.test(JSON.stringify([shot, page])),
+  };
+}
+
+async function addFrame(tab, src) {
+  await tab.webContents.executeJavaScript(
+    `new Promise((done) => { const f = document.createElement("iframe"); f.onload = done; f.src = ${JSON.stringify(src)}; document.body.append(f); })`,
+  );
+}
+
 const cases = {
+  async ownedBlankTab({ protect, open, runtime, driver }) {
+    await open("/");
+    const [tab] = runtime.targets.values();
+    const fill = async (host) => {
+      await tab.webContents.loadURL(at(host, "/plain"));
+      await tab.webContents.executeJavaScript(
+        `{ const w = window.open("about:blank"); w.document.title = "Private title"; w.document.body.innerHTML = "<p>Private text</p>"; w.document.body.style.background = "${host === "bank.localhost" ? "red" : "white"}"; }`,
+        true,
+      );
+      await wait(400);
+      driver.activeTargetId = [...runtime.targets.keys()].at(-1);
+    };
+    protect();
+    await fill("bank.localhost");
+    const protectedTab = await seen({ driver });
+    const { tabs } = (await driver.call("computer_browser", { action: "tabs" })).structuredContent;
+    driver.activeTargetId = [...runtime.targets.keys()][0];
+    await fill("docs.localhost");
+    const allowed = await seen({ driver });
+    return { protectedTab, title: tabs.at(-1).title, allowed: [allowed.screenshot, allowed.live, allowed.text] };
+  },
+  async blobPages({ protect, open, runtime, driver }) {
+    await open("/");
+    protect();
+    const [tab] = runtime.targets.values();
+    const show = async (host, color) => {
+      await tab.webContents.loadURL(at(host, "/plain"));
+      const url = await tab.webContents.executeJavaScript(
+        `URL.createObjectURL(new Blob(['<title>Private title</title><body style="background:${color}">Private text'], { type: "text/html" }))`,
+      );
+      await addFrame(tab, url);
+      const framed = await seen({ driver });
+      // The address only, as the engine will not open a blob page in a tab here.
+      const getURL = tab.webContents.getURL;
+      tab.webContents.getURL = () => url;
+      const whole = await seen({ driver });
+      tab.webContents.getURL = getURL;
+      return { framed, whole };
+    };
+    const bank = await show("bank.localhost", "red");
+    const docs = await show("docs.localhost", "white");
+    return { bank: bank.whole, docs: [docs.framed.screenshot, docs.whole.screenshot, docs.whole.live] };
+  },
+  async blockedFrames({ protect, open, runtime, driver }) {
+    await open("/");
+    protect();
+    const [tab] = runtime.targets.values();
+    const results = {};
+    for (const [name, page] of [["address", "/bank"], ["blank", "/bank-blank"]]) {
+      await tab.webContents.loadURL(at("docs.localhost", "/plain"));
+      await addFrame(tab, at("bank.localhost", page));
+      await wait(500);
+      results[name] = await seen({ driver });
+    }
+    return results;
+  },
+  async ordinaryFrames({ protect, open, runtime, driver, call }) {
+    await open("/");
+    protect();
+    const [tab] = runtime.targets.values();
+    await tab.webContents.loadURL(at("docs.localhost", "/ordinary"));
+    await addFrame(tab, at("ads.localhost", "/plain"));
+    const page = await seen({ driver });
+    await call({ action: "tabs", tab_action: "new", url: "about:blank" });
+    const blank = await seen({ driver });
+    return { page: [page.screenshot, page.live], blank: [blank.screenshot, blank.live] };
+  },
+  async removedFrame({ protect, open, runtime, driver }) {
+    await open("/");
+    protect();
+    driver.livePaintHoldMs = 300;
+    const [tab] = runtime.targets.values();
+    await tab.webContents.loadURL(at("docs.localhost", "/plain"));
+    const source = driver.createLiveViewSource();
+    const look = async () => {
+      const live = await source.capture();
+      return live?.protected ? "protected" : live?.data ? (hasRed(live.data) ? "leaked" : "shown") : "waiting";
+    };
+    await look();
+    // The screencast sees the frame, and no check does.
+    await addFrame(tab, at("bank.localhost", "/bank"));
+    await wait(300);
+    await tab.webContents.executeJavaScript(`document.querySelector("iframe").remove()`);
+    const unnoticed = await look();
+    await addFrame(tab, at("bank.localhost", "/bank"));
+    const during = await look();
+    await tab.webContents.executeJavaScript(`document.querySelector("iframe").remove()`);
+    const removed = await look();
+    await wait(400);
+    let after = await look();
+    for (let i = 0; i < 20 && after === "waiting"; i += 1) {
+      await wait(100);
+      after = await look();
+    }
+    await source.stop();
+    return { unnoticed, during, removed, after };
+  },
+  async afterProtected({ protect, open, runtime, driver }) {
+    await open("/");
+    protect();
+    const [tab] = runtime.targets.values();
+    const pictures = [];
+    for (let i = 0; i < 4; i += 1) {
+      await tab.webContents.loadURL(at("bank.localhost", "/bank"));
+      const res = await driver.call("computer_browser", {
+        action: "open",
+        url: at("docs.localhost", "/plain"),
+        screenshot: true,
+      });
+      const image = res.content.find((part) => part.type === "image");
+      pictures.push(image ? (hasRed(image.data) ? "leaked" : "shown") : "none");
+    }
+    return { pictures };
+  },
   async alert({ call, open }) {
     await open("/alert");
     const click = await call({ action: "click", target: "Save" });
@@ -247,10 +404,17 @@ async function runCase(name) {
   const call = async (args) =>
     (await driver.call("computer_browser", args)).structuredContent;
   const open = (page) => call({ action: "open", url: `${base}${page}` });
+  // Blocks one site, as a person does in Settings.
+  const protect = () => {
+    const policy = new ComputerLocalPolicy({ userDataDir: fs.mkdtempSync(path.join(userData, "policy-")) });
+    policy.setBrowserControlEnabled(true);
+    policy.addDeniedOrigin("bank.localhost");
+    driver.localPolicy = policy;
+  };
   let timer;
   try {
     const result = await Promise.race([
-      cases[name]({ call, open, runtime, driver }),
+      cases[name]({ call, open, protect, runtime, driver }),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("The browser froze.")), CASE_TIMEOUT_MS);
       }),
@@ -269,7 +433,8 @@ app.whenReady().then(async () => {
   const closed = http.createServer();
   closedPort = await listen(closed);
   await new Promise((resolve) => closed.close(resolve));
-  for (const name of Object.keys(cases)) await runCase(name);
+  const only = process.env.DITTO_TEST_CASES?.split(",");
+  for (const name of Object.keys(cases)) if (!only || only.includes(name)) await runCase(name);
   app.exit(0);
 }).catch((err) => {
   console.error(err);

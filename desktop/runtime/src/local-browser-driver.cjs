@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
 const { elementQuery, pageScript } = require("./browser-page-tools.cjs");
+const { FRAME_NAVIGATED_EVENT, normalizeWebOrigin, pageSite } = require("./browser-page-site.cjs");
 const { SiteSkillRegistry } = require("./browser-site-skills.cjs");
 
 const MAX_TEXT_CHARS = 20_000;
@@ -96,23 +97,6 @@ function isBrowserToolName(name) {
   return typeof name === "string" && BROWSER_TOOL_NAMES.has(name.trim().toLowerCase());
 }
 
-function normalizeWebOrigin(raw) {
-  if (typeof raw !== "string" || !raw.trim()) return "";
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-    if (!u.host) return "";
-    return `${u.protocol}//${u.host.toLowerCase()}`;
-  } catch {
-    return "";
-  }
-}
-
-/** The website a page belongs to. A blob: page belongs to the site that made it. */
-function siteOrigin(url) {
-  return normalizeWebOrigin(String(url || "").trim().replace(/^blob:/i, ""));
-}
-
 function redactTabUrl(raw) {
   if (typeof raw !== "string" || !raw.trim()) return "";
   const trimmed = raw.trim();
@@ -173,6 +157,7 @@ function collectChildFrames(frameTree, limit = MAX_PROBED_CHILD_FRAMES) {
         id: frame.id,
         url: typeof frame.url === "string" ? frame.url : "",
         name: typeof frame.name === "string" ? frame.name : "",
+        origin: pageSite(frame),
       });
     }
     if (Array.isArray(node.childFrames) && node.childFrames.length > 0) {
@@ -469,6 +454,28 @@ function computeAxDiff(prevLines, nextLines) {
   };
 }
 
+/**
+ * A blank page that a site filled in, where the browser no longer says which
+ * site. A new tab has none of these. Extensions can add hidden elements, so an
+ * element alone does not count.
+ */
+const BLANK_PAGE_HAS_CONTENT = `Boolean(document.title || document.body?.innerText?.trim() ||
+  document.querySelector("img,canvas,video,svg,object,embed,input,textarea,button"))`;
+const PICTURE_ATTEMPTS = 3;
+const EMBEDDED_REFUSAL = Object.freeze({
+  code: "denied_locally",
+  reason: "Refused locally: this page shows a website that is protected on this Mac.",
+});
+const POINTING_ACTIONS = new Set(["click", "type", "press", "select_option", "upload_files"]);
+
+function localRefusalError({ code, reason }, page = {}) {
+  const err = new Error(reason);
+  err.code = code;
+  err.page = page;
+  err.refusedLocally = true;
+  return err;
+}
+
 const FRAME_LOAD_TIMEOUT_MS = 2_000;
 /** Until its own page arrives, a frame holds an empty about:blank document. */
 const FRAMES_LOADING = `[...document.querySelectorAll("iframe[src],frame[src]")].some((el) => {
@@ -511,6 +518,8 @@ class LocalBrowserDriver {
     this._lastTaskLabel = "";
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
+    this.frameSessions = new Map(); // targetId of a frame in its own process -> sessionId
+    this.otherTabs = new Set(); // ids of other tabs and their frames, as last seen
     this.dialogUnsubs = new Map(); // targetId -> unsubscribe
     this.openDialogs = new Map(); // sessionId -> dialog that is blocking the page
     this.answeredDialogs = []; // dialogs answered during the current call
@@ -529,8 +538,11 @@ class LocalBrowserDriver {
       unsub: null,
       // Counts navigations, so a picture is only sent for the page that was checked.
       navigations: 0,
-      pageUrl: "",
+      // A protected page or frame was in this tab and may still be on screen.
+      sawProtected: false,
       holdUntil: 0,
+      watching: "",
+      unwatch: null,
     };
     this.callTail = Promise.resolve();
   }
@@ -693,17 +705,24 @@ class LocalBrowserDriver {
 
   /**
    * Why this Mac's own rules keep the agent and Live View off a page, or null.
-   * `verified` also refuses pages whose origin cannot be established.
+   * A page is `{ url, origin }`, as `_readPage` returns it. `verified` also
+   * refuses pages whose origin cannot be established.
    */
-  _pageRefusal(toolName, url, { verified = false } = {}) {
-    const origin = siteOrigin(url);
+  _pageRefusal(toolName, { url = "", origin = pageSite({ url }), unattributed = false }, { verified = false } = {}) {
+    // The browser's own "site can't be reached" page. The tab keeps its address.
+    if (/^chrome-error:/i.test(url)) return null;
     const decision = this.localPolicy?.evaluateBrowser?.(
       toolName,
       {},
       { url, origin },
-      { requireVerifiedOrigin: verified },
+      { requireVerifiedOrigin: verified && url !== "about:blank" },
     );
     if (decision && !decision.allowed) return { code: decision.code, reason: decision.reason };
+    if (unattributed)
+      return {
+        code: "denied_locally",
+        reason: "Refused locally: the website this page belongs to could not be determined.",
+      };
     // Browser pages that no rule lists, but not a blank or just opened tab.
     if (!origin && url && url !== "about:blank")
       return {
@@ -728,38 +747,44 @@ class LocalBrowserDriver {
    * What the agent is told about a page. Protected pages stay unnamed. The
    * agent may still ask for a site that needs approval, so it can see that one.
    */
-  _describePage({ url = "", title = "" }, hiddenTitle = "[Protected page]") {
-    const refusal = this._pageRefusal("browser_tabs", url);
+  _describePage(page, hiddenTitle = "[Protected page]") {
+    const { url = "", title = "", origin = pageSite({ url }), error } = page;
+    const refusal = this._pageRefusal("browser_tabs", page);
     if (refusal && refusal.code !== "site_permission_approval_required")
       return { url: "", origin: "", title: hiddenTitle, protected: true };
-    return { url: redactTabUrl(url), origin: normalizeWebOrigin(url), title };
+    // A title nobody could attribute to a site stays out.
+    return { url: redactTabUrl(url), origin, title: error ? "" : title };
   }
 
   /** A refusal for the agent. The full reason, which may name the page, is only logged here. */
-  _refusalAbout(url, code, reason) {
-    const unnamed = this._describePage({ url }).protected;
+  _refusalAbout(page, code, reason) {
+    const unnamed = this._describePage(page).protected;
     return makeLocalRefusal(code, unnamed ? "Refused locally: this page is protected on this Mac." : reason);
   }
 
-  _assertPageAllowed(toolName, url) {
-    const refusal = this._pageRefusal(toolName, url);
-    if (!refusal) return;
-    const err = new Error(refusal.reason);
-    err.code = refusal.code;
-    err.pageUrl = url;
-    err.refusedLocally = true;
-    throw err;
+  _assertPageAllowed(toolName, page) {
+    const refusal = this._pageRefusal(toolName, page);
+    if (refusal) throw localRefusalError(refusal, page);
+  }
+
+  /** False when no rule can refuse an embedded site, so its frames need no check. */
+  _mayRefuseFrames() {
+    if (this.localPolicy?.status().deniedOrigins?.length > 0) return true;
+    const settings = this.browserSettings;
+    if (typeof settings?.resolveSitePermissions !== "function") return false;
+    const rules = settings.getSettings?.().sitePermissions;
+    return !Array.isArray(rules) || rules.some((rule) => rule.browsing === "deny");
   }
 
   /**
    * Embedded pages are in the picture too, so a site the person blocked is not
    * shown there either. Only sites they chose count: extensions add their own
-   * frames to ordinary pages, and other frames belong to the page around them.
+   * frames to ordinary pages. A frame without a site of its own, such as a
+   * sandboxed ad, belongs to the page around it.
    */
-  _embeddedPageRefused(url) {
-    const origin = siteOrigin(url);
+  _frameRefused({ url = "", origin = pageSite({ url }) }) {
     if (!origin) return false;
-    const decision = this.localPolicy?.evaluateBrowser?.("browser_live_view", {}, { url, origin });
+    const decision = this.localPolicy?.evaluateBrowser?.("browser_live_view", {}, { url: origin, origin });
     if (decision && !decision.allowed) return true;
     if (typeof this.browserSettings?.resolveSitePermissions !== "function") return false;
     const rule = this.browserSettings.resolveSitePermissions(origin);
@@ -768,51 +793,207 @@ class LocalBrowserDriver {
 
   // A site that needs approval before the agent browses it is open to a person
   // who has taken control, as their input is.
-  _liveViewRefuses(url) {
-    const refusal = this._pageRefusal("browser_live_view", url, { verified: true });
-    if (refusal?.code === "site_permission_approval_required") return !this.humanControlActive;
-    return Boolean(refusal);
+  _liveViewRefusal(page) {
+    const refusal = this._pageRefusal("browser_live_view", page, { verified: true });
+    if (refusal?.code === "site_permission_approval_required" && this.humanControlActive) return null;
+    return refusal;
   }
 
-  /** "shown", "protected", or "unknown" while the tab cannot be checked. */
-  async _liveViewAccess(target, sessionId) {
-    try {
-      const [info, tree, targets] = await Promise.all([
-        this.runtime.sendCdp("Target.getTargetInfo", { targetId: target.targetId }),
-        this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }),
-        this.runtime.sendCdp("Target.getTargets"),
-      ]);
-      const main = tree.frameTree.frame;
-      const isBlank = info.targetInfo.url === "about:blank" && main.url === "about:blank";
-      // A blank tab is fine, unless a site opened it and wrote its contents.
-      const shown = isBlank
-        ? [normalizeWebOrigin(main.securityOrigin)].filter(Boolean)
-        : [info.targetInfo.url, main.url];
-      if (shown.some((url) => this._liveViewRefuses(url))) return "protected";
+  /** The page itself, as the browser describes its main frame. */
+  async _readMainFrame(target, sessionId) {
+    const listed = this.runtime.listFrames?.(target.targetId);
+    if (listed?.length) return listed[0];
+    const tree = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
+    return tree.frameTree.frame;
+  }
 
-      const local = collectChildFrames(tree.frameTree, Infinity);
-      const pageFrames = new Set([target.targetId, main.id, ...local.map((frame) => frame.id)]);
-      const byId = new Map(targets.targetInfos.map((item) => [item.targetId, item]));
-      // Frames of other sites run as targets of their own. Skip those that are
-      // known to belong to another tab.
-      const inOtherTab = (frame) => {
-        for (let item = frame, depth = 0; item?.parentFrameId && depth < 20; depth += 1) {
-          if (pageFrames.has(item.parentFrameId)) return false;
-          item = byId.get(item.parentFrameId);
-          if (item?.type === "page") return true;
-        }
-        return false;
+  /** The page in a tab, then every frame inside it, each with the site it belongs to. */
+  async _readFrames(target, sessionId) {
+    const withSite = (frame) => ({ ...frame, origin: pageSite(frame) });
+    const listed = this.runtime.listFrames?.(target.targetId);
+    if (listed?.length) return listed.map(withSite);
+    if (!this._mayRefuseFrames()) return [withSite(await this._readMainFrame(target, sessionId))];
+    const [tree, targets] = await Promise.all([
+      this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }),
+      this.runtime.sendCdp("Target.getTargets"),
+    ]);
+    const main = withSite(tree.frameTree.frame);
+    const local = collectChildFrames(tree.frameTree, Infinity);
+    const pageFrames = new Set([target.targetId, main.id, ...local.map((frame) => frame.id)]);
+    const byId = new Map(targets.targetInfos.map((item) => [item.targetId, item]));
+    for (const targetId of this.frameSessions.keys())
+      if (!byId.has(targetId)) this.frameSessions.delete(targetId);
+    // Frames of other sites run as targets of their own. Skip those that are
+    // known to belong to another tab.
+    const inOtherTab = (frame) => {
+      for (let item = frame, depth = 0; item?.parentFrameId && depth < 20; depth += 1) {
+        if (pageFrames.has(item.parentFrameId)) return false;
+        item = byId.get(item.parentFrameId);
+        if (item?.type === "page") return true;
+      }
+      return false;
+    };
+    const iframes = targets.targetInfos.filter((item) => item.type === "iframe");
+    const others = new Set(iframes.filter(inOtherTab));
+    this.otherTabs = new Set(
+      targets.targetInfos
+        .filter((item) => others.has(item) || (item.type === "page" && item.targetId !== target.targetId))
+        .map((item) => item.targetId),
+    );
+    const separate = await Promise.all(
+      iframes.filter((item) => !others.has(item)).map((item) => this._readFrameTarget(item)),
+    );
+    return [main, ...local, ...separate.flat()];
+  }
+
+  /** A frame in its own process, and the frames inside it that share the process. */
+  async _readFrameTarget({ targetId, url = "" }) {
+    const frames = [{ id: targetId, url, name: "", origin: pageSite({ url }) }];
+    for (let attempt = 0; ; attempt += 1) {
+      const cached = this.frameSessions.get(targetId);
+      try {
+        const sessionId = cached || (await this._attachFrame(targetId));
+        const { frameTree } = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
+        return [
+          ...frames,
+          { ...frameTree.frame, origin: pageSite(frameTree.frame) },
+          ...collectChildFrames(frameTree, Infinity),
+        ];
+      } catch (err) {
+        this.frameSessions.delete(targetId);
+        if (cached && attempt === 0) continue;
+        // A frame that is gone or has crashed shows nothing.
+        if (/no target|not found|crashed|closed|detached/i.test(err?.message || "")) return frames;
+        throw err;
+      }
+    }
+  }
+
+  async _attachFrame(targetId) {
+    const { sessionId } = await this.runtime.sendCdp("Target.attachToTarget", { targetId, flatten: true });
+    this.frameSessions.set(targetId, sessionId);
+    await this.runtime.sendCdp("Page.enable", {}, { sessionId }).catch(() => {});
+    return sessionId;
+  }
+
+  /**
+   * Whether everything in a tab may be seen: the page and every frame inside it.
+   * `state` is "shown", "protected", or "unknown" while the tab cannot be checked.
+   */
+  async _tabAccess(target, sessionId, refusalFor) {
+    try {
+      const [page, frames] = await Promise.all([
+        this._readPage(target),
+        this._readFrames(target, sessionId),
+      ]);
+      if (page.error) throw page.error;
+      const [main, ...embedded] = frames;
+      // They differ for a moment while the tab navigates.
+      for (const shown of [page, { ...main, unattributed: page.unattributed }]) {
+        const refusal = refusalFor(shown);
+        if (refusal) return { state: "protected", refusal, page: shown };
+      }
+      return embedded.some((frame) => this._frameRefused(frame))
+        ? { state: "protected", refusal: EMBEDDED_REFUSAL, page: {} }
+        : { state: "shown" };
+    } catch (error) {
+      return { state: "unknown", error };
+    }
+  }
+
+  async _liveViewAccess(target, sessionId) {
+    return (await this._tabAccess(target, sessionId, (page) => this._liveViewRefusal(page))).state;
+  }
+
+  /** Calls `onSeen` with each page and frame that opens in a tab, until the returned function is called. */
+  _watchFrames(target, sessionId, onSeen) {
+    if (typeof this.runtime.onCdpEvent !== "function") return () => {};
+    const ownSession = (id) => !id || id === sessionId || [...this.frameSessions.values()].includes(id);
+    const onTarget = ({ targetInfo } = {}) => {
+      if (targetInfo?.type !== "iframe") return;
+      if (this.otherTabs.has(targetInfo.targetId) || this.otherTabs.has(targetInfo.parentFrameId)) return;
+      onSeen({ url: targetInfo.url, embedded: true });
+    };
+    const offs = [
+      this.runtime.onCdpEvent("Page.frameNavigated", (params, eventSessionId) => {
+        const frame = params?.frame;
+        if (!frame || !ownSession(eventSessionId)) return;
+        const embedded = Boolean(frame.parentId) || Boolean(eventSessionId && eventSessionId !== sessionId);
+        onSeen({ url: frame.url, origin: pageSite(frame), embedded });
+      }),
+      this.runtime.onCdpEvent(FRAME_NAVIGATED_EVENT, ({ targetId, frame }) => {
+        if (targetId === target.targetId) onSeen({ url: frame.url, origin: pageSite(frame), embedded: true });
+      }),
+      this.runtime.onCdpEvent("Target.targetCreated", onTarget),
+      this.runtime.onCdpEvent("Target.targetInfoChanged", onTarget),
+    ];
+    return () => {
+      for (const off of offs) off?.();
+    };
+  }
+
+  /**
+   * Reads the page's text, but only returns it when the page may be seen before
+   * and after, and nothing protected passed through the tab in between.
+   */
+  async _readAllowed(toolName, target, sessionId, read) {
+    let refused = null;
+    const stop = this._watchFrames(target, sessionId, (page) => {
+      if (!page.embedded && this._pageRefusal(toolName, page)) refused ||= page;
+    });
+    const check = async () => {
+      const page = await this._readPage(target);
+      if (page.error) throw page.error;
+      this._assertPageAllowed(toolName, page);
+    };
+    try {
+      await check();
+      const result = await read();
+      await check();
+      if (refused) this._assertPageAllowed(toolName, refused);
+      return result;
+    } finally {
+      stop();
+    }
+  }
+
+  /**
+   * Takes a picture, but only returns it when the page and every frame in it may
+   * be seen before and after, and nothing protected appeared in between.
+   */
+  async _takePicture(toolName, target, sessionId, fullPage = false) {
+    for (let attempt = 0; attempt < PICTURE_ATTEMPTS; attempt += 1) {
+      let changed = false;
+      const stop = this._watchFrames(target, sessionId, (page) => {
+        if (page.embedded ? this._frameRefused(page) : this._pageRefusal(toolName, page)) changed = true;
+      });
+      const check = async () => {
+        const access = await this._tabAccess(target, sessionId, (page) => this._pageRefusal(toolName, page));
+        if (access.state === "unknown") throw access.error;
+        if (access.state === "protected") throw localRefusalError(access.refusal, access.page);
       };
-      const embedded = [
-        ...local.map((frame) => frame.url),
-        ...targets.targetInfos
-          .filter((item) => item.type === "iframe" && !inOtherTab(item))
-          .map((item) => item.url),
-        ...(this.runtime.listSubframeUrls?.(target.targetId) || []),
-      ];
-      return embedded.some((url) => this._embeddedPageRefused(url)) ? "protected" : "shown";
-    } catch {
-      return "unknown";
+      try {
+        await check();
+        const image = await this._captureScreenshotImage(sessionId, fullPage);
+        await check();
+        if (!changed) return image;
+      } finally {
+        stop();
+      }
+    }
+    throw localRefusalError(EMBEDDED_REFUSAL);
+  }
+
+  /** A picture that only adds to a result. Without it, the result still counts. */
+  async _addPicture(toolName, target, sessionId, fullPage = false) {
+    try {
+      return { image: await this._takePicture(toolName, target, sessionId, fullPage) };
+    } catch (err) {
+      if (err?.refusedLocally !== true) throw err;
+      return {
+        image: null,
+        note: " No screenshot: something on this page is protected on this Mac.",
+      };
     }
   }
 
@@ -880,6 +1061,9 @@ class LocalBrowserDriver {
     this._watchDialogs(targetId, sessionId);
     await this.runtime.sendCdp("Page.enable", {}, { sessionId }).catch(() => {});
     await this.runtime.sendCdp("Runtime.enable", {}, { sessionId }).catch(() => {});
+    // Chrome then reports frames in other processes. The Electron browser always does.
+    if (!this.runtime.listFrames)
+      await this.runtime.sendCdp("Target.setDiscoverTargets", { discover: true }).catch(() => {});
     return sessionId;
   }
 
@@ -1269,6 +1453,8 @@ class LocalBrowserDriver {
         if (probed.isSecureField === true || (matchesTargetedIframe && probed.sensitivePageKind)) {
           isSecureField = true;
         }
+        // What a blocked site calls its controls stays on this Mac.
+        if (this._frameRefused(child)) continue;
         if (!elementLabel && typeof probed.elementLabel === "string" && probed.elementLabel) {
           elementLabel = probed.elementLabel;
         }
@@ -1291,25 +1477,57 @@ class LocalBrowserDriver {
     return { sensitivePageKind, isSecureField, elementLabel, elementRole };
   }
 
-  async _readCdpTargetInfo(target) {
-    let realUrl = typeof target?.url === "string" ? target.url : "";
-    let realTitle = typeof target?.title === "string" ? target.title : "";
-    if (target?.targetId) {
-      try {
-        const infoRes = await this.runtime.sendCdp("Target.getTargetInfo", {
-          targetId: target.targetId,
-        });
-        if (infoRes?.targetInfo?.url) realUrl = infoRes.targetInfo.url;
-        if (infoRes?.targetInfo?.title) realTitle = infoRes.targetInfo.title;
-      } catch {
-        // Fall back to target list metadata.
-      }
-    }
-    return {
-      url: realUrl,
-      origin: normalizeWebOrigin(realUrl),
-      title: realTitle,
+  /**
+   * A tab's page: address, title and the site it belongs to, strictly from the
+   * browser. `unattributed` marks a blank page that some site filled in, and
+   * `error` is set when the browser could not say.
+   */
+  async _readPage(target) {
+    const page = {
+      url: typeof target?.url === "string" ? target.url : "",
+      title: typeof target?.title === "string" ? target.title : "",
+      origin: "",
     };
+    if (!target?.targetId) return page;
+    try {
+      const infoRes = await this.runtime.sendCdp("Target.getTargetInfo", {
+        targetId: target.targetId,
+      });
+      if (infoRes?.targetInfo?.url) page.url = infoRes.targetInfo.url;
+      if (infoRes?.targetInfo?.title) page.title = infoRes.targetInfo.title;
+    } catch {
+      // Fall back to target list metadata.
+    }
+    page.origin = pageSite({ url: page.url });
+    if (page.origin || !/^about:/i.test(page.url)) return page;
+    // Any site can open a blank tab and write in it, so ask who owns the page.
+    try {
+      const sessionId = await this._ensureSession(target.targetId);
+      page.origin = pageSite(await this._readMainFrame(target, sessionId));
+      if (!page.origin)
+        page.unattributed = (await this._evalInIsolatedWorld(sessionId, BLANK_PAGE_HAS_CONTENT)) === true;
+    } catch (err) {
+      page.error = err;
+    }
+    return page;
+  }
+
+  /**
+   * Whether a call is aimed into an embedded site that the person blocked.
+   * `targetedIframe` is the frame element as the page around it declares it. A
+   * frame may have moved on since, so when none still matches, a blocked frame
+   * anywhere in the tab is enough to refuse.
+   */
+  async _aimsAtRefusedFrame(target, sessionId, targetedIframe) {
+    if (!this._mayRefuseFrames()) return false;
+    if (this._frameRefused({ url: targetedIframe.src })) return true;
+    const [, ...frames] = await this._readFrames(target, sessionId);
+    if (!frames.some((frame) => this._frameRefused(frame))) return false;
+    const { src, name } = targetedIframe;
+    const site = pageSite({ url: src });
+    const exact = frames.filter((frame) => (src && frame.url === src) || (name && frame.name === name));
+    const matches = exact.length > 0 ? exact : frames.filter((frame) => site && frame.origin === site);
+    return matches.length === 0 || matches.some((frame) => this._frameRefused(frame));
   }
 
   /**
@@ -1322,6 +1540,12 @@ class LocalBrowserDriver {
    * creates tabs or mutates `activeTargetId` during a probe.
    */
   async inspectTarget(toolName, rawArgs = {}) {
+    const { aimsAtRefusedFrame: _local, ...inspected } = await this._inspectTarget(toolName, rawArgs);
+    return inspected;
+  }
+
+  /** `inspectTarget`, plus what only this Mac needs to know. */
+  async _inspectTarget(toolName, rawArgs = {}) {
     this._assertBrowserControlAllowed();
     const { action, args } = normalizeBrowserCall(toolName, rawArgs);
     const navAction = isNavigationAction(action, args);
@@ -1378,7 +1602,7 @@ class LocalBrowserDriver {
     if (!this.humanControlActive && this._activeDriveCount === 0) await this._answerDialog(sessionId);
 
     // Read real target URL & origin strictly from CDP (never from page JS or model args).
-    const cdpInfo = await this._readCdpTargetInfo(target);
+    const cdpInfo = await this._readPage(target);
     const realUrl = cdpInfo.url;
     let realTitle = cdpInfo.title;
 
@@ -1387,7 +1611,9 @@ class LocalBrowserDriver {
     let isSecureField = false;
     let sensitivePageKind = "";
 
-    const realOrigin = normalizeWebOrigin(realUrl);
+    let aimsAtRefusedFrame = false;
+
+    const realOrigin = cdpInfo.origin;
     if (realOrigin) {
       let frameTreeRes = null;
       try {
@@ -1445,6 +1671,11 @@ class LocalBrowserDriver {
         // Non-scriptable or navigating page: keep CDP target URL/title safely.
       }
 
+      if (targetedIframe && POINTING_ACTIONS.has(action)) {
+        // Not knowing is not a reason to let the call through.
+        aimsAtRefusedFrame = await this._aimsAtRefusedFrame(target, sessionId, targetedIframe).catch(() => true);
+      }
+
       const childFrames = collectChildFrames(frameTreeRes?.frameTree, MAX_PROBED_CHILD_FRAMES);
       if (childFrames.length > 0 || targetedIframe) {
         try {
@@ -1482,6 +1713,7 @@ class LocalBrowserDriver {
       elementRole,
       isSecureField,
       sensitivePageKind,
+      aimsAtRefusedFrame,
       available: true,
       running: true,
     };
@@ -1570,10 +1802,11 @@ class LocalBrowserDriver {
     // Inspect REAL CDP target state immediately before dispatch (including
     // observe actions and human_input so TOCTOU expectedOrigin/expectedTargetId
     // and local policy checks apply consistently; only tabs list is exempt from TOCTOU).
-    const currentTarget = await this.inspectTarget(toolName, args);
+    const currentTarget = await this._inspectTarget(toolName, args);
     const inspectedTargetId = currentTarget.targetId || "";
     const realUrl = currentTarget.url || "";
     const realOrigin = currentTarget.origin || "";
+    const currentPage = { url: realUrl, origin: realOrigin };
 
     // TOCTOU protection: if the backend probed an expectedOrigin or expectedTargetId
     // before approval and the tab navigated or switched meanwhile, refuse — for
@@ -1604,7 +1837,7 @@ class LocalBrowserDriver {
           isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
-        return this._refusalAbout(realUrl, "origin_changed", reason);
+        return this._refusalAbout(currentPage, "origin_changed", reason);
       }
       if (expectedOrigin && realOrigin.toLowerCase() !== expectedOrigin) {
         const reason = `Refused locally: browser tab origin changed from ${expectedOrigin} to ${realOrigin || realUrl || "unknown"} before execution.`;
@@ -1618,7 +1851,7 @@ class LocalBrowserDriver {
           isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
-        return this._refusalAbout(realUrl, "origin_changed", reason);
+        return this._refusalAbout(currentPage, "origin_changed", reason);
       }
     }
 
@@ -1658,7 +1891,7 @@ class LocalBrowserDriver {
         // The agent named the destination of a navigation itself.
         return navAction
           ? makeLocalRefusal(policyDecision.code, policyDecision.reason)
-          : this._refusalAbout(realUrl, policyDecision.code, policyDecision.reason);
+          : this._refusalAbout(currentPage, policyDecision.code, policyDecision.reason);
       }
     }
 
@@ -1686,7 +1919,7 @@ class LocalBrowserDriver {
           });
           return navAction
             ? makeLocalRefusal(code, reason)
-            : this._refusalAbout(realUrl, code, reason);
+            : this._refusalAbout(currentPage, code, reason);
         }
         if (action === "upload_files") {
           const uploadPerm = this.browserSettings.checkPermission(permissionTarget, "uploads");
@@ -1706,6 +1939,21 @@ class LocalBrowserDriver {
           }
         }
       }
+    }
+
+    if (currentTarget.aimsAtRefusedFrame) {
+      const { code, reason } = EMBEDDED_REFUSAL;
+      this.localPolicy?.appendLog({
+        toolName,
+        decision: "refused_locally",
+        outcome: "blocked",
+        code,
+        reason,
+        targetOrigin: realOrigin || realUrl,
+        isSecureField: Boolean(currentTarget.isSecureField || logSecure),
+        args,
+      });
+      return makeLocalRefusal(code, "Refused locally: this part of the page is protected on this Mac.");
     }
 
     const tracksDriving = action !== "human_input" && action !== "takeover";
@@ -1843,10 +2091,10 @@ class LocalBrowserDriver {
           result = await this._handleNavigate(args);
           break;
         case "snapshot":
-          result = await this._handleSnapshot(args, inspectedTargetId);
+          result = await this._handleSnapshot(args, inspectedTargetId, toolName);
           break;
         case "screenshot":
-          result = await this._handleScreenshot(args, inspectedTargetId);
+          result = await this._handleScreenshot(args, inspectedTargetId, toolName);
           break;
         case "click":
           result = await this._handleClick(args, inspectedTargetId, realOrigin);
@@ -1943,7 +2191,7 @@ class LocalBrowserDriver {
           isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
-        return this._refusalAbout(err.pageUrl || "", err.code, reason);
+        return this._refusalAbout(err.page || {}, err.code, reason);
       }
       const msg = err instanceof Error ? err.message : String(err);
       this.localPolicy?.appendLog({
@@ -1972,12 +2220,16 @@ class LocalBrowserDriver {
   }
 
   async _formatTabsList() {
-    const pages = await this._listPageTargets();
-    return pages.map((p, index) => {
+    const listed = await this._listPageTargets();
+    // A blank tab's address does not say which site filled it in.
+    const pages = await Promise.all(
+      listed.map((p) => (/^about:/i.test(p.url || "") ? this._readPage(p) : { url: p.url, title: p.title })),
+    );
+    return listed.map((p, index) => {
       return {
         index,
         targetId: p.targetId,
-        ...this._describePage(p, "[Protected tab]"),
+        ...this._describePage(pages[index], "[Protected tab]"),
         ownership: this.getTabOwnership(p.targetId),
         active: p.targetId === this.activeTargetId || (!this.activeTargetId && index === 0),
       };
@@ -2032,7 +2284,7 @@ class LocalBrowserDriver {
       }
       const chosen = pages[idx];
       const safeChosenUrl = redactTabUrl(chosen.url || "");
-      this._assertPageAllowed("browser_tabs", (await this._readCdpTargetInfo(chosen)).url);
+      this._assertPageAllowed("browser_tabs", await this._readPage(chosen));
       this._throwIfHumanControlActive();
       this.activeTargetId = chosen.targetId;
       await this.runtime
@@ -2064,7 +2316,7 @@ class LocalBrowserDriver {
       }
       const victim = pages[idx];
       const safeVictimUrl = redactTabUrl(victim.url || "");
-      this._assertPageAllowed("browser_tabs", (await this._readCdpTargetInfo(victim)).url);
+      this._assertPageAllowed("browser_tabs", await this._readPage(victim));
       this._throwIfHumanControlActive();
       await this.runtime.sendCdp("Target.closeTarget", { targetId: victim.targetId });
       this.sessions.delete(victim.targetId);
@@ -2141,7 +2393,7 @@ class LocalBrowserDriver {
   }
 
   async _snapshotIfSameOrigin(target, authorizedOrigin, snapshotArgs = {}) {
-    const cdpInfo = await this._readCdpTargetInfo(target);
+    const cdpInfo = await this._readPage(target);
     const landedOrigin = cdpInfo.origin;
     const authNorm = (authorizedOrigin || "").trim().toLowerCase();
     const sameOrigin = Boolean(authNorm && landedOrigin && landedOrigin.toLowerCase() === authNorm);
@@ -2176,7 +2428,7 @@ class LocalBrowserDriver {
     }
     await this._waitForDocumentReady(sessionId, args.timeout_ms || 15_000);
     if (this.humanControlActive) {
-      const cdpInfo = await this._readCdpTargetInfo(target);
+      const cdpInfo = await this._readPage(target);
       const page = this._describePage(cdpInfo);
       return makeMcpResult(
         { ok: true, ...page, pausedForHumanControl: true },
@@ -2189,7 +2441,7 @@ class LocalBrowserDriver {
     });
   }
 
-  async _handleSnapshot(args = {}, targetId = "") {
+  async _handleSnapshot(args = {}, targetId = "", toolName = "browser_snapshot") {
     const target = await this._resolveTargetById(
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
@@ -2198,67 +2450,74 @@ class LocalBrowserDriver {
     const offset = Math.max(0, Number(args.offset) || 0);
     const maxChars = Math.max(500, Math.min(MAX_TEXT_CHARS, Number(args.max_chars) || DEFAULT_MAX_CHARS));
 
-    const refPrefix = `g${++this.snapshotGen}e`;
-    const domData = await this._evalInTarget(
-      sessionId,
-      pageScript(`
-        const rawText = page.visibleText();
-        const total = rawText.length;
-        const start = Math.min(${offset}, total);
-        const text = rawText.slice(start, start + ${maxChars});
-        const truncated = start + ${maxChars} < total;
-        for (const old of page.queryAll("[data-ditto-ref]")) old.removeAttribute("data-ditto-ref");
-        const { listed, total: elementsTotal } = page.controls(${MAX_ELEMENTS});
-        const elements = listed.map((el, idx) => {
-          const ref = ${JSON.stringify(refPrefix)} + (idx + 1);
-          el.setAttribute("data-ditto-ref", ref);
-          const tag = el.tagName.toLowerCase();
-          const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "button" ? "button" : tag);
-          const label = page.nameOf(el).slice(0, 120);
-          const out = { ref, tag, role, label };
-          if (tag === "a" && el.href) out.href = el.href;
-          if (page.isSecure(el)) out.isSecureField = true;
-          return out;
-        });
-        return {
-          url: String(location.href || ""),
-          title: String(document.title || ""),
-          viewport: {
-            width: Math.max(1, Math.round(window.innerWidth || 0)),
-            height: Math.max(1, Math.round(window.innerHeight || 0)),
-          },
-          text,
-          text_total_chars: total,
-          text_truncated: truncated,
-          next_offset: truncated ? start + ${maxChars} : undefined,
-          elements,
-          elements_total: elementsTotal,
-        };`),
-    );
-
-    // Fetch compact accessibility tree summary via CDP Accessibility domain.
-    let axNodes = [];
-    try {
-      const axRes = await this.runtime.sendCdp(
-        "Accessibility.getFullAXTree",
-        { depth: 4 },
-        { sessionId },
+    const { domData, axNodes } = await this._readAllowed(toolName, target, sessionId, async () => {
+      const refPrefix = `g${++this.snapshotGen}e`;
+      const domData = await this._evalInTarget(
+        sessionId,
+        pageScript(`
+          const rawText = page.visibleText();
+          const total = rawText.length;
+          const start = Math.min(${offset}, total);
+          const text = rawText.slice(start, start + ${maxChars});
+          const truncated = start + ${maxChars} < total;
+          for (const old of page.queryAll("[data-ditto-ref]")) old.removeAttribute("data-ditto-ref");
+          const { listed, total: elementsTotal } = page.controls(${MAX_ELEMENTS});
+          const elements = listed.map((el, idx) => {
+            const ref = ${JSON.stringify(refPrefix)} + (idx + 1);
+            el.setAttribute("data-ditto-ref", ref);
+            const tag = el.tagName.toLowerCase();
+            const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "button" ? "button" : tag);
+            const label = page.nameOf(el).slice(0, 120);
+            const out = { ref, tag, role, label };
+            if (tag === "a" && el.href) out.href = el.href;
+            if (page.isSecure(el)) out.isSecureField = true;
+            return out;
+          });
+          return {
+            url: String(location.href || ""),
+            securityOrigin: String(self.origin || ""),
+            title: String(document.title || ""),
+            viewport: {
+              width: Math.max(1, Math.round(window.innerWidth || 0)),
+              height: Math.max(1, Math.round(window.innerHeight || 0)),
+            },
+            text,
+            text_total_chars: total,
+            text_truncated: truncated,
+            next_offset: truncated ? start + ${maxChars} : undefined,
+            elements,
+            elements_total: elementsTotal,
+          };`),
       );
-      const rawNodes = Array.isArray(axRes?.nodes) ? axRes.nodes : [];
-      axNodes = rawNodes
-        .filter((n) => !n.ignored && n.role?.value && (n.name?.value || n.role.value !== "generic"))
-        .slice(0, MAX_AX_NODES)
-        .map((n) => ({
-          role: String(n.role.value),
-          name: n.name?.value ? String(n.name.value).slice(0, 120) : "",
-        }));
-    } catch {
-      // Accessibility domain optional fallback if target does not expose AX tree.
-    }
+
+      // Fetch compact accessibility tree summary via CDP Accessibility domain.
+      let axNodes = [];
+      try {
+        const axRes = await this.runtime.sendCdp(
+          "Accessibility.getFullAXTree",
+          { depth: 4 },
+          { sessionId },
+        );
+        const rawNodes = Array.isArray(axRes?.nodes) ? axRes.nodes : [];
+        axNodes = rawNodes
+          .filter((n) => !n.ignored && n.role?.value && (n.name?.value || n.role.value !== "generic"))
+          .slice(0, MAX_AX_NODES)
+          .map((n) => ({
+            role: String(n.role.value),
+            name: n.name?.value ? String(n.name.value).slice(0, 120) : "",
+          }));
+      } catch {
+        // Accessibility domain optional fallback if target does not expose AX tree.
+      }
+
+      // The page that was read, which is not always the one in the tab by now.
+      this._assertPageAllowed(toolName, { url: domData?.url, origin: pageSite(domData || {}) });
+      return { domData, axNodes };
+    });
 
     const tabs = await this._formatTabsList();
     const url = domData?.url || target.url || "";
-    const origin = normalizeWebOrigin(url);
+    const origin = pageSite({ url, securityOrigin: domData?.securityOrigin });
     const axLines = buildCompactAxLines(axNodes);
     const prevAxLines = this.lastAxLinesByTarget.get(target.targetId) || [];
     const axDiff = computeAxDiff(prevAxLines, axLines);
@@ -2298,17 +2557,17 @@ class LocalBrowserDriver {
       tabs,
     };
 
-    let image = null;
-    if (args.screenshot || args.includeScreenshot) {
-      image = await this._captureScreenshotImage(sessionId, Boolean(args.full_page));
-    }
+    const { image = null, note = "" } =
+      args.screenshot || args.includeScreenshot
+        ? await this._addPicture(toolName, target, sessionId, Boolean(args.full_page))
+        : {};
     return makeMcpResult(
       structured,
       `Page: ${structured.title || "(untitled)"} (${structured.url}) — ${structured.elements.length} interactive elements${
         structured.elements_total
           ? ` of ${structured.elements_total}, nearest the visible part of the page. Scroll and take another snapshot for the rest, or name one with target.`
           : ""
-      }`,
+      }${note}`,
       { image },
     );
   }
@@ -2345,20 +2604,20 @@ class LocalBrowserDriver {
     return { mimeType: "image/png", data };
   }
 
-  async _handleScreenshot(args = {}, targetId = "") {
+  async _handleScreenshot(args = {}, targetId = "", toolName = "browser_screenshot") {
     const target = await this._resolveTargetById(
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
     const sessionId = await this._ensureSession(target.targetId);
-    const image = await this._captureScreenshotImage(sessionId, Boolean(args.full_page));
+    const image = await this._takePicture(toolName, target, sessionId, Boolean(args.full_page));
     const rawUrl = target.url || "";
     const url = redactTabUrl(rawUrl);
     return makeMcpResult(
       {
         ok: true,
         url,
-        origin: normalizeWebOrigin(rawUrl),
+        origin: (await this._readPage(target)).origin,
         title: target.title || "",
       },
       `Captured screenshot of ${target.title || url || "browser tab"}.`,
@@ -2491,16 +2750,16 @@ class LocalBrowserDriver {
     this._throwIfHumanControlActive();
     await this._dispatchMouseClick(sessionId, point.x, point.y);
     await new Promise((r) => setTimeout(r, 150));
-    const cdpInfo = await this._readCdpTargetInfo(target);
+    const cdpInfo = await this._readPage(target);
     const page = this._describePage(cdpInfo);
     const landedOrigin = cdpInfo.origin;
     const sameOrigin =
       !authorizedOrigin ||
       (landedOrigin && landedOrigin.toLowerCase() === authorizedOrigin.toLowerCase());
-    let image = null;
-    if (args.screenshot && sameOrigin && !this.humanControlActive) {
-      image = await this._captureScreenshotImage(sessionId, false);
-    }
+    const { image = null, note = "" } =
+      args.screenshot && sameOrigin && !this.humanControlActive
+        ? await this._addPicture("browser_click", target, sessionId)
+        : {};
     return makeMcpResult(
       {
         ok: true,
@@ -2510,7 +2769,7 @@ class LocalBrowserDriver {
         ...page,
         ...(sameOrigin ? {} : { navigatedCrossOrigin: true }),
       },
-      `Clicked (${point.x}, ${point.y}) on ${page.title || page.url}.`,
+      `Clicked (${point.x}, ${point.y}) on ${page.title || page.url}.${note}`,
       { image },
     );
   }
@@ -2562,16 +2821,16 @@ class LocalBrowserDriver {
       this._throwIfHumanControlActive();
       await this._dispatchKey(sessionId, "Enter");
     }
-    const cdpInfo = await this._readCdpTargetInfo(target);
+    const cdpInfo = await this._readPage(target);
     const { title: _title, ...page } = this._describePage(cdpInfo);
     const landedOrigin = cdpInfo.origin;
     const sameOrigin =
       !authorizedOrigin ||
       (landedOrigin && landedOrigin.toLowerCase() === authorizedOrigin.toLowerCase());
-    let image = null;
-    if (args.screenshot && sameOrigin && !this.humanControlActive) {
-      image = await this._captureScreenshotImage(sessionId, false);
-    }
+    const { image = null, note = "" } =
+      args.screenshot && sameOrigin && !this.humanControlActive
+        ? await this._addPicture("browser_type", target, sessionId)
+        : {};
     return makeMcpResult(
       {
         ok: true,
@@ -2579,7 +2838,7 @@ class LocalBrowserDriver {
         ...page,
         ...(sameOrigin ? {} : { navigatedCrossOrigin: true }),
       },
-      `Typed text into focused field on ${page.origin || page.url || "the page"}.`,
+      `Typed text into focused field on ${page.origin || page.url || "the page"}.${note}`,
       { image },
     );
   }
@@ -2735,29 +2994,8 @@ class LocalBrowserDriver {
       throw new Error(delta < 0 ? "No previous page in tab history." : "No forward page in tab history.");
     }
     const destUrl = typeof entries[nextIndex]?.url === "string" ? entries[nextIndex].url : "";
-    if (destUrl && this.localPolicy && typeof this.localPolicy.evaluateBrowser === "function") {
-      const decision = this.localPolicy.evaluateBrowser(
-        delta < 0 ? "browser_back" : "browser_forward",
-        {},
-        { destinationUrl: destUrl },
-        { isNavigation: true },
-      );
-      if (!decision.allowed) {
-        return makeLocalRefusal(decision.code, decision.reason);
-      }
-    }
-    if (destUrl && this.browserSettings && typeof this.browserSettings.checkPermission === "function") {
-      const browsePerm = this.browserSettings.checkPermission(destUrl, "browsing");
-      if (browsePerm !== "allow") {
-        const code =
-          browsePerm === "ask" ? "site_permission_approval_required" : "site_permission_denied";
-        const reason =
-          browsePerm === "ask"
-            ? `Refused locally: Website permissions require explicit approval before navigating to ${redactTabUrl(destUrl)}.`
-            : `Refused locally: Website permissions block browsing on ${redactTabUrl(destUrl)}.`;
-        return makeLocalRefusal(code, reason);
-      }
-    }
+    // The agent did not name this page, so a refusal must not either.
+    if (destUrl) this._assertPageAllowed(delta < 0 ? "browser_back" : "browser_forward", { url: destUrl });
     this._throwIfHumanControlActive();
     await this.runtime.sendCdp(
       "Page.navigateToHistoryEntry",
@@ -2811,11 +3049,11 @@ class LocalBrowserDriver {
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
-    const cdpPreInfo = await this._readCdpTargetInfo(target);
+    const cdpPreInfo = await this._readPage(target);
     const currentOrigin = cdpPreInfo.origin || "";
     if (authorizedOrigin && currentOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
       return this._refusalAbout(
-        cdpPreInfo.url,
+        cdpPreInfo,
         "origin_changed",
         `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${currentOrigin || "unknown"} before upload.`,
       );
@@ -2842,11 +3080,11 @@ class LocalBrowserDriver {
     }
 
     // Re-verify tab origin after async approval before attaching any files.
-    const postApprovalInfo = await this._readCdpTargetInfo(target);
+    const postApprovalInfo = await this._readPage(target);
     const postApprovalOrigin = postApprovalInfo.origin || "";
     if (authorizedOrigin && postApprovalOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
       return this._refusalAbout(
-        postApprovalInfo.url,
+        postApprovalInfo,
         "origin_changed",
         `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${postApprovalOrigin || "unknown"} after upload approval.`,
       );
@@ -2901,11 +3139,11 @@ class LocalBrowserDriver {
       }
 
       // Final TOCTOU origin check immediately before supplying local file paths.
-      const preSetInfo = await this._readCdpTargetInfo(target);
+      const preSetInfo = await this._readPage(target);
       const preSetOrigin = preSetInfo.origin || "";
       if (authorizedOrigin && preSetOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
         return this._refusalAbout(
-          preSetInfo.url,
+          preSetInfo,
           "origin_changed",
           `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${preSetOrigin || "unknown"} before attaching upload files.`,
         );
@@ -2917,7 +3155,7 @@ class LocalBrowserDriver {
         { sessionId },
       );
 
-      const cdpInfo = await this._readCdpTargetInfo(target);
+      const cdpInfo = await this._readPage(target);
       const { title: _title, ...page } = this._describePage(cdpInfo);
       return makeMcpResult(
         {
@@ -2949,10 +3187,10 @@ class LocalBrowserDriver {
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
-    const preInfo = await this._readCdpTargetInfo(target);
+    const preInfo = await this._readPage(target);
     if (authorizedOrigin && preInfo.origin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
       return this._refusalAbout(
-        preInfo.url,
+        preInfo,
         "origin_changed",
         `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${preInfo.origin || "unknown"} before select_option.`,
       );
@@ -2962,10 +3200,10 @@ class LocalBrowserDriver {
     const point = await this._locateElementPoint(sessionId, args);
     this._throwIfHumanControlActive();
     await this._dispatchMouseClick(sessionId, point.x, point.y);
-    const midInfo = await this._readCdpTargetInfo(target);
+    const midInfo = await this._readPage(target);
     if (authorizedOrigin && midInfo.origin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
       return this._refusalAbout(
-        midInfo.url,
+        midInfo,
         "origin_changed",
         `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${midInfo.origin || "unknown"} during select_option.`,
       );
@@ -2994,7 +3232,7 @@ class LocalBrowserDriver {
     if (!selected?.ok) {
       throw new Error(selected?.reason || "Failed to select option.");
     }
-    const postInfo = await this._readCdpTargetInfo(target);
+    const postInfo = await this._readPage(target);
     const { title: _title, ...page } = this._describePage(postInfo);
     const landedOrigin = postInfo.origin;
     const sameOrigin =
@@ -3141,6 +3379,47 @@ class LocalBrowserDriver {
   }
 
   /**
+   * Notices every page and frame in the tab on screen, also between pictures and
+   * while a protected page hides the view. Any of them may still be on screen.
+   */
+  _watchLive(target, sessionId) {
+    const sc = this.screencast;
+    const key = `${target.targetId} ${sessionId}`;
+    if (sc.watching === key) return;
+    this._stopLiveWatch();
+    sc.watching = key;
+    const changed = () => {
+      sc.navigations += 1;
+      sc.latestFrame = null;
+    };
+    const offFrames = this._watchFrames(target, sessionId, (page) => {
+      if (!(page.embedded ? this._frameRefused(page) : this._liveViewRefusal(page))) return;
+      sc.sawProtected = true;
+      changed();
+    });
+    const offNavigation = [
+      "Page.frameRequestedNavigation",
+      "Page.frameNavigated",
+      "Page.navigatedWithinDocument",
+    ].map((event) =>
+      this.runtime.onCdpEvent(event, (_params, eventSessionId) => {
+        if (!eventSessionId || eventSessionId === sessionId) changed();
+      }),
+    );
+    sc.unwatch = () => {
+      offFrames();
+      for (const off of offNavigation) off();
+    };
+  }
+
+  _stopLiveWatch() {
+    const sc = this.screencast;
+    sc.unwatch?.();
+    sc.unwatch = null;
+    sc.watching = "";
+  }
+
+  /**
    * Creates a `ComputerLiveStreamManager` FrameSource for `registerSource("browser", ...)`
    * driven by CDP `Page.startScreencast` + `Page.screencastFrameAck`.
    */
@@ -3177,14 +3456,21 @@ class LocalBrowserDriver {
         const target = await this._ensureActiveTarget();
         const sessionId = await this._ensureSession(target.targetId);
         const sc = this.screencast;
+        this._watchLive(target, sessionId);
         // Null for a page that may be shown. A tab that cannot be checked yet,
         // as during navigation, only skips this picture.
         const withheld = async () => {
           const access = await this._liveViewAccess(target, sessionId);
+          if (access === "shown" && sc.sawProtected) {
+            // Nothing protected is left. Wait until the screen shows that too.
+            sc.sawProtected = false;
+            sc.latestFrame = null;
+            sc.holdUntil = Date.now() + this.livePaintHoldMs;
+          }
           if (access === "shown" && Date.now() >= sc.holdUntil) return null;
           sc.latestFrame = null;
           if (access !== "protected") return { frame: null };
-          sc.holdUntil = Date.now() + this.livePaintHoldMs;
+          sc.sawProtected = true;
           await this.stopScreencast();
           return { frame: { protected: true } };
         };
@@ -3207,23 +3493,6 @@ class LocalBrowserDriver {
           sc.maxWidth = maxWidth;
           sc.maxHeight = maxHeight;
           sc.quality = quality;
-          sc.pageUrl = target.url || "";
-          const offNavigation = [
-            "Page.frameRequestedNavigation",
-            "Page.frameNavigated",
-            "Page.navigatedWithinDocument",
-          ].map((event) =>
-            this.runtime.onCdpEvent(event, (params, evSessionId) => {
-              if (evSessionId && evSessionId !== sc.sessionId) return;
-              sc.navigations += 1;
-              sc.latestFrame = null;
-              const page = params?.frame;
-              if (event !== "Page.frameNavigated" || !page || page.parentId) return;
-              if (sc.pageUrl && this._liveViewRefuses(sc.pageUrl))
-                sc.holdUntil = Date.now() + this.livePaintHoldMs;
-              sc.pageUrl = page.url || "";
-            }),
-          );
           const offFrame = this.runtime.onCdpEvent("Page.screencastFrame", (params, evSessionId) => {
             if (evSessionId && evSessionId !== sc.sessionId) return;
             if (params && typeof params.data === "string" && params.data) {
@@ -3246,10 +3515,7 @@ class LocalBrowserDriver {
                 .catch(() => {});
             }
           });
-          sc.unsub = () => {
-            offFrame();
-            for (const off of offNavigation) off();
-          };
+          sc.unsub = offFrame;
           try {
             await this.runtime.sendCdp(
               "Page.startScreencast",
@@ -3299,6 +3565,7 @@ class LocalBrowserDriver {
         });
       },
       stop: async () => {
+        this._stopLiveWatch();
         await this.stopScreencast();
       },
     };
@@ -3309,8 +3576,10 @@ class LocalBrowserDriver {
    * severs CDP automation control on the BrowserRuntime.
    */
   async stopAutomation(reason = "stopped", opts = {}) {
+    this._stopLiveWatch();
     await this.stopScreencast().catch(() => {});
     this.sessions.clear();
+    this.frameSessions.clear();
     for (const targetId of Array.from(this.dialogUnsubs.keys())) this._unwatchDialogs(targetId);
     this.activeTargetId = "";
     this._emitActivity({ driving: false, activeTabIndices: [], taskLabel: "" });

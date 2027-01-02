@@ -187,3 +187,95 @@ test(
     assert.equal(afterStop.structuredContent.code, "local_stopped");
   },
 );
+
+test(
+  "real Chrome applies a blocked site to blob pages, blank tabs and nested frames",
+  { skip: !HAS_REAL_CHROME && "No installed Chrome/Chromium binary found" },
+  async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-chrome-sites-"));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 }));
+    let at;
+    const srv = http.createServer((req, res) => {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      // pay.shop.localhost shares a process with www.shop.localhost, so Chrome
+      // does not list it as a target of its own.
+      const pages = {
+        "/shop": () => `<title>Shop</title><iframe src="${at("pay.shop", "/")}"></iframe>`,
+        "/nested": () => `<title>Nested</title><iframe src="${at("www.shop", "/shop")}"></iframe>`,
+        "/ordinary": () =>
+          `<title>Ordinary</title><iframe srcdoc="x"></iframe><iframe sandbox srcdoc="x"></iframe><iframe src="data:text/html,x"></iframe><iframe src="${at("ads", "/")}"></iframe>`,
+      };
+      res.end((pages[req.url] || (() => "<title>Plain</title><p>Plain text</p>"))());
+    });
+    srv.listen(0, "127.0.0.1");
+    await once(srv, "listening");
+    t.after(() => new Promise((r) => srv.close(r)));
+    at = (host, page) => `http://${host}.localhost:${srv.address().port}${page}`;
+
+    const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+    policy.setBrowserControlEnabled(true);
+    policy.addDeniedOrigin("pay.shop.localhost");
+    const runtime = new SystemChromeCdpRuntime({ profileDir: path.join(tmpDir, "profile"), readyTimeoutMs: 20_000 });
+    t.after(() => runtime.close("test_cleanup"));
+    await runtime.launch({
+      headless: true,
+      noSandbox: process.platform === "linux" && process.getuid?.() === 0,
+      windowBounds: { left: 40, top: 40, width: 800, height: 600 },
+    });
+    const driver = new LocalBrowserDriver({ runtime, localPolicy: policy, livePaintHoldMs: 200 });
+    const source = driver.createLiveViewSource();
+    const call = (args) => driver.call("computer_browser", args);
+    const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+    const live = async () => {
+      for (let i = 0; i < 20; i += 1) {
+        const frame = await source.capture();
+        if (frame) return frame.protected ? "protected" : "shown";
+        await settle(100);
+      }
+      return "waiting";
+    };
+    /** Runs a script as the page itself, as if the person had clicked something there. */
+    const inPage = async (expression) => {
+      const sessionId = await driver._ensureSession(driver.activeTargetId);
+      await runtime.sendCdp("Runtime.evaluate", { expression, userGesture: true }, { sessionId });
+      await settle();
+    };
+
+    await call({ action: "open", url: at("docs", "/nested") });
+    await settle();
+    const shot = await call({ action: "screenshot" });
+    assert.equal(shot.structuredContent.decision, "refused_locally");
+    assert.equal(await live(), "protected");
+    await inPage(`document.querySelector("iframe").remove()`);
+    assert.equal((await call({ action: "screenshot" })).isError, false);
+    assert.equal(await live(), "shown");
+
+    await call({ action: "open", url: at("docs", "/ordinary") });
+    await settle();
+    assert.equal((await call({ action: "screenshot" })).isError, false);
+    assert.equal(await live(), "shown");
+
+    const openBlob = `location = URL.createObjectURL(new Blob(["<title>Private</title>"], { type: "text/html" }))`;
+    const openBlank = `{ const w = window.open("about:blank"); w.document.title = "Private"; w.document.body.append("Private"); }`;
+    for (const [host, allowed] of [["docs", true], ["pay.shop", false]]) {
+      for (const script of [openBlob, openBlank]) {
+        const [first] = await driver._listPageTargets();
+        driver.activeTargetId = first.targetId;
+        // The person goes there: the agent may not.
+        await inPage(`location = ${JSON.stringify(at(host, "/"))}`);
+        const before = new Set((await driver._listPageTargets()).map((page) => page.targetId));
+        await inPage(script);
+        const opened = (await driver._listPageTargets()).find((page) => !before.has(page.targetId));
+        if (opened) driver.activeTargetId = opened.targetId;
+        for (const action of ["snapshot", "screenshot"]) {
+          const res = await call({ action });
+          assert.equal(res.isError, !allowed, `${action} ${host} ${script}: ${res.content[0].text}`);
+          if (!allowed) assert.doesNotMatch(JSON.stringify(res), /pay\.shop|Private/);
+        }
+        assert.equal(await live(), allowed ? "shown" : "protected");
+        if (opened) await runtime.sendCdp("Target.closeTarget", { targetId: opened.targetId });
+      }
+    }
+    await source.stop();
+  },
+);

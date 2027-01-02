@@ -17,6 +17,7 @@ const {
   validateAppModeUrl,
 } = require("./browser-runtime.cjs");
 const { BrowserExtensionManager } = require("./browser-extension-manager.cjs");
+const { FRAME_NAVIGATED_EVENT, pageSite } = require("./browser-page-site.cjs");
 const {
   attachChromeExtensionsToSession,
   attachChromeWebStoreToSession,
@@ -812,12 +813,13 @@ class ElectronBrowserRuntime {
           return;
         }
         let needsConfirm = false;
+        const ruleUrl = this._downloadRuleUrl(downloadUrl, sourceContents);
         if (
           this.browserSettings &&
           typeof this.browserSettings.checkPermission === "function"
         ) {
           const decision = downloadUrl
-            ? this.browserSettings.checkPermission(downloadUrl, "downloads")
+            ? this.browserSettings.checkPermission(ruleUrl, "downloads")
             : "deny";
           if (decision === "deny") {
             try {
@@ -884,7 +886,7 @@ class ElectronBrowserRuntime {
           void Promise.resolve()
             .then(() =>
               this.confirmDownload({
-                url: downloadUrl,
+                url: ruleUrl,
                 filename: rawFilename,
               }),
             )
@@ -1429,6 +1431,17 @@ class ElectronBrowserRuntime {
           event.preventDefault?.();
         }
       });
+      // CDP reports nothing here about frames in other processes.
+      wc.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame, processId, routingId) => {
+        if (isMainFrame || !this.targets.has(targetId)) return;
+        let securityOrigin = "";
+        try {
+          securityOrigin = electron.webFrameMain?.fromId?.(processId, routingId)?.origin || "";
+        } catch {
+          // The frame is already gone. Its address still counts.
+        }
+        this._emitCdpEvent(FRAME_NAVIGATED_EVENT, { targetId, frame: { url, securityOrigin } }, "");
+      });
       wc.on("did-navigate", notifyTabChange);
       wc.on("did-navigate-in-page", notifyTabChange);
       wc.on("page-title-updated", notifyTabChange);
@@ -1780,10 +1793,52 @@ class ElectronBrowserRuntime {
     return this.launch({ ...this.lastLaunchOptions, ...options });
   }
 
-  /** URLs of every frame inside a tab, including frames in other processes. */
-  listSubframeUrls(targetId) {
-    const main = this.targets.get(targetId)?.webContents?.mainFrame;
-    return (main?.framesInSubtree || []).filter((frame) => frame !== main).map((frame) => frame.url);
+  /**
+   * The page in a tab, then every frame inside it, including frames in other
+   * processes. CDP reports an opaque origin for some frames that Electron
+   * itself can attribute, so this is the better source.
+   */
+  listFrames(targetId) {
+    return this._listFrames(this.targets.get(targetId)?.webContents);
+  }
+
+  _listFrames(webContents) {
+    const main = webContents?.mainFrame;
+    if (!main) return [];
+    const frames = (main.framesInSubtree || []).filter((frame) => frame !== main);
+    return [main, ...frames].map((frame) => ({
+      url: String(frame.url || ""),
+      name: String(frame.name || ""),
+      securityOrigin: String(frame.origin || ""),
+    }));
+  }
+
+  /**
+   * The address whose download rule applies. A data: file names no site, and
+   * Electron reports the tab it came from but not the frame. The page's site
+   * counts then, unless a frame in it has a stricter rule of its own.
+   */
+  _downloadRuleUrl(url, sourceContents) {
+    if (!url || pageSite({ url })) return url;
+    let sites = [];
+    try {
+      sites = this._listFrames(sourceContents).map(pageSite);
+    } catch {
+      // The tab is already gone.
+    }
+    const [page = "", ...embedded] = sites;
+    const settings = this.browserSettings;
+    if (typeof settings?.resolveSitePermissions !== "function") return page || url;
+    const strictness = { allow: 0, ask: 1, deny: 2 };
+    const ruleOf = (site) => settings.resolveSitePermissions(site);
+    const strictest = embedded
+      .filter((site) => site && ruleOf(site).matchedPattern !== "default")
+      .reduce(
+        (found, site) =>
+          strictness[ruleOf(site).downloads] > strictness[ruleOf(found).downloads] ? site : found,
+        page,
+      );
+    return strictest || url;
   }
 
   _targetInfo(entry) {

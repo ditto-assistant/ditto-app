@@ -266,3 +266,20 @@ test("BrowserSettingsStore fails closed when browser-settings.json is corrupt", 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("A website rule covers blob addresses and a trailing dot", (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-site-rule-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const store = new BrowserSettingsStore({ dataDir: tmpDir });
+  store.upsertSitePermission({ pattern: "bank.example.com", browsing: "deny" });
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.addDeniedOrigin("bank.example.com");
+  for (const url of ["blob:https://bank.example.com/1f0c", "https://bank.example.com./"]) {
+    assert.equal(store.checkPermission(url, "browsing"), "deny", url);
+    assert.equal(policy.evaluateBrowser("browser_snapshot", {}, { url }).allowed, false, url);
+  }
+  for (const url of ["blob:https://docs.example.com/1f0c", "blob:null/1f0c", "about:blank"]) {
+    assert.equal(store.checkPermission(url, "browsing"), "allow", url);
+    assert.equal(policy.evaluateBrowser("browser_snapshot", {}, { url }).allowed, true, url);
+  }
+});

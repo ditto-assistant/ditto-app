@@ -33,7 +33,26 @@ const missing = !electron
   ? "Electron is not installed (bun run desktop:install-electron)"
   : !hasDisplay && "Needs a display (xvfb-run -a)";
 
+const PROTECTED_TAB = {
+  screenshot: "denied_locally",
+  text: "denied_locally",
+  live: "protected",
+  named: false,
+};
+// The page's own text is still readable. The blocked frame is not in it.
+const PROTECTED_FRAME = { ...PROTECTED_TAB, text: "Plain text" };
+
 const EXPECTED = {
+  ownedBlankTab: {
+    protectedTab: PROTECTED_TAB,
+    title: "[Protected tab]",
+    allowed: ["shown", "shown", "Private text"],
+  },
+  blobPages: { bank: PROTECTED_TAB, docs: ["shown", "shown", "shown"] },
+  blockedFrames: { address: PROTECTED_FRAME, blank: PROTECTED_FRAME },
+  ordinaryFrames: { page: ["shown", "shown"], blank: ["shown", "shown"] },
+  removedFrame: { unnoticed: "waiting", during: "protected", removed: "waiting", after: "shown" },
+  afterProtected: { pictures: ["shown", "shown", "shown", "shown"] },
   alert: {
     dialogs: [{ type: "alert", answer: "ok", message: "Saved" }],
     title: "After alert",
