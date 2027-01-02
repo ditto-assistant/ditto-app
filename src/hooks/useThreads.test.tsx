@@ -10,6 +10,7 @@ import {
   publishChatSocketCapabilities,
   publishChatSocketConnected,
 } from "@/api/chatSocket"
+import { emitAgentsGone } from "@/lib/agentGoneEvents"
 import type { Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { toast } from "@/lib/toast"
@@ -2137,7 +2138,7 @@ describe("ThreadProvider", () => {
     expect(ids()).toContain("old-renamed")
   })
 
-  it("forgets an opened agent once its main chat is deleted or archived", async () => {
+  it("forgets an opened agent once it is deleted, archived or gone", async () => {
     threadMocks.fetchWithDittoHeaders.mockResolvedValue({
       ok: true,
       json: async () => ({}),
@@ -2147,7 +2148,7 @@ describe("ThreadProvider", () => {
       threads()
         .sidebarAgents()
         .map((agent) => agent.id)
-    for (const id of ["deleted", "archived", "kept"]) {
+    for (const id of ["deleted", "archived", "gone", "kept"]) {
       threads().registerThreadMetadata(makeSession(`${id}-main`), [
         {
           id,
@@ -2167,12 +2168,14 @@ describe("ThreadProvider", () => {
     await waitFor(() => {
       flush()
       expect(ids()).toEqual(
-        expect.arrayContaining(["deleted", "archived", "kept"])
+        expect.arrayContaining(["deleted", "archived", "gone", "kept"])
       )
     })
 
     await threads().deleteThread("deleted-main")
     await threads().updateThread("archived-main", { status: "archived" })
+    // Archived from its own menu, moved or merged: no chat is written.
+    emitAgentsGone(["gone"])
     // A side chat is not its agent: deleting one keeps the agent.
     await threads().deleteThread("kept-side-chat")
 
