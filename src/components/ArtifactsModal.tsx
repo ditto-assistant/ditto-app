@@ -400,7 +400,12 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
-import { handleRefusalMessage, notifyError } from "@/lib/errors"
+import {
+  handleRefusalMessage,
+  isConnectionError,
+  notifyError,
+} from "@/lib/errors"
+import { useOnline } from "@/hooks/useOnline"
 import type { JSX } from "@solidjs/web"
 
 export type SavedItem = {
@@ -4830,6 +4835,7 @@ export const ArtifactsWorkspace: Component<{
     (artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
       ? ALL_AGENT_ARTIFACTS_ID
       : agentId())
+  const online = useOnline()
   const readQuery = useAgentArtifactRead(
     selectedArtifactReadAgentId,
     selectedArtifactId,
@@ -8496,7 +8502,15 @@ ${instruction}`
                   <>
                     <Loader2 class="h-5 w-5 animate-spin" />
                     <p class="text-sm font-medium">
-                      <T>Loading file…</T>
+                      <Show
+                        when={readQuery.fetchStatus === "paused" && !online()}
+                        fallback={<T>Loading file…</T>}
+                      >
+                        <T>
+                          You're offline. This file opens when your connection
+                          is back.
+                        </T>
+                      </Show>
                     </p>
                   </>
                 }
@@ -8507,7 +8521,16 @@ ${instruction}`
                     <T>Couldn't open this file</T>
                   </p>
                   <p class="mt-1 max-w-sm text-xs">
-                    <T>Choose another file, or try opening this one again.</T>
+                    <Show
+                      when={isConnectionError(readQuery.error)}
+                      fallback={
+                        <T>
+                          Choose another file, or try opening this one again.
+                        </T>
+                      }
+                    >
+                      <T>Check your connection and try again.</T>
+                    </Show>
                   </p>
                 </div>
                 <Button

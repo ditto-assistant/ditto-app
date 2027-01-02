@@ -344,6 +344,10 @@ vi.mock("@/hooks/useAgentArtifacts", async () => ({
     get isError() {
       return mocks.readAccessor().isError
     },
+    get fetchStatus() {
+      const query = mocks.readAccessor() as { fetchStatus?: string }
+      return query.fetchStatus ?? "idle"
+    },
     get error() {
       const query = mocks.readAccessor() as { error?: unknown }
       return query.error ?? null
@@ -2040,6 +2044,41 @@ describe("FilePreview", () => {
     expect(event.detail.prompt).toContain("file_feedback_for_team")
     window.removeEventListener("ditto:error-feedback", feedback)
     expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  const openKnownFile = (read: Record<string, unknown>) => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: false,
+      ...read,
+    } as typeof mocks.read
+    renderPreview()
+  }
+
+  it("blames the connection, not the file, when the read got no answer (DITTO-5349)", async () => {
+    openKnownFile({ isError: true, error: new TypeError("Failed to fetch") })
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't open this file. Check your connection and try again."
+    )
+    expect(screen.queryByText("This file's content isn't available")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
+
+    mocks.refetch.mockClear()
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+  })
+
+  it("says the file waits for the connection while the browser is offline (DITTO-5349)", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    openKnownFile({ isPending: true, fetchStatus: "paused" })
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You're offline. This file opens when your connection is back."
+    )
+    expect(screen.queryByText("Opening file…")).toBeNull()
+    onLine.mockRestore()
   })
 
   it("offers no feedback for a read failure the user can fix themselves", () => {

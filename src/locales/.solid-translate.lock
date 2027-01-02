@@ -98878,6 +98878,18 @@
       "hash": "0e2c08b6542a71bd",
       "source": "Couldn't save the spreadsheet to your Library. Check your connection and try again."
     },
+    "Couldn't open this file. Check your connection and try again.": {
+      "hash": "8beb2b47a2ab6822",
+      "source": "Couldn't open this file. Check your connection and try again."
+    },
+    "Couldn't open this file. Check your connection, then reload to try again.": {
+      "hash": "54340e4930ae7263",
+      "source": "Couldn't open this file. Check your connection, then reload to try again."
+    },
+    "You're offline. This file opens when your connection is back.": {
+      "hash": "4449fa891d889dca",
+      "source": "You're offline. This file opens when your connection is back."
+    },
     "Couldn't copy the file. Check your connection and try again.": {
       "hash": "cc9fb4127b9ec05a",
       "source": "Couldn't copy the file. Check your connection and try again."
