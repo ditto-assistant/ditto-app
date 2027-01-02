@@ -1,4 +1,4 @@
-import { untrack } from "solid-js"
+import { createSignal, untrack } from "solid-js"
 import {
   type NativeNotificationDeviceRegistration,
   registerNativeNotificationDevice,
@@ -18,6 +18,13 @@ type DeviceRegistration = Omit<
 /** What the server last accepted for this device, and for which account. */
 let registered: { uid: string; device: DeviceRegistration } | undefined
 let version = 0
+const [registeredUID, setRegisteredUID] = createSignal("", {
+  ownedWrite: true,
+})
+
+/** The account this device gets alerts for, once the server has accepted it. */
+export { registeredUID as pushDeviceUID }
+
 let last: Promise<unknown> = Promise.resolve()
 
 /**
@@ -42,7 +49,9 @@ export function registerPushDevice(
       ...device,
       mutedCategories: [...untrack(mutedPushCategories)],
     })
-    if (asOf === version) registered = { uid, device }
+    if (asOf !== version) return
+    registered = { uid, device }
+    setRegisteredUID(uid)
   })
 }
 
@@ -50,6 +59,7 @@ export function registerPushDevice(
 export function forgetPushDevice(): void {
   version += 1
   registered = undefined
+  setRegisteredUID("")
 }
 
 /**

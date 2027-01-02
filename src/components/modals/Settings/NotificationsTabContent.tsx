@@ -45,7 +45,7 @@ import {
   PUSH_CATEGORIES,
   type PushCategoryID,
 } from "@/lib/pushCategories"
-import { setPushCategoryEnabled } from "@/lib/pushDevice"
+import { pushDeviceUID, setPushCategoryEnabled } from "@/lib/pushDevice"
 import {
   isNativeAndroidPlatform,
   isNativeIOSPlatform,
@@ -276,14 +276,13 @@ const NotificationsTabContent: Component = () => {
   }
 
   const auth = useAuth()
-  const [savingCategory, setSavingCategory] = createSignal(false)
+  const [savingCategories, setSavingCategories] = createSignal(0)
   const [categoryFailed, setCategoryFailed] = createSignal(false)
   const toggleCategory = async (
     id: PushCategoryID,
     enabled: boolean
   ): Promise<void> => {
-    if (savingCategory()) return
-    setSavingCategory(true)
+    setSavingCategories((count) => count + 1)
     setCategoryFailed(false)
     try {
       await setPushCategoryEnabled(auth.user()?.uid ?? "", id, enabled)
@@ -291,7 +290,7 @@ const NotificationsTabContent: Component = () => {
       console.warn("[notifications] Unable to save an alert category", error)
       setCategoryFailed(true)
     } finally {
-      setSavingCategory(false)
+      setSavingCategories((count) => count - 1)
     }
   }
 
@@ -453,12 +452,15 @@ const NotificationsTabContent: Component = () => {
         </Show>
       </SettingsGroup>
 
-      {/* Android has these switches in its own settings. */}
+      {/* Android has these switches in its own settings. Elsewhere the server
+          keeps the choice, so it has to know the device first. */}
       <Show
         when={
           deviceNotifications &&
           !isNativeAndroidPlatform() &&
-          nativeNotificationPermission() === "granted"
+          nativeNotificationPermission() === "granted" &&
+          pushDeviceUID() !== "" &&
+          pushDeviceUID() === auth.user()?.uid
         }
       >
         <SettingsGroup
@@ -480,7 +482,7 @@ const NotificationsTabContent: Component = () => {
                     aria-label={t(msg("{{category}} on this device"), {
                       category: t(category.label),
                     })}
-                    aria-busy={savingCategory()}
+                    aria-busy={savingCategories() > 0}
                     onChange={(next) => void toggleCategory(category.id, next)}
                   />
                 }

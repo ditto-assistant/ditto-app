@@ -7,6 +7,7 @@ import {
 } from "@/lib/pushCategories"
 import {
   forgetPushDevice,
+  pushDeviceUID,
   registerPushDevice,
   setPushCategoryEnabled,
 } from "./pushDevice"
@@ -103,4 +104,26 @@ it("drops a registration that was still waiting when the account changed", async
   expect(register).toHaveBeenCalledTimes(2)
   await setPushCategoryEnabled("b", "ditto_replies", false)
   expect(muted()).toEqual(["ditto_replies"])
+})
+
+it("says which account this device is registered for", async () => {
+  register.mockRejectedValueOnce(new Error("offline"))
+  await expect(registerPushDevice("a", device)).rejects.toThrow("offline")
+  flush()
+  expect(pushDeviceUID()).toBe("")
+  await registerPushDevice("a", device)
+  flush()
+  expect(pushDeviceUID()).toBe("a")
+  forgetPushDevice()
+  flush()
+  expect(pushDeviceUID()).toBe("")
+})
+
+it("keeps both of two choices made at once", async () => {
+  await registerPushDevice("a", device)
+  await Promise.all([
+    setPushCategoryEnabled("a", "ditto_replies", false),
+    setPushCategoryEnabled("a", "ditto_problems", false),
+  ])
+  expect([...muted()].sort()).toEqual(["ditto_problems", "ditto_replies"])
 })

@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   permission: (): string => "prompt",
   storedPreferences: {} as Record<string, boolean>,
   setCategory: vi.fn(),
+  registeredUID: (): string => "qa",
   openCategories: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -29,6 +30,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/lib/pushDevice", () => ({
   setPushCategoryEnabled: mocks.setCategory,
+  pushDeviceUID: () => mocks.registeredUID(),
 }))
 vi.mock("@/lib/nativeAppSettings", () => ({
   openAndroidNotificationSettings: mocks.openCategories,
@@ -393,6 +395,7 @@ describe("alert categories", () => {
     mocks.permission = () => "granted"
     mocks.setCategory.mockReset().mockResolvedValue(undefined)
     mocks.openCategories.mockReset()
+    mocks.registeredUID = () => "qa"
     storeMutedPushCategories([])
     flush()
   })
@@ -437,6 +440,38 @@ describe("alert categories", () => {
       await screen.findByText("Couldn't save that notification choice")
     ).toBeInTheDocument()
     expect(replies).toBeChecked()
+  })
+
+  it("saves a second choice made while the first is still being saved", async () => {
+    mocks.platform = "ios"
+    let saved!: () => void
+    mocks.setCategory.mockReturnValueOnce(
+      new Promise<void>((resolve) => (saved = resolve))
+    )
+    renderTab()
+    for (const name of ["Replies on this device", "Problems on this device"]) {
+      fireEvent.click(screen.getByRole("switch", { name }))
+      flush()
+    }
+    expect(mocks.setCategory.mock.calls).toEqual([
+      ["qa", "ditto_replies", false],
+      ["qa", "ditto_problems", false],
+    ])
+    saved()
+  })
+
+  it("waits until the server knows this device for this account", () => {
+    mocks.platform = "ios"
+    const [uid, setUID] = createSignal("")
+    mocks.registeredUID = uid
+    renderTab()
+    expect(screen.queryByText("Alerts on this device")).not.toBeInTheDocument()
+    setUID("someone-else")
+    flush()
+    expect(screen.queryByText("Alerts on this device")).not.toBeInTheDocument()
+    setUID("qa")
+    flush()
+    expect(screen.getByText("Alerts on this device")).toBeInTheDocument()
   })
 
   it("sends Android to its own settings instead", () => {
