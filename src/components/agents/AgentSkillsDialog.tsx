@@ -663,7 +663,7 @@ export function AgentSkillsDialog(props: {
           </p>
         </Show>
         <Show when={draft.view}>
-          <fieldset disabled={busy()} class="space-y-4">
+          <fieldset disabled={busy()} class="min-w-0 space-y-4">
             <Show when={sameScope() && principal}>
               <SpaceSkills
                 // A failed refresh retains the last data. Unmounting the
