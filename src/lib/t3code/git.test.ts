@@ -32,12 +32,12 @@ describe("sanitizeFeatureBranchName", () => {
   });
 
   // regression: #15615 generated branch namespaces are preserved
-  it.each([["refine toolbar", "feature/refine-toolbar"]])(
-    "keeps the fallback for unprefixed input %s",
-    (input, expected) => {
-      expect(sanitizeFeatureBranchName(input)).toBe(expected);
-    },
-  );
+  it.each([
+    ["refine toolbar", "feature/refine-toolbar"],
+    ["Don't lose the user’s draft", "feature/dont-lose-the-users-draft"],
+  ])("keeps the fallback for unprefixed input %s", (input, expected) => {
+    expect(sanitizeFeatureBranchName(input)).toBe(expected);
+  });
 });
 
 describe("resolveAutoFeatureBranchName", () => {
@@ -61,14 +61,14 @@ describe("resolveAutoFeatureBranchName", () => {
 });
 
 describe("formatGeneratedBranchName", () => {
-  it.each([[" Team / Jules.lock/", "Team/Jules-lock/add-search"]])(
-    "normalizes invalid static prefix %s",
-    (prefix, expected) => {
-      expect(
-        formatGeneratedBranchName("Add Search", { mode: "static", prefix, instructions: "" }),
-      ).toBe(expected);
-    },
-  );
+  it.each([
+    [" Team / Jules.lock/", "Team/Jules-lock/add-search"],
+    ["Équipe/ışık", "Equipe/isik/add-search"],
+  ])("normalizes invalid static prefix %s", (prefix, expected) => {
+    expect(
+      formatGeneratedBranchName("Add Search", { mode: "static", prefix, instructions: "" }),
+    ).toBe(expected);
+  });
   it("uses the model's semantic prefix without the stored static prefix", () => {
     expect(
       formatGeneratedBranchName("feat/Add Search", {
