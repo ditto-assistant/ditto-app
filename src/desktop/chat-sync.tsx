@@ -19,6 +19,12 @@ import type {
   DesktopSyncBridge,
   SyncStatus,
 } from "@/types/desktopChannels"
+import {
+  type AccountSyncProvider,
+  chatSyncLoop,
+  openedLocalChats,
+  touchLocalChatForSync,
+} from "./chat-sync-touch"
 import { localError, type LocalSelection } from "./local-chat-model"
 
 interface SyncFailureDetail {
@@ -140,15 +146,11 @@ const [statuses, setStatuses] = createSignal<SyncStatus[]>([])
 const [statusesLoaded, setStatusesLoaded] = createSignal(false)
 const [statusRefreshError, setStatusRefreshError] = createSignal("")
 const [loopError, setLoopError] = createSignal("")
-const openedLocalChats = new Set<string>()
-let kick: (() => void) | undefined
 let cancelCurrent: (() => void) | undefined
-let activeSyncUid = ""
 
 export const useDesktopSyncStatuses = statuses
 export const useDesktopSyncStatusesLoaded = statusesLoaded
 
-export type AccountSyncProvider = "discord" | "googlemessages"
 export type LocalChannelPrivacyMode = "on-demand" | "cloud-vault" | "unknown"
 
 /**
@@ -290,36 +292,6 @@ export function LocalChannelPrivacyModes(props: {
 }
 
 /**
- * Prioritizes a local Discord or Google Messages conversation for immediate
- * on-demand cloud sync (for example when the user clicks an older chat on Desktop).
- */
-export function touchLocalChatForSync(
-  provider: AccountSyncProvider,
-  conversationId: string,
-  accountId?: string,
-  options?: { refreshCatalog?: boolean; force?: boolean }
-): void {
-  if (conversationId) {
-    openedLocalChats.add(`${provider}:${accountId ?? ""}:${conversationId}`)
-    openedLocalChats.add(`${provider}::${conversationId}`)
-  }
-  const uid = activeSyncUid
-  const api = bridge()
-  if (!uid || !conversationId || typeof api?.chatSyncTouch !== "function") {
-    return
-  }
-  void api
-    .chatSyncTouch(uid, provider, conversationId, accountId, {
-      ...options,
-      force: options?.force ?? true,
-    })
-    .then(() => {
-      kick?.()
-    })
-    .catch(() => {})
-}
-
-/**
  * Prioritizes a Discord conversation for immediate on-demand cloud sync
  * (for example when the user clicks an older chat on Desktop).
  */
@@ -349,7 +321,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     setStatusRefreshError("")
     setLoopError("")
     openedLocalChats.clear()
-    activeSyncUid = principal?.uid || ""
+    chatSyncLoop.uid = principal?.uid || ""
     if (!principal) return
     const uid = principal.uid
     let stopped = false
@@ -582,7 +554,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       if (current()) trigger()
     }
     window.addEventListener("online", onOnline)
-    kick = trigger
+    chatSyncLoop.kick = trigger
     cancelCurrent = () => {
       ++consentGeneration
       request?.abort()
@@ -591,15 +563,15 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     trigger()
     return () => {
       stopped = true
-      if (activeSyncUid === uid) activeSyncUid = ""
+      if (chatSyncLoop.uid === uid) chatSyncLoop.uid = ""
       clearTimeout(timer)
       clearTimeout(eventKickTimer)
       window.removeEventListener("online", onOnline)
       pendingTouches.clear()
       unsubscribeEvents?.()
       request?.abort()
-      if (kick === trigger) {
-        kick = undefined
+      if (chatSyncLoop.kick === trigger) {
+        chatSyncLoop.kick = undefined
         cancelCurrent = undefined
       }
     }
@@ -675,7 +647,7 @@ export function AccountCloudSyncControl(props: {
       if (user()?.uid === principal.uid) {
         setStatuses(next)
         setStatusesLoaded(true)
-        kick?.()
+        chatSyncLoop.kick?.()
       }
     } catch (failure) {
       setError(localError(failure))
@@ -705,7 +677,7 @@ export function AccountCloudSyncControl(props: {
       if (user()?.uid === principal.uid) {
         setStatuses(next)
         setStatusesLoaded(true)
-        kick?.()
+        chatSyncLoop.kick?.()
       }
     } catch (failure) {
       setError(localError(failure))
@@ -786,7 +758,7 @@ export function AccountCloudSyncControl(props: {
               type="button"
               class="ditto-discord-mini-btn"
               disabled={busy()}
-              onClick={() => kick?.()}
+              onClick={() => chatSyncLoop.kick?.()}
             >
               Retry
             </button>
@@ -998,7 +970,7 @@ export function ChatSyncHeaderButton(props: {
       )
       if (user()?.uid === principal.uid) {
         setStatuses(next)
-        kick?.()
+        chatSyncLoop.kick?.()
       }
     } catch (failure) {
       toast.error(localError(failure))
@@ -1085,7 +1057,7 @@ export function LocalChatCloudSync(props: {
       {(message) => (
         <div class="ditto-chat-sync ditto-chat-sync--alert" role="status">
           <span>{message()}</span>
-          <button type="button" onClick={() => kick?.()}>
+          <button type="button" onClick={() => chatSyncLoop.kick?.()}>
             Retry
           </button>
         </div>

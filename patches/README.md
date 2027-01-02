@@ -167,6 +167,18 @@ menu already has focus. `Select` and `Combobox` always cancel it upstream.
 `src/lib/kobalte-dropdown-focus.test.tsx` runs both orders. Remove this hunk
 when upstream does the same for menus.
 
+## A closing menu takes no more presses (DITTO-5413)
+
+A menu item closes its menu from a 1 ms timer, and the menu stays on the page
+until its exit animation ends. Until then the item still ran its action, so
+double-clicking "Add to favorites" added the file and removed it again.
+
+The menu-base patch ignores presses on an item that has already asked to close
+the menu, and on any item of a menu that is no longer open. Items with
+`closeOnSelect={false}` still take every press.
+`src/components/ui/dropdown-menu.double-press.test.tsx` fails without it.
+Remove this hunk when upstream ignores presses on a closing menu.
+
 ## lucide-solid on Solid 2
 
 `lucide-solid@0.564.0` still targets Solid 1: its `Icon` imports `splitProps`

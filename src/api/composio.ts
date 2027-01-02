@@ -4,7 +4,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import type { Result } from "@/types/common"
 import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
-import { StandingApprovalStatusSchema } from "./standingApprovals"
+import { StandingApprovalStatusSchema } from "./standingApprovalStatus"
 
 const resolveComposioAssetURL = (url: string): string =>
   url.startsWith("/") ? `${getAPIBaseURL()}${url}` : url

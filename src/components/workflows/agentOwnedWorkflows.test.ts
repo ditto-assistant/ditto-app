@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { Automation } from "@/api/automations"
 import type { Recipe } from "@/api/recipes"
+import { buildAgentOwnedWorkflows } from "./agentOwnedWorkflows"
 import {
-  buildAgentOwnedWorkflows,
   isWorkflowOwnedByAgent,
   resolveWorkflowOwnerAgentId,
-} from "./agentOwnedWorkflows"
+} from "./workflowOwner"
 
 const identityT = (key: string, vars?: Record<string, string | number>) =>
   vars

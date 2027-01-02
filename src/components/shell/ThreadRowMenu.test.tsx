@@ -130,6 +130,14 @@ describe("ThreadRowMenu", () => {
     return screen.findByRole("menuitem", { name: "Archive" })
   }
 
+  /** A closing menu takes no presses: let it finish before reopening it. */
+  const menuClosed = () =>
+    waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /^Chat actions for / })
+      ).toHaveAttribute("aria-expanded", "false")
+    )
+
   it.each(["Enter", " "])(
     "ignores held %j after archiving another chat but accepts a fresh press",
     async (key) => {
@@ -554,6 +562,7 @@ describe("ThreadRowMenu", () => {
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Unpin did not stick. Try again.")
 
+    await menuClosed()
     await openMenu()
     select(screen.getByRole("menuitem", { name: "Unpin" }))
     flush()
@@ -580,6 +589,7 @@ describe("ThreadRowMenu", () => {
     await openMenu()
     select(screen.getByRole("menuitem", { name: "Pin" }))
     flush()
+    await menuClosed()
     await openMenu()
     select(screen.getByRole("menuitem", { name: "Pin" }))
     flush()

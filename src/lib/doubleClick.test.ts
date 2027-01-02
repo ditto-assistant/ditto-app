@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   DOUBLE_CLICK_MS,
-  guardDoubleClicks,
   guardSharedButtonPlace,
   isSecondClick,
   movesWhatIsUnderPointer,
   removesListItem,
 } from "./doubleClick"
+import { guardDoubleClicks } from "./guardDoubleClicks"
 
 function clickAt(at: number, detail: number, clientY = 0): MouseEvent {
   const event = new MouseEvent("click", {
