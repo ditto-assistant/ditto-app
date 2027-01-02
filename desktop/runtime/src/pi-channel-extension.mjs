@@ -1,12 +1,13 @@
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { readBridgeToken } from "./pi-bridge-token.mjs";
 
 // Local multi-account chat tools for Ditto Local (Discord shipped first).
 // Calls go to the task's ephemeral loopback bridge in Ditto Desktop.
 // Every outbound send/reply is gated by Ditto's user approval dialog in the
 // main process and never auto-sends.
 const port = process.env.DITTO_CHANNEL_AGENT_PORT;
-const token = process.env.DITTO_CHANNEL_AGENT_TOKEN;
+const token = readBridgeToken("DITTO_CHANNEL_AGENT_TOKEN");
 
 const MAX_TOOL_TEXT = 30000;
 

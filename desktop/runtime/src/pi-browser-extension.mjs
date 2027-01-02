@@ -1,8 +1,9 @@
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { readBridgeToken } from "./pi-bridge-token.mjs";
 
 const port = process.env.DITTO_BROWSER_PORT;
-const token = process.env.DITTO_BROWSER_TOKEN;
+const token = readBridgeToken("DITTO_BROWSER_TOKEN");
 
 async function call(action, values = {}) {
   if (!port || !token) throw new Error("Ditto Desktop tools are unavailable in this session.");

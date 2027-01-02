@@ -706,6 +706,7 @@ test("startPiTask aborts pending Discord approval signal when local task closes 
   let fakeChild
   let channelPort
   let channelToken
+  let taskEnv
 
   const task = await startPiTask({
     store: {
@@ -732,13 +733,21 @@ test("startPiTask aborts pending Discord approval signal when local task closes 
     onEvent: () => {},
     spawnPi: (_exec, _script, _args, opts) => {
       channelPort = opts.extraEnv.DITTO_CHANNEL_AGENT_PORT
-      channelToken = opts.extraEnv.DITTO_CHANNEL_AGENT_TOKEN
+      channelToken = opts.credentials?.DITTO_CHANNEL_AGENT_TOKEN
+      taskEnv = opts.extraEnv
       fakeChild = new EventEmitter()
       fakeChild.stdout = new PassThrough()
       fakeChild.stderr = new PassThrough()
       return fakeChild
     },
   })
+
+  assert.ok(channelToken, "the bridge token is handed over on its own")
+  assert.deepEqual(
+    Object.keys(taskEnv).filter((name) => /token/i.test(name)),
+    [],
+    "tool shells inherit the environment, so it must not carry bridge tokens"
+  )
 
   // Trigger a Discord send through the per-task channel bridge.
   const sendReq = fetch(`http://127.0.0.1:${channelPort}/channel`, {

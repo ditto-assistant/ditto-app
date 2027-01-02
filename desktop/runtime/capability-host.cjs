@@ -3,7 +3,6 @@ const fsp = require("node:fs/promises")
 const os = require("node:os")
 const path = require("node:path")
 const { randomUUID } = require("node:crypto")
-const { spawn } = require("node:child_process")
 const { accountKey } = require("./account-key.cjs")
 const { MemoryStore, notACodingChat, redact } = require("./src/memory.cjs")
 const {
@@ -41,6 +40,8 @@ const {
 } = require("./src/local-chat.cjs")
 const { T3CliClient } = require("./src/t3-cli.cjs")
 const { startPiTask } = require("./pi-runner.cjs")
+const { removeStaleTaskDirs, spawnPiAuth } = require("./src/pi-sandbox.cjs")
+const { expiringSignIns, piAgentDir } = require("./src/pi-agent-dir.cjs")
 
 const LOGIN_ARGS = {
   codex: ["login"],
@@ -94,43 +95,72 @@ async function ollamaModel(agentDir, prepare) {
   }
 }
 
-function piSignedIn(execPath, piScript, agentDir) {
-  // No agent directory means no model sign-in yet; do not let a probe create it.
-  if (!fs.existsSync(piScript) || !fs.existsSync(agentDir))
-    return Promise.resolve(false)
+// Pi runs here outside a task's sandbox, so it loads nothing but sign-ins and
+// settings from disk.
+const PI_NO_ADDONS = [
+  "--no-extensions",
+  "--no-skills",
+  "--no-themes",
+  "--no-prompt-templates",
+  "--no-context-files",
+  "--no-approve",
+]
+const SIGN_IN_MARGIN_MS = 60 * 60 * 1000
+
+function piAuth(execPath, piScript, agentDir, command, { renew = false } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(
-      execPath,
-      [
-        piScript,
-        "auth",
-        "check",
-        "--provider",
-        "openai-codex",
-        "--json",
-        "--no-refresh",
-      ],
-      {
-        env: {
-          ...process.env,
-          ELECTRON_RUN_AS_NODE: "1",
-          PI_CODING_AGENT_DIR: agentDir,
-          DITTO_CODING_AGENT_DIR: agentDir,
-        },
-        stdio: ["ignore", "pipe", "ignore"],
-      }
-    )
+    let child
+    try {
+      child = spawnPiAuth(
+        execPath,
+        [piScript, "auth", ...command, ...PI_NO_ADDONS],
+        {
+          agentDir,
+          renew,
+          env: {
+            ...process.env,
+            ELECTRON_RUN_AS_NODE: "1",
+            PI_CODING_AGENT_DIR: agentDir,
+            DITTO_CODING_AGENT_DIR: agentDir,
+          },
+        }
+      )
+    } catch {
+      return resolve({ code: 1, output: "" })
+    }
     let output = ""
-    child.stdout.on("data", (chunk) => (output += chunk))
-    child.on("error", () => resolve(false))
-    child.on("exit", (code) => {
-      try {
-        resolve(code === 0 && JSON.parse(output).status === "ready")
-      } catch {
-        resolve(code === 0)
-      }
-    })
+    child.stdout?.on("data", (chunk) => (output += chunk))
+    child.on("error", () => resolve({ code: 1, output }))
+    child.on("close", (code) => resolve({ code, output }))
   })
+}
+
+async function piSignedIn(execPath, piScript, agentDir, prepare) {
+  // No agent directory means no model sign-in yet; do not let a probe create it.
+  if (!fs.existsSync(piScript) || !fs.existsSync(agentDir)) return false
+  // A task cannot renew a sign-in itself (pi-sandbox.cjs), so start it with
+  // time to spare. Offline, a sign-in that is still valid is used as it is.
+  if (prepare)
+    for (const provider of expiringSignIns(agentDir, SIGN_IN_MARGIN_MS))
+      await piAuth(
+        execPath,
+        piScript,
+        agentDir,
+        ["print-bearer-token", "--min-expiry", "1h", "--provider", provider],
+        { renew: true }
+      )
+  const { code, output } = await piAuth(execPath, piScript, agentDir, [
+    "check",
+    "--json",
+    "--no-refresh",
+    "--provider",
+    "openai-codex",
+  ])
+  try {
+    return code === 0 && JSON.parse(output).status === "ready"
+  } catch {
+    return code === 0
+  }
 }
 
 async function cliProxyModel(agentDir, prepare, detectProxy = detectCliProxy) {
@@ -187,7 +217,7 @@ async function defaultPiModel({
   const localModel = await ollamaModel(agentDir, prepare)
   if (localModel)
     return { ready: true, model: `Local ${localModel}`, localModel }
-  const signedIn = await piSignedIn(execPath, piScript, agentDir)
+  const signedIn = await piSignedIn(execPath, piScript, agentDir, prepare)
   return {
     ready: signedIn,
     model: signedIn ? "Ditto Code account model" : "Model sign-in needed",
@@ -600,7 +630,7 @@ class CapabilityRuntime {
           model: await this.piModel({
             execPath: this.execPath,
             piScript: this.piScript,
-            agentDir: context.agentDir,
+            agentDir: piAgentDir(context.dir),
             prepare: false,
           }),
           omnisynthAccess:
@@ -643,7 +673,7 @@ class CapabilityRuntime {
       case "pi.login": {
         if (!this.piScript || !fs.existsSync(this.piScript))
           throw new Error("Ditto Code is not included in this build.")
-        fs.mkdirSync(context.agentDir, { recursive: true, mode: 0o700 })
+        piAgentDir(context.dir, { create: true })
         if (process.platform === "win32") {
           const escapeCmd = (v) => String(v).replaceAll("%", "%%")
           const file = path.join(context.dir, "Set up Ditto Code model.cmd")
@@ -656,7 +686,7 @@ class CapabilityRuntime {
               `set "PI_CODING_AGENT_DIR=${escapeCmd(context.agentDir)}"`,
               `set "DITTO_CODING_AGENT_DIR=${escapeCmd(context.agentDir)}"`,
               "set ELECTRON_RUN_AS_NODE=1",
-              `"${escapeCmd(this.execPath)}" "${escapeCmd(this.piScript)}"`,
+              `"${escapeCmd(this.execPath)}" "${escapeCmd(this.piScript)}" ${PI_NO_ADDONS.join(" ")}`,
               "",
             ].join("\r\n")
           )
@@ -665,7 +695,7 @@ class CapabilityRuntime {
         const file = path.join(context.dir, "Set up Ditto Code model.command")
         await this.writeCommand(
           file,
-          `#!/bin/zsh\ncd ${quote(os.homedir())}\nPI_CODING_AGENT_DIR=${quote(context.agentDir)} DITTO_CODING_AGENT_DIR=${quote(context.agentDir)} ELECTRON_RUN_AS_NODE=1 ${quote(this.execPath)} ${quote(this.piScript)}\n`
+          `#!/bin/zsh\ncd ${quote(os.homedir())}\nPI_CODING_AGENT_DIR=${quote(context.agentDir)} DITTO_CODING_AGENT_DIR=${quote(context.agentDir)} ELECTRON_RUN_AS_NODE=1 ${quote(this.execPath)} ${quote(this.piScript)} ${PI_NO_ADDONS.join(" ")}\n`
         )
         return { command: file }
       }
@@ -1284,10 +1314,12 @@ class CapabilityRuntime {
     this.task = task
     try {
       const workspace = this.workspace(context)
+      removeStaleTaskDirs(context.dir)
+      const agentDir = piAgentDir(context.dir, { create: true })
       const model = await this.piModel({
         execPath: this.execPath,
         piScript: this.piScript,
-        agentDir: context.agentDir,
+        agentDir,
         prepare: true,
       })
       const check = () => {
@@ -1307,8 +1339,10 @@ class CapabilityRuntime {
         sessionId: sessionId ?? undefined,
         workspace,
         defaultWorkspace: defaultWorkspace(context.dir),
-        agentDir: context.agentDir,
+        agentDir,
         dataDir: context.dir,
+        // Everything Ditto Desktop stores, for this account and every other.
+        privateDirs: [path.dirname(this.home)],
         execPath: this.execPath,
         piScript: this.piScript,
         model,

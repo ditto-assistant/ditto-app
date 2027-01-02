@@ -444,6 +444,31 @@ test("Ditto Code (Pi) runs with retrieved local memory and records the run per a
   await assert.rejects(host.call("pi.run", "account-a", "hi", "not-a-session"), /new local conversation/)
 })
 
+test("Pi runs outside a task's sandbox only without add-ons", async (t) => {
+  // No CLI proxy and no Ollama, so the account's own sign-in is checked.
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("offline")
+  })
+  const scripts = []
+  const { host } = runtime(t, {
+    host: {
+      piScript: path.join(__dirname, "fixtures/pi-auth.cjs"),
+      piModel: undefined,
+      writeCommand: async (_file, text) => scripts.push(text),
+    },
+  })
+  const agentDir = path.join(host.home, "accounts", accountKey("account-a"), "pi-agent")
+  await host.call("pi.login", "account-a")
+  assert.equal(scripts.length, 1)
+  for (const flag of ["--no-extensions", "--no-skills", "--no-themes"])
+    assert.ok(scripts[0].includes(flag), `sign-in must pass ${flag}`)
+
+  const { model } = await host.call("pi.status", "account-a")
+  assert.equal(model.ready, true, "the sign-in check must pass the same flags")
+  if (process.platform === "darwin")
+    assert.deepEqual(fs.readdirSync(agentDir), [], "the sign-in check is read-only")
+})
+
 test("a stopped or switched-away Pi task is cancelled, never resumed", async (t) => {
   let mode = "hang"
   const { host, events } = runtime(t, { mode: () => mode })

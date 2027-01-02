@@ -26,6 +26,7 @@ async function startPiTask({
   defaultWorkspace,
   agentDir,
   dataDir,
+  privateDirs = [],
   execPath,
   piScript,
   model,
@@ -179,25 +180,36 @@ async function startPiTask({
         workspace,
         agentDir,
         dataDir,
+        sessionFile,
+        privateDirs,
         extraEnv: {
           ...(browserBridge
             ? {
                 DITTO_BROWSER_PORT: String(browserBridge.port),
-                DITTO_BROWSER_TOKEN: browserBridge.token,
               }
             : {}),
           ...(omnisynthBridge
             ? {
                 DITTO_OMNISYNTH_PORT: String(omnisynthBridge.port),
-                DITTO_OMNISYNTH_TOKEN: omnisynthBridge.token,
               }
             : {}),
           ...(channelBridge
             ? {
                 DITTO_CHANNEL_AGENT_PORT: String(channelBridge.port),
-                DITTO_CHANNEL_AGENT_TOKEN: channelBridge.token,
                 DITTO_CHANNEL_SERVICES: channelServices.join(","),
               }
+            : {}),
+        },
+        // Never through the environment, which every tool shell inherits.
+        credentials: {
+          ...(browserBridge
+            ? { DITTO_BROWSER_TOKEN: browserBridge.token }
+            : {}),
+          ...(omnisynthBridge
+            ? { DITTO_OMNISYNTH_TOKEN: omnisynthBridge.token }
+            : {}),
+          ...(channelBridge
+            ? { DITTO_CHANNEL_AGENT_TOKEN: channelBridge.token }
             : {}),
         },
       }

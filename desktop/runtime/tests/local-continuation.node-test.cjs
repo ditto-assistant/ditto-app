@@ -131,7 +131,7 @@ test(
           "--",
           context.prompt,
         ],
-        { workspace: root, agentDir, dataDir: root },
+        { workspace: root, agentDir, dataDir: root, sessionFile },
       );
       children.push(child);
       let stderr = "";
