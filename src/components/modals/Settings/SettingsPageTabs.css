@@ -128,6 +128,13 @@
     .settings-page-head {
     margin-inline: 0;
   }
+  /* These pages start at their first heading or button, right under the
+     strip's line. */
+  .studio-shell
+    .studio-settings-layout[data-space="settings"]
+    .settings-page-head:has(.settings-page-tabs) {
+    margin-block-end: 16px;
+  }
 }
 .studio-shell .studio-settings-layout .settings-page-tab {
   min-height: 32px;
