@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read approval details more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Make long approval messages easier to read",
+          "description": "Approval cards now lay out long messages more clearly, making the details easier to review before you respond."
+        }
+      ]
+    }
+  ]
+}

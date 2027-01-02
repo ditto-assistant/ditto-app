@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat actions from toggling on a double-click",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Make quick clicks on chat controls reliable",
+          "description": "Double-clicking Reply no longer opens a different menu that moved under the pointer. Double-clicking an agent's name also keeps Chat details open instead of closing it again."
+        }
+      ]
+    }
+  ]
+}
