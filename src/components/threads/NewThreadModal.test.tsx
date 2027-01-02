@@ -1209,6 +1209,15 @@ describe("NewThreadModal", () => {
     expect(document.activeElement).toBe(field)
   })
 
+  it("keeps the hidden note label inside the scrolling form (DITTO-5335)", () => {
+    render(() => <NewThreadModal />)
+    const label = screen.getByText("Add a note or instruction")
+    expect(label).toHaveClass("sr-only")
+    // An absolutely positioned label stretches the window unless the form
+    // that scrolls is also the box it is positioned against.
+    expect(label.closest(".overflow-y-auto")).toHaveClass("relative")
+  })
+
   it("edits an added note by keyboard and keeps the others in place (DITTO-5123)", () => {
     render(() => <NewThreadModal />)
     const add = screen.getByLabelText("Add a note or instruction")

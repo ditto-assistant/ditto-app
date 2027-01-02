@@ -1672,7 +1672,9 @@ export function NewThreadModal() {
               fieldsRef = element
               layoutObserver?.observe(element)
             }}
-            class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6"
+            // `relative` keeps visually hidden labels inside this scroller.
+            // Without it they stretch the whole window, which then scrolls.
+            class="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6"
           >
             <Show
               when={!isEditingChat() && (!isEditing() || !!matchedAgentId())}
