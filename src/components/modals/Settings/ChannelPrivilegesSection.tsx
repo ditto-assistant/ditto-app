@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   type Accessor,
   createEffect,
@@ -303,6 +304,7 @@ function ChannelEditor(props: {
                   <Badge variant="secondary" class="gap-1 text-[11px]">
                     {name}
                     <button
+                      ref={removesListItem}
                       type="button"
                       class="ml-0.5 text-muted-foreground hover:text-foreground"
                       aria-label={t(msg("Remove {{name}}"), { name })}

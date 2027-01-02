@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   createEffect,
@@ -451,6 +452,7 @@ function FolderFiles(props: {
             </label>
             <Show when={name !== "SKILL.md"}>
               <Button
+                ref={removesListItem}
                 type="button"
                 variant="outline"
                 disabled={props.pending}

@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   createEffect,
   createMemo,
@@ -231,6 +232,7 @@ export default function LibraryBookmarks(props: {
                   <Show when={graph().canWrite}>
                     <span class="library-row-actions">
                       <button
+                        ref={removesListItem}
                         type="button"
                         class="library-bookmark-remove"
                         title={t(msg("Remove bookmark"))}

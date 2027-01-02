@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { FolderPlus, Terminal, Trash2 } from "lucide-solid"
 import { FLAG_OBSIDIAN } from "@/api/features"
@@ -217,6 +218,7 @@ export default function DesktopObsidianPanel() {
                     </div>
                     <Show when={vault.source === "custom"}>
                       <Button
+                        ref={removesListItem}
                         type="button"
                         size="sm"
                         variant="ghost"

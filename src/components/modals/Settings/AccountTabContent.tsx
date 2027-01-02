@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
@@ -816,6 +817,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     }}
                   />
                   <Button
+                    ref={removesListItem}
                     type="button"
                     variant="ghost"
                     size="sm"
@@ -1391,6 +1393,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                       </Button>
                     </Show>
                     <Button
+                      ref={removesListItem}
                       type="button"
                       variant="ghost"
                       size="sm"

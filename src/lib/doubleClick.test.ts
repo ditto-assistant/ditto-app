@@ -1,15 +1,17 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   DOUBLE_CLICK_MS,
   guardSharedButtonPlace,
   isSecondClick,
+  removesListItem,
 } from "./doubleClick"
 
-function clickAt(at: number, detail: number): MouseEvent {
+function clickAt(at: number, detail: number, clientY = 0): MouseEvent {
   const event = new MouseEvent("click", {
     bubbles: true,
     cancelable: true,
     detail,
+    clientY,
   })
   Object.defineProperty(event, "timeStamp", { value: at })
   return event
@@ -78,5 +80,71 @@ describe("guardSharedButtonPlace", () => {
     click(1100, 2)
     expect(pressed).toHaveBeenCalledTimes(2)
     done()
+  })
+})
+
+describe("removesListItem", () => {
+  let list: HTMLElement
+  // A fresh start for each test: the last click is remembered for the page.
+  let start = 0
+  const opened = vi.fn()
+
+  beforeEach(() => {
+    start += 10_000
+    opened.mockClear()
+    list = document.createElement("ul")
+    for (const name of ["one", "two", "three", "four"]) {
+      const button = document.createElement("button")
+      button.textContent = name
+      button.append(document.createElement("span"))
+      removesListItem(button)
+      button.addEventListener("click", () => button.remove())
+      list.append(button)
+    }
+    const open = document.createElement("a")
+    open.addEventListener("click", opened)
+    document.body.append(list, open)
+  })
+  afterEach(() => document.body.replaceChildren())
+
+  const names = () => [...list.children].map((button) => button.textContent)
+  /** Press the icon of the button that is second in the list by now. */
+  const pressSecond = (at: number, detail: number, y = 0) =>
+    list.children[1].firstChild!.dispatchEvent(clickAt(start + at, detail, y))
+
+  it("removes one item on a double-click, then another on a later click", () => {
+    pressSecond(0, 1)
+    pressSecond(30, 2)
+    expect(names()).toEqual(["one", "three", "four"])
+    pressSecond(700, 3)
+    expect(names()).toEqual(["one", "four"])
+  })
+
+  it("removes one item on a double tap, which doesn't count up", () => {
+    pressSecond(0, 1)
+    pressSecond(200, 1)
+    expect(names()).toEqual(["one", "three", "four"])
+  })
+
+  it("keeps the second click from pressing something else that moved there", () => {
+    pressSecond(0, 1)
+    document.querySelector("a")!.dispatchEvent(clickAt(start + 100, 2))
+    expect(opened).not.toHaveBeenCalled()
+  })
+
+  it("lets quick clicks in different places and key presses through", () => {
+    pressSecond(0, 1)
+    pressSecond(200, 1, 90)
+    expect(names()).toEqual(["one", "four"])
+    pressSecond(300, 0)
+    expect(names()).toEqual(["one"])
+  })
+
+  it("forgets the removal once something else is pressed", () => {
+    pressSecond(0, 1)
+    const open = document.querySelector("a")!
+    open.dispatchEvent(clickAt(start + 2000, 1))
+    open.dispatchEvent(clickAt(start + 2100, 2))
+    expect(opened).toHaveBeenCalledTimes(2)
   })
 })

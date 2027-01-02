@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { AlarmClock, X } from "lucide-solid"
 import { For } from "solid-js"
 import { msg, useAppLocale } from "@/i18n"
@@ -27,6 +28,7 @@ export function AwayLaterIcons(
   return (
     <span class={cn("flex shrink-0", props.class)}>
       <button
+        ref={removesListItem}
         type="button"
         class={cn(awayIcon, phone)}
         aria-label={`${t(msg("Snooze"))}: ${props.name}`}
@@ -36,6 +38,7 @@ export function AwayLaterIcons(
         <AlarmClock class="size-[18px]" aria-hidden="true" />
       </button>
       <button
+        ref={removesListItem}
         type="button"
         class={cn(awayIcon, phone)}
         aria-label={`${t(msg("Dismiss"))}: ${props.name}`}
@@ -54,6 +57,7 @@ export function AwayLaterButtons(props: Later) {
   return (
     <>
       <button
+        ref={removesListItem}
         type="button"
         class={cn(awayQuiet, "md:hidden")}
         {...busyControlAttrs(props.busy)}
@@ -62,6 +66,7 @@ export function AwayLaterButtons(props: Later) {
         {t(msg("Snooze"))}
       </button>
       <button
+        ref={removesListItem}
         type="button"
         class={cn(awayQuiet, "md:hidden")}
         {...busyControlAttrs(props.busy)}

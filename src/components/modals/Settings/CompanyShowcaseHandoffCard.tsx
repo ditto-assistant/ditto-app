@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import {
   Check,
@@ -435,6 +436,7 @@ export function CompanyShowcaseHandoffCard(props: { company: Company }) {
                     }
                   />
                   <Button
+                    ref={removesListItem}
                     type="button"
                     size="sm"
                     variant="ghost"

@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   type Component,
   createMemo,
@@ -512,6 +513,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
               <span class="inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 pl-2.5 pr-1 text-[11px] font-medium text-foreground">
                 {s.name}
                 <button
+                  ref={removesListItem}
                   type="button"
                   onKeyDown={preventRepeatedEnter}
                   onClick={(event) => {

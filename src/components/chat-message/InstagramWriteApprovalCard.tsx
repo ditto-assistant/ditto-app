@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   ArrowDown,
@@ -1674,6 +1675,7 @@ export const InstagramWriteApprovalCard: Component<{
                               </button>
                             </Show>
                             <button
+                              ref={removesListItem}
                               type="button"
                               class="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               aria-label={t(msg("Remove image"))}

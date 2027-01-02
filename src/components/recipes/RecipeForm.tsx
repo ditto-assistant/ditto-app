@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { useEstimatedCost } from "@/hooks/usePlanCost"
 import {
   ArrowDown,
@@ -2928,6 +2929,7 @@ export const RecipeForm: Component<{
                 required
               </label>
               <Button
+                ref={removesListItem}
                 type="button"
                 size="sm"
                 variant="ghost"
@@ -3350,6 +3352,7 @@ const StepInspector: Component<{
             <ArrowDown size={14} />
           </Button>
           <Button
+            ref={removesListItem}
             type="button"
             size="sm"
             variant="ghost"
@@ -4327,6 +4330,7 @@ const RouterBranchesEditor: Component<{
                     </For>
                   </select>
                   <Button
+                    ref={removesListItem}
                     type="button"
                     size="sm"
                     variant="ghost"

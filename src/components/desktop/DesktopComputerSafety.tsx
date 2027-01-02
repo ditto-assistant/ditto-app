@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { OctagonX, Play, Plus, Trash2 } from "lucide-solid"
 import { createSignal, For, onSettled, Show } from "solid-js"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
@@ -329,6 +330,7 @@ export default function DesktopComputerSafety() {
                         {appName}
                       </span>
                       <button
+                        ref={removesListItem}
                         type="button"
                         class="text-muted-foreground hover:text-destructive"
                         disabled={busy()}

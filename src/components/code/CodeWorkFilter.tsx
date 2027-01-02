@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { ListFilter } from "lucide-solid"
 import { createSignal, createUniqueId, For, Show } from "solid-js"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -238,6 +239,7 @@ export function CodeFilterChips(props: {
         <For each={chips()} keyed={(chip) => chip.id}>
           {(chip) => (
             <button
+              ref={removesListItem}
               type="button"
               class="code-filter-chip"
               aria-label={t(msg("Remove filter: {{name}}"), {

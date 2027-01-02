@@ -60,3 +60,48 @@ export function guardSharedButtonPlace(
     { capture: true }
   )
 }
+
+/** How far a finger or mouse may drift between the clicks of a double-click. */
+const DOUBLE_CLICK_DRIFT_PX = 40
+
+interface Removal extends ClickMark {
+  readonly x: number
+  readonly y: number
+}
+
+const removeButtons = new WeakSet<EventTarget>()
+let lastRemoval: Removal | null = null
+
+/** True for the rest of a double-click whose first click removed something. */
+function isAfterRemoval(event: MouseEvent): boolean {
+  return (
+    !!lastRemoval &&
+    isSecondClick(lastRemoval, event) &&
+    Math.hypot(event.clientX - lastRemoval.x, event.clientY - lastRemoval.y) <=
+      DOUBLE_CLICK_DRIFT_PX
+  )
+}
+
+function watchRemovals(event: MouseEvent): void {
+  if (isAfterRemoval(event)) {
+    // Keep `lastRemoval`: pressing on means it, so a later click goes through.
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    return
+  }
+  lastRemoval = event.composedPath().some((node) => removeButtons.has(node))
+    ? { ...markClick(event), x: event.clientX, y: event.clientY }
+    : null
+}
+
+/**
+ * `ref` for a button that takes its item out of a list. The next item moves
+ * under the pointer, so without this the second click of a double-click
+ * removes that one too, or presses whatever else has moved there.
+ */
+export function removesListItem(button: HTMLElement): void {
+  removeButtons.add(button)
+  // One listener for the page, and adding it again does nothing: the pressed
+  // button is gone by the second click, and the next may be in another list.
+  document.addEventListener("click", watchRemovals, { capture: true })
+}

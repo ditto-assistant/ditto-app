@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { Bot, Trash2, UserPlus } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -206,6 +207,7 @@ export default function GroupChatParticipantsPanel(props: {
                   }
                 >
                   <Button
+                    ref={removesListItem}
                     type="button"
                     variant="ghost"
                     size="icon"
@@ -297,6 +299,7 @@ export default function GroupChatParticipantsPanel(props: {
                     }
                   >
                     <Button
+                      ref={removesListItem}
                       type="button"
                       variant="ghost"
                       size="icon"

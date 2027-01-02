@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { type Component, For, Show } from "solid-js"
 import type { InputParam, NodeControl } from "@/api/recipes"
 import { msg, T, useT } from "@/i18n"
@@ -69,6 +70,7 @@ export const QuestionStepCard: Component<{
         <Show when={props.onRemove}>
           {(remove) => (
             <DeleteAction
+              ref={removesListItem}
               id={props.removeId}
               aria-label={t(msg("Remove step {{n}}"), { n: props.number })}
               title={t(msg("Remove step"))}

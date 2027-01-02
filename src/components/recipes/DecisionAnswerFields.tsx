@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { Plus, Trash2 } from "lucide-solid"
 import { type Component, createStore, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
@@ -215,6 +216,7 @@ export const DecisionAnswerFields: Component<{
                   </Show>
                 </select>
                 <Button
+                  ref={removesListItem}
                   type="button"
                   size="sm"
                   variant="ghost"

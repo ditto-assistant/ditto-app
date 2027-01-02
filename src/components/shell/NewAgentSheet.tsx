@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import "./StudioAgentDetails.css"
 import {
   createEffect,
@@ -408,6 +409,7 @@ export default function NewAgentSheet(props: {
                         <BrandIcon name="subject" />
                         <span>{item.label}</span>
                         <button
+                          ref={removesListItem}
                           type="button"
                           onClick={(event) => {
                             moveFocusFromRemovedChip(event, item.referenceId)
@@ -428,6 +430,7 @@ export default function NewAgentSheet(props: {
                         <BrandIcon name="graph" />
                         <span>{item.label}</span>
                         <button
+                          ref={removesListItem}
                           type="button"
                           onClick={(event) => {
                             moveFocusFromRemovedChip(event, item.referenceId)
@@ -470,6 +473,7 @@ export default function NewAgentSheet(props: {
                                 <BrandIcon name="edit" />
                               </button>
                               <button
+                                ref={removesListItem}
                                 type="button"
                                 onClick={(event) => {
                                   moveFocusFromPressed(event, {

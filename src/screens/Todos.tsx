@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { CodeHandoff, LinkedText, SourceBadge, SourceBody } from "./TodoSource"
 import { ScreenshotUpload } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
@@ -1089,6 +1090,7 @@ function Board(props: {
                               <T>Try again</T>
                             </Button>
                             <Button
+                              ref={removesListItem}
                               variant="ghost"
                               size="sm"
                               aria-label={t(msg("Remove “{{name}}”"), {

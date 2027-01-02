@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import {
   listRecentArtifactsPage,
@@ -133,6 +134,7 @@ export default function DiscussionSources(props: {
       <For each={props.selected}>
         {(item) => (
           <button
+            ref={removesListItem}
             class="block max-w-full py-2 text-left [overflow-wrap:anywhere]"
             type="button"
             aria-label={t(msg("Remove {{path}}"), { path: item.path })}

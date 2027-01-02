@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   Brain,
   FileText,
@@ -2180,6 +2181,7 @@ function ThreadEditor() {
                                     <Pencil class="h-3.5 w-3.5" />
                                   </button>
                                   <button
+                                    ref={removesListItem}
                                     type="button"
                                     onClick={(event) => {
                                       focusAfterNoteAction(event)
@@ -2372,6 +2374,7 @@ function ThreadEditor() {
                           <Tag class="h-2.5 w-2.5 shrink-0" />
                           <span class="min-w-0 truncate">{item.label}</span>
                           <button
+                            ref={removesListItem}
                             type="button"
                             onClick={(event) => {
                               moveFocusFromRemovedChip(event, item.referenceId)
@@ -2406,6 +2409,7 @@ function ThreadEditor() {
                             </Show>
                           </span>
                           <button
+                            ref={removesListItem}
                             type="button"
                             onClick={(event) => {
                               moveFocusFromRemovedChip(event, item.referenceId)

@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
 import { EditorState } from "@codemirror/state"
@@ -1814,6 +1815,7 @@ const ArtifactChatBox: Component<{
           <For each={images()}>
             {(file, index) => (
               <button
+                ref={removesListItem}
                 type="button"
                 class="group relative flex h-10 w-10 shrink-0 overflow-hidden rounded-md border border-border bg-card"
                 onClick={() =>
@@ -1839,6 +1841,7 @@ const ArtifactChatBox: Component<{
           <For each={documents()}>
             {(file, index) => (
               <button
+                ref={removesListItem}
                 type="button"
                 class="flex h-10 max-w-40 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-xs text-foreground"
                 onClick={() =>
@@ -1859,6 +1862,7 @@ const ArtifactChatBox: Component<{
           <For each={audios()}>
             {(file, index) => (
               <button
+                ref={removesListItem}
                 type="button"
                 class="flex h-10 max-w-40 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-xs text-foreground"
                 onClick={() =>
@@ -12178,6 +12182,7 @@ const CsvTablePreview: Component<{
                       </span>
                       <Show when={props.canEdit}>
                         <button
+                          ref={removesListItem}
                           type="button"
                           class="absolute inset-0 flex items-center justify-center text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none group-hover/csvrow:opacity-100"
                           aria-label={t(msg("Delete row {{row}}"), {

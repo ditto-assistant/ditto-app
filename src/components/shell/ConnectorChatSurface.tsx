@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   isLocalSessionID,
   bridge as localBridge,
@@ -7568,6 +7569,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatBodyProps> = (props) => {
                       {file.name}
                     </span>
                     <button
+                      ref={removesListItem}
                       type="button"
                       class="connector-attach-remove"
                       disabled={thread.isSending()}
