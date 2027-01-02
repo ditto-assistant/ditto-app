@@ -384,7 +384,8 @@ function Board(props: {
     items().filter(
       (i) =>
         !i.parentId &&
-        i.status !== "dropped" &&
+        // Finished and Won't do to-dos take no new ones.
+        ["open", "doing"].includes(todoColumn(i.status)) &&
         (!key() ||
           (i.projectKey || "LIFE") === key() ||
           // Keep the selected option visible while its key is being typed.
@@ -429,8 +430,8 @@ function Board(props: {
     const epic = selectedEpic()
     return !key() || (epic?.projectKey || "LIFE") === key() ? epic : undefined
   }
-  // A chosen epic that was deleted or marked Won't do leaves the menu. Forget
-  // it too, or nothing more could be added.
+  // A chosen epic that was deleted, finished or marked Won't do leaves the
+  // menu. Forget it too, or nothing more could be added.
   createEffect(
     () => todos.isSuccess && !todos.isError && !!parent() && !selectedEpic(),
     (gone) => {
