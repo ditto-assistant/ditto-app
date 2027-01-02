@@ -525,12 +525,12 @@ export const RecipeDetail: Component<{
             {exportError()}
           </p>
         </Show>
-        {/* On a phone the actions sit under the title, so a long name wraps
-          (up to two lines) instead of being cut off beside Run now. */}
+        {/* On a phone the actions sit under the title, so a long name has
+          the full width. It always shows whole, as on the run page. */}
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <h3 class={cn(viewTitle, "line-clamp-2 break-words")}>
+              <h3 class={cn(viewTitle, "min-w-0 [overflow-wrap:anywhere]")}>
                 {props.recipe.name}
               </h3>
               <Show when={isArchived()}>

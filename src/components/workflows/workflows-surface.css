@@ -15,17 +15,29 @@
   outline: 2px solid var(--ring);
   outline-offset: 4px;
 }
+/* The icon stays beside the first line of the name, however long the name is:
+   only the name and its chips wrap. */
 .workflow-directory-title {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.workflow-directory-title > span:first-of-type {
-  white-space: normal;
-  overflow-wrap: anywhere;
+  display: flex;
+  align-items: start;
+  gap: 8px;
   font-size: 16px;
 }
-.workflow-directory-title > svg:last-child {
-  display: none;
+.workflow-directory-title > svg {
+  flex: none;
+  height: 1lh;
+}
+.workflow-directory-name {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.workflow-directory-name > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .workflow-directory-purpose {
   margin-top: 4px;

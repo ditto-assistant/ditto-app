@@ -2588,6 +2588,8 @@ describe("archived workflows toggle", () => {
     expect(
       within(archivedRow).getByTestId("workflow-archived-chip")
     ).toHaveTextContent("Archived")
+    // Said once: the chip, with no second "Archived" under the name.
+    expect(within(archivedRow).getAllByText("Archived")).toHaveLength(1)
     expect(
       within(archivedRow).queryByRole("button", { name: /^Run now/ })
     ).toBeNull()
