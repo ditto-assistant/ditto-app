@@ -908,7 +908,14 @@ describe("BotSidebar", () => {
     ]
     render(() => <BotSidebar />)
     expect(screen.getAllByText("filed")).toHaveLength(1)
-    expect(screen.getAllByText("pinned")).toHaveLength(2)
+    const pinned = screen.getAllByText("pinned")
+    expect(pinned).toHaveLength(2)
+    for (const title of pinned) {
+      expect(title.closest("button")).toHaveAccessibleName(/Pinned/)
+    }
+    expect(
+      screen.getByText("filed").closest("button")
+    ).not.toHaveAccessibleName(/Pinned/)
   })
 
   it.each(["chat", "archived", "mobile"])(

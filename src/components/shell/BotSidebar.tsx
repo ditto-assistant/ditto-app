@@ -2209,6 +2209,13 @@ export default function BotSidebar(props: {
                                   title={session()?.title || t(msg("Chat"))}
                                   streaming={isThreadStreaming(threadId)}
                                 />
+                                <Show when={session()?.pinned}>
+                                  <BrandIcon
+                                    name="pin"
+                                    size={12}
+                                    label={t(msg("Pinned"))}
+                                  />
+                                </Show>
                                 <Show
                                   when={
                                     session() &&
