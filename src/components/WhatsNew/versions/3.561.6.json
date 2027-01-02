@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open the chat behind a question",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Go to the right chat from Needs you",
+          "description": "Question cards in Needs you now identify the agent asking and open the chat where the question appears. If someone deletes that chat, its row leaves the list."
+        }
+      ]
+    }
+  ]
+}
