@@ -29,13 +29,20 @@ export function canCopyFile(file: AgentArtifact) {
 const innerExtension = (path: string): string =>
   importedTextExtension(path) || /(\.xlsx)\.md$/i.exec(path)?.[1] || ""
 
-export function copyPath(path: string) {
+/**
+ * What the nth copy adds to a name: nothing for 0 (the name itself is free in
+ * another Space), then " copy", " copy 2", " copy 3".
+ */
+const copySuffix = (number: number): string =>
+  number === 0 ? "" : number === 1 ? " copy" : ` copy ${number}`
+
+export function copyPath(path: string, number = 1) {
   // "copy" goes before both extensions.
   const inner = innerExtension(path)
   const dot = path.lastIndexOf(".") - inner.length
   return dot > path.lastIndexOf("/") + 1
-    ? path.slice(0, dot) + " copy" + path.slice(dot)
-    : path + " copy"
+    ? path.slice(0, dot) + copySuffix(number) + path.slice(dot)
+    : path + copySuffix(number)
 }
 
 const splitPath = (path: string): [folder: string, name: string] => {
@@ -55,12 +62,27 @@ export function moveFieldValue(file: AgentArtifact) {
   return folder + (usable ? shown : base)
 }
 
-/** The same for the copy field. A copy in the same Space gets "copy". */
-export function copyFieldValue(file: AgentArtifact, sameSpace: boolean) {
+/** The same for the copy field, named as the nth copy (see copySuffix). */
+export function copyFieldValue(file: AgentArtifact, number: number) {
   const value = moveFieldValue(file)
-  if (!sameSpace) return value
   const end = renameSelection(value)[1]
-  return `${value.slice(0, end)} copy${value.slice(end)}`
+  return value.slice(0, end) + copySuffix(number) + value.slice(end)
+}
+
+/** How many names to try before leaving a taken one for the person to change. */
+const MAX_COPY_NUMBER = 50
+
+/** The first copy, counting from `first`, whose stored path is free. */
+export async function freeCopyNumber(
+  file: AgentArtifact,
+  first: number,
+  isTaken: (path: string) => Promise<boolean>
+): Promise<number> {
+  for (let number = first; number <= MAX_COPY_NUMBER; number += 1) {
+    const { path } = copiedFile(file, copyFieldValue(file, number), number)
+    if (!(await isTaken(path))) return number
+  }
+  return first
 }
 
 /** The path and title a typed folder and name stand for. */
@@ -84,11 +106,14 @@ export function movedFile(file: AgentArtifact, value: string) {
   return { path, title: kept ? file.title : title }
 }
 
-/** The path and title a typed copy name stands for. */
-export function copiedFile(file: AgentArtifact, value: string) {
+/**
+ * The path and title a typed copy name stands for. `suggested` is the number
+ * of the copy the field offered.
+ */
+export function copiedFile(file: AgentArtifact, value: string, suggested = 1) {
   // The suggested name says "copy" in the stored file name too.
-  return value === copyFieldValue(file, true)
-    ? { path: copyPath(file.path), title: splitPath(value)[1] }
+  return suggested > 0 && value === copyFieldValue(file, suggested)
+    ? { path: copyPath(file.path, suggested), title: splitPath(value)[1] }
     : namedFile(file, value)
 }
 

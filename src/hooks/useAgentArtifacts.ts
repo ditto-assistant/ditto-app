@@ -51,7 +51,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
-import { hasErrorStatus } from "@/types/errors"
+import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import {
   type AgentArtifact,
   type AgentArtifactListResult,
@@ -1382,6 +1382,16 @@ export function useRenameAgentArtifact(
         : t(msg("Failed to rename file"))
       if (!options.onFailure) {
         toast.error(failure)
+        return
+      }
+      if (getErrorCode(error) === "artifact_path_taken") {
+        options.onFailure(
+          t(
+            msg(
+              "A file with this name already exists. Choose another name and try again."
+            )
+          )
+        )
         return
       }
       options.onFailure(
