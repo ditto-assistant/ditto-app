@@ -54,7 +54,7 @@ function RecoveryStatus(
         </DialogHeader>
         <Show when={props.onRetry}>
           <Button
-            class="min-h-11"
+            class="min-h-11 justify-self-start"
             variant="outline"
             onClick={() => props.onRetry?.()}
           >

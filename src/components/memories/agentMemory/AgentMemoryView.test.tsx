@@ -88,6 +88,7 @@ const mountView = (name = "Planner") =>
       agentId="agent 1"
       name={name}
       color="#5CE1E6"
+      onToggleExpanded={() => {}}
       onBack={onBack}
       onClose={() => {}}
     />
@@ -167,6 +168,23 @@ describe("AgentMemoryView", () => {
     }
   })
 
+  it("ignores held Enter on expand, topic and memory toggles", async () => {
+    mountView()
+    fireEvent.click(await screen.findByRole("button", { name: /^Solar, 61/ }))
+    const summary = (await screen.findByText("Panel count")).closest("summary")!
+    const topic = screen.getByRole("button", { name: "Tariffs, 3 memories" })
+    const expand = screen.getByRole("button", { name: "Expand" })
+    const held = { key: "Enter", repeat: true }
+    for (const toggle of [expand, topic, summary]) {
+      expect.soft(fireEvent.keyDown(toggle, held)).toBe(false)
+      expect(fireEvent.keyDown(toggle, { ...held, isComposing: true })).toBe(
+        true
+      )
+      expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(toggle, { key: " " })).toBe(true)
+    }
+  })
+
   it("opens a group, follows one topic in it and comes back", async () => {
     mountView()
     fireEvent.click(await screen.findByRole("button", { name: /^Solar, 61/ }))
@@ -225,6 +243,21 @@ describe("AgentMemoryView", () => {
     ).toBeTruthy()
     expect(screen.getByRole("heading", { name: "Warranty" })).toBeTruthy()
   })
+
+  it.each([0, 1])(
+    "restores search only for keyboard retry (detail %i)",
+    async (detail) => {
+      mountView()
+      const input = await screen.findByRole("searchbox")
+      mocks.fetch.mockRejectedValueOnce(new Error("offline"))
+      fireEvent.input(input, { target: { value: "panel" } })
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail })
+      await screen.findByText("Panel count")
+      expect(document.activeElement === input).toBe(detail === 0)
+    }
+  )
 
   it("searches memories and says when there is nothing", async () => {
     mountView()

@@ -13,6 +13,7 @@ import {
 } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
+import { isConnectionError } from "@/lib/errors"
 import { fetchPdfPreviewBlob, isDittoAPIURL } from "@/lib/pdfPreview"
 import { cn } from "@/lib/utils"
 
@@ -43,6 +44,7 @@ const PdfPreview: Component<{
   const [pageCount, setPageCount] = createSignal(0)
   const [renderedCount, setRenderedCount] = createSignal(0)
   const [error, setError] = createSignal<Error | null>(null)
+  const [attempt, setAttempt] = createSignal(0)
   const [isLoading, setIsLoading] = createSignal(false)
   const [containerWidth, setContainerWidth] = createSignal(0)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX.
@@ -78,12 +80,14 @@ const PdfPreview: Component<{
       width: containerWidth(),
       fallback: props.loadFallback,
       hasFallback: Boolean(props.loadFallback),
+      attempt: attempt(),
     }),
     {
       equals: (prev, next) =>
         prev.sourceKey === next.sourceKey &&
         prev.sourceURL === next.sourceURL &&
         prev.width === next.width &&
+        prev.attempt === next.attempt &&
         prev.hasFallback === next.hasFallback &&
         (prev.sourceURL !== "" || prev.fallback === next.fallback),
     }
@@ -273,24 +277,42 @@ const PdfPreview: Component<{
                 </p>
                 <p class="mt-1 max-w-sm text-xs text-muted-foreground">
                   <Show
-                    when={downloadRecovery()}
-                    fallback={
-                      <Show when={props.url}>
-                        <T>
-                          Ditto could not render this PDF inline. You can still
-                          open the file directly.
-                        </T>
-                      </Show>
-                    }
+                    when={!isConnectionError(error())}
+                    fallback={<T>Check your connection and try again.</T>}
                   >
-                    <T>
-                      Ditto could not render this PDF inline. You can download
-                      the original file instead.
-                    </T>
+                    <Show
+                      when={downloadRecovery()}
+                      fallback={
+                        <Show when={props.url}>
+                          <T>
+                            Ditto could not render this PDF inline. You can
+                            still open the file directly.
+                          </T>
+                        </Show>
+                      }
+                    >
+                      <T>
+                        Ditto could not render this PDF inline. You can download
+                        the original file instead.
+                      </T>
+                    </Show>
                   </Show>
                 </p>
               </div>
-              {recoveryAction()}
+              <Show
+                when={!isConnectionError(error())}
+                fallback={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAttempt((count) => count + 1)}
+                  >
+                    <T>Try again</T>
+                  </Button>
+                }
+              >
+                {recoveryAction()}
+              </Show>
             </Show>
           </div>
         }

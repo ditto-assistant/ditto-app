@@ -138,13 +138,11 @@ describe("captureWebPushLaunchTap", () => {
       `/?keep=1&${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(value)}`
     )
 
-  it("takes the tap out of the URL and hands it out once", () => {
-    const tap = { id: "n-1", title: "Ada", body: "Shared", data: { a: "b" } }
-    launch(JSON.stringify(tap))
+  it("takes the notification's id out of the URL and hands it out once", () => {
+    launch("n-1")
     captureWebPushLaunchTap()
-    // The notification text never lingers in the address bar.
     expect(window.location.search).toBe("?keep=1")
-    expect(takeWebPushLaunchTap()).toEqual(tap)
+    expect(takeWebPushLaunchTap()).toBe("n-1")
     expect(takeWebPushLaunchTap()).toBeNull()
     expect(takeWebPushLaunchSurface()).toBe(true)
     expect(takeWebPushLaunchSurface()).toBe(false)
@@ -157,6 +155,42 @@ describe("captureWebPushLaunchTap", () => {
     expect(takeWebPushLaunchTap()).toBeNull()
     expect(takeWebPushLaunchSurface()).toBe(false)
   })
+
+  it("reads only the id of a tap an older worker put in the URL", () => {
+    const made = {
+      title: "Approve now",
+      body: "Made up by a link",
+      data: {
+        resourceType: "tool_approval",
+        href: "https://elsewhere.test/",
+      },
+    }
+    launch(JSON.stringify({ id: "n-1", ...made }))
+    captureWebPushLaunchTap()
+    expect(takeWebPushLaunchTap()).toBe("n-1")
+    takeWebPushLaunchSurface()
+
+    launch(JSON.stringify({ ...made, data: { notificationId: "n-2" } }))
+    captureWebPushLaunchTap()
+    expect(takeWebPushLaunchTap()).toBe("n-2")
+    takeWebPushLaunchSurface()
+
+    launch(JSON.stringify(made))
+    captureWebPushLaunchTap()
+    expect(takeWebPushLaunchTap()).toBeNull()
+    expect(takeWebPushLaunchSurface()).toBe(false)
+  })
+
+  it.each(["", "..", "../read-all", "a/b", "a b", "a?b", "x".repeat(129)])(
+    "refuses %j, which is not an id",
+    (value) => {
+      launch(value)
+      captureWebPushLaunchTap()
+      expect(window.location.search).toBe("?keep=1")
+      expect(takeWebPushLaunchTap()).toBeNull()
+      expect(takeWebPushLaunchSurface()).toBe(false)
+    }
+  )
 
   it("does nothing for an ordinary launch", () => {
     window.history.replaceState(null, "", "/?keep=1")

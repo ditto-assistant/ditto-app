@@ -25,13 +25,13 @@
 
 import { createSignal } from "solid-js"
 import { deleteConversation } from "@/api/userContent"
+import { PENDING_DELETES_STORAGE_PREFIX } from "@/lib/accountStorage"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
   messageRenderAliases,
   onMessageRenderKeyLinked,
 } from "@/lib/messageRenderKeys"
 
-const STORAGE_PREFIX = "ditto:pending-message-deletes:"
 const TOMBSTONE_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_TOMBSTONES = 100
 const DELETE_RETRY_DELAYS_MS = [1_000, 4_000, 15_000]
@@ -101,7 +101,7 @@ const startedDeletes = new Set<string>()
 const [revision, setRevision] = createSignal(0, { ownedWrite: true })
 const bump = () => setRevision((value) => value + 1)
 
-const storageKey = (uid: string) => STORAGE_PREFIX + uid
+const storageKey = (uid: string) => PENDING_DELETES_STORAGE_PREFIX + uid
 
 function persist(): void {
   if (!activeUid) return

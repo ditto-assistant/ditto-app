@@ -123,6 +123,7 @@ vi.mock("../workbook/WorkbookEditor", async () => {
       sourceId?: string
       artifactId?: string
       initialFilename?: string
+      initialURL?: string
       fileTitle?: () => JSX.Element
       fileActions?: () => JSX.Element
       fileMenu?: () => JSX.Element
@@ -132,6 +133,7 @@ vi.mock("../workbook/WorkbookEditor", async () => {
         data-source-id={props.sourceId}
         data-artifact-id={props.artifactId}
         data-filename={props.initialFilename}
+        data-url={props.initialURL}
       >
         {props.fileTitle?.()}
         {props.fileActions?.()}
@@ -343,6 +345,10 @@ vi.mock("@/hooks/useAgentArtifacts", async () => ({
     },
     get isError() {
       return mocks.readAccessor().isError
+    },
+    get fetchStatus() {
+      const query = mocks.readAccessor() as { fetchStatus?: string }
+      return query.fetchStatus ?? "idle"
     },
     get error() {
       const query = mocks.readAccessor() as { error?: unknown }
@@ -1038,6 +1044,36 @@ describe("FilePreview", () => {
       JSON.stringify([workbook.agentId, workbook.id])
     )
     expect(editor).not.toHaveAttribute("data-artifact-id")
+  })
+  it("opens a copied spreadsheet, which has no metadata, as a spreadsheet", async () => {
+    const copy = {
+      ...artifact,
+      title: "Budget copy.xlsx",
+      path: "workbooks/1b2f copy.md",
+      metadata: undefined,
+    }
+    const url = "https://files.test/me/workbooks/budget.xlsx"
+    mocks.read.data = {
+      artifact: copy,
+      content: `# Budget.xlsx\n\n[workbook-source]: ${url}\n\nExcel workbook. Download: ${url}\n\n\`\`\`json\n{"sheets":[]}\n\`\`\``,
+      revision: 1,
+    }
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: copy.id,
+          agentId: copy.agentId,
+          artifact: { ...copy, content: "" },
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+    mocks.releaseWorkbook?.()
+    const editor = await screen.findByTestId("workbook-ready")
+    expect(editor).toHaveAttribute("data-artifact-id", copy.id)
+    expect(editor).toHaveAttribute("data-filename", "Budget copy.xlsx")
+    expect(editor).toHaveAttribute("data-url", url)
   })
   describe("an open spreadsheet", () => {
     const sheet = {
@@ -2040,6 +2076,41 @@ describe("FilePreview", () => {
     expect(event.detail.prompt).toContain("file_feedback_for_team")
     window.removeEventListener("ditto:error-feedback", feedback)
     expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  const openKnownFile = (read: Record<string, unknown>) => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: false,
+      ...read,
+    } as typeof mocks.read
+    renderPreview()
+  }
+
+  it("blames the connection, not the file, when the read got no answer (DITTO-5349)", async () => {
+    openKnownFile({ isError: true, error: new TypeError("Failed to fetch") })
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't open this file. Check your connection and try again."
+    )
+    expect(screen.queryByText("This file's content isn't available")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
+
+    mocks.refetch.mockClear()
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+  })
+
+  it("says the file waits for the connection while the browser is offline (DITTO-5349)", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    openKnownFile({ isPending: true, fetchStatus: "paused" })
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You're offline. This file opens when your connection is back."
+    )
+    expect(screen.queryByText("Opening file…")).toBeNull()
+    onLine.mockRestore()
   })
 
   it("offers no feedback for a read failure the user can fix themselves", () => {

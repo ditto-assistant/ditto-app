@@ -263,6 +263,21 @@ describe("PdfPreview expiry recovery", () => {
     expect(onDownload).toHaveBeenCalledOnce()
   })
 
+  it("asks to check the connection, and tries again on request", async () => {
+    const loadFallback = vi.fn(async () => {
+      throw new TypeError("Failed to fetch")
+    })
+    renderPdfPreview({ url: "", loadFallback })
+
+    expect(
+      await screen.findByText("Check your connection and try again.")
+    ).toBeVisible()
+    expect(screen.queryByText(/could not render this PDF/)).toBeNull()
+    const before = loadFallback.mock.calls.length
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(loadFallback.mock.calls.length).toBe(before + 1))
+  })
+
   it("does not offer Open PDF or promise direct opening when there is no URL", async () => {
     const loadFallback = vi.fn(async () => {
       throw new Error("fallback failed")

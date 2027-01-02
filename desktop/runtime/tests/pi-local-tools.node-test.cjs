@@ -112,7 +112,7 @@ test(
           "--no-extensions",
           "--extension",
           path.join(__dirname, "../src/pi-local-tools.mjs"),
-          "--approve",
+          "--no-approve",
           "--",
           "Copy input.txt to output.txt using tools.",
         ],

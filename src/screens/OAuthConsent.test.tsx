@@ -182,6 +182,12 @@ const consentAgents = {
     { id: "research", name: "Research", status: "active", kind: "chat" },
     { id: "writing", name: "Writing", status: "active", kind: "chat" },
     { id: "archived", name: "Archived", status: "archived", kind: "chat" },
+    {
+      id: "external:inference-abcdef012345",
+      name: "inference:ditto-code",
+      status: "active",
+      kind: "chat",
+    },
   ],
 }
 
@@ -556,6 +562,9 @@ describe("OAuth multi-agent consent UI", () => {
     const research = await screen.findByRole("checkbox", { name: "Research" })
     expect(screen.getByRole("checkbox", { name: "Ditto" })).toBeChecked()
     expect(screen.queryByRole("checkbox", { name: "Archived" })).toBeNull()
+    expect(
+      screen.queryByRole("checkbox", { name: "inference:ditto-code" })
+    ).toBeNull()
     fireEvent.click(research)
     flush()
     fireEvent.change(

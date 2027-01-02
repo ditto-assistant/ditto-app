@@ -18,8 +18,10 @@ import { spawn } from "node:child_process"
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  statSync,
   writeFileSync,
 } from "node:fs"
 import { constants as osConstants } from "node:os"
@@ -841,20 +843,37 @@ export function confinementErrors(
   // record.ts opens simRoute and each scene's route in the browser, so an
   // off-app route is refused here, before any Chromium preflight, and never
   // reaches a Desktop recording.
+  // The chrome stage renders /chrome in Chromium. Scene, line and variant names
+  // become the files every stage writes and reads.
   for (const e of validateManifest(m))
-    if (/^\/(simRoute|scenes\/\d+\/route) /.test(e)) errors.push(e)
+    if (
+      /^\/(simRoute |chrome\b|outroVo |scenes\/\d+\/(route |chrome |vo |name )|vo\/[^]*: line keys)/.test(
+        e
+      )
+    )
+      errors.push(e)
   if (typeof m !== "object" || m === null || Array.isArray(m)) return errors
   const o = m as Record<string, unknown>
   const roots = [dirname(a.manifest), a.work]
     .filter((d) => existsSync(d))
     .map((d) => realpathSync(d))
+  const inRoots = (file: string) => {
+    // A link to nowhere has nothing to read.
+    const real = existsSync(file) ? realpathSync(file) : ""
+    return (
+      !real || roots.some((r) => real === r || real.startsWith(`${r}${sep}`))
+    )
+  }
   for (const { at, value } of mediaPaths(o)) {
     if (typeof value !== "string" || !relativeFile(value)) continue
     for (const base of [dirname(a.manifest), a.work]) {
       const p = resolve(base, value)
       if (!existsSync(p)) continue
-      const real = realpathSync(p)
-      if (!roots.some((r) => real === r || real.startsWith(`${r}${sep}`)))
+      // A sfx kit is a folder, and the build reads the files in it.
+      const files = statSync(p).isDirectory()
+        ? [p, ...readdirSync(p).map((name) => resolve(p, name))]
+        : [p]
+      if (!files.every(inRoots))
         errors.push(`${at} resolves outside the project`)
     }
   }

@@ -5,11 +5,14 @@ import type { GroupChatParticipant, GroupChatSummary } from "@/api/groupChats"
 import AgentAvatar from "@/components/shell/AgentAvatar"
 import { senderHue, senderInitials } from "@/components/chat-message/SenderTag"
 import { Button } from "@/components/ui/button"
+import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import {
   useAddGroupChatParticipant,
   useRemoveGroupChatParticipant,
 } from "@/hooks/useGroupChats"
+import { useThreads } from "@/hooks/useThreads"
+import { isMentionableDittoAgent } from "@/lib/chat/mentionSearch"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 
@@ -57,8 +60,10 @@ export default function GroupChatParticipantsPanel(props: {
   const threadId = () => props.groupChat.id
   const addParticipant = useAddGroupChatParticipant(threadId)
   const removeParticipant = useRemoveGroupChatParticipant(threadId)
+  const threads = useThreads()
   const agentsQuery = useChatAgents({
     enabled: () => props.groupChat.canManageParticipants,
+    dittoAgentsOnly: true,
   })
 
   const [humanInput, setHumanInput] = createSignal("")
@@ -75,10 +80,11 @@ export default function GroupChatParticipantsPanel(props: {
   const addableAgents = createMemo(() => {
     const existingIds = new Set(agentParticipants().map((p) => p.participantId))
     const raw = queryData(agentsQuery)?.agents ?? []
+    const codeAgentIds = dittoCodeAgentIds(threads.sessions())
     return raw.filter(
       (agent) =>
         agent.kind === "chat" &&
-        agent.status === "active" &&
+        isMentionableDittoAgent(agent, codeAgentIds) &&
         !existingIds.has(agent.id)
     )
   })

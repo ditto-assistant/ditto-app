@@ -103,6 +103,24 @@ describe("RecoverableArtifactImagePreview", () => {
     expect(revokeURL).toHaveBeenCalledWith("blob:recovered-preview")
   })
 
+  it("asks to check the connection when the image got no answer", async () => {
+    recoveryMocks.fetchAgentArtifactContent.mockRejectedValue(
+      new TypeError("Failed to fetch")
+    )
+    render(() => (
+      <RecoverableArtifactImagePreview
+        artifact={makeArtifact({ downloadURL: "" })}
+        kg="main"
+        onOpenImage={vi.fn()}
+      />
+    ))
+
+    fireEvent.error(screen.getByRole("img"))
+    expect(
+      await screen.findByText("Check your connection and try again.")
+    ).toBeVisible()
+  })
+
   it("shows a retryable unavailable fallback when every recovery source fails", async () => {
     recoveryMocks.fetchAgentArtifactContent.mockRejectedValue(
       new Error("HTTP 404")

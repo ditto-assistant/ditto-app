@@ -18,6 +18,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { onAgentRestored } from "@/lib/agentGoneEvents"
 import { afterNextPaint } from "@/lib/deferredOpen"
 import { setMobileHomeListed } from "@/lib/mobileHomeHistory"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
@@ -403,7 +404,10 @@ export default function BotSidebar(props: {
   const sections = useChatSections()
   const archivingAgentIds = new Set<string>()
   // Hidden at once on archive or delete, before the directory refetch lands.
-  const [archived, setArchived] = createSignal<ReadonlySet<string>>(new Set())
+  // Agent id to main chat id, which is what Archived agents restores.
+  const [archived, setArchived] = createSignal<ReadonlyMap<string, string>>(
+    new Map()
+  )
   const others = createMemo(() =>
     pane.others().filter((agent) => !archived().has(agent.id))
   )
@@ -1019,12 +1023,22 @@ export default function BotSidebar(props: {
     props.onNavigate?.()
   }
 
-  const setArchivedFlag = (id: string, on: boolean): void => {
-    const next = new Set(archived())
-    if (on) next.add(id)
-    else next.delete(id)
-    setArchived(next)
+  const hideAgent = (agent: ChatAgent): void => {
+    const threadId = mainThreadOf(agent)
+    setArchived((hidden) => new Map(hidden).set(agent.id, threadId))
   }
+  const showAgents = (
+    isBack: (agentId: string, threadId: string) => boolean
+  ): void => {
+    setArchived(
+      (hidden) => new Map([...hidden].filter(([id, chat]) => !isBack(id, chat)))
+    )
+  }
+  onCleanup(
+    onAgentRestored((mainThreadId) =>
+      showAgents((_, threadId) => threadId === mainThreadId)
+    )
+  )
   const restoreAgent = async (
     agentId: string,
     kg: string | undefined
@@ -1035,7 +1049,7 @@ export default function BotSidebar(props: {
         kg,
         input: { status: "active" },
       })
-      setArchivedFlag(agentId, false)
+      showAgents((id) => id === agentId)
     } catch {
       // useUpdateChatAgent reports the failure.
     }
@@ -1117,7 +1131,7 @@ export default function BotSidebar(props: {
     ].map(mainThreadOf)
     return () => {
       moveFocus?.()
-      setArchivedFlag(agent.id, true)
+      hideAgent(agent)
       const drill = sidebarDrill()
       if (drill?.kind === "agent" && drill.agent.id === agent.id) {
         // Removed from its All chats page, which goes away with the agent.
@@ -2178,7 +2192,10 @@ export default function BotSidebar(props: {
                                 onPointerUp={threadPress.onPointerUp}
                                 onPointerCancel={threadPress.onPointerCancel}
                                 onContextMenu={threadPress.onContextMenu}
-                                onKeyDown={threadPress.onKeyDown}
+                                onKeyDown={(event) => {
+                                  preventRepeatedEnter(event)
+                                  threadPress.onKeyDown(event)
+                                }}
                                 onClick={(event) => {
                                   if (longPress.consumeSuppressedClick(event))
                                     return

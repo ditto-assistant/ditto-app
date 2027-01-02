@@ -10,6 +10,13 @@ vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({ isActive, startLiveMode }),
 }))
 
+const [user, setUser] = createSignal<{ uid: string } | null>(null)
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user }) }))
+const sessions = vi.hoisted(() => ({ count: 1 }))
+vi.mock("@/lib/firebase", () => ({
+  listAccountSessions: () => Array(sessions.count).fill({}),
+}))
+
 type Options = { onWake: (p: number) => void; sensitivity: string }
 const engines: { options: Options; stop: ReturnType<typeof vi.fn> }[] = []
 const startFailure: { error: Error | null } = { error: null }
@@ -24,6 +31,7 @@ vi.mock("@/lib/wakeWord/runtime", () => ({
 
 import {
   setWakeWordPreference,
+  WAKE_WORD_STORAGE_KEY,
   wakeWordStatus,
 } from "@/lib/wakeWord/preferences"
 import { WakeWordController } from "./WakeWordController"
@@ -43,7 +51,9 @@ describe("WakeWordController", () => {
     engines.length = 0
     startLiveMode.mockClear()
     setIsActive(false)
-    setWakeWordPreference({ enabled: false, sensitivity: "default" })
+    setUser({ uid: "user-1" })
+    sessions.count = 1
+    setWakeWordPreference("user-1", { enabled: false, sensitivity: "default" })
     flush()
   })
   afterEach(() => {
@@ -61,7 +71,7 @@ describe("WakeWordController", () => {
     vi.spyOn(WebAssembly, "compile").mockRejectedValue(
       new WebAssembly.CompileError("Refused to compile")
     )
-    setWakeWordPreference({ enabled: true, sensitivity: "default" })
+    setWakeWordPreference("user-1", { enabled: true, sensitivity: "default" })
     const view = render(() => <WakeWordController />)
     await settle()
     expect(wakeWordStatus()).toEqual({
@@ -74,7 +84,7 @@ describe("WakeWordController", () => {
   it("reports a plain failure when WebAssembly works", async () => {
     startFailure.error = new Error("model download failed")
     vi.stubGlobal("AudioWorkletNode", class {})
-    setWakeWordPreference({ enabled: true, sensitivity: "default" })
+    setWakeWordPreference("user-1", { enabled: true, sensitivity: "default" })
     const view = render(() => <WakeWordController />)
     await settle()
     expect(wakeWordStatus()).toEqual({ kind: "error", reason: "failed" })
@@ -87,20 +97,66 @@ describe("WakeWordController", () => {
     expect(engines).toHaveLength(0)
     expect(wakeWordStatus().kind).toBe("off")
 
-    setWakeWordPreference({ enabled: true, sensitivity: "default" })
+    setWakeWordPreference("user-1", { enabled: true, sensitivity: "default" })
     await settle()
     expect(engines).toHaveLength(1)
     expect(wakeWordStatus().kind).toBe("listening")
 
-    setWakeWordPreference({ enabled: false, sensitivity: "default" })
+    setWakeWordPreference("user-1", { enabled: false, sensitivity: "default" })
     await settle()
     expect(engines[0].stop).toHaveBeenCalled()
     expect(wakeWordStatus().kind).toBe("off")
     view.unmount()
   })
 
+  it("listens only for the signed-in account that turned it on", async () => {
+    // Ditto Desktop listens in the background, so nothing else would stop it.
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {}
+    setWakeWordPreference("user-1", { enabled: true, sensitivity: "default" })
+    const view = render(() => <WakeWordController />)
+    await settle()
+    expect(engines).toHaveLength(1)
+
+    // The same account, republished with a fresh token.
+    setUser({ uid: "user-1" })
+    await settle()
+    expect(engines[0].stop).not.toHaveBeenCalled()
+
+    for (const next of [null, { uid: "user-2" }]) {
+      setUser(next)
+      await settle()
+      expect(engines[0].stop).toHaveBeenCalled()
+      expect(engines).toHaveLength(1)
+      expect(wakeWordStatus().kind).toBe("off")
+    }
+
+    setUser({ uid: "user-1" })
+    await settle()
+    expect(engines).toHaveLength(2)
+    expect(wakeWordStatus().kind).toBe("listening")
+    view.unmount()
+  })
+
+  it.each([
+    { accounts: 1, listens: 1 },
+    { accounts: 2, listens: 0 },
+  ])(
+    "keeps an earlier choice only for the one account here ($accounts saved)",
+    async ({ accounts, listens }) => {
+      sessions.count = accounts
+      localStorage.setItem(
+        WAKE_WORD_STORAGE_KEY,
+        JSON.stringify({ enabled: true, sensitivity: "default" })
+      )
+      const view = render(() => <WakeWordController />)
+      await settle()
+      expect(engines).toHaveLength(listens)
+      view.unmount()
+    }
+  )
+
   it("releases the mic, starts Live mode on wake, and resumes after the call", async () => {
-    setWakeWordPreference({ enabled: true, sensitivity: "high" })
+    setWakeWordPreference("user-1", { enabled: true, sensitivity: "high" })
     const view = render(() => <WakeWordController />)
     await settle()
     expect(engines[0].options.sensitivity).toBe("high")
@@ -131,7 +187,7 @@ describe("WakeWordController", () => {
     startLiveMode.mockImplementationOnce(async () => {
       throw new Error("consent declined")
     })
-    setWakeWordPreference({ enabled: true, sensitivity: "default" })
+    setWakeWordPreference("user-1", { enabled: true, sensitivity: "default" })
     const view = render(() => <WakeWordController />)
     await settle()
     engines[0].options.onWake(0.99)

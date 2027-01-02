@@ -135,6 +135,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { mobileHomeOpen } from "@/lib/mobileHomeHistory"
 import { openMCPReconnect } from "@/lib/mcpReconnect"
+import { resolveNativeNotificationHref } from "@/lib/nativeNotificationNavigation"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import {
@@ -1334,11 +1335,15 @@ export const NotificationList: Component<{
       return
     }
     if (entry.href) {
-      const target = new URL(entry.href, window.location.href)
-      if (
-        target.origin === window.location.origin &&
-        target.pathname === "/agents"
-      ) {
+      // Only a page of this app: a notification never opens another site or
+      // runs a script.
+      const resolved = resolveNativeNotificationHref(
+        entry.href,
+        window.location
+      )
+      if (!resolved) return
+      const target = new URL(resolved.url)
+      if (target.pathname === "/agents") {
         navigate(requestAgentTasks)
         return
       }
@@ -1361,7 +1366,7 @@ export const NotificationList: Component<{
         target.pathname.startsWith("/chat/")
       )
         return
-      window.location.assign(entry.href)
+      window.location.assign(resolved.path)
     }
   }
 

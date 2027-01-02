@@ -311,7 +311,7 @@ describe("web push service worker", () => {
     expect(silent.focus).not.toHaveBeenCalled()
     expect(silent.taps).toEqual([])
     const opened = new URL(worker.clients.openWindow.mock.calls[0][0])
-    expect(JSON.parse(opened.searchParams.get("ditto_push")!)).toEqual(tap)
+    expect(opened.searchParams.get("ditto_push")).toBe("n-1")
   })
 
   it("skips a silent window in favour of one that answers", async () => {
@@ -326,7 +326,7 @@ describe("web push service worker", () => {
     expect(worker.clients.openWindow).not.toHaveBeenCalled()
   })
 
-  it("opens the app with the tap in the URL when no window is open", async () => {
+  it("opens the app with only the notification's id in the URL when no window is open", async () => {
     const { worker, dispatch } = loadWorker(CHROME)
     const tap = { id: "n-1", data: { href: "/tasks" } }
     await dispatch("notificationclick", {
@@ -334,6 +334,6 @@ describe("web push service worker", () => {
     })
     const opened = new URL(worker.clients.openWindow.mock.calls[0][0])
     expect(opened.origin).toBe("https://app.heyditto.ai")
-    expect(JSON.parse(opened.searchParams.get("ditto_push")!)).toEqual(tap)
+    expect(opened.searchParams.get("ditto_push")).toBe("n-1")
   })
 })

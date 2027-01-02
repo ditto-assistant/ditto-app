@@ -15,6 +15,7 @@ import {
   bothInferenceEndpoints,
   mergeCandidates,
 } from "@/components/agents/agentMoveMerge"
+import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { Button } from "@/components/ui/button"
 import {
   createDialogFailure,
@@ -31,7 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
-import { useThreadSearch } from "@/hooks/useThreads"
+import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -63,6 +64,7 @@ export const MergeAgentsDialog: Component<{
   const failure = createDialogFailure(() => props.open && props.agent.id)
   const [searchText, setSearchText] = createSignal("")
   const search = useThreadSearch(() => (props.open ? searchText() : ""))
+  const threads = useThreads()
   const [selectedTarget, setSelectedTarget] = createSignal<ChatAgent>()
   const term = () => searchText().trim().slice(0, 128)
   // Search is off until the account and Space resolve, and a query that is off
@@ -70,9 +72,28 @@ export const MergeAgentsDialog: Component<{
   const searchable = () => !!term() && search.isEnabled()
   const searching = () =>
     searchable() && (term() !== search.settledQuery() || search.isPending())
+  const shownName = (agent: ChatAgent) =>
+    chatAgentDisplayName(agent, t(msg("Ditto")), t(msg("Untitled agent")))
   const matches = createMemo(() => {
     if (!searchable()) return props.candidates
-    return searching() ? [] : mergeCandidates(search.agents(), props.agent.id)
+    if (searching()) return []
+    // The server matches stored names, and the main agent is stored as "Main
+    // Agent", so find it here by the name this list shows. A failed search
+    // keeps its error and "Try again" instead of a partial list.
+    const found = search.agents()
+    const foundIds = new Set(found.map((agent) => agent.id))
+    const named = search.isError()
+      ? []
+      : props.candidates.filter(
+          (agent) =>
+            !foundIds.has(agent.id) &&
+            shownName(agent).toLowerCase().includes(term().toLowerCase())
+        )
+    return mergeCandidates(
+      [...found, ...named],
+      props.agent.id,
+      dittoCodeAgentIds([...threads.sessions(), ...search.sessions()])
+    )
   })
   const candidates = createMemo(() => {
     const results = matches()
@@ -86,8 +107,7 @@ export const MergeAgentsDialog: Component<{
   const labels = createMemo(() =>
     agentDisplayLabels(
       [props.agent, ...props.candidates, ...candidates()],
-      (agent) =>
-        chatAgentDisplayName(agent, t(msg("Ditto")), t(msg("Untitled agent")))
+      shownName
     )
   )
   const displayName = (agent: ChatAgent) => labels().get(agent.id)!

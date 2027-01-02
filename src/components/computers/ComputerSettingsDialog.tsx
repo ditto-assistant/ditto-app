@@ -905,6 +905,7 @@ export function ComputerSettingsDialog(props: ComputerSettingsDialogProps) {
                                   type="button"
                                   variant="outline"
                                   size="sm"
+                                  class="justify-self-center"
                                   onClick={() => void grantsQuery.refetch()}
                                 >
                                   <T>Retry</T>

@@ -24,8 +24,10 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
   let screencastAcks = [];
   let automationStopped = false;
   const tabs = [{ targetId: "tab-1", type: "page", url: currentUrl, title: currentTitle }];
+  const frames = []; // URLs embedded in the first tab
 
   return {
+    frames,
     get state() {
       return { currentUrl, currentTitle, screencastStarted, screencastStopped, screencastAcks, automationStopped, tabs };
     },
@@ -65,9 +67,16 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
         case "Target.getTargets":
           return { targetInfos: tabs.map((t) => ({ ...t })) };
         case "Target.getTargetInfo":
-          return { targetInfo: { ...tabs[0] } };
+          return { targetInfo: { ...(tabs.find((t) => t.targetId === params?.targetId) || tabs[0]) } };
         case "Target.attachToTarget":
           return { sessionId: `sess-${params.targetId}` };
+        case "Page.getFrameTree":
+          return {
+            frameTree: {
+              frame: { id: "tab-1", url: currentUrl, securityOrigin: new URL(currentUrl).origin },
+              childFrames: frames.map((url, i) => ({ frame: { id: `child-${i}`, url } })),
+            },
+          };
         case "Target.createTarget": {
           const next = { targetId: `tab-${tabs.length + 1}`, type: "page", url: params.url || "about:blank", title: "New Tab" };
           tabs.push(next);
@@ -554,22 +563,23 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
   assert.ok(dispatched.length > 0);
   assert.ok(dispatched.every((d) => d.sessionId === "sess-tab-allowed"));
 
-  // 2. Human input: granular top-level shape AND composite nested shape both work on allowed tab.
+  // 2. Human input: top-level AND nested shapes both work on allowed tab for a verified person.
+  const human = { verifiedHumanInput: true, controlState: "human" };
   dispatched.length = 0;
   const hiGranular = await driver.call("computer_browser_human_input", {
     action: "click",
     x: 111,
     y: 222,
-  });
+  }, human);
   assert.equal(hiGranular.isError, false, hiGranular.content?.[0]?.text);
   assert.ok(dispatched.some((d) => d.method === "Input.dispatchMouseEvent" && d.params.x === 111 && d.params.y === 222));
 
   dispatched.length = 0;
-  const hiComposite = await driver.call("computer_browser", {
+  const hiNested = await driver.call("computer_browser_human_input", {
     action: "human_input",
     args: { action: "press_key", key: "Enter" },
-  });
-  assert.equal(hiComposite.isError, false, hiComposite.content?.[0]?.text);
+  }, human);
+  assert.equal(hiNested.isError, false, hiNested.content?.[0]?.text);
   assert.ok(dispatched.some((d) => d.method === "Input.dispatchKeyEvent" && d.params.key === "Enter"));
 
   // 3. Human input MUST be refused on denied origin AND when expectedOrigin mismatches.
@@ -578,7 +588,7 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
     action: "click",
     x: 10,
     y: 10,
-  });
+  }, human);
   assert.equal(hiDenied.isError, true);
   assert.equal(hiDenied.structuredContent.code, "denied_locally");
 
@@ -586,7 +596,7 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
   const hiToctou = await driver.call(
     "computer_browser_human_input",
     { action: "click", x: 10, y: 10 },
-    { expectedOrigin: "https://other.example.com" },
+    { ...human, expectedOrigin: "https://other.example.com" },
   );
   assert.equal(hiToctou.isError, true);
   assert.equal(hiToctou.structuredContent.code, "origin_changed");
@@ -621,14 +631,14 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
     }
     return origSend(method, params, opts);
   };
-  driver.activeTargetId = "tab-allowed";
+  driver.activeTargetId = "tab-denied";
   const closeStrRes = await driver.call("computer_browser", {
     action: "tabs",
     tab_action: "close",
-    tab_index: "0",
+    tab_index: "1",
   });
   assert.equal(closeStrRes.isError, false);
-  assert.equal(closedTarget, "tab-denied");
+  assert.equal(closedTarget, "tab-allowed");
 
   // 7. If an inspected tab disappears before dispatch, _resolveTargetById must throw instead of retargeting.
   await assert.rejects(
@@ -683,7 +693,7 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
   // 12. Human input click with missing coordinates is rejected rather than clicking (0, 0).
   const badClick = await driver.call("computer_browser_human_input", {
     action: "click",
-  });
+  }, human);
   assert.equal(badClick.isError, true);
   assert.match(badClick.content[0].text, /finite x and y/i);
 
@@ -936,13 +946,14 @@ test("LocalBrowserDriver rechecks humanControlActive before each agent CDP side 
   // 3. Preserve human_input while humanControlActive === true (click, scroll, type_text, press_key).
   driver.setHumanControl(true);
   dispatched.length = 0;
-  const hiClick = await driver.call("computer_browser_human_input", { action: "click", x: 30, y: 40 });
+  const human = { verifiedHumanInput: true };
+  const hiClick = await driver.call("computer_browser_human_input", { action: "click", x: 30, y: 40 }, human);
   assert.equal(hiClick.isError, false, hiClick.content?.[0]?.text);
-  const hiScroll = await driver.call("computer_browser_human_input", { action: "scroll", direction: "down", amount: 200 });
+  const hiScroll = await driver.call("computer_browser_human_input", { action: "scroll", direction: "down", amount: 200 }, human);
   assert.equal(hiScroll.isError, false, hiScroll.content?.[0]?.text);
-  const hiType = await driver.call("computer_browser_human_input", { action: "type_text", text: "ok" });
+  const hiType = await driver.call("computer_browser_human_input", { action: "type_text", text: "ok" }, human);
   assert.equal(hiType.isError, false, hiType.content?.[0]?.text);
-  const hiPress = await driver.call("computer_browser_human_input", { action: "press_key", key: "Enter" });
+  const hiPress = await driver.call("computer_browser_human_input", { action: "press_key", key: "Enter" }, human);
   assert.equal(hiPress.isError, false, hiPress.content?.[0]?.text);
   assert.ok(dispatched.some((d) => d.method === "Input.dispatchMouseEvent" && d.params.type === "mouseReleased"));
   assert.ok(dispatched.some((d) => d.method === "Input.dispatchMouseEvent" && d.params.type === "mouseWheel"));
@@ -1870,4 +1881,450 @@ test("LocalBrowserDriver Stage 1 upgrades: AX diffs, file chooser upload, 0-999 
   assert.equal(takeoverRes.isError, false);
   assert.equal(takeoverRes.structuredContent.reason, "captcha");
   assert.equal(driver.isHumanControlActive(), true);
+});
+
+function createHumanInputFixture(t, { url = "https://docs.example.com/guide", permission = "allow" } = {}) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-human-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.setBrowserControlEnabled(true);
+  const runtime = createStubBrowserRuntime({ initialUrl: url, initialTitle: "Private page" });
+  const sent = [];
+  const sendCdp = runtime.sendCdp.bind(runtime);
+  runtime.sendCdp = async (method, params, opts) => {
+    if (method.startsWith("Input.")) sent.push({ method, params });
+    return sendCdp(method, params, opts);
+  };
+  const driver = new LocalBrowserDriver({
+    runtime,
+    localPolicy: policy,
+    browserSettings: { checkPermission: () => permission },
+  });
+  return { driver, policy, sent };
+}
+
+test("LocalBrowserDriver never accepts human input through the agent's composite tool", async (t) => {
+  const { driver, sent } = createHumanInputFixture(t);
+  for (const humanControl of [false, true]) {
+    driver.setHumanControl(humanControl);
+    for (const context of [null, { verifiedHumanInput: true, controlState: "human" }]) {
+      const res = await driver.call(
+        "computer_browser",
+        { action: "human_input", args: { action: "click", x: 5, y: 5 } },
+        context,
+      );
+      assert.equal(res.isError, true);
+      assert.equal(res.structuredContent.code, "human_input_unauthorized");
+    }
+  }
+  assert.deepEqual(sent, []);
+});
+
+test("LocalBrowserDriver accepts human input only from a verified person who has control", async (t) => {
+  const { driver, sent } = createHumanInputFixture(t);
+  const click = (context) =>
+    driver.call("computer_browser_human_input", { action: "click", x: 5, y: 5 }, context);
+
+  driver.setHumanControl(true);
+  for (const context of [null, {}, { verifiedHumanInput: "true" }, { controlState: "human" }]) {
+    assert.equal((await click(context)).structuredContent.code, "human_input_unauthorized");
+  }
+  assert.deepEqual(sent, []);
+
+  assert.equal((await click({ verifiedHumanInput: true })).isError, false);
+  assert.ok(sent.length > 0);
+
+  // Input still in flight when the user hands control back is refused, not applied.
+  driver.setHumanControl(false);
+  sent.length = 0;
+  const late = await click({ verifiedHumanInput: true, controlState: "agent" });
+  assert.equal(late.isError, true);
+  assert.equal(late.structuredContent.code, "human_control_inactive");
+  assert.deepEqual(sent, []);
+
+  // Live View takeover from a phone is tracked by the relay's control state.
+  assert.equal((await click({ verifiedHumanInput: true, controlState: "human" })).isError, false);
+
+  // Pausing at this Mac holds the browser too, and nobody elsewhere may act.
+  driver.setHumanControl(true);
+  sent.length = 0;
+  const paused = await click({ verifiedHumanInput: true, controlState: "paused" });
+  assert.equal(paused.structuredContent.code, "human_control_inactive");
+  assert.deepEqual(sent, []);
+});
+
+test("LocalBrowserDriver takeover redacts the page URL and hides pages the agent may not browse", async (t) => {
+  const url = "https://login.example.com/callback?code=secret-code&state=1#frag";
+  const allowed = createHumanInputFixture(t, { url });
+  const open = await allowed.driver.call("computer_browser", { action: "takeover", reason: "authentication" });
+  assert.equal(open.isError, false);
+  assert.equal(open.structuredContent.url, "https://login.example.com/callback");
+  assert.equal(open.structuredContent.origin, "https://login.example.com");
+
+  for (const [permission, named] of [["deny", false], ["ask", true]]) {
+    const { driver } = createHumanInputFixture(t, { url, permission });
+    const res = await driver.call("computer_browser", { action: "takeover", reason: "authentication" });
+    assert.equal(res.isError, false);
+    assert.equal(driver.isHumanControlActive(), true, "handing control to the user must keep working");
+    assert.doesNotMatch(JSON.stringify(res), /secret-code/);
+    // The agent asks for approval of a site by name, as in the tab list.
+    assert.equal(/login\.example\.com|Private page/.test(JSON.stringify(res)), named, permission);
+  }
+});
+
+test("LocalBrowserDriver never logs text a person types during takeover", async (t) => {
+  const { driver, policy } = createHumanInputFixture(t);
+  driver.setHumanControl(true);
+  const human = { verifiedHumanInput: true };
+  const typed = "typed-by-person";
+  for (const args of [
+    { action: "type_text", text: typed },
+    { human_action: "type_text", text: typed },
+    { human_action: "type_text", args: { text: typed } },
+    { action: "human_input", args: { human_action: "type_text", text: typed } },
+  ]) {
+    const res = await driver.call("computer_browser_human_input", args, human);
+    assert.equal(res.isError, false, res.content?.[0]?.text);
+  }
+  await driver.call("computer_browser_human_input", { action: "press_key", key: "q" }, human);
+  await driver.call("computer_browser_human_input", { action: "press_key", key: "Enter" }, human);
+  // Refused calls are logged too.
+  await driver.call("computer_browser", { action: "human_input", args: { human_action: "type_text", text: typed } });
+
+  const log = policy.readLog(20).filter((entry) => entry.toolName.startsWith("computer_browser"));
+  assert.equal(log.length, 7);
+  assert.doesNotMatch(JSON.stringify(log), new RegExp(typed));
+  const keys = log.map((entry) => entry.args?.key).filter(Boolean);
+  assert.deepEqual(keys.sort(), ["Enter", "[REDACTED]"]);
+});
+
+test("ComputerRelay vouches for human input from the relay frame, never from the caller's context", async (t) => {
+  const { driver, sent } = createHumanInputFixture(t);
+  const server = http.createServer();
+  const wss = new WebSocketServer({ server });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const relay = new ComputerRelay({
+    apiBase: `http://127.0.0.1:${server.address().port}`,
+    service: { enabled: false },
+    browserDriver: driver,
+    liveStream: new ComputerLiveStreamManager({ hostId: randomUUID(), send: () => {} }),
+  });
+  t.after(async () => {
+    relay.stop();
+    wss.close();
+    await new Promise((r) => server.close(r));
+  });
+  const linked = relay.link("fixture-bearer-credential-human");
+  const [peer] = await once(wss, "connection");
+  peer.send(JSON.stringify({ type: "ready", leaseID: randomUUID() }));
+  await linked;
+
+  const turnID = randomUUID();
+  const sendRpc = async (method, params) => {
+    const reply = once(peer, "message");
+    const deadline = Math.floor(Date.now() / 1000) + 60;
+    peer.send(JSON.stringify({ id: randomUUID(), turnID, method, params, deadline }));
+    return JSON.parse((await reply)[0].toString()).result;
+  };
+  const click = { name: "computer_browser_human_input", arguments: { action: "click", x: 5, y: 5 } };
+  const spoofed = { verifiedHumanInput: true, controlState: "human" };
+  await sendRpc("open", {});
+
+  // Nobody has taken control: neither a spoofed context nor a flagged frame may act.
+  const agent = await sendRpc("call", { ...click, context: spoofed });
+  assert.equal(agent.structuredContent.code, "human_input_unauthorized");
+  const idle = await sendRpc("call", { ...click, context: spoofed, humanInput: true });
+  assert.equal(idle.structuredContent.code, "human_control_inactive");
+
+  peer.send(JSON.stringify({ type: "control.state", state: "human" }));
+  const stillAgent = await sendRpc("call", { ...click, context: spoofed });
+  assert.equal(stillAgent.structuredContent.code, "human_input_unauthorized");
+  assert.deepEqual(sent, []);
+  const person = await sendRpc("call", { ...click, humanInput: true });
+  assert.equal(person.isError, false, person.content?.[0]?.text);
+  assert.ok(sent.length > 0);
+
+  // The origin check still reads the rest of the context.
+  const moved = await sendRpc("call", {
+    ...click,
+    humanInput: true,
+    context: { expectedOrigin: "https://other.example.com" },
+  });
+  assert.equal(moved.structuredContent.code, "origin_changed");
+});
+
+function createProtectedPagesFixture(t, { permissions = {}, livePaintHoldMs = 0 } = {}) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-protected-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.setBrowserControlEnabled(true);
+  policy.addDeniedOrigin("bank.example.com");
+  const runtime = createStubBrowserRuntime({ initialUrl: "https://docs.example.com/guide" });
+  const sent = [];
+  const sendCdp = runtime.sendCdp.bind(runtime);
+  runtime.sendCdp = async (method, params, opts) => {
+    sent.push({ method, params });
+    return sendCdp(method, params, opts);
+  };
+  const resolveSitePermissions = (url) => {
+    const browsing = permissions[new URL(url).hostname];
+    return browsing
+      ? { matchedPattern: new URL(url).hostname, browsing }
+      : { matchedPattern: "default", browsing: "allow" };
+  };
+  const driver = new LocalBrowserDriver({
+    runtime,
+    localPolicy: policy,
+    browserSettings: {
+      resolveSitePermissions,
+      checkPermission: (url, capability) => resolveSitePermissions(url)[capability],
+    },
+    livePaintHoldMs,
+  });
+  return { driver, policy, runtime, sent };
+}
+
+const BLOCKED_SITES = ["https://portal.bank.example.com/accounts", "https://blocked.example.org/"];
+const PROTECTED_PAGES = [
+  "chrome://password-manager/passwords",
+  "chrome-extension://abcdefghijklmnop/popup.html",
+  "file:///Users/someone/taxes.html",
+  "opera://settings",
+  "blob:https://blocked.example.org/1f0c",
+  ...BLOCKED_SITES,
+];
+
+test("LocalBrowserDriver hides protected tabs from the agent and never switches to or closes them", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t, {
+    permissions: { "blocked.example.org": "deny", "ask.example.org": "ask" },
+  });
+  const open = [...PROTECTED_PAGES, "https://ask.example.org/"];
+  open.forEach((url, i) =>
+    runtime.state.tabs.push({ targetId: `extra-${i}`, type: "page", url, title: `Private ${i}` }),
+  );
+  const tabs = (args) => driver.call("computer_browser", { action: "tabs", ...args });
+
+  const list = await tabs({ tab_action: "list" });
+  const listed = list.structuredContent.tabs;
+  assert.equal(listed.length, open.length + 1, "tab numbers must keep matching the browser");
+  assert.equal(listed[0].url, "https://docs.example.com/guide");
+  PROTECTED_PAGES.forEach((url, i) => {
+    const { title, url: shown, origin, index, protected: hidden } = listed[i + 1];
+    assert.deepEqual(
+      { title, shown, origin, index, hidden },
+      { title: "[Protected tab]", shown: "", origin: "", index: i + 1, hidden: true },
+      url,
+    );
+  });
+  assert.equal(listed.at(-1).url, "https://ask.example.org/", "a site that needs approval can be named");
+  runtime.state.tabs.push({ targetId: "blank", type: "page", url: "about:blank", title: "New Tab" });
+  assert.equal((await tabs({ tab_action: "list" })).structuredContent.tabs.at(-1).title, "New Tab");
+  runtime.state.tabs.pop();
+  assert.doesNotMatch(JSON.stringify(list), /password-manager|bank\.example|Private 0/);
+
+  await tabs({ tab_action: "switch", tab_index: 0 });
+  sent.length = 0;
+  for (let index = 1; index <= open.length; index += 1) {
+    for (const tab_action of ["switch", "close"]) {
+      const res = await tabs({ tab_action, tab_index: index });
+      assert.equal(res.structuredContent.decision, "refused_locally", `${tab_action} ${open[index - 1]}`);
+      // Only the site that needs approval is named, so the agent can ask for it.
+      const named = /password-manager|example\.(?:com|org)|chrome|opera|file:/.test(JSON.stringify(res));
+      assert.equal(named, index === open.length, `${tab_action} ${open[index - 1]}`);
+    }
+  }
+  assert.equal(driver.activeTargetId, "tab-1");
+  assert.equal(sent.some(({ method }) => /activateTarget|closeTarget/.test(method)), false);
+});
+
+test("LocalBrowserDriver does not name a protected page the person has open", async (t) => {
+  const { driver, policy, runtime } = createProtectedPagesFixture(t, {
+    permissions: { "blocked.example.org": "deny" },
+  });
+  for (const url of BLOCKED_SITES) {
+    runtime.setCurrentUrl(url, "Private title");
+    for (const args of [{ action: "snapshot" }, { action: "screenshot" }, { action: "click", x: 1, y: 1 }]) {
+      for (const context of [null, { expectedOrigin: "https://docs.example.com" }]) {
+        const res = await driver.call("computer_browser", args, context);
+        assert.equal(res.isError, true);
+        assert.doesNotMatch(JSON.stringify(res), /bank|blocked\.example|Private title/);
+      }
+    }
+  }
+  assert.match(JSON.stringify(policy.readLog(50)), /portal\.bank\.example\.com/, "the local log keeps the reason");
+  const named = await driver.call("computer_browser", { action: "open", url: BLOCKED_SITES[0] });
+  assert.match(JSON.stringify(named), /bank\.example\.com/, "the agent named this one itself");
+});
+
+test("LocalBrowserDriver does not name a protected page an action lands on", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t, {
+    permissions: { "blocked.example.org": "deny" },
+  });
+  const sendCdp = runtime.sendCdp;
+  for (const landed of PROTECTED_PAGES) {
+    runtime.setCurrentUrl("https://docs.example.com/guide", "Guide");
+    // Every kind of action here ends with the page sending the tab elsewhere.
+    runtime.sendCdp = async (method, ...rest) => {
+      const result = await sendCdp(method, ...rest);
+      if (/^(?:Page\.(?:navigate|reload)|Input\.)/.test(method)) runtime.setCurrentUrl(landed, "Private title");
+      return result;
+    };
+    for (const args of [
+      { action: "open", url: "https://docs.example.com/next" },
+      { action: "click", x: 5, y: 5 },
+      { action: "type", text: "hello" },
+      { action: "reload" },
+    ]) {
+      runtime.setCurrentUrl("https://docs.example.com/guide", "Guide");
+      const res = await driver.call("computer_browser", args);
+      assert.equal(res.isError, false, res.content?.[0]?.text);
+      assert.equal(res.structuredContent.protected, true, `${args.action} ${landed}`);
+      const shown = JSON.stringify(res);
+      assert.equal(shown.includes("Private title") || shown.includes(landed), false, `${args.action} ${landed}`);
+    }
+    runtime.sendCdp = sendCdp;
+  }
+});
+
+test("Live View never captures a protected page or a page that embeds a blocked site", async (t) => {
+  const { driver, policy, runtime, sent } = createProtectedPagesFixture(t, {
+    permissions: { "blocked.example.org": "deny" },
+  });
+  const source = driver.createLiveViewSource();
+  const assertBlocked = async (label) => {
+    sent.length = 0;
+    const frame = await source.capture();
+    assert.deepEqual(frame, { protected: true }, label);
+    assert.equal(sent.some(({ method }) => /startScreencast|captureScreenshot/.test(method)), false, label);
+  };
+  for (const url of PROTECTED_PAGES) {
+    runtime.setCurrentUrl(url);
+    await assertBlocked(url);
+  }
+  runtime.setCurrentUrl("https://docs.example.com/guide");
+  for (const url of [...BLOCKED_SITES, "blob:https://portal.bank.example.com/1f0c"]) {
+    runtime.frames.push("https://ads.example.net/", "about:srcdoc", url);
+    await assertBlocked(`embedded ${url}`);
+    runtime.frames.length = 0;
+  }
+
+  // A frame of another site runs as its own target.
+  const embedded = { targetId: "oopif", type: "iframe", url: "https://bank.example.com/login" };
+  runtime.state.tabs.push(embedded);
+  await assertBlocked("separate frame target");
+  embedded.parentFrameId = "child-of-another-tab";
+  runtime.state.tabs.push(
+    { targetId: "child-of-another-tab", type: "iframe", url: "https://x.example/", parentFrameId: "tab-2" },
+    { targetId: "tab-2", type: "page", url: "https://other.example.com/" },
+  );
+  assert.ok((await source.capture()).data, "another tab's frames do not matter");
+  runtime.state.tabs.length = 1;
+
+  // The Electron browser reports such frames itself.
+  runtime.listSubframeUrls = () => ["https://bank.example.com/login"];
+  await assertBlocked("Electron subframe");
+  delete runtime.listSubframeUrls;
+
+  // What cannot be checked is not shown, and is not called protected either.
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, ...rest) => {
+    if (method === "Page.getFrameTree") throw new Error("navigating");
+    return sendCdp(method, ...rest);
+  };
+  sent.length = 0;
+  assert.equal(await source.capture(), null);
+  assert.equal(sent.some(({ method }) => /startScreencast|captureScreenshot/.test(method)), false);
+  runtime.sendCdp = sendCdp;
+
+  // Extensions, such as password managers, add a frame to most pages.
+  runtime.frames.push(
+    "https://ads.example.net/",
+    "blob:https://docs.example.com/1f0c",
+    "about:srcdoc",
+    "data:text/html,x",
+    "chrome-extension://abc/inline.html",
+  );
+  assert.ok((await source.capture()).data, "ordinary pages are still shown");
+
+  assert.equal((await source.checkPermission()).granted, true);
+  policy.setBrowserControlEnabled(false);
+  const off = await source.checkPermission();
+  assert.deepEqual([off.granted, off.code], [false, "browser_control_disabled"]);
+});
+
+test("Live View shows a site that needs approval only to a person who has control", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t, {
+    permissions: { "ask.example.org": "ask", "blocked.example.org": "deny" },
+  });
+  const source = driver.createLiveViewSource();
+  runtime.setCurrentUrl("https://ask.example.org/login");
+  assert.deepEqual(await source.capture(), { protected: true });
+  driver.setHumanControl(true);
+  assert.ok((await source.capture()).data);
+  runtime.setCurrentUrl("https://blocked.example.org/");
+  assert.deepEqual(await source.capture(), { protected: true });
+});
+
+test("Live View waits after a protected page, which may still be on screen", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t, { livePaintHoldMs: 80 });
+  const source = driver.createLiveViewSource();
+  const waited = () => new Promise((resolve) => setTimeout(resolve, 100));
+  const allowed = "https://docs.example.com/guide";
+  const navigated = (url) => {
+    runtime.setCurrentUrl(url);
+    runtime.emitEvent("Page.frameNavigated", { frame: { id: "tab-1", url } });
+  };
+  assert.ok((await source.capture()).data);
+
+  // Seen by a capture.
+  navigated(BLOCKED_SITES[0]);
+  assert.deepEqual(await source.capture(), { protected: true });
+  navigated(allowed);
+  assert.equal(await source.capture(), null);
+  await waited();
+  assert.ok((await source.capture()).data);
+
+  // Opened and left between two captures.
+  navigated(BLOCKED_SITES[0]);
+  navigated(allowed);
+  assert.equal(await source.capture(), null);
+  await waited();
+  assert.ok((await source.capture()).data);
+
+  navigated("https://docs.example.com/next");
+  assert.ok((await source.capture()).data, "ordinary pages do not wait");
+});
+
+test("Live View drops the picture when the page changes while it is being taken", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  const source = driver.createLiveViewSource();
+  const denied = "https://portal.bank.example.com/accounts";
+  const screencast = (data) =>
+    runtime.emitEvent("Page.screencastFrame", { data, sessionId: 1, metadata: {} });
+  assert.ok((await source.capture()).data);
+
+  // Navigation that the page has not been re-checked for yet.
+  screencast("before-navigation");
+  runtime.emitEvent("Page.frameNavigated", { frame: { id: "tab-1", url: "https://docs.example.com/next" } });
+  assert.notEqual((await source.capture())?.data, "before-navigation");
+
+  // The tab moves to a denied site after the first check.
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, ...rest) => {
+    const result = await sendCdp(method, ...rest);
+    if (method === "Page.captureScreenshot") runtime.setCurrentUrl(denied);
+    return result;
+  };
+  assert.equal((await source.capture())?.data, undefined);
+  runtime.sendCdp = sendCdp;
+  assert.equal(runtime.state.screencastStopped, true);
+
+  // Frames still arriving are ignored, and the view comes back with an allowed page.
+  screencast("denied-page");
+  assert.equal((await source.capture())?.data, undefined);
+  runtime.setCurrentUrl("https://docs.example.com/guide");
+  const resumed = await source.capture();
+  assert.ok(resumed.data);
+  assert.notEqual(resumed.data, "denied-page");
 });

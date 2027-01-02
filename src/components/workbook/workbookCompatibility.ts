@@ -2,6 +2,7 @@ import ExcelJS from "exceljs"
 import JSZip from "jszip"
 import SSF from "fast-formula-parser/ssf/ssf.js"
 import { sheetQualifier } from "./workbookSheets"
+import { WorkbookError } from "./workbookError"
 
 const addressRange =
   /^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/
@@ -215,10 +216,10 @@ export async function restoreExpressionNames(
   const xml = await zip.file("xl/workbook.xml")?.async("string")
   if (!xml) return
   if (xml.length > 5_000_000)
-    throw new Error("Workbook metadata exceeds the safety limit.")
+    throw new WorkbookError("Workbook metadata exceeds the safety limit.")
   const document = new DOMParser().parseFromString(xml, "application/xml")
   if (document.getElementsByTagName("parsererror").length)
-    throw new Error("Invalid workbook metadata.")
+    throw new WorkbookError("Invalid workbook metadata.")
   const model = book.definedNames.model
   for (const node of document.getElementsByTagNameNS("*", "definedName")) {
     const name = node.getAttribute("name"),
@@ -232,7 +233,7 @@ export async function restoreExpressionNames(
     )
       continue
     if (expression.length > 10_000)
-      throw new Error("Named formula exceeds the safety limit.")
+      throw new WorkbookError("Named formula exceeds the safety limit.")
     const index = model.findIndex(
       (entry) => entry.name === name && !("localSheetId" in entry)
     )

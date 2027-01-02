@@ -52,6 +52,7 @@ import {
   ThreadMetadataSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
+import { emitAgentRestored, onAgentsGone } from "@/lib/agentGoneEvents"
 import { toast } from "@/lib/toast"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
@@ -1216,6 +1217,7 @@ export function ThreadProvider(props: {
       )
       if (!res.ok) throw new Error("Failed to update thread")
       succeeded = true
+      if (params.status === "active") emitAgentRestored(sessionId)
       if (!inScope()) return
       await queryClient.cancelQueries({
         queryKey: selectedSessionKey(kgID, uid, sessionId),
@@ -1876,6 +1878,15 @@ export function ThreadProvider(props: {
       }
     })
   onCleanup(unsubscribeSidebarCache)
+  // Kept copies of opened agents sit outside the cache: drop the ones that
+  // were archived, moved or merged, or they still count as namesakes.
+  onCleanup(
+    onAgentsGone((agentIds) =>
+      setRegisteredAgents((agents) =>
+        agents.filter((agent) => !agentIds.includes(agent.id))
+      )
+    )
+  )
 
   const sortedSessions = createMemo(() => {
     const uid = user()?.uid

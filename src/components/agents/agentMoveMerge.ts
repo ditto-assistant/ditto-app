@@ -7,6 +7,7 @@ import {
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 import { MAIN_AGENT_ID } from "@/components/threads/agentFolders"
+import { isMentionableDittoAgent } from "@/lib/chat/mentionSearch"
 
 /** "" and "main" both address the caller's personal main memory. */
 export function normalizeKg(kg: string | undefined | null): string {
@@ -94,18 +95,18 @@ export function moveDestinationGroups(
 /**
  * Agents a source agent can be merged into: every other live agent of the same
  * graph, the Main Agent first, then alphabetically. The Main Agent itself is a
- * valid target but never a source (it cannot be merged away).
+ * valid target but never a source (it cannot be merged away). Router endpoints,
+ * connected apps' inboxes and Ditto Code are stored like agents but are not the
+ * person's, and a merge can't be undone, so they are never offered.
  */
 export function mergeCandidates(
   agents: readonly ChatAgent[],
-  sourceAgentId: string
+  sourceAgentId: string,
+  codeAgentIds?: ReadonlySet<string>
 ): ChatAgent[] {
   return agents
     .filter(
-      (a) =>
-        a.id !== sourceAgentId &&
-        a.status !== "archived" &&
-        a.status !== "deleted"
+      (a) => a.id !== sourceAgentId && isMentionableDittoAgent(a, codeAgentIds)
     )
     .sort((a, b) => {
       if (a.id === MAIN_AGENT_ID) return -1

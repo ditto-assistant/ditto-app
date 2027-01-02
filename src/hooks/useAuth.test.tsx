@@ -93,6 +93,7 @@ const revenueCatMocks = vi.hoisted(() => ({
 
 const queryClientMocks = vi.hoisted(() => ({
   clearQueryCaches: vi.fn(),
+  forgetAccountQueries: vi.fn(),
   invalidateQueries: vi.fn(async () => {}),
 }))
 
@@ -167,6 +168,7 @@ vi.mock("../lib/prefetchQueries", () => ({
 
 vi.mock("../lib/queryClient", () => ({
   clearQueryCaches: queryClientMocks.clearQueryCaches,
+  forgetAccountQueries: queryClientMocks.forgetAccountQueries,
   queryClient: { invalidateQueries: queryClientMocks.invalidateQueries },
 }))
 
@@ -735,6 +737,40 @@ describe("AuthProvider signOut", () => {
     })
   })
 
+  it("clears a stored API endpoint on sign out where it may not be selected", async () => {
+    vi.stubGlobal("location", {
+      hostname: "v2.heyditto.ai",
+      host: "v2.heyditto.ai",
+      origin: "https://v2.heyditto.ai",
+      protocol: "https:",
+      href: "https://v2.heyditto.ai/",
+      pathname: "/",
+      search: "",
+      hash: "",
+    })
+    try {
+      localStorage.setItem("hasSeenTOS", "true")
+      localStorage.setItem(
+        DEV_API_BASE_LOCAL_STORAGE_KEY,
+        "https://be-1-api.heyditto.ai"
+      )
+      render(() => (
+        <AuthProvider>
+          <SignOutButton />
+        </AuthProvider>
+      ))
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+
+      await waitFor(() => {
+        expect(localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)).toBeNull()
+      })
+      expect(localStorage.getItem("hasSeenTOS")).toBe("true")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("declares the signed-in account to the desktop shell and clears its link on sign out", async () => {
     const identity = {
       setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
@@ -1039,6 +1075,79 @@ describe("AuthProvider signOut", () => {
         firebaseMocks.state.activeAccountID = "default"
         pending.clearPendingAgentThread()
       }
+    }
+  )
+
+  it("forgets the wake word choice of the account that signs out, and no other", async () => {
+    const wakeWord = await import("@/lib/wakeWord/preferences")
+    const on = { enabled: true, sensitivity: "default" } as const
+    firebaseMocks.state.emittedUser = { uid: "user-a", email: null }
+    firebaseMocks.state.sessions = []
+    render(() => (
+      <AuthProvider>
+        <CurrentAccount />
+        <SignOutButton />
+      </AuthProvider>
+    ))
+    await waitFor(() =>
+      expect(screen.getByTestId("current-account")).toHaveTextContent("user-a")
+    )
+    wakeWord.setWakeWordPreference("user-a", on)
+    wakeWord.setWakeWordPreference("user-b", on)
+    flush()
+    expect(wakeWord.wakeWordPreference("user-a")).toEqual(on)
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+    await waitFor(() =>
+      expect(wakeWord.wakeWordPreference("user-a").enabled).toBe(false)
+    )
+    expect(
+      JSON.parse(localStorage.getItem(wakeWord.WAKE_WORD_STORAGE_KEY) ?? "{}")
+    ).toEqual({ accounts: { "user-b": on } })
+  })
+
+  it.each(["Remove account", "Sign out"])(
+    "%s forgets what that account cached while another stays signed in",
+    async (action) => {
+      firebaseMocks.state.emittedUser = { uid: "user-a", email: null }
+      firebaseMocks.state.sessions = [
+        { id: "default", uid: "user-a", email: null },
+        { id: "account-2", uid: "user-b", email: null },
+      ]
+      firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+        firebaseMocks.state.sessions = firebaseMocks.state.sessions.slice(1)
+      })
+      const stored = (uid: string) =>
+        ["ditto:chat-socket:last-events:", "ditto:pending-message-deletes:"]
+          .map((prefix) => localStorage.getItem(prefix + uid))
+          .filter((value) => value !== null)
+      for (const uid of ["user-a", "user-b"]) {
+        localStorage.setItem(`ditto:chat-socket:last-events:${uid}`, "{}")
+        localStorage.setItem(`ditto:pending-message-deletes:${uid}`, "[]")
+      }
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+          <SignOutButton />
+          <AuthActionButtons />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "user-a"
+        )
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: action }))
+
+      await waitFor(() =>
+        expect(
+          queryClientMocks.forgetAccountQueries
+        ).toHaveBeenCalledExactlyOnceWith("user-a")
+      )
+      expect(stored("user-a")).toEqual([])
+      expect(stored("user-b")).toHaveLength(2)
+      expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
     }
   )
 

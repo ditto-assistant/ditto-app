@@ -4,6 +4,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   onCleanup,
   Show,
@@ -13,6 +14,7 @@ import {
 import {
   type AgentArtifact,
   copySpaceFile,
+  listAgentArtifactsPage,
   renameAgentArtifact,
 } from "@/api/agentArtifacts"
 import { Button } from "@/components/ui/button"
@@ -37,13 +39,14 @@ import { isConnectionError } from "@/lib/errors"
 import { fileFolder } from "@/lib/filePreferences"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
-import { hasErrorStatus } from "@/types/errors"
+import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import { focusRowOrBeside } from "./fileRowFocus"
 import {
   copiedFile,
   copyFieldValue,
   fileFolderPath,
   filePathProblem,
+  freeCopyNumber,
   movedFile,
   moveFieldValue,
   nameExtension,
@@ -73,7 +76,7 @@ export default function SpaceFileDialog(props: {
   const source = graph().kgID
   const uid = user()?.uid
   const copying = props.action === "copy"
-  const initial = copying ? copyFieldValue(file, true) : moveFieldValue(file)
+  const initial = copying ? copyFieldValue(file, 1) : moveFieldValue(file)
   const [nextPath, setNextPath] = createSignal(initial)
   const [destination, setDestination] = createSignal(source)
   const [error, setError] = createSignal("")
@@ -82,6 +85,8 @@ export default function SpaceFileDialog(props: {
   const [resultName, setResultName] = createSignal("")
   const [resultTitle, setResultTitle] = createSignal("")
   const [edited, setEdited] = createSignal(false)
+  // Which copy the field offers: 1 is "… copy", 2 is "… copy 2".
+  const [copyNumber, setCopyNumber] = createSignal(1)
   // Frozen, so a list refresh can't change the choices under an open menu.
   const folders = [
     ...new Set(["", fileFolder(file), ...untrack(() => props.folders ?? [])]),
@@ -117,6 +122,34 @@ export default function SpaceFileDialog(props: {
     graph().kgID === source &&
     (kgId === undefined || kgId === source) &&
     props.file.id === id
+  const firstCopy = (kg: string) => (kg === source ? 1 : 0)
+  const offerCopy = (number: number) => {
+    setCopyNumber(number)
+    setNextPath(copyFieldValue(file, number))
+  }
+  // Copies always go to the destination's main agent, so only its files count.
+  const isPathTaken = async (kg: string, candidate: string) =>
+    (
+      await listAgentArtifactsPage("main", {
+        kg,
+        path: candidate,
+        compact: true,
+        pageSize: 1,
+      })
+    ).items.length > 0
+  const offerFreeName = async (kg: string) => {
+    try {
+      const number = await freeCopyNumber(file, firstCopy(kg), (candidate) =>
+        isPathTaken(kg, candidate)
+      )
+      if (disposed || edited() || destination() !== kg) return
+      offerCopy(number)
+      flush()
+    } catch {
+      // The first name stays. The server still refuses it if it is taken.
+    }
+  }
+  let freeName = copying ? offerFreeName(source) : Promise.resolve()
   createEffect(
     () => !!current(),
     (valid) => {
@@ -124,7 +157,9 @@ export default function SpaceFileDialog(props: {
     }
   )
   const next = () =>
-    copying ? copiedFile(file, nextPath()) : movedFile(file, nextPath())
+    copying
+      ? copiedFile(file, nextPath(), copyNumber())
+      : movedFile(file, nextPath())
   // The typed value is checked too: its extension may be the one people see.
   const nameProblem = () =>
     filePathProblem(nextPath(), nextPath()) ??
@@ -172,6 +207,12 @@ export default function SpaceFileDialog(props: {
     (copying ? !nameTaken() : next().path !== path || next().title !== title)
 
   const failureText = (failure: unknown): string => {
+    if (getErrorCode(failure) === "artifact_path_taken")
+      return t(
+        msg(
+          "A file with this name already exists. Choose another name and try again."
+        )
+      )
     if (hasErrorStatus(failure, 409))
       return t(
         msg(
@@ -194,10 +235,13 @@ export default function SpaceFileDialog(props: {
     const alias = target()?.alias || "main"
     const name = target()?.isMain ? t(msg("Personal Space")) : alias
     const dest = destination()
-    const { path: newPath, title: newTitle } = next()
     setError("")
     setBusy(true)
     try {
+      // A quick press still gets the free name, not the one shown first.
+      if (!edited()) await freeName
+      if (!current()) return
+      const { path: newPath, title: newTitle } = next()
       const saved = copying
         ? await copySpaceFile(
             {
@@ -322,8 +366,9 @@ export default function SpaceFileDialog(props: {
                     const kg = event.currentTarget.value
                     setDestination(kg)
                     setError("")
-                    if (!edited())
-                      setNextPath(copyFieldValue(file, kg === source))
+                    if (edited()) return
+                    offerCopy(firstCopy(kg))
+                    freeName = offerFreeName(kg)
                   }}
                 >
                   <Show when={!target()}>

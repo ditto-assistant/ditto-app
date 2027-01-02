@@ -1,4 +1,5 @@
 import MobileHomeSearch from "./MobileHomeSearch"
+import { emitAgentRestored } from "@/lib/agentGoneEvents"
 import * as sidebarMenus from "./contextMenus/useSidebarContextMenus"
 import MobileAppsSheet from "./MobileAppsSheet"
 import {
@@ -856,8 +857,15 @@ describe("BotSidebar", () => {
     const section = screen.getByRole("list", { name: "Work" })
     expect(section.textContent).toContain("Ops agent")
     expect(section.textContent).toContain("Existing chat")
+    const chat = screen.getByRole("button", { name: "Existing chat" })
+    checkReturnedEnter(chat)
+    const agent = section.querySelector<HTMLButtonElement>(
+      "button[data-agent-thread]"
+    )!
+    expect(fireEvent.keyDown(agent, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(agent, { key: "Enter" })).toBe(true)
     expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Existing chat" }))
+    fireEvent.click(chat)
     expect(mocks.openThread).toHaveBeenCalledWith("old-chat")
   })
 
@@ -3736,6 +3744,31 @@ describe("BotSidebar", () => {
     ).toBeVisible()
     // Ditto, the main agent, cannot be archived.
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
+  })
+
+  it("shows an archived agent again once its chat is restored elsewhere", async () => {
+    mocks.agents = () => [
+      agent("ops", { name: "Ops agent", mainThreadId: "ops-main" }),
+      agent("other", { name: "Other agent", mainThreadId: "other-main" }),
+    ]
+    render(() => <BotSidebar />)
+    for (const name of ["Ops agent", "Other agent"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Archive ${name}` }))
+      await Promise.resolve()
+      flush()
+      expect(
+        screen.queryByRole("button", { name: `Archive ${name}` })
+      ).toBeNull()
+    }
+    // Unarchive on Archived agents restores the agent's main chat.
+    emitAgentRestored("ops-main")
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Archive Ops agent" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Archive Other agent" })
+    ).toBeNull()
   })
 
   describe("focus after archiving an agent", () => {

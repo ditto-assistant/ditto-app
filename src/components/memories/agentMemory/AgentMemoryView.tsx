@@ -17,6 +17,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAgentMemories, useAgentMemory } from "@/hooks/useAgentMemory"
 import { msg, useAppLocale, useT } from "@/i18n"
 import { latestQueryData, queryData } from "@/lib/queryData"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import {
   dotRadius,
   layoutTopics,
@@ -60,6 +61,7 @@ export default function AgentMemoryView(props: {
   const [topicId, setTopicId] = createSignal<string>()
   const [query, setQuery] = createSignal("")
   const [settledQuery, setSettledQuery] = createSignal("")
+  let searchInput: HTMLInputElement | undefined
   let backButton: HTMLButtonElement | undefined
 
   const overviewQuery = useAgentMemory(() => props.agentId, kgId)
@@ -258,6 +260,7 @@ export default function AgentMemoryView(props: {
             aria-label={
               props.expanded ? t(msg("Exit full view")) : t(msg("Expand"))
             }
+            onKeyDown={preventRepeatedEnter}
             onClick={() => props.onToggleExpanded?.()}
           >
             {props.expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -303,6 +306,9 @@ export default function AgentMemoryView(props: {
                     <label class="agent-memory__search">
                       <Search size={16} aria-hidden="true" />
                       <input
+                        ref={(element) => {
+                          searchInput = element
+                        }}
                         class="directory-search-input"
                         type="search"
                         value={query()}
@@ -324,7 +330,16 @@ export default function AgentMemoryView(props: {
                             fallback={
                               <Status
                                 failed={!searchPending() && searchQuery.isError}
-                                onRetry={() => void searchQuery.refetch()}
+                                onRetry={(event) => {
+                                  if (
+                                    document.activeElement ===
+                                    event.currentTarget
+                                  )
+                                    moveFocusFromPressed(event, {
+                                      field: searchInput,
+                                    })
+                                  void searchQuery.refetch()
+                                }}
                               />
                             }
                           >
@@ -572,6 +587,7 @@ function GroupMap(props: {
                     top: `${point().y - r()}px`,
                     "--agent-memory-dot": `${r() * 2}px`,
                   }}
+                  onKeyDown={preventRepeatedEnter}
                   onClick={() => props.onSelect(item.id)}
                 >
                   <i aria-hidden="true" />
@@ -586,7 +602,10 @@ function GroupMap(props: {
   )
 }
 
-function Status(props: { failed: boolean; onRetry: () => void }) {
+function Status(props: {
+  failed: boolean
+  onRetry: (event: MouseEvent) => void
+}) {
   const t = useT()
   return (
     <Show
@@ -599,7 +618,7 @@ function Status(props: { failed: boolean; onRetry: () => void }) {
     >
       <p class="agent-memory__note" role="alert">
         {t(msg("Couldn't load this."))}{" "}
-        <button type="button" onClick={() => props.onRetry()}>
+        <button type="button" onClick={(event) => props.onRetry(event)}>
           {t(msg("Try again"))}
         </button>
       </p>
@@ -623,7 +642,7 @@ function MemoryItems(props: { memories: AgentMemoryItem[] }) {
         {(memory) => (
           <li>
             <details>
-              <summary>
+              <summary onKeyDown={preventRepeatedEnter}>
                 <span>{memory.title}</span>
                 <Show when={memory.private}>
                   <span class="agent-memory__private">

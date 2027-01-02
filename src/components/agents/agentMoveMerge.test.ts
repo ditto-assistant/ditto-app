@@ -177,6 +177,26 @@ describe("mergeCandidates", () => {
       "zeta",
     ])
   })
+
+  it("leaves out Router endpoints, app inboxes and Ditto Code", () => {
+    const list = [
+      agent("external:inference-abcdef012345", {
+        name: "inference:ditto-code",
+      }),
+      agent("other-apps", {
+        name: "Other apps",
+        metadata: { mcpAutoCreated: true, mcpInbox: true },
+      }),
+      agent("slack-dm", { kind: "connector" }),
+      agent("legacy-code"),
+      agent("main", { kind: "main", name: "" }),
+      // The person's own agent stays, even when it fronts an endpoint.
+      agent("mine", { connections: [endpointConnection("mine", "ep")] }),
+    ]
+    expect(
+      mergeCandidates(list, "source", new Set(["legacy-code"])).map((a) => a.id)
+    ).toEqual(["main", "mine"])
+  })
 })
 
 describe("bothInferenceEndpoints", () => {

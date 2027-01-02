@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import releaseConfig from "../../release.config.js"
+import { isBuildAPIBasePinned } from "./apiBase"
 
 type Plugin = string | [string, Record<string, unknown>]
 
@@ -63,6 +64,33 @@ describe("semantic-release integration", () => {
       "VITE_APP_VERSION: ${{ steps.release.outputs.version }}"
     )
     expect(chrome).toContain('--version "$VERSION"')
+  })
+
+  it("pins every packaged app to the production backend", () => {
+    for (const [name, builds] of [
+      ["desktop-release", 2],
+      ["android-release", 1],
+      ["ios-release", 1],
+      ["chrome-web-store-release", 1],
+    ] as const) {
+      const workflow = readFileSync(
+        resolve(root, `.github/workflows/${name}.yml`),
+        "utf8"
+      )
+      // One in each step that builds the app's web bundle.
+      const pinned = workflow
+        .split(/^ {6}- /m)
+        .filter((step) => step.includes(" VITE_APP_VERSION: "))
+        .map((step) =>
+          /^ {10}VITE_DITTO_BACKEND_ALIAS: production$/m.test(step)
+        )
+      expect({ name, pinned }).toEqual({
+        name,
+        pinned: Array(builds).fill(true),
+      })
+    }
+    for (const mode of ["production", "capacitor"])
+      expect(isBuildAPIBasePinned(mode, "production")).toBe(true)
   })
 
   it("tags releases without committing back to main", () => {

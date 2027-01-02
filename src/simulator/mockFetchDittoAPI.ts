@@ -9663,6 +9663,43 @@ const handleSimulatorRequest = (
       }
     }
 
+    if (method === "POST" && /\/copy(?:\?|$)/.test(path)) {
+      const { path: copyPath = "", title = "" } = (options.body ?? {}) as {
+        path?: string
+        title?: string
+      }
+      // Copies go to the main agent, and a taken path is refused.
+      if (
+        simulatorArtifacts.some(
+          (item) => item.agentId === "main" && item.path === copyPath
+        )
+      ) {
+        return {
+          handled: true,
+          status: 409,
+          body: {
+            status: 409,
+            code: "artifact_path_taken",
+            message:
+              "A file with this name already exists. Choose another name.",
+          },
+        }
+      }
+      const copy = {
+        ...artifact,
+        // The server never carries metadata over to a copy.
+        metadata: {},
+        id: `sim-artifact-${Date.now()}`,
+        agentId: "main",
+        path: copyPath,
+        title,
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+      }
+      simulatorArtifacts = [copy, ...simulatorArtifacts]
+      return { handled: true, status: 201, body: copy }
+    }
+
     if (method === "PATCH") {
       const body = (options.body ?? {}) as {
         path?: string

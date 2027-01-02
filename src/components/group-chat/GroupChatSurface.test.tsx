@@ -25,6 +25,11 @@ const mockAddParticipant = vi.fn()
 const mockRemoveParticipant = vi.fn()
 const mockFetchDittoAPIOrThrow = vi.fn()
 
+vi.mock("@/hooks/useThreads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useThreads")>()),
+  useThreads: () => ({ sessions: () => [] }),
+}))
+
 vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock

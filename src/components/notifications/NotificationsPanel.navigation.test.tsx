@@ -807,6 +807,41 @@ describe("V2 notification navigation", () => {
     expect(mocks.requestThread).toHaveBeenCalledWith(thread)
   })
 
+  it.each([
+    ["javascript:void(0)", null],
+    ["data:text/html,x", null],
+    ["blob:http://localhost/1", null],
+    ["https://example.com/a", null],
+    ["//example.com/a", null],
+    ["/.//example.com/a", null],
+    ["http://[", null],
+    ["/files?id=1#a", "/files?id=1#a"],
+    [`${window.location.origin}/files`, "/files"],
+  ])("a click on a row linking to %s opens %s", async (href, opened) => {
+    const assign = vi.fn()
+    const { origin, protocol, host } = window.location
+    vi.stubGlobal("location", {
+      href: window.location.href,
+      origin,
+      protocol,
+      host,
+      assign,
+    })
+    upsertNotification({
+      id: "srv:linked",
+      kind: "system",
+      title: "Linked alert",
+      body: "Open it",
+      timestamp: Date.now(),
+      href,
+    })
+    render(() => <NotificationList />)
+
+    await fireEvent.click(screen.getByRole("button", { name: /Linked alert/ }))
+
+    expect(assign.mock.calls).toEqual(opened ? [[opened]] : [])
+  })
+
   it("opens the task list when a live event has no authoritative graph", async () => {
     upsertNotification({
       id: "job:unscoped",

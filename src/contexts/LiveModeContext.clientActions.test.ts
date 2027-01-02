@@ -20,6 +20,8 @@ import {
 
 const mocks = vi.hoisted(() => ({
   threadId: vi.fn(() => "thread-42"),
+  consent: vi.fn(async () => true),
+  getToken: vi.fn(async () => "test-token"),
   audio: {
     startCapture: vi.fn(async () => "client_vad"),
     stopCapture: vi.fn(),
@@ -51,14 +53,27 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
 }))
 
+// What useAuth publishes, and who Firebase says is signed in: the second moves
+// first.
+const [user, setUser] = createSignal<{ uid: string } | null>({ uid: "user-1" })
+const [principal, setPrincipal] = createSignal("user-1")
+const account = { version: 0 }
+function signInAs(uid: string) {
+  setPrincipal(uid)
+  setUser(uid ? { uid } : null)
+  flush()
+}
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "user-1" }),
-    getToken: async () => "test-token",
+    user: () => user(),
+    isCurrentPrincipal: () => (user()?.uid ?? "") === principal(),
+    accountScopedStateVersion: () => account.version,
+    getToken: () => mocks.getToken(),
   }),
 }))
 vi.mock("@/hooks/useAIDataConsent", () => ({
-  useAIDataConsent: () => ({ ensureAIDataConsent: async () => true }),
+  useAIDataConsent: () => ({ ensureAIDataConsent: () => mocks.consent() }),
 }))
 vi.mock("@/hooks/useLiveModeAudio", () => ({
   useLiveModeAudio: () => mocks.audio,
@@ -199,6 +214,9 @@ function installDriver() {
 }
 
 beforeEach(() => {
+  signInAs("user-1")
+  mocks.audio.stopCapture.mockClear()
+  mocks.camera.stopCamera.mockClear()
   mocks.threadId.mockReturnValue("thread-42")
   history.replaceState({}, "", "/")
   sockets = []
@@ -552,5 +570,166 @@ describe("LiveModeProvider client actions", () => {
 
     flush()
     expect(submitSignal!.aborted).toBe(true)
+  })
+})
+
+describe("LiveModeProvider account changes", () => {
+  const approval = {
+    type: "user_approval_request",
+    id: "ap-1",
+    name: "send_email",
+    args: {},
+  }
+
+  async function startCall() {
+    const live = renderProvider()
+    await live().startLiveMode()
+    flush()
+    start(sockets[0])
+    receive(sockets[0], {
+      type: "transcript",
+      role: "user",
+      text: "a private plan",
+    })
+    return live
+  }
+
+  it.each([
+    ["signing out", ""],
+    ["switching accounts", "user-2"],
+  ])("%s ends the call and keeps nothing of it", async (_name, uid) => {
+    vi.useFakeTimers()
+    const live = await startCall()
+    const socket = sockets[0]
+    expect(live().isActive()).toBe(true)
+    expect(JSON.stringify(live().transcripts())).toContain("a private plan")
+
+    signInAs(uid)
+
+    expect(live().isActive()).toBe(false)
+    expect(live().transcripts()).toEqual([])
+    expect(live().meetingSummary()).toBe("")
+    expect(live().isSummarizing()).toBe(false)
+    expect(live().callThreadId()).toBeUndefined()
+    expect(sent(socket, "stop_session")).toHaveLength(1)
+    expect(socket.close).toHaveBeenCalledOnce()
+    expect(mocks.audio.stopCapture).toHaveBeenCalled()
+    expect(mocks.camera.stopCamera).toHaveBeenCalled()
+    // No reconnect follows.
+    await vi.advanceTimersByTimeAsync(60_000)
+    flush()
+    expect(sockets).toHaveLength(1)
+  })
+
+  it.each([true, false])(
+    "ends a call that was being taken up again (socket opens: %s)",
+    async (opens) => {
+      vi.useFakeTimers()
+      const live = await startCall()
+      sockets[0].readyState = MockWebSocket.CLOSED
+      sockets[0].onclose?.({ code: 1006 } as CloseEvent)
+      flush()
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+      const again = sockets[1]
+      expect(again.readyState).toBe(MockWebSocket.CONNECTING)
+
+      signInAs("")
+      expect(live().isActive()).toBe(false)
+      expect(again.close).not.toHaveBeenCalled()
+
+      if (opens) {
+        again.readyState = MockWebSocket.OPEN
+        again.onopen?.()
+      } else await vi.advanceTimersByTimeAsync(60_000)
+      expect(again.send.mock.calls.map(([raw]) => raw)).toEqual(
+        opens ? ['{"type":"stop_session"}'] : []
+      )
+      expect(again.close).toHaveBeenCalledOnce()
+      expect(sockets).toHaveLength(2)
+    }
+  )
+
+  it("drops what an ended call left behind", async () => {
+    const live = await startCall()
+    live().stopLiveMode()
+    flush()
+    expect(live().transcripts()).not.toEqual([])
+    expect(sockets[0].close).not.toHaveBeenCalled()
+
+    signInAs("")
+
+    expect(live().transcripts()).toEqual([])
+    expect(live().isSummarizing()).toBe(false)
+    expect(sockets[0].close).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the call when the same account is published again", async () => {
+    const live = await startCall()
+    account.version += 1
+    signInAs("user-1")
+
+    expect(live().isActive()).toBe(true)
+    expect(live().transcripts()).not.toEqual([])
+    expect(sockets[0].close).not.toHaveBeenCalled()
+  })
+
+  it.each(["consent", "getToken"] as const)(
+    "drops a start whose account changes during %s",
+    async (step) => {
+      let answer!: () => void
+      mocks[step].mockImplementationOnce(
+        () =>
+          new Promise<never>((resolve) => {
+            answer = () =>
+              (resolve as (value: unknown) => void)(
+                step === "consent" ? true : "test-token"
+              )
+          })
+      )
+      mocks.audio.startCapture.mockClear()
+      const live = renderProvider()
+      const starting = live().startLiveMode()
+      await vi.waitFor(() => expect(answer).toBeDefined())
+
+      signInAs("user-2")
+      answer()
+      await starting
+      flush()
+
+      expect(live().isActive()).toBe(false)
+      expect(mocks.audio.startCapture).not.toHaveBeenCalled()
+      expect(sockets).toHaveLength(0)
+
+      // The new account can still call.
+      await live().startLiveMode()
+      expect(sockets).toHaveLength(1)
+    }
+  )
+
+  it("passes nothing either way once Firebase has moved to another account", async () => {
+    const { driver } = installDriver()
+    const live = await startCall()
+    const socket = sockets[0]
+    receive(socket, approval)
+    expect(live().pendingApproval()?.id).toBe("ap-1")
+    socket.send.mockClear()
+
+    // The app still shows user-1, as while a text composition finishes.
+    setPrincipal("user-2")
+    flush()
+    receive(socket, {
+      type: "client_action",
+      id: "a-1",
+      action: { kind: "navigate", destination: "ai.groups" },
+    })
+    live().respondToApproval(true)
+    live().sendText("hello")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(driver.navigate).not.toHaveBeenCalled()
+    expect(sent(socket, "client_action_result")).toEqual([])
+    expect(sent(socket, "user_approval_response")).toEqual([])
+    expect(sent(socket, "text")).toEqual([])
   })
 })

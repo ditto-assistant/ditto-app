@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   add: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
+  agentOptions: undefined as { dittoAgentsOnly?: boolean } | undefined,
 }))
 
 vi.mock("@/hooks/useGroupChats", () => ({
@@ -22,10 +23,39 @@ vi.mock("@/hooks/useGroupChats", () => ({
 }))
 
 vi.mock("@/hooks/useChatAgents", () => ({
-  useChatAgents: () => ({
-    data: { agents: [] },
-    isSuccess: true,
-    isRefetchError: false,
+  useChatAgents: (options: { dittoAgentsOnly?: boolean }) => {
+    mocks.agentOptions = options
+    return {
+      data: {
+        agents: [
+          ["writer", "Writer"],
+          ["external:inference-abcdef012345", "inference:ditto-code"],
+          ["legacy-code", "Old code"],
+        ].map(([id, name]) => ({
+          id,
+          name,
+          kind: "chat",
+          status: "active",
+          metadata: {},
+          connections: [],
+        })),
+      },
+      isSuccess: true,
+      isRefetchError: false,
+    }
+  },
+}))
+
+vi.mock("@/hooks/useThreads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useThreads")>()),
+  useThreads: () => ({
+    sessions: () => [
+      {
+        id: "code-1",
+        agentId: "legacy-code",
+        metadata: { codeTask: { jobId: "job-1" } },
+      },
+    ],
   }),
 }))
 
@@ -120,4 +150,14 @@ describe("GroupChatParticipantsPanel invites", () => {
     expect(mocks.error).toHaveBeenCalledTimes(1)
     expect(mocks.error).toHaveBeenCalledWith("Could not add @bo")
   })
+})
+
+it("offers only the person's agents to add", () => {
+  render(() => <GroupChatParticipantsPanel groupChat={groupChat} />)
+  const select = screen.getByLabelText("Select agent to add")
+  expect(
+    [...(select as HTMLSelectElement).options].map((o) => o.textContent)
+  ).toEqual(["Add an agent…", "Writer"])
+  expect(mocks.agentOptions?.dittoAgentsOnly).toBe(true)
+  cleanup()
 })

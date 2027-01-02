@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { resolveNativeNotificationHref } from "./nativeNotificationNavigation"
+import {
+  resolveNativeNotificationHref,
+  safeNotificationHref,
+} from "./nativeNotificationNavigation"
 
 const webLocation = {
   href: "https://app.heyditto.ai/chat",
@@ -25,6 +28,32 @@ describe("native notification navigation", () => {
         webLocation
       )
     ).toBeNull()
+  })
+
+  it.each([
+    "javascript:void(0)",
+    "data:text/html,x",
+    "blob:https://app.heyditto.ai/1",
+    "//example.com/a",
+    "/\\example.com/a",
+    "\n//example.com",
+    // Same origin by URL, another host once only the path is assigned.
+    "/.//example.com/a",
+    "https://app.heyditto.ai//example.com/a",
+    "http://[",
+  ])("rejects %j", (href) => {
+    expect(resolveNativeNotificationHref(href, webLocation)).toBeNull()
+    expect(safeNotificationHref(href)).toBe("")
+  })
+
+  it("keeps in-app paths when a notification is stored", () => {
+    expect(safeNotificationHref("/files?id=1#a")).toBe("/files?id=1#a")
+    expect(safeNotificationHref(`${window.location.origin}/agents`)).toBe(
+      "/agents"
+    )
+    expect(safeNotificationHref("")).toBe("")
+    expect(safeNotificationHref(undefined)).toBe("")
+    expect(safeNotificationHref({ href: "/agents" })).toBe("")
   })
 
   it("supports Capacitor's opaque iOS origin", () => {

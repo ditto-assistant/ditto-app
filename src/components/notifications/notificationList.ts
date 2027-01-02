@@ -1,6 +1,7 @@
 import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
+import { safeNotificationHref } from "@/lib/nativeNotificationNavigation"
 import { parseUrl } from "@/lib/parseUrl"
 import { plainText } from "@/lib/plainText"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
@@ -1373,7 +1374,9 @@ export function ingestSocketNotification(
       serverId: serverId || undefined,
       title: data.title,
       body: data.body ?? "",
-      href: workflowCompletionHref(data) ?? data.href,
+      href:
+        workflowCompletionHref(data) ??
+        (safeNotificationHref(data.href) || undefined),
       taskTarget:
         taskScope?.userId &&
         data.resourceType === "agent_job" &&

@@ -51,6 +51,7 @@ import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
+import { isAttachableAgent } from "@/lib/agentConnectionValue"
 import { queryData } from "@/lib/queryData"
 import { getAPIBaseURL, trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
@@ -344,7 +345,7 @@ export default function OAuthConsent() {
         name: mainAgentVisibleName(main?.name, t(msg("Ditto"))),
       },
       ...rows.filter(
-        (agent) => agent.status === "active" && agent.id !== MAIN_AGENT_ID
+        (agent) => agent.id !== MAIN_AGENT_ID && isAttachableAgent(agent)
       ),
     ]
   })

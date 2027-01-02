@@ -10,16 +10,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import SpaceFileDialog from "./SpaceFileDialog"
 import SpaceRecovery from "./SpaceRecovery"
-const mocks = vi.hoisted(() => ({ request: vi.fn(), admin: false }))
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  admin: false,
+  /** Answers "is this path taken?" for the copy dialog's suggested name. */
+  isTaken: vi.fn<(path: string, kg: string | null) => unknown>(),
+}))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (
     url: string | (() => string),
     schema: { parse: (v: unknown) => unknown },
     opts: unknown
-  ) =>
-    mocks
-      .request(typeof url === "string" ? url : url(), opts)
-      .then((v: unknown) => schema.parse(v)),
+  ) => {
+    const target = new URL(typeof url === "string" ? url : url(), "http://x")
+    const path = target.searchParams.get("path")
+    const answer = path
+      ? Promise.resolve(
+          mocks.isTaken(path, target.searchParams.get("kg"))
+        ).then((taken) => ({
+          items: taken ? [takenFile] : [],
+          page: 1,
+          pageSize: 1,
+          total: taken ? 1 : 0,
+        }))
+      : mocks.request(typeof url === "string" ? url : url(), opts)
+    return answer.then((v: unknown) => schema.parse(v))
+  },
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
@@ -52,6 +68,14 @@ const file = {
   title: "Report",
   kgId: "kg1",
 } as AgentArtifact
+const takenFile = {
+  ...file,
+  artifactType: "markdown",
+  fileType: "markdown",
+  contentType: "text/markdown",
+  sizeBytes: 1,
+  totalLines: 1,
+}
 const retained = {
   ...file,
   revision: 3,
@@ -198,6 +222,100 @@ describe("Space Library actions", () => {
         }),
       })
     )
+  })
+  describe("when the suggested copy name is taken (DITTO-5345)", () => {
+    const copied = () =>
+      mocks.request.mockReset().mockResolvedValue({
+        id: "new",
+        agentId: "main",
+        revision: 1,
+        path: "report copy 2.md",
+      })
+
+    it("suggests the next free name", async () => {
+      copied()
+      mocks.isTaken.mockImplementation((path) => path === "report copy.md")
+      mount("copy")
+      const field = await screen.findByRole("textbox")
+      await waitFor(() => expect(field).toHaveValue("Report copy 2"))
+      await click("Create copy")
+      expect(await screen.findByText("Report copy 2")).toBeVisible()
+      expect(mocks.request).toHaveBeenCalledWith(
+        "/api/v5/agents/main/artifacts/report/copy",
+        expect.objectContaining({
+          body: expect.objectContaining({
+            path: "report copy 2.md",
+            title: "Report copy 2",
+          }),
+        })
+      )
+    })
+
+    it("waits for the free name when Create copy is pressed first", async () => {
+      copied()
+      const check = Promise.withResolvers<boolean>()
+      mocks.isTaken.mockImplementation((path) =>
+        path === "report copy.md" ? check.promise : false
+      )
+      mount("copy")
+      await click("Create copy")
+      expect(mocks.request).not.toHaveBeenCalled()
+      check.resolve(true)
+      expect(await screen.findByText("Report copy 2")).toBeVisible()
+    })
+
+    it("keeps a typed name when the check finishes later", async () => {
+      copied()
+      const check = Promise.withResolvers<boolean>()
+      mocks.isTaken.mockImplementation((path) =>
+        path === "report copy.md" ? check.promise : false
+      )
+      mount("copy")
+      const field = await screen.findByRole("textbox")
+      await fireEvent.input(field, { target: { value: "Plan" } })
+      check.resolve(true)
+      await waitFor(() =>
+        expect(mocks.isTaken).toHaveBeenCalledWith("report copy 2.md", "kg1")
+      )
+      await click("Create copy")
+      await screen.findByText("Plan")
+      expect(mocks.request).toHaveBeenCalledWith(
+        "/api/v5/agents/main/artifacts/report/copy",
+        expect.objectContaining({
+          body: expect.objectContaining({ path: "Plan.md", title: "Plan" }),
+        })
+      )
+    })
+
+    it("checks the names in the chosen Space", async () => {
+      mocks.isTaken.mockImplementation(
+        (path, kg) => !kg && path === "report.md"
+      )
+      mount("copy")
+      const field = await screen.findByRole("textbox")
+      expect(field).toHaveValue("Report copy")
+      await fireEvent.change(screen.getByRole("combobox"), {
+        target: { value: "" },
+      })
+      await waitFor(() => expect(field).toHaveValue("Report copy"))
+      expect(mocks.isTaken).toHaveBeenCalledWith("report.md", null)
+    })
+
+    it("says only that the name is taken when the server refuses it", async () => {
+      mocks.request.mockReset().mockRejectedValue(
+        new Error("Conflict", {
+          cause: { status: 409, code: "artifact_path_taken" },
+        })
+      )
+      mount("copy")
+      await fireEvent.input(await screen.findByRole("textbox"), {
+        target: { value: "Plan" },
+      })
+      await click("Create copy")
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "A file with this name already exists. Choose another name and try again."
+      )
+    })
   })
   describe("moving to a folder (DITTO-5053)", () => {
     const mountMove = (path = "Notes/report.md") => {

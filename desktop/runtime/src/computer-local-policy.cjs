@@ -204,6 +204,9 @@ function sanitizeArgs(args, isSecureField = false, depth = 0) {
     isSecureField === true ||
     actionLower === "type" ||
     actionLower === "type_text" ||
+    actionLower === "human_input" ||
+    (typeof args.human_action === "string" &&
+      args.human_action.trim().toLowerCase() === "type_text") ||
     args.isSecureField === true ||
     args.is_secure_field === true ||
     args.secureField === true ||
@@ -219,7 +222,10 @@ function sanitizeArgs(args, isSecureField = false, depth = 0) {
       out[key] = "[REDACTED]";
       continue;
     }
-    if (secure && TYPED_TEXT_KEYS.has(lower)) {
+    // A single character is typed text too; named keys such as Enter are not.
+    const typedCharacter =
+      lower === "key" && typeof value === "string" && [...value].length === 1;
+    if (secure && (TYPED_TEXT_KEYS.has(lower) || typedCharacter)) {
       out[key] = "[REDACTED]";
       continue;
     }

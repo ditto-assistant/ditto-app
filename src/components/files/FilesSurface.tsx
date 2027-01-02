@@ -255,7 +255,10 @@ export default function FilesSurface() {
               fallback={
                 <div class="directory-state">
                   <p role="alert">
-                    <T>Couldn't open this file. Reload to try again.</T>
+                    <T>
+                      Couldn't open this file. Check your connection, then
+                      reload to try again.
+                    </T>
                   </p>
                   <Button
                     type="button"

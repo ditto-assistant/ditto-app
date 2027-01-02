@@ -118,6 +118,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "user-1" }),
+    isCurrentPrincipal: () => true,
     getToken: mocks.getToken,
   }),
 }))

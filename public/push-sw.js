@@ -329,10 +329,11 @@ self.addEventListener("notificationclick", (event) => {
         target.client.postMessage({ type: CLICK_MESSAGE, tap })
         return
       }
-      // No window can route it in place: open the app with the tap in the
-      // URL, which any Ditto page reads once it has signed in.
+      // No window can route it in place: open the app with the notification's
+      // id in the URL. The page reads the rest from the account's inbox once it
+      // has signed in, so a link cannot make up a notification.
       const url = new URL("/", self.location.origin)
-      url.searchParams.set(CLICK_PARAM, JSON.stringify(tap))
+      if (tap.id) url.searchParams.set(CLICK_PARAM, tap.id)
       await self.clients.openWindow(url.href)
     })()
   )

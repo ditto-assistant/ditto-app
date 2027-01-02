@@ -1,11 +1,12 @@
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { readBridgeToken } from "./pi-bridge-token.mjs";
 
 // OmniSynth tools from ditto-desktop PR #29, attached only when the person has
 // turned on OmniSynth access for this account. Calls go to the task's loopback
 // bridge in Ditto Desktop, which holds OmniSynth's credential.
 const port = process.env.DITTO_OMNISYNTH_PORT;
-const token = process.env.DITTO_OMNISYNTH_TOKEN;
+const token = readBridgeToken("DITTO_OMNISYNTH_TOKEN");
 
 async function call(action, values = {}) {
   if (!port || !token) throw new Error("OmniSynth is unavailable in this session.");
