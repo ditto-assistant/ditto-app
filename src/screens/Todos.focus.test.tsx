@@ -22,6 +22,7 @@ type Row = {
   status: string
   position: number
   key?: string
+  projectKey?: string
 }
 const server = vi.hoisted(() => ({
   rows: [] as Row[],
@@ -717,4 +718,62 @@ it("doesn't show one person's search to the next", async () => {
   flush()
   await screen.findByText("Alpha")
   expect(searchBox().value).toBe("")
+})
+
+const projectMenu = () => screen.getByLabelText<HTMLSelectElement>("Project")
+const pickProject = (value: string) => {
+  fireEvent.change(projectMenu(), { target: { value } })
+  flush()
+}
+const startProject = async (key: string, title: string) => {
+  pickProject("+")
+  type(screen.getByLabelText("Project key"), key)
+  submit(title)
+  await screen.findByText(title)
+  await waitFor(() => expect(projectMenu().value).toBe(key))
+}
+
+it("shows all projects once the chosen one has no to-dos (DITTO-5322)", async () => {
+  await startProject("QAT", "Delta")
+  expect(screen.queryByText("Alpha")).toBeNull()
+
+  await deleteCard("Delta")
+  await screen.findByText("Alpha")
+  expect(projectMenu().value).toBe("")
+  expect(screen.queryByRole("option", { name: "QAT" })).toBeNull()
+
+  submit("Echo")
+  await screen.findByText("Echo")
+  expect(
+    server.rows.find((row) => row.title === "Echo")?.projectKey
+  ).toBeUndefined()
+})
+
+it("shows all projects when the chosen one ended on a to-do's own page", async () => {
+  await startProject("QAT", "Delta")
+  server.rows = server.rows.map((row) =>
+    row.title === "Delta" ? { ...row, key: "QAT-1" } : row
+  )
+  submit("Echo")
+  await screen.findByRole("link", { name: "QAT-1" })
+  await openIssue("QAT-1")
+  server.rows = server.rows.filter((row) => row.projectKey !== "QAT")
+  press("button", "Back to board")
+  await screen.findByText("Alpha")
+  expect(projectMenu().value).toBe("")
+})
+
+it("keeps the chosen project while it has to-dos", async () => {
+  await startProject("QAT", "Delta")
+  submit("Echo")
+  await screen.findByText("Echo")
+  await deleteCard("Delta")
+  expect(projectMenu().value).toBe("QAT")
+  expect(screen.queryByText("Alpha")).toBeNull()
+})
+
+it("starts each new project with an empty key (DITTO-5322)", async () => {
+  await startProject("QAT", "Delta")
+  pickProject("+")
+  expect(screen.getByLabelText<HTMLInputElement>("Project key").value).toBe("")
 })

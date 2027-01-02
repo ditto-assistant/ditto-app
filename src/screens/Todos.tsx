@@ -345,6 +345,13 @@ function Board(props: {
   const keys = createMemo(() =>
     Array.from(new Set(items().map((i) => i.projectKey || "LIFE"))).sort()
   )
+  // The chosen one stays listed while its first to-do is still loading. One
+  // list, so the browser never drops the option the menu shows.
+  const projects = createMemo(() =>
+    Array.from(
+      new Set(project() && project() !== "+" ? [...keys(), project()] : keys())
+    ).sort()
+  )
   const key = () =>
     project() === "+" ? newKey().trim().toUpperCase() : project()
   const valid = () => project() !== "+" || /^[A-Z][A-Z0-9]{1,9}$/.test(key())
@@ -428,6 +435,25 @@ function Board(props: {
     () => todos.isSuccess && !todos.isError && !!parent() && !selectedEpic(),
     (gone) => {
       if (gone) setParent("")
+    }
+  )
+  // A project ends with its last to-do. Go back to all of them, or the board
+  // would look empty (DITTO-5322). One just added may not be in the list yet,
+  // so only a project that was there can go.
+  let listedProject = place?.project
+  createEffect(
+    () => ({
+      name: project(),
+      loaded: todos.isSuccess && !todos.isError,
+      listed: keys().includes(project()),
+    }),
+    ({ name, loaded, listed }) => {
+      if (!loaded || !name || name === "+") return
+      if (listed) listedProject = name
+      else if (listedProject === name) {
+        listedProject = undefined
+        setProject("")
+      }
     }
   )
   // Stays true while another page loads, so the add form isn't redrawn under
@@ -799,7 +825,7 @@ function Board(props: {
             when={props.graph === "main" && queryData(board)?.extractionEnabled}
           >
             <p class="flex items-center gap-1 text-sm text-muted-foreground">
-              <TodoGlyph name="spark" class="size-4" />
+              <TodoGlyph name="spark" class="size-4 shrink-0" />
               <T>
                 Ditto adds to-dos it finds in what you write and save. Each one
                 shows the words it came from.
@@ -832,6 +858,7 @@ function Board(props: {
                 value={project()}
                 onChange={(e) => {
                   setProject(e.currentTarget.value)
+                  setNewKey("")
                   setParent("")
                 }}
                 disabled={adds.saving()}
@@ -839,16 +866,9 @@ function Board(props: {
                 <option value="">
                   <T>All projects</T>
                 </option>
-                <For each={keys()}>{(k) => <option value={k}>{k}</option>}</For>
-                <Show
-                  when={
-                    project() &&
-                    project() !== "+" &&
-                    !keys().includes(project())
-                  }
-                >
-                  <option value={project()}>{project()}</option>
-                </Show>
+                <For each={projects()}>
+                  {(k) => <option value={k}>{k}</option>}
+                </For>
                 <Show when={editable()}>
                   <option value="+">
                     <T>New project…</T>
@@ -1477,7 +1497,9 @@ function TodoCard(props: {
                 })
               : t(msg("Mark {{title}} as done"), { title: props.item.title })
           }
-          class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:h-6 sm:w-6"
+          // On phones the press area is taller than the title's first line, which
+          // the circle stays level with.
+          class="-mt-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:mt-0.5 sm:h-6 sm:w-6"
           onKeyDown={preventRepeatedEnter}
           onClick={() => props.onStatus(ticked() ? "open" : "done")}
         >
