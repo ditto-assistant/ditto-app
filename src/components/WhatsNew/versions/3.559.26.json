@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent editing controls in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the title and buttons in place while scrolling",
+          "description": "When you scroll in Edit agent, the title and action buttons now stay in place, keeping the controls easy to reach."
+        }
+      ]
+    }
+  ]
+}
