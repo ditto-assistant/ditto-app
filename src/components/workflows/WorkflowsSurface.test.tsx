@@ -1210,6 +1210,31 @@ describe("WorkflowsSurface row actions", () => {
     expect((await open()).value).toBe("")
   })
 
+  it("says a guide starts in a chat, not that it runs now", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    state.showRecipes = true
+    renderSurface(client)
+    await screen.findByRole("button", { name: "Run now: Research workflow" })
+    client.setQueriesData(
+      { queryKey: ["recipes"] },
+      {
+        recipes: [{ ...recipe, runsInChat: true }],
+      }
+    )
+    flush()
+    expect(
+      await screen.findByRole("button", {
+        name: "Start in a chat: Research workflow",
+      })
+    ).toHaveTextContent("Start in a chat")
+    expect(screen.getByText("Runs in a chat when you start it")).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: "Run now: Research workflow" })
+    ).toBeNull()
+  })
+
   it("lands on the live run after Run now", async () => {
     state.runAutomation.mockImplementation(async (_id: string) => ({
       id: "run-1",

@@ -18218,6 +18218,10 @@
       "hash": "3099bcfedf067528",
       "source": "Runs on a schedule"
     },
+    "Runs in a chat when you start it": {
+      "hash": "373fa9d35b2517a8",
+      "source": "Runs in a chat when you start it"
+    },
     "Runs when you start it": {
       "hash": "3335c3b4b7086046",
       "source": "Runs when you start it"
@@ -35077,6 +35081,10 @@
     "Start documents and continue in Library": {
       "hash": "cad689d5abeb3bde",
       "source": "Start documents and continue in Library"
+    },
+    "Start in a chat: {{name}}": {
+      "hash": "11ccb595690ababe",
+      "source": "Start in a chat: {{name}}"
     },
     "Start in a chat": {
       "hash": "b9c7c521241d4f50",
