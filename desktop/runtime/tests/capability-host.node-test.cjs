@@ -48,7 +48,7 @@ function runtime(t, options = {}) {
   const log = path.join(root, "pi-argv.jsonl")
   const browsers = []
   const host = new CapabilityRuntime({
-    home: path.join(root, "home"),
+    home: path.join(root, "user-data", "home"),
     piScript: fixturePi,
     harnessBinding: null,
     emit: (event) => events.push(event),
@@ -467,6 +467,14 @@ test("Pi runs outside a task's sandbox only without add-ons", async (t) => {
   assert.equal(model.ready, true, "the sign-in check must pass the same flags")
   if (process.platform === "darwin")
     assert.deepEqual(fs.readdirSync(agentDir), [], "the sign-in check is read-only")
+})
+
+test("Ditto's own data cannot be chosen as a project", async (t) => {
+  const { host } = runtime(t)
+  const standard = (await host.call("pi.status", "account-a")).workspace
+  const own = path.join(host.home, "accounts")
+  await assert.rejects(host.call("pi.set-workspace", "account-a", own), /outside Ditto's own data/)
+  assert.equal(await host.call("pi.set-workspace", "account-a", standard), standard)
 })
 
 test("a stopped or switched-away Pi task is cancelled, never resumed", async (t) => {

@@ -163,7 +163,10 @@ async function startPiTask({
         ...(channelBridge
           ? ["--extension", path.join(here, "pi-channel-extension.mjs")]
           : []),
-        "--approve",
+        "--no-prompt-templates",
+        // A project's own .pi settings can name programs that Pi starts before
+        // the first message. AGENTS.md and CLAUDE.md are still read.
+        "--no-approve",
         ...(model.localModel
           ? ["--offline", "--provider", "ollama", "--model", model.localModel]
           : model.cliProxyModel

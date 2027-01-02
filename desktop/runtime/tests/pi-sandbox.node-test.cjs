@@ -153,6 +153,26 @@ test("Ditto's default project folder works inside its private data", needsSandbo
   assert.deepEqual(result, ["hello", "EPERM"]);
 });
 
+test("no other part of Ditto's data can be a project", needsSandbox, async (t) => {
+  for (const folder of ["..", ".", "pi-agent"]) {
+    const { result } = await runTask(
+      t,
+      `report([attempt(() => fs.writeFileSync("note.txt", "task")), attempt(() => fs.readFileSync(files.otherAccount))]);`,
+      { workspace: ({ dataDir }) => path.join(dataDir, folder) },
+    );
+    assert.deepEqual(result, ["EPERM", "EPERM"], folder);
+  }
+});
+
+test("a person can choose a private folder of their own", needsSandbox, async (t) => {
+  const { result } = await runTask(
+    t,
+    `report([attempt(() => fs.readFileSync("id_fixture")), attempt(() => fs.readFileSync(files.memory))]);`,
+    { workspace: ({ sshKey }) => path.dirname(sshKey) },
+  );
+  assert.deepEqual(result, ["ok", "EPERM"]);
+});
+
 test("a task and its tool shells never see Desktop's secrets", needsSandbox, async (t) => {
   const helper = JSON.stringify(
     require("node:url").pathToFileURL(path.join(__dirname, "../src/pi-bridge-token.mjs")),

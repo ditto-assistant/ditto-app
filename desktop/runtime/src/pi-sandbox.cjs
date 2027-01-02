@@ -4,6 +4,7 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { spawnLocalTask } = require("./local-task.cjs");
 const { withoutRefreshTokens } = require("./pi-agent-dir.cjs");
+const { isInside } = require("./workspace.cjs");
 
 const SANDBOX = "/usr/bin/sandbox-exec";
 
@@ -29,6 +30,9 @@ const MACH_SERVICES = [
 ];
 
 const MACH_RULE = `(allow mach-lookup ${MACH_SERVICES.map((name) => `(global-name "${name}")`).join(" ")})`;
+
+// Ditto Desktop's data, also that of another installed version.
+const DITTO_HOME_PATHS = ["Ditto", "ditto-pwa"].map((name) => `Library/Application Support/${name}`);
 
 // Credentials and private app data a coding task has no reason to open.
 const PRIVATE_HOME_PATHS = [
@@ -57,7 +61,6 @@ const PRIVATE_HOME_PATHS = [
     "Bitwarden",
     "BraveSoftware",
     "Chromium",
-    "Ditto",
     "Firefox",
     "Google",
     "Microsoft Edge",
@@ -68,7 +71,6 @@ const PRIVATE_HOME_PATHS = [
     "Vivaldi",
     "com.operasoftware.Opera",
     "discord",
-    "ditto-pwa",
   ].map((name) => `Library/Application Support/${name}`),
   "Library/Containers",
   "Library/Cookies",
@@ -122,11 +124,6 @@ function realLocation(target) {
   return path.join(realPath(path.dirname(target)), path.basename(target));
 }
 
-function isInside(folder, target) {
-  const relative = path.relative(folder, target);
-  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-}
-
 const quoted = (target) => JSON.stringify(target);
 const subpath = (folder) => `(subpath ${quoted(folder)})`;
 const literal = (file) => `(literal ${quoted(file)})`;
@@ -142,19 +139,22 @@ function sandboxProfile(
   workspace,
   agentDir,
   tempDir,
-  { sessionFile = null, privateDirs = [], home = os.homedir() } = {},
+  { sessionFile = null, privateDirs = [], projectsDir = null, home = os.homedir() } = {},
 ) {
   const project = realPath(workspace);
   const temp = realPath(tempDir);
   const session = sessionFile ? realLocation(sessionFile) : null;
   const tools = path.join(realPath(agentDir), "bin");
-  const hidden = [
-    agentDir,
-    ...privateDirs,
-    ...PRIVATE_HOME_PATHS.map((name) => path.join(home, name)),
-  ].map(realPath);
-  // Ditto's default project folder lives inside its private data.
-  const reopened = hidden.some((folder) => isInside(folder, project));
+  const inHome = (name) => path.join(home, name);
+  const dittoData = [agentDir, ...privateDirs, ...DITTO_HOME_PATHS.map(inHome)].map(realPath);
+  const hidden = [...dittoData, ...PRIVATE_HOME_PATHS.map(inHome).map(realPath)];
+  const holdsProject = (folder) => isInside(folder, project);
+  // A person may choose a private folder of their own as the project. Of Ditto's
+  // data, only the folder for its default projects can be one.
+  const reopened =
+    hidden.some(holdsProject) &&
+    (!dittoData.some(holdsProject) ||
+      Boolean(projectsDir && isInside(realPath(projectsDir), project)));
   const inProject = hidden.filter((folder) => folder !== project && isInside(project, folder));
   // Ditto resolves these names again for the next task. Moving one away and
   // leaving a link in its place would give that task the link's target.
@@ -257,7 +257,9 @@ function spawnPiAuth(executable, args, { agentDir, renew = false, env }) {
   };
   if (os.platform() !== "darwin") return spawn(executable, args, options);
   requireSandbox();
-  const hidden = PRIVATE_HOME_PATHS.map((name) => realPath(path.join(os.homedir(), name)));
+  const hidden = [...DITTO_HOME_PATHS, ...PRIVATE_HOME_PATHS].map((name) =>
+    realPath(path.join(os.homedir(), name)),
+  );
   const profile = `(version 1)
 (deny default)
 (allow file-read*)
@@ -296,7 +298,11 @@ function spawnSandboxedPi(
   try {
     const taskAgentDir = path.join(tempDir, "agent");
     copyAgentState(agentDir, taskAgentDir);
-    const profile = sandboxProfile(workspace, agentDir, tempDir, { sessionFile, privateDirs });
+    const profile = sandboxProfile(workspace, agentDir, tempDir, {
+      sessionFile,
+      privateDirs,
+      projectsDir: path.join(dataDir, "workspaces"),
+    });
     child = spawnLocalTask(SANDBOX, ["-p", profile, executable, script, ...args], {
       cwd: workspace,
       env: {

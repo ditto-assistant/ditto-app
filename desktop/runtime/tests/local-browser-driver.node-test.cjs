@@ -2054,7 +2054,7 @@ test("ComputerRelay vouches for human input from the relay frame, never from the
   assert.equal(moved.structuredContent.code, "origin_changed");
 });
 
-function createProtectedPagesFixture(t, { permissions = {} } = {}) {
+function createProtectedPagesFixture(t, { permissions = {}, livePaintHoldMs = 0 } = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-protected-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
@@ -2080,6 +2080,7 @@ function createProtectedPagesFixture(t, { permissions = {} } = {}) {
       resolveSitePermissions,
       checkPermission: (url, capability) => resolveSitePermissions(url)[capability],
     },
+    livePaintHoldMs,
   });
   return { driver, policy, runtime, sent };
 }
@@ -2123,10 +2124,32 @@ test("LocalBrowserDriver hides protected tabs from the agent and never switches 
     for (const tab_action of ["switch", "close"]) {
       const res = await tabs({ tab_action, tab_index: index });
       assert.equal(res.structuredContent.decision, "refused_locally", `${tab_action} ${open[index - 1]}`);
+      // Only the site that needs approval is named, so the agent can ask for it.
+      const named = /password-manager|example\.(?:com|org)|chrome|file:/.test(JSON.stringify(res));
+      assert.equal(named, index === open.length, `${tab_action} ${open[index - 1]}`);
     }
   }
   assert.equal(driver.activeTargetId, "tab-1");
   assert.equal(sent.some(({ method }) => /activateTarget|closeTarget/.test(method)), false);
+});
+
+test("LocalBrowserDriver does not name a protected page the person has open", async (t) => {
+  const { driver, policy, runtime } = createProtectedPagesFixture(t, {
+    permissions: { "blocked.example.org": "deny" },
+  });
+  for (const url of BLOCKED_SITES) {
+    runtime.setCurrentUrl(url, "Private title");
+    for (const args of [{ action: "snapshot" }, { action: "screenshot" }, { action: "click", x: 1, y: 1 }]) {
+      for (const context of [null, { expectedOrigin: "https://docs.example.com" }]) {
+        const res = await driver.call("computer_browser", args, context);
+        assert.equal(res.isError, true);
+        assert.doesNotMatch(JSON.stringify(res), /bank|blocked\.example|Private title/);
+      }
+    }
+  }
+  assert.match(JSON.stringify(policy.readLog(50)), /portal\.bank\.example\.com/, "the local log keeps the reason");
+  const named = await driver.call("computer_browser", { action: "open", url: BLOCKED_SITES[0] });
+  assert.match(JSON.stringify(named), /bank\.example\.com/, "the agent named this one itself");
 });
 
 test("LocalBrowserDriver does not name a protected page an action lands on", async (t) => {
@@ -2230,6 +2253,36 @@ test("Live View shows a site that needs approval only to a person who has contro
   assert.ok((await source.capture()).data);
   runtime.setCurrentUrl("https://blocked.example.org/");
   assert.deepEqual(await source.capture(), { protected: true });
+});
+
+test("Live View waits after a protected page, which may still be on screen", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t, { livePaintHoldMs: 80 });
+  const source = driver.createLiveViewSource();
+  const waited = () => new Promise((resolve) => setTimeout(resolve, 100));
+  const allowed = "https://docs.example.com/guide";
+  const navigated = (url) => {
+    runtime.setCurrentUrl(url);
+    runtime.emitEvent("Page.frameNavigated", { frame: { id: "tab-1", url } });
+  };
+  assert.ok((await source.capture()).data);
+
+  // Seen by a capture.
+  navigated(BLOCKED_SITES[0]);
+  assert.deepEqual(await source.capture(), { protected: true });
+  navigated(allowed);
+  assert.equal(await source.capture(), null);
+  await waited();
+  assert.ok((await source.capture()).data);
+
+  // Opened and left between two captures.
+  navigated(BLOCKED_SITES[0]);
+  navigated(allowed);
+  assert.equal(await source.capture(), null);
+  await waited();
+  assert.ok((await source.capture()).data);
+
+  navigated("https://docs.example.com/next");
+  assert.ok((await source.capture()).data, "ordinary pages do not wait");
 });
 
 test("Live View drops the picture when the page changes while it is being taken", async (t) => {

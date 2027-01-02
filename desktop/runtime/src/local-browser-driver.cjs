@@ -331,6 +331,10 @@ function makeMcpResult(structured, textSummary, { isError = false, image = null 
   };
 }
 
+// After a navigation the browser can show the previous page until the next one
+// paints. Live View waits this long after a page it may not show.
+const LIVE_PAINT_HOLD_MS = 1_000;
+
 function makeLocalRefusal(code, reason) {
   return makeMcpResult(
     {
@@ -479,11 +483,13 @@ class LocalBrowserDriver {
     siteSkills = null,
     browserSettings = null,
     logError = () => {},
+    livePaintHoldMs = LIVE_PAINT_HOLD_MS,
   } = {}) {
     if (!runtime) {
       throw new Error("LocalBrowserDriver requires a BrowserRuntime instance.");
     }
     this.runtime = runtime;
+    this.livePaintHoldMs = livePaintHoldMs;
     this.localPolicy = localPolicy || null;
     this.autoLaunch = autoLaunch;
     this.onActivity = typeof onActivity === "function" ? onActivity : null;
@@ -518,6 +524,8 @@ class LocalBrowserDriver {
       unsub: null,
       // Counts navigations, so a picture is only sent for the page that was checked.
       navigations: 0,
+      pageUrl: "",
+      holdUntil: 0,
     };
     this.callTail = Promise.resolve();
   }
@@ -716,11 +724,18 @@ class LocalBrowserDriver {
     return { url: redactTabUrl(url), origin: normalizeWebOrigin(url), title };
   }
 
+  /** A refusal for the agent. The full reason, which may name the page, is only logged here. */
+  _refusalAbout(url, code, reason) {
+    const unnamed = this._describePage({ url }).protected;
+    return makeLocalRefusal(code, unnamed ? "Refused locally: this page is protected on this Mac." : reason);
+  }
+
   _assertPageAllowed(toolName, url) {
     const refusal = this._pageRefusal(toolName, url);
     if (!refusal) return;
     const err = new Error(refusal.reason);
     err.code = refusal.code;
+    err.pageUrl = url;
     err.refusedLocally = true;
     throw err;
   }
@@ -740,15 +755,16 @@ class LocalBrowserDriver {
     return rule.matchedPattern !== "default" && rule.browsing === "deny";
   }
 
+  // A site that needs approval before the agent browses it is open to a person
+  // who has taken control, as their input is.
+  _liveViewRefuses(url) {
+    const refusal = this._pageRefusal("browser_live_view", url, { verified: true });
+    if (refusal?.code === "site_permission_approval_required") return !this.humanControlActive;
+    return Boolean(refusal);
+  }
+
   /** "shown", "protected", or "unknown" while the tab cannot be checked. */
   async _liveViewAccess(target, sessionId) {
-    // A site that needs approval before the agent browses it is open to a person
-    // who has taken control, as their input is.
-    const refused = (url) => {
-      const refusal = this._pageRefusal("browser_live_view", url, { verified: true });
-      if (refusal?.code === "site_permission_approval_required") return !this.humanControlActive;
-      return Boolean(refusal);
-    };
     try {
       const [info, tree, targets] = await Promise.all([
         this.runtime.sendCdp("Target.getTargetInfo", { targetId: target.targetId }),
@@ -761,7 +777,7 @@ class LocalBrowserDriver {
       const shown = isBlank
         ? [normalizeWebOrigin(main.securityOrigin)].filter(Boolean)
         : [info.targetInfo.url, main.url];
-      if (shown.some(refused)) return "protected";
+      if (shown.some((url) => this._liveViewRefuses(url))) return "protected";
 
       const local = collectChildFrames(tree.frameTree, Infinity);
       const pageFrames = new Set([target.targetId, main.id, ...local.map((frame) => frame.id)]);
@@ -1577,7 +1593,7 @@ class LocalBrowserDriver {
           isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
-        return makeLocalRefusal("origin_changed", reason);
+        return this._refusalAbout(realUrl, "origin_changed", reason);
       }
       if (expectedOrigin && realOrigin.toLowerCase() !== expectedOrigin) {
         const reason = `Refused locally: browser tab origin changed from ${expectedOrigin} to ${realOrigin || realUrl || "unknown"} before execution.`;
@@ -1591,7 +1607,7 @@ class LocalBrowserDriver {
           isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
-        return makeLocalRefusal("origin_changed", reason);
+        return this._refusalAbout(realUrl, "origin_changed", reason);
       }
     }
 
@@ -1628,7 +1644,10 @@ class LocalBrowserDriver {
           isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
-        return makeLocalRefusal(policyDecision.code, policyDecision.reason);
+        // The agent named the destination of a navigation itself.
+        return navAction
+          ? makeLocalRefusal(policyDecision.code, policyDecision.reason)
+          : this._refusalAbout(realUrl, policyDecision.code, policyDecision.reason);
       }
     }
 
@@ -1654,7 +1673,9 @@ class LocalBrowserDriver {
             isSecureField: Boolean(currentTarget.isSecureField || logSecure),
             args,
           });
-          return makeLocalRefusal(code, reason);
+          return navAction
+            ? makeLocalRefusal(code, reason)
+            : this._refusalAbout(realUrl, code, reason);
         }
         if (action === "upload_files") {
           const uploadPerm = this.browserSettings.checkPermission(permissionTarget, "uploads");
@@ -1911,7 +1932,7 @@ class LocalBrowserDriver {
           isSecureField: Boolean(currentTarget.isSecureField || logSecure),
           args,
         });
-        return makeLocalRefusal(err.code, reason);
+        return this._refusalAbout(err.pageUrl || "", err.code, reason);
       }
       const msg = err instanceof Error ? err.message : String(err);
       this.localPolicy?.appendLog({
@@ -2782,7 +2803,8 @@ class LocalBrowserDriver {
     const cdpPreInfo = await this._readCdpTargetInfo(target);
     const currentOrigin = cdpPreInfo.origin || "";
     if (authorizedOrigin && currentOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
-      return makeLocalRefusal(
+      return this._refusalAbout(
+        cdpPreInfo.url,
         "origin_changed",
         `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${currentOrigin || "unknown"} before upload.`,
       );
@@ -2812,7 +2834,8 @@ class LocalBrowserDriver {
     const postApprovalInfo = await this._readCdpTargetInfo(target);
     const postApprovalOrigin = postApprovalInfo.origin || "";
     if (authorizedOrigin && postApprovalOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
-      return makeLocalRefusal(
+      return this._refusalAbout(
+        postApprovalInfo.url,
         "origin_changed",
         `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${postApprovalOrigin || "unknown"} after upload approval.`,
       );
@@ -2870,7 +2893,8 @@ class LocalBrowserDriver {
       const preSetInfo = await this._readCdpTargetInfo(target);
       const preSetOrigin = preSetInfo.origin || "";
       if (authorizedOrigin && preSetOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
-        return makeLocalRefusal(
+        return this._refusalAbout(
+          preSetInfo.url,
           "origin_changed",
           `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${preSetOrigin || "unknown"} before attaching upload files.`,
         );
@@ -2883,7 +2907,7 @@ class LocalBrowserDriver {
       );
 
       const cdpInfo = await this._readCdpTargetInfo(target);
-      const safeUrl = redactTabUrl(cdpInfo.url);
+      const { title: _title, ...page } = this._describePage(cdpInfo);
       return makeMcpResult(
         {
           ok: true,
@@ -2891,10 +2915,9 @@ class LocalBrowserDriver {
           fileCount: resolvedFiles.length,
           filenames: resolvedFiles.map((f) => path.basename(f)),
           mode: chooserEvent?.mode || "selectSingle",
-          url: safeUrl,
-          origin: cdpInfo.origin || authorizedOrigin,
+          ...page,
         },
-        `Attached ${resolvedFiles.length} file(s) via intercepted file chooser on ${cdpInfo.origin || safeUrl}.`,
+        `Attached ${resolvedFiles.length} file(s) via intercepted file chooser on ${page.origin || page.url || "the page"}.`,
       );
     } finally {
       if (timeoutHandle) clearTimeout(timeoutHandle);
@@ -2917,7 +2940,8 @@ class LocalBrowserDriver {
     );
     const preInfo = await this._readCdpTargetInfo(target);
     if (authorizedOrigin && preInfo.origin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
-      return makeLocalRefusal(
+      return this._refusalAbout(
+        preInfo.url,
         "origin_changed",
         `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${preInfo.origin || "unknown"} before select_option.`,
       );
@@ -2929,7 +2953,8 @@ class LocalBrowserDriver {
     await this._dispatchMouseClick(sessionId, point.x, point.y);
     const midInfo = await this._readCdpTargetInfo(target);
     if (authorizedOrigin && midInfo.origin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
-      return makeLocalRefusal(
+      return this._refusalAbout(
+        midInfo.url,
         "origin_changed",
         `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${midInfo.origin || "unknown"} during select_option.`,
       );
@@ -3145,9 +3170,10 @@ class LocalBrowserDriver {
         // as during navigation, only skips this picture.
         const withheld = async () => {
           const access = await this._liveViewAccess(target, sessionId);
-          if (access === "shown") return null;
+          if (access === "shown" && Date.now() >= sc.holdUntil) return null;
           sc.latestFrame = null;
-          if (access === "unknown") return { frame: null };
+          if (access !== "protected") return { frame: null };
+          sc.holdUntil = Date.now() + this.livePaintHoldMs;
           await this.stopScreencast();
           return { frame: { protected: true } };
         };
@@ -3170,15 +3196,21 @@ class LocalBrowserDriver {
           sc.maxWidth = maxWidth;
           sc.maxHeight = maxHeight;
           sc.quality = quality;
+          sc.pageUrl = target.url || "";
           const offNavigation = [
             "Page.frameRequestedNavigation",
             "Page.frameNavigated",
             "Page.navigatedWithinDocument",
           ].map((event) =>
-            this.runtime.onCdpEvent(event, (_params, evSessionId) => {
+            this.runtime.onCdpEvent(event, (params, evSessionId) => {
               if (evSessionId && evSessionId !== sc.sessionId) return;
               sc.navigations += 1;
               sc.latestFrame = null;
+              const page = params?.frame;
+              if (event !== "Page.frameNavigated" || !page || page.parentId) return;
+              if (sc.pageUrl && this._liveViewRefuses(sc.pageUrl))
+                sc.holdUntil = Date.now() + this.livePaintHoldMs;
+              sc.pageUrl = page.url || "";
             }),
           );
           const offFrame = this.runtime.onCdpEvent("Page.screencastFrame", (params, evSessionId) => {

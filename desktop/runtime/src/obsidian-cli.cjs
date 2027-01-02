@@ -279,6 +279,43 @@ function cliVaultPath(vault, relPath) {
   return resolveInsideVault(vault.path, relPath).clean
 }
 
+/** Whether any link in the vault leads out of it. */
+async function hasOutsideLink(vaultRoot) {
+  const realRoot = await fsp.realpath(vaultRoot)
+  const pending = [realRoot]
+  while (pending.length) {
+    const dir = pending.pop()
+    const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name)
+      if (entry.isSymbolicLink()) {
+        const target = await fsp.realpath(full).catch(() => null)
+        if (target && !isContainedPath(realRoot, target)) return true
+      } else if (entry.isDirectory() && !isProtectedVaultPath(entry.name)) pending.push(full)
+    }
+  }
+  return false
+}
+
+/**
+ * The CLI argument for a note given by name. Obsidian looks a name up in every
+ * folder and follows links, so in a vault that has a link leading out, the
+ * name is resolved here to a file of the vault.
+ */
+async function cliNoteArg(vault, name) {
+  const clean = cliVaultPath(vault, name)
+  if (!(await hasOutsideLink(vault.path))) return `file=${clean}`
+  const { files } = await walkVault(vault.path)
+  const notes = files.filter((file) => file.path.toLowerCase().endsWith(".md"))
+  let found
+  try {
+    found = resolveVaultFile(notes, "", clean)
+  } catch {
+    found = resolveVaultFile(files, "", clean)
+  }
+  return `path=${found.path}`
+}
+
 async function installObsidianCli() {
   const detected = detectObsidianInstallation()
   if (detected.cliInstalled && detected.cliPath && detected.cliPath !== detected.bundledCliPath) {
@@ -850,6 +887,10 @@ class LocalObsidian {
       if (val.length > MAX_CLI_VALUE_LEN || CONTROL_CHARS.test(val) || !allowed.test(val)) {
         throw new Error(`Invalid value for Obsidian CLI parameter "${k}".`)
       }
+      if (k === "file") {
+        cliArgs.push(await cliNoteArg(vault, val))
+        continue
+      }
       if (CLI_PATH_PARAM_KEYS.has(k)) val = cliVaultPath(vault, val)
       cliArgs.push(`${k}=${val}`)
     }
@@ -868,11 +909,11 @@ class LocalObsidian {
     const detected = this.detect()
     if (!detected.cliInstalled) return null
     const cliArgs = [this.cliVaultArg(vault, customVaults)]
-    const appendHistoryTarget = () => {
+    const appendHistoryTarget = async () => {
       if (args.path) {
         cliArgs.push(`path=${cliVaultPath(vault, String(args.path))}`)
       } else if (args.file) {
-        cliArgs.push(`file=${cliVaultPath(vault, String(args.file))}`)
+        cliArgs.push(await cliNoteArg(vault, String(args.file)))
       }
     }
     const version = String(args.version || 1)
@@ -883,18 +924,18 @@ class LocalObsidian {
       else if (action === "deleted") cliArgs.push("sync:deleted")
       else if (action === "list") {
         cliArgs.push("sync:history")
-        appendHistoryTarget()
+        await appendHistoryTarget()
       } else if (action === "diff") {
         cliArgs.push("diff")
-        appendHistoryTarget()
+        await appendHistoryTarget()
         if (args.version) cliArgs.push(`from=${version}`)
       } else if (action === "read") {
         cliArgs.push("sync:read")
-        appendHistoryTarget()
+        await appendHistoryTarget()
         cliArgs.push(`version=${version}`)
       } else if (action === "restore") {
         cliArgs.push("sync:restore")
-        appendHistoryTarget()
+        await appendHistoryTarget()
         cliArgs.push(`version=${version}`)
       } else return null
     } else {

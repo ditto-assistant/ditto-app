@@ -546,6 +546,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
               } else if (status === "protected") {
                 // The stream stays open and continues with the next frame.
                 clearStartupTimer()
+                setFrameSrc("")
                 setStreamState("protected")
                 setStatusMessage("")
                 setPermissionCode("")

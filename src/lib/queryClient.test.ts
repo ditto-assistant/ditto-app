@@ -372,7 +372,7 @@ describe("persistOptions", () => {
   })
 
   it("forgets one account's queries and keeps the other's", async () => {
-    const { forgetAccountQueries, queryClient } = await freshImport()
+    const { forgetAccountQueries, persister, queryClient } = await freshImport()
     const keys = [
       ["chatQueue", "user-a", "", "main"],
       ["sessions", "", "user-a"],
@@ -383,7 +383,10 @@ describe("persistOptions", () => {
     for (const key of keys) queryClient.setQueryData(key, {})
     forgetAccountQueries("")
     expect(queryClient.getQueryCache().getAll()).toHaveLength(5)
+    const saved = vi.spyOn(persister, "removeClient")
     forgetAccountQueries("user-a")
+    // The app may close before the next throttled save.
+    expect(saved).toHaveBeenCalledOnce()
     expect(
       queryClient
         .getQueryCache()

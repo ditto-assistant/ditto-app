@@ -454,6 +454,9 @@ export function forgetAccountQueries(uid: string): void {
   queryClient.removeQueries({
     predicate: ({ queryKey }) => names(queryKey, uid),
   })
+  // The next write is throttled, and the app may close before it. The cache is
+  // saved again with the next change.
+  void persister.removeClient()
 }
 
 // Session guard so a genuine (non-cache) crash can't reload-loop the app.

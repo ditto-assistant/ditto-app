@@ -93,11 +93,16 @@ def inside(folder, file):
     return path
 
 
-def picture(folder, prefix, name):
-    """<folder>/<prefix><name>.png, for a name from the manifest."""
+def plain_name(name):
+    """A scene, line or variant name, which becomes part of a file name."""
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
         sys.exit(f"build: {name!r} is not a name of letters, digits, - and _")
-    return inside(folder, f"{prefix}{name}.png")
+    return name
+
+
+def picture(folder, prefix, name):
+    """<folder>/<prefix><name>.png, for a name from the manifest."""
+    return inside(folder, f"{prefix}{plain_name(name)}.png")
 
 
 vo_d = json.loads((W / "audio/vo/durations.json").read_text())
@@ -130,7 +135,7 @@ else:
     timeline, files = [], []
     t = INTRO - XF if intro else 0.0
     for sc in M["scenes"]:
-        name, vo, off = sc["name"], sc.get("vo"), sc.get("voOffset", 0.5)
+        name, vo, off = plain_name(sc["name"]), sc.get("vo"), sc.get("voOffset", 0.5)
         meta = json.loads((REC / name / "frames.json").read_text())
         events = json.loads((REC / name / "events.json").read_text())
         frames, t0, end = meta["frames"], meta["t0"], meta["end"]

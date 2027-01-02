@@ -12,7 +12,9 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { homedir, tmpdir } from "node:os"
@@ -207,6 +209,33 @@ describe("manifest-patch", () => {
     expect(check(undefined, "default")).toEqual([])
   })
 
+  test.skipIf(process.platform === "win32")(
+    "a confined build reads no sound outside the project",
+    () => {
+      const before = process.env.VIDEO_ENGINE_CONFINE
+      process.env.VIDEO_ENGINE_CONFINE = "1"
+      const root = mkdtempSync(join(tmpdir(), "ve-kit-"))
+      try {
+        const project = join(root, "project")
+        const at = { manifest: join(project, "video.json"), work: project }
+        const manifest = { output: "x.mp4", scenes: [], sfx: { kit: "sfx" } }
+        mkdirSync(join(project, "sfx"), { recursive: true })
+        writeFileSync(join(root, "private.wav"), "")
+        writeFileSync(join(project, "sfx/click_1.wav"), "")
+        symlinkSync("click_1.wav", join(project, "sfx/click_2.wav"))
+        expect(confinementErrors(at, manifest)).toEqual([])
+        symlinkSync(join(root, "private.wav"), join(project, "sfx/click_3.wav"))
+        expect(confinementErrors(at, manifest)).toEqual([
+          "/sfx/kit resolves outside the project",
+        ])
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+        if (before === undefined) delete process.env.VIDEO_ENGINE_CONFINE
+        else process.env.VIDEO_ENGINE_CONFINE = before
+      }
+    }
+  )
+
   test("a confined build refuses the same window frames", () => {
     const before = process.env.VIDEO_ENGINE_CONFINE
     process.env.VIDEO_ENGINE_CONFINE = "1"
@@ -236,6 +265,17 @@ describe("manifest-patch", () => {
           output: "x.mp4",
           vo: { "a/b": "Hello", "a\n/b": "Hello", ok: "Hello" },
           scenes: [],
+        })
+      ).toHaveLength(2)
+      expect(
+        confinementErrors(at, {
+          output: "x.mp4",
+          vo: { ok: "Hello" },
+          outroVo: "../up",
+          scenes: [
+            { name: "s1", vo: "../up" },
+            { name: "s2", vo: "ok" },
+          ],
         })
       ).toHaveLength(2)
     } finally {

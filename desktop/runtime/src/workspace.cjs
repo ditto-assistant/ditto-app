@@ -23,11 +23,25 @@ function defaultWorkspace(dataDir) {
   return resolved;
 }
 
-// The choice was saved as a real path. If it now leads elsewhere, something
-// replaced the folder with a link since, and the person did not choose that.
-function resolveWorkspace(dataDir, selected) {
-  const folder = projectFolder(selected);
-  return folder && folder === selected ? folder : defaultWorkspace(dataDir);
+function isInside(folder, target) {
+  const relative = path.relative(folder, target);
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-module.exports = { projectFolder, defaultWorkspace, resolveWorkspace };
+/** Whether a folder is part of what Ditto stores, other than this account's projects. */
+function isDittoData(folder, dataDir, privateRoot) {
+  return isInside(privateRoot, folder) && !isInside(path.join(dataDir, "workspaces"), folder);
+}
+
+// The choice was saved as a real path. If it now leads elsewhere, something
+// replaced the folder with a link since, and the person did not choose that.
+function resolveWorkspace(dataDir, selected, privateRoot = null) {
+  const folder = projectFolder(selected);
+  return folder &&
+    folder === selected &&
+    !(privateRoot && isDittoData(folder, dataDir, privateRoot))
+    ? folder
+    : defaultWorkspace(dataDir);
+}
+
+module.exports = { projectFolder, defaultWorkspace, isDittoData, isInside, resolveWorkspace };

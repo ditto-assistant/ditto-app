@@ -184,12 +184,13 @@ test("LocalObsidian discovers vaults from obsidian.json and executes core MCP ac
   )
 })
 
-function makeCliObsidian(t) {
+function makeCliObsidian(t, { outsideLink = false } = {}) {
   const vaultDir = makeTempVault(t)
   const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
   t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(outsideDir, "Secret.md"), "private")
   // A junction needs no extra rights on Windows; elsewhere this is a symlink.
-  fs.symlinkSync(outsideDir, path.join(vaultDir, "escape-link"), "junction")
+  if (outsideLink) fs.symlinkSync(outsideDir, path.join(vaultDir, "escape-link"), "junction")
   const configPath = path.join(outsideDir, "obsidian.json")
   fs.writeFileSync(configPath, JSON.stringify({ vaults: { v1: { path: vaultDir, open: true } } }))
   const runs = []
@@ -252,7 +253,7 @@ test("the Obsidian binary never receives a switch or control character", async (
 })
 
 test("Obsidian CLI paths cannot leave the vault", async (t) => {
-  const { obs, runs, cli } = makeCliObsidian(t)
+  const { obs, runs, cli } = makeCliObsidian(t, { outsideLink: true })
   for (const target of ["escape-link", "escape-link/note.md", "escape-link/new/note.md", "../secret.md", ".obsidian/app.json"]) {
     const escape = /escapes|traversal|not allowed/i
     await assert.rejects(() => cli({ command: "read", params: { path: target } }), escape, target)
@@ -273,4 +274,14 @@ test("Obsidian CLI paths cannot leave the vault", async (t) => {
     ["vault=v1", "sync:restore", "path=Beta.md", "version=1"],
     ["vault=v1", "diff", "path=Projects/Deleted.md", "from=2"],
   ])
+})
+
+test("a note's name never finds a file through a link that leaves the vault", async (t) => {
+  const { obs, runs, cli } = makeCliObsidian(t, { outsideLink: true })
+  await assert.rejects(() => cli({ command: "read", params: { file: "Secret" } }), /not found/i)
+  await assert.rejects(() => obs.callTool("history", { action: "read", file: "Secret" }), /not found/i)
+  assert.deepEqual(runs, [])
+  // Names inside the vault are resolved here instead of by Obsidian.
+  await cli({ command: "read", params: { file: "Alpha" } })
+  assert.deepEqual(runs, [["vault=v1", "read", "path=Projects/Alpha.md"]])
 })

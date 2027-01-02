@@ -8,6 +8,7 @@ const { MemoryStore, notACodingChat, redact } = require("./src/memory.cjs")
 const {
   projectFolder,
   defaultWorkspace,
+  isDittoData,
   resolveWorkspace,
 } = require("./src/workspace.cjs")
 const { binaryFor } = require("./src/code-providers.cjs")
@@ -272,6 +273,8 @@ class CapabilityRuntime {
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
+    // What Ditto Desktop stores, for every account.
+    this.privateRoot = path.dirname(this.home)
     this.modelsRoot = modelsRoot
       ? path.resolve(modelsRoot)
       : path.join(path.dirname(this.home), "local-models")
@@ -507,7 +510,7 @@ class CapabilityRuntime {
   }
   workspace(context) {
     const selected = this.setting(context, "workspace", null)
-    const folder = resolveWorkspace(context.dir, selected)
+    const folder = resolveWorkspace(context.dir, selected, this.privateRoot)
     if (context.exists && selected !== folder)
       context.store.setSetting("workspace", folder)
     return folder
@@ -657,6 +660,10 @@ class CapabilityRuntime {
         if (!folder)
           throw new Error(
             "Choose an existing project folder instead of your entire home directory."
+          )
+        if (isDittoData(folder, context.dir, this.privateRoot))
+          throw new Error(
+            "Choose a folder outside Ditto's own data for your project."
           )
         store.get().setSetting("workspace", folder)
         return folder
@@ -1342,7 +1349,7 @@ class CapabilityRuntime {
         agentDir,
         dataDir: context.dir,
         // Everything Ditto Desktop stores, for this account and every other.
-        privateDirs: [path.dirname(this.home)],
+        privateDirs: [this.privateRoot],
         execPath: this.execPath,
         piScript: this.piScript,
         model,
