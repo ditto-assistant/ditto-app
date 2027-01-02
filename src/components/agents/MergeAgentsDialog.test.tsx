@@ -411,6 +411,26 @@ describe("MergeAgentsDialog", () => {
     expect(mocks.merge.mock.calls[0][0].targetAgentId).toBe(second.id)
   })
 
+  it("finds a namesake by the full label shown in the list", async () => {
+    const first = agent("agent-a123456", { name: "Field notes" })
+    const second = agent("agent-b123456", { name: "Field notes" })
+    render(() => (
+      <MergeAgentsDialog
+        agent={source}
+        candidates={[first, second]}
+        currentKgID=""
+        open
+        onOpenChange={mocks.onOpenChange}
+      />
+    ))
+    const labels = names()
+    const search = screen.getByLabelText("Search agents")
+    await fireEvent.input(search, { target: { value: labels[1] } })
+    expect(names()).toEqual([labels[1]])
+    await fireEvent.input(search, { target: { value: "field notes" } })
+    expect(names()).toEqual(labels)
+  })
+
   it("finds the main agent by the name shown in the list", async () => {
     const computer = agent("computer", { name: "Ditto Computer" })
     // The server knows the main agent as "Main Agent", so it misses it here.
