@@ -1,7 +1,12 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
-import { DittoBackendError, getErrorStatus } from "@/types/errors"
+import {
+  DittoBackendError,
+  getErrorStatus,
+  isTerminalPollError,
+  ResponseValidationError,
+} from "@/types/errors"
 
 // Space merge (DITTO-2669): fold one of your own Spaces into another one you
 // own (or into your personal Space). The source Space is deleted; there is no
@@ -114,6 +119,8 @@ interface MergeSpaceOptions {
 
 const POLL_FIRST_MS = 2_000
 const POLL_MAX_MS = 10_000
+/** Failed reads in a row, about five minutes, before the app stops asking. */
+const POLL_MAX_FAILURES = 30
 
 const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -133,7 +140,9 @@ export async function mergeSpace(
     }
   )
   if (answer.err) return { err: answer.err }
-  const ok = answer.ok as SpaceMergeStatus | SpaceMergeResult
+  const ok = answer.ok as SpaceMergeStatus | SpaceMergeResult | undefined
+  // An empty answer says nothing about the merge.
+  if (!ok) return { err: mergeError(500, "space_merge_status_unavailable") }
   if (!("status" in ok)) return { ok }
   options.onQueued?.()
   return followSpaceMerge(ok, options)
@@ -145,6 +154,7 @@ async function followSpaceMerge(
 ): Promise<Result<SpaceMergeResult>> {
   let merge = first
   let delay = POLL_FIRST_MS
+  let failures = 0
   while (merge.status === "running") {
     await (options.wait ?? wait)(delay)
     delay = Math.min(delay * 1.5, POLL_MAX_MS)
@@ -153,16 +163,27 @@ async function followSpaceMerge(
       SpaceMergeStatusSchema,
       { expectedUserID: options.userID }
     )
-    if (!next.err) {
+    if (!next.err && next.ok) {
       merge = next.ok as SpaceMergeStatus
+      failures = 0
       continue
     }
-    if (next.err.name === "AbortError") return { err: next.err }
+    failures++
+    if (next.err?.name === "AbortError") return { err: next.err }
     // The merge goes on without the app, so a lost connection or a server
-    // restart only delays the answer. A refusal will not change.
-    const status = getErrorStatus(next.err)
-    if (status !== undefined && status >= 400 && status < 500 && status !== 429)
-      return { err: mergeError(status, "space_merge_status_unavailable") }
+    // restart only delays the answer. A refusal, or an answer this version
+    // can't read, will not change.
+    if (
+      failures >= POLL_MAX_FAILURES ||
+      isTerminalPollError(next.err) ||
+      next.err instanceof ResponseValidationError
+    )
+      return {
+        err: mergeError(
+          getErrorStatus(next.err) ?? 500,
+          "space_merge_status_unavailable"
+        ),
+      }
   }
   if (merge.status === "completed" && merge.result) return { ok: merge.result }
   return {

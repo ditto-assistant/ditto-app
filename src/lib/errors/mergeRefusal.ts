@@ -78,6 +78,8 @@ export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "account_merge_encryption_unavailable",
   "account_merge_status_unavailable",
   "space_merge_status_unavailable",
+  "space_merge_running",
+  "space_merge_busy",
   "account_merge_finishing",
 ])
 
@@ -243,6 +245,12 @@ export function mergeRefusal(
             "A large Space can take several minutes. It finishes on its own, even if you close Ditto."
           )
         )
+      )
+    // A transfer, a delete or an account merge holds one of the Spaces.
+    case "space_merge_busy":
+      return wait(
+        t(msg("The merge didn't start")),
+        t(msg("Nothing was changed. Try again later."))
       )
     case "space_merge_status_unavailable":
       return refused(
