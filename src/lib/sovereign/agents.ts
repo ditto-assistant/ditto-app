@@ -235,21 +235,21 @@ export async function verifiedAgents(
     )
       continue
     const known = agents.get(grant.agentId)
+    // One key has several spellings in base64, which are no disagreement.
+    const signPub = toB64(fromB64(grant.signPub))
+    const kemPub = toB64(fromB64(grant.kemPub))
     // The keys of an agent never change. Two different ones mean a forgery, and
     // the relay picks the order, so neither counts. The agent stays listed
     // without access: its records are skipped instead of stopping the pull.
-    if (
-      known &&
-      (known.signPub !== grant.signPub || known.kemPub !== grant.kemPub)
-    ) {
+    if (known && (known.signPub !== signPub || known.kemPub !== kemPub)) {
       if (grantor.status !== "active") continue
       conflicted.add(grant.agentId)
     }
     if (known && known.epoch >= grant.epoch) continue
     agents.set(grant.agentId, {
       agentId: grant.agentId,
-      signPub: grant.signPub,
-      kemPub: grant.kemPub,
+      signPub,
+      kemPub,
       grantorDeviceId: grant.grantorDeviceId,
       epoch: grant.epoch,
       active: grant.epoch === currentEpoch && grantor.status === "active",

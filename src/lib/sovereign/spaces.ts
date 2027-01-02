@@ -176,21 +176,15 @@ export async function startSovereignSpace(
  */
 export async function openSpace(
   ctx: SpaceContext,
-  /** See `removingFrom` in `pullAndMerge`. */
+  /** See `readStopped` in `pullAndMerge`. */
   options: { removingAgent?: boolean } = {}
 ) {
-  try {
-    await pullAndMerge({
-      ...ctx,
-      ...(options.removingAgent && { removingFrom: ctx.kgId }),
-    })
-  } catch (error) {
-    // The other spaces were read, and this one may not be the one that stopped.
-    if (
-      !(error instanceof SyncError && error.code === "ERR_SYNC_AGENT_RETURNED")
-    )
-      throw error
-  }
+  await pullAndMerge({
+    ...ctx,
+    ...(options.removingAgent && {
+      readStopped: (ns, { namespaces }) => namespaces[ctx.kgId] === ns,
+    }),
+  })
   const state = await ctx.store.loadState(ctx.uid)
   const namespaceId = state.namespaces[ctx.kgId]
   if (!namespaceId) return null

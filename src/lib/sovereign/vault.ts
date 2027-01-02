@@ -866,6 +866,9 @@ export async function pushMemories(input: {
   const state = await input.store.loadState(input.uid)
   const ns = state.namespaces[input.kgId]
   if (!ns || !state.senders[ns]) throw new VaultError("no_epoch_key")
+  // What was written since may be newer than what this device read.
+  if (state.agentChains?.[ns]?.stopped)
+    throw new SyncError("ERR_SYNC_AGENT_RETURNED")
   await flushDelta(input, state)
   if (state.pendingSnapshots.includes(ns))
     await pushSnapshot({ ...input, device, state, namespaceId: ns })
@@ -1023,10 +1026,10 @@ export async function pullAndMerge(input: {
   store: SovereignDeviceStore
   keybag?: Keybag
   /**
-   * The owner is removing an agent from this space, so one that came back after
-   * the relay hid something of it is read there as an agent without access.
+   * Spaces to read although an agent came back after the relay hid something of
+   * it: they are about to get a new key, and that agent loses its access.
    */
-  removingFrom?: string
+  readStopped?: (namespaceId: string, state: VaultState) => boolean
   /** Extra epoch keys (history unlocked by the root key on restore). */
   epochKeys?: Map<string, Map<number, Bytes>>
 }): Promise<PullResult> {
@@ -1147,7 +1150,6 @@ export async function pullAndMerge(input: {
     const receivers = new Map(Object.entries(state.receivers))
     let merged = 0
     let skipped = 0
-    const returnedTo: string[] = []
     for (const [ns, perNs] of keys) {
       const incoming: LocalMemory[] = []
       const newest = Math.max(...perNs.keys())
@@ -1155,9 +1157,12 @@ export async function pullAndMerge(input: {
       const chains = loadAgentChains(state, ns, newest, agents)
       const returned = returnedAgents(chains, agents)
       if (returned.length) {
-        // Only this space stops. The caller hears of it after the others.
-        if (ns !== state.namespaces[input.removingFrom ?? ""]) {
-          returnedTo.push(ns)
+        // Only this space stops, until its owner removes the agent.
+        if (!input.readStopped?.(ns, state)) {
+          state.agentChains = {
+            ...state.agentChains,
+            [ns]: { ...chains, stopped: true },
+          }
           continue
         }
         agents = agents.map((agent) =>
@@ -1253,6 +1258,7 @@ export async function pullAndMerge(input: {
           ended: [...new Set(chains.ended)],
           cursor: after,
           finishedEpoch: newest,
+          stopped: false,
         },
       }
       state.receivers = Object.fromEntries(receivers)
@@ -1261,7 +1267,6 @@ export async function pullAndMerge(input: {
     }
     state.receivers = Object.fromEntries(receivers)
     await input.store.saveState(input.uid, state)
-    if (returnedTo.length) throw new SyncError("ERR_SYNC_AGENT_RETURNED")
     return { merged, skipped }
   } finally {
     for (const perNs of keys.values())
@@ -1550,6 +1555,8 @@ export async function rotateNamespace(input: {
       if (
         agent.active &&
         agent.agentId !== input.dropAgentId &&
+        // The relay hid something of it, so it can't go on.
+        !state.agentChains?.[ns]?.ended.includes(agent.agentId) &&
         trusted.has(agent.grantorDeviceId)
       )
         agents.push(
@@ -1662,7 +1669,7 @@ export async function revokeDeviceAndRotate(input: {
 
   // Catch up first: the snapshot published after rotation should hold
   // everything this device can read, and the epoch numbers must be current.
-  await pullAndMerge(input)
+  await pullAndMerge({ ...input, readStopped: () => true })
   const keybag = await input.transport.keybag()
   const roster = await verifyRoster(
     keybag.roster,

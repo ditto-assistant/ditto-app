@@ -1005,6 +1005,12 @@ describe("what the relay says beside an envelope", () => {
     })
   }
 
+  const stopped = async ({
+    reader,
+    namespaceId,
+  }: Awaited<ReturnType<typeof withReader>>) =>
+    !!(await reader.loadState(uid)).agentChains?.[namespaceId]?.stopped
+
   const withoutGrant =
     (setup: Awaited<ReturnType<typeof withReader>>, epoch: number) =>
     async () => {
@@ -1035,9 +1041,8 @@ describe("what the relay says beside an envelope", () => {
     expect(
       await pull({ ...transport, keybag: withoutGrant(setup, 2) })
     ).toMatchObject({ skipped: 1 })
-    await expect(pull()).rejects.toMatchObject({
-      code: "ERR_SYNC_AGENT_RETURNED",
-    })
+    await pull()
+    expect(await stopped(setup)).toBe(true)
     // Removing the agent for good lets the space go on, also from here.
     const { agentId } = setup.agent.keys
     const here = { ...setup.space, store: reader }
@@ -1049,7 +1054,10 @@ describe("what the relay says beside an envelope", () => {
     expect((await listSpaceAgents(here)).map((known) => known.agentId)).toEqual(
       [agentId]
     )
-    await expect(pull()).rejects.toThrow()
+    const write = { ...here, ops: [{ id: "no", value: {} }] }
+    await expect(pushMemories(write)).rejects.toMatchObject({
+      code: "ERR_SYNC_AGENT_RETURNED",
+    })
     await removeSpaceAgent(here, agentId)
     await pushMemories({ ...here, ops: [{ id: "on", value: { n: 1 } }] })
     await pull()
@@ -1106,9 +1114,8 @@ describe("what the relay says beside an envelope", () => {
     await relay.agentPush(await seal("b"))
     const sameKeys = await forge(agent.keys)
     await pull({ ...transport, keybag: keybag([sameKeys], false) })
-    await expect(pull()).rejects.toMatchObject({
-      code: "ERR_SYNC_AGENT_RETURNED",
-    })
+    await pull()
+    expect(await stopped(setup)).toBe(true)
   })
 
   it("cannot send an old epoch's envelopes after their key is gone", async () => {
@@ -1294,10 +1301,73 @@ describe("what the relay says beside an envelope", () => {
     expect((await openSpace(here))!.returned).toEqual([])
     await listSpaceAgents({ ...here, kgId })
     expect(await values(setup, reader)).toMatchObject({ s: { n: 1 } })
+    // The other space is written and read as always.
+    await pushMemories({ ...here, ops: [{ id: "mine", value: { n: 2 } }] })
     // Looking at either space passes nothing over in the one that stopped.
     expect(await cursor()).toBe(before)
     expect(
       (await openSpace({ ...here, kgId }))!.returned.map((a) => a.agentId)
     ).toEqual([setup.agent.keys.agentId])
+    // A lost device can still be revoked. That gives every space a new key, and
+    // the agent loses its access, so this one goes on.
+    const lost = (await setup.store.loadDevice(uid))!.deviceId
+    await pushMemories({ ...space, ops: [{ id: "trusted", value: { n: 3 } }] })
+    await revokeDeviceAndRotate({
+      uid,
+      transport,
+      store: reader,
+      targetDeviceId: lost,
+    })
+    await pull()
+    expect(await stopped(setup)).toBe(false)
+    expect(await values(setup, reader)).toMatchObject({ trusted: { n: 3 } })
+    expect(await listSpaceAgents({ ...here, kgId })).toEqual([])
+  })
+
+  it("can name a stopped space that this device did not know yet", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport, reader, space } = setup
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("hidden"))
+    await rotate(setup)
+    await pull({ ...transport, keybag: withoutGrant(setup, 2) })
+    await reader.saveState(uid, {
+      ...(await reader.loadState(uid)),
+      namespaces: {},
+    })
+    const here = { ...space, store: reader }
+    await startSovereignSpace(here, factor)
+    const { agentId } = setup.agent.keys
+    expect((await openSpace(here))!.returned).toMatchObject([{ agentId }])
+    await removeSpaceAgent(here, agentId)
+    expect((await openSpace(here))!.returned).toEqual([])
+  })
+
+  it("cannot spell one key in two ways to disable an agent", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport, reader } = setup
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("a"))
+    // The last character before the padding has two bits that decode to nothing.
+    const respell = (key: string) => {
+      const letters =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+      const last = letters.indexOf(key.at(-2)!)
+      return key.slice(0, -2) + letters[last ^ 1] + "="
+    }
+    await pull({
+      ...transport,
+      keybag: async () => {
+        const bag = await transport.keybag()
+        return {
+          ...bag,
+          agents: bag.agents!.flatMap((row) => [
+            row,
+            { ...row, signPub: respell(row.signPub) },
+          ]),
+        }
+      },
+    })
+    expect(await values(setup, reader)).toMatchObject({ a: { id: "a" } })
   })
 })
