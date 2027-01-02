@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit instructions more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep instruction details from toggling repeatedly",
+          "description": "When you hold Enter on an instruction’s details, it now opens or closes just once; repeated key presses no longer keep toggling it."
+        }
+      ]
+    }
+  ]
+}
