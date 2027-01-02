@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open agent settings sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start editing while details load",
+          "description": "Opening Edit agent now brings up the form right away, even on a slow connection. Each part of the form loads its own information, so you can get started without waiting for every list to finish loading."
+        }
+      ]
+    }
+  ]
+}

@@ -100689,6 +100689,30 @@
     "See unread replies in other chats": {
       "hash": "d104fa78c14320b5",
       "source": "See unread replies in other chats"
+    },
+    "Keep focus after archiving or undoing": {
+      "source": "Keep focus after archiving or undoing",
+      "hash": "cad8a4717b1bf828"
+    },
+    "Keep your place in custom sections": {
+      "source": "Keep your place in custom sections",
+      "hash": "d467b91e64200001"
+    },
+    "When you archive a chat or undo the archive from a custom sidebar section, keyboard focus stays in place so you can continue navigating without losing your spot.": {
+      "source": "When you archive a chat or undo the archive from a custom sidebar section, keyboard focus stays in place so you can continue navigating without losing your spot.",
+      "hash": "df444dbd484c5f1a"
+    },
+    "Open agent settings sooner": {
+      "hash": "a60c0a1e04dc7d1c",
+      "source": "Open agent settings sooner"
+    },
+    "Opening Edit agent now brings up the form right away, even on a slow connection. Each part of the form loads its own information, so you can get started without waiting for every list to finish loading.": {
+      "hash": "95d526d627316452",
+      "source": "Opening Edit agent now brings up the form right away, even on a slow connection. Each part of the form loads its own information, so you can get started without waiting for every list to finish loading."
+    },
+    "Start editing while details load": {
+      "hash": "2d30d237f7ee1ab7",
+      "source": "Start editing while details load"
     }
   }
 }
