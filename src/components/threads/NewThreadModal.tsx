@@ -275,7 +275,12 @@ export function NewThreadModal() {
           name: title().trim() || seed.name,
           description: details(),
         })
-      : { color: "sky" as const, shape: "round" as const }
+      : pixelLookFor({
+          id: "",
+          name: title(),
+          description: details(),
+          draftFallback: { color: "sky", shape: "round" },
+        })
   })
   const avatarColor = () => pickedColor() ?? loadedAvatar().color
   const avatarShape = () => pickedShape() ?? loadedAvatar().shape

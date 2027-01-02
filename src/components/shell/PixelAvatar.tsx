@@ -308,6 +308,8 @@ export function pixelLookFor(opts: {
   /** Public template variant, projected from the original agent without sharing its ID. */
   variant?: number
   pixelLook?: PixelAvatarCustomization
+  /** Before creation, use the draft defaults when no role predicts the body. */
+  draftFallback?: Pick<PixelLook, "color" | "shape">
 }): PixelLook {
   if (opts.kind === "main") {
     return {
@@ -356,10 +358,12 @@ export function pixelLookFor(opts: {
   const color: PixelColor =
     storedColor ??
     (isCanonicalSingleWord ? hint?.color : undefined) ??
+    opts.draftFallback?.color ??
     nonMainColors[(h >>> 3) % nonMainColors.length]
   const shape: PixelShape =
     storedShape ??
     (isCanonicalSingleWord ? hint?.shape : undefined) ??
+    opts.draftFallback?.shape ??
     PIXEL_AUTO_SHAPES[h % PIXEL_AUTO_SHAPES.length]
   const prop: PixelProp =
     opts.pixelLook?.outfit ??
