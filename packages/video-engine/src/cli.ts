@@ -919,8 +919,7 @@ async function execute(a: Args): Promise<unknown> {
       throw e
     }
   }
-  // The manifest itself is a file of the project.
-  confineFile(a.manifest, dirname(a.manifest), a.work)
+  confineFile(a.manifest, a.project, a.work)
   if (a.command === "manifest-patch") {
     // The patched manifest passes the same confinement as every other
     // Desktop operation before it is written, so a patch cannot point
@@ -1180,7 +1179,7 @@ async function execute(a: Args): Promise<unknown> {
     }
     case "diff": {
       need("ffmpeg", "ffprobe")
-      const old = resolve(a.values["--old"])
+      const old = callerFile(resolve(a.values["--old"]), a.work)
       if (!existsSync(old))
         throw new EngineError("usage", `no file at ${old}`, 2)
       try {

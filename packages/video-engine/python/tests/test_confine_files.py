@@ -37,21 +37,44 @@ class ConfinedFiles(unittest.TestCase):
         (hop / away.name).symlink_to(away)
         f.symlink_to(hop / away.name)
 
-    def test_where_a_path_really_leads(self):
-        link, gone = self.work / "link", self.work / "gone"
-        link.symlink_to(self.outside)
-        gone.symlink_to(self.outside / "missing")
-        (self.work / "own").symlink_to(self.work / "build")
-        inside = [self.work, self.work / "new/file", self.work / "own/timeline.json"]
-        outside = [link, link / "new", gone, self.work / "../x", self.work / "/etc/hosts", Path(f"{self.work}-2")]
-        for f in inside + outside:
-            self.assertEqual(confine.file(f, self.work), f)
-        with mock.patch.dict(os.environ, CONFINED):
-            for f in inside:
-                self.assertEqual(confine.file(f, self.work), f)
-            for f in outside:
-                with self.assertRaises(confine.ConfineError, msg=str(f)):
-                    confine.file(f, self.work)
+    def test_the_cases_shared_with_confine_ts(self):
+        table = json.loads((SCRIPTS.parent / "test/confine-cases.json").read_text())
+        root = self.root / "cases"
+        for name in table["folders"]:
+            (root / name).mkdir(parents=True)
+        for name in table["files"]:
+            (root / name).write_text("")
+        for name, target in table["links"].items():
+            (root / name).symlink_to(target)
+        any_case = (root / "BASE").exists()
+        checks = [(c, lambda c=c: confine.file(root / c["path"], *(root / "base" / r for r in c["roots"])))
+                  for c in table["cases"]]
+        checks += [(c, lambda c=c: confine.caller_file(root / c["path"], root / c["work"]))
+                   for c in table["callerCases"]]
+        for case, check in checks:
+            if case.get("anyCase") and not any_case:
+                continue
+            with self.subTest(case["name"]):
+                self.assertEqual(check(), root / case["path"])  # unconfined, anything goes
+                with mock.patch.dict(os.environ, CONFINED):
+                    if case["ok"]:
+                        self.assertEqual(check(), root / case["path"])
+                    else:
+                        self.assertRaises(confine.ConfineError, check)
+
+    def test_captions_finds_the_work_dir_by_any_path(self):
+        manifest = self.root / "project/video.json"
+        manifest.write_text(json.dumps(self.M))
+        alias = self.root / "alias"
+        alias.symlink_to(self.root / "project")
+        (self.outside / "keep").write_text("keep")
+        (self.work / "mine.srt").symlink_to(self.outside / "keep")
+        for work, out in ((alias, alias), (alias, self.root / "project"), (self.root / "project", alias)):
+            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "captions.py"), str(manifest), str(work / "work"),
+                                str(out / "work/mine.srt")],
+                               env={**os.environ, **CONFINED}, capture_output=True, text=True)
+            self.assertIn("outside the project", r.stderr)
+        self.assertEqual((self.outside / "keep").read_text(), "keep")
 
     def test_stages_read_nothing_through_such_a_link(self):
         reads = {

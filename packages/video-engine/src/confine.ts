@@ -74,11 +74,16 @@ export function outputFile(work: string, ...parts: string[]): string {
   return file
 }
 
-/** A file the caller named: anywhere, unless it claims to be in the work dir. */
+/**
+ * A file the caller named: anywhere, unless its path goes through the work dir,
+ * however that is spelled. Then it has to stay there.
+ */
 export function callerFile(file: string, work: string): string {
-  return resolve(file).startsWith(resolve(work) + sep)
-    ? confineFile(file, work)
-    : file
+  const root = finalPath(resolve(work))
+  for (let at = resolve(file); ; at = dirname(at)) {
+    if (root === null || finalPath(at) === root) return confineFile(file, work)
+    if (at === dirname(at)) return file
+  }
 }
 
 /** The folders of a work dir that stages write in and read back. */
@@ -113,17 +118,26 @@ export function originOf(url: string): string | null {
   }
 }
 
+/** A URL's host and port, as the browser's resolver rules name it. */
+export function addressOf(url: string): string {
+  const { hostname, port, protocol } = new URL(url)
+  return `${hostname}:${port || (/^(https|wss):$/.test(protocol) ? 443 : 80)}`
+}
+
 /**
- * Chromium flags that let a browser reach only `hosts`. Redirects do not pass
- * a page's fence, so the browser itself must not find any other host.
+ * Chromium flags that let a browser reach only `addresses`: a host and port, or
+ * a host for any port. The browser applies them to everything it connects to,
+ * also for redirects and for workers, which do not pass a page's fence. A proxy
+ * would look names up by itself, so none is used.
  */
-export const onlyHosts = (...hosts: string[]) => [
-  `--host-resolver-rules=${["MAP * ~NOTFOUND", ...hosts.map((h) => `EXCLUDE ${h}`)].join(", ")}`,
+export const onlyAddresses = (...addresses: string[]) => [
+  `--host-resolver-rules=${[...addresses.map((a) => `MAP ${a} ${a}`), "MAP * ~NOTFOUND"].join(", ")}`,
+  "--no-proxy-server",
 ]
 
 /**
- * Keeps the pages of a context, and their service workers, to the addresses
- * `allows` accepts.
+ * Keeps the pages of a context to the URLs `allows` accepts, with a clear error
+ * for each other one. The browser's own limit is onlyAddresses.
  */
 export async function fence(
   ctx: BrowserContext,

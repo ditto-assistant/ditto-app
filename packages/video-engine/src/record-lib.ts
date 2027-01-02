@@ -14,7 +14,7 @@ import { type Browser, type BrowserContext, chromium, type Locator, type Page } 
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 
-import { confined, fence, onlyHosts, outputFile } from "./confine"
+import { addressOf, confined, fence, onlyAddresses, outputFile } from "./confine"
 
 export const VIEWPORT = { width: 1600, height: 900 }
 
@@ -120,9 +120,20 @@ export const CURSOR_INIT = () => {
 const LOOPBACK = ["127.0.0.1", "localhost"]
 const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"]
 
-export async function launch(): Promise<{ browser: Browser; ctx: BrowserContext; errors: string[] }> {
-  const browser = await chromium.launch({ args: onlyHosts(...LOOPBACK, ...FONT_HOSTS) })
-  return { browser, ctx: await newContext(browser), errors: [] }
+/** Other local sites a hand-written record.ts serves itself, as URLs. */
+export interface RecordOptions {
+  sites?: string[]
+}
+
+const portOf = (url: string) => addressOf(url).split(":").pop()
+
+/** The browser to record in. Confined, it reaches only the simulator and `sites`. */
+export async function launch({ sites = [] }: RecordOptions = {}): Promise<{ browser: Browser; ctx: BrowserContext; errors: string[] }> {
+  const local = confined()
+    ? [SIM_URL, ...sites].flatMap((site) => LOOPBACK.map((host) => `${host}:${portOf(site)}`))
+    : LOOPBACK
+  const browser = await chromium.launch({ args: onlyAddresses(...local, ...FONT_HOSTS.map((host) => `${host}:443`)) })
+  return { browser, ctx: await newContext(browser, { sites }), errors: [] }
 }
 
 /**
@@ -135,8 +146,7 @@ export function mayRecord(url: URL, sites: string[] = []): boolean {
   if (FONT_HOSTS.includes(url.hostname)) return url.protocol === "https:"
   if (!LOOPBACK.includes(url.hostname)) return false
   // Both names of this computer, for http and web sockets, by port.
-  const port = ({ port, protocol }: URL) => port || (/^(https|wss):$/.test(protocol) ? "443" : "80")
-  return !confined() || [SIM_URL, ...sites].some((site) => port(new URL(site)) === port(url))
+  return !confined() || [SIM_URL, ...sites].some((site) => portOf(site) === portOf(url.href))
 }
 
 /**
@@ -144,7 +154,7 @@ export function mayRecord(url: URL, sites: string[] = []): boolean {
  * one context share storage (and so the app's persisted query cache); a video
  * that shows a second person needs a second context, like a second laptop.
  */
-export async function newContext(browser: Browser, { sites }: { sites?: string[] } = {}): Promise<BrowserContext> {
+export async function newContext(browser: Browser, { sites }: RecordOptions = {}): Promise<BrowserContext> {
   const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: "dark" })
   const timeout = actionTimeout()
   if (timeout) ctx.setDefaultTimeout(timeout)

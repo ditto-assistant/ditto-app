@@ -2,6 +2,7 @@
 import {
   afterAll,
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -25,11 +26,11 @@ import { chromium } from "playwright"
 
 import { chromiumInstalled } from "./chromium"
 import {
+  addressOf,
   callerFile,
   confineFile,
   leadsInside,
   linkOutOfWork,
-  onlyHosts,
   originOf,
   outputFile,
   workFile,
@@ -39,7 +40,7 @@ import { flagsErrors } from "./flag-registry"
 import { builtMp4, framesFor } from "./inspect"
 import { filmErrors, relativeFile, validateManifest } from "./manifest-patch"
 import { readTimeline } from "./perceptual"
-import { mayRecord, newContext, Scene, SIM_URL } from "./record-lib"
+import { launch, mayRecord, newContext, Scene, SIM_URL } from "./record-lib"
 import { reframe, thumbnail } from "./reframe"
 import { compileSceneFile } from "./scene-compile"
 import { open as openSim } from "./sim"
@@ -235,6 +236,77 @@ describe.skipIf(process.platform === "win32")("links in the work dir", () => {
   afterEach(() => {
     if (before === undefined) delete process.env.VIDEO_ENGINE_CONFINE
     else process.env.VIDEO_ENGINE_CONFINE = before
+  })
+
+  test("answers the cases shared with confine.py", () => {
+    interface Case {
+      name: string
+      path: string
+      ok: boolean
+      anyCase?: boolean
+    }
+    const table = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dir, "../test/confine-cases.json"),
+        "utf8"
+      )
+    ) as {
+      folders: string[]
+      files: string[]
+      links: Record<string, string>
+      cases: (Case & { roots: string[] })[]
+      callerCases: (Case & { work: string })[]
+    }
+    const root = tmp()
+    for (const name of table.folders)
+      mkdirSync(join(root, name), { recursive: true })
+    for (const name of table.files) writeFileSync(join(root, name), "")
+    for (const [name, target] of Object.entries(table.links))
+      symlinkSync(target, join(root, name))
+    const anyCase = existsSync(join(root, "BASE"))
+    const answer = (check: () => string) => {
+      try {
+        return check() !== ""
+      } catch {
+        return false
+      }
+    }
+    for (const c of table.cases) {
+      if (c.anyCase && !anyCase) continue
+      const roots = c.roots.map((r) => join(root, "base", r))
+      const ok = answer(() => confineFile(join(root, c.path), ...roots))
+      expect({ name: c.name, ok }).toEqual({ name: c.name, ok: c.ok })
+    }
+    for (const c of table.callerCases) {
+      if (c.anyCase && !anyCase) continue
+      const ok = answer(() =>
+        callerFile(join(root, c.path), join(root, c.work))
+      )
+      expect({ name: c.name, ok }).toEqual({ name: c.name, ok: c.ok })
+    }
+  })
+
+  test("a manifest is a file of the project", () => {
+    const { dir, outside } = project({})
+    writeFileSync(
+      join(outside, "video.json"),
+      JSON.stringify({ ...FILM, film: { bpm: 0 } })
+    )
+    symlinkSync(outside, join(dir, "sub"))
+    for (const manifest of [
+      join(dir, "sub/video.json"),
+      join(outside, "video.json"),
+    ])
+      expect(
+        run("film", dir, ["--manifest", manifest]).error.message
+      ).toContain("outside the project")
+    // Desktop audits a snapshot beside video.json, or one in the work dir.
+    mkdirSync(join(dir, "work"))
+    for (const name of [".video.json.snapshot-1.json", "work/snapshot.json"]) {
+      writeFileSync(join(dir, name), JSON.stringify({ ...FILM, film: {} }))
+      const r = run("film", dir, ["--manifest", join(dir, name)])
+      expect(r.error?.message ?? "").not.toContain("outside the project")
+    }
   })
 
   test("no confined stage writes or reads through one that leads away", () => {
@@ -504,10 +576,6 @@ describe("network", () => {
           const url = new URL(req.url)
           if (url.pathname !== "/") hits.push(`${name} ${url.pathname}`)
           if (server.upgrade(req)) return
-          if (url.pathname === "/away")
-            return Response.redirect(
-              `http://outside.example.test:${url.searchParams.get("port")}/away-there`
-            )
           // Loads the address a page posts to it.
           if (url.pathname === "/worker.js")
             return new Response(
@@ -614,34 +682,6 @@ describe("network", () => {
         await sim.browser.close()
       }
 
-      // A redirect is followed by the browser itself, which finds no other host.
-      const redirect = async (b: typeof browser) => {
-        hits.length = 0
-        const page = await (await newContext(b)).newPage()
-        await page.goto(`http://127.0.0.1:${own.port}/`)
-        await page.evaluate(
-          (port) =>
-            fetch(`/away?port=${port}`, { mode: "no-cors" }).catch(() => {}),
-          other.port
-        )
-        return hits.filter((hit) => hit.startsWith("other"))
-      }
-      // The stand-in for a network that knows every name lets it through.
-      expect(await redirect(browser)).toEqual(["other /away-there"])
-      const closed = await chromium.launch({
-        args: [
-          onlyHosts("127.0.0.1", "localhost")[0].replace(
-            "~NOTFOUND",
-            "~NOTFOUND, MAP outside.example.test 127.0.0.1"
-          ),
-        ],
-      })
-      try {
-        expect(await redirect(closed)).toEqual([])
-      } finally {
-        await closed.close()
-      }
-
       // The film's own address as the user name of another one.
       hits.length = 0
       const { dir } = project({})
@@ -674,5 +714,178 @@ describe("network", () => {
       await browser.close()
       await Promise.all([own.stop(true), other.stop(true)])
     }
+  })
+
+  describe.skipIf(!canFilm)("workers, sockets and redirects", () => {
+    const hits: string[] = []
+    const ran: string[] = []
+    let other: ReturnType<typeof serve>
+    let own: ReturnType<typeof serve>
+    let six: ReturnType<typeof serve>
+    let worker = ""
+    const serve = (
+      hostname: string,
+      seen: string[],
+      answer: (path: string) => Response
+    ) =>
+      Bun.serve({
+        hostname,
+        port: 0,
+        fetch(req, server) {
+          const { pathname } = new URL(req.url)
+          if (/-(fetch|socket)$|^\/redirected$/.test(pathname))
+            seen.push(pathname)
+          if (server.upgrade(req)) return
+          return answer(pathname)
+        },
+        websocket: { message() {} },
+      })
+    const typed = (body: string, type: string) =>
+      new Response(body, { headers: { "Content-Type": type } })
+    // Starts one worker of each kind, then follows a redirect.
+    const page = `
+      const done = (target) => new Promise((ok) => { target.onmessage = ok })
+      window.tried = (async () => {
+        const dedicated = new Worker("/worker.js")
+        dedicated.postMessage("dedicated")
+        const shared = new SharedWorker("/worker.js")
+        const waits = [done(dedicated), done(shared.port)]
+        const registered = await navigator.serviceWorker.register("/worker.js").catch(() => null)
+        if (registered) {
+          waits.push(done(navigator.serviceWorker))
+          ;(await navigator.serviceWorker.ready).active.postMessage("service")
+        }
+        await Promise.all(waits)
+        await fetch("/away", { mode: "no-cors" }).catch(() => {})
+      })()`
+    const all = ["dedicated", "service", "shared"].flatMap((name) => [
+      `/${name}-fetch`,
+      `/${name}-socket`,
+    ])
+    const before = process.env.VIDEO_ENGINE_CONFINE
+
+    beforeAll(() => {
+      other = serve("127.0.0.1", hits, () => new Response("x"))
+      const away = `127.0.0.1:${other.port}`
+      // Each worker tries its own address too, which shows that it ran.
+      worker = `
+        const attempt = async (name, host) => {
+          await fetch("http://" + host + "/" + name + "-fetch", { mode: "no-cors" }).catch(() => {})
+          await new Promise((done) => {
+            const ws = new WebSocket("ws://" + host + "/" + name + "-socket")
+            ws.onopen = ws.onerror = ws.onclose = done
+            setTimeout(done, 1000) // The film's own server has no sockets.
+          })
+        }
+        const go = async (name, port) => {
+          await attempt(name, location.host)
+          await attempt(name, "${away}")
+          port.postMessage("done")
+        }
+        addEventListener("install", () => skipWaiting())
+        addEventListener("connect", (e) => go("shared", e.ports[0]))
+        addEventListener("message", (e) => {
+          if (e.data === "dedicated") go("dedicated", self)
+          else e.waitUntil(go("service", e.source))
+        })`
+      const answer = (path: string) =>
+        path === "/away"
+          ? Response.redirect(`http://${away}/redirected`)
+          : path === "/worker.js"
+            ? typed(worker, "text/javascript")
+            : typed(`<!doctype html><script>${page}</script>`, "text/html")
+      own = serve("127.0.0.1", ran, answer)
+      six = serve("::1", ran, answer)
+    })
+    afterAll(() => Promise.all([other, own, six].map((s) => s.stop(true))))
+    beforeEach(() => {
+      ran.length = hits.length = 0
+    })
+    afterEach(() => {
+      if (before === undefined) delete process.env.VIDEO_ENGINE_CONFINE
+      else process.env.VIDEO_ENGINE_CONFINE = before
+    })
+
+    const visit = async (
+      ctx: Awaited<ReturnType<typeof newContext>>,
+      url: string
+    ) => {
+      const p = await ctx.newPage()
+      await p.goto(url)
+      await p.evaluate("window.tried")
+      return [...ran].sort()
+    }
+
+    for (const address of ["127.0.0.1", "[::1]"])
+      test(`a simulator on ${address} reaches no other port`, async () => {
+        const url = `http://${address}:${(address === "[::1]" ? six : own).port}`
+        const sim = await openSim(url)
+        try {
+          expect(await visit(sim.ctx, url)).toEqual(all)
+          expect(hits).toEqual([])
+        } finally {
+          await sim.browser.close()
+        }
+      })
+
+    test("a confined recording reaches no other port", async () => {
+      process.env.VIDEO_ENGINE_CONFINE = "1"
+      const url = `http://127.0.0.1:${own.port}`
+      const { browser } = await launch({ sites: [url] })
+      try {
+        const ctx = await newContext(browser, { sites: [url] })
+        expect(await visit(ctx, url)).toEqual(all)
+        expect(hits).toEqual([])
+      } finally {
+        await browser.close()
+      }
+    })
+
+    test("the team's own recording may use several local sites", async () => {
+      delete process.env.VIDEO_ENGINE_CONFINE
+      const { browser, ctx } = await launch()
+      try {
+        expect(await visit(ctx, `http://127.0.0.1:${own.port}`)).toEqual(all)
+        expect([...new Set(hits)].sort()).toEqual(
+          [...all, "/redirected"].sort()
+        )
+      } finally {
+        await browser.close()
+      }
+    })
+
+    test("a film reaches no other port", async () => {
+      const { dir } = project({})
+      writeFileSync(join(dir, "worker.js"), worker)
+      // Its own server has no such files, so the page fails once all has run.
+      writeFileSync(
+        join(dir, "film.html"),
+        `<main id="film"><section data-scene="one" data-beats="1"></section></main>
+        <script>${page}
+          window.filmReady = window.tried.then(() => { throw new Error("all workers ran") })
+        </script>`
+      )
+      const child = Bun.spawn(
+        [BIN, "film", dir, "--work", join(dir, "work"), "--stills", "0.1"],
+        {
+          stdout: "ignore",
+          stderr: "pipe",
+          env: { ...process.env, VIDEO_ENGINE_CONFINE: "1" },
+        }
+      )
+      expect(await new Response(child.stderr).text()).toContain(
+        "all workers ran"
+      )
+      expect(hits).toEqual([])
+    })
+  })
+
+  test("an address names its port", () => {
+    for (const [url, address] of [
+      ["http://127.0.0.1:3011/a", "127.0.0.1:3011"],
+      ["http://localhost/", "localhost:80"],
+      ["wss://[::1]/", "[::1]:443"],
+    ])
+      expect(addressOf(url)).toBe(address)
   })
 })

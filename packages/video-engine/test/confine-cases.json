@@ -1,0 +1,284 @@
+{
+  "about": "What confine.ts and confine.py must both answer when confined. Paths are below a temporary folder; `alias` is a link to it. `anyCase` cases run only on a disk that ignores letter case.",
+  "folders": [
+    "base/work/build",
+    "base/work/other",
+    "base/project",
+    "base/outside",
+    "base/work-2"
+  ],
+  "files": [
+    "base/work/file.txt",
+    "base/outside/file.txt",
+    "base/work-2/file.txt"
+  ],
+  "links": {
+    "alias": "base",
+    "base/work/in": "other",
+    "base/work/hop": "in",
+    "base/work/out": "../outside",
+    "base/work/hop-out": "out",
+    "base/work/file-out": "../outside/file.txt",
+    "base/work/gone-in": "missing",
+    "base/work/gone-out": "../outside/missing",
+    "base/work/loop-a": "loop-b",
+    "base/work/loop-b": "loop-a",
+    "base/outside/back": "../work"
+  },
+  "cases": [
+    {
+      "name": "the root itself",
+      "path": "base/work",
+      "roots": ["work"],
+      "ok": true
+    },
+    {
+      "name": "a file",
+      "path": "base/work/file.txt",
+      "roots": ["work"],
+      "ok": true
+    },
+    {
+      "name": "a file to be made",
+      "path": "base/work/new/deep/file.txt",
+      "roots": ["work"],
+      "ok": true
+    },
+    {
+      "name": "a file below a file",
+      "path": "base/work/file.txt/new",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a folder with the root's name and more",
+      "path": "base/work-2/file.txt",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "the folder above",
+      "path": "base",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a second root",
+      "path": "base/project/new",
+      "roots": ["work", "project"],
+      "ok": true
+    },
+    {
+      "name": "a link that stays",
+      "path": "base/work/in/new",
+      "roots": ["work"],
+      "ok": true
+    },
+    {
+      "name": "a chain that stays",
+      "path": "base/work/hop/new",
+      "roots": ["work"],
+      "ok": true
+    },
+    {
+      "name": "a link that leaves",
+      "path": "base/work/out/file.txt",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a file to be made through it",
+      "path": "base/work/out/new/file.txt",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a chain that leaves",
+      "path": "base/work/hop-out/file.txt",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a linked file that leaves",
+      "path": "base/work/file-out",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a way back in",
+      "path": "base/work/out/back/file.txt",
+      "roots": ["work"],
+      "ok": true
+    },
+    {
+      "name": "a link to nowhere inside",
+      "path": "base/work/gone-in",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a file below it",
+      "path": "base/work/gone-in/new",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a link to nowhere outside",
+      "path": "base/work/gone-out",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a loop",
+      "path": "base/work/loop-a",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a file below a loop",
+      "path": "base/work/loop-a/new",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "another path to the root",
+      "path": "alias/work/file.txt",
+      "roots": ["work"],
+      "ok": true
+    },
+    {
+      "name": "a root given by another path",
+      "path": "base/work/new",
+      "roots": ["../alias/work"],
+      "ok": true
+    },
+    {
+      "name": "another path that leaves",
+      "path": "alias/work/out/file.txt",
+      "roots": ["work"],
+      "ok": false
+    },
+    {
+      "name": "a root that is not made yet",
+      "path": "base/later/work/file.txt",
+      "roots": ["later/work"],
+      "ok": true
+    },
+    {
+      "name": "beside a root that is not made yet",
+      "path": "base/later/other.txt",
+      "roots": ["later/work"],
+      "ok": false
+    },
+    {
+      "name": "a root that is a link to nowhere",
+      "path": "base/work/gone-in",
+      "roots": ["work/gone-in"],
+      "ok": false
+    },
+    {
+      "name": "another letter case",
+      "path": "BASE/Work/FILE.txt",
+      "roots": ["work"],
+      "ok": true,
+      "anyCase": true
+    },
+    {
+      "name": "another letter case for a new file",
+      "path": "BASE/Work/new.txt",
+      "roots": ["work"],
+      "ok": true,
+      "anyCase": true
+    },
+    {
+      "name": "another letter case that leaves",
+      "path": "base/WORK/Out/file.txt",
+      "roots": ["work"],
+      "ok": false,
+      "anyCase": true
+    },
+    {
+      "name": "a root in another letter case",
+      "path": "base/work/file.txt",
+      "roots": ["WORK"],
+      "ok": true,
+      "anyCase": true
+    }
+  ],
+  "callerCases": [
+    {
+      "name": "a file elsewhere",
+      "path": "base/outside/new.srt",
+      "work": "base/work",
+      "ok": true
+    },
+    {
+      "name": "beside the work dir",
+      "path": "base/work-2/new.srt",
+      "work": "base/work",
+      "ok": true
+    },
+    {
+      "name": "in the work dir",
+      "path": "base/work/new.srt",
+      "work": "base/work",
+      "ok": true
+    },
+    {
+      "name": "through a link out of it",
+      "path": "base/work/out/new.srt",
+      "work": "base/work",
+      "ok": false
+    },
+    {
+      "name": "to a linked file",
+      "path": "base/work/file-out",
+      "work": "base/work",
+      "ok": false
+    },
+    {
+      "name": "by another path",
+      "path": "alias/work/out/new.srt",
+      "work": "base/work",
+      "ok": false
+    },
+    {
+      "name": "with the work dir by another path",
+      "path": "base/work/out/new.srt",
+      "work": "alias/work",
+      "ok": false
+    },
+    {
+      "name": "both by another path",
+      "path": "alias/work/out/new.srt",
+      "work": "alias/work",
+      "ok": false
+    },
+    {
+      "name": "into it from a link elsewhere",
+      "path": "base/outside/back/new.srt",
+      "work": "base/work",
+      "ok": true
+    },
+    {
+      "name": "out of it from a link elsewhere",
+      "path": "base/outside/back/out/new.srt",
+      "work": "base/work",
+      "ok": false
+    },
+    {
+      "name": "in another letter case",
+      "path": "base/WORK/out/new.srt",
+      "work": "base/work",
+      "ok": false,
+      "anyCase": true
+    },
+    {
+      "name": "with the work dir in another letter case",
+      "path": "base/work/out/new.srt",
+      "work": "BASE/Work",
+      "ok": false,
+      "anyCase": true
+    }
+  ]
+}

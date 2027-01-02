@@ -19,11 +19,12 @@ import { fileURLToPath } from "node:url"
 import { chromium, type Page } from "playwright"
 
 import {
+  addressOf,
   confined,
   confineFile,
   fence,
   leadsInside,
-  onlyHosts,
+  onlyAddresses,
   originOf,
   outputFile,
   workFile,
@@ -149,12 +150,13 @@ async function main() {
   })
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
-  const browser = await chromium.launch({ args: onlyHosts("127.0.0.1") })
+  const browser = await chromium.launch({
+    args: onlyAddresses(addressOf(origin)),
+  })
   try {
     const open = async (): Promise<Stage> => {
       const ctx = await browser.newContext({
         viewport: { width: 1920, height: 1080 },
-        // A worker's own requests would not pass the fence.
         serviceWorkers: "block",
       })
       await fence(

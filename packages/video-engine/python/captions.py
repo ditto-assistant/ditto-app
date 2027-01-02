@@ -192,8 +192,7 @@ if __name__ == "__main__":
     m = json.loads(Path(sys.argv[1]).read_text())
     w = Path(sys.argv[2]).resolve()
     out = Path(sys.argv[3]) if len(sys.argv) > 3 else w / "out" / (Path(m["output"]).stem + ".srt")
-    if out.absolute().is_relative_to(w):  # the caller may name a file elsewhere
-        confine.file(out, w)
+    confine.caller_file(out, w)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(build_srt(m, w), encoding="utf-8")
     print(f"captions -> {out}")
