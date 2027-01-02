@@ -935,6 +935,32 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("updates the unread marker for a filed chat when its session loads or changes", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: ["ops"],
+        threadIds: ["filed"],
+      },
+    ]
+    const [rows, setRows] = createSignal<Session[]>([])
+    mocks.recentSessions = rows
+    render(() => <BotSidebar />)
+    const marker = () => screen.queryByRole("img", { name: "Unread" })
+    expect(marker()).toBeNull()
+    setRows([thread("filed", { agentId: "ops", unreadMessages: 2 })])
+    flush()
+    expect(screen.getByText("filed").closest("button")).toContainElement(
+      marker()
+    )
+    setRows([thread("filed", { agentId: "ops" })])
+    flush()
+    expect(marker()).toBeNull()
+  })
+
   it("fills recent slots after excluding filed chats", () => {
     mocks.agentsAvailable = true
     mocks.sections = [
