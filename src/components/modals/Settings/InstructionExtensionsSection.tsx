@@ -30,6 +30,7 @@ import {
   nextCheckText,
   topicStatusText,
 } from "@/lib/instructionLearning"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { queryData } from "@/lib/queryData"
 import {
   isControlledResponseStyle,
@@ -49,6 +50,11 @@ import {
 } from "./instructionScopes"
 import PersonalityInstruction from "./PersonalityInstruction"
 import DittoCodeInstructionsEditor from "./DittoCodeInstructionsEditor"
+
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 export default function InstructionExtensionsSection() {
   const auth = useAuth()
@@ -624,7 +630,10 @@ export default function InstructionExtensionsSection() {
                           </p>
                         </Show>
                         <details class="text-sm">
-                          <summary class="min-h-11 cursor-pointer font-medium">
+                          <summary
+                            onKeyDown={preventRepeatedEnter}
+                            class="min-h-11 cursor-pointer font-medium"
+                          >
                             Topic maintenance and sources
                           </summary>
                           <div class="space-y-3 pt-2">
@@ -727,7 +736,10 @@ export default function InstructionExtensionsSection() {
                       </InstructionFields>
                       <Show when={extension.evidence?.length}>
                         <details class="text-sm">
-                          <summary class="cursor-pointer">
+                          <summary
+                            onKeyDown={preventRepeatedEnter}
+                            class="cursor-pointer"
+                          >
                             Evidence ({extension.evidence?.length})
                           </summary>
                           <For each={extension.evidence ?? []}>
@@ -819,7 +831,10 @@ export default function InstructionExtensionsSection() {
                 </p>
               </Show>
               <details class="border-t pt-4 text-sm">
-                <summary class="min-h-11 cursor-pointer font-medium">
+                <summary
+                  onKeyDown={preventRepeatedEnter}
+                  class="min-h-11 cursor-pointer font-medium"
+                >
                   Learn preferences from memories
                 </summary>
                 <div class="space-y-3 pt-3">
@@ -908,7 +923,10 @@ export default function InstructionExtensionsSection() {
                 </div>
               </details>
               <details class="border-t pt-4 text-sm">
-                <summary class="cursor-pointer font-medium">
+                <summary
+                  onKeyDown={preventRepeatedEnter}
+                  class="cursor-pointer font-medium"
+                >
                   What Ditto follows now
                 </summary>
                 <pre class="mt-3 whitespace-pre-wrap break-words font-sans text-sm text-muted-foreground">
