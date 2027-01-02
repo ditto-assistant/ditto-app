@@ -472,26 +472,30 @@ const INPUT_REFUSAL = Object.freeze({
 const PROTECTED_PAGE_URL = "about:protected";
 
 /**
- * Where an element's frame sits: its position among the frames of each page
- * around it, and how many each of those has. Null when the page cannot tell.
+ * The element with the keyboard focus, as far as the page can see: inside open
+ * shadow roots and same-site frames, but not closed shadow roots or other frames.
  */
-const framePlace = (element) =>
-  pageScript(`
-    let win = null;
-    try { win = ${element}?.contentWindow || null; } catch {}
-    if (!win) return null;
-    const path = [];
-    const counts = [];
-    while (win !== window) {
-      const outer = win.parent;
-      if (outer === win) return null;
-      const index = Array.from({ length: outer.length }, (_, i) => outer[i]).indexOf(win);
-      if (index < 0) return null;
-      path.unshift(index);
-      counts.unshift(outer.length);
-      win = outer;
-    }
-    return { path, counts };`);
+const FOCUSED_ELEMENT = `(() => {
+  let el = document.activeElement || document.body;
+  for (;;) {
+    let inner = null;
+    try { inner = (el?.shadowRoot || el?.contentDocument)?.activeElement || null; } catch {}
+    if (!inner) return el;
+    el = inner;
+  }
+})()`;
+
+/**
+ * A blank tab that was there before Ditto connected, so nobody saw who opened it.
+ * Looks for anything on screen, because extensions add hidden elements.
+ */
+const BLANK_PAGE_SHOWS_SOMETHING = `Boolean(document.title || document.body?.innerText?.trim() ||
+  [...(document.body?.querySelectorAll("*") || [])].some((el) => {
+    const { width, height } = el.getBoundingClientRect();
+    return width > 0 && height > 0;
+  }))`;
+
+const DIALOG_LEFT_OPEN = "dialog_left_open";
 
 function localRefusalError({ code, reason }, page = {}) {
   const err = new Error(reason);
@@ -547,6 +551,11 @@ class LocalBrowserDriver {
     this.frameTabs = new Map(); // sessionId of such a frame -> sessionId of its tab
     this.otherTabs = new Set(); // ids of other tabs and their frames, as last seen
     this.openedTabs = new Set(); // tabs that another page opened
+    this.earlierTabs = new Set(); // tabs that were there before Ditto connected
+    this.openersWatchedOn = null;
+    this.unwatchOpeners = null;
+    this.knownPages = new Map(); // targetId -> its page, for while a dialog blocks it
+    this.dialogWaiters = new Map(); // sessionId -> calls to end when a dialog stays open
     this.dialogUnsubs = new Map(); // targetId -> unsubscribe
     this.openDialogs = new Map(); // sessionId -> dialog that is blocking the page
     this.answeredDialogs = []; // dialogs answered during the current call
@@ -849,8 +858,11 @@ class LocalBrowserDriver {
     const local = collectChildFrames(tree.frameTree, Infinity);
     const pageFrames = new Set([target.targetId, main.id, ...local.map((frame) => frame.id)]);
     const byId = new Map(targets.targetInfos.map((item) => [item.targetId, item]));
-    for (const targetId of this.frameSessions.keys())
-      if (!byId.has(targetId)) this.frameSessions.delete(targetId);
+    for (const [targetId, frameSessionId] of this.frameSessions) {
+      if (byId.has(targetId)) continue;
+      this.frameSessions.delete(targetId);
+      this.frameTabs.delete(frameSessionId);
+    }
     // Frames of other sites run as targets of their own. Skip those that are
     // known to belong to another tab.
     const inOtherTab = (frame) => {
@@ -883,11 +895,12 @@ class LocalBrowserDriver {
       try {
         const sessionId = cached || (await this._attachFrame(targetId));
         const { frameTree } = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
+        // The list of targets can know a frame's new address first, so both count.
         return [
           ...frames,
           { ...frameTree.frame, ...own, site: pageSite(frameTree.frame) },
           ...collectChildFrames(frameTree, Infinity),
-        ];
+        ].map((frame) => ({ ...frame, sessionId }));
       } catch (err) {
         this.frameSessions.delete(targetId);
         if (cached && attempt === 0) continue;
@@ -926,6 +939,9 @@ class LocalBrowserDriver {
       this.runtime.onCdpEvent("Target.attachedToTarget", ({ sessionId, targetInfo } = {}, parentSessionId) => {
         const tab = this.frameTabs.get(parentSessionId) || parentSessionId;
         if (targetInfo?.type !== "iframe" || tab !== tabSessionId) return;
+        const earlier = this.frameSessions.get(targetInfo.targetId);
+        if (earlier && earlier !== sessionId)
+          this.runtime.sendCdp("Target.detachFromTarget", { sessionId: earlier }).catch(() => {});
         this.frameSessions.set(targetInfo.targetId, sessionId);
         this.frameTabs.set(sessionId, tabSessionId);
         void this._followFrames(sessionId, tabSessionId);
@@ -938,6 +954,7 @@ class LocalBrowserDriver {
     ];
     return () => {
       for (const off of offs) off?.();
+      for (const [sessionId, tab] of this.frameTabs) if (tab === tabSessionId) this.frameTabs.delete(sessionId);
     };
   }
 
@@ -947,17 +964,15 @@ class LocalBrowserDriver {
    */
   async _tabAccess(target, sessionId, refusalFor) {
     try {
-      const [page, frames] = await Promise.all([
-        this._readPage(target),
-        this._readFrames(target, sessionId),
-      ]);
-      if (page.error) throw page.error;
-      const [main, ...embedded] = frames;
+      // First, because a protected page with a dialog open does not list its frames.
+      const page = await this._confirmPage(target);
+      const early = refusalFor(page);
+      if (early) return { state: "protected", refusal: early, page };
+      const [main, ...embedded] = await this._readFrames(target, sessionId);
       // They differ for a moment while the tab navigates.
-      for (const shown of [page, { ...main, unattributed: page.unattributed }]) {
-        const refusal = refusalFor(shown);
-        if (refusal) return { state: "protected", refusal, page: shown };
-      }
+      const shown = { ...main, unattributed: page.unattributed };
+      const refusal = refusalFor(shown);
+      if (refusal) return { state: "protected", refusal, page: shown };
       return embedded.some((frame) => this._frameRefused(frame))
         ? { state: "protected", refusal: EMBEDDED_REFUSAL, page: {} }
         : { state: "shown", page };
@@ -1070,91 +1085,186 @@ class LocalBrowserDriver {
   /**
    * Refuses input that would land in an embedded site the person blocked. Runs
    * right before the input is sent: at a point for the mouse, or without one
-   * where the keyboard focus is. The browser says which frame that is. A frame
-   * counts with everything inside it, as the page cannot tell where in it the
-   * input ends up. Anything that cannot be established is refused.
+   * where the keyboard focus is. Anything that cannot be established is refused.
    */
   async _assertInputAllowed(target, sessionId, point = null) {
-    if (!this._mayRefuseFrames()) return;
-    let allowed = false;
-    try {
-      const [main, ...frames] = await this._readFrames(target, sessionId);
-      const refused = frames.filter((frame) => this._frameRefused(frame));
-      allowed = refused.length === 0 || (await this._inputMissesFrames(sessionId, point, { main, frames, refused }));
-    } catch {
-      // Refused below.
-    }
-    if (!allowed) throw localRefusalError(INPUT_REFUSAL);
-  }
-
-  async _inputMissesFrames(sessionId, point, { main, frames, refused }) {
-    const element = point ? `page.atPoint(${Math.round(point.x)}, ${Math.round(point.y)})` : "page.active()";
-    const hit = await this._evalInIsolatedWorld(sessionId, pageScript(`return ${element};`), {
-      returnByValue: false,
-    });
-    if (!hit?.objectId) return true; // The page itself.
-    const describe = async (options) =>
-      (await this.runtime.sendCdp("DOM.describeNode", { objectId: hit.objectId, ...options }, { sessionId })).node;
-    const node = await describe({});
-    if (!node) return false;
-    if (!node.frameId && !/^(?:i?frame|object|embed)$/i.test(node.nodeName)) {
-      // Only the browser sees into a closed shadow root. A frame in one could be hit.
-      if (!node.shadowRoots?.some((root) => root.shadowRootType === "closed")) return true;
-      const inside = await describe({ depth: -1, pierce: true });
-      const holdsFrame = (item) =>
-        Boolean(item.frameId) || [...(item.shadowRoots || []), ...(item.children || [])].some(holdsFrame);
-      return !(inside.shadowRoots || []).some(holdsFrame);
-    }
-    // Chrome names the frame. The Electron browser gives its place in the page.
-    const listed = frames.every((frame) => Array.isArray(frame.path));
-    const place = listed ? await this._evalInIsolatedWorld(sessionId, framePlace(element)) : null;
-    const childrenOf = (path) =>
-      frames.filter((frame) => frame.path.length === path.length + 1 && path.every((at, i) => frame.path[i] === at));
-    // The page and the browser have to agree on the frames around it.
-    if (listed && !place?.counts.every((count, i) => childrenOf(place.path.slice(0, i)).length === count)) return false;
-    const isHit = (frame) => (listed ? frame.path.join() === place.path.join() : frame.id === node.frameId);
-    if (!frames.some(isHit)) return false;
-    const parentOf = (frame) =>
-      listed
-        ? frames.find((other) => other.path.join() === frame.path.slice(0, -1).join())
-        : frames.find((other) => other.id === frame.parentId);
-    return refused.every((frame) => {
-      let outer = frame;
-      for (let depth = 0; outer && depth < 50; depth += 1) {
-        if (isHit(outer)) return false;
-        const parent = parentOf(outer);
-        // A frame whose parent is unknown could be inside the one that was hit.
-        if (!parent) return listed || outer.parentId === main.id;
-        outer = parent;
-      }
-      return false;
+    await this._assertFrames(target, sessionId, async (frames) => {
+      const hits = point ? await this._framesAtPoint(sessionId, point) : await this._framesWithFocus(sessionId);
+      if (!hits.every(({ inside, embeds }) => frames.allows(inside) && embeds.every(frames.allowsWithin))) return false;
+      return Boolean(point) || !(await this._anyHasFocus(target, sessionId, frames.blocked));
     });
   }
 
   /** The same for a frame that the browser names itself, such as one that asks for a file. */
   async _assertFrameAllowed(target, sessionId, frameId) {
+    await this._assertFrames(target, sessionId, async (frames) => frames.allows(frameId));
+  }
+
+  /** Costs nothing more than listing the frames when none of them is blocked. */
+  async _assertFrames(target, sessionId, isAllowed) {
     if (!this._mayRefuseFrames()) return;
     let allowed = false;
     try {
-      const [[, ...frames], { frameTree }] = await Promise.all([
-        this._readFrames(target, sessionId),
-        this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }),
-      ]);
-      const local = new Map(collectChildFrames(frameTree, Infinity).map((frame) => [frame.id, frame]));
-      allowed = !frames.some((frame) => this._frameRefused(frame));
-      for (let id = frameId; !allowed && id; ) {
-        if (id === frameTree.frame.id) allowed = true;
-        const frame = local.get(id);
-        if (!frame?.site || this._frameRefused(frame)) break;
-        id = frame.parentId;
-      }
+      const listed = await this._readFrames(target, sessionId);
+      const refused = listed.slice(1).filter((frame) => this._frameRefused(frame));
+      allowed =
+        refused.length === 0 || (await isAllowed(await this._frameMap(target, listed, refused))) === true;
     } catch {
       // Refused below.
     }
     if (!allowed) throw localRefusalError(INPUT_REFUSAL);
   }
 
+  /** Which of a tab's frames, by the browser's own IDs, are blocked, sit in one or hold one. */
+  async _frameMap(target, listed, refused) {
+    let frames = listed;
+    let isRefused = (frame) => this._frameRefused(frame);
+    if (this.runtime.readFrameTrees) {
+      const trees = await this.runtime.readFrameTrees(target.targetId);
+      frames = trees.flatMap(({ frameTree, parentId, sessionId }) =>
+        [{ ...frameTree.frame, parentId, site: pageSite(frameTree.frame) }, ...collectChildFrames(frameTree, Infinity)].map(
+          (frame) => ({ ...frame, sessionId }),
+        ),
+      );
+      // The two lists have to describe the same moment.
+      if (frames.length !== listed.length) throw new Error("The frames in this tab are changing.");
+      // CDP does not say who owns some about: frames here. The other list does.
+      const address = (frame) => String(frame.url || "").split("#", 1)[0];
+      const refusedAddresses = new Set(refused.map(address));
+      isRefused = (frame) => (frame.site ? this._frameRefused(frame) : refusedAddresses.has(address(frame)));
+    }
+    const mainId = frames[0].id;
+    const parents = new Map(frames.map((frame) => [frame.id, frame.parentId]));
+    const blockedFrames = frames.slice(1).filter(isRefused);
+    const blocked = new Set(blockedFrames.map((frame) => frame.id));
+    /** From a frame out to the page. Null when a frame on the way is unknown. */
+    const outward = (id) => {
+      const way = [];
+      for (let at = id; at !== mainId; at = parents.get(at)) {
+        if (!at || !parents.has(at) || way.length > 50) return null;
+        way.push(at);
+      }
+      return way;
+    };
+    const ways = [...blocked].map(outward);
+    const allows = (id) => outward(id)?.every((at) => !blocked.has(at)) === true;
+    return {
+      blocked: blockedFrames,
+      allows,
+      allowsWithin: (id) => allows(id) && ways.every((way) => way && !way.includes(id)),
+    };
+  }
+
+  /**
+   * What the browser itself finds at a point of the window. It knows about every
+   * transform, overlay and shadow root, so the page's layout is not worked out
+   * again here. A page scrolled by part of a pixel has more than one candidate.
+   */
+  async _framesAtPoint(sessionId, { x, y }) {
+    await this.runtime.sendCdp("DOM.enable", {}, { sessionId });
+    const { cssVisualViewport: view } = await this.runtime.sendCdp("Page.getLayoutMetrics", {}, { sessionId });
+    const around = (offset, at) => {
+      const exact = offset + at / (view.scale || 1);
+      return [...new Set([Math.floor(exact), Math.ceil(exact)])];
+    };
+    const columns = around(view.pageX, x);
+    const points = around(view.pageY, y).flatMap((row) => columns.map((column) => ({ x: column, y: row })));
+    return Promise.all(
+      points.map(async (at) => {
+        const found = await this.runtime.sendCdp(
+          "DOM.getNodeForLocation",
+          { ...at, includeUserAgentShadowDOM: true },
+          { sessionId },
+        );
+        const node = await this._describeNode(sessionId, { backendNodeId: found.backendNodeId });
+        return { inside: found.frameId, embeds: this._embeddedIn(node, found.frameId) };
+      }),
+    );
+  }
+
+  /** Where typing goes. Only the browser sees into a closed shadow root. */
+  async _framesWithFocus(sessionId) {
+    const focused = await this._evalInIsolatedWorld(sessionId, FOCUSED_ELEMENT, { returnByValue: false });
+    if (!focused?.objectId) return [];
+    let node = await this._describeNode(sessionId, { objectId: focused.objectId });
+    const isClosed = (root) => root.shadowRootType === "closed";
+    if (!node.shadowRoots?.some(isClosed))
+      return this._embeddedIn(node).map((id) => ({ inside: id, embeds: [id] }));
+    node = await this._describeNode(sessionId, { objectId: focused.objectId, depth: -1, pierce: true });
+    const embeds = [];
+    const collect = (item) => {
+      embeds.push(...this._embeddedIn(item));
+      for (const inner of [...(item.shadowRoots || []), ...(item.children || [])]) collect(inner);
+    };
+    for (const root of node.shadowRoots.filter(isClosed)) collect(root);
+    return embeds.map((id) => ({ inside: id, embeds: [id] }));
+  }
+
+  /**
+   * Asks the frames themselves. The page around them can have a focused element
+   * of its own, such as an open dialog, while the keyboard is in a frame.
+   */
+  async _anyHasFocus(target, sessionId, frames) {
+    const expression = "document.hasFocus()";
+    const ask = (frame) =>
+      this.runtime.evaluateInFrame
+        ? this.runtime.evaluateInFrame(target.targetId, frame, expression)
+        : this._evalInFrameIsolatedWorld(frame.sessionId || sessionId, frame.id, expression, { cacheContext: false });
+    const answers = () => Promise.all(frames.map(ask));
+    if ((await this._evalInIsolatedWorld(sessionId, expression)) === true)
+      return (await answers()).some((has) => has !== false);
+    // Nothing has the focus while the tab is not in use. Input would change that.
+    const emulate = (enabled) =>
+      this.runtime.sendCdp("Emulation.setFocusEmulationEnabled", { enabled }, { sessionId });
+    await emulate(true);
+    try {
+      return (await answers()).some((has) => has !== false);
+    } finally {
+      await emulate(false).catch(() => {});
+    }
+  }
+
+  async _describeNode(sessionId, params) {
+    const { node } = await this.runtime.sendCdp("DOM.describeNode", params, { sessionId });
+    if (!node) throw new Error("The browser did not describe this element.");
+    return node;
+  }
+
+  /** The frame an element shows. The root element also has one: the frame it is in. */
+  _embeddedIn(node, inside = "") {
+    if (/^(?:html|#document)$/i.test(node.nodeName || "")) return [];
+    if (node.frameId) return node.frameId === inside ? [] : [node.frameId];
+    // One that has not loaded yet could become anything.
+    if (/^i?frame$/i.test(node.nodeName || "")) throw new Error("This frame is not ready.");
+    return [];
+  }
+
+  /**
+   * Chrome forgets who opened a tab once that page has closed, so note it as tabs
+   * appear. The Electron browser remembers by itself.
+   */
+  async _watchOpeners() {
+    const connection = this.runtime.cdp || this.runtime;
+    if (this.openersWatchedOn === connection || this.runtime.listFrames) return;
+    this.openersWatchedOn = connection;
+    const note = ({ targetInfo } = {}) => {
+      if (targetInfo?.openerId) this.openedTabs.add(targetInfo.targetId);
+    };
+    this.unwatchOpeners?.();
+    const offs = ["Target.targetCreated", "Target.targetInfoChanged"].map((event) =>
+      this.runtime.onCdpEvent?.(event, note),
+    );
+    this.unwatchOpeners = () => {
+      for (const off of offs) off?.();
+      this.openersWatchedOn = null;
+    };
+    await this.runtime.sendCdp("Target.setDiscoverTargets", { discover: true }).catch(() => {});
+    const { targetInfos } = await this.runtime.sendCdp("Target.getTargets");
+    this.earlierTabs = new Set(targetInfos.map((info) => info.targetId));
+  }
+
   async _listPageTargets() {
+    await this._watchOpeners();
     const res = await this.runtime.sendCdp("Target.getTargets");
     const infos = Array.isArray(res?.targetInfos) ? res.targetInfos : [];
     const pages = infos.filter((t) => t && t.type === "page" && typeof t.targetId === "string");
@@ -1229,10 +1339,7 @@ class LocalBrowserDriver {
         offFrames();
         offDialogs?.();
       });
-      await Promise.all([
-        this.runtime.sendCdp("Target.setDiscoverTargets", { discover: true }).catch(() => {}),
-        this._followFrames(sessionId, sessionId),
-      ]);
+      await this._followFrames(sessionId, sessionId);
     }
     return sessionId;
   }
@@ -1249,7 +1356,7 @@ class LocalBrowserDriver {
       "Page.javascriptDialogOpening",
       (params, eventSessionId) => {
         if (eventSessionId !== sessionId) return;
-        this.openDialogs.set(sessionId, { ...params });
+        this.openDialogs.set(sessionId, { ...params, targetId });
         if (this._activeDriveCount > 0 && !this.humanControlActive) {
           void this._answerDialog(sessionId);
         }
@@ -1267,7 +1374,9 @@ class LocalBrowserDriver {
       this._unwatchDialogs(targetId);
     };
     const offDestroyed = this.runtime.onCdpEvent("Target.targetDestroyed", (params) => {
-      if (params?.targetId === targetId) forget();
+      if (params?.targetId !== targetId) return;
+      this.knownPages.delete(targetId);
+      forget();
     });
     const offDetached = this.runtime.onCdpEvent("Target.detachedFromTarget", (params) => {
       if (params?.sessionId === sessionId) forget();
@@ -1290,12 +1399,21 @@ class LocalBrowserDriver {
   /**
    * Answers with the choice that commits to nothing: OK on an alert, Cancel on
    * a confirm or prompt. "Leave page?" is accepted only when the agent's own
-   * navigation raised it.
+   * navigation raised it. A dialog on a page the agent may not use is left for
+   * the person, and calls that would wait for it end instead.
    */
   async _answerDialog(sessionId) {
     const dialog = this.openDialogs.get(sessionId);
     if (!dialog || dialog.answering) return;
     dialog.answering = true;
+    if (await this._isOffLimits(dialog.targetId)) {
+      dialog.answering = false;
+      if (this.openDialogs.get(sessionId) !== dialog) return;
+      dialog.leftOpen = true;
+      for (const end of this.dialogWaiters.get(sessionId) || []) end();
+      return;
+    }
+    if (this.openDialogs.get(sessionId) !== dialog) return;
     const type = typeof dialog.type === "string" ? dialog.type : "alert";
     const accept = type === "alert" || (type === "beforeunload" && this._activeDriveCount > 0);
     try {
@@ -1313,6 +1431,44 @@ class LocalBrowserDriver {
       answer: accept ? "ok" : "cancel",
       origin: normalizeWebOrigin(dialog.url || ""),
     });
+  }
+
+  async _isOffLimits(targetId) {
+    const page = await this._pageBehindDialog(targetId);
+    return !page || Boolean(this._pageRefusal("browser_tabs", page));
+  }
+
+  /** The page cannot be asked, so a blank one counts only as it was last seen. */
+  async _pageBehindDialog(targetId) {
+    try {
+      const { targetInfo } = await this.runtime.sendCdp("Target.getTargetInfo", { targetId });
+      if (targetInfo.url && !/^about:/i.test(targetInfo.url)) return { url: targetInfo.url };
+      const known = this.knownPages.get(targetId);
+      return known?.url === targetInfo.url ? known : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Waits for the page, unless a dialog that stays open keeps it from answering. */
+  async _unlessDialogStays(sessionId, start) {
+    const leftOpen = () =>
+      Object.assign(new Error("This tab is waiting for the person to answer a dialog. Use another tab."), {
+        code: DIALOG_LEFT_OPEN,
+      });
+    if (this.openDialogs.get(sessionId)?.leftOpen) throw leftOpen();
+    let end;
+    const stays = new Promise((_, reject) => {
+      end = () => reject(leftOpen());
+    });
+    const waiters = this.dialogWaiters.get(sessionId) || new Set();
+    this.dialogWaiters.set(sessionId, waiters.add(end));
+    try {
+      return await Promise.race([start(), stays]);
+    } finally {
+      waiters.delete(end);
+      if (waiters.size === 0) this.dialogWaiters.delete(sessionId);
+    }
   }
 
   /** Adds the dialogs answered during this call to its result, so the agent knows. */
@@ -1343,14 +1499,8 @@ class LocalBrowserDriver {
     if (this.runtime?.requiresIsolatedEval && !this.runtime?.developerFullCdp) {
       return this._evalInIsolatedWorld(sessionId, expression, { returnByValue, awaitPromise });
     }
-    const res = await this.runtime.sendCdp(
-      "Runtime.evaluate",
-      {
-        expression,
-        returnByValue,
-        awaitPromise,
-      },
-      { sessionId },
+    const res = await this._unlessDialogStays(sessionId, () =>
+      this.runtime.sendCdp("Runtime.evaluate", { expression, returnByValue, awaitPromise }, { sessionId }),
     );
     if (res?.exceptionDetails) {
       throw new Error(
@@ -1457,7 +1607,9 @@ class LocalBrowserDriver {
       if (contextId !== undefined) {
         evalParams.contextId = contextId;
       }
-      const res = await this.runtime.sendCdp("Runtime.evaluate", evalParams, { sessionId });
+      const res = await this._unlessDialogStays(sessionId, () =>
+        this.runtime.sendCdp("Runtime.evaluate", evalParams, { sessionId }),
+      );
       if (res?.exceptionDetails) {
         throw new Error(
           res.exceptionDetails.exception?.description ||
@@ -1470,10 +1622,14 @@ class LocalBrowserDriver {
 
     let frameId = "";
     try {
-      const tree = frameTree || (await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }));
+      const tree =
+        frameTree ||
+        (await this._unlessDialogStays(sessionId, () =>
+          this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }),
+        ));
       frameId = typeof tree?.frameTree?.frame?.id === "string" ? tree.frameTree.frame.id : "";
     } catch (err) {
-      if (err?.code === "page_crashed") throw err;
+      if (err?.code === "page_crashed" || err?.code === DIALOG_LEFT_OPEN) throw err;
       frameId = "";
     }
 
@@ -1672,8 +1828,20 @@ class LocalBrowserDriver {
       if (page.site || (page.url && !/^about:/i.test(page.url))) return page;
       // Any site can open a blank tab and write in it, so ask who owns the page.
       const sessionId = await this._ensureSession(target.targetId);
-      page.site = pageSite(await this._readMainFrame(target, sessionId));
-      page.unattributed = !page.site && this.openedTabs.has(target.targetId);
+      // A dialog stops the page from answering. It is still the page it was.
+      const known = this.knownPages.get(target.targetId);
+      if (this.openDialogs.has(sessionId) && known?.url === page.url) return known;
+      const main = await this._readMainFrame(target, sessionId);
+      page.site = pageSite(main);
+      // Such as file://. An opaque origin is "null", or "://" in CDP.
+      const isOtherOrigin = !page.site && !/^(?:null|:\/\/)?$/.test(main.securityOrigin || "");
+      page.unattributed =
+        isOtherOrigin ||
+        (!page.site &&
+          (this.openedTabs.has(target.targetId) ||
+            (this.earlierTabs.has(target.targetId) &&
+              (await this._evalInIsolatedWorld(sessionId, BLANK_PAGE_SHOWS_SOMETHING)) === true)));
+      this.knownPages.set(target.targetId, page);
     } catch (error) {
       return { url: "", title: "", origin: "", site: "", error };
     }
@@ -2532,7 +2700,8 @@ class LocalBrowserDriver {
           if (state === "interactive") await this._waitForFrames(sessionId, deadline);
           return;
         }
-      } catch {
+      } catch (err) {
+        if (err?.code === DIALOG_LEFT_OPEN) return;
         // Navigation in progress.
       }
       await new Promise((r) => setTimeout(r, 100));
@@ -2571,7 +2740,9 @@ class LocalBrowserDriver {
     const target = await this._ensureActiveTarget();
     const sessionId = await this._ensureSession(target.targetId);
     this._throwIfHumanControlActive();
-    const navRes = await this.runtime.sendCdp("Page.navigate", { url }, { sessionId });
+    const navRes = await this._unlessDialogStays(sessionId, () =>
+      this.runtime.sendCdp("Page.navigate", { url }, { sessionId }),
+    );
     if (navRes?.isDownload) {
       return makeMcpResult(
         { ok: true, download: true, url: redactTabUrl(url), origin: destOrigin },
@@ -3742,6 +3913,8 @@ class LocalBrowserDriver {
    */
   async stopAutomation(reason = "stopped", opts = {}) {
     this._stopLiveWatch();
+    this.unwatchOpeners?.();
+    this.knownPages.clear();
     await this.stopScreencast().catch(() => {});
     this.sessions.clear();
     this.frameSessions.clear();

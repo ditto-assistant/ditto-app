@@ -13,9 +13,11 @@ const { app, nativeImage } = require("electron");
 const { ElectronBrowserRuntime } = require("../../src/electron-browser-runtime.cjs");
 const { LocalBrowserDriver } = require("../../src/local-browser-driver.cjs");
 const { ComputerLocalPolicy } = require("../../src/computer-local-policy.cjs");
+const { createFrameLayouts } = require("./frame-layouts.cjs");
 
 const RESULT_PREFIX = "DITTO_CASE ";
 const CASE_TIMEOUT_MS = 20_000;
+const LAYOUTS_TIMEOUT_MS = 90_000;
 const ELECTRON_MODULES = (
   process.env.DITTO_TEST_ELECTRON_MODULES || "app,BrowserWindow,WebContentsView,dialog,ipcMain,session"
 ).split(",");
@@ -59,6 +61,12 @@ const INPUT_PAGES = {
   "/input-object": () => `<object type="text/html" data="${at("bank.localhost", "/input-target")}" ${box(0)}></object>`,
   "/input-covered": () =>
     `<button id="ok" ${box(0)}>OK</button><iframe src="${at("bank.localhost", "/input-target")}" ${box(0)}></iframe>`,
+  "/input-body": () =>
+    `<body><script>document.body.attachShadow({ mode: "closed" }).innerHTML = '<iframe src="${at("bank.localhost", "/input-target")}" ${box(0)}></iframe><p style="padding-top:300px">Text</p>'</script>`,
+  "/input-padded": () =>
+    `<iframe src="/input-inner" style="position:absolute;left:0;top:0;width:300px;height:300px;border:0;padding:150px"></iframe>`,
+  "/input-inner": () =>
+    `<body style="margin:0"><iframe src="${at("bank.localhost", "/input-target")}" style="position:absolute;left:0;top:0;width:100px;height:100px;border:0"></iframe><button style="position:absolute;left:150px;top:150px;width:100px;height:100px">OK</button>`,
   "/input-closed": () =>
     `<div id="host" ${box(0)}></div><script>host.attachShadow({ mode: "closed" }).innerHTML = '<iframe src="${at("bank.localhost", "/input-target")}" style="width:200px;height:200px;border:0"></iframe>'</script>`,
 };
@@ -74,6 +82,7 @@ app.on("window-all-closed", () => {});
 
 const server = http.createServer((req, res) => {
   if (req.url === "/no-answer") return;
+  if (layouts.serve(req, res)) return;
   if (req.url === "/hit") {
     hits.push("received");
     res.end();
@@ -251,13 +260,20 @@ const cases = {
     protect();
     const [tab] = runtime.targets.values();
     const results = {};
+    // The very first input, before the page counts as active.
+    await tab.webContents.loadURL(at("docs.localhost", "/input-nested"));
+    await wait(300);
+    await tab.webContents.executeJavaScript(`document.querySelector("iframe").focus()`);
+    results.firstKey = [(await call({ action: "press", key: "a" })).code ?? "sent", ...hits];
     const click = { action: "click", x: 60, y: 60 };
-    for (const name of ["nested", "moved", "object", "covered", "closed"]) {
+    for (const name of ["nested", "moved", "object", "covered", "closed", "body", "padded"]) {
       hits.length = 0;
       await tab.webContents.loadURL(at("docs.localhost", `/input-${name}`));
       await wait(300);
-      const acts = [name === "covered" ? { action: "click", selector: "#ok" } : click];
-      if (name !== "covered") acts.push({ ...click, action: "type", text: "x" });
+      const acts = [
+        name === "covered" ? { action: "click", selector: "#ok" } : name === "padded" ? { ...click, x: 180, y: 180 } : click,
+      ];
+      if (name !== "covered" && name !== "padded") acts.push({ ...click, action: "type", text: "x" });
       const codes = [];
       for (const args of acts) codes.push((await call(args)).code ?? "sent");
       await wait(100);
@@ -268,6 +284,22 @@ const cases = {
     await wait(300);
     const ad = await call({ action: "click", x: 360, y: 60 });
     return { ...results, ad: ad.ok === true };
+  },
+  async randomLayouts({ open, runtime, driver, protect }) {
+    await open("/");
+    protect(["pay.docs.localhost", "pay.shop.localhost"]);
+    const [tab] = runtime.targets.values();
+    const { totals, problems, enough } = await layouts.run({
+      driver,
+      go: async (url) => {
+        await tab.webContents.loadURL(url);
+        await wait(120);
+      },
+      focusFrame: (_sessionId, n) =>
+        tab.webContents.executeJavaScript(`document.querySelectorAll("iframe,object")[${n}]?.focus()`),
+    });
+    console.log(`Layouts: ${JSON.stringify(totals)}`);
+    return { problems, enough };
   },
   async removedFrame({ protect, open, runtime, driver }) {
     await open("/");
@@ -484,6 +516,17 @@ const cases = {
   },
 };
 
+const layouts = createFrameLayouts({
+  seed: 7883,
+  at: (host, page) => at(host, page),
+  // pay.docs shares a process with the page, pay.shop has its own.
+  hosts: {
+    page: "docs.localhost",
+    other: "shop.localhost",
+    blocked: ["pay.docs.localhost", "pay.shop.localhost"],
+  },
+});
+
 let base = "";
 let closedPort = 0;
 
@@ -506,11 +549,11 @@ async function runCase(name) {
   const call = async (args) =>
     (await driver.call("computer_browser", args)).structuredContent;
   const open = (page) => call({ action: "open", url: `${base}${page}` });
-  // Blocks one site, as a person does in Settings.
-  const protect = () => {
+  // Blocks sites, as a person does in Settings.
+  const protect = (sites = ["bank.localhost"]) => {
     const policy = new ComputerLocalPolicy({ userDataDir: fs.mkdtempSync(path.join(userData, "policy-")) });
     policy.setBrowserControlEnabled(true);
-    policy.addDeniedOrigin("bank.localhost");
+    for (const site of sites) policy.addDeniedOrigin(site);
     driver.localPolicy = policy;
   };
   let timer;
@@ -518,7 +561,7 @@ async function runCase(name) {
     const result = await Promise.race([
       cases[name]({ call, open, protect, runtime, driver }),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("The browser froze.")), CASE_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("The browser froze.")), name === "randomLayouts" ? LAYOUTS_TIMEOUT_MS : CASE_TIMEOUT_MS);
       }),
     ]);
     console.log(RESULT_PREFIX + JSON.stringify({ name, result }));

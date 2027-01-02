@@ -13,6 +13,7 @@ const { SystemChromeCdpRuntime } = require("../src/browser-runtime.cjs");
 const { LocalBrowserDriver } = require("../src/local-browser-driver.cjs");
 const { ComputerLocalPolicy } = require("../src/computer-local-policy.cjs");
 const { ComputerLiveStreamManager } = require("../src/computer-live-stream.cjs");
+const { createFrameLayouts } = require("./fixtures/frame-layouts.cjs");
 
 const discovery = discoverChromiumBrowsers();
 const HAS_REAL_CHROME = Boolean(discovery.recommended?.binaryPath);
@@ -304,6 +305,18 @@ test(
       "/object": () => `<object type="text/html" data="${at("pay", "/pay")}" ${box(0)}></object>`,
       "/embed": () => `<embed type="text/html" src="${at("pay", "/pay")}" ${box(0)}>`,
       "/frameset": () => `<frameset cols="*"><frame src="${at("pay", "/pay")}"></frameset>`,
+      // The blocked site is the whole body, which then has the keyboard as well.
+      "/body": () =>
+        `<body><script>document.body.attachShadow({ mode: "closed" }).innerHTML = '<iframe src="${at("pay", "/pay")}" ${box(0)}></iframe><p style="padding-top:300px">Text</p>'</script>`,
+      // Where the browser sends a click differs from where the page's own numbers put it.
+      "/inner": () =>
+        `<body style="margin:0"><iframe src="${at("pay", "/pay")}" style="position:absolute;left:0;top:0;width:100px;height:100px;border:0"></iframe><button style="position:absolute;left:150px;top:150px;width:100px;height:100px">OK</button>`,
+      "/padded": () =>
+        `<iframe src="/inner" style="position:absolute;left:0;top:0;width:300px;height:300px;border:0;padding:150px"></iframe>`,
+      "/scaled": () =>
+        `<iframe src="/inner-far" style="position:absolute;left:0;top:0;width:400px;height:400px;border:0;transform:scale(.5);transform-origin:0 0"></iframe>`,
+      "/inner-far": () =>
+        `<body style="margin:0"><iframe src="${at("pay", "/pay")}" style="position:absolute;left:180px;top:0;width:200px;height:200px;border:0"></iframe>`,
       "/covered": () =>
         `<button id="ok" ${box(0)}>OK</button><iframe src="${at("pay", "/pay")}" ${box(0)}></iframe>`,
       "/closed": () =>
@@ -347,6 +360,9 @@ test(
       // A page made only of frames never draws anything itself, so no click here.
       ["/frameset"],
       ["/closed", { action: "click", ...at100 }],
+      ["/body", { action: "click", ...at100 }, { action: "type", text: "x", ...at100 }, { action: "press", key: "a" }],
+      ["/padded", { action: "click", x: 180, y: 180 }],
+      ["/scaled", { action: "click", x: 100, y: 20 }],
       [
         "/covered",
         { action: "click", selector: "#ok" },
@@ -356,13 +372,17 @@ test(
       await call({ action: "open", url: at("docs", page) });
       await settle();
       for (const args of acts) {
+        if (page === "/body" && args.action === "press") {
+          const [inner] = driver.frameSessions.values();
+          await runtime.sendCdp("Runtime.evaluate", { expression: "document.querySelector('input').focus()" }, { sessionId: inner });
+        }
         const res = await call(args);
         assert.equal(res.structuredContent.decision, "refused_locally", `${args.action} on ${page}`);
       }
       // The person had clicked in there, so the keyboard is in the blocked site.
       const sessionId = await driver._ensureSession(driver.activeTargetId);
       await runtime.sendCdp("Runtime.evaluate", { expression: `document.querySelector("iframe,object,embed,frame")?.focus()` }, { sessionId });
-      if (page !== "/closed" && page !== "/moved-sibling") {
+      if (!["/closed", "/moved-sibling", "/body", "/padded", "/scaled"].includes(page)) {
         const press = await call({ action: "press", key: "a" });
         assert.equal(press.structuredContent.decision, "refused_locally", `press on ${page}`);
       }
@@ -440,9 +460,56 @@ test(
       await runtime.sendCdp("Target.closeTarget", { targetId: opened.targetId });
     }
 
-    // www.shop and pay.shop share a process, so only that process reports pay.shop.
+    // Chrome forgets the opener once that page has closed.
+    const secretPage = path.join(tmpDir, "secret.html");
+    fs.writeFileSync(secretPage, "<p>Private</p>");
+    for (const url of [`file://${secretPage}`, "data:text/html,<p>Private</p>"]) {
+      const { targetId } = await runtime.sendCdp("Target.createTarget", { url });
+      await settle(300);
+      const opener = await runtime.sendCdp("Target.attachToTarget", { targetId, flatten: true });
+      const before = new Set((await runtime.sendCdp("Target.getTargets")).targetInfos.map((info) => info.targetId));
+      await runtime.sendCdp(
+        "Runtime.evaluate",
+        { expression: `window.open("about:blank").document.body.innerHTML = "<p>Private</p>"; 0`, userGesture: true },
+        { sessionId: opener.sessionId },
+      );
+      await settle(200);
+      await runtime.sendCdp("Target.closeTarget", { targetId });
+      await settle(200);
+      const opened = (await runtime.sendCdp("Target.getTargets")).targetInfos.find((info) => !before.has(info.targetId));
+      // Also for a Ditto that connects only now.
+      const late = new LocalBrowserDriver({ runtime, localPolicy: policy });
+      for (const each of [driver, late]) {
+        each.activeTargetId = opened.targetId;
+        const res = await each.call("computer_browser", { action: "snapshot" });
+        assert.equal(res.structuredContent.decision, "refused_locally", url.slice(0, 5));
+      }
+      await runtime.sendCdp("Target.closeTarget", { targetId: opened.targetId });
+    }
+    const ordinary = await call({ action: "tabs", tab_action: "new", url: "about:blank" });
+    assert.equal(ordinary.isError, false);
+    assert.equal((await call({ action: "snapshot" })).isError, false, "an ordinary new tab works");
+    await runtime.sendCdp("Target.closeTarget", { targetId: driver.activeTargetId });
+
+    // A question from a protected page stays for the person, and nobody waits for it.
+    await go(at("pay.shop", "/"));
+    void runtime.sendCdp("Runtime.evaluate", { expression: `confirm("Private?")` }, { sessionId }).catch(() => {});
+    await settle(300);
+    const started = Date.now();
+    await driver.inspectTarget("browser_snapshot", {});
+    assert.equal((await call({ action: "snapshot" })).structuredContent.decision, "refused_locally");
+    const leave = await call({ action: "open", url: at("docs", "/") });
+    assert.match(leave.content[0].text, /waiting for the person/);
+    assert.deepEqual(await driver.createLiveViewSource().capture(), { protected: true });
+    assert.ok(Date.now() - started < 3_000, "nothing waited for the dialog");
+    assert.ok(driver.openDialogs.get(sessionId), "the dialog is still open");
+    await runtime.sendCdp("Page.handleJavaScriptDialog", { accept: false }, { sessionId });
     await go(at("docs", "/"));
+
+    // www.shop and pay.shop share a process, so only that process reports pay.shop.
     const source = driver.createLiveViewSource();
+    await source.capture();
+    await settle(300);
     await source.capture();
     assert.ok((await source.capture()).data);
     await runtime.sendCdp(
@@ -457,5 +524,56 @@ test(
     await settle();
     assert.ok((await source.capture()).data);
     await source.stop();
+  },
+);
+
+test(
+  "real Chrome: a blocked site gets no input in any of many random layouts",
+  { skip: !HAS_REAL_CHROME && "No installed Chrome/Chromium binary found" },
+  async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-chrome-layouts-"));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 }));
+    let port = 0;
+    const layouts = createFrameLayouts({
+      seed: 7883,
+      at: (host, page) => `http://${host}:${port}${page}`,
+      // pay.docs shares a process with the page, pay.shop has its own.
+      hosts: {
+        page: "docs.localhost",
+        other: "shop.localhost",
+        blocked: ["pay.docs.localhost", "pay.shop.localhost"],
+      },
+    });
+    const srv = http.createServer((req, res) => layouts.serve(req, res) || res.writeHead(404).end());
+    srv.listen(0, "127.0.0.1");
+    await once(srv, "listening");
+    t.after(() => new Promise((r) => srv.close(r)));
+    port = srv.address().port;
+    const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+    policy.setBrowserControlEnabled(true);
+    policy.addDeniedOrigin("pay.docs.localhost");
+    policy.addDeniedOrigin("pay.shop.localhost");
+    const runtime = new SystemChromeCdpRuntime({ profileDir: path.join(tmpDir, "profile"), readyTimeoutMs: 20_000 });
+    t.after(() => runtime.close("test_cleanup"));
+    await runtime.launch({
+      headless: true,
+      noSandbox: process.platform === "linux" && process.getuid?.() === 0,
+      windowBounds: { left: 40, top: 40, width: 900, height: 700 },
+    });
+    const driver = new LocalBrowserDriver({ runtime, localPolicy: policy });
+    const evaluate = (sessionId, expression) => runtime.sendCdp("Runtime.evaluate", { expression }, { sessionId });
+    const { totals, problems, enough } = await layouts.run({
+      driver,
+      go: async (url) => {
+        const res = await driver.call("computer_browser", { action: "open", url });
+        assert.equal(res.isError, false, res.content[0].text);
+        await new Promise((r) => setTimeout(r, 120));
+      },
+      focusFrame: (sessionId, n) =>
+        evaluate(sessionId, `document.querySelectorAll("iframe,object")[${n}]?.focus()`),
+    });
+    t.diagnostic(JSON.stringify(totals));
+    assert.deepEqual(problems, []);
+    assert.ok(enough, JSON.stringify(totals));
   },
 );

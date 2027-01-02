@@ -100,11 +100,13 @@ const DEFAULT_ALLOWED_CDP_METHODS = Object.freeze(
     "DOM.focus",
     "DOM.getBoxModel",
     "DOM.getDocument",
+    "DOM.getNodeForLocation",
     "DOM.querySelector",
     "DOM.querySelectorAll",
     "DOM.resolveNode",
     "DOM.setFileInputFiles",
     "Emulation.setDeviceMetricsOverride",
+    "Emulation.setFocusEmulationEnabled",
     "Emulation.setUserAgentOverride",
     "Input.dispatchKeyEvent",
     "Input.dispatchMouseEvent",
@@ -1546,7 +1548,12 @@ class ElectronBrowserRuntime {
   }
 
   /** Sends one debugger command that always settles: result, timeout, crash or closed tab. */
-  async _sendDebuggerCommand(entry, method, params, timeoutMs) {
+  _sendDebuggerCommand(entry, method, params, timeoutMs) {
+    return this._withTimeout(entry, [method, params], timeoutMs);
+  }
+
+  async _withTimeout(entry, command, timeoutMs) {
+    const [method] = command;
     let timer;
     let rejectPending;
     const interrupted = new Promise((_, reject) => {
@@ -1559,7 +1566,7 @@ class ElectronBrowserRuntime {
     entry.pendingRejects.add(rejectPending);
     try {
       return await Promise.race([
-        entry.webContents.debugger.sendCommand(method, params),
+        entry.webContents.debugger.sendCommand(...command),
         interrupted,
       ]);
     } finally {
@@ -1596,7 +1603,11 @@ class ElectronBrowserRuntime {
     }
     entry.debuggerAttached = true;
 
-    entry.messageHandler = (_event, method, params) => {
+    entry.followsFrames = false;
+    entry.followingFrames = new Set();
+    entry.frameTargets = new Map(); // sessionId of a frame in its own process -> ID of the frame around it
+    entry.messageHandler = (_event, method, params, frameSessionId) => {
+      if (this._handleFrameMessage(entry, method, params, frameSessionId)) return;
       // Relay events to every session attached to this target (plus empty sessionId fallback).
       let matched = false;
       for (const [sessionId, mappedTargetId] of this.sessions.entries()) {
@@ -1803,19 +1814,93 @@ class ElectronBrowserRuntime {
 
   _listFrames(webContents) {
     const listed = [];
-    const add = (frame, path) => {
+    const add = (frame) => {
       listed.push({
         url: String(frame.url || ""),
         name: String(frame.name || ""),
         securityOrigin: String(frame.origin || ""),
         processId: frame.processId,
         routingId: frame.routingId,
-        path, // its position among the frames of each page around it
       });
-      (frame.frames || []).forEach((inner, i) => add(inner, [...path, i]));
+      for (const inner of frame.frames || []) add(inner);
     };
-    if (webContents?.mainFrame) add(webContents.mainFrame, []);
+    if (webContents?.mainFrame) add(webContents.mainFrame);
     return listed;
+  }
+
+  /**
+   * The frame tree of each process that draws part of a tab, with the IDs that
+   * CDP uses for frames. `listFrames` knows better which site a frame belongs
+   * to, but not its ID.
+   */
+  async readFrameTrees(targetId) {
+    const entry = this.targets.get(targetId);
+    if (!entry) throw new Error("This browser tab was closed.");
+    await this._ensureDebuggerAttached(entry);
+    if (!entry.followsFrames) {
+      entry.followsFrames = true;
+      this._followFrames(entry);
+    }
+    // A frame can bring frames of its own.
+    while (entry.followingFrames.size > 0) await Promise.all(entry.followingFrames);
+    const read = async (sessionId, parentId) => {
+      try {
+        const { frameTree } = await this._sendToFrame(entry, sessionId, "Page.getFrameTree");
+        return { frameTree, parentId, sessionId };
+      } catch (err) {
+        if (!sessionId || !/session with given id not found/i.test(err.message)) throw err;
+        entry.frameTargets.delete(sessionId); // It went away with the frame around it.
+        return null;
+      }
+    };
+    const trees = await Promise.all([
+      read("", ""),
+      ...[...entry.frameTargets].map(([sessionId, parentId]) => read(sessionId, parentId)),
+    ]);
+    return trees.filter(Boolean);
+  }
+
+  /** Runs a script in a frame from `readFrameTrees`, apart from the page's own scripts. */
+  async evaluateInFrame(targetId, { id, sessionId }, expression) {
+    const entry = this.targets.get(targetId);
+    if (!entry) throw new Error("This browser tab was closed.");
+    const world = await this._sendToFrame(entry, sessionId, "Page.createIsolatedWorld", {
+      frameId: id,
+      worldName: "ditto-policy-probe",
+    });
+    const { result } = await this._sendToFrame(entry, sessionId, "Runtime.evaluate", {
+      expression,
+      contextId: world.executionContextId,
+      returnByValue: true,
+    });
+    return result.value;
+  }
+
+  _sendToFrame(entry, sessionId, method, params = {}) {
+    const command = [method, params, ...(sessionId ? [sessionId] : [])];
+    return this._withTimeout(entry, command, this.cdpTimeoutMs || DEFAULT_CDP_TIMEOUT_MS);
+  }
+
+  _followFrames(entry, sessionId = "") {
+    const params = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
+    const following = entry.webContents.debugger
+      .sendCommand("Target.setAutoAttach", params, ...(sessionId ? [sessionId] : []))
+      .catch(() => {})
+      .then(() => entry.followingFrames.delete(following));
+    entry.followingFrames.add(following);
+  }
+
+  /** True for messages about, or from, a frame in its own process. They are not the tab's. */
+  _handleFrameMessage(entry, method, params, frameSessionId) {
+    if (method === "Target.attachedToTarget") {
+      if (params.targetInfo?.type === "iframe") {
+        entry.frameTargets.set(params.sessionId, params.targetInfo.parentFrameId || "");
+        this._followFrames(entry, params.sessionId);
+      }
+      return true;
+    }
+    if (method === "Target.detachedFromTarget") return entry.frameTargets.delete(params.sessionId) || true;
+    return Boolean(frameSessionId);
   }
 
   /**
@@ -1838,17 +1923,17 @@ class ElectronBrowserRuntime {
       // The tab is already gone.
     }
     const [page = "", ...embedded] = sites;
-    if (!page) {
-      const decision = check(url);
-      const stricter = (settings.getSettings?.().sitePermissions || []).some(
-        (rule) => strictness[rule.downloads] > strictness[decision],
-      );
-      return { decision: stricter ? "ask" : decision, url };
-    }
-    const strictest = embedded
-      .filter((site) => site && settings.resolveSitePermissions?.(site).matchedPattern !== "default")
-      .reduce((found, site) => (strictness[check(site)] > strictness[check(found)] ? site : found), page);
-    return { decision: check(strictest), url: strictest };
+    const strictestOf = (addresses, first) =>
+      addresses.reduce((found, next) => (strictness[check(next)] > strictness[check(found)] ? next : found), first);
+    const ruled = embedded.filter(
+      (site) => site && settings.resolveSitePermissions?.(site).matchedPattern !== "default",
+    );
+    const strictest = strictestOf(ruled, page || url);
+    const decision = check(strictest);
+    const passesOver = (rule) => strictness[rule.downloads] > strictness[decision];
+    if (!page && decision === "allow" && (settings.getSettings?.().sitePermissions || []).some(passesOver))
+      return { decision: "ask", url };
+    return { decision, url: strictest };
   }
 
   _targetInfo(entry) {

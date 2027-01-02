@@ -64,13 +64,17 @@ const EXPECTED = {
   },
   frameOwners: { url: "about:blank", owner: "bank.localhost" },
   blockedInput: {
+    firstKey: ["denied_locally"],
     nested: ["denied_locally"],
     moved: ["denied_locally"],
     object: ["denied_locally"],
     covered: ["denied_locally"],
     closed: ["denied_locally"],
+    body: ["denied_locally"],
+    padded: ["denied_locally"],
     ad: true,
   },
+  randomLayouts: { problems: [], enough: true },
   removedFrame: { unnoticed: "waiting", during: "protected", removed: "waiting", after: "shown" },
   afterProtected: { pictures: ["shown", "shown", "shown", "shown"] },
   alert: {
@@ -129,7 +133,7 @@ test("Ditto Browser handles pages that used to break it", { skip: !process.env.C
     DITTO_TEST_ELECTRON_MODULES: productionModules(),
   };
   delete env.ELECTRON_RUN_AS_NODE;
-  const run = spawnSync(electron, args, { env, encoding: "utf8", timeout: 150_000 });
+  const run = spawnSync(electron, args, { env, encoding: "utf8", timeout: 240_000 });
   const ending = `Electron ended with ${run.error?.message || `exit code ${run.status}`}:\n${(run.stderr || "").slice(-2_000)}`;
   const results = new Map(
     (run.stdout || "")

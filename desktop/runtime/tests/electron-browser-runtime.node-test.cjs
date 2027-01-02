@@ -957,6 +957,8 @@ test("Downloads without a web address follow the rule of the site they came from
 
   // Nobody knows where these came from, and some site has a stricter rule.
   asked.length = 0;
+  assert.equal(await download(data, frame("about:blank", "null"), bank()), true, "the strictest rule wins");
+  assert.deepEqual(asked, []);
   await download(data, null);
   await download("blob:null/1f0c", null);
   await download(data, frame("about:blank", "null"));
