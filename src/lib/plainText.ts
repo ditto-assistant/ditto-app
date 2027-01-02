@@ -25,7 +25,7 @@ function unusedMark(text: string): string | null {
 
 /** Headings without closing punctuation, which introduce what follows them. */
 const OPEN_HEADING =
-  /^([ \t]{0,3}#{1,6}[ \t]+.*?[^\s.!?:;,…。！？：；，、#])[ \t#]*$/gm
+  /^([ \t]{0,3}#{1,6}[ \t]+.*?[^\s.!?:;,…。！？：；，、])(?:[ \t]+#+)?[ \t]*$/gm
 
 const TABLE_RULE = /^(?=.*-)[\s|:-]+$/
 
@@ -125,5 +125,7 @@ function toPlainText(
   const last = cut.charCodeAt(cut.length - 1)
   if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1)
   const space = cut.lastIndexOf(" ")
-  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`
+  const whole = space > max * 0.6 ? cut.slice(0, space) : cut
+  // Nor on a separator with nothing after it.
+  return `${whole.replace(/[\s·]+$/, "")}…`
 }

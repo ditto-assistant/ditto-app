@@ -638,6 +638,17 @@ describe("a step preview's separators", () => {
     expect(outputPreview("- one")).toBe("one")
   })
 
+  it("keeps a # that belongs to a heading, and drops closing ones", () => {
+    expect(outputPreview("## Learning C#\n\nDay one")).toBe(
+      "Learning C#: Day one"
+    )
+    expect(outputPreview("## Plan ##\n\nDay one")).toBe("Plan: Day one")
+  })
+
+  it("never ends on a separator when cut", () => {
+    expect(outputPreview("- one two\n- three four", 12)).toBe("one two…")
+  })
+
   it("leaves out a table's rule and keeps math in one piece", () => {
     expect(outputPreview("| A | B |\n|---|:-:|\n| 1 | 2 |")).toBe(
       "| A | B | · | 1 | 2 |"
