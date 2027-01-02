@@ -37,10 +37,9 @@ import { msg, useT } from "@/i18n"
 import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { isConnectionError } from "@/lib/errors"
 import { fileFolder } from "@/lib/filePreferences"
-import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
-import { focusRowOrBeside } from "./fileRowFocus"
+import { focusRowOrBeside, followRow } from "./fileRowFocus"
 import {
   copiedFile,
   copyFieldValue,
@@ -284,7 +283,7 @@ export default function SpaceFileDialog(props: {
             : t(msg("File moved"))
         )
         // The row leaves the list when it no longer matches the open folder.
-        holdFocusWhileDropped(focusRowOrBeside(props.trigger?.()))
+        followRow(focusRowOrBeside(props.trigger?.()))
         props.onClose()
       }
     } catch (e) {

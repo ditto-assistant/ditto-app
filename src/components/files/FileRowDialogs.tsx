@@ -5,6 +5,7 @@ import { previewTitle } from "@/components/files/filePreviewChrome"
 import {
   focusBesideRow,
   focusRowOrBeside,
+  followRow,
 } from "@/components/files/fileRowFocus"
 import {
   renamedFile,
@@ -89,7 +90,7 @@ export function FileRenameDialog(props: FileRowDialogProps) {
     track("files", { action: "rename", entry: "file_row_menu" })
     if (disposed) return
     // The new name can sort the row elsewhere while the dialog closes.
-    holdFocusWhileDropped(target)
+    followRow(target)
     props.onClose()
   }
 

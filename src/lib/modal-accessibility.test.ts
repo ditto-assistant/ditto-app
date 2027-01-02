@@ -3,6 +3,7 @@ import {
   activateModalFocusTrap,
   cancelPendingModalFocusRestore,
   getModalReturnFocusDefault,
+  followFocusAfterModalClose,
   lockAppRootForModal,
   restoreFocusAfterModalClose,
 } from "./modal-accessibility"
@@ -545,6 +546,51 @@ describe("modal-accessibility", () => {
 
     expect(scrollState.scrollTop).toBe(320)
   })
+
+  // DITTO-5385: a renamed file's row moved up while its dialog closed, and the
+  // list was scrolled back to where the row used to be.
+  it.each([
+    ["out of view", -900, 0],
+    ["still in view", 200, 320],
+  ])(
+    "follows a focused target that is %s after the modal closes",
+    (_, top, expected) => {
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+        (callback) => {
+          setTimeout(() => callback(performance.now()), 0)
+          return 1
+        }
+      )
+      const appRoot = document.createElement("div")
+      const scrollable = document.createElement("div")
+      scrollable.className = "settings-surface-scroll overflow-y-auto"
+      const row = document.createElement("button")
+      scrollable.append(row)
+      appRoot.append(scrollable)
+      document.body.append(appRoot)
+      scrollable.scrollTop = 320
+      vi.spyOn(scrollable, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 400, 600)
+      )
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, top, 40, 40)
+      )
+      row.scrollIntoView = vi.fn(() => {
+        scrollable.scrollTop = 0
+      })
+
+      const releaseBackgroundLock = lockAppRootForModal()
+      followFocusAfterModalClose(() => row)
+      releaseBackgroundLock()
+      // Nothing to follow until the row has focus.
+      expect(scrollable.scrollTop).toBe(320)
+
+      row.focus()
+      for (let frame = 0; frame < 8; frame++) vi.runOnlyPendingTimers()
+      expect(scrollable.scrollTop).toBe(expected)
+      expect(row.scrollIntoView).toHaveBeenCalledTimes(expected ? 0 : 1)
+    }
+  )
 
   it("leaves the chat feed to its own scroll controller", () => {
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {

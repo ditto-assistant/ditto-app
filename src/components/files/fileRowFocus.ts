@@ -1,3 +1,6 @@
+import { followFocusAfterModalClose } from "@/lib/modal-accessibility"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
+
 const rowMenu = (key: string | null | undefined) =>
   key
     ? document.querySelector<HTMLElement>(
@@ -38,4 +41,13 @@ export function focusRowOrBeside(
   const beside = focusBesideRow(trigger)
   return () =>
     rowMenu(key) || (!key && trigger?.isConnected ? trigger : beside())
+}
+
+/**
+ * Keeps focus, and the view, on a row that may move while its dialog closes.
+ * Takes a target from above; call it right before closing.
+ */
+export function followRow(target: () => HTMLElement | null): void {
+  followFocusAfterModalClose(target)
+  holdFocusWhileDropped(target)
 }
