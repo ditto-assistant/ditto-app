@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer feedback when you take action",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when a task action is underway",
+          "description": "A single press now triggers a delete only once, and banners and to-do links show when they’re working so you know your action was received."
+        }
+      ]
+    }
+  ]
+}

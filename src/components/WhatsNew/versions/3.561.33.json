@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open agent menus with the keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open an agent menu with Shift+F10",
+          "description": "You can now press Shift+F10 to open an expanded agent’s menu in the sidebar, making its actions available without a mouse."
+        }
+      ]
+    }
+  ]
+}
