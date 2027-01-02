@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Run and review workflows more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Start one run with one press",
+          "description": "A single press of Run now starts just one workflow run, helping prevent accidental duplicate runs."
+        },
+        {
+          "type": "improved",
+          "title": "See when archived workflows load",
+          "description": "Archived workflows now show when their details are loading and let you know if they can’t be loaded."
+        }
+      ]
+    }
+  ]
+}

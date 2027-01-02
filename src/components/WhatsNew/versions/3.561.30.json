@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate model choices with the keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Move through the model menu accessibly",
+          "description": "You can now navigate the model menu with the keyboard, and Fusion gets a clear screen-reader label when you select it."
+        }
+      ]
+    }
+  ]
+}

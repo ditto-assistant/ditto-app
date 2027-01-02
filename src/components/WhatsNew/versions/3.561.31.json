@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Tell attached memories apart",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See dates for memories with the same name",
+          "description": "When attached memories share a name, their dates now help you identify the one you want."
+        }
+      ]
+    }
+  ]
+}
