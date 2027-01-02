@@ -176,6 +176,7 @@ vi.mock("@/hooks/useThreads", () => ({
     sidebarAgents: () => mockSidebarAgents,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
+    editingLoad: () => null,
     activeThreadId: () => mockActiveThreadId,
     setActiveThreadId: (id: string | null) => {
       mockActiveThreadId = id
@@ -1630,7 +1631,11 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
     const save = screen.getByRole("button", { name: "Save changes" })
     expect(save).toBeDisabled()
-    fireEvent.click(screen.getByRole("button", { name: "Pick a model" }))
+    fireEvent.click(
+      await vi.waitFor(() =>
+        screen.getByRole("button", { name: "Pick a model" })
+      )
+    )
     flush()
     expect(save).toBeEnabled()
     expect(mockSaveModel).not.toHaveBeenCalled()
@@ -1724,7 +1729,7 @@ describe("NewThreadModal", () => {
     expect(save).not.toBeDisabled()
   })
 
-  it("shows the agent's model and space only when editing an existing agent", () => {
+  it("shows the agent's model and space only when editing an existing agent", async () => {
     mockOpeningContext = "agent"
     mockKgID = "app_1_owner"
     const created = render(() => <NewThreadModal />)
@@ -1733,9 +1738,9 @@ describe("NewThreadModal", () => {
 
     mockEditingSession = editableAgent()
     const edited = render(() => <NewThreadModal />)
-    expect(screen.getByTestId("agent-model-field")).toHaveTextContent(
-      "research-main|app_1_owner"
-    )
+    expect(
+      await vi.waitFor(() => screen.getByTestId("agent-model-field"))
+    ).toHaveTextContent("research-main|app_1_owner")
     // Publishing addresses the agent, not its main thread (DITTO-2182).
     expect(screen.getByTestId("agent-publish-section")).toHaveTextContent(
       "research-agent"
@@ -1749,6 +1754,9 @@ describe("NewThreadModal", () => {
     // An unresolved space must not fall back to Main's agent.
     mockKgID = undefined
     render(() => <NewThreadModal />)
+    // Past the first paint, when the field would show.
+    vi.advanceTimersByTime(3000)
+    flush()
     expect(screen.queryByTestId("agent-model-field")).not.toBeInTheDocument()
   })
 
@@ -2087,9 +2095,13 @@ describe("NewThreadModal", () => {
       provider: "claude-code",
     })
     render(() => <NewThreadModal />)
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "context owned by another member"
-    )
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((status) =>
+          status.textContent?.includes("context owned by another member")
+        )
+    ).toBe(true)
     expect(
       screen.queryByPlaceholderText("Search subjects or memories...")
     ).not.toBeInTheDocument()

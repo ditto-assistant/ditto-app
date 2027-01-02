@@ -12,7 +12,15 @@ import {
   Trash2,
   Volume2,
 } from "lucide-solid"
-import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
+import {
+  createEffect,
+  flush,
+  getOwner,
+  latest,
+  onCleanup,
+  runWithOwner,
+  untrack,
+} from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
   setConnectorThreadMemorySaving,
@@ -54,7 +62,11 @@ import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
+import {
+  type EditingLoad,
+  isSupersededPinError,
+  useThreads,
+} from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { countRepeatedNames } from "@/lib/attachmentRemoval"
@@ -126,12 +138,15 @@ export function useSidebarContextMenus() {
   }
 
   let editRequest: AbortController | undefined
+  let closeEditLoad: (() => void) | undefined
   let stopAgentMoveFocus: (() => void) | undefined
   let disposed = false
 
   const cancelEditAgent = () => {
     editRequest?.abort()
     editRequest = undefined
+    closeEditLoad?.()
+    closeEditLoad = undefined
   }
   onCleanup(() => {
     disposed = true
@@ -209,61 +224,86 @@ export function useSidebarContextMenus() {
     const threadId = agent.mainThreadId || agentId
     if (!principal || graph === undefined || !threadId) return
     cancelEditAgent()
-    const controller = new AbortController()
-    editRequest = controller
-    try {
-      const params = new URLSearchParams()
-      if (graph) params.set("kg", graph)
-      const qs = params.toString()
-      const session = await fetchDittoAPIOrThrow(
-        `/api/v3/users/${encodeURIComponent(principal.uid)}/sessions/${encodeURIComponent(threadId)}${qs ? `?${qs}` : ""}`,
-        SessionSchema,
-        { signal: controller.signal, user: principal }
-      )
-      if (
-        disposed ||
-        controller.signal.aborted ||
-        editRequest !== controller ||
-        deps.auth.user()?.uid !== principal.uid ||
-        deps.activeKgID() !== graph
-      ) {
-        return
-      }
-      const resolvedMainAlias =
-        threadId === "main" &&
-        agentId === "main" &&
-        isCanonicalSpaceMainSession(session, graph)
-      if (
-        (session.id !== threadId && !resolvedMainAlias) ||
-        (graph &&
-          threadId === `main:${graph}` &&
-          !isCanonicalSpaceMainSession(session, graph)) ||
-        !isMainThread(session) ||
-        (session.agentId && session.agentId !== agentId && !resolvedMainAlias)
-      ) {
-        throw new Error("The Ditto configuration could not be loaded")
-      }
-      deps.threads.registerThreadMetadata(session)
-      const trimmed = displayName.trim()
-      deps.threads.setEditingSession(
-        trimmed ? { ...session, title: trimmed } : session
-      )
-      deps.modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
-    } catch {
-      if (
-        !disposed &&
-        !controller.signal.aborted &&
-        editRequest === controller
-      ) {
-        toast.error(
-          t(msg("Could not load this agent’s configuration. Please try again."))
+    // Open at once: on a slow connection the read below takes seconds
+    // (DITTO-5379). Nothing can be edited or saved until it answers.
+    let shown: EditingLoad | undefined
+    // `latest`: a held refetch must not make this window look taken over.
+    const isShown = () =>
+      untrack(() => latest(deps.threads.editingLoad)) === shown
+    const show = (failed: boolean) => {
+      shown = { failed, retry: () => void load(), cancel: cancelEditAgent }
+      deps.threads.setEditingLoad(shown)
+      flush()
+    }
+    closeEditLoad = () => {
+      // Another form may have taken the window over.
+      if (!isShown()) return
+      deps.modal.createCloseHandler(ModalId.newThread)()
+      deps.threads.setEditingLoad(null)
+    }
+    const load = async () => {
+      editRequest?.abort()
+      const controller = new AbortController()
+      editRequest = controller
+      show(false)
+      try {
+        const params = new URLSearchParams()
+        if (graph) params.set("kg", graph)
+        const qs = params.toString()
+        const session = await fetchDittoAPIOrThrow(
+          `/api/v3/users/${encodeURIComponent(principal.uid)}/sessions/${encodeURIComponent(threadId)}${qs ? `?${qs}` : ""}`,
+          SessionSchema,
+          { signal: controller.signal, user: principal }
         )
-      }
-    } finally {
-      if (editRequest === controller) {
-        editRequest = undefined
+        if (
+          disposed ||
+          controller.signal.aborted ||
+          editRequest !== controller ||
+          deps.auth.user()?.uid !== principal.uid ||
+          deps.activeKgID() !== graph ||
+          !isShown()
+        ) {
+          return
+        }
+        const resolvedMainAlias =
+          threadId === "main" &&
+          agentId === "main" &&
+          isCanonicalSpaceMainSession(session, graph)
+        if (
+          (session.id !== threadId && !resolvedMainAlias) ||
+          (graph &&
+            threadId === `main:${graph}` &&
+            !isCanonicalSpaceMainSession(session, graph)) ||
+          !isMainThread(session) ||
+          (session.agentId && session.agentId !== agentId && !resolvedMainAlias)
+        ) {
+          throw new Error("The Ditto configuration could not be loaded")
+        }
+        deps.threads.registerThreadMetadata(session)
+        const trimmed = displayName.trim()
+        deps.threads.setEditingSession(
+          trimmed ? { ...session, title: trimmed } : session
+        )
+        closeEditLoad = undefined
+      } catch {
+        if (
+          !disposed &&
+          !controller.signal.aborted &&
+          editRequest === controller &&
+          isShown()
+        ) {
+          show(true)
+        }
+      } finally {
+        if (editRequest === controller) {
+          editRequest = undefined
+        }
       }
     }
+    deps.threads.setEditingSession(null)
+    const loading = load()
+    deps.modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
+    await loading
   }
 
   const memorySavingSeq = new Map<string, number>()

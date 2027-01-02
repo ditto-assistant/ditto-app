@@ -57,7 +57,7 @@ import {
   hasActiveModalRoot,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import { useThreads } from "@/hooks/useThreads"
+import { type EditingLoad, useThreads } from "@/hooks/useThreads"
 import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
@@ -176,7 +176,101 @@ const isWriting = () => {
 const NAME_CLEARANCE_PX = 12
 const NAME_REVEAL_ENDS = ["pointerdown", "keydown", "wheel"] as const
 
+/** Edit agent before the agent has loaded (DITTO-5379). */
+function EditingLoadView(props: { load: EditingLoad }) {
+  const t = useT()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  let cancelButton: HTMLButtonElement | undefined
+  const close = () => props.load.cancel()
+  return (
+    <Modal
+      id={ModalId.newThread}
+      title={t(msg("Edit agent"))}
+      initialSize={{ width: 680, height: 780 }}
+      fixedCentered={untrack(isWidescreen)}
+      onRequestClose={close}
+    >
+      <div class="flex h-full min-h-0 flex-col">
+        <div class="min-h-0 flex-1 overflow-hidden p-5 sm:p-6">
+          <Show
+            when={props.load.failed}
+            fallback={
+              <div class="space-y-6">
+                <p role="status" class="text-sm text-muted-foreground">
+                  <T>Loading…</T>
+                </p>
+                <Skeleton class="h-28 w-full rounded-2xl" />
+                <Skeleton class="h-12 w-full rounded-xl" />
+                <Skeleton class="h-24 w-full rounded-xl" />
+              </div>
+            }
+          >
+            <p role="alert" class="text-sm text-destructive">
+              {t(
+                msg(
+                  "Could not load this agent’s configuration. Please try again."
+                )
+              )}
+            </p>
+          </Show>
+        </div>
+        <div
+          data-slot="dialog-footer"
+          class="flex shrink-0 gap-3 border-t border-border bg-background px-5 py-4 sm:px-6"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-12 px-5"
+            ref={(button) => {
+              cancelButton = button
+            }}
+            onClick={close}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Show when={props.load.failed}>
+            <Button
+              type="button"
+              class="min-h-12 px-5"
+              onClick={() => {
+                // This button goes away while it loads again.
+                cancelButton?.focus()
+                props.load.retry()
+              }}
+            >
+              <T>Try again</T>
+            </Button>
+          </Show>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function RuntimeLoading() {
+  return (
+    <section class="space-y-3">
+      <h3 class="text-base font-semibold">
+        <T>Model &amp; space</T>
+      </h3>
+      <p class="text-sm text-muted-foreground" role="status">
+        <T>Loading this agent's model…</T>
+      </p>
+    </section>
+  )
+}
+
 export function NewThreadModal() {
+  const { editingLoad } = useThreads()
+  return (
+    <Show when={editingLoad()} fallback={<ThreadEditor />}>
+      {(load) => <EditingLoadView load={load()} />}
+    </Show>
+  )
+}
+
+function ThreadEditor() {
   const t = useT()
   const modal = useModal()
   const { requestConfirmation } = useConfirmationDialog()
@@ -1850,57 +1944,70 @@ export function NewThreadModal() {
                     }
                   }
                 )
+                // These refetch lists the sidebar already reads. Mounted with
+                // the form, they would hold it back until those answers land.
                 return (
-                  <>
-                    <AgentModelField
-                      threadId={session().id}
-                      kgId={activeKgID() ?? ""}
-                      leave={requestClose}
-                      onPendingChange={(save) => setSaveModel(() => save)}
-                      onMoved={() => {
-                        const movedAgentId =
-                          sessionAgentId(session()) || session().id
-                        const currentId = activeThreadId()
-                        const currentSession = currentId
-                          ? sessions().find((s) => s.id === currentId)
-                          : undefined
-                        const currentAgentId =
-                          currentSession?.agentId ??
-                          (currentId === lastActiveId
-                            ? lastActiveAgentId
-                            : undefined)
-                        if (
-                          currentId &&
-                          (currentId === session().id ||
-                            (!!movedAgentId &&
-                              (currentId === movedAgentId ||
-                                currentAgentId === movedAgentId)))
-                        ) {
-                          setActiveThreadId(null)
-                        }
-                        handleClose()
-                      }}
-                    />
+                  <Show when={afterFirstPaint()} fallback={<RuntimeLoading />}>
+                    {/* Each part waits for its own answers. Without a boundary
+                      here one slow read hides the whole window, which has no
+                      loading view above it (DITTO-5379). */}
+                    <Loading fallback={<RuntimeLoading />}>
+                      <AgentModelField
+                        threadId={session().id}
+                        kgId={activeKgID() ?? ""}
+                        leave={requestClose}
+                        onPendingChange={(save) => setSaveModel(() => save)}
+                        onMoved={() => {
+                          const movedAgentId =
+                            sessionAgentId(session()) || session().id
+                          const currentId = activeThreadId()
+                          const currentSession = currentId
+                            ? sessions().find((s) => s.id === currentId)
+                            : undefined
+                          const currentAgentId =
+                            currentSession?.agentId ??
+                            (currentId === lastActiveId
+                              ? lastActiveAgentId
+                              : undefined)
+                          if (
+                            currentId &&
+                            (currentId === session().id ||
+                              (!!movedAgentId &&
+                                (currentId === movedAgentId ||
+                                  currentAgentId === movedAgentId)))
+                          ) {
+                            setActiveThreadId(null)
+                          }
+                          handleClose()
+                        }}
+                      />
+                    </Loading>
                     {/* Publishing to anyone on Ditto with a fee per message
                       (DITTO-2182). Renders nothing unless the backend says
                       it is available for this account. */}
-                    <AgentPublishSection
-                      agentId={sessionAgentId(session())}
-                      leave={requestClose}
-                      onUnsavedChange={setPublishUnsaved}
-                    />
+                    <Loading fallback={null}>
+                      <AgentPublishSection
+                        agentId={sessionAgentId(session())}
+                        leave={requestClose}
+                        onUnsavedChange={setPublishUnsaved}
+                      />
+                    </Loading>
                     {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
                       Renders nothing unless the backend says it is available. */}
-                    <AgentEmailSection
-                      agentId={sessionAgentId(session())}
-                      leave={requestClose}
-                    />
+                    <Loading fallback={null}>
+                      <AgentEmailSection
+                        agentId={sessionAgentId(session())}
+                        leave={requestClose}
+                      />
+                    </Loading>
                     {/* Individual agent sharing with specific people (collab-shared-agent). */}
-                    <AgentSharingSection
-                      agentId={sessionAgentId(session())}
-                      kgId={activeKgID() ?? ""}
-                    />
-                  </>
+                    <Loading fallback={null}>
+                      <AgentSharingSection
+                        agentId={sessionAgentId(session())}
+                        kgId={activeKgID() ?? ""}
+                      />
+                    </Loading>
+                  </Show>
                 )
               }}
             </Show>

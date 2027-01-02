@@ -1,4 +1,4 @@
-import { createSignal, flush, Show } from "solid-js"
+import { createMemo, createSignal, flush, Show } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -9,6 +9,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
+import type { EditingLoad } from "@/hooks/useThreads"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 const [modalOpen, setModalOpen] = createSignal(false)
@@ -42,6 +43,7 @@ vi.mock("@/hooks/useThreads", () => ({
     updateThread: mockUpdateThread,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
+    editingLoad: () => editingLoad(),
     activeThreadId: () => "main",
     setActiveThreadId: vi.fn(),
     sessions: () => [],
@@ -96,8 +98,14 @@ vi.mock("@/hooks/useAgentTools", () => ({
 }))
 
 vi.mock("@/components/threads/AgentModelField", () => ({
-  AgentModelField: () => null,
+  AgentModelField: () => {
+    if (!modelNeverLoads) return null
+    const model = createMemo(() => new Promise<string>(() => {}))
+    return <p>{model()}</p>
+  },
 }))
+let modelNeverLoads = false
+const [editingLoad, setEditingLoad] = createSignal<EditingLoad | null>(null)
 vi.mock("@/components/agents/AgentPublishSection", () => ({
   AgentPublishSection: (props: {
     leave?: (open: () => void) => void
@@ -169,6 +177,8 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     mockSetEditingSession.mockReset()
     mockUpdateThread.mockReset()
     mockEditingSession = editSession
+    modelNeverLoads = false
+    setEditingLoad(null)
     setModalOpen(false)
     HTMLElement.prototype.getBoundingClientRect = function getRect() {
       const style = window.getComputedStyle(this)
@@ -242,6 +252,44 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
       await waitFor(() => expect(name).toHaveFocus())
     }
   )
+
+  it("shows the form while a part of it still loads (DITTO-5379)", async () => {
+    modelNeverLoads = true
+    mountWithOpener()
+    await screen.findByRole("dialog", { name: "Edit agent" })
+    expect(screen.getByRole("textbox", { name: "Agent name" })).toBeVisible()
+    expect(
+      await screen.findByRole("button", { name: "View plans" })
+    ).toBeVisible()
+    expect(screen.getByText("Loading this agent's model…")).toBeVisible()
+  })
+
+  it("opens before the agent has loaded, without anything to edit (DITTO-5379)", async () => {
+    const retry = vi.fn()
+    const cancel = vi.fn()
+    setEditingLoad({ failed: false, retry, cancel })
+    mountWithOpener()
+    await screen.findByRole("dialog", { name: "Edit agent" })
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…")
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull()
+
+    setEditingLoad({ failed: true, retry, cancel })
+    flush()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not load this agent’s configuration. Please try again."
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(retry).toHaveBeenCalledOnce()
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(cancel).toHaveBeenCalledOnce()
+
+    setEditingLoad(null)
+    flush()
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    await waitFor(() => expect(name).toHaveFocus())
+  })
 
   it("closes immediately on Escape when clean and returns focus to opener", async () => {
     const opener = mountWithOpener()
@@ -326,7 +374,7 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     })
     fireEvent.input(description, { target: { value: "unsaved" } })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    fireEvent.click(await screen.findByRole("button", { name: "View plans" }))
     flush()
     fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }))
     flush()
@@ -338,7 +386,7 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     expect(openPlans).toHaveBeenCalledOnce()
     expect(description).toHaveValue("unsaved")
 
-    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    fireEvent.click(await screen.findByRole("button", { name: "View plans" }))
     flush()
     fireEvent.click(
       await screen.findByRole("button", { name: "Discard changes" })
@@ -377,7 +425,9 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
   it("asks before Save changes drops publish text, and keeps it on Keep editing (DITTO-5213)", async () => {
     mountWithOpener()
     const name = await screen.findByRole("textbox", { name: "Agent name" })
-    fireEvent.click(screen.getByRole("button", { name: "Edit publish text" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit publish text" })
+    )
     fireEvent.input(name, { target: { value: "Renamed" } })
     flush()
     name.focus()
@@ -407,7 +457,9 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
   it("saves at once when there is no publish text to lose", async () => {
     mountWithOpener()
     const name = await screen.findByRole("textbox", { name: "Agent name" })
-    fireEvent.click(screen.getByRole("button", { name: "Edit publish text" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit publish text" })
+    )
     fireEvent.click(screen.getByRole("button", { name: "Undo publish text" }))
     fireEvent.input(name, { target: { value: "Renamed" } })
     flush()
@@ -430,7 +482,7 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     const name = await screen.findByRole("textbox", { name: "Agent name" })
     const save = screen.getByRole("button", { name: "Save changes" })
     expect(screen.queryByText(reason)).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: edit }))
+    fireEvent.click(await screen.findByRole("button", { name: edit }))
     flush()
     expect(save).toBeDisabled()
     expect(save).toHaveAccessibleDescription(reason)
