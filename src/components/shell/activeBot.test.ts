@@ -26,14 +26,14 @@ describe("distinctBotLabel", () => {
     )
   })
 
-  it("doesn't count an archived namesake", () => {
-    expect(
-      label([
-        agent("twin-000001"),
-        agent("twin-000002", { status: "archived" }),
-      ])
-    ).toBeUndefined()
-  })
+  it.each(["archived", "deleted"])(
+    "doesn't count a namesake that is %s",
+    (status) => {
+      expect(
+        label([agent("twin-000001"), agent("twin-000002", { status })])
+      ).toBeUndefined()
+    }
+  )
 
   it("tells an open archived agent from a current one", () => {
     expect(

@@ -42,7 +42,7 @@ export function isBotMainThread(agent: ChatAgent, threadId: string): boolean {
 
 /**
  * Use the sidebar suffix only for namesakes in the current Space. Like the
- * sidebar, archived agents don't count, but one that is open keeps its label.
+ * sidebar, archived and deleted agents don't count, but one that is open keeps its label.
  */
 export function distinctBotLabel(
   agentId: string,
@@ -54,7 +54,8 @@ export function distinctBotLabel(
     (agent) =>
       (agent.kgId || "") === kgID &&
       agent.kind !== "connector" &&
-      (agent.status !== "archived" || agent.id === agentId)
+      ((agent.status !== "archived" && agent.status !== "deleted") ||
+        agent.id === agentId)
   )
   const selected = scoped.find((agent) => agent.id === agentId)
   if (!selected) return
