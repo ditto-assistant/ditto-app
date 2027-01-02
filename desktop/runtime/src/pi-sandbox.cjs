@@ -175,6 +175,8 @@ function sandboxProfile(
         ]
       : []),
     `(deny file-write-unlink ${[...new Set(pinned)].map(literal).join(" ")})`,
+    // An access list can shut even its owner out, so the task's folder could stay.
+    "(deny file-write-acl)",
     "(allow process*)",
     // Tool shells create their own groups; the runtime may stop only peers
     // inheriting this task's sandbox, while filesystem write boundaries stay intact.
@@ -224,22 +226,18 @@ function removeStaleTaskDirs(dataDir) {
       removeTaskDir(path.join(dataDir, name));
 }
 
-/**
- * When a process started, in seconds, and whose it is; null when there is none
- * with this id, undefined when that cannot be told.
- */
+/** When a process started, in seconds, whose it is and its program; null when it cannot be told. */
 function processInfo(pid) {
-  const { status, stdout, stderr, error } = spawnSync("/bin/ps", ["-o", "uid=,lstart=", "-p", String(pid)], {
+  const { stdout } = spawnSync("/bin/ps", ["-o", "uid=,lstart=,comm=", "-p", String(pid)], {
     encoding: "utf8",
     // The same process must give the same answer in every time zone and language.
     env: { LC_ALL: "C", TZ: "UTC" },
     timeout: 5_000,
   });
-  if (error || status === null || stderr) return undefined;
-  const [, uid, date] = /^\s*(\d+)\s+(\S.*\S)\s*$/.exec(stdout) ?? [];
-  if (!uid) return status ? null : undefined;
+  const [, uid, date, program] =
+    /^\s*(\d+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d+)\s+(.*\S)/.exec(stdout ?? "") ?? [];
   const started = Date.parse(`${date} UTC`) / 1000;
-  return Number.isFinite(started) ? { uid: Number(uid), started } : undefined;
+  return Number.isFinite(started) ? { uid: Number(uid), started, program } : null;
 }
 
 let ownStart;
@@ -256,18 +254,60 @@ function belongsToOtherProcess(folder) {
   const [, id, start] = /^pi-task-(\d+)-(?:(\d+)-)?/.exec(path.basename(folder)) ?? [];
   const pid = Number(id);
   if (!pid || pid === process.pid) return false;
-  if (os.platform() === "win32") return false; // Tasks need the macOS sandbox.
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false; // Ended, or another user's: Ditto's own always answer.
+  }
   const info = processInfo(pid);
-  if (!info) return info === undefined;
-  // Earlier versions did not record the start: any process of this person counts.
-  return start ? info.started === Number(start) : info.uid === process.getuid();
+  if (!info) return true;
+  if (info.uid !== process.getuid?.()) return false;
+  if (start) return info.started === Number(start);
+  // Earlier versions did not record the start, so the program has to tell.
+  const program = path.basename(info.program);
+  return program === path.basename(process.execPath) || /^(Ditto|Electron)\b/.test(program);
+}
+
+const run = (program, ...args) => spawnSync(program, args, { stdio: "ignore", timeout: 20_000 });
+
+const ENDED = ".ended";
+
+/**
+ * Makes a folder removable again after its task changed permissions or file
+ * flags. Returns its new name.
+ */
+function reclaimTaskDir(folder) {
+  let ended = folder;
+  if (!folder.endsWith(ENDED)) {
+    // The sandbox does not let a task replace the folder itself. Under another
+    // name nothing of the task can write in it, so no link can appear below.
+    run("/usr/bin/chflags", "-h", "nouchg,nouappnd", folder);
+    run("/bin/chmod", "-h", "u+rwx", folder);
+    ended = `${folder}${ENDED}`;
+    fs.renameSync(folder, ended);
+  }
+  const fix = (test, ...command) => ["(", ...test, "-exec", ...command, "{}", ";", "-o", "-true", ")"];
+  // find opens each folder after it is fixed, and -P and -h never follow a link.
+  run(
+    "/usr/bin/find",
+    "-Px",
+    ended,
+    ...fix(["(", "-flags", "+uchg", "-o", "-flags", "+uappnd", ")"], "/usr/bin/chflags", "-h", "nouchg,nouappnd"),
+    ...fix(["-type", "d", "!", "-perm", "-u+rwx"], "/bin/chmod", "-h", "u+rwx"),
+  );
+  return ended;
 }
 
 function removeTaskDir(folder) {
+  const remove = (target) => fs.rmSync(target, { recursive: true, force: true });
   try {
-    fs.rmSync(folder, { recursive: true, force: true });
+    remove(folder);
   } catch {
-    /* Temporary files are cleaned before the next task. */
+    try {
+      remove(reclaimTaskDir(folder));
+    } catch {
+      /* Temporary files are cleaned before the next task. */
+    }
   }
 }
 

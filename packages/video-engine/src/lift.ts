@@ -3,9 +3,10 @@
  * transparent 3x PNG plus the boxes of its named parts, which film.js uses to
  * fill the card in and to land the cursor on the real button.
  */
-import { mkdirSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { writeFileSync } from "node:fs"
 import type { Locator } from "playwright"
+
+import { outputFile } from "./confine"
 
 export const LIFT_SCALE = 3
 
@@ -64,11 +65,7 @@ async function describe(
   }
 }
 
-const folder = (work: string) => {
-  const dir = resolve(work, "lifts")
-  mkdirSync(dir, { recursive: true })
-  return dir
-}
+const liftFile = (work: string, file: string) => outputFile(work, "lifts", file)
 
 /** Saves `<work>/lifts/<name>.png` and `.json`. */
 export async function lift(
@@ -77,14 +74,13 @@ export async function lift(
   el: Locator,
   options: LiftOptions = {}
 ) {
-  const dir = folder(work)
   await el.scrollIntoViewIfNeeded()
   const { box, info } = await describe(el, options)
-  const path = resolve(dir, `${name}.png`)
+  const path = liftFile(work, `${name}.png`)
   if (options.growTop || options.cropWidth)
     await el.page().screenshot({ path, animations: "disabled", clip: box })
   else await el.screenshot({ path, animations: "disabled" })
-  writeFileSync(resolve(dir, `${name}.json`), JSON.stringify(info, null, 1))
+  writeFileSync(liftFile(work, `${name}.json`), JSON.stringify(info, null, 1))
 }
 
 /** Types into the focused field, saving `el` after every character. */
@@ -95,7 +91,6 @@ export async function liftTyping(
   text: string,
   options: LiftOptions = {}
 ) {
-  const dir = folder(work)
   const page = el.page()
   const chars = [...text]
   let { box, info } = await describe(el, { ...options, parts: {} })
@@ -104,7 +99,7 @@ export async function liftTyping(
     if (i) await page.keyboard.type(chars[i - 1]!)
     await page.waitForTimeout(i ? 20 : 200)
     await page.screenshot({
-      path: resolve(dir, `${name}.${i}.png`),
+      path: liftFile(work, `${name}.${i}.png`),
       animations: "disabled",
       caret: "initial",
       clip: box,
@@ -116,7 +111,7 @@ export async function liftTyping(
       `lift: "${name}" changed size while typing; use a shorter line or set cropWidth`
     )
   writeFileSync(
-    resolve(dir, `${name}.json`),
+    liftFile(work, `${name}.json`),
     JSON.stringify({ ...info, states: chars.length + 1 }, null, 1)
   )
 }

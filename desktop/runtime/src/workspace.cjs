@@ -19,14 +19,12 @@ function folderId(folder) {
 
 /**
  * Whether `target` is `folder` or lies in it. One folder can have several
- * spellings (letter case, Unicode, macOS volume paths), so folders on the disk
- * are compared, not only their names.
+ * spellings (letter case, Unicode, macOS volume paths), so the folders on the
+ * disk are compared and never their names.
  */
 function holds(folder, target) {
-  const outer = realPath(folder);
+  const id = folderId(folder);
   let at = realPath(target);
-  if (isInside(outer, at)) return true;
-  const id = folderId(outer);
   while (id) {
     if (folderId(at) === id) return true;
     const parent = path.dirname(at);
@@ -36,17 +34,18 @@ function holds(folder, target) {
   return false;
 }
 
-// macOS also shows the disk that holds the home folders here.
-const MAC_DATA_VOLUME = "/System/Volumes/Data";
+/** Whether writing anywhere in `folder` could change `target`. */
+function reaches(folder, target) {
+  // The disk that holds a Mac's home folders has a second way to reach them.
+  return (
+    holds(folder, target) ||
+    (os.platform() === "darwin" && holds(folder, path.join("/System/Volumes/Data", realPath(target))))
+  );
+}
 
 /** Whether a folder is a disk's root, the home folder or a folder above it. */
 function isTooBroad(folder) {
-  if (path.dirname(folder) === folder) return true;
-  const home = os.homedir();
-  return (
-    holds(folder, home) ||
-    (os.platform() === "darwin" && isInside(folder, path.join(MAC_DATA_VOLUME, home)))
-  );
+  return path.dirname(folder) === folder || reaches(folder, os.homedir());
 }
 
 function projectFolder(folder) {
@@ -77,7 +76,7 @@ function isInside(folder, target) {
 /** Whether a folder holds or is part of what Ditto stores, other than this account's projects. */
 function isDittoData(folder, dataDir, privateRoot) {
   return (
-    holds(folder, privateRoot) ||
+    reaches(folder, privateRoot) ||
     (holds(privateRoot, folder) && !holds(path.join(dataDir, "workspaces"), folder))
   );
 }

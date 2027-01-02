@@ -36,6 +36,7 @@ import { connect, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 
+import { workFile } from "./confine"
 import { type PerceptualDiff, perceptualDiff, readTimeline } from "./perceptual"
 
 /** Whether path is a directory; an entry removed or broken meanwhile is not. */
@@ -655,7 +656,8 @@ export function clearLocatorFailures(work: string, file: string) {
   const rec = join(work, "rec")
   if (!existsSync(rec)) return
   for (const d of readdirSync(rec))
-    if (isDir(join(rec, d))) rmSync(join(rec, d, file), { force: true })
+    if (isDir(join(rec, d)))
+      rmSync(workFile(work, "rec", d, file), { force: true })
 }
 
 /** The locator failures the scenes of one recording wrote. */
@@ -666,7 +668,7 @@ export function readLocatorFailures(
 ): LocatorFailure[] {
   const out: LocatorFailure[] = []
   for (const name of scenes) {
-    const p = join(work, "rec", name, file)
+    const p = workFile(work, "rec", name, file)
     if (!existsSync(p)) continue
     try {
       const f = JSON.parse(readFileSync(p, "utf8")) as LocatorFailure

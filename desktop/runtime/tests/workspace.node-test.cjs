@@ -86,8 +86,23 @@ test("the home folder, what is above it and a disk's root are never a project", 
 
 test("macOS's other path to the home folder's disk is refused too", { skip: os.platform() !== "darwin" }, () => {
   const volume = "/System/Volumes/Data";
-  for (const folder of [volume, path.join(volume, path.dirname(os.homedir())), path.join(volume, os.homedir())])
+  const privateRoot = path.join(os.homedir(), "Library");
+  for (const folder of [
+    volume,
+    path.join(volume, path.dirname(os.homedir())),
+    path.join(volume, os.homedir()),
+    path.dirname(volume),
+    "/System",
+    // The same folders, as a disk that ignores letter case also finds them.
+    "/system/volumes/data",
+    "/System/Volumes/DATA",
+    "/System/volumes",
+    "/system",
+  ]) {
+    if (!fs.existsSync(folder)) continue;
     assert.equal(projectFolder(folder), null, folder);
+    assert.equal(isDittoData(folder, path.join(privateRoot, "a"), privateRoot), true, folder);
+  }
 });
 
 test("folders in the home folder, beside it and on other drives stay projects", (t) => {

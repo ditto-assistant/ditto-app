@@ -11,6 +11,7 @@ character share of the line, then snapped to the nearest real pause in that
 line's audio, so cues change when the voice does. A manifest `captions` entry replaces the
 spoken text where reading differs from speaking ("slash ditto" -> "/ditto").
 """
+import importlib.util
 import json
 import re
 import sys
@@ -18,6 +19,17 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+
+
+def _load_confine():
+    """confine.py beside this file: `python -I` leaves the folder off sys.path."""
+    spec = importlib.util.spec_from_file_location("confine", Path(__file__).with_name("confine.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+confine = _load_confine()
 
 MAX_LINE, MAX_LINES, MIN_CUE_S = 42, 2, 1.0
 XF = 0.6  # build.py's logo cross-fade
@@ -152,7 +164,7 @@ def paused_edges(chunks: list[str], wav: Path) -> list[float]:
 
 
 def build_srt(manifest: dict, work: Path) -> str:
-    timeline = json.loads((work / "build/timeline.json").read_text())
+    timeline = json.loads(confine.file(work / "build/timeline.json", work).read_text())
     placed = [(s["start"] + s["vo_off"], s["vo"]) for s in timeline if s.get("vo")]
     if manifest.get("outroVo"):
         main_end = timeline[-1]["start"] + timeline[-1]["dur"]
@@ -161,10 +173,10 @@ def build_srt(manifest: dict, work: Path) -> str:
     cues: list[tuple[float, float, str]] = []
     for at, key in placed:
         chunks = [c for c in split_cues(text_for[key]) if c]
-        af = work / f"audio/vo/{key}.align.json"
+        af = confine.file(work / f"audio/vo/{key}.align.json", work)
         edges = aligned_edges(chunks, manifest["vo"][key], json.loads(af.read_text())) if af.exists() else None
         if edges is None:
-            edges = paused_edges(chunks, work / f"audio/vo/{key}.wav")
+            edges = paused_edges(chunks, confine.file(work / f"audio/vo/{key}.wav", work))
         for i, c in enumerate(chunks):
             cues.append((at + edges[i], at + edges[i + 1], wrap(c)))
     # never overlap the next cue; keep a short floor so nothing flashes
@@ -180,6 +192,8 @@ if __name__ == "__main__":
     m = json.loads(Path(sys.argv[1]).read_text())
     w = Path(sys.argv[2]).resolve()
     out = Path(sys.argv[3]) if len(sys.argv) > 3 else w / "out" / (Path(m["output"]).stem + ".srt")
+    if out.absolute().is_relative_to(w):  # the caller may name a file elsewhere
+        confine.file(out, w)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(build_srt(m, w), encoding="utf-8")
     print(f"captions -> {out}")

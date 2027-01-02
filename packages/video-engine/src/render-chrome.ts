@@ -12,11 +12,12 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { writeFileAtomic } from "./atomic-write"
+import { confineFile, outputFile } from "./confine"
 import { chromeErrors, NAME } from "./manifest-patch"
 
 const [manifestPath, workDir] = process.argv.slice(2)
 if (!manifestPath || !workDir) throw new Error("usage: bun render-chrome.ts <video.json> <work-dir>")
-const manifest = JSON.parse(await readFile(manifestPath, "utf8"))
+const manifest = JSON.parse(await readFile(confineFile(manifestPath, dirname(manifestPath), workDir), "utf8"))
 const errors = chromeErrors(manifest.chrome)
 if (errors.length) throw new Error(`video.json: ${errors.join("; ")}`)
 const variants: Record<string, unknown> =
@@ -26,7 +27,7 @@ const variants: Record<string, unknown> =
 
 await mkdir(workDir, { recursive: true })
 const out = resolve(realpathSync(workDir), "chrome")
-await mkdir(out, { recursive: true })
+outputFile(workDir, "chrome", "bg.png")
 if (realpathSync(out) !== out) throw new Error(`${out} must not be a link`)
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -65,7 +66,7 @@ try {
       [mode, value] as const
     )
     const file = mode === "chrome" ? `chrome-${name}.png` : mode === "lowerthird" ? `lower-third-${name}.png` : `${name}.png`
-    writeFileAtomic(resolve(out, file), await page.screenshot({ omitBackground }))
+    writeFileAtomic(outputFile(workDir, "chrome", file), await page.screenshot({ omitBackground }))
   }
   await shot("bg", null, "bg", false)
   await shot("mask", null, "mask_full", false)

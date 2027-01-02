@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-import { confined, leadsInside } from "./confine"
+import { confined, leadsInside, workFile } from "./confine"
 
 export const MAX_FRAMES = 24
 const COLS = 4
@@ -59,7 +59,7 @@ export function parseAt(at: string): "scenes" | number[] {
 export function builtMp4(work: string, manifest: { output?: string }): string {
   // Anything in the work dir may have been written by the project.
   const mayRead = (file: string) => !confined() || leadsInside(file, [work])
-  const result = resolve(work, "build/result.json")
+  const result = workFile(work, "build/result.json")
   if (existsSync(result)) {
     const r = JSON.parse(readFileSync(result, "utf8")) as { mp4?: string }
     if (r.mp4 && existsSync(r.mp4) && mayRead(r.mp4)) return r.mp4
@@ -93,7 +93,7 @@ export function framesFor(
 ): Frame[] {
   const last = Math.max(0, duration - 0.05)
   if (at !== "scenes") return at.map((t) => ({ t: Math.min(t, last) }))
-  const tl = resolve(work, "build/timeline.json")
+  const tl = workFile(work, "build/timeline.json")
   if (!existsSync(tl))
     throw new InspectError(
       "result_missing",

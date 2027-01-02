@@ -13,7 +13,8 @@
  */
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
-import { resolve } from "node:path"
+
+import { workFile } from "./confine"
 
 /** Mean distance at or under which a scene counts as unchanged. */
 export const SAME_MAX = 5
@@ -134,7 +135,7 @@ export function frameHash(mp4: string, t: number): bigint {
 
 /** build/timeline.json of a work dir. */
 export function readTimeline(work: string): TimelineRow[] {
-  const f = resolve(work, "build/timeline.json")
+  const f = workFile(work, "build/timeline.json")
   if (!existsSync(f))
     throw new PerceptualError(
       "result_missing",

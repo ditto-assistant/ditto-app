@@ -261,6 +261,9 @@ test("folders of ended tasks are removed, not those of a running process", needs
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-pi-stale-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+  // Another program of this person, which was given the id of an older Ditto.
+  const other = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+  t.after(() => other.kill());
   // From a version that did not record when the process started.
   const running = `pi-task-${process.ppid}-a`;
   const stale = [
@@ -269,8 +272,10 @@ test("folders of ended tasks are removed, not those of a running process", needs
     `pi-task-${process.pid}-a`,
     // Left by an ended process whose id a running one was given later.
     `pi-task-${process.ppid}-1000000000-b`,
-    // The id now belongs to another user's process.
+    // The id now belongs to another user's process, or never was one.
     "pi-task-1-a",
+    "pi-task-99999999999-a",
+    `pi-task-${other.pid}-a`,
   ];
   for (const name of [...stale, running, "workspaces"]) fs.mkdirSync(path.join(dataDir, name));
   const twoDaysAgo = Date.now() / 1000 - 2 * 24 * 60 * 60;
@@ -278,6 +283,50 @@ test("folders of ended tasks are removed, not those of a running process", needs
   removeStaleTaskDirs(dataDir);
   assert.deepEqual(fs.readdirSync(dataDir).sort(), [running, "workspaces"]);
   removeStaleTaskDirs(path.join(dataDir, "missing"));
+});
+
+test("a task cannot keep its folder by locking it, nor change anything a link leads to", needsSandbox, async (t) => {
+  const locks = {
+    permissions: `fs.chmodSync(deep, 0o500); fs.chmodSync(agent, 0); fs.chmodSync(temp, 0o500);`,
+    flags: `tool("/usr/bin/chflags", "uchg", path.join(agent, "auth.json"), deep, agent, temp);`,
+    "access lists": `tool("/bin/chmod", "+a", "everyone deny delete,delete_child", path.join(agent, "auth.json"), deep, agent, temp);`,
+    everything: `for (const target of [deep, path.join(agent, "auth.json"), agent, temp]) {
+        tool("/bin/chmod", "+a", "everyone deny delete,delete_child,read,write,list,search,readsecurity,writesecurity", target);
+        fs.chmodSync(target, 0);
+        tool("/usr/bin/chflags", "uappnd", target);
+      }`,
+  };
+  for (const [name, lock] of Object.entries(locks)) {
+    let outside;
+    const { files, result } = await runTask(
+      t,
+      `const temp = process.env.TMPDIR, agent = process.env.PI_CODING_AGENT_DIR;
+      const tool = (...command) => spawnSync(command[0], command.slice(1));
+      const deep = path.join(agent, "a", "b");
+      fs.mkdirSync(deep, { recursive: true });
+      const outside = path.join(path.dirname(files.workspace), "outside");
+      fs.symlinkSync(outside, path.join(deep, "folder"));
+      fs.symlinkSync(path.join(outside, "file"), path.join(temp, "file"));
+      ${lock}
+      report(attempt(() => fs.rmSync(temp, { recursive: true })));`,
+      {
+        prepare: ({ workspace, agentDir }) => {
+          fs.writeFileSync(path.join(agentDir, "auth.json"), "{}");
+          outside = path.join(path.dirname(workspace), "outside");
+          fs.mkdirSync(outside);
+          fs.writeFileSync(path.join(outside, "file"), "keep");
+          fs.chmodSync(path.join(outside, "file"), 0o400);
+          fs.chmodSync(outside, 0o500);
+        },
+      },
+    );
+    const modes = [outside, path.join(outside, "file")].map((target) => fs.statSync(target).mode & 0o777);
+    fs.chmodSync(outside, 0o700); // So the fixture can be removed.
+    assert.notEqual(result, "ok", name);
+    assert.deepEqual(taskDirs(files.dataDir), [], name);
+    assert.deepEqual(modes, [0o500, 0o400], name);
+    assert.equal(fs.readFileSync(path.join(outside, "file"), "utf8"), "keep");
+  }
 });
 
 test("a profile for a disk's root is made without an endless loop", () => {

@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -70,6 +71,17 @@ from typing import Callable
 
 import numpy as np
 import soundfile as sf
+
+
+def _load_confine():
+    """confine.py beside this file: `python -I` leaves the folder off sys.path."""
+    spec = importlib.util.spec_from_file_location("confine", Path(__file__).with_name("confine.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+confine = _load_confine()
 
 API = "https://api.elevenlabs.io"
 DITTO_API = "https://api.heyditto.ai"
@@ -226,7 +238,7 @@ def decode(audio: bytes, fmt: str) -> tuple[np.ndarray, int]:
 
 
 def write_atomic(path: Path, data: bytes) -> None:
-    tmp = path.with_name(path.name + ".part")
+    tmp = confine.file(path.with_name(path.name + ".part"), path.parent)
     tmp.write_bytes(data)
     tmp.replace(path)
 
@@ -236,7 +248,7 @@ def el_synth(text: str, cfg: dict, key: str, cache: Path, *, http_post: HttpPost
     """(samples, rate, alignment, from_cache) for one line."""
     voice, body, fmt = el_request(text, cfg)
     h = cache_key(voice, body, fmt)
-    audio_f, align_f = cache / f"{h}.{fmt.split('_')[0]}", cache / f"{h}.align.json"
+    audio_f, align_f = (confine.file(cache / f"{h}.{ext}", cache) for ext in (fmt.split("_")[0], "align.json"))
     if use_cache:
         hit = cached_take(text, cfg, cache)
         if hit:
@@ -272,7 +284,7 @@ def cached_take(text: str, cfg: dict, cache: Path) -> tuple[np.ndarray, int, dic
         return REGISTRY[cloud_of(cfg)].cached(text, cfg, cache)
     voice, body, fmt = el_request(text, cfg)
     h = cache_key(voice, body, fmt)
-    audio_f, align_f = cache / f"{h}.{fmt.split('_')[0]}", cache / f"{h}.align.json"
+    audio_f, align_f = (confine.file(cache / f"{h}.{ext}", cache) for ext in (fmt.split("_")[0], "align.json"))
     if not audio_f.exists():
         return None
     try:
@@ -333,7 +345,8 @@ def ditto_files(text: str, cfg: dict, cache: Path) -> tuple[Path, Path, Path]:
     """(audio, metadata, alignment) cache files for one Ditto take."""
     body = ditto_request(text, cfg)
     h = cache_key(body["voiceId"], body, "ditto", provider="ditto")
-    return cache / f"{h}.ditto", cache / f"{h}.ditto.json", cache / f"{h}.align.json"
+    audio_f, meta_f, align_f = (confine.file(cache / f"{h}.{ext}", cache) for ext in ("ditto", "ditto.json", "align.json"))
+    return audio_f, meta_f, align_f
 
 
 def ditto_format(meta: dict) -> str:
@@ -456,7 +469,7 @@ def google_validate(cfg: dict) -> None:
 
 def google_file(text: str, cfg: dict, cache: Path) -> Path:
     voice, body = google_request(text, cfg)
-    return cache / f"{cache_key(voice, body, 'LINEAR16', provider='google')}.google.wav"
+    return confine.file(cache / f"{cache_key(voice, body, 'LINEAR16', provider='google')}.google.wav", cache)
 
 
 def google_cached_take(text: str, cfg: dict, cache: Path) -> tuple[np.ndarray, int, dict | None] | None:
@@ -817,7 +830,7 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
         return 2
     M = json.loads(Path(argv[0]).read_text())
     work = Path(argv[1])
-    out = work / "audio/vo"
+    out = confine.file(work / "audio/vo", work)
     out.mkdir(parents=True, exist_ok=True)
 
     cfg = M.get("tts")
@@ -870,7 +883,7 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
             log(f"tts: {chosen.key_label} from {src}")
         if provider == "auto" and key:
             provider = "elevenlabs"
-    cache = work / "audio/tts-cache"
+    cache = confine.file(work / "audio/tts-cache", work)
 
     def is_cloud(p: str) -> bool:
         return p in REGISTRY and REGISTRY[p].capabilities.cached
@@ -939,8 +952,8 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
 
     durs, sources = {}, {}
     for k, (v, sr, align, how) in lines.items():
-        sf.write(out / f"{k}.wav", v, sr)
-        af = out / f"{k}.align.json"
+        sf.write(confine.file(out / f"{k}.wav", work), v, sr)
+        af = confine.file(out / f"{k}.align.json", work)
         if align:
             af.write_text(json.dumps(align, ensure_ascii=False))
         elif af.exists():
@@ -948,8 +961,8 @@ def main(argv: list[str] | None = None, *, log: Callable[[str], None] = print, h
         durs[k] = round(len(v) / sr, 2)
         sources[k] = how
         log(redact(f"{k:<14} {durs[k]:>5.2f}s  {how:<10} {M['vo'][k]}"))
-    (out / "durations.json").write_text(json.dumps(durs, indent=2))
-    (out / "sources.json").write_text(json.dumps(sources, indent=2))  # per line: cached or the provider id
+    confine.file(out / "durations.json", work).write_text(json.dumps(durs, indent=2))
+    confine.file(out / "sources.json", work).write_text(json.dumps(sources, indent=2))  # per line: cached or the provider id
     return 0
 
 

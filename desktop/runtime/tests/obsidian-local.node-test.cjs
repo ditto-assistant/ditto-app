@@ -505,6 +505,7 @@ for (const [name, addLink] of Object.entries({
       { command: "tags", flags: ["active"] },
       { command: "tags", params: { path: "Beta.md" }, flags: ["active"] },
       { command: "base:query", params: { path: "Projects/All.base" } },
+      { command: "base:views" },
     ])
       await assert.rejects(() => vault.cli(args), /needs a note's path/, args.command)
     assert.deepEqual(vault.runs, [])
@@ -595,7 +596,7 @@ test("a link added while Obsidian answers never shows what it leads to", async (
     () => obs.callTool("history", { action: "read", file: "Alpha" }),
   ]) {
     state.duringRun = addLink
-    await assert.rejects(ask, /changed while/)
+    await assert.rejects(ask, /needs a note's path/)
     removeLink()
   }
   state.duringRun = () => {
@@ -604,6 +605,54 @@ test("a link added while Obsidian answers never shows what it leads to", async (
   }
   if (process.platform !== "win32")
     await assert.rejects(() => cli({ command: "read", params: { path: "Beta.md" } }), /escapes/i)
+})
+
+test("history without a note is refused when a link leads outside, before or while it runs", async (t) => {
+  const { obs, runs, state, link, outsideDir, vaultDir } = makeLinkedVault(t)
+  const actions = ["list", "diff", "read", "restore"]
+  for (const action of actions) {
+    state.duringRun = null
+    await obs.callTool("history", { action })
+    state.duringRun = () => link(outsideDir, "Shared")
+    await assert.rejects(() => obs.callTool("history", { action }), /needs a note's path/, action)
+    fs.rmSync(path.join(vaultDir, "Shared"), { recursive: true })
+  }
+  link(outsideDir, "Shared")
+  runs.length = 0
+  for (const action of actions)
+    await assert.rejects(() => obs.callTool("history", { action }), /needs a note's path/, action)
+  assert.deepEqual(runs, [])
+  // These read no note, and a path needs no look at the rest of the vault.
+  state.duringRun = null
+  await obs.callTool("history", { action: "status" })
+  await obs.callTool("history", { action: "read", path: "Beta.md", file: "Secret" })
+  assert.deepEqual(runs, [
+    ["vault=v1", "sync:status"],
+    ["vault=v1", "sync:read", "path=Beta.md", "version=1"],
+  ])
+})
+
+test("a command names one note, by its path or by its name", async (t) => {
+  const { runs, cli } = makeLinkedVault(t)
+  for (const command of ["read", "tags", "backlinks", "open"])
+    for (const params of [
+      { file: "Alpha", path: "Beta.md" },
+      { path: "Beta.md", file: "Alpha" },
+    ])
+      await assert.rejects(() => cli({ command, params }), /not both/, command)
+  assert.deepEqual(runs, [])
+})
+
+test("a call to Obsidian that does not say what it reads counts as the whole vault", async (t) => {
+  const { obs, runs, link, outsideDir } = makeLinkedVault(t)
+  const [vault] = obs.listVaults()
+  link(outsideDir, "Shared")
+  for (const scope of [undefined, {}, { reads: "notes", paths: [] }, { reads: "other" }])
+    await assert.rejects(() => obs.askObsidian(vault, ["read"], scope), /needs a note's path/)
+  await assert.rejects(() => obs.askObsidian(null, ["read"]), /needs a note's path/)
+  const notes = { reads: "notes", paths: ["Beta.md", "Shared/Secret.md"] }
+  await assert.rejects(() => obs.askObsidian(vault, ["read"], notes), /escapes/)
+  assert.deepEqual(runs, [])
 })
 
 test("another spelling of a protected folder is still protected", async (t) => {

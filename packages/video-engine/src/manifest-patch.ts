@@ -306,20 +306,29 @@ export const STILLS = /^\d+(\.\d+)?(,\d+(\.\d+)?)*$/
 
 /**
  * `film`'s page and folders, when confined: paths that stay in the project.
- * Where they really lead is checked as the page loads them (film.ts).
+ * Where they really lead is checked as the page loads them (film.ts). A patch
+ * may leave a path that `before` already had, with the very same value.
  */
-export function filmErrors(m: unknown): string[] {
+export function filmErrors(m: unknown, before?: unknown): string[] {
   const film = isObject(m) ? m.film : undefined
-  if (film === undefined) return []
+  const old = isObject(before) ? before.film : undefined
+  if (film === undefined || equal(film, old)) return []
+  const kept = (block: unknown, key: string, value: unknown) =>
+    isObject(block) && Object.hasOwn(block, key) && equal(block[key], value)
+  const oldMounts = isObject(old) ? old.mounts : undefined
   if (!isObject(film)) return ["/film must be an object"]
   const errors: string[] = []
-  if (film.html !== undefined && !relativeFile(film.html))
+  if (
+    film.html !== undefined &&
+    !relativeFile(film.html) &&
+    !kept(old, "html", film.html)
+  )
     errors.push("/film/html must be a relative path inside the project")
   const mounts = film.mounts ?? {}
   if (!isObject(mounts)) errors.push("/film/mounts must be an object")
   else
     for (const [name, folder] of Object.entries(mounts))
-      if (!relativeFile(folder))
+      if (!relativeFile(folder) && !kept(oldMounts, name, folder))
         errors.push(
           `/film/mounts/${name} must be a relative path inside the project`
         )

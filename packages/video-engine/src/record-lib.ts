@@ -14,7 +14,7 @@ import { type Browser, type BrowserContext, chromium, type Locator, type Page } 
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 
-import { fence } from "./confine"
+import { confined, fence, onlyHosts, outputFile } from "./confine"
 
 export const VIEWPORT = { width: 1600, height: 900 }
 
@@ -117,16 +117,26 @@ export const CURSOR_INIT = () => {
   }, true)
 }
 
+const LOOPBACK = ["127.0.0.1", "localhost"]
+const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"]
+
 export async function launch(): Promise<{ browser: Browser; ctx: BrowserContext; errors: string[] }> {
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ args: onlyHosts(...LOOPBACK, ...FONT_HOSTS) })
   return { browser, ctx: await newContext(browser), errors: [] }
 }
 
-const RECORD_HOSTS = new Set(["127.0.0.1", "localhost", "fonts.googleapis.com", "fonts.gstatic.com"])
-
-/** Whether a recorded page may load `url`: this computer, a file or Google Fonts. */
-export function mayRecord(url: URL): boolean {
-  return !/^(https?|wss?):$/.test(url.protocol) || RECORD_HOSTS.has(url.hostname)
+/**
+ * Whether a recorded page may load `url`: this computer, a file or Google
+ * Fonts. Confined, of this computer only the simulator and the `sites` a
+ * hand-written record.ts serves itself.
+ */
+export function mayRecord(url: URL, sites: string[] = []): boolean {
+  if (!/^(https?|wss?):$/.test(url.protocol)) return true
+  if (FONT_HOSTS.includes(url.hostname)) return url.protocol === "https:"
+  if (!LOOPBACK.includes(url.hostname)) return false
+  // Both names of this computer, for http and web sockets, by port.
+  const port = ({ port, protocol }: URL) => port || (/^(https|wss):$/.test(protocol) ? "443" : "80")
+  return !confined() || [SIM_URL, ...sites].some((site) => port(new URL(site)) === port(url))
 }
 
 /**
@@ -134,12 +144,12 @@ export function mayRecord(url: URL): boolean {
  * one context share storage (and so the app's persisted query cache); a video
  * that shows a second person needs a second context, like a second laptop.
  */
-export async function newContext(browser: Browser): Promise<BrowserContext> {
+export async function newContext(browser: Browser, { sites }: { sites?: string[] } = {}): Promise<BrowserContext> {
   const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: "dark" })
   const timeout = actionTimeout()
   if (timeout) ctx.setDefaultTimeout(timeout)
   // Local only. Fonts are the one exception, for the third-party renders.
-  await fence(ctx, mayRecord)
+  await fence(ctx, (url) => mayRecord(url, sites))
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"])
   await ctx.addInitScript(CURSOR_INIT)
   return ctx
@@ -449,8 +459,12 @@ export class Scene {
   private onNav?: (frame: unknown) => void
   readonly dir: string
 
-  constructor(workDir: string, public name: string, public page: Page) {
+  constructor(private workDir: string, public name: string, public page: Page) {
     this.dir = `${workDir}/rec/${name}`
+  }
+
+  private file(name: string): string {
+    return outputFile(this.workDir, "rec", this.name, name)
   }
 
   /**
@@ -466,13 +480,14 @@ export class Scene {
   /** `url` is what the address bar shows; build.py picks the chrome from it. */
   async start(url: string) {
     await this.page.bringToFront()
+    this.file("frames.json") // Checks the folder before anything in it is removed.
     await rm(this.dir, { recursive: true, force: true })
     await mkdir(this.dir, { recursive: true })
     this.cdp = await this.page.context().newCDPSession(this.page)
     this.cdp.on("Page.screencastFrame", (f: any) => {
       const file = `f${String(this.n++).padStart(5, "0")}.jpg`
       this.frames.push({ ts: f.metadata.timestamp, file })
-      this.pending.push(writeFile(`${this.dir}/${file}`, Buffer.from(f.data, "base64")))
+      this.pending.push(writeFile(this.file(file), Buffer.from(f.data, "base64")))
       this.cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {})
     })
     await this.cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 })
@@ -538,8 +553,8 @@ export class Scene {
     await this.cdp.send("Page.stopScreencast")
     await Promise.all(this.pending)
     if (!this.frames.length) throw new Error(`${this.name}: no frames captured`)
-    await writeFile(`${this.dir}/frames.json`, JSON.stringify({ t0: this.t0, end, frames: this.frames }))
-    await writeFile(`${this.dir}/events.json`, JSON.stringify(this.events, null, 1))
+    await writeFile(this.file("frames.json"), JSON.stringify({ t0: this.t0, end, frames: this.frames }))
+    await writeFile(this.file("events.json"), JSON.stringify(this.events, null, 1))
     console.log(`${this.name}: ${this.frames.length} frames, ${(end - this.t0).toFixed(2)}s`)
   }
 
@@ -560,7 +575,7 @@ export class Scene {
         message: (e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 300),
       }
       try {
-        writeFileSync(`${this.dir}/${LOCATOR_FAILURE_FILE}`, JSON.stringify(failure))
+        writeFileSync(this.file(LOCATOR_FAILURE_FILE), JSON.stringify(failure))
       } catch {}
       throw e
     }

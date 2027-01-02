@@ -12,6 +12,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -22,12 +24,24 @@ import { join, resolve } from "node:path"
 import { chromium } from "playwright"
 
 import { chromiumInstalled } from "./chromium"
-import { leadsInside, linkOutOfWork, originOf, outputFile } from "./confine"
+import {
+  callerFile,
+  confineFile,
+  leadsInside,
+  linkOutOfWork,
+  onlyHosts,
+  originOf,
+  outputFile,
+  workFile,
+} from "./confine"
 import { resolveMount } from "./film"
 import { flagsErrors } from "./flag-registry"
-import { builtMp4 } from "./inspect"
+import { builtMp4, framesFor } from "./inspect"
 import { filmErrors, relativeFile, validateManifest } from "./manifest-patch"
-import { mayRecord, newContext } from "./record-lib"
+import { readTimeline } from "./perceptual"
+import { mayRecord, newContext, Scene, SIM_URL } from "./record-lib"
+import { reframe, thumbnail } from "./reframe"
+import { compileSceneFile } from "./scene-compile"
 import { open as openSim } from "./sim"
 
 setDefaultTimeout(60_000)
@@ -149,6 +163,16 @@ describe("film files", () => {
     expect(
       patch([{ op: "add", path: "/film/mounts/~1x~1", value: "/etc" }])
     ).toMatchObject({ ok: false })
+    // A kept path keeps its value.
+    for (const op of [
+      { op: "replace", path: "/film/mounts/~1brand~1", value: "/etc" },
+      { op: "add", path: "/film/html", value: "../film.html" },
+      { op: "move", from: "/film/mounts/~1brand~1", path: "/film/html" },
+    ])
+      expect(patch([op])).toMatchObject({ ok: false })
+    expect(
+      patch([{ op: "add", path: "/film/mounts/~1kit~1", value: "." }])
+    ).toMatchObject({ ok: true })
   })
 
   test.skipIf(process.platform === "win32")(
@@ -238,11 +262,11 @@ describe.skipIf(process.platform === "win32")("links in the work dir", () => {
     mkdirSync(join(dir, "other"))
     symlinkSync("one", join(dir, "rec/two"))
     symlinkSync("../other", join(dir, "rec/three"))
-    expect(linkOutOfWork(dir, [dir])).toBeNull()
+    expect(linkOutOfWork(dir)).toBeNull()
     expect(outputFile(dir, "rec", "three", "a.json")).toBe(
       join(dir, "rec/three/a.json")
     )
-    expect(leadsInside(join(dir, "missing"), [dir])).toBe(false)
+    expect(leadsInside(join(dir, "missing/file"), [dir])).toBe(true)
     expect(leadsInside(`${dir}`, [`${dir}/other`])).toBe(false)
   })
 
@@ -254,7 +278,154 @@ describe.skipIf(process.platform === "win32")("links in the work dir", () => {
     expect(existsSync(join(outside, "a"))).toBe(false)
     mkdirSync(join(dir, "build"))
     symlinkSync(join(outside, "x"), join(dir, "build/x.json"))
-    expect(() => outputFile(dir, "build", "x.json")).toThrow("link")
+    expect(() => outputFile(dir, "build", "x.json")).toThrow("outside")
+  })
+
+  test("a link inside the work dir does not hide one that leads away", () => {
+    const { dir, outside } = project({})
+    const work = join(dir, "work")
+    mkdirSync(join(work, "other/deep"), { recursive: true })
+    symlinkSync("other", join(work, "build"))
+    symlinkSync("../../other", join(work, "other/deep/loop"))
+    expect(linkOutOfWork(work)).toBeNull()
+    symlinkSync(join(outside, "note.txt"), join(work, "other/timeline.json"))
+    expect(linkOutOfWork(work)).not.toBeNull()
+    for (const command of ["build", "captions", "qa", "film", "chrome"])
+      expect(run(command, dir).error?.message).toContain("outside")
+    // Without that early look, the file itself is still refused.
+    expect(() => workFile(work, "build/timeline.json")).toThrow("outside")
+    expect(() => readTimeline(work)).toThrow("outside")
+    expect(() => framesFor("scenes", work, 1)).toThrow("outside")
+  })
+
+  test("an output cannot be named out of the work dir", () => {
+    const dir = tmp()
+    const outside = tmp()
+    for (const parts of [
+      ["rec", join(outside, "made"), "frames.json"],
+      ["rec", "../../made", "frames.json"],
+      [join(outside, "made/x.json")],
+    ])
+      expect(() => outputFile(dir, ...parts)).toThrow("outside")
+    expect(readdirSync(outside)).toEqual([])
+    expect(readdirSync(dir)).toEqual([])
+    // A file the caller names may be anywhere, but not through the work dir.
+    expect(callerFile(join(outside, "a.srt"), dir)).toBe(join(outside, "a.srt"))
+    symlinkSync(outside, join(dir, "out"))
+    expect(() => callerFile(join(dir, "out/a.srt"), dir)).toThrow("outside")
+    delete process.env.VIDEO_ENGINE_CONFINE
+    expect(confineFile("/etc/hosts", dir)).toBe("/etc/hosts")
+  })
+
+  test("film.ts refuses a scene that is not a plain name", () => {
+    const { dir, outside } = project({})
+    writeFileSync(
+      join(dir, "video.json"),
+      JSON.stringify({
+        ...FILM,
+        scenes: [{ name: join(outside, "made") }],
+        film: { bpm: 120 },
+      })
+    )
+    const r = Bun.spawnSync(
+      [
+        process.execPath,
+        resolve(import.meta.dir, "film.ts"),
+        join(dir, "video.json"),
+        join(dir, "work"),
+      ],
+      { stderr: "pipe", env: { ...process.env, VIDEO_ENGINE_CONFINE: "1" } }
+    )
+    expect(r.stderr.toString()).toContain("is not a scene name")
+  })
+
+  test.skipIf(!Bun.which("ffmpeg"))(
+    "reframe and thumbnail use no file beside the cut that leads away",
+    () => {
+      const work = tmp()
+      const outside = tmp()
+      const kept = join(outside, "kept.txt")
+      writeFileSync(kept, "kept")
+      mkdirSync(join(work, "build"))
+      mkdirSync(join(work, "rec/one"), { recursive: true })
+      writeFileSync(join(work, "rec/one/events.json"), "[]")
+      const scenes = (name: string) =>
+        writeFileSync(
+          join(work, "build/timeline.json"),
+          JSON.stringify([{ scene: name, start: 0, dur: 1, vo: null }])
+        )
+      scenes("one")
+      // A cut that is not in one of the stages' folders.
+      const mp4 = join(work, "cut.mp4")
+      Bun.spawnSync([
+        "ffmpeg",
+        ..."-loglevel error -f lavfi -i color=size=1920x1080:rate=30:duration=1".split(
+          " "
+        ),
+        mp4,
+      ])
+      writeFileSync(join(work, "build/result.json"), JSON.stringify({ mp4 }))
+      const both = [
+        () => reframe({ work, manifest: {}, aspect: "9:16" }),
+        () => thumbnail({ work, manifest: {} }),
+      ]
+      for (const make of both) expect(make).not.toThrow()
+      for (const [name, used] of [
+        ["cut.srt", both],
+        ["cut-9x16.part.mp4", [both[0]]],
+        ["cut-thumb.jpg", [both[1]]],
+        ["cut-thumb-9x16.jpg", [both[1]]],
+      ] as const) {
+        rmSync(join(work, name), { force: true })
+        symlinkSync(kept, join(work, name))
+        for (const make of used) expect(make).toThrow("outside")
+        rmSync(join(work, name))
+      }
+      writeFileSync(
+        join(work, "cut.srt"),
+        "1\n00:00:00,000 --> 00:00:01,000\nHi\n"
+      )
+      symlinkSync(kept, join(work, "cut-9x16.part.srt"))
+      expect(both[0]).toThrow("outside")
+      rmSync(join(work, "cut-9x16.part.srt"))
+      scenes(join(outside, "one"))
+      for (const make of both) expect(make).toThrow("outside")
+      expect(readFileSync(kept, "utf8")).toBe("kept")
+      expect(readdirSync(outside)).toEqual(["kept.txt"])
+    }
+  )
+
+  test("a recording and a compiled scene stay in their folders", async () => {
+    const dir = tmp()
+    const outside = tmp()
+    writeFileSync(join(outside, "keep"), "")
+    symlinkSync(outside, join(dir, "rec"))
+    symlinkSync(outside, join(dir, "scenes"))
+    mkdirSync(join(outside, "one"))
+    const scene = new Scene(dir, "one", {
+      bringToFront: async () => {},
+    } as never)
+    await expect(scene.start("x")).rejects.toThrow("outside")
+    const steps = join(dir, "steps.json")
+    writeFileSync(steps, JSON.stringify([{ url: "/files" }]))
+    expect(() => compileSceneFile(dir, "one", steps)).toThrow("outside")
+    expect(readdirSync(outside).sort()).toEqual(["keep", "one"])
+  })
+
+  test("a confined recording loads its simulator and its own sites only", () => {
+    const sim = new URL(SIM_URL).port
+    const allowed = (url: string, sites?: string[]) =>
+      mayRecord(new URL(url), sites)
+    for (const url of [
+      `http://127.0.0.1:${sim}/a`,
+      `ws://localhost:${sim}/hmr`,
+      "https://fonts.gstatic.com/s/a.woff2",
+      "data:text/plain,x",
+    ])
+      expect({ url, ok: allowed(url) }).toEqual({ url, ok: true })
+    for (const url of ["http://127.0.0.1:9/", "http://localhost/"])
+      expect({ url, ok: allowed(url) }).toEqual({ url, ok: false })
+    expect(allowed("http://localhost:9/", ["http://127.0.0.1:9"])).toBe(true)
   })
 
   test("the built cut is the work dir's own", () => {
@@ -311,6 +482,9 @@ describe("network", () => {
       "https://fonts.googleapis.com.example.test/",
       "https://fonts-googleapis.com/",
       "wss://localhost.example.test/",
+      "http://fonts.googleapis.com/css2?family=Inter",
+      "ws://fonts.gstatic.com/",
+      "wss://fonts.gstatic.com/",
       "https://example.test/",
     ])
       expect({ url, ok: allowed(url) }).toEqual({ url, ok: false })
@@ -330,6 +504,18 @@ describe("network", () => {
           const url = new URL(req.url)
           if (url.pathname !== "/") hits.push(`${name} ${url.pathname}`)
           if (server.upgrade(req)) return
+          if (url.pathname === "/away")
+            return Response.redirect(
+              `http://outside.example.test:${url.searchParams.get("port")}/away-there`
+            )
+          // Loads the address a page posts to it.
+          if (url.pathname === "/worker.js")
+            return new Response(
+              `addEventListener("install", () => skipWaiting())
+              addEventListener("message", (e) => e.waitUntil(
+                fetch(e.data, { mode: "no-cors" }).then(() => e.source.postMessage("loaded"), () => e.source.postMessage("refused"))))`,
+              { headers: { "Content-Type": "text/javascript" } }
+            )
           return new Response("<!doctype html>", {
             headers: { "Content-Type": "text/html" },
           })
@@ -385,14 +571,75 @@ describe("network", () => {
         "other /socket",
       ])
 
+      // A worker's requests pass the same fence as the page's.
+      const byWorker = async (
+        ctx: Awaited<ReturnType<typeof newContext>>,
+        url: string
+      ) => {
+        const page = await ctx.newPage()
+        await page.goto(`http://127.0.0.1:${own.port}/`)
+        return page.evaluate(async (url) => {
+          await navigator.serviceWorker.register("/worker.js")
+          const { active } = await navigator.serviceWorker.ready
+          return new Promise((done) => {
+            navigator.serviceWorker.onmessage = (e) => done(e.data)
+            active!.postMessage(url)
+          })
+        }, url)
+      }
+      hits.length = 0
+      expect(
+        await byWorker(
+          recording,
+          `http://localhost.example.test:${other.port}/worker`
+        )
+      ).toBe("refused")
+      expect(
+        await byWorker(recording, `http://127.0.0.1:${other.port}/worker`)
+      ).toBe("loaded")
+      expect(hits.filter((hit) => hit.startsWith("other"))).toEqual([
+        "other /worker",
+      ])
+
       const sim = await openSim(`http://127.0.0.1:${own.port}`)
       try {
+        expect(
+          await byWorker(sim.ctx, `http://127.0.0.1:${other.port}/worker`)
+        ).toBe("refused")
         const own_ = `127.0.0.1:${own.port}`
         expect(await visit(sim.ctx, [own_, `127.0.0.1:${other.port}`])).toEqual(
           ["own /image", "own /socket"]
         )
       } finally {
         await sim.browser.close()
+      }
+
+      // A redirect is followed by the browser itself, which finds no other host.
+      const redirect = async (b: typeof browser) => {
+        hits.length = 0
+        const page = await (await newContext(b)).newPage()
+        await page.goto(`http://127.0.0.1:${own.port}/`)
+        await page.evaluate(
+          (port) =>
+            fetch(`/away?port=${port}`, { mode: "no-cors" }).catch(() => {}),
+          other.port
+        )
+        return hits.filter((hit) => hit.startsWith("other"))
+      }
+      // The stand-in for a network that knows every name lets it through.
+      expect(await redirect(browser)).toEqual(["other /away-there"])
+      const closed = await chromium.launch({
+        args: [
+          onlyHosts("127.0.0.1", "localhost")[0].replace(
+            "~NOTFOUND",
+            "~NOTFOUND, MAP outside.example.test 127.0.0.1"
+          ),
+        ],
+      })
+      try {
+        expect(await redirect(closed)).toEqual([])
+      } finally {
+        await closed.close()
       }
 
       // The film's own address as the user name of another one.

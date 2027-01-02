@@ -18,8 +18,17 @@ import { dirname, extname, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, type Page } from "playwright"
 
-import { confined, fence, leadsInside, originOf, outputFile } from "./confine"
-import { filmErrors, STILLS } from "./manifest-patch"
+import {
+  confined,
+  confineFile,
+  fence,
+  leadsInside,
+  onlyHosts,
+  originOf,
+  outputFile,
+  workFile,
+} from "./confine"
+import { filmErrors, NAME, STILLS } from "./manifest-patch"
 
 const FPS = 30
 const TYPES: Record<string, string> = {
@@ -99,8 +108,13 @@ async function main() {
   const manifestPath = resolve(manifestArg)
   const work = resolve(workArg)
   const project = dirname(manifestPath)
-  const m = JSON.parse(readFileSync(manifestPath, "utf8"))
+  const m = JSON.parse(
+    readFileSync(confineFile(manifestPath, project, work), "utf8")
+  )
   const unsafe = confined() ? filmErrors(m) : []
+  // Scene names become folders of the work dir.
+  for (const { name } of confined() ? (m.scenes ?? []) : [])
+    if (!NAME.test(name)) unsafe.push(`${name} is not a scene name`)
   if (unsafe.length) throw new Error(`video.json: ${unsafe.join("; ")}`)
   const cfg = m.film ?? {}
   if (!(cfg.bpm > 0))
@@ -135,7 +149,7 @@ async function main() {
   })
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ args: onlyHosts("127.0.0.1") })
   try {
     const open = async (): Promise<Stage> => {
       const ctx = await browser.newContext({
@@ -198,11 +212,12 @@ async function main() {
       return
     }
 
-    const vo = resolve(work, "audio/vo")
     let voice: Record<string, number> = {}
     if ((m.scenes ?? []).some((s: { vo?: string }) => s.vo)) {
       try {
-        voice = JSON.parse(readFileSync(resolve(vo, "durations.json"), "utf8"))
+        voice = JSON.parse(
+          readFileSync(workFile(work, "audio/vo/durations.json"), "utf8")
+        )
       } catch {
         throw new Error("the voice lines are not recorded; run tts first")
       }

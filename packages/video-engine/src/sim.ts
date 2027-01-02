@@ -17,7 +17,7 @@ import {
 } from "playwright"
 
 import { writeFileAtomic } from "./atomic-write"
-import { fence } from "./confine"
+import { fence, onlyHosts } from "./confine"
 import {
   applySimJournal,
   runSimOp,
@@ -33,7 +33,10 @@ export const MAX_A11Y_CHARS = 200_000
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"])
 
 /** Test seam: how `open` launches Chromium. */
-export const simLauncher = { launch: () => chromium.launch() }
+export const simLauncher = {
+  launch: () =>
+    chromium.launch({ args: onlyHosts("127.0.0.1", "localhost", "[::1]") }),
+}
 
 export class SimError extends Error {
   constructor(

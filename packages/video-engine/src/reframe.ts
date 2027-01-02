@@ -16,15 +16,15 @@
 import { spawnSync } from "node:child_process"
 import {
   existsSync,
-  mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs"
-import { basename, resolve } from "node:path"
+import { basename } from "node:path"
 
+import { outputFile, workFile } from "./confine"
 import { builtMp4 } from "./inspect"
 
 /** The cut's frame and where build.py places the 1600x900 viewport in it. */
@@ -433,18 +433,18 @@ function load(work: string, manifest: { output?: string }): Loaded {
     )
   }
   const timeline = readJSON<TimelineScene[]>(
-    resolve(work, "build/timeline.json"),
+    workFile(work, "build/timeline.json"),
     "build/timeline.json"
   )
   const events: Record<string, RecEvent[]> = {}
   for (const sc of timeline) {
-    const f = resolve(work, "rec", sc.scene, "events.json")
+    const f = workFile(work, "rec", sc.scene, "events.json")
     events[sc.scene] = existsSync(f)
       ? (JSON.parse(readFileSync(f, "utf8")) as RecEvent[])
       : []
   }
   const targets = targetsFor(timeline, events)
-  const srt = mp4.replace(/\.mp4$/i, ".srt")
+  const srt = workFile(work, mp4.replace(/\.mp4$/i, ".srt"))
   return {
     mp4,
     srt: existsSync(srt) ? srt : null,
@@ -473,17 +473,16 @@ export function reframe(opts: {
   const cut = load(opts.work, opts.manifest)
   const duration = durationOf(cut.mp4)
   const path = cut.path(spec.cropW)
-  const build = resolve(opts.work, "build")
-  mkdirSync(build, { recursive: true })
-  const cmds = resolve(build, `reframe-${spec.slug}.cmd`)
+  const output = (file: string) => outputFile(opts.work, file)
+  const cmds = output(`build/reframe-${spec.slug}.cmd`)
   writeFileSync(cmds, sendcmds(path, duration))
   const stem = cut.mp4.replace(/\.mp4$/i, "")
-  const out = `${stem}-${spec.slug}.mp4`
-  const tmp = `${stem}-${spec.slug}.part.mp4`
+  const out = output(`${stem}-${spec.slug}.mp4`)
+  const tmp = output(`${stem}-${spec.slug}.part.mp4`)
   // Captions go to a temp file too: a failed encode leaves the last good
   // MP4 and SRT pair as it was, and no partial files behind.
-  const srt = cut.srt ? `${stem}-${spec.slug}.srt` : null
-  const srtTmp = srt ? `${stem}-${spec.slug}.part.srt` : null
+  const srt = cut.srt ? output(`${stem}-${spec.slug}.srt`) : null
+  const srtTmp = srt ? output(`${stem}-${spec.slug}.part.srt`) : null
   if (cut.srt && srtTmp)
     writeFileSync(
       srtTmp,
@@ -537,7 +536,7 @@ export function reframe(opts: {
   renameSync(tmp, out)
   if (srt && srtTmp) renameSync(srtTmp, srt)
   writeFileSync(
-    resolve(build, `reframe-${spec.slug}.json`),
+    output(`build/reframe-${spec.slug}.json`),
     JSON.stringify(
       {
         aspect: opts.aspect,
@@ -598,9 +597,12 @@ export function thumbnail(opts: {
   const stem = cut.mp4.replace(/\.mp4$/i, "")
   const x = Math.round(cut.path(ASPECTS["9:16"].cropW).at(t) / 2) * 2
   const shots = [
-    { file: `${stem}-thumb.jpg`, vf: "scale=1280:720:flags=lanczos" },
     {
-      file: `${stem}-thumb-9x16.jpg`,
+      file: outputFile(opts.work, `${stem}-thumb.jpg`),
+      vf: "scale=1280:720:flags=lanczos",
+    },
+    {
+      file: outputFile(opts.work, `${stem}-thumb-9x16.jpg`),
       vf: `crop=${ASPECTS["9:16"].cropW}:${FRAME.h}:${x}:0,scale=720:1280:flags=lanczos`,
     },
   ]

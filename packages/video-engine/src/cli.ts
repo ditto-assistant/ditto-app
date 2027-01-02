@@ -17,7 +17,6 @@
 import { spawn } from "node:child_process"
 import {
   existsSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -30,7 +29,15 @@ import { fileURLToPath } from "node:url"
 
 import { UnsafeTargetError } from "./atomic-write"
 import { chromiumInstalled } from "./chromium"
-import { confined, linkOutOfWork } from "./confine"
+import {
+  callerFile,
+  confined,
+  ConfineError,
+  confineFile,
+  linkOutOfWork,
+  outputFile,
+  workFile,
+} from "./confine"
 import {
   dittoRegistry,
   FLAG_SOURCES,
@@ -488,7 +495,7 @@ export function repoRootOf(project: string): string {
 function flagsSetByHand(work: string, m: Manifest): string[] {
   const out = new Set<string>()
   for (const { name } of m.scenes ?? []) {
-    const f = resolve(work, "rec", name, "events.json")
+    const f = workFile(work, "rec", name, "events.json")
     if (!existsSync(f)) continue
     try {
       const events = JSON.parse(readFileSync(f, "utf8")) as {
@@ -885,7 +892,7 @@ function confineManifest(a: Args, m: Manifest) {
   // Only `film` reads the film block: other stages still run without its files.
   if (confined()) {
     if (a.command === "film") errors.push(...filmErrors(m))
-    const link = linkOutOfWork(a.work, [dirname(a.manifest), a.work])
+    const link = linkOutOfWork(a.work)
     if (link)
       throw new EngineError("usage", `${link} leads outside the project`, 2)
   }
@@ -912,6 +919,8 @@ async function execute(a: Args): Promise<unknown> {
       throw e
     }
   }
+  // The manifest itself is a file of the project.
+  confineFile(a.manifest, dirname(a.manifest), a.work)
   if (a.command === "manifest-patch") {
     // The patched manifest passes the same confinement as every other
     // Desktop operation before it is written, so a patch cannot point
@@ -921,8 +930,7 @@ async function execute(a: Args): Promise<unknown> {
         const errors = confinementErrors(a, m)
         if (!confined()) return errors
         // A film block that was already there does not stop other edits.
-        const known = filmErrors(before)
-        return [...errors, ...filmErrors(m).filter((e) => !known.includes(e))]
+        return [...errors, ...filmErrors(m, before)]
       },
     })
   }
@@ -954,12 +962,12 @@ async function execute(a: Args): Promise<unknown> {
         a,
         py("tts.py", ...a.flags, ...(keyFile ? ["--key-file", keyFile] : []))
       )
-      const vo = resolve(a.work, "audio/vo")
+      const vo = workFile(a.work, "audio/vo")
       const durs = readJSON<Record<string, number>>(
-        resolve(vo, "durations.json")
+        workFile(vo, "durations.json")
       )
-      const sources = existsSync(resolve(vo, "sources.json"))
-        ? readJSON<Record<string, string>>(resolve(vo, "sources.json"))
+      const sources = existsSync(workFile(vo, "sources.json"))
+        ? readJSON<Record<string, string>>(workFile(vo, "sources.json"))
         : {}
       return {
         lines: Object.entries(durs).map(([key, durSec]) => ({
@@ -985,7 +993,7 @@ async function execute(a: Args): Promise<unknown> {
       }
     }
     case "record": {
-      const script = resolve(a.project, "record.ts")
+      const script = workFile(a.project, "record.ts")
       if (!existsSync(script)) {
         throw new EngineError("usage", `no record.ts in ${a.project}`, 2)
       }
@@ -1028,12 +1036,12 @@ async function execute(a: Args): Promise<unknown> {
       )
       let events = 0
       const scenes = recorded.map(({ name }) => {
-        const dir = resolve(a.work, "rec", name)
+        const dir = workFile(a.work, "rec", name)
         const f = readJSON<{ t0: number; end: number }>(
-          resolve(dir, "frames.json")
+          workFile(dir, "frames.json")
         )
-        const ev = existsSync(resolve(dir, "events.json"))
-          ? readJSON<unknown[]>(resolve(dir, "events.json")).length
+        const ev = existsSync(workFile(dir, "events.json"))
+          ? readJSON<unknown[]>(workFile(dir, "events.json")).length
           : 0
         events += ev
         return {
@@ -1066,19 +1074,19 @@ async function execute(a: Args): Promise<unknown> {
       }
       return {
         picture: resolve(a.work, "build/video.mp4"),
-        timeline: readJSON(resolve(a.work, "build/timeline.json")),
+        timeline: readJSON(workFile(a.work, "build/timeline.json")),
       }
     }
     case "build": {
       need("uv", "ffmpeg", "ffprobe")
       await step(a, py("build.py", ...a.flags))
-      return readJSON(resolve(a.work, "build/result.json"))
+      return readJSON(workFile(a.work, "build/result.json"))
     }
     case "captions": {
       need("uv")
       const outPath = a.values["--out"]
-        ? resolve(a.values["--out"])
-        : resolve(
+        ? callerFile(resolve(a.values["--out"]), a.work)
+        : workFile(
             a.work,
             "out",
             `${basename(m.output).replace(/\.[^.]+$/, "")}.srt`
@@ -1125,15 +1133,14 @@ async function execute(a: Args): Promise<unknown> {
             flags: [],
           }
         }
-        mkdirSync(resolve(a.work, "build"), { recursive: true })
-        registry = resolve(a.work, "build/flag-registry.json")
+        registry = outputFile(a.work, "build/flag-registry.json")
         writeFileSync(registry, `${JSON.stringify(snapshot, null, 1)}\n`)
       }
       await step(
         a,
         py("qa.py", ...(registry ? ["--flag-registry", registry] : []))
       )
-      return readJSON(resolve(a.work, "build/qa.json"))
+      return readJSON(workFile(a.work, "build/qa.json"))
     }
     case "flag-registry": {
       let snapshot: FlagRegistrySnapshot
@@ -1147,7 +1154,7 @@ async function execute(a: Args): Promise<unknown> {
           throw new EngineError("flag_registry_unavailable", e.message, 1)
         throw e
       }
-      const out = resolve(a.values["--out"])
+      const out = callerFile(resolve(a.values["--out"]), a.work)
       writeFileSync(out, `${JSON.stringify(snapshot, null, 1)}\n`)
       return {
         file: out,
@@ -1162,7 +1169,7 @@ async function execute(a: Args): Promise<unknown> {
           work: a.work,
           manifest: m,
           at: a.values["--at"],
-          out: resolve(a.values["--out"]),
+          out: callerFile(resolve(a.values["--out"]), a.work),
           maxBytes: maxBytes(a),
         })
       } catch (e) {
@@ -1253,9 +1260,9 @@ export async function main(argv: string[]): Promise<number> {
       e instanceof EngineError
         ? e
         : new EngineError(
-            "internal",
+            e instanceof ConfineError ? "usage" : "internal",
             e instanceof Error ? e.message : String(e),
-            1
+            e instanceof ConfineError ? 2 : 1
           )
     if (json) {
       console.log(
