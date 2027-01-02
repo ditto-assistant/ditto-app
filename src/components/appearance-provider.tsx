@@ -84,6 +84,12 @@ function hasStoredAppearance(): boolean {
   }
 }
 
+/**
+ * Coming back to the app fires both `visibilitychange` and `focus`, in either
+ * order. Events this close together are one return.
+ */
+const RETURN_EVENTS_WINDOW_MS = 1_000
+
 export function AppearanceProvider(props: { children: JSX.Element }) {
   const { user: authUser } = useAuth()
   const user = useUser()
@@ -186,10 +192,19 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
     }
   )
 
+  let lastProfileRefresh = { userID: "", at: -Infinity }
   const refreshProfile = () => {
     const userID = authUser()?.uid
     if (!userID) return
-    queryClient.invalidateQueries({ queryKey: ["user", userID] })
+    // Invalidating again would cancel the first event's request and resend it.
+    const now = performance.now()
+    if (
+      lastProfileRefresh.userID !== userID ||
+      now - lastProfileRefresh.at >= RETURN_EVENTS_WINDOW_MS
+    ) {
+      lastProfileRefresh = { userID, at: now }
+      queryClient.invalidateQueries({ queryKey: ["user", userID] })
+    }
     if (hasPendingLocal || pendingLocalRevision > 0) {
       const revision = pendingLocalRevision || localRevision || 1
       scheduleSync(appearance(), revision)

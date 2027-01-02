@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/solid-query"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -351,4 +355,44 @@ describe("AppearanceProvider", () => {
       })
     })
   })
+
+  it.each([
+    ["visibilitychange", "focus"],
+    ["focus", "visibilitychange"],
+  ])(
+    "asks for the profile once per return (%s, then %s)",
+    async (first, second) => {
+      vi.useFakeTimers()
+      const user = makeUser({ theme: "dark" })
+      const provider = renderAppearanceProvider(user)
+      const fetchProfile = vi.fn(
+        async ({ signal }: { signal: AbortSignal }) => {
+          await new Promise((resolve) => setTimeout(resolve, 100))
+          signal.throwIfAborted()
+          return user
+        }
+      )
+      const observer = new QueryObserver(provider.queryClient, {
+        queryKey: ["user", "user-1"],
+        queryFn: fetchProfile,
+        initialData: user,
+        staleTime: Infinity,
+      })
+      const unsubscribe = observer.subscribe(() => {})
+      const comeBack = async () => {
+        for (const type of [first, second]) {
+          const target = type === "focus" ? window : document
+          target.dispatchEvent(new Event(type))
+          await vi.advanceTimersByTimeAsync(10)
+        }
+        await vi.advanceTimersByTimeAsync(2_000)
+      }
+
+      await comeBack()
+      expect(fetchProfile).toHaveBeenCalledTimes(1)
+      await comeBack()
+      expect(fetchProfile).toHaveBeenCalledTimes(2)
+      unsubscribe()
+    }
+  )
 })
