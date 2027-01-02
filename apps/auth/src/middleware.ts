@@ -248,21 +248,21 @@ export default async function authMiddleware(
       )
         return finish(new Response("Not found", { status: 404 }))
       // Claude Code, Codex and MCP links approve in the app (DITTO-3976).
-      const deviceAppRedirect = () =>
-        finish(redirect(appDeviceURL(context.config, url.search)))
+      const deviceAppRedirect = (intent: string | null) =>
+        finish(redirect(appDeviceURL(context.config, url.search, intent)))
       if (
         url.pathname === "/device" &&
         url.searchParams.has("intent") &&
         !isCLIDeviceIntent(url.searchParams.get("intent"))
       )
-        return deviceAppRedirect()
+        return deviceAppRedirect(url.searchParams.get("intent"))
       const page = await loadAuthPage(context)
       if (
         url.pathname === "/device" &&
         page.device?.context &&
         !isCLIDeviceIntent(page.device.context.intent)
       )
-        return deviceAppRedirect()
+        return deviceAppRedirect(page.device.context.intent)
       if (
         (url.pathname === "/login" || url.pathname === "/signup") &&
         page.returnTo === "/" &&
@@ -570,7 +570,8 @@ export default async function authMiddleware(
           redirect(
             appDeviceURL(
               context.config,
-              new URL(page.returnTo, context.config.publicOrigin).search
+              new URL(page.returnTo, context.config.publicOrigin).search,
+              deviceContext.intent
             )
           )
         )

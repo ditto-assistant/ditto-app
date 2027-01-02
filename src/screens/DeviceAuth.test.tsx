@@ -59,6 +59,8 @@ const mocks = vi.hoisted(() => ({
     isSuccess: false,
     isError: false,
     isLoading: false,
+    /** Answers only for a full code, as the real query does. */
+    needsCode: false,
     refetch: vi.fn(),
   },
   endpoints: {
@@ -105,7 +107,24 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useMCPKeys", () => ({
-  useDeviceCodeContext: () => mocks.context,
+  useDeviceCodeContext: (code: () => string) => {
+    const answers = () => !mocks.context.needsCode || code().length === 9
+    return {
+      get data() {
+        return answers() ? mocks.context.data : undefined
+      },
+      get isSuccess() {
+        return answers() && mocks.context.isSuccess
+      },
+      get isError() {
+        return mocks.context.isError
+      },
+      get isLoading() {
+        return mocks.context.isLoading
+      },
+      refetch: mocks.context.refetch,
+    }
+  },
   useVerifyDeviceCode: () => ({ mutate: mocks.verify }),
   useChatAppChoices: () => mocks.chatChoices,
 }))
@@ -144,6 +163,29 @@ function renderPage() {
   ))
 }
 
+/** What the backend stored for the code, once it has answered. */
+function stored(over: Record<string, unknown>) {
+  mocks.context.data = {
+    user_code: "ABCD-1234",
+    status: "pending",
+    intent: "claude",
+    client: "heyditto-cli",
+    client_version: "",
+    hostname: "",
+    expires_in: 540,
+    wants_endpoint: true,
+    ...over,
+  }
+  mocks.context.isSuccess = true
+}
+
+const accountLink = {
+  intent: "mcp_link",
+  client: "ditto-mcp",
+  hostname: "the Ditto MCP connection of @mallory",
+  wants_endpoint: false,
+}
+
 describe("formatUserCode", () => {
   it("uppercases, strips punctuation and inserts the dash", () => {
     expect(formatUserCode("abcd1234")).toBe("ABCD-1234")
@@ -160,6 +202,7 @@ describe("DeviceAuth", () => {
     mocks.context.isSuccess = false
     mocks.context.isError = false
     mocks.context.isLoading = false
+    mocks.context.needsCode = false
     mocks.endpoints.data = {
       baseUrl: "https://api.test/v1",
       endpoints: [
@@ -250,6 +293,7 @@ describe("DeviceAuth", () => {
 
   it("preselects the first active endpoint and verifies with endpoint_id + set_default", async () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    stored({})
     renderPage()
     const alpha = screen.getByRole("radio", { name: /alpha/ })
     expect(alpha).toHaveAttribute("aria-checked", "true")
@@ -271,6 +315,7 @@ describe("DeviceAuth", () => {
 
   it("passes set_default=false when the toggle is off", async () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    stored({})
     renderPage()
     const toggleInput = screen
       .getAllByLabelText("Use as the CLI default")
@@ -346,6 +391,7 @@ describe("DeviceAuth", () => {
       intent: "claude",
       endpoint: "beta",
     }
+    stored({})
     renderPage()
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
     expect(
@@ -641,6 +687,123 @@ describe("DeviceAuth", () => {
     expect(mocks.navigate.mock.calls[0][0]).toBe(
       `/login?redirect=${encodeURIComponent("/device?code=ABCD-1234&intent=claude")}`
     )
+  })
+
+  it.each([
+    ["no intent", {}],
+    ["a CLI intent", { intent: "login", host: "MyTrustedMac" }],
+    ["a harness intent", { intent: "claude", host: "MyTrustedMac" }],
+  ])(
+    "makes the person type an account link's code when the link claims %s",
+    async (_claim, claimed) => {
+      mocks.searchParams = { code: "ABCD-1234", ...claimed }
+      stored({ ...accountLink, client_unverified: true })
+      mocks.context.needsCode = true
+      renderPage()
+      flush()
+
+      const input = screen.getByLabelText<HTMLInputElement>(
+        "Device verification code"
+      )
+      expect(input.value).toBe("")
+      const link = screen.getByRole("button", { name: "Link account" })
+      expect(link).toBeDisabled()
+
+      // With its code cleared the page has no stored context, and must not
+      // fall back to what the link says.
+      expect(
+        screen.getByRole("heading", { name: "Link a Ditto account" })
+      ).toBeInTheDocument()
+      expect(screen.getByText(/connection of @mallory/)).toBeInTheDocument()
+      expect(screen.queryByText(/MyTrustedMac/)).not.toBeInTheDocument()
+      expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+      expect(
+        screen.getByTestId("device-account-link-warning")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByTestId("device-unverified-client-warning")
+      ).toBeInTheDocument()
+
+      fireEvent.input(input, { target: { value: "ABCD-1234" } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Link account" }))
+      flush()
+      await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
+      expect(mocks.verify.mock.calls[0][0]).toEqual({ userCode: "ABCD-1234" })
+    }
+  )
+
+  it("does not take an edit of a linked code for typing it", () => {
+    mocks.searchParams = { code: "ABCD-123" }
+    renderPage()
+    flush()
+    const input = () =>
+      screen.getByLabelText<HTMLInputElement>("Device verification code")
+    expect(input().value).toBe("")
+    cleanup()
+
+    mocks.searchParams = { code: "ABCD-1239", intent: "login" }
+    mocks.context.needsCode = true
+    mocks.context.isLoading = true
+    renderPage()
+    flush()
+    for (const value of ["ABCD1239", "ABCD-123"]) {
+      fireEvent.input(input(), { target: { value } })
+      flush()
+    }
+    stored(accountLink)
+    fireEvent.input(input(), { target: { value: "ABCD-1234" } })
+    flush()
+    expect(input().value).toBe("")
+    expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
+  })
+
+  it("reads an intent in any case", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: " MCP_LINK " }
+    renderPage()
+    flush()
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Device verification code").value
+    ).toBe("")
+  })
+
+  it("does not let an account link's query name the connection", () => {
+    mocks.searchParams = { intent: "mcp_link", host: "your own Mac" }
+    renderPage()
+    expect(screen.queryByText(/your own Mac/)).not.toBeInTheDocument()
+  })
+
+  it.each(["loading", "failed", "another code"])(
+    "approves nothing while the code's context is %s",
+    (state) => {
+      mocks.searchParams = { code: "ABCD-1234", intent: "login" }
+      if (state === "another code")
+        stored({
+          intent: "login",
+          wants_endpoint: false,
+          user_code: "ZZZZ-9999",
+        })
+      mocks.context.isLoading = state === "loading"
+      mocks.context.isError = state === "failed"
+      renderPage()
+      flush()
+      const authorize = screen.getByRole("button", { name: "Authorize" })
+      expect(authorize).toBeDisabled()
+      fireEvent.submit(authorize.closest("form")!)
+      flush()
+      expect(mocks.verify).not.toHaveBeenCalled()
+    }
+  )
+
+  it("offers to check a code again when its lookup failed", () => {
+    mocks.searchParams = { code: "ABCD-1234" }
+    mocks.context.isError = true
+    renderPage()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not check this code"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.context.refetch).toHaveBeenCalledOnce()
   })
 })
 

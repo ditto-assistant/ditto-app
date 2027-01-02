@@ -168,6 +168,7 @@ import {
   getDesktopContentSecurityPolicy,
   isAllowedDesktopMediaDownloadURL,
   isAllowedExternalURL,
+  isAllowedRedirectURL,
   isDesktopClipboardReadConsentRequest,
   isXSignInPopupURL,
   resolveDesktopAppURL,
@@ -1940,6 +1941,7 @@ function installNavigationGuards(contents: WebContents): void {
       const host = localBrowserHandle.chatHost()
       if (!parent || !host) return window.destroy()
       window.webContents.on("will-navigate", (event) => event.preventDefault())
+      window.webContents.on("will-redirect", (event) => event.preventDefault())
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
       bindBrowserChat(parent, window, host)
       return
@@ -1960,6 +1962,27 @@ function installNavigationGuards(contents: WebContents): void {
     }
   })
 
+  const windowKind = () => ({
+    allowAuthNavigation: authNavigationWebContents.has(contents),
+    allowConnectionNavigation: connectionPopupWebContents.has(contents),
+    allowGoogleMessagesSignIn: googleMessagesSignInWebContents.has(contents),
+    allowXSignIn: xSignInWebContents.has(contents),
+    allowDiscordCaptcha: discordCaptchaWebContents.has(contents),
+  })
+
+  contents.on("will-redirect", (event) => {
+    if (
+      isAllowedRedirectURL(event.url, desktopAppOrigin, event.isMainFrame, {
+        ...windowKind(),
+        isDesktopApp: desktopAppWebContents.has(contents),
+      })
+    )
+      return
+    event.preventDefault()
+    if (!googleMessagesSignInWebContents.has(contents))
+      logDesktopError("Blocked redirect", event.url)
+  })
+
   contents.on("will-navigate", (event, navigationURL) => {
     // A background X lookup must never open an external browser.
     if (isPublicXSession(contents.session)) {
@@ -1967,13 +1990,11 @@ function installNavigationGuards(contents: WebContents): void {
       if (!navigationURL.startsWith("https://x.com/")) event.preventDefault()
       return
     }
-    const decision = classifyNavigationURL(navigationURL, desktopAppOrigin, {
-      allowAuthNavigation: authNavigationWebContents.has(contents),
-      allowConnectionNavigation: connectionPopupWebContents.has(contents),
-      allowGoogleMessagesSignIn: googleMessagesSignInWebContents.has(contents),
-      allowXSignIn: xSignInWebContents.has(contents),
-      allowDiscordCaptcha: discordCaptchaWebContents.has(contents),
-    })
+    const decision = classifyNavigationURL(
+      navigationURL,
+      desktopAppOrigin,
+      windowKind()
+    )
 
     if (decision === "allow-in-app") {
       return

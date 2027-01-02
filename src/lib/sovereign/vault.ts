@@ -56,6 +56,7 @@ import {
   recordAgentWatermarks,
   SPACE_INFO_ID,
   SPACE_INFO_PREFIX,
+  type SpaceAgent,
   verifiedAgents,
   verifiedSpaceInfo,
   withAgents,
@@ -91,7 +92,9 @@ import {
 } from "./crypto"
 import {
   buildRosterEntry,
+  decodeEnvelope,
   deviceIdFromBytes,
+  type Dse1Envelope,
   emptyRoster,
   type LogicalOp,
   newSenderState,
@@ -105,6 +108,7 @@ import {
   SyncError,
   type SyncTable,
   type VerifiedRoster,
+  verifyEnvelopeSignature,
   verifyRoster,
 } from "./dse1"
 import {
@@ -939,6 +943,53 @@ async function adoptSpaceInfo(
   }
 }
 
+/**
+ * Whether an envelope that failed to open may be skipped instead of stopping
+ * the pull. The relay is not trusted, so this reads the envelope's own signed
+ * header and never the relay's columns beside it (`row.deviceId`, `row.epoch`).
+ */
+async function maySkip(
+  error: unknown,
+  raw: string,
+  context: {
+    uid: string
+    ns: string
+    newest: number
+    agents: ReadonlyMap<string, SpaceAgent>
+  }
+): Promise<boolean> {
+  if (!(error instanceof SyncError)) return false
+  // A revoked device's envelopes past its watermark. Nothing from it is merged,
+  // and hiding another device's envelope this way still breaks that one's chain.
+  if (error.code === "ERR_SYNC_REVOKED_DEVICE") return true
+  let envelope: Dse1Envelope
+  try {
+    envelope = decodeEnvelope(wireBytes(raw))
+  } catch {
+    return false
+  }
+  if (
+    envelope.userId !== context.uid ||
+    envelope.namespaceId !== context.ns ||
+    error.code === "ERR_SYNC_BAD_SIGNATURE"
+  )
+    return false
+  // History from before this device's oldest key: rotation deleted those
+  // keybags. `openEnvelope` checks the signature before it looks for a key.
+  // A newer epoch without a key means that the relay held the keybag back.
+  if (error.code === "ERR_SYNC_NO_EPOCH_KEY")
+    return envelope.epoch < context.newest
+  // An agent that sends something broken must not stop the space for everyone.
+  // Its own chain ends there, so a gap in it is skipped too. Only its signature proves that it sent this.
+  const agent = context.agents.get(envelope.deviceId)
+  return (
+    !!agent &&
+    (await verifyEnvelopeSignature(envelope, fromB64(agent.signPub)).catch(
+      () => false
+    ))
+  )
+}
+
 export interface PullResult {
   merged: number
   /** Envelopes skipped: unreadable older epochs, or a revoked device's. */
@@ -1053,7 +1104,7 @@ export async function pullAndMerge(input: {
         newest
       )
       recordAgentWatermarks(state, ns, agents)
-      const agentIds = new Set(agents.map((agent) => agent.agentId))
+      const agentsById = new Map(agents.map((agent) => [agent.agentId, agent]))
       const writers = withAgents(roster, agents)
       let after = state.cursors[ns] ?? 0
       for (;;) {
@@ -1076,7 +1127,7 @@ export async function pullAndMerge(input: {
             )
             if (envelope.namespaceId !== ns)
               throw new SyncError("ERR_SYNC_AAD_MISMATCH")
-            const fromAgent = agentIds.has(envelope.deviceId)
+            const fromAgent = agentsById.has(envelope.deviceId)
             if (fromAgent && envelope.opKind !== OP_DELTA_BATCH)
               throw new SyncError("ERR_SYNC_MALFORMED")
             incoming.push(
@@ -1093,21 +1144,13 @@ export async function pullAndMerge(input: {
               )
             )
           } catch (error) {
-            // History from before this device's oldest key (rotation deleted
-            // those keybags) and a revoked device's envelopes past its
-            // watermark are skipped; anything else stops the pull.
-            const oldEpoch =
-              error instanceof SyncError &&
-              error.code === "ERR_SYNC_NO_EPOCH_KEY" &&
-              row.epoch < newest
-            const revoked =
-              error instanceof SyncError &&
-              error.code === "ERR_SYNC_REVOKED_DEVICE"
-            // An agent that sends something broken must not stop the space for
-            // everyone. Its own chain ends there.
-            const brokenAgent =
-              error instanceof SyncError && agentIds.has(row.deviceId)
-            if (!oldEpoch && !revoked && !brokenAgent) throw error
+            const skip = await maySkip(error, row.envelope, {
+              uid: input.uid,
+              ns,
+              newest,
+              agents: agentsById,
+            })
+            if (!skip) throw error
             skipped += 1
           }
         }

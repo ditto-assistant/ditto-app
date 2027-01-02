@@ -1191,6 +1191,11 @@ class ElectronBrowserRuntime {
     };
     const win = new electron.BrowserWindow(winOpts);
     this.shellWin = win;
+    // The toolbar page can drive the browser, so nothing may replace it.
+    win.webContents?.setWindowOpenHandler?.(() => ({ action: "deny" }));
+    for (const event of ["will-navigate", "will-redirect"]) {
+      win.webContents?.on?.(event, (navigation) => navigation.preventDefault?.());
+    }
 
     if (electron.ipcMain && typeof electron.ipcMain.handle === "function") {
       try {
@@ -1384,8 +1389,9 @@ class ElectronBrowserRuntime {
     };
 
     // Enforce strict http(s) navigation gate inside the renderer process too.
+    // Electron reports server redirects as will-redirect, not will-navigate.
     if (typeof wc.on === "function") {
-      wc.on("will-navigate", (event, navUrl) => {
+      const webPagesOnly = (event, navUrl) => {
         if (isAllowedBrowserUrl(navUrl)) return;
         const currentUrl = typeof wc.getURL === "function" ? String(wc.getURL() || "") : "";
         if (this._isLoadedExtensionUrl(currentUrl) && this._isLoadedExtensionUrl(navUrl)) {
@@ -1398,7 +1404,9 @@ class ElectronBrowserRuntime {
           }
         }
         event.preventDefault?.();
-      });
+      };
+      wc.on("will-navigate", webPagesOnly);
+      wc.on("will-redirect", webPagesOnly);
       const notifyTabChange = () => {
         if (!this.targets.has(targetId)) return;
         this._emitCdpEvent("Target.targetInfoChanged", { targetInfo: this._targetInfo(entry) }, "");

@@ -547,6 +547,31 @@ const GOOGLE_MESSAGES_SIGN_IN_HOSTS = new Set([
   "ogs.google.com",
 ])
 
+/**
+ * Google signs a person in on their own country's domain too: it redirects
+ * through `accounts.google.<domain>` to set cookies there. From
+ * https://www.google.com/supported_domains. Used for redirects alone.
+ */
+const GOOGLE_COUNTRY_ACCOUNT_HOSTS = new Set(
+  (
+    "ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf " +
+    "bg com.bh bi bj com.bn com.bo com.br bs bt co.bw by com.bz ca cat cd cf " +
+    "cg ch ci co.ck cl cm cn com.co co.cr com.cu cv com.cy cz de dj dk dm " +
+    "com.do dz com.ec ee com.eg es com.et fi com.fj fm fr ga ge gg com.gh " +
+    "com.gi gl gm gr com.gt gy com.hk hn hr ht hu co.id ie co.il im co.in iq " +
+    "is it je com.jm jo co.jp co.ke com.kh ki kg co.kr com.kw kz la com.lb li " +
+    "lk co.ls lt lu lv com.ly co.ma md me mg mk ml com.mm mn com.mt mu mv mw " +
+    "com.mx com.my co.mz com.na com.ng com.ni ne nl no com.np nr nu co.nz " +
+    "com.om com.pa com.pe com.pg com.ph com.pk pl pn com.pr ps pt com.py " +
+    "com.qa ro rs ru rw com.sa com.sb sc se com.sg sh si sk com.sl sn so sm " +
+    "sr st com.sv td tg co.th com.tj tl tm tn to com.tr tt com.tw co.tz " +
+    "com.ua co.ug co.uk com.uy co.uz com.vc co.ve co.vi com.vn vu ws co.za " +
+    "co.zm co.zw"
+  )
+    .split(" ")
+    .map((domain) => "accounts.google." + domain)
+)
+
 export const GOOGLE_PASSKEY_ORIGINS = Object.freeze(
   Array.from(GOOGLE_MESSAGES_SIGN_IN_HOSTS)
     .filter((host) => host.startsWith("accounts.google."))
@@ -717,6 +742,50 @@ export function classifyNavigationURL(
   }
 
   return "block"
+}
+
+/** Which of Ditto's own windows a page belongs to. None for browser tabs. */
+export interface RedirectPolicyOptions extends NavigationPolicyOptions {
+  isDesktopApp?: boolean
+}
+
+/**
+ * Whether a page may follow a server redirect. Electron reports those as
+ * `will-redirect` and not as `will-navigate`, so the address lists have to hold
+ * here too. A redirect never opens another browser: nobody clicked it.
+ *
+ * Pages outside Ditto's own windows, such as Ditto Browser tabs, may go to any
+ * web page. So may a frame, which the page's own policy limits.
+ */
+export function isAllowedRedirectURL(
+  value: string,
+  desktopAppOrigin: string,
+  isMainFrame: boolean,
+  { isDesktopApp = false, ...windowKind }: RedirectPolicyOptions = {}
+): boolean {
+  const url = parseURL(value)
+  if (!url || hasControlChar(value)) return false
+  const ownWindow = isDesktopApp || Object.values(windowKind).some(Boolean)
+  if (!isMainFrame || !ownWindow)
+    return url.protocol === "https:" || url.protocol === "http:"
+  if (
+    classifyNavigationURL(value, desktopAppOrigin, windowKind) ===
+    "allow-in-app"
+  )
+    return true
+  const signsInWithGoogle =
+    windowKind.allowAuthNavigation ||
+    windowKind.allowGoogleMessagesSignIn ||
+    windowKind.allowXSignIn
+  return (
+    !!signsInWithGoogle &&
+    url.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    (GOOGLE_COUNTRY_ACCOUNT_HOSTS.has(url.hostname) ||
+      GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname))
+  )
 }
 
 export function classifyWindowOpenURL(

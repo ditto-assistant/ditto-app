@@ -157,6 +157,7 @@ export function showComputerPermissionPanel({
   const contents = panel.webContents
   contents.setWindowOpenHandler(() => ({ action: "deny" }))
   contents.on("will-navigate", (event) => event.preventDefault())
+  contents.on("will-redirect", (event) => event.preventDefault())
   // Only this local panel can initiate a drag. Never accept a renderer path.
   contents.ipc.on("computer-permission-panel", (event, action: unknown) => {
     if (event.senderFrame !== contents.mainFrame) return

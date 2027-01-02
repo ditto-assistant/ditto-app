@@ -886,3 +886,171 @@ test("recommendModelsForHardware prefers matching recommendedQuantization when e
   const rec = recommendModelsForHardware(catalog, lowRamLinux)
   assert.equal(rec.primaryExecutorId, "ditto/alt-2b-gguf-q6")
 })
+
+const SAFETY_MANIFEST = {
+  schema_version: SCHEMA_VERSION,
+  model_id: "ditto/safety-test",
+  hf_repo: "ditto/safety-test",
+  revision: REV_1,
+  role: "executor",
+  format: "gguf",
+  sha256: "a".repeat(64),
+  quantization: "Q8_0",
+  context_window: 32768,
+  memory_mb_estimate: 2000,
+  license: "Apache-2.0",
+}
+
+test("manifest validator refuses server options and unsafe addresses", () => {
+  const validate = (over) => validateLocalModelManifest({ ...SAFETY_MANIFEST, ...over })
+  for (const key of ["served_model", "artifact_path", "api_key_env", "engine", "tool_call_parser", "tool_parser_type"]) {
+    for (const value of ["--example", "-e", "a\nb"]) {
+      assert.throws(() => validate({ runtime: { [key]: value } }), new RegExp(key), `${key} ${value}`)
+    }
+  }
+  assert.throws(() => validate({ runtime: { engines: ["llama-server", "--example"] } }), /engines/)
+  const file = { path: "model.gguf", sha256: "a".repeat(64), size_bytes: 1 }
+  for (const url of ["https://user:pass@example.com/m", "http://example.com/m", "https://example.com/a\nb", "file:///m"]) {
+    assert.throws(() => validate({ download_url: url }), /download_url/, url)
+    assert.throws(() => validate({ files: [{ ...file, url }] }), /files\[0\]\.url/, url)
+  }
+  // An engine from a newer catalog must not make this version refuse it.
+  assert.deepEqual(validate({ runtime: { engine: "future-engine", engines: ["future-engine"] } }).runtime, {
+    engine: "future-engine",
+    engines: ["future-engine"],
+  })
+})
+
+/** A manager whose fetch answers from `routes`: a redirect address, or bytes. */
+async function makeRedirectManager(t, routes, options = {}) {
+  const modelsRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-model-redirect-"))
+  t.after(() => fs.rmSync(modelsRoot, { recursive: true, force: true }))
+  const requests = []
+  const manager = new LocalModelManager({
+    modelsRoot,
+    ...options,
+    fetchImpl: async (url, init) => {
+      requests.push(url)
+      let target = url
+      // What fetch does by itself unless it is told not to.
+      while (init.redirect === "follow" && typeof routes[target] === "string") {
+        target = new URL(routes[target], target).toString()
+        requests.push(target)
+      }
+      const answer = routes[target]
+      return typeof answer === "string"
+        ? new Response(null, { status: 302, headers: { location: answer } })
+        : new Response(answer, { status: 200 })
+    },
+  })
+  t.after(() => manager.close())
+  return { manager, requests, modelsRoot }
+}
+
+test("catalog and model downloads check every redirect", async (t) => {
+  const payload = Buffer.from("model bytes")
+  const start = "https://models.example.com/model.gguf"
+  const manifest = { ...SAFETY_MANIFEST, sha256: sha256Hex(payload), download_url: start }
+  for (const target of [
+    "http://169.254.169.254/latest",
+    "http://127.0.0.1:8781/v1/models",
+    "http://localhost/",
+    "https://127.0.0.1:8443/",
+    "https://sub.localhost/",
+    "https://192.168.1.4/",
+    "https://[::1]/",
+    "https://[::ffff:127.0.0.1]/",
+    "https://user:pass@example.com/",
+    "file:///etc/hosts",
+  ]) {
+    const download = await makeRedirectManager(t, { [start]: target, [target]: payload })
+    await assert.rejects(() => download.manager.downloadModel(manifest), /redirect/i, target)
+    assert.deepEqual(download.requests, [start])
+    const catalog = await makeRedirectManager(t, { [start]: target, [target]: "{}" }, { catalogUrl: start })
+    await assert.rejects(() => catalog.manager.checkForUpdates({ force: true }), /redirect/i, target)
+    assert.deepEqual(catalog.requests, [start])
+  }
+
+  const loop = await makeRedirectManager(t, { [start]: start })
+  loop.manager.fetchImpl = async (url) => {
+    loop.requests.push(url)
+    return new Response(null, { status: 307, headers: { location: "/model.gguf" } })
+  }
+  await assert.rejects(() => loop.manager.downloadModel(manifest), /too many redirects/i)
+  assert.equal(loop.requests.length, 6)
+
+  const cdn = await makeRedirectManager(t, {
+    [start]: "/moved/model.gguf",
+    "https://models.example.com/moved/model.gguf": "https://cdn.example.net/blob?sig=1",
+    "https://cdn.example.net/blob?sig=1": payload,
+  })
+  const { artifactPath } = await cdn.manager.downloadModel(manifest)
+  assert.deepEqual(await fsp.readFile(artifactPath), payload)
+  assert.equal(cdn.requests.length, 3)
+})
+
+test("deleting a revision only removes the model's own folder", async (t) => {
+  const { manager, modelsRoot } = await makeRedirectManager(t, {})
+  const outside = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-model-outside-"))
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }))
+  await fsp.mkdir(path.join(outside, REV_1))
+  const modelId = "safety-test"
+  const modelDir = path.join(modelsRoot, modelId)
+  const other = path.join(modelsRoot, "other-model")
+  await fsp.mkdir(other)
+  const state = await manager._ensureLoaded()
+  const install = (dir) => {
+    state.installed[modelId] = {
+      activeRevision: REV_1,
+      history: [REV_1],
+      revisions: { [REV_1]: { dir, manifest: SAFETY_MANIFEST } },
+    }
+  }
+  for (const dir of [outside, modelsRoot, other, path.join(modelDir, "..", "other-model")]) {
+    install(dir)
+    await assert.rejects(() => manager.deleteModel(modelId, REV_1), /outside/i, dir)
+    assert.ok(fs.existsSync(dir), dir)
+  }
+  // The model's folder is a link to somewhere else.
+  await fsp.symlink(outside, modelDir, "junction")
+  install(path.join(modelDir, REV_1))
+  await assert.rejects(() => manager.deleteModel(modelId, REV_1), /outside/i)
+  assert.ok(fs.existsSync(path.join(outside, REV_1)))
+
+  await fsp.unlink(modelDir)
+  await fsp.mkdir(path.join(modelDir, REV_1), { recursive: true })
+  install(path.join(modelDir, REV_1))
+  assert.equal((await manager.deleteModel(modelId, REV_1)).deleted, true)
+  assert.equal(fs.existsSync(path.join(modelDir, REV_1)), false)
+})
+
+test("a download never writes or deletes through a linked model folder", async (t) => {
+  const payload = Buffer.from("model bytes")
+  const url = "https://models.example.com/model.gguf"
+  const { manager, modelsRoot } = await makeRedirectManager(t, { [url]: payload })
+  const outside = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-model-outside-"))
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }))
+  await fsp.mkdir(path.join(outside, REV_1))
+  await fsp.writeFile(path.join(outside, REV_1, "keep.txt"), "keep")
+  const manifest = { ...SAFETY_MANIFEST, model_id: "linked", sha256: sha256Hex(payload), download_url: url }
+  const modelDir = path.join(modelsRoot, "linked")
+  await fsp.symlink(outside, modelDir, "junction")
+  await assert.rejects(() => manager.downloadModel(manifest), /must not be a link/)
+  assert.deepEqual(await fsp.readdir(outside), [REV_1])
+  assert.deepEqual(await fsp.readdir(path.join(outside, REV_1)), ["keep.txt"])
+
+  await fsp.unlink(modelDir)
+  await fsp.mkdir(modelDir)
+  await fsp.symlink(outside, path.join(modelDir, `.staging-${REV_1}`), "junction")
+  await assert.rejects(() => manager.downloadModel(manifest), /must not be a link/)
+  assert.deepEqual(await fsp.readdir(outside), [REV_1])
+})
+
+test("an address saved before a stricter check does not disable local models", async (t) => {
+  const { manager, modelsRoot } = await makeRedirectManager(t, {})
+  await fsp.writeFile(
+    path.join(modelsRoot, "state.json"),
+    JSON.stringify({ catalogUrl: "https://user:pass@example.com/catalog.json" })
+  )
+  assert.equal((await manager.getStatus()).catalogUrl, manager.catalogUrl)
+})

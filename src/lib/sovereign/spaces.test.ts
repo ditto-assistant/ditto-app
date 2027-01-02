@@ -97,7 +97,8 @@ async function newAgent() {
       ns: string,
       ops: LogicalOp[],
       opKind: 1 | 3 = OP_DELTA_BATCH,
-      now = Date.now()
+      now = Date.now(),
+      epoch = grant.epoch
     ) {
       const { raw } = await sealEnvelope({
         header: {
@@ -110,7 +111,7 @@ async function newAgent() {
           await this.open(grant),
           uid,
           ns,
-          grant.epoch,
+          epoch,
           keys.agentId
         ),
         signingKey: signing,
@@ -581,5 +582,147 @@ describe("an agent in a space", () => {
     expect(state.revokedCutoffs[key]).toBe(4)
     access(true)
     expect(state.revokedCutoffs).not.toHaveProperty(key)
+  })
+})
+
+describe("what the relay says beside an envelope", () => {
+  /** A space with an agent, and a second device that has read all of it. */
+  async function withReader() {
+    const setup = await setUp()
+    const { agent, grant } = await approved(setup)
+    const reader = createMemoryDeviceStore()
+    await restoreFromRecovery({
+      ...setup.space,
+      store: reader,
+      platform: "web",
+      code,
+    })
+    return {
+      ...setup,
+      agent,
+      grant,
+      reader,
+      rows: setup.relay.state.envelopes,
+      pull: (transport = setup.transport) =>
+        pullAndMerge({ uid, transport, store: reader }),
+      cursor: async () =>
+        (await reader.loadState(uid)).cursors[setup.namespaceId],
+    }
+  }
+  const flipLastByte = (envelope: string) => {
+    const raw = fromB64(envelope)
+    raw[raw.length - 1]! ^= 0xff
+    return toB64(raw)
+  }
+
+  it("cannot hide a trusted device's missing envelope behind an agent", async () => {
+    const { space, agent, rows, pull, cursor } = await withReader()
+    const before = await cursor()
+    for (const id of ["a", "b"])
+      await pushMemories({ ...space, ops: [{ id, value: { id } }] })
+    const last = rows.pop()!
+    rows.pop()
+    rows.push({ ...last, deviceId: agent.keys.agentId })
+    await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
+    expect(await cursor()).toBe(before)
+  })
+
+  it("cannot pass a changed or repeated envelope off as an agent's", async () => {
+    const { space, agent, rows, pull } = await withReader()
+    await pushMemories({ ...space, ops: [{ id: "a", value: { n: 1 } }] })
+    const real = rows.pop()!
+    const deviceId = agent.keys.agentId
+    rows.push({ ...real, deviceId, envelope: flipLastByte(real.envelope) })
+    await expect(pull()).rejects.toMatchObject({
+      code: "ERR_SYNC_BAD_SIGNATURE",
+    })
+    rows.pop()
+    rows.push(real, { ...real, deviceId, relayCursor: real.relayCursor + 1 })
+    await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_REPLAY" })
+    rows.pop()
+    await pull()
+  })
+
+  it("cannot hide an agent's envelope by holding back its epoch key", async () => {
+    const { agent, grant, namespaceId, rows, pull } = await withReader()
+    const row = rows.at(-1)!
+    rows.push({
+      ...row,
+      deviceId: agent.keys.agentId,
+      relayCursor: row.relayCursor + 1,
+      envelope: await agent.seal(
+        grant(),
+        namespaceId,
+        [{ id: "x", value: { n: 1 } }],
+        OP_DELTA_BATCH,
+        Date.now(),
+        2
+      ),
+    })
+    await expect(pull()).rejects.toMatchObject({
+      code: "ERR_SYNC_NO_EPOCH_KEY",
+    })
+  })
+
+  it("cannot forge an agent's broken envelope, or move one between spaces", async () => {
+    const { agent, grant, namespaceId, rows, pull } = await withReader()
+    const ops = [{ id: "x", value: { n: 1 } }]
+    const row = {
+      ...rows.at(-1)!,
+      deviceId: agent.keys.agentId,
+      relayCursor: rows.at(-1)!.relayCursor + 1,
+    }
+    const own = await agent.seal(grant(), namespaceId, ops)
+    rows.push({ ...row, envelope: flipLastByte(own) })
+    await expect(pull()).rejects.toMatchObject({
+      code: "ERR_SYNC_BAD_SIGNATURE",
+    })
+    rows.pop()
+    const elsewhere = await agent.seal(
+      grant(),
+      "ab".repeat(namespaceId.length / 2),
+      ops
+    )
+    rows.push({ ...row, envelope: elsewhere })
+    await expect(pull()).rejects.toMatchObject({
+      code: "ERR_SYNC_AAD_MISMATCH",
+    })
+    rows.pop()
+    // One that the agent did sign is still skipped.
+    rows.push({
+      ...row,
+      deviceId: "anything",
+      envelope: await agent.seal(grant(), namespaceId, ops, OP_SNAPSHOT_CHUNK),
+    })
+    expect(await pull()).toEqual({ merged: 0, skipped: 1 })
+  })
+
+  it("cannot make a newer epoch look like lost history", async () => {
+    const { space, agent, transport, pull, cursor } = await withReader()
+    const before = await cursor()
+    await removeSpaceAgent(space, agent.keys.agentId)
+    await pushMemories({ ...space, ops: [{ id: "new", value: { n: 2 } }] })
+    await expect(
+      pull({
+        ...transport,
+        keybag: async () => {
+          const bag = await transport.keybag()
+          return {
+            ...bag,
+            epochKeybags: bag.epochKeybags.filter((row) => row.epoch < 2),
+          }
+        },
+        pull: async (...args) => {
+          const page = await transport.pull(...args)
+          return {
+            ...page,
+            envelopes: page.envelopes.map((row) => ({ ...row, epoch: 0 })),
+          }
+        },
+      })
+    ).rejects.toMatchObject({ code: "ERR_SYNC_NO_EPOCH_KEY" })
+    expect(await cursor()).toBe(before)
+    await pull()
+    expect(await cursor()).toBeGreaterThan(before!)
   })
 })

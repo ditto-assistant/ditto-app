@@ -380,9 +380,21 @@ export function isCLIDeviceIntent(intent: string | null | undefined): boolean {
   return CLI_DEVICE_INTENTS.has((intent ?? "").trim().toLowerCase())
 }
 
-/** The same device link on the app, for the intents the app approves. */
-export function appDeviceURL(config: AuthServerConfig, search: string): string {
-  return appReturnURL(config, "/device" + search)
+/**
+ * The same device link on the app, for the intents the app approves. An account
+ * link keeps none of the query: the person has to type its code, and the link
+ * must not say which computer or client asked.
+ */
+export function appDeviceURL(
+  config: AuthServerConfig,
+  search: string,
+  intent: string | null
+): string {
+  const accountLink = intent?.trim().toLowerCase() === "mcp_link"
+  return appReturnURL(
+    config,
+    "/device" + (accountLink ? "?intent=mcp_link" : search)
+  )
 }
 
 const devicePermissionsSchema = z

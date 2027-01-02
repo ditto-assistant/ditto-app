@@ -3,9 +3,11 @@
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const fsp = require("node:fs/promises")
+const { BlockList, isIP } = require("node:net")
 const path = require("node:path")
 const {
   DEFAULT_CATALOG_URL,
+  assertSafeModelUrl,
   buildDefaultCatalog,
   detectHardwareProfile,
   recommendModelsForHardware,
@@ -20,6 +22,8 @@ const CATALOG_FETCH_TIMEOUT_MS = 15_000
 const DOWNLOAD_PROGRESS_THROTTLE_MS = 150
 const DEFAULT_MAX_ARTIFACT_BYTES = 32 * 1024 ** 3 // 32 GiB safety ceiling when size_bytes is omitted
 const HEX_64_RE = /^[0-9a-f]{64}$/
+const MAX_REDIRECTS = 5
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
 function sanitizeModelDirKey(modelId) {
   const raw = String(modelId)
@@ -29,20 +33,86 @@ function sanitizeModelDirKey(modelId) {
   return `~${crypto.createHash("sha256").update(raw).digest("hex")}`
 }
 
-function assertSafeCatalogUrl(raw) {
-  if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error("Catalog URL must be a non-empty string.")
+const assertSafeCatalogUrl = (raw) => assertSafeModelUrl(raw, "Catalog URL")
+
+const PRIVATE_ADDRESSES = new BlockList()
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+]) {
+  PRIVATE_ADDRESSES.addSubnet(network, prefix, "ipv4")
+}
+for (const [network, prefix] of [
+  ["::", 127],
+  ["fc00::", 7],
+  ["fe80::", 10],
+]) {
+  PRIVATE_ADDRESSES.addSubnet(network, prefix, "ipv6")
+}
+
+/** Whether a URL names this computer or an address on a local network. */
+function isPrivateUrl(url) {
+  const host = new URL(url).hostname.replace(/^\[|\]$|\.$/g, "")
+  const version = isIP(host)
+  return version
+    ? PRIVATE_ADDRESSES.check(host, `ipv${version}`)
+    : host === "localhost" || host.endsWith(".localhost")
+}
+
+/**
+ * A GET that checks every redirect before following it. A host on the internet
+ * may not send the app to plain HTTP, this computer or the local network.
+ */
+async function fetchModelUrl(fetchImpl, startUrl, init) {
+  let url = startUrl
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const response = await fetchImpl(url, {
+      ...init,
+      method: "GET",
+      redirect: "manual",
+    })
+    if (!REDIRECT_STATUSES.has(response.status)) return response
+    await response.body?.cancel?.().catch(() => {})
+    const location = response.headers?.get?.("location")
+    if (!location) throw new Error("Redirect without an address.")
+    const next = assertSafeModelUrl(new URL(location, url).toString(), "Redirect")
+    if (url.startsWith("https:") && !next.startsWith("https:")) {
+      throw new Error("Redirect must stay on https://.")
+    }
+    if (!isPrivateUrl(url) && isPrivateUrl(next)) {
+      throw new Error("Redirect leads to a private address.")
+    }
+    url = next
   }
-  const parsed = new URL(raw.trim())
-  const isLoopback =
-    parsed.hostname === "127.0.0.1" ||
-    parsed.hostname === "localhost" ||
-    parsed.hostname === "::1" ||
-    parsed.hostname === "[::1]"
-  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
-    throw new Error("Catalog URL must use https:// (or loopback http:// for local tests).")
+  throw new Error("Too many redirects.")
+}
+
+/**
+ * The folder of an installed revision, from saved state that may be wrong or
+ * changed. Only a real folder below the model's own one may be deleted.
+ */
+function assertInsideModelDir(modelDir, candidate) {
+  const isBelow = (root, target) => {
+    const rel = path.relative(root, target)
+    return Boolean(rel) && rel.split(path.sep)[0] !== ".." && !path.isAbsolute(rel)
   }
-  return parsed.toString()
+  const target = path.resolve(String(candidate))
+  let safe = isBelow(modelDir, target)
+  if (safe && fs.existsSync(target)) {
+    // The models folder itself may be a link, to another disk for example.
+    const realModelDir = path.join(
+      fs.realpathSync(path.dirname(modelDir)),
+      path.basename(modelDir)
+    )
+    safe = isBelow(realModelDir, fs.realpathSync(target))
+  }
+  if (!safe) throw new Error("Model folder is outside the local models folder.")
+  return target
 }
 
 function defaultDownloadUrlForManifest(manifest) {
@@ -213,10 +283,14 @@ class LocalModelManager {
       this._loadPromise = (async () => {
         await fsp.mkdir(this.modelsRoot, { recursive: true, mode: 0o700 })
         const saved = await readJsonSafe(this.statePath, null)
+        let catalogUrl = this.catalogUrl
+        try {
+          if (saved?.catalogUrl) catalogUrl = assertSafeCatalogUrl(saved.catalogUrl)
+        } catch {
+          // An address saved before a stricter check must not disable local models.
+        }
         this._state = {
-          catalogUrl: saved?.catalogUrl
-            ? assertSafeCatalogUrl(saved.catalogUrl)
-            : this.catalogUrl,
+          catalogUrl,
           etag: typeof saved?.etag === "string" ? saved.etag : null,
           lastCheckedAt:
             typeof saved?.lastCheckedAt === "number" ? saved.lastCheckedAt : null,
@@ -292,10 +366,8 @@ class LocalModelManager {
     if (state.etag && !force) {
       headers["If-None-Match"] = state.etag
     }
-    const response = await this.fetchImpl(url, {
-      method: "GET",
+    const response = await fetchModelUrl(this.fetchImpl, url, {
       headers,
-      redirect: "follow",
       signal: AbortSignal.timeout(CATALOG_FETCH_TIMEOUT_MS),
     })
 
@@ -612,6 +684,12 @@ class LocalModelManager {
 
     try {
       emitProgress(true)
+      // Files below are written and replaced, which must not happen elsewhere.
+      for (const dir of [modelBaseDir, stagingDir]) {
+        if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+          throw new Error("The local model folder must not be a link.")
+        }
+      }
       await fsp.mkdir(stagingDir, { recursive: true, mode: 0o700 })
       if (isCancelledOrDeleted()) {
         throw new Error("Download cancelled")
@@ -662,10 +740,8 @@ class LocalModelManager {
           headers.Range = `bytes=${existingBytes}-`
         }
 
-        const res = await this.fetchImpl(fileSpec.url, {
-          method: "GET",
+        const res = await fetchModelUrl(this.fetchImpl, fileSpec.url, {
           headers,
-          redirect: "follow",
           signal: controller.signal,
         })
 
@@ -1015,7 +1091,11 @@ class LocalModelManager {
     if (revision) {
       const entry = rec.revisions?.[revision]
       if (entry?.dir) {
-        await fsp.rm(entry.dir, { recursive: true, force: true })
+        const modelDir = path.join(this.modelsRoot, sanitizeModelDirKey(modelId))
+        await fsp.rm(assertInsideModelDir(modelDir, entry.dir), {
+          recursive: true,
+          force: true,
+        })
       }
       delete rec.revisions[revision]
       rec.history = (rec.history || []).filter((r) => r !== revision)
