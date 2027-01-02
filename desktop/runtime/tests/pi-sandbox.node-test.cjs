@@ -217,8 +217,12 @@ test("folders of ended tasks are removed, not those of a running process", (t) =
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const ended = spawnSync(process.execPath, ["-e", ""]).pid;
   const running = `pi-task-${process.ppid}-a`;
-  for (const name of ["pi-task-abcdef", `pi-task-${ended}-a`, `pi-task-${process.pid}-a`, running, "workspaces"])
+  // Left by an ended process whose id this running one was given later.
+  const reused = `pi-task-${process.ppid}-b`;
+  for (const name of ["pi-task-abcdef", `pi-task-${ended}-a`, `pi-task-${process.pid}-a`, running, reused, "workspaces"])
     fs.mkdirSync(path.join(dataDir, name));
+  const twoDaysAgo = Date.now() / 1000 - 2 * 24 * 60 * 60;
+  fs.utimesSync(path.join(dataDir, reused), twoDaysAgo, twoDaysAgo);
   removeStaleTaskDirs(dataDir);
   assert.deepEqual(fs.readdirSync(dataDir).sort(), [running, "workspaces"]);
   removeStaleTaskDirs(path.join(dataDir, "missing"));

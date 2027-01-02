@@ -108,6 +108,11 @@ function normalizeWebOrigin(raw) {
   }
 }
 
+/** The website a page belongs to. A blob: page belongs to the site that made it. */
+function siteOrigin(url) {
+  return normalizeWebOrigin(String(url || "").trim().replace(/^blob:/i, ""));
+}
+
 function redactTabUrl(raw) {
   if (typeof raw !== "string" || !raw.trim()) return "";
   const trimmed = raw.trim();
@@ -691,8 +696,7 @@ class LocalBrowserDriver {
    * `verified` also refuses pages whose origin cannot be established.
    */
   _pageRefusal(toolName, url, { verified = false } = {}) {
-    // A blob: page belongs to the site that made it.
-    const origin = normalizeWebOrigin(String(url || "").replace(/^blob:/i, ""));
+    const origin = siteOrigin(url);
     const decision = this.localPolicy?.evaluateBrowser?.(
       toolName,
       {},
@@ -753,7 +757,7 @@ class LocalBrowserDriver {
    * frames to ordinary pages, and other frames belong to the page around them.
    */
   _embeddedPageRefused(url) {
-    const origin = normalizeWebOrigin(url);
+    const origin = siteOrigin(url);
     if (!origin) return false;
     const decision = this.localPolicy?.evaluateBrowser?.("browser_live_view", {}, { url, origin });
     if (decision && !decision.allowed) return true;

@@ -2203,7 +2203,7 @@ test("Live View never captures a protected page or a page that embeds a blocked 
     await assertBlocked(url);
   }
   runtime.setCurrentUrl("https://docs.example.com/guide");
-  for (const url of BLOCKED_SITES) {
+  for (const url of [...BLOCKED_SITES, "blob:https://portal.bank.example.com/1f0c"]) {
     runtime.frames.push("https://ads.example.net/", "about:srcdoc", url);
     await assertBlocked(`embedded ${url}`);
     runtime.frames.length = 0;
@@ -2238,7 +2238,13 @@ test("Live View never captures a protected page or a page that embeds a blocked 
   runtime.sendCdp = sendCdp;
 
   // Extensions, such as password managers, add a frame to most pages.
-  runtime.frames.push("https://ads.example.net/", "about:srcdoc", "data:text/html,x", "chrome-extension://abc/inline.html");
+  runtime.frames.push(
+    "https://ads.example.net/",
+    "blob:https://docs.example.com/1f0c",
+    "about:srcdoc",
+    "data:text/html,x",
+    "chrome-extension://abc/inline.html",
+  );
   assert.ok((await source.capture()).data, "ordinary pages are still shown");
 
   assert.equal((await source.checkPermission()).granted, true);

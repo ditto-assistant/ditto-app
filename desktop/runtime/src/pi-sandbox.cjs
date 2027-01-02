@@ -224,14 +224,20 @@ function removeStaleTaskDirs(dataDir) {
     if (error.code !== "ENOENT") throw error;
   }
   for (const name of names)
-    if (name.startsWith(TASK_DIR) && !belongsToOtherProcess(name))
+    if (name.startsWith(TASK_DIR) && !belongsToOtherProcess(path.join(dataDir, name)))
       removeTaskDir(path.join(dataDir, name));
 }
 
+// No task runs this long. Past it, a process with the folder's id is another
+// one that was given the same id.
+const TASK_DIR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 // The name holds the process that made the folder.
-function belongsToOtherProcess(name) {
-  const pid = Number(/^pi-task-(\d+)-/.exec(name)?.[1]);
+function belongsToOtherProcess(folder) {
+  const pid = Number(/^pi-task-(\d+)-/.exec(path.basename(folder))?.[1]);
   if (!pid || pid === process.pid) return false;
+  const stat = fs.lstatSync(folder, { throwIfNoEntry: false });
+  if (!stat || Date.now() - stat.mtimeMs > TASK_DIR_MAX_AGE_MS) return false;
   try {
     process.kill(pid, 0);
     return true;
