@@ -840,6 +840,14 @@ export default function ViewUrlSync() {
         query.delete("artifact")
         query.delete("owner")
       }
+      const filesFolder =
+        surfaces.surface() === "files" &&
+        filesMemoryView() === "closed" &&
+        filesRouteState().category === "folders"
+          ? filesRouteState().folder
+          : null
+      if (filesFolder) query.set("folder", filesFolder)
+      else query.delete("folder")
       if (surfaces.surface() !== "todos")
         for (const param of TODO_ROUTE_PARAMS) query.delete(param)
       const search = query.toString()

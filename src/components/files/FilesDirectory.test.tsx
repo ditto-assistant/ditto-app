@@ -3609,6 +3609,156 @@ describe("FilesDirectory", () => {
     expect(directory.knownFolders()).toEqual(["", "Notes", "Work/2026"])
   })
 
+  describe("your own folders on the Folders tab (DITTO-5359)", () => {
+    const at = (id: string, path: string, more = {}) => ({
+      ...artifact,
+      id,
+      path,
+      title: path.split("/").at(-1)!,
+      ...more,
+    })
+    const setup = () => {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <Library onOpenMemories={vi.fn()} />
+      }
+      mocks.feed.loaded = [
+        {
+          items: [
+            at("a", "Work/2026/Plan.md"),
+            at("b", "Notes/One.md"),
+            at("c", "Notes/Photo.png", {
+              fileType: "png",
+              contentType: "image/png",
+            }),
+            at("d", "Top.md"),
+            at("e", "site/src/index.md", { metadata: { projectDir: "site" } }),
+            at("f", "Notes/code.md", { metadata: { projectDir: "Notes" } }),
+            at("g", "bookmarks/Reply.md", { artifactType: "bookmark" }),
+            at("h", "apps/Old.html", { fileType: "html" }),
+          ],
+        },
+      ]
+      mocks.feed.bump()
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory("folders")
+      flush()
+      return directory
+    }
+    const own = () => screen.queryByRole("region", { name: "Your folders" })
+    const cards = () =>
+      within(own()!)
+        .getAllByRole("button")
+        .map((card) => card.textContent)
+    const press = (element: HTMLElement) => {
+      element.focus()
+      fireEvent.click(element, { detail: 0 })
+      flush()
+    }
+
+    it("lists them with their file counts, without projects, old apps or bookmarks", () => {
+      setup()
+      expect(cards()).toEqual(["Notes2 files", "Work/20261 file"])
+      expect(
+        screen.getByRole("button", { name: "Open Notes folder" })
+      ).toHaveAccessibleDescription("2 files")
+    })
+
+    it("shows no group when no file is in a folder", () => {
+      setup()
+      mocks.feed.loaded = [{ items: [at("d", "Top.md")] }]
+      mocks.feed.bump()
+      flush()
+      expect(own()).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Open Docs folder" })
+      ).toBeInTheDocument()
+    })
+
+    it("opens one, lists its files of every kind, and returns to its card", async () => {
+      const directory = setup()
+      directory.setQuery("notes")
+      flush()
+      expect(cards()).toEqual(["Notes2 files"])
+      expect(screen.getByTestId("library-folder-count")).toHaveTextContent(
+        /results?$/
+      )
+      press(screen.getByRole("button", { name: "Open Notes folder" }))
+      expect(directory.query()).toBe("")
+      expect(directory.artifacts().map((file) => file.id)).toEqual(["b", "c"])
+      expect(directory.filtersActive()).toBe(false)
+      expect(filesRouteState()).toMatchObject({
+        category: "folders",
+        folder: "Notes",
+      })
+      expect(
+        screen.queryByRole("button", { name: "Filter by folder" })
+      ).toBeNull()
+      const back = screen.getByRole("button", { name: "Folders" })
+      await waitFor(() => expect(back).toHaveFocus())
+      press(back)
+      expect(filesRouteState().folder).toBeUndefined()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Open Notes folder" })
+        ).toHaveFocus()
+      )
+    })
+
+    it("keeps the folder open when its filters are cleared", () => {
+      const directory = setup()
+      directory.openOwnFolder("Notes")
+      flush()
+      directory.setQuery("one")
+      flush()
+      directory.clearFilters()
+      flush()
+      expect(directory.ownFolder()).toBe("Notes")
+      expect(directory.query()).toBe("")
+    })
+
+    it("says that a folder is empty once its last file has gone", () => {
+      const directory = setup()
+      directory.openOwnFolder("Notes")
+      flush()
+      mocks.feed.loaded = [{ items: [at("d", "Top.md")] }]
+      mocks.feed.bump()
+      flush()
+      expect(screen.getByText("This folder is empty")).toBeInTheDocument()
+    })
+
+    it("follows the address into and out of a folder", () => {
+      const directory = setup()
+      const route = { artifactId: null, ownerAgentId: null }
+      setFilesRouteState({ ...route, category: "folders", folder: "Notes" })
+      flush()
+      expect(directory.ownFolder()).toBe("Notes")
+      setFilesRouteState({ ...route, category: "folders" })
+      flush()
+      expect(directory.ownFolder()).toBeNull()
+      expect(own()).toBeInTheDocument()
+      setFilesRouteState({ ...route, category: "folders", folder: "Notes" })
+      flush()
+      // The folder must not stay on as a filter somewhere else.
+      setFilesRouteState({ ...route, category: "docs" })
+      flush()
+      expect(directory.folderFilter()).toBeNull()
+    })
+
+    it("doesn't search files while the folder cards are shown", () => {
+      const directory = setup()
+      directory.setQuery("work")
+      flush()
+      expect(mocks.useArtifacts.mock.lastCall![0].query()).toBe("")
+      expect(cards()).toEqual(["Work/20261 file"])
+    })
+  })
+
   it("keeps the sidebar's Docs count whatever the filters or search show", () => {
     vi.useFakeTimers()
     try {

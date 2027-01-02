@@ -209,6 +209,29 @@ it("puts a to-do that couldn't be added back in the box", async () => {
   expect(screen.queryByText("Not added")).toBeNull()
 })
 
+it.each(["Try again Delta", "Remove “Delta”"])(
+  "does not submit the next draft when Enter is held on %s",
+  async (action) => {
+    const release = holdWrites()
+    server.fail = true
+    const box = submit("Delta")
+    type(box, "Echo")
+    release()
+    const button = await screen.findByRole("button", { name: action })
+    server.fail = false
+    button.focus()
+    fireEvent.click(button)
+    expect(box).toHaveFocus()
+    expect(box.value).toBe("Echo")
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(box, held)).toBe(false)
+    expect(fireEvent.keyDown(box, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(box, { ...held, keyCode: 229 })).toBe(true)
+    expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(box, { key: " ", repeat: true })).toBe(true)
+  }
+)
+
 it("keeps a failed to-do beside the one being typed", async () => {
   const release = holdWrites()
   server.fail = true
@@ -537,6 +560,13 @@ const addTodo = (title: string) => {
 it.each([
   ["deleted", () => deleteCard("Alpha")],
   [
+    "done",
+    async () => {
+      press("checkbox", "Mark Alpha as done")
+      await waitFor(() => expect(inColumn("done", "Alpha")).toBe(true))
+    },
+  ],
+  [
     "marked Won't do",
     async () => {
       press("button", "Details for Alpha")
@@ -551,6 +581,20 @@ it.each([
   addTodo("Next one")
   await screen.findByText("Next one")
   expect(server.rows.at(-1)).not.toHaveProperty("parentId")
+})
+
+it("offers only unfinished to-dos as parent epics (DITTO-5360)", async () => {
+  const offered = (id: string) =>
+    [...parentMenu().options].some((option) => option.value === id)
+  expect(offered("a")).toBe(true)
+  press("checkbox", "Mark Alpha as done")
+  await waitFor(() => expect(offered("a")).toBe(false))
+  press("checkbox", "Mark Alpha as not done")
+  await waitFor(() => expect(offered("a")).toBe(true))
+  press("button", "Details for Alpha")
+  press("button", "Start Alpha")
+  await waitFor(() => expect(inColumn("doing", "Alpha")).toBe(true))
+  expect(offered("a")).toBe(true)
 })
 
 const paste = (text: string, joined: string) => {

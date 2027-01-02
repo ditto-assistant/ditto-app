@@ -15266,8 +15266,12 @@ html[data-studio-shell] .solid-grab-badge {
 
 .directory-section-header button:is(:hover, :focus-visible),
 .profile-section-heading button:is(:hover, :focus-visible) {
-  border-color: var(--app-ink);
   background: color-mix(in oklch, var(--app-ink) 8%, var(--app-surface));
+}
+
+.directory-section-header button:hover,
+.profile-section-heading button:hover {
+  border-color: var(--app-ink);
 }
 
 .directory-section-header button:focus-visible,
@@ -15999,6 +16003,11 @@ html.dark
   font-weight: 600;
   line-height: 18px;
   letter-spacing: -0.01em;
+
+  /* The reset above would hide the focus ring (DITTO-5356). */
+  &:focus-visible {
+    box-shadow: var(--app-focus-ring) !important;
+  }
 }
 
 .settings-panel-system
@@ -16016,6 +16025,10 @@ html.dark
   background: var(--app-control-selected) !important;
   color: var(--app-control-selected-ink) !important;
   box-shadow: none !important;
+
+  &:focus-visible {
+    box-shadow: var(--app-focus-ring) !important;
+  }
 }
 
 .voice-choice-detail {

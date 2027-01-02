@@ -101,6 +101,16 @@ describe("known view paths", () => {
     }
   )
 
+  it("reads the open folder on the Folders tab only (DITTO-5359)", () => {
+    const search = "?folder=Work%2F2026"
+    expect(parsePathToView("/files/folders", search)).toMatchObject({
+      filesCategory: "folders",
+      filesFolder: "Work/2026",
+    })
+    expect(parsePathToView("/files/folders")?.filesFolder).toBeNull()
+    expect(parsePathToView("/files/docs", search)?.filesFolder).toBeNull()
+  })
+
   it("does not own a task sub-path (DITTO-4205)", () => {
     expect(isKnownViewPath("/files/tasks/nope-task")).toBe(false)
     expect(isKnownViewPath("/files/tasks/")).toBe(true)

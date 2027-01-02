@@ -68,6 +68,8 @@ export interface ParsedView {
   filesMemoryView?: FilesMemoryView
   artifactId?: string | null
   ownerAgentId?: string | null
+  /** `/files/folders` only: the person's own folder that is open. */
+  filesFolder?: string | null
   /** `agent-tasks` only: the path named Ditto Code mode, not the Tasks folder. */
   codeView?: boolean
   /** Only meaningful when `surface === "chat"`. */
@@ -387,6 +389,10 @@ export function parsePathToView(
         filesCategory: normalizeFilesCategory(sub),
         artifactId: new URLSearchParams(search).get("artifact"),
         ownerAgentId: new URLSearchParams(search).get("owner"),
+        filesFolder:
+          normalizeFilesCategory(sub) === "folders"
+            ? new URLSearchParams(search).get("folder") || null
+            : null,
         threadId: null,
         settingsTab: null,
         memoriesTab: null,

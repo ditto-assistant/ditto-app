@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   open: vi.fn(),
   directory: null as unknown,
+  canWrite: true,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -23,6 +24,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => ({ kgID: "", canWrite: mocks.canWrite }),
 }))
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -91,6 +93,7 @@ describe("LibraryBookmarks", () => {
     mocks.list.mockReset()
     mocks.remove.mockReset()
     mocks.open.mockReset()
+    mocks.canWrite = true
   })
   afterEach(() => {
     cleanup()
@@ -148,6 +151,14 @@ describe("LibraryBookmarks", () => {
     fireEvent.click(remove)
     await screen.findByRole("heading", { name: "No bookmarks yet" })
     expect(mocks.remove.mock.calls[0].slice(0, 2)).toEqual(["ops", "1"])
+  })
+
+  it("lets a viewer of a Space open a bookmark but not remove it", async () => {
+    mocks.canWrite = false
+    mocks.list.mockResolvedValue(page([row("1", "Trip", "")]))
+    show()
+    await screen.findByRole("button", { name: /^Trip/ })
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull()
   })
 
   it("keeps the words of a deleted message without opening it", async () => {

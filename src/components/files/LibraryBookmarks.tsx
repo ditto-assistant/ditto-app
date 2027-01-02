@@ -11,7 +11,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { formatLibraryActivity } from "@/components/files/libraryModel"
 import { BrandIcon } from "@/components/shell/Brand"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   useBookmarkedMessages,
   useDeleteAgentArtifact,
@@ -51,7 +51,7 @@ export default function LibraryBookmarks(props: {
   const query = useBookmarkedMessages()
   const removal = useDeleteAgentArtifact()
   const viewer = useMemoryViewer()
-  const kgID = useActiveGraphKgID()
+  const graph = useActiveGraphState()
 
   const agentNames = createMemo(() => {
     const names = new Map<string, string>()
@@ -214,32 +214,34 @@ export default function LibraryBookmarks(props: {
                         // Space a teammate may have sent it.
                         void viewer.viewMemory(
                           messageId(row().artifact),
-                          kgID()
+                          graph().kgID
                         )
                       }
                     >
                       <BookmarkContent row={row()} />
                     </button>
                   </Show>
-                  <span class="library-row-actions">
-                    <button
-                      type="button"
-                      class="library-bookmark-remove"
-                      title={t(msg("Remove bookmark"))}
-                      aria-label={t(msg("Remove bookmark {{name}}"), {
-                        name: row().title,
-                      })}
-                      onKeyDown={(event) => {
-                        // Focus moves to the next row's button: a held Enter
-                        // would remove them one after another.
-                        if (event.repeat && event.key === "Enter")
-                          event.preventDefault()
-                      }}
-                      onClick={(event) => remove(event, row().artifact)}
-                    >
-                      <BrandIcon name="trash" />
-                    </button>
-                  </span>
+                  <Show when={graph().canWrite}>
+                    <span class="library-row-actions">
+                      <button
+                        type="button"
+                        class="library-bookmark-remove"
+                        title={t(msg("Remove bookmark"))}
+                        aria-label={t(msg("Remove bookmark {{name}}"), {
+                          name: row().title,
+                        })}
+                        onKeyDown={(event) => {
+                          // Focus moves to the next row's button: a held Enter
+                          // would remove them one after another.
+                          if (event.repeat && event.key === "Enter")
+                            event.preventDefault()
+                        }}
+                        onClick={(event) => remove(event, row().artifact)}
+                      >
+                        <BrandIcon name="trash" />
+                      </button>
+                    </span>
+                  </Show>
                 </li>
               )}
             </For>

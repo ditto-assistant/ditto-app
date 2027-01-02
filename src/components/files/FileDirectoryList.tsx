@@ -370,6 +370,12 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
     )
   }
 
+  /** What the list shows, in words: a folder of yours holds files. */
+  const contentLabel = () =>
+    directory.ownFolder() !== null
+      ? "files"
+      : directory.categoryLabel().toLowerCase()
+
   const emptyReason = (): "filtered" | "search" | "empty" => {
     if (directory.query().trim()) return "search"
     if (directory.filtersActive()) return "filtered"
@@ -390,7 +396,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
           "is-grid": !isSidebar() && directory.layout() === "grid",
         },
       ]}
-      aria-label={`${directory.categoryLabel()} files`}
+      aria-label={`${directory.ownFolder() ?? directory.categoryLabel()} files`}
     >
       <Show when={!isSidebar()}>
         <p class="file-result-count" aria-live="polite" aria-atomic="true">
@@ -413,7 +419,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
       <Switch>
         <Match when={directory.categoryPending()}>
           <div class={stateClass()} role="status">
-            Loading {directory.categoryLabel().toLowerCase()}…
+            Loading {contentLabel()}…
           </div>
         </Match>
         {/*
@@ -422,16 +428,24 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
         */}
         <Match when={directory.filterDraining() && directory.categoryEmpty()}>
           <div class={stateClass()} role="status">
-            Searching {directory.categoryLabel().toLowerCase()} from{" "}
-            {directory.agentFilter() !== null
-              ? directory.agentFilterLabel()
-              : directory.sourceFilterLabel()}
-            …
+            <Show
+              when={directory.ownFolder() === null}
+              fallback={`Loading ${contentLabel()}…`}
+            >
+              Searching {contentLabel()} from{" "}
+              {directory.agentFilter() !== null
+                ? directory.agentFilterLabel()
+                : directory.sourceFilterLabel()}
+              …
+            </Show>
           </div>
         </Match>
         <Match when={directory.categoryError() && directory.categoryEmpty()}>
           <div class={`${stateClass()} is-error`} role="alert">
-            <span>{directory.categoryLabel()} could not be loaded.</span>
+            <span>
+              {directory.ownFolder() ?? directory.categoryLabel()} could not be
+              loaded.
+            </span>
             <button
               type="button"
               class="file-empty-clear"
@@ -464,6 +478,11 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
               Clear filters
             </button>
           </div>
+        </Match>
+        <Match
+          when={directory.categoryEmpty() && directory.ownFolder() !== null}
+        >
+          <div class={stateClass()}>{t(msg("This folder is empty"))}</div>
         </Match>
         <Match when={directory.categoryEmpty()}>
           <Show

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Preview agent avatars as you create them",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See an agent’s automatic colors and shapes",
+          "description": "When creating an agent, its avatar now previews the automatically assigned role colors and shapes, so you can see how it will look before you finish."
+        }
+      ]
+    }
+  ]
+}

@@ -716,6 +716,17 @@
   color: var(--app-muted);
   font-size: 12px;
 }
+.library-own-folders {
+  margin-top: 28px;
+}
+.library-own-folders:first-child {
+  margin-top: 0;
+}
+.library-own-folders > h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
 
 .library-folder-view {
   display: flex;

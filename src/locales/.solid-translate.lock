@@ -370,6 +370,26 @@
       "hash": "3f75927ebeed226c",
       "source": "To-do lists"
     },
+    "Your folders": {
+      "hash": "b1d778f9289fa40a",
+      "source": "Your folders"
+    },
+    "{{count}}+ files": {
+      "hash": "cd3d5af518aa022d",
+      "source": "{{count}}+ files"
+    },
+    "folders": {
+      "hash": "63b8533061410c19",
+      "source": "folders"
+    },
+    "Load more folders": {
+      "hash": "fcde700060e74e71",
+      "source": "Load more folders"
+    },
+    "Your folders could not be loaded": {
+      "hash": "4681a6eae1ade5b4",
+      "source": "Your folders could not be loaded"
+    },
     "Top level": {
       "hash": "f61dd2542ac99ed5",
       "source": "Top level"
@@ -100261,6 +100281,82 @@
     "Retry Library files that won't load": {
       "hash": "0785614121f0c2dc",
       "source": "Retry Library files that won't load"
+    },
+    "1 step failed": {
+      "hash": "c3b50595a6f01f2a",
+      "source": "1 step failed"
+    },
+    "{{count}} steps failed": {
+      "hash": "56f4d9666cff3ac6",
+      "source": "{{count}} steps failed"
+    },
+    "Agent search in the merge picker now matches the full displayed label, including its identifying details, so you can find the right destination when agents have similar names.": {
+      "source": "Agent search in the merge picker now matches the full displayed label, including its identifying details, so you can find the right destination when agents have similar names.",
+      "hash": "f6ef113194928db3"
+    },
+    "Browse agents with older chats": {
+      "source": "Browse agents with older chats",
+      "hash": "24898f3a66119d03"
+    },
+    "Chat history now includes agents even when their chats aren’t on the currently loaded page. Choose Load more agents to look through additional pages and find older conversations.": {
+      "source": "Chat history now includes agents even when their chats aren’t on the currently loaded page. Choose Load more agents to look through additional pages and find older conversations.",
+      "hash": "c33cdf90cb5e9969"
+    },
+    "Clearer focus in the app shell": {
+      "source": "Clearer focus in the app shell",
+      "hash": "461b674027805eda"
+    },
+    "Find agents in chat history": {
+      "source": "Find agents in chat history",
+      "hash": "f80a2ba1598d3e4b"
+    },
+    "Find destinations by their full name": {
+      "source": "Find destinations by their full name",
+      "hash": "eb56aba289e9eefc"
+    },
+    "Focused controls in the app shell and drawers now show a single focus frame instead of overlapping outlines, making keyboard focus easier to see.": {
+      "source": "Focused controls in the app shell and drawers now show a single focus frame instead of overlapping outlines, making keyboard focus easier to see.",
+      "hash": "8e30024f00c477c9"
+    },
+    "Keep chat history steady while browsing agents": {
+      "source": "Keep chat history steady while browsing agents",
+      "hash": "fea9757179a4ab98"
+    },
+    "Loading more agents in chat history no longer jumps the list back to the selected chat. Your place stays put as additional results appear.": {
+      "source": "Loading more agents in chat history no longer jumps the list back to the selected chat. Your place stays put as additional results appear.",
+      "hash": "8524ab62bb303e02"
+    },
+    "Preview agent avatars as you create them": {
+      "source": "Preview agent avatars as you create them",
+      "hash": "7d3605b1bdedc3a3"
+    },
+    "See an agent’s automatic colors and shapes": {
+      "source": "See an agent’s automatic colors and shapes",
+      "hash": "ad79ade4611d7b1f"
+    },
+    "Show one focus frame around controls": {
+      "source": "Show one focus frame around controls",
+      "hash": "9b3859a0ec0be45f"
+    },
+    "Stay in place as more agents load": {
+      "source": "Stay in place as more agents load",
+      "hash": "778fbd1ab565d1f0"
+    },
+    "When creating an agent, its avatar now previews the automatically assigned role colors and shapes, so you can see how it will look before you finish.": {
+      "source": "When creating an agent, its avatar now previews the automatically assigned role colors and shapes, so you can see how it will look before you finish.",
+      "hash": "e6a2a7ac793a4acc"
+    },
+    "Review failed steps in completed runs": {
+      "hash": "f7e716101c6ffff2",
+      "source": "Review failed steps in completed runs"
+    },
+    "See what went wrong in workflow runs": {
+      "hash": "2e43379bf506b585",
+      "source": "See what went wrong in workflow runs"
+    },
+    "When a workflow continues after a step fails, the run now shows how many steps failed, and each failed step includes the reason. Check the run details or history to understand what happened.": {
+      "hash": "5e588c54bb0a9450",
+      "source": "When a workflow continues after a step fails, the run now shows how many steps failed, and each failed step includes the reason. Check the run details or history to understand what happened."
     }
   }
 }
