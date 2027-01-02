@@ -243,6 +243,9 @@ describe("WorkflowStatusCard", () => {
     expect(
       await screen.findByText("step 2 (Send) failed: refused")
     ).toBeTruthy()
+    // DITTO-5318: the reason wraps instead of being cut off on one line.
+    const failures = screen.getByTestId("workflow-status-recent-failures")
+    expect(failures.querySelector(".truncate")).toBeNull()
     expect(screen.getByText(/· step 1 \(Step 1\) failed: boom/)).toBeTruthy()
   })
 

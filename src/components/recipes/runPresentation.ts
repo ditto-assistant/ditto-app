@@ -18,7 +18,7 @@ import {
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { msg, type TranslateFn } from "@/i18n"
 import { isOutOfCreditsErrorCode } from "@/lib/errors/userFacingError"
-import { plainText } from "@/lib/plainText"
+import { plainTextLines } from "@/lib/plainText"
 
 /**
  * Pure presentation helpers for the workflow run view. The run payload is an
@@ -423,10 +423,10 @@ export const isAcknowledgement = (output: unknown): boolean =>
  */
 export function outputPreview(output: unknown, max = 140): string {
   const md = outputToMarkdown(output)
-  // JSON inside a code fence needs no check here: plainText drops a fence,
+  // JSON inside a code fence needs no check here: plainTextLines drops a fence,
   // closed or cut off, and keeps any prose around it.
   if (CUT_OFF_JSON.test(md) || ACKNOWLEDGEMENT.test(md)) return ""
-  return plainText(md, max)
+  return plainTextLines(md, max)
 }
 
 const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""

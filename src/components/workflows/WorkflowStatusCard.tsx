@@ -332,7 +332,7 @@ export const WorkflowStatusCard: Component<{
                   <For each={s().recentFailures.slice(0, 3)}>
                     {(fail) => (
                       <li class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span class="min-w-0 truncate text-muted-foreground">
+                        <span class="line-clamp-6 min-w-0 wrap-anywhere text-muted-foreground">
                           {fmtShortDateTime(fail.finishedAt || fail.createdAt)}
                           <Show when={props.inputsFor?.(fail.runId)}>
                             {(inputs) => <> · {inputs()}</>}
