@@ -101221,6 +101221,18 @@
     "Start guides reliably from the workflow list": {
       "hash": "78bc068432aaae20",
       "source": "Start guides reliably from the workflow list"
+    },
+    "Choose the right agent": {
+      "hash": "1ab94a2172bd554e",
+      "source": "Choose the right agent"
+    },
+    "Tell same-name agents apart in Skills and Projects": {
+      "hash": "9b1f5814eb090175",
+      "source": "Tell same-name agents apart in Skills and Projects"
+    },
+    "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent.": {
+      "hash": "b05330c0d8131f1c",
+      "source": "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent."
     }
   }
 }

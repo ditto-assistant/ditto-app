@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose the right agent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell same-name agents apart in Skills and Projects",
+          "description": "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent."
+        }
+      ]
+    }
+  ]
+}
