@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Jump to latest in place",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Press Jump to latest without it shifting",
+          "description": "The Jump to latest button now stays under your pointer while pressed, making it easier to return to the newest messages."
+        }
+      ]
+    }
+  ]
+}

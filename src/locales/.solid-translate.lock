@@ -99873,6 +99873,78 @@
     "The Skills window now translates its skill list and disabled status, making it easier to browse skills in your selected language.": {
       "hash": "fd9e09d557128ad9",
       "source": "The Skills window now translates its skill list and disabled status, making it easier to browse skills in your selected language."
+    },
+    "Chats in your custom sidebar sections now show unread indicators, making it easier to spot conversations that need your attention.": {
+      "source": "Chats in your custom sidebar sections now show unread indicators, making it easier to spot conversations that need your attention.",
+      "hash": "a1aaf6a121196b12"
+    },
+    "Clearer profile settings": {
+      "source": "Clearer profile settings",
+      "hash": "1e9c5a3c3da134c7"
+    },
+    "Hear Ditto handle requirements": {
+      "source": "Hear Ditto handle requirements",
+      "hash": "1b210f6406ccb9d7"
+    },
+    "Keep agent editing controls in view": {
+      "source": "Keep agent editing controls in view",
+      "hash": "260c98465ef92194"
+    },
+    "Keep answers visible as you write": {
+      "source": "Keep answers visible as you write",
+      "hash": "c347a48aa983f28e"
+    },
+    "Keep Jump to latest in place": {
+      "source": "Keep Jump to latest in place",
+      "hash": "2266316ea44d2d67"
+    },
+    "Keep the latest reply in view": {
+      "source": "Keep the latest reply in view",
+      "hash": "4fbc74f4ab20f981"
+    },
+    "Keep the title and buttons in place while scrolling": {
+      "source": "Keep the title and buttons in place while scrolling",
+      "hash": "8fe935e2df0ddc68"
+    },
+    "Press Jump to latest without it shifting": {
+      "source": "Press Jump to latest without it shifting",
+      "hash": "a6a3fe86b5a32f89"
+    },
+    "Screen readers can now announce the Ditto handle requirements in your profile settings, making the allowed format easier to understand while editing.": {
+      "source": "Screen readers can now announce the Ditto handle requirements in your profile settings, making the allowed format easier to understand while editing.",
+      "hash": "d1149999d215be2b"
+    },
+    "See unread chats in custom sections": {
+      "source": "See unread chats in custom sections",
+      "hash": "e2cd7d555fd71a4e"
+    },
+    "Show unread indicators in custom sections": {
+      "source": "Show unread indicators in custom sections",
+      "hash": "8cb643ead0f7982a"
+    },
+    "The Jump to latest button now stays under your pointer while pressed, making it easier to return to the newest messages.": {
+      "source": "The Jump to latest button now stays under your pointer while pressed, making it easier to return to the newest messages.",
+      "hash": "7ae6eed3e92ae465"
+    },
+    "When the end of the latest message is on screen, the chat now stays anchored to it as you press Reply or your draft grows, keeping the answer from slipping behind the message box.": {
+      "source": "When the end of the latest message is on screen, the chat now stays anchored to it as you press Reply or your draft grows, keeping the answer from slipping behind the message box.",
+      "hash": "b8a99fafc47bc13b"
+    },
+    "When you scroll in Edit agent, the title and action buttons now stay in place, keeping the controls easy to reach.": {
+      "source": "When you scroll in Edit agent, the title and action buttons now stay in place, keeping the controls easy to reach.",
+      "hash": "64e9f55ad293c0c9"
+    },
+    "After you delete an agent, you can now reuse its name when creating another agent.": {
+      "hash": "def271e6fb520c16",
+      "source": "After you delete an agent, you can now reuse its name when creating another agent."
+    },
+    "Create an agent with a name you used before": {
+      "hash": "eb59ba2acc5662a6",
+      "source": "Create an agent with a name you used before"
+    },
+    "Reuse names for deleted agents": {
+      "hash": "e016ba4d3ed8d366",
+      "source": "Reuse names for deleted agents"
     }
   }
 }
