@@ -15,3 +15,21 @@ export function onAgentsGone(listener: Listener): () => void {
 export function emitAgentsGone(agentIds: readonly string[]): void {
   for (const listener of listeners) listener(agentIds)
 }
+
+/**
+ * Says that an agent came back from Archived agents, by the id of its main
+ * chat: that page restores the chat, not the agent. The sidebar hides an
+ * archived agent itself and must stop.
+ */
+type RestoredListener = (mainThreadId: string) => void
+
+const restoredListeners = new Set<RestoredListener>()
+
+export function onAgentRestored(listener: RestoredListener): () => void {
+  restoredListeners.add(listener)
+  return () => restoredListeners.delete(listener)
+}
+
+export function emitAgentRestored(mainThreadId: string): void {
+  for (const listener of restoredListeners) listener(mainThreadId)
+}

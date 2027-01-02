@@ -10,7 +10,7 @@ import {
   publishChatSocketCapabilities,
   publishChatSocketConnected,
 } from "@/api/chatSocket"
-import { emitAgentsGone } from "@/lib/agentGoneEvents"
+import { emitAgentsGone, onAgentRestored } from "@/lib/agentGoneEvents"
 import type { Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { toast } from "@/lib/toast"
@@ -2183,6 +2183,33 @@ describe("ThreadProvider", () => {
       flush()
       expect(ids()).toEqual(["kept"])
     })
+  })
+
+  it("says that an agent is back only once its chat is restored", async () => {
+    const restored: string[] = []
+    const stop = onAgentRestored((id) => restored.push(id))
+    try {
+      const threads = renderThreadProvider()
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: async () => ({}),
+      })
+      await expect(
+        threads().updateThread("failed-main", { status: "active" })
+      ).rejects.toThrow("Failed to update thread")
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      })
+      await threads().updateThread("gone-main", { status: "archived" })
+      await threads().updateThread("renamed-main", { title: "New name" })
+      await threads().updateThread("back-main", { status: "active" })
+      expect(restored).toEqual(["back-main"])
+    } finally {
+      stop()
+    }
   })
 
   it.each([
