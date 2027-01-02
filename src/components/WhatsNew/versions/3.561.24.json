@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See file renames right away",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Renamed files update instantly",
+          "description": "The Library now shows a file's new name as soon as you rename it, including when you use Smart name. Focus also moves to the renamed file if its new sort position changes while the dialog closes."
+        }
+      ]
+    }
+  ]
+}
