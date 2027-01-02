@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in custom sections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep focus after archiving or undoing",
+          "description": "When you archive a chat or undo the archive from a custom sidebar section, keyboard focus stays in place so you can continue navigating without losing your spot."
+        }
+      ]
+    }
+  ]
+}
