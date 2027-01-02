@@ -537,6 +537,13 @@ const addTodo = (title: string) => {
 it.each([
   ["deleted", () => deleteCard("Alpha")],
   [
+    "done",
+    async () => {
+      press("checkbox", "Mark Alpha as done")
+      await waitFor(() => expect(inColumn("done", "Alpha")).toBe(true))
+    },
+  ],
+  [
     "marked Won't do",
     async () => {
       press("button", "Details for Alpha")
@@ -551,6 +558,20 @@ it.each([
   addTodo("Next one")
   await screen.findByText("Next one")
   expect(server.rows.at(-1)).not.toHaveProperty("parentId")
+})
+
+it("offers only unfinished to-dos as parent epics (DITTO-5360)", async () => {
+  const offered = (id: string) =>
+    [...parentMenu().options].some((option) => option.value === id)
+  expect(offered("a")).toBe(true)
+  press("checkbox", "Mark Alpha as done")
+  await waitFor(() => expect(offered("a")).toBe(false))
+  press("checkbox", "Mark Alpha as not done")
+  await waitFor(() => expect(offered("a")).toBe(true))
+  press("button", "Details for Alpha")
+  press("button", "Start Alpha")
+  await waitFor(() => expect(inColumn("doing", "Alpha")).toBe(true))
+  expect(offered("a")).toBe(true)
 })
 
 const paste = (text: string, joined: string) => {
