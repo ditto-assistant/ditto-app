@@ -40,14 +40,19 @@ export function settleCreation<T>(
       settle()
     }
     const look = async () => {
+      if (done || looking) return
       looking = true
       // A look that began before the failure may have been too early to count.
       const counts = failure !== undefined
       let unknown = false
-      const found = await lookUp().catch(() => {
+      let found: T | undefined
+      try {
+        // TLA+ (Init -> requestFailsTransient -> lookThrowsSync): catch both
+        // synchronous throws and async rejections so looking never deadlocks.
+        found = await lookUp()
+      } catch {
         unknown = true
-        return undefined
-      })
+      }
       looking = false
       if (done) return
       if (found !== undefined) return finish(() => resolve(found))

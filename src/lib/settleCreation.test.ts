@@ -62,4 +62,19 @@ describe("settleCreation (DITTO-5034)", () => {
     )
     expect(lookUp).not.toHaveBeenCalled()
   })
+
+  it("does not deadlock when lookUp throws synchronously after request failure", async () => {
+    const lost = new Error("offline")
+    const lookUp = vi.fn(() => {
+      throw new Error("sync failure")
+    })
+    const settled = settleCreation(Promise.reject(lost), lookUp).catch(
+      (error: unknown) => error
+    )
+    await vi.advanceTimersByTimeAsync(4_000)
+    const error = await settled
+    expect(error).toBeInstanceOf(CreationUnconfirmedError)
+    expect((error as Error).cause).toBe(lost)
+    expect(lookUp).toHaveBeenCalledTimes(2)
+  })
 })

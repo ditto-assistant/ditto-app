@@ -36,29 +36,44 @@ export function refreshAfterCheckout(
   let firstBalance: number | undefined
 
   const read = async (step: number): Promise<void> => {
+    // TLA+ (Init -> fireStepTimer -> refetchResolvesSuccessObserverStops):
+    // never refetch or arm a follow-up timer once stopped.
+    if (stopped) return
     const uid = currentUserId()
     if (userId && uid !== userId) return
     userId = uid
     if (uid) {
       const queryKey = ["user", uid]
-      await queryClient.refetchQueries({ queryKey })
+      let refetched = true
+      try {
+        await queryClient.refetchQueries({ queryKey })
+      } catch {
+        // TLA+ (Init -> fireStepTimer -> refetchRejects): keep polling on
+        // transient refetch rejections instead of aborting the schedule.
+        refetched = false
+      }
       if (stopped || currentUserId() !== uid) return
-      // After the balance, so they are never older than the balance shown.
-      for (const key of BILLING_QUERY_KEYS)
-        void queryClient.invalidateQueries({ queryKey: [key, uid] })
       const query = queryClient.getQueryState<User>(queryKey)
       // A failed read leaves the balance cached from before the payment.
-      const balance =
-        query?.status === "success" ? query.data?.balance : undefined
-      if (balance !== undefined) {
-        if (firstBalance !== undefined && balance > firstBalance) return
-        firstBalance ??= balance
+      if (refetched && query?.status === "success") {
+        // TLA+ (Init -> fireStepTimer -> refetchResolvesError): only invalidate
+        // sibling billing queries after the balance read succeeded.
+        for (const key of BILLING_QUERY_KEYS) {
+          if (stopped || currentUserId() !== uid) return
+          void queryClient.invalidateQueries({ queryKey: [key, uid] })
+        }
+        if (stopped || currentUserId() !== uid) return
+        const balance = query.data?.balance
+        if (balance !== undefined) {
+          if (firstBalance !== undefined && balance > firstBalance) return
+          firstBalance ??= balance
+        }
       }
     }
     schedule(step + 1)
   }
   const schedule = (step: number): void => {
-    if (step >= CHECKOUT_REFRESH_DELAYS_MS.length) return
+    if (stopped || step >= CHECKOUT_REFRESH_DELAYS_MS.length) return
     timer = setTimeout(() => void read(step), CHECKOUT_REFRESH_DELAYS_MS[step])
   }
   schedule(0)
@@ -66,5 +81,6 @@ export function refreshAfterCheckout(
   return () => {
     stopped = true
     clearTimeout(timer)
+    timer = undefined
   }
 }
