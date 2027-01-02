@@ -101301,6 +101301,66 @@
     "Start guides reliably from the workflow list": {
       "hash": "78bc068432aaae20",
       "source": "Start guides reliably from the workflow list"
+    },
+    "Choose the right agent": {
+      "source": "Choose the right agent",
+      "hash": "1ab94a2172bd554e"
+    },
+    "Ditto checks file paths used by Obsidian, video projects, and workspaces to keep actions within the folders you selected. Browser pages used for recordings are also limited to their approved address.": {
+      "source": "Ditto checks file paths used by Obsidian, video projects, and workspaces to keep actions within the folders you selected. Browser pages used for recordings are also limited to their approved address.",
+      "hash": "c6b66a2156d47bf3"
+    },
+    "Identify and remove an agent that stops a space": {
+      "source": "Identify and remove an agent that stops a space",
+      "hash": "1076ff107e0a02a5"
+    },
+    "If someone deletes a to-do elsewhere while you are editing it, its unsent text stays available until you copy or dismiss it. Ditto also refreshes the list when someone has already removed a to-do.": {
+      "source": "If someone deletes a to-do elsewhere while you are editing it, its unsent text stays available until you copy or dismiss it. Ditto also refreshes the list when someone has already removed a to-do.",
+      "hash": "5317eb25babe8fed"
+    },
+    "Keep desktop work in its place": {
+      "source": "Keep desktop work in its place",
+      "hash": "0c7842444970f1e7"
+    },
+    "Keep files within their folders": {
+      "source": "Keep files within their folders",
+      "hash": "04a2be37f52fdab2"
+    },
+    "Keep Sovereign Spaces safe during sync": {
+      "source": "Keep Sovereign Spaces safe during sync",
+      "hash": "48678aecd776ae25"
+    },
+    "Keep unsent text if a to-do disappears": {
+      "source": "Keep unsent text if a to-do disappears",
+      "hash": "5e1d6f46007eff0c"
+    },
+    "Recover text from deleted to-dos": {
+      "source": "Recover text from deleted to-dos",
+      "hash": "0618ecc8c66f74e4"
+    },
+    "Tell same-name agents apart in Skills and Projects": {
+      "source": "Tell same-name agents apart in Skills and Projects",
+      "hash": "9b1f5814eb090175"
+    },
+    "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent.": {
+      "source": "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent.",
+      "hash": "b05330c0d8131f1c"
+    },
+    "When Sovereign Memory detects an unexpected agent change during sync, it pauses only the affected space and identifies the agent so you can remove it. The space stays paused until you create a new key, while your other spaces and device actions can continue.": {
+      "source": "When Sovereign Memory detects an unexpected agent change during sync, it pauses only the affected space and identifies the agent so you can remove it. The space stays paused until you create a new key, while your other spaces and device actions can continue.",
+      "hash": "e3002efa87f134e4"
+    },
+    "Keep keyboard focus on retry": {
+      "hash": "4956ed7f3e82ea34",
+      "source": "Keep keyboard focus on retry"
+    },
+    "Retry the workflow list": {
+      "hash": "6adb1c6677f7e5b6",
+      "source": "Retry the workflow list"
+    },
+    "Retrying the workflow list now keeps keyboard focus on the retry option.": {
+      "hash": "ba0d2f200510e3e5",
+      "source": "Retrying the workflow list now keeps keyboard focus on the retry option."
     }
   }
 }
