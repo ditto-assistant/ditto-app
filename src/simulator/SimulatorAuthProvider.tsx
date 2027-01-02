@@ -134,8 +134,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
   // `?simSignedOut=1` starts signed out and signs in from the Login screen
   // (simulatorAuthSession.ts), so the sign-in → first load path runs.
   const [signedIn, setSignedIn] = createSignal(simulatorSignedIn())
-  setGenUIDraftAccount(SIMULATOR_SIGNED_OUT ? "" : SIMULATOR_USER_ID)
-  onCleanup(onSimulatorAuthChange(setSignedIn))
+  const nameDrafts = (on: boolean) =>
+    setGenUIDraftAccount(on && !SIMULATOR_SIGNED_OUT ? SIMULATOR_USER_ID : "")
+  nameDrafts(simulatorSignedIn())
+  onCleanup(
+    onSimulatorAuthChange((on) => {
+      setSignedIn(on)
+      nameDrafts(on)
+    })
+  )
 
   const value: AuthContextType = {
     user: () => (SIMULATOR_SIGNED_OUT || !signedIn() ? null : fakeUser),

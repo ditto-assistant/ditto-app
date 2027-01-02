@@ -35,7 +35,7 @@ export async function dismissFailedTurn(options: {
     messageID,
     graphID,
     undefined,
-    user ?? undefined
+    user
   )
   // The timeline hides this turn's live row only while it is failed; once
   // dismissed, that row (ending in the error text) must not reappear.

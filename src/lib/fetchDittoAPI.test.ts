@@ -1413,3 +1413,16 @@ describe("legacy password boundary", () => {
     expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 })
+
+describe("an account that is named as nobody", () => {
+  it("is refused, never read as whoever is signed in", async () => {
+    mockFetchWithDittoHeaders.mockClear()
+    mockFetchForUser.mockClear()
+    for (const url of ["/api/x", () => "/api/x"]) {
+      const result = await fetchDittoAPI(url, SimpleSchema, { user: null })
+      expect(result.err?.name).toBe("AbortError")
+    }
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+  })
+})

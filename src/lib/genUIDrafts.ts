@@ -277,16 +277,14 @@ onAccountStorageForgotten((uid, unsavedWork) => {
 })
 
 /** An approval's or an away reply's id names its account. */
-const namesAccount = (uiId: string, uid: string): boolean =>
-  ["tool-approval", "composio-proposal", "away-reply"].some((kind) =>
-    uiId.startsWith(`${kind}:${uid}:`)
-  )
+const namedAccount = (uiId: string): string | undefined =>
+  /^(?:tool-approval|composio-proposal|away-reply):([^:]*):/.exec(uiId)?.[1]
 
 /**
  * Give drafts from before they had an account to the one that typed them. Call
- * once it is known who is signed in; `accounts` is everyone who is. With a single
- * account they are that account's. With more, only an id that names its account
- * tells, and the rest can be shown to no one, so they go.
+ * once it is known who is signed in; `accounts` is everyone who is. An id that
+ * names its account tells. Others are a single account's own; with more accounts,
+ * or none signed in, they can be shown to no one, so they go.
  */
 export function settleUnownedGenUIDrafts(
   uid: string,
@@ -305,9 +303,9 @@ export function settleUnownedGenUIDrafts(
       let changed = false
       for (const [uiId, draft] of unowned) {
         if (own.has(uiId)) continue
-        if (everyone.length > 1 && !namesAccount(uiId, owner)) continue
-        // Nobody was signed in when this was settled: it may be anyone's.
-        if (!uid && !namesAccount(uiId, owner)) continue
+        const named = namedAccount(uiId)
+        const only = everyone.length === 1 && uid !== "" ? uid : undefined
+        if ((named ?? only) !== owner) continue
         own.set(uiId, draft)
         changed = true
       }

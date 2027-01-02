@@ -775,6 +775,17 @@ vi.mock("@/hooks/useConversationHistory", () => ({
   }),
 }))
 
+// Firebase's account is the one on screen, as the auth provider keeps it.
+vi.mock("@/lib/firebase", () => {
+  const auth = {
+    app: { name: "test" },
+    onAuthStateChanged: () => () => {},
+    get currentUser() {
+      return mockAuthUser[0]()
+    },
+  }
+  return { auth, getActiveAuth: () => auth, rememberAccountProfile: vi.fn() }
+})
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isCurrentPrincipal: mockPrincipalCurrent[0],

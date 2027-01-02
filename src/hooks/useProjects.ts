@@ -48,7 +48,7 @@ export function useProjects(
       enabled: enabled() && !!owner?.uid && kgID() !== undefined,
       queryFn: ({ queryKey, signal }) =>
         listProjects(queryKey[1] || undefined, {
-          user: owner ?? undefined,
+          user: owner,
           signal,
         }),
       initialData: EMPTY,

@@ -391,8 +391,36 @@ describe("chatQueueTransport", () => {
     expect(enqueueChatMessageREST).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ["nobody", null],
+    ["an account that left", { uid: "u9" } as User],
+  ])("sends no command started by %s over the socket", async (_who, user) => {
+    const client = makeClient("open")
+    client.supports.mockReturnValue(true)
+    const target = {
+      client,
+      user,
+      topic: "",
+      agentID: "main",
+      graphID: "",
+      messageID: "turn-1",
+      allowRestFallback: true,
+    }
+    for (const send of [
+      () => cancelChatQueueMessage(target),
+      () => retryChatQueueMessage(target),
+      () =>
+        enqueueChatQueueMessage({
+          ...target,
+          waitForSocketAck: vi.fn(() => makeAck()),
+          input: { clientMessageID: "c", content: "hi" },
+        }),
+    ])
+      await expect(send()).rejects.toMatchObject({ name: "AbortError" })
+    expect(client.executeCommand).not.toHaveBeenCalled()
+  })
+
   it("names the account that started it on the REST path", async () => {
-    signedIn.uid = "u2"
     const target = {
       client: null,
       user: sender,

@@ -153,11 +153,13 @@ describe("gen UI drafts of several accounts", () => {
     )
 
   it("gives the only account its drafts from before, without replacing any", () => {
-    unowned("shared", "other")
+    unowned("shared", "other", "tool-approval:gone:1")
     write("a", "newer")
     settleUnownedGenUIDrafts("a", ["a"])
     expect(replyOf("a")).toBe("newer")
     expect(replyOf("a", "other")).toBe("old")
+    // It says it is from an account that is no longer here.
+    expect(replyOf("a", "tool-approval:gone:1")).toBeUndefined()
     expect(sessionStorage.getItem(UNOWNED)).toBeNull()
   })
 

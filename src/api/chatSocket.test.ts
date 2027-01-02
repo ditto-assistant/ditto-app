@@ -1,3 +1,5 @@
+import type { User } from "firebase/auth"
+import { getActiveAuth } from "@/lib/firebase"
 import {
   forgetAccountStorage,
   LAST_EVENTS_STORAGE_PREFIX,
@@ -1734,6 +1736,12 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
+  beforeEach(() => {
+    vi.spyOn(getActiveAuth(), "currentUser", "get").mockReturnValue({
+      uid: "u1",
+    } as User)
+  })
+
   it("sends the canonical kg on non-main queue writes", async () => {
     await enqueueChatMessageREST(
       "thread-1",

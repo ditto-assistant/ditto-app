@@ -1321,26 +1321,33 @@ describe("AuthProvider signOut", () => {
       }
     )
 
-    it("clears caches but no work or settings when the last session ends elsewhere", async () => {
-      firebaseMocks.removeAccountSession
-        .mockReset()
-        .mockImplementationOnce(async () => {
-          firebaseMocks.state.sessions = []
-          firebaseMocks.auth.currentUser = null
-        })
-      const clearAuthSession = vi.fn(async () => ({ ok: true }))
-      window.dittoDesktop = { clearAuthSession } as never
-      await revalidateCredential(revokedUser(LEAVING))
-      await waitFor(() =>
-        expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledOnce()
-      )
-      await waitFor(() => expect(mirrorRemove).toHaveBeenCalledWith(LEAVING))
-      for (const key of [draftKey(LEAVING), payKey(LEAVING), ...SHARED])
-        expect(localStorage.getItem(key)).toBe("x")
-      // It would delete their scheduled posts.
-      expect(clearAuthSession).not.toHaveBeenCalled()
-      delete window.dittoDesktop
-    })
+    it.each([
+      ["", [{ id: "default", uid: "user-a", email: null }]],
+      [", before it reached the account list", []],
+    ])(
+      "clears caches but no work or settings when the last session ends elsewhere%s",
+      async (_when, sessions) => {
+        firebaseMocks.state.sessions = sessions
+        firebaseMocks.removeAccountSession
+          .mockReset()
+          .mockImplementationOnce(async () => {
+            firebaseMocks.state.sessions = []
+            firebaseMocks.auth.currentUser = null
+          })
+        const clearAuthSession = vi.fn(async () => ({ ok: true }))
+        window.dittoDesktop = { clearAuthSession } as never
+        await revalidateCredential(revokedUser(LEAVING))
+        await waitFor(() =>
+          expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledOnce()
+        )
+        await waitFor(() => expect(mirrorRemove).toHaveBeenCalledWith(LEAVING))
+        for (const key of [draftKey(LEAVING), payKey(LEAVING), ...SHARED])
+          expect(localStorage.getItem(key)).toBe("x")
+        // It would delete their scheduled posts.
+        expect(clearAuthSession).not.toHaveBeenCalled()
+        delete window.dittoDesktop
+      }
+    )
 
     it("keeps unsaved work when the session was ended elsewhere", async () => {
       await revalidateCredential(revokedUser(LEAVING))

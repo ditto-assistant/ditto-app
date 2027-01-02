@@ -19,6 +19,7 @@ import {
   listChatMessagesREST,
 } from "@/api/chatSocket"
 import { chatQueueOptions } from "./chatQueueOptions"
+import { dismissFailedTurn } from "./dismissFailedTurn"
 import { chatQueueKey, type ChatQueueState } from "./chatSocketBridge"
 
 const active = vi.hoisted(() => ({ user: null as unknown }))
@@ -159,6 +160,47 @@ describe("chat queue across accounts", () => {
     active.user = B
     loaded()
     await expect(done).rejects.toMatchObject({ name: "AbortError" })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["loading a queue", () => chatQueueOptions(null, "", "main").queryFn()],
+    [
+      "dismissing",
+      () =>
+        dismissFailedTurn({
+          user: null,
+          threadID: null,
+          graphID: "",
+          agentID: "main",
+          messageID: "turn-1",
+          queryClient: client,
+          conversation: { discardCommandMessage: vi.fn() },
+        }),
+    ],
+    [
+      "sending",
+      () =>
+        enqueueChatMessageREST(
+          "main",
+          { clientMessageID: "c", content: "hi", metadata: {} },
+          "",
+          undefined,
+          null
+        ),
+    ],
+  ])("refuses %s for nobody, whoever is signed in", async (_name, act) => {
+    await expect(act()).rejects.toMatchObject({ name: "AbortError" })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("does not finish as B what was started signed out", async () => {
+    active.user = null
+    const loaded = beginSharedAgentsLoading()
+    const list = listChatMessagesREST("thread-1", "")
+    active.user = B
+    loaded()
+    await expect(list).rejects.toMatchObject({ name: "AbortError" })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

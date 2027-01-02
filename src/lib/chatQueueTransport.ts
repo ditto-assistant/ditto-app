@@ -1,6 +1,5 @@
 import type { User } from "firebase/auth"
-import { getActiveAuth } from "@/lib/firebase"
-import { AccountTransitionPendingError } from "@/lib/principalGate"
+import { requireCurrentAccount } from "@/lib/principalGate"
 import {
   getSharedAgentForThread,
   isSharedOwnerPending,
@@ -67,12 +66,6 @@ function supportsFailedTurnRetry(
   )
 }
 
-/** Started by nobody: never let whoever signs in meanwhile finish it. */
-function startedBy({ user }: ChatQueueTransportBase): User {
-  if (!user) throw new AccountTransitionPendingError()
-  return user
-}
-
 async function executeQueueCommand(
   client: ChatSocketClient,
   options: ChatQueueTransportBase,
@@ -85,8 +78,7 @@ async function executeQueueCommand(
   if (!options.graphID && isSharedOwnerPending(threadID)) {
     await waitForSharedOwner(threadID)
     // The shared list now answers for whoever is signed in.
-    if (getActiveAuth().currentUser?.uid !== options.user?.uid)
-      throw new AccountTransitionPendingError()
+    requireCurrentAccount(options.user)
   }
   const sharedOwner = !options.graphID
     ? getSharedAgentForThread(threadID)?.ownerUid
@@ -128,6 +120,7 @@ function sendFailedError(action: string) {
 export async function enqueueChatQueueMessage(
   options: EnqueueChatQueueMessageOptions
 ): Promise<ChatQueueCommandResult> {
+  requireCurrentAccount(options.user)
   const { client, topic, agentID, input, allowRestFallback, waitForSocketAck } =
     options
   if (client && supportsCommandProtocol(client)) {
@@ -151,7 +144,7 @@ export async function enqueueChatQueueMessage(
     input,
     options.graphID,
     undefined,
-    startedBy(options)
+    options.user
   )
   return { event, command: null, transport: "rest" }
 }
@@ -159,6 +152,7 @@ export async function enqueueChatQueueMessage(
 export async function cancelChatQueueMessage(
   options: MessageIDChatQueueCommandOptions
 ): Promise<ChatQueueCommandResult> {
+  requireCurrentAccount(options.user)
   const { client, topic, agentID, messageID, allowRestFallback } = options
   if (client && supportsCommandProtocol(client)) {
     return executeQueueCommand(client, options, "turn.cancel", {
@@ -178,18 +172,17 @@ export async function cancelChatQueueMessage(
     messageID,
     options.graphID,
     undefined,
-    startedBy(options)
+    options.user
   )
   return { event, command: null, transport: "rest" }
 }
 
-export function retryChatQueueMessage(
+export async function retryChatQueueMessage(
   options: MessageIDChatQueueCommandOptions
 ): Promise<ChatQueueCommandResult> {
+  requireCurrentAccount(options.user)
   if (!supportsFailedTurnRetry(options.client)) {
-    return Promise.reject(
-      new Error("Retry is unavailable while chat reconnects.")
-    )
+    throw new Error("Retry is unavailable while chat reconnects.")
   }
   return executeQueueCommand(options.client, options, "turn.retry", {
     turnID: options.messageID,

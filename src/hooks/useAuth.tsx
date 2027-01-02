@@ -765,11 +765,13 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const endAccount = async (
     accountID: string,
-    unsavedWork: UnsavedWork = "forget"
+    unsavedWork: UnsavedWork = "forget",
+    knownUID = ""
   ) => {
     const attempt = ++accountTransitionAttempt
     const removingActiveAccount = accountID === activeAccountID()
     const removedUID =
+      knownUID ||
       uidForAccount(accountID) ||
       (removingActiveAccount ? (user()?.uid ?? "") : "")
     if (removingActiveAccount) {
@@ -933,8 +935,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
       )
     )
     void (
-      // They did not ask to leave, so unsaved files wait for them here.
-      (accountID ? endAccount(accountID, "keep") : signOut()).catch((err) =>
+      // They did not ask to leave, so unsaved files wait for them here. The
+      // active account may not have reached the registry yet.
+      endAccount(accountID ?? activeAccountID(), "keep", uid).catch((err) =>
         console.error("Failed to remove revoked account:", err)
       )
     )

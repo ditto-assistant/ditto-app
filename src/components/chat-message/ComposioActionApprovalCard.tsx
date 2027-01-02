@@ -800,8 +800,7 @@ export const ComposioActionApprovalCard: Component<{
         draftKey(),
       ] as const,
     ([terminal, key]) => {
-      if (terminal && key && genUIDraftFor(key) !== undefined)
-        clearGenUIDraft(key)
+      if (terminal && key) clearGenUIDraft(key)
     }
   )
 

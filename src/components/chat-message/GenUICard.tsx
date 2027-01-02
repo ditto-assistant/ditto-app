@@ -591,14 +591,17 @@ export const GenUICard: Component<{
   const [confirmationAction, setConfirmationAction] = createSignal<string>()
   // The click that brought up "Confirm …", on the same button.
   let askingClick: ClickMark | null = null
+  // And who was asked: another account has to be asked for itself.
+  let askedAs = ""
   const invoke = async (
     action: GenUICardValue["actions"][number],
     event?: MouseEvent
   ) => {
     if (action.kind !== "invoke" || activeAction()) return
-    const confirmed = confirmationAction() === action.id
-    if (confirmed && event && isSecondClick(askingClick, event)) return
     const draftAccount = genUIDraftAccount()
+    const confirmed =
+      confirmationAction() === action.id && askedAs === draftAccount
+    if (confirmed && event && isSecondClick(askingClick, event)) return
     setActiveAction(action.id)
     setError("")
     try {
@@ -607,6 +610,7 @@ export const GenUICard: Component<{
       })
       if (outcome.status === "needs-confirmation") {
         askingClick = event ? markClick(event) : null
+        askedAs = draftAccount
         setConfirmationAction(action.id)
         setError(
           `${findAction(action.action)?.label ?? "This action"} cannot be undone. Confirm below to continue.`

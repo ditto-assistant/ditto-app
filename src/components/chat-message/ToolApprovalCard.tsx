@@ -1469,8 +1469,7 @@ export const ToolApprovalCard: Component<{
   createEffect(
     () => [TERMINAL_STATES.has(state()), draftKey()] as const,
     ([terminal, key]) => {
-      if (terminal && key && genUIDraftFor(key) !== undefined)
-        clearGenUIDraft(key)
+      if (terminal && key) clearGenUIDraft(key)
     }
   )
 

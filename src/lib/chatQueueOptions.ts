@@ -14,7 +14,7 @@ export const chatQueueOptions = (
 ) => ({
   queryKey: chatQueueKey(user?.uid ?? "", graphID, agentID),
   queryFn: () =>
-    listChatMessagesREST(agentID, graphID, undefined, user ?? undefined).then(
-      (history) => chatHistoryToQueueState(agentID, history)
+    listChatMessagesREST(agentID, graphID, undefined, user).then((history) =>
+      chatHistoryToQueueState(agentID, history)
     ),
 })

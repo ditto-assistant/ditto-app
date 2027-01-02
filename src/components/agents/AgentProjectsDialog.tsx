@@ -74,7 +74,7 @@ export function AgentProjectsDialog(props: {
       queryKey: attachmentKey(),
       queryFn: ({ queryKey, signal }) =>
         listAgentProjects(queryKey[1], queryKey[2] || undefined, {
-          user: owner ?? undefined,
+          user: owner,
           signal,
         }),
       enabled: !!owner && kg() !== undefined && !saving(),

@@ -41,7 +41,7 @@ import { z } from "zod"
 import type { User } from "firebase/auth"
 import { getToken } from "@/api/auth"
 import { getActiveAuth } from "@/lib/firebase"
-import { AccountTransitionPendingError } from "@/lib/principalGate"
+import { requireAccount, requireCurrentAccount } from "@/lib/principalGate"
 import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import {
@@ -2015,18 +2015,17 @@ async function resolveSharedOwner(
   agentID: string,
   kgID: string,
   ownerUid: string | undefined,
-  user: User | undefined
+  user: User
 ): Promise<string | undefined> {
   if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) return ownerUid
   await waitForSharedOwner(agentID)
-  if (user && getActiveAuth().currentUser?.uid !== user.uid)
-    throw new AccountTransitionPendingError()
+  requireCurrentAccount(user)
   return getSharedAgentForThread(agentID)?.ownerUid
 }
 
-/** The account a request starts as, for callers that pass none. */
-const startingUser = (): User | undefined =>
-  getActiveAuth().currentUser ?? undefined
+// Each of these runs as `user` and no other. Left out, that is the account
+// signed in when the call is made; `null` is nobody, and the call is refused.
+const startingUser = (): User | null => getActiveAuth().currentUser
 
 export async function enqueueChatMessageREST(
   agentID: string,
@@ -2035,6 +2034,7 @@ export async function enqueueChatMessageREST(
   ownerUid?: string,
   user = startingUser()
 ) {
+  requireAccount(user)
   const send = async (resolvedOwner?: string) => {
     // Desktop X accounts belong to the signed-in sender (not ownerUid, which
     // on a shared agent is the agent's owner). Scope them to that uid so a
@@ -2059,13 +2059,13 @@ export async function enqueueChatMessageREST(
   return send(await resolveSharedOwner(agentID, kgID, ownerUid, user))
 }
 
-/** `user` is the account whose queue this is: the request runs as no other. */
 export async function listChatMessagesREST(
   agentID: string,
   kgID: string,
   ownerUid?: string,
   user = startingUser()
 ): Promise<ChatHistory> {
+  requireAccount(user)
   const resolvedOwner = await resolveSharedOwner(agentID, kgID, ownerUid, user)
   const url = agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner)
   const result = await fetchDittoAPI(() => url, ChatHistorySchema, { user })
@@ -2086,6 +2086,7 @@ export async function updateChatMessageStatusREST(
   ownerUid?: string,
   user = startingUser()
 ) {
+  requireAccount(user)
   const resolvedOwner = await resolveSharedOwner(agentID, kgID, ownerUid, user)
   const url = agentChatMessagesUrl(agentID, kgID, messageID, resolvedOwner)
   return fetchDittoAPIOrThrow(() => url, ChatSocketEventSchema, {
