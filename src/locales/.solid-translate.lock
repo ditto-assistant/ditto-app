@@ -2,6 +2,10 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "{{category}} on this device": {
+      "hash": "f66602a5bc3a433f",
+      "source": "{{category}} on this device"
+    },
     "{{count}} replies": {
       "hash": "058b2c42c294f95e",
       "source": "{{count}} replies"
@@ -30,9 +34,17 @@
       "hash": "83e694ead44bf332",
       "source": "{{online}} of {{total}} computers online"
     },
+    "A Ditto Code task is done.": {
+      "hash": "df25988b572c7a1e",
+      "source": "A Ditto Code task is done."
+    },
     "A file with this name already exists. Choose another name and try again.": {
       "hash": "21876888a2c880b4",
       "source": "A file with this name already exists. Choose another name and try again."
+    },
+    "A tool, task or workflow is waiting for you.": {
+      "hash": "4de2a592cf62edf3",
+      "source": "A tool, task or workflow is waiting for you."
     },
     "Add {{count}} to-dos": {
       "hash": "525eef64c9638abd",
@@ -54,6 +66,14 @@
       "hash": "b10c2a85e63ca25f",
       "source": "Agents on older connections"
     },
+    "Alert categories": {
+      "hash": "9707dfbc1e613560",
+      "source": "Alert categories"
+    },
+    "Alerts on this device": {
+      "hash": "2987a865574f8dbf",
+      "source": "Alerts on this device"
+    },
     "All of Google in one sign-in": {
       "hash": "991109a369940a97",
       "source": "All of Google in one sign-in"
@@ -61,6 +81,10 @@
     "Anywhere": {
       "hash": "911b14a9b9aeba4a",
       "source": "Anywhere"
+    },
+    "Approvals and questions": {
+      "hash": "8ec646a496041793",
+      "source": "Approvals and questions"
     },
     "Choose a default Google account first, then move this agent.": {
       "hash": "8f4170c9bc2c508c",
@@ -122,6 +146,10 @@
       "hash": "b06493f6c2a0920f",
       "source": "Couldn't refresh remote sessions. Showing their last known status."
     },
+    "Ditto answered while you were somewhere else.": {
+      "hash": "dbf1f8c561865cb7",
+      "source": "Ditto answered while you were somewhere else."
+    },
     "Ditto couldn't check your older Google connection.": {
       "hash": "180cf95fe2e83773",
       "source": "Ditto couldn't check your older Google connection."
@@ -150,9 +178,25 @@
       "hash": "e39502d5029a265c",
       "source": "Ditto can't see your screen"
     },
+    "Failed or paused work, and apps to reconnect.": {
+      "hash": "b9ff97f1dfc293e7",
+      "source": "Failed or paused work, and apps to reconnect."
+    },
     "Failed, can resume": {
       "hash": "9d481d71c933e268",
       "source": "Failed, can resume"
+    },
+    "Feedback you sent, and anything else.": {
+      "hash": "19a654b6319615be",
+      "source": "Feedback you sent, and anything else."
+    },
+    "Finished tasks": {
+      "hash": "61a5201241d86be5",
+      "source": "Finished tasks"
+    },
+    "Friend requests, shared files and ownership offers.": {
+      "hash": "41065ceacfca6803",
+      "source": "Friend requests, shared files and ownership offers."
     },
     "Google account": {
       "hash": "7da2bcb6bb6b5537",
@@ -274,6 +318,14 @@
       "hash": "4e9ef0c1c35cf7f3",
       "source": "Other Google connections"
     },
+    "Other updates": {
+      "hash": "23c375805516c1bc",
+      "source": "Other updates"
+    },
+    "People and sharing": {
+      "hash": "3d1754c170b347f1",
+      "source": "People and sharing"
+    },
     "Pin to top": {
       "hash": "e961fa7ba88517f8",
       "source": "Pin to top"
@@ -338,6 +390,10 @@
       "hash": "1c44761c3bb83ab6",
       "source": "Show one sign-in for all of Google"
     },
+    "Silence or turn off replies, workflow runs and other alerts one by one in Android settings.": {
+      "hash": "2ef26277e92ded8b",
+      "source": "Silence or turn off replies, workflow runs and other alerts one by one in Android settings."
+    },
     "Sort and filter": {
       "hash": "a7271336233a0d87",
       "source": "Sort and filter"
@@ -345,6 +401,10 @@
     "Sort projects by recent activity": {
       "hash": "d6e0a4ba13c1645a",
       "source": "Sort projects by recent activity"
+    },
+    "Suggestions": {
+      "hash": "16c1d601fc669504",
+      "source": "Suggestions"
     },
     "That name is taken": {
       "hash": "3c1863d35eba3107",
@@ -381,6 +441,14 @@
     "To-do lists": {
       "hash": "3f75927ebeed226c",
       "source": "To-do lists"
+    },
+    "Turn off alerts you don't want on this device. They still wait for you in the bell.": {
+      "hash": "1637947163e4184f",
+      "source": "Turn off alerts you don't want on this device. They still wait for you in the bell."
+    },
+    "Ways to tidy your files and memories.": {
+      "hash": "c5d1e5dd6e5acefa",
+      "source": "Ways to tidy your files and memories."
     },
     "Your folders": {
       "hash": "b1d778f9289fa40a",

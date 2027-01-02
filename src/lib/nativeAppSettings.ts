@@ -4,6 +4,8 @@ import { isNativePlatform } from "@/lib/platform"
 
 interface DittoAppSettingsPlugin {
   open(): Promise<{ opened?: boolean }>
+  /** Android only. */
+  openNotifications(): Promise<{ opened?: boolean }>
 }
 
 const DittoAppSettings =
@@ -14,6 +16,17 @@ function showSettingsFallback(): void {
     description:
       "Open Settings → Apps → Ditto to update notification, camera, or microphone access.",
   })
+}
+
+/** Android's list of Ditto's notification categories. */
+export async function openAndroidNotificationSettings(): Promise<void> {
+  try {
+    const result = await DittoAppSettings.openNotifications()
+    if (result.opened !== false) return
+  } catch (error) {
+    console.error("Unable to open notification settings:", error)
+  }
+  await openNativeAppSettings()
 }
 
 export async function openNativeAppSettings(): Promise<boolean> {

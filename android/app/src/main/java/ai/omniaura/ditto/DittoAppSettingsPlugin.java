@@ -14,10 +14,21 @@ public class DittoAppSettingsPlugin extends Plugin {
 
     @PluginMethod
     public void open(PluginCall call) {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        intent.setData(Uri.fromParts("package", getContext().getPackageName(), null));
+        start(call, intent);
+    }
+
+    /** The system page that lists the app's notification categories. */
+    @PluginMethod
+    public void openNotifications(PluginCall call) {
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+        start(call, intent);
+    }
+
+    private void start(PluginCall call, Intent intent) {
         try {
-            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            Uri uri = Uri.fromParts("package", getContext().getPackageName(), null);
-            intent.setData(uri);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(intent);
             call.resolve(new JSObject().put("opened", true));

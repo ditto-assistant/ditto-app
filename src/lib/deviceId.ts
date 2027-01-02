@@ -1,4 +1,5 @@
 const DEVICE_ID_KEY = "ditto_device_id"
+export const MUTED_PUSH_CATEGORIES_KEY = "ditto_muted_push_categories"
 
 // Simple device ID generator using timestamp and random number
 function generateDeviceID(): string {
@@ -7,8 +8,11 @@ function generateDeviceID(): string {
 
 export function clearStorage(): void {
   const deviceID = getDeviceID()
+  const mutedAlerts = localStorage.getItem(MUTED_PUSH_CATEGORIES_KEY)
   localStorage.clear()
   localStorage.setItem(DEVICE_ID_KEY, deviceID)
+  // Alerts are switched off per device, like the device ID itself.
+  if (mutedAlerts) localStorage.setItem(MUTED_PUSH_CATEGORIES_KEY, mutedAlerts)
 }
 
 export function getDeviceID(): string {
