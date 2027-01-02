@@ -576,6 +576,38 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
+  it.each(["pixel-color-signal", "pixel-shape-tall"])(
+    "keeps a rename automatic after reselecting %s",
+    async (id) => {
+      const agent = { ...customAgent, name: "Code", metadata: {} }
+      mocks.updateChatAgent.mockResolvedValue({
+        ok: { ...agent, name: "Writer" },
+        err: null,
+      })
+      mountModal()
+      openCustomizeAgentModal(agent)
+      flush()
+      const selected = screen.getByTestId(id)
+      expect(selected).toHaveAttribute("aria-checked", "true")
+      fireEvent.click(selected)
+      flush()
+      const save = screen.getByTestId("customize-agent-save")
+      expect(save).toBeDisabled()
+      fireEvent.input(screen.getByTestId("customize-agent-name-input"), {
+        target: { value: "Writer" },
+      })
+      flush()
+      fireEvent.click(save)
+      flush()
+      await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+      expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+        agent.id,
+        { name: "Writer" },
+        undefined
+      )
+    }
+  )
+
   it("preserves legacy headwear through name, color and shape edits", () => {
     mountModal()
     openCustomizeAgentModal({

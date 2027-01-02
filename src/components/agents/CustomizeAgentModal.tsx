@@ -438,8 +438,12 @@ export function CustomizeAgentModal() {
               showPreview={false}
               color={color()}
               shape={shape()}
-              onColorChange={setColor}
-              onShapeChange={setShape}
+              onColorChange={(next) => {
+                if (next !== color()) setColor(next)
+              }}
+              onShapeChange={(next) => {
+                if (next !== shape()) setShape(next)
+              }}
               disabled={saving()}
             />
           </Show>
