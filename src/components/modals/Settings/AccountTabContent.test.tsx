@@ -1296,7 +1296,7 @@ describe("AccountTabContent", () => {
     expect(field("First name")).toHaveValue("Renamed")
     expect(field("Last name")).toHaveValue(lastName)
     expect(field("Description")).toHaveValue("Half written")
-    expect(screen.getByRole("button", { name: "Save Profile" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Save profile" })).toBeEnabled()
 
     // Another account in this tab never sees them.
     expect(readProfileDraft("someone-else")).toEqual({})
@@ -1310,7 +1310,7 @@ describe("AccountTabContent", () => {
     expect(field("Description")).toHaveValue("Building useful tools.")
 
     await type("Description", "Saved text")
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() => expect(mocks.updateProfileDetails).toHaveBeenCalled())
     await waitFor(() => expect(sessionStorage).toHaveLength(0))
   })

@@ -6361,9 +6361,22 @@ export default function SendMessage(props: SendMessageProps) {
   // (DITTO-2180): the phone stylesheet lifts the command region by this much
   // and adds it to the feed's bottom reserve, so .messages-scroll-view keeps
   // its clientHeight and the latest row still ends above the composer.
-  const publishComposerGrowth = (textarea: ComposerTextElement) => {
+  const publishComposerGrowth = (
+    textarea: ComposerTextElement,
+    fromResizeObserver = false
+  ) => {
     const feed = textarea.closest<HTMLElement>(".chat-feed-container")
     if (!feed) return
+    if (
+      !fromResizeObserver &&
+      !untrack(composerExpanded) &&
+      !untrack(hasComposerAttachments) &&
+      !untrack(isVoiceRecording)
+    ) {
+      if (feed.style.getPropertyValue("--composer-growth") !== "0px")
+        feed.style.setProperty("--composer-growth", "0px")
+      return
+    }
     const form = composerBodyRef
     if (form && form.offsetHeight > 0) {
       if (
@@ -6399,7 +6412,7 @@ export default function SendMessage(props: SendMessageProps) {
         typeof ResizeObserver === "undefined"
           ? undefined
           : new ResizeObserver(() => {
-              if (!isDesktopViewport()) publishComposerGrowth(textarea)
+              if (!isDesktopViewport()) publishComposerGrowth(textarea, true)
             })
       observer?.observe(textarea)
       if (composerBodyRef) observer?.observe(composerBodyRef)

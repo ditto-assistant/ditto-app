@@ -10724,6 +10724,26 @@ describe("SendMessage", () => {
       })
     })
 
+    it("skips synchronous offsetHeight reads on mobile compact-pill typing while keeping --composer-growth at 0px", async () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      mockMessage[1]("")
+      const { container } = renderSendMessage(true)
+      const feed = container.querySelector<HTMLElement>(".chat-feed-container")!
+      const form = container.querySelector<HTMLElement>("#chat-composer")!
+      const offsetHeightSpy = vi
+        .spyOn(form, "offsetHeight", "get")
+        .mockReturnValue(52)
+      try {
+        mockMessage[1]("Hi")
+        await vi.waitFor(() => {
+          expect(feed.style.getPropertyValue("--composer-growth")).toBe("0px")
+        })
+        expect(offsetHeightSpy).not.toHaveBeenCalled()
+      } finally {
+        offsetHeightSpy.mockRestore()
+      }
+    })
+
     it("handles HTTP 429 (rate limit) error", async () => {
       mockMessage[1]("hello")
       mockPrompt.mockRejectedValue(new Error("HTTP 429"))
