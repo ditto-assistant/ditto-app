@@ -1,6 +1,7 @@
 import type { User } from "firebase/auth"
 import {
   fetchAgentArtifactContent,
+  fetchAgentArtifactWorkbook,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
 import { presignURLV2 } from "@/api/bucket"
@@ -10,6 +11,7 @@ import {
   workbookSourceURL,
   XLSX_CONTENT_TYPE,
 } from "@/lib/workbookArtifact"
+import { DittoHTTPError } from "@/types/errors"
 import {
   parseLegacyWorkbook,
   recoverLegacyWorkbook,
@@ -18,20 +20,42 @@ import { readWorkbookResponse } from "./workbookDownload"
 import { newWorkbook, writeWorkbook } from "./workbookEngine"
 import { WorkbookError } from "./workbookError"
 
-/** The bytes of an uploaded workbook, through a fresh link when it is ours. */
+/**
+ * The .xlsx of a spreadsheet someone else saved, or undefined when the server
+ * has no upload it may serve for this file.
+ */
+async function fetchSharedWorkbook(file: {
+  id: string
+  agentId: string
+  kg?: string
+}): Promise<Response | undefined> {
+  try {
+    return await fetchAgentArtifactWorkbook(file.agentId, file.id, {
+      kg: file.kg,
+    })
+  } catch (error) {
+    if (error instanceof DittoHTTPError && error.status === 404) return
+    throw error
+  }
+}
+
+/**
+ * The bytes of an uploaded workbook: through a fresh link when the upload is
+ * ours, else through the Library file that links to it.
+ */
 export async function fetchWorkbookSource(
   source: string,
-  user: User | null | undefined
+  user: User | null | undefined,
+  file?: { id: string; agentId: string; kg?: string }
 ): Promise<ArrayBuffer> {
   const parts = new URL(source).pathname.split("/")
   const ownerIndex = user ? parts.indexOf(user.uid) : -1
   const relativePath =
     ownerIndex >= 0 ? parts.slice(ownerIndex + 1).join("/") : ""
-  const url =
+  const response =
     user && relativePath
-      ? (await presignURLV2(relativePath, { user })).presignedURL
-      : source
-  const response = await fetch(url)
+      ? await fetch((await presignURLV2(relativePath, { user })).presignedURL)
+      : ((file && (await fetchSharedWorkbook(file))) ?? (await fetch(source)))
   if (!response.ok)
     throw new WorkbookError(
       "Could not download the workbook. Reopen it from Library to refresh its link."
@@ -64,7 +88,7 @@ export async function readWorkbookFile(
   const source = workbookSourceURL(content, metadata)
   const legacy = source ? undefined : parseLegacyWorkbook(content)
   const bytes = source
-    ? await fetchWorkbookSource(source, user)
+    ? await fetchWorkbookSource(source, user, { id: artifact.id, agentId, kg })
     : await writeWorkbook(
         legacy ? recoverLegacyWorkbook(legacy) : newWorkbook()
       )

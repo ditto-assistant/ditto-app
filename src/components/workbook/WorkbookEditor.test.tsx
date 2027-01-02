@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   request: vi.fn(),
   confirm: vi.fn(),
+  shared: vi.fn<(...args: unknown[]) => Promise<Response>>(),
   graph: vi.fn<() => { ready: boolean; canWrite: boolean; kgID: string }>(),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -52,6 +53,10 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   }),
 }))
 vi.mock("@/api/userContent", () => ({ uploadFile: mocks.upload }))
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  fetchAgentArtifactWorkbook: mocks.shared,
+}))
 vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: mocks.request,
 }))
@@ -265,6 +270,8 @@ describe("Workbook editor persistence and permissions", () => {
     })
     mocks.create.mockResolvedValue({ id: "qa-copy", revision: 1 })
     mocks.update.mockResolvedValue({ revision: 4 })
+    // No shared upload, so the plain link is used.
+    mocks.shared.mockRejectedValue(new DittoHTTPError(404, "HTTP 404"))
   })
   afterEach(() => {
     cleanup()
@@ -1811,6 +1818,33 @@ describe("Workbook editor persistence and permissions", () => {
       expect(firstRow().getByRole("button", { name: "A1: 99" })).toBeVisible()
     )
     expect(fetchSource).toHaveBeenCalledTimes(1)
+  })
+  it("opens a spreadsheet another member saved through its Library file", async () => {
+    const theirs = newWorkbook()
+    theirs.worksheets[0].getCell("A1").value = 7
+    const bytes = await theirs.xlsx.writeBuffer()
+    mocks.shared.mockResolvedValue(new Response(new Uint8Array(bytes)))
+    const fetchSource = vi.fn()
+    vi.stubGlobal("fetch", fetchSource)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactAgentId="agent-1"
+        artifactRevision={4}
+        initialFilename="QA.xlsx"
+        initialURL="https://example.com/other-user/latest.xlsx"
+      />
+    ))
+    await waitFor(() =>
+      expect(firstRow().getByRole("button", { name: "A1: 7" })).toBeVisible()
+    )
+    expect(mocks.shared).toHaveBeenCalledExactlyOnceWith(
+      "agent-1",
+      "qa-workbook",
+      { kg: mocks.graph().kgID }
+    )
+    expect(fetchSource).not.toHaveBeenCalled()
   })
   it("uses a source workbook instead of an older embedded legacy snapshot", async () => {
     const latest = newWorkbook()

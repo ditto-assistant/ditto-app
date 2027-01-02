@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import { readWorkbookFile } from "./workbookFile"
 import { newWorkbook, readWorkbook, writeWorkbook } from "./workbookEngine"
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   content: vi.fn(),
+  shared: vi.fn(),
   presign: vi.fn(),
 }))
 vi.mock("@/api/agentArtifacts", () => ({
   readAgentArtifact: mocks.read,
   fetchAgentArtifactContent: mocks.content,
+  fetchAgentArtifactWorkbook: mocks.shared,
 }))
 vi.mock("@/api/bucket", () => ({ presignURLV2: mocks.presign }))
 vi.mock("@/lib/firebase", () => ({
@@ -68,10 +71,34 @@ describe("readWorkbookFile", () => {
     expect(fetchFile).not.toHaveBeenCalled()
   })
 
+  it("reads a spreadsheet someone else saved through its Library file", async () => {
+    mocks.read.mockResolvedValue(
+      detail({ workbookFileURL: "https://files.test/other/book.xlsx" })
+    )
+    mocks.shared.mockResolvedValue(new Response(await xlsx("Rent")))
+    const file = await readWorkbookFile(row, "graph")
+    expect(mocks.shared).toHaveBeenCalledExactlyOnceWith("main", "wb", {
+      kg: "graph",
+    })
+    expect(await firstCell(file!.blob)).toBe("Rent")
+    expect(fetchFile).not.toHaveBeenCalled()
+    expect(mocks.presign).not.toHaveBeenCalled()
+  })
+
+  it("does not try the plain link after a server failure", async () => {
+    mocks.read.mockResolvedValue(
+      detail({ workbookFileURL: "https://files.test/other/book.xlsx" })
+    )
+    mocks.shared.mockRejectedValue(new DittoHTTPError(500, "HTTP 500"))
+    await expect(readWorkbookFile(row, "")).rejects.toThrow("HTTP 500")
+    expect(fetchFile).not.toHaveBeenCalled()
+  })
+
   it("rejects when the file can't be fetched", async () => {
     mocks.read.mockResolvedValue(
       detail({ workbookFileURL: "https://files.test/other/book.xlsx" })
     )
+    mocks.shared.mockRejectedValue(new DittoHTTPError(404, "HTTP 404"))
     fetchFile.mockResolvedValue(new Response("", { status: 403 }))
     await expect(readWorkbookFile(row, "")).rejects.toThrow(
       "Could not download the workbook"
