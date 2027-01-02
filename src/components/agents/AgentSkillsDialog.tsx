@@ -690,7 +690,7 @@ export function AgentSkillsDialog(props: {
               }}
               class="flex flex-wrap gap-2"
               role="group"
-              aria-label="Saved skills"
+              aria-label={t(msg("Agent skills"))}
             >
               <For each={draft.view?.skills}>
                 {(skill, index) => (
@@ -701,7 +701,7 @@ export function AgentSkillsDialog(props: {
                     onClick={() => setSelected(index())}
                   >
                     {skill.name.trim() || t(msg("Unnamed skill"))}
-                    {!skill.enabled && " (disabled)"}
+                    {!skill.enabled && ` (${t(msg("Disabled"))})`}
                   </Button>
                 )}
               </For>

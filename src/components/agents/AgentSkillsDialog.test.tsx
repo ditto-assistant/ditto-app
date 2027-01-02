@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
+import { TranslationProvider } from "solid-translate"
 import { createSignal } from "solid-js"
 import { createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -535,6 +536,40 @@ describe("AgentSkillsDialog", () => {
     expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
     expect(fireEvent.keyDown(field, held)).toBe(true)
   })
+  it("localizes the skill list and the disabled state before saving", async () => {
+    render(() => (
+      <TranslationProvider
+        locale="es"
+        translations={{
+          es: {
+            "Agent skills": "Habilidades del agente",
+            Disabled: "Deshabilitado",
+          },
+        }}
+      >
+        <QueryClientProvider client={new QueryClient()}>
+          <ConfirmationDialogProvider>
+            <AgentSkillsDialog
+              agentId="main"
+              agentName="Main Ditto"
+              onClose={mocks.closed}
+            />
+          </ConfirmationDialogProvider>
+        </QueryClientProvider>
+      </TranslationProvider>
+    ))
+    const toggle = await screen.findByLabelText("Available to this agent")
+    await fireEvent.click(toggle)
+    const list = screen.getByRole("group", { name: "Habilidades del agente" })
+    expect(
+      within(list).getByRole("button", { name: "meeting-prep (Deshabilitado)" })
+    ).toBeVisible()
+    await fireEvent.click(toggle)
+    expect(
+      within(list).getByRole("button", { name: "meeting-prep" })
+    ).toBeVisible()
+  })
+
   it("doesn't say a disabled skill is available", async () => {
     mocks.save.mockImplementation((_agent, _kg, view) => Promise.resolve(view))
     show()
