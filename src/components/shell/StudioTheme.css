@@ -82,6 +82,25 @@ html
   ):focus-visible {
   outline: 2px solid var(--app-action);
   outline-offset: 3px;
+  /* The outline is the focus frame here. The shared ring (a box-shadow) would
+     draw a second frame inside it (DITTO-5353). */
+  box-shadow: none;
+}
+/* app.css gives these icon buttons the shared ring with !important, so the
+   outline needs the same weight to stay the only frame. Most Settings tabs turn
+   the outline off and keep the ring instead. */
+html
+  .product-shell.studio-shell
+  button:is(
+    .icon-action,
+    .file-row-menu,
+    .memory-file-share,
+    [data-button-size="icon"],
+    [data-icon-only="true"]
+  ):focus-visible:not(
+    :where(.settings-surface-scroll:not([data-settings-tab="models"]) *)
+  ) {
+  box-shadow: none !important;
 }
 /* Search is the whole header bar, so its input draws no box of its own. */
 html
