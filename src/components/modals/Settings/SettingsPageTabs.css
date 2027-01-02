@@ -70,10 +70,27 @@
   .settings-page-head {
     margin: 12px 16px 0;
   }
-  /* A strip wider than the phone fades at its edge, so the clipped tab
-     reads as "scroll for more" rather than a cut-off label. */
+  /* A strip wider than the phone fades at the edge it goes on past, so the
+     clipped tab reads as "scroll for more" rather than a cut-off label.
+     SettingsPageTabs keeps the current tab clear of this 28px. */
   .settings-page-tabs {
-    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    --settings-tabs-fade-start: 0px;
+    --settings-tabs-fade-end: 0px;
+  }
+  .settings-page-tabs[data-scroll-start] {
+    --settings-tabs-fade-start: 28px;
+  }
+  .settings-page-tabs[data-scroll-end] {
+    --settings-tabs-fade-end: 28px;
+  }
+  .settings-page-tabs:is([data-scroll-start], [data-scroll-end]) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--settings-tabs-fade-start),
+      #000 calc(100% - var(--settings-tabs-fade-end)),
+      transparent
+    );
   }
 }
 /* Phones name the page in the section picker above; keep the heading for
