@@ -1403,6 +1403,41 @@ export default function SendMessage(props: SendMessageProps) {
       setIsContextMenuOpen(opening)
     })
   }
+  // Arrow navigation moves focus only. Enter and Space commit a choice.
+  const navigateModelDrawer = (event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      isComposingKey(event) ||
+      !isDesktopViewport()
+    )
+      return
+    const { key } = event
+    const fromChip = event.currentTarget === modelContextTriggerRef
+    const forward = key === "ArrowDown" || key === "ArrowRight"
+    const backward = key === "ArrowUp" || key === "ArrowLeft"
+    if (fromChip) {
+      if (key !== "ArrowDown" && key !== "ArrowUp") return
+      if (!isContextMenuOpen()) toggleModelDrawer()
+    } else if (!forward && !backward && key !== "Home" && key !== "End") return
+    const items = Array.from(
+      composerBodyRef?.querySelectorAll<HTMLButtonElement>(
+        '.composer-model-drawer-panel[data-active="true"] button:not(:disabled)'
+      ) ?? []
+    )
+    if (!items.length) return
+    const index = items.findIndex((item) => item === event.target)
+    if (!fromChip && index < 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (key === "Home" || (fromChip && forward)) items[0]?.focus()
+    else if (key === "End" || fromChip) items.at(-1)?.focus()
+    else
+      items[(index + (forward ? 1 : -1) + items.length) % items.length]?.focus()
+  }
   const closeModelDrawer = (): void => {
     updateModelDrawerLayout(() => {
       setIsContextFocused(true)
@@ -12939,8 +12974,13 @@ export default function SendMessage(props: SendMessageProps) {
                               !isComposingKey(event)
                             )
                               event.preventDefault()
+                            navigateModelDrawer(event)
                           }}
-                          aria-label={`${currentModelLabel()}, ${reasoningLabel(currentReasoningEffort())}`}
+                          aria-label={
+                            fusionActive()
+                              ? currentModelAriaLabel()
+                              : `${currentModelLabel()}, ${reasoningLabel(currentReasoningEffort())}`
+                          }
                           aria-expanded={
                             isContextMenuOpen() || isMobileModelPickerOpen()
                               ? "true"
@@ -13018,6 +13058,7 @@ export default function SendMessage(props: SendMessageProps) {
 
                     <div
                       id="v2-composer-model-drawer"
+                      onKeyDown={navigateModelDrawer}
                       class="composer-deck-panel composer-model-drawer-panel"
                       data-active={
                         composerLayout() === "model" ? "true" : "false"
