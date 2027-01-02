@@ -1,3 +1,6 @@
+import { createSignal } from "solid-js"
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
+
 /**
  * Edits to a proposed post, kept in this tab per account.
  *
@@ -47,6 +50,10 @@ const unownedKeys = (): string[] =>
       !key.endsWith(UNCERTAIN)
   )
 
+const [settled, setSettled] = createSignal(0, { ownedWrite: true })
+/** Changes when drafts got their account: a card already open reads again. */
+export const tweetDraftsSettled = settled
+
 /** Call once it is known who is signed in. `accounts` is everyone who is. */
 export function settleUnownedTweetDrafts(
   uid: string,
@@ -56,23 +63,26 @@ export function settleUnownedTweetDrafts(
     if (sessionStorage.getItem(SETTLED)) return
     sessionStorage.setItem(SETTLED, "1")
     if (!uid || accounts.some((account) => account !== uid)) return
-    for (const key of unownedKeys()) {
+    const keys = unownedKeys()
+    for (const key of keys) {
       const id = key.slice(UNOWNED.length)
       const text = sessionStorage.getItem(key)
       if (text !== null && readTweetDraft(uid, id) === undefined)
         sessionStorage.setItem(ownedKey(uid, id), text)
       sessionStorage.removeItem(key)
     }
+    if (keys.length) setSettled((count) => count + 1)
   } catch {
     // Without storage there is nothing to settle.
   }
 }
 
-/** An account was removed: a draft nobody can be shown may be its. */
-export function dropUnownedTweetDrafts(): void {
+// An account was removed: a draft nobody can be shown may be its.
+onAccountStorageForgotten((_uid, unsavedWork) => {
+  if (unsavedWork !== "forget") return
   try {
     for (const key of unownedKeys()) sessionStorage.removeItem(key)
   } catch {
     // Without storage there is nothing to drop.
   }
-}
+})

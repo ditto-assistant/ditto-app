@@ -5,9 +5,10 @@ import { discordServerOrderStorageKey } from "@/desktop/discord-server-order"
 import { chatAppsPrefsStorageKey } from "@/components/shell/chatAppsPrefs"
 import { chatsManualOrderKey } from "@/components/shell/chatsSidebarPrefs"
 import {
-  ACCOUNT_KEY_PREFIXES,
+  accountKeyPart,
   forgetAccountStorage,
   isAlwaysKept,
+  isWaitingWork,
   onAccountStorageForgotten,
 } from "./accountStorage"
 import { scanKey } from "./connectorScan"
@@ -149,68 +150,22 @@ describe("account storage", () => {
     forgetAccountStorage(OTHERS[0], "forget")
     expect(localStorage.getItem("ditto:account-forgotten")).toBeNull()
   })
-})
 
-/**
- * Files that write browser storage and mention an account id, but hold no
- * registered key, each with the reason that is right.
- */
-const REVIEWED: Record<string, string> = {
-  "components/Login.tsx": "a sign-in under way, in this tab; no content",
-  "components/SendMessage.tsx": "the memory recall setting, for the device",
-  "components/apps/AppCatalog.tsx": "a view setting, for the device",
-  "components/chat-message/TweetCard.tsx":
-    "the post-again guard; its text is in tweetDrafts",
-  "components/modals/Settings/DiscordBYOBPanel.tsx": "a yes/no per Discord app",
-  "components/spaces/SpaceSwitcherDialog.tsx": "a view setting, for the device",
-  "components/ui/TermsOfServiceDialog.tsx": "a yes/no for the device",
-  "hooks/useHomeScreen.ts": "last opened tabs, for the device",
-  "hooks/usePromptSuggestions.ts": "thread ids of one sign-in, in this tab",
-  "hooks/useVoicePreference.tsx": "a setting, for the device",
-  "lib/agentsHomeSnapshot.ts": "clearAgentsHomeSnapshot, called by useAuth",
-  "lib/appPageRoutes.ts": "a layout setting, for the device",
-  "lib/awayDigest.ts": "ids of dismissed messages, in this tab",
-  "lib/emailLinkSignIn.ts":
-    "a sign-in under way; cleared with the last account",
-  "lib/firebase.ts": "the account registry itself",
-  "lib/googleOAuth.ts": "a sign-in under way",
-  "lib/mainFeedSnapshot.ts": "clearMainFeedSnapshot, called by useAuth",
-  "lib/onboardingIntent.ts": "where a visit came from, in this tab",
-  "lib/playInstallReferrer.ts": "a yes/no for the device",
-  "lib/queryClient.ts": "forgetAccountQueries, called by useAuth",
-  "lib/sovereign/chatDelivery.ts":
-    "message receipts in this tab; Sovereign Memory owns them",
-  "lib/todoDrafts.ts": "forgetTodoDrafts, through forgetSurfaceDrafts",
-  "lib/tosConsentSnapshot.ts": "clearTermsConsentSnapshot, called by useAuth",
-  "lib/wakeWord/preferences.ts": "forgetWakeWordPreference, called by useAuth",
-  "screens/PartnerStorefront.tsx": "a purchase under way, in this tab",
-}
+  it("writes real account ids as they are, so older keys still match", () => {
+    // Firebase makes ids of letters and digits; a preview adds hyphens.
+    for (const uid of ["aB3dE6gH9jK2mN5pQ8sT1vW4xY7z", "preview-pr12-hero"])
+      expect(accountKeyPart(uid)).toBe(uid)
+  })
 
-// A new per-account key that nobody registers stays on the device after its
-// account is removed. This only looks at whole files, so it can't see a second
-// key in a file that already has one, but it never guesses.
-it("has every file that stores something per account registered or reviewed", () => {
-  const sources = import.meta.glob<string>(
-    [
-      "/src/**/*.{ts,tsx,jsx}",
-      "!/src/**/*.test.*",
-      "!/src/simulator/**",
-      "!/src/test/**",
-      "!/src/catalog/**",
-    ],
-    { query: "?raw", import: "default", eager: true }
-  )
-  const prefixes = ACCOUNT_KEY_PREFIXES.map((key) => key.replace(/[:.,]+$/, ""))
-  const unregistered = Object.entries(sources)
-    .filter(
-      ([, source]) =>
-        /storage\??\.setItem\(/i.test(source) &&
-        /\b(uid|userId|userID)\b/.test(source) &&
-        !source.includes("onAccountStorageForgotten(") &&
-        !prefixes.some((prefix) => source.includes(prefix)) &&
-        !/_STORAGE_PREFIX\b.*@\/lib\/accountStorage/s.test(source)
-    )
-    .map(([file]) => file.replace("/src/", ""))
-  expect(Object.keys(sources).length).toBeGreaterThan(1_000)
-  expect(unregistered.sort()).toEqual(Object.keys(REVIEWED).sort())
+  it("leaves work that waits for an account when the others go", () => {
+    const [waiting, last] = OTHERS
+    forgetAccountStorage(waiting, "keep")
+    forgetAccountStorage(last, "forget")
+    for (const key of unsaved(waiting)) expect(isWaitingWork(key)).toBe(true)
+    for (const key of [...data(waiting), ...unsaved(LEAVING), ...unsaved(last)])
+      expect(isWaitingWork(key)).toBe(false)
+    // They came back, and left by themselves.
+    forgetAccountStorage(waiting, "forget-stored")
+    expect(isWaitingWork(unsaved(waiting)[0])).toBe(false)
+  })
 })

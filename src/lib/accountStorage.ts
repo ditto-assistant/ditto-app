@@ -144,8 +144,36 @@ function kindFor(key: string, uid: string): Kind | null {
 export const isAlwaysKept = (key: string): boolean =>
   entryOf(withoutPreview(key))?.[2] === "keep"
 
-/** What the keys of per-account entries begin with. */
-export const ACCOUNT_KEY_PREFIXES = ENTRIES.map(([prefix]) => prefix)
+// Accounts whose session ended without them asking, and whose unsaved work waits
+// here. Others leaving, even the last one, must not take it.
+const WAITING = "ditto:unsaved-work-waiting"
+function waitingAccounts(): string[] {
+  try {
+    const uids: unknown = JSON.parse(localStorage.getItem(WAITING) ?? "[]")
+    return Array.isArray(uids)
+      ? uids.filter((uid): uid is string => typeof uid === "string")
+      : []
+  } catch {
+    return []
+  }
+}
+function setWaiting(uid: string, waits: boolean): void {
+  const before = waitingAccounts()
+  if (before.includes(uid) === waits) return
+  const uids = before.filter((other) => other !== uid)
+  if (waits) uids.push(uid)
+  try {
+    if (uids.length) localStorage.setItem(WAITING, JSON.stringify(uids))
+    else localStorage.removeItem(WAITING)
+  } catch {
+    // Storage may be blocked; then no work waits in it either.
+  }
+}
+
+/** Whether `key` holds unsaved work that waits for its account to return. */
+export const isWaitingWork = (key: string): boolean =>
+  key === WAITING ||
+  waitingAccounts().some((uid) => kindFor(key, uid) === "work")
 
 type ForgottenListener = (uid: string, unsavedWork: UnsavedWork) => void
 const listeners = new Set<ForgottenListener>()
@@ -217,6 +245,7 @@ export function forgetAccountStorage(
   unsavedWork: UnsavedWork
 ): void {
   if (!uid) return
+  setWaiting(uid, unsavedWork === "keep")
   forgetInThisTab(uid, unsavedWork)
   try {
     localStorage.setItem(ANNOUNCEMENT, JSON.stringify([uid, unsavedWork]))

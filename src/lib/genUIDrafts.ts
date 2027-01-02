@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 
 /**
  * What the user has typed into a Gen UI card but not yet sent, keyed by uiId.
@@ -18,10 +19,11 @@ import { createSignal } from "solid-js"
  * SESSION storage, deliberately, not local:
  *  - It survives a reload and a remount, which is the whole point.
  *  - It dies with the tab, so a half-typed answer about someone's finances is
- *    not left on disk for the next person to sign in on a shared device. The
- *    key carries no uid (a card renders from a tool result, with no account
- *    context in scope), so tab lifetime is what keeps one account's draft out
- *    of another's session.
+ *    not left on disk for the next person to sign in on a shared device.
+ *
+ * Each draft belongs to the account that typed it. Two accounts can have the
+ * same card in front of them (a shared Space), and neither sees or changes the
+ * other's. Typed with nobody signed in, it is only kept in memory.
  *
  * Every field is OPTIONAL, and that is load-bearing rather than convenience.
  * A present key is an edit the user made — including the edit "I emptied
@@ -53,12 +55,14 @@ export type GenUIDraft = {
   updatedAt: number
 }
 
-const STORAGE_KEY = "ditto:gen-ui-drafts:v1"
+const STORAGE_KEY = "ditto:gen-ui-drafts:v2"
+// An earlier version kept them by card only, without the account.
+const UNOWNED_STORAGE_KEY = "ditto:gen-ui-drafts:v1"
 
 /** Cards outlive their usefulness quickly; a week-old form answer does not. */
 const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
-/** Enough for any realistic session, small enough to never threaten quota. */
+/** Per account. Enough for any session, small enough to never threaten quota. */
 const MAX_DRAFTS = 40
 
 const storage = (): Storage | null => {
@@ -122,56 +126,98 @@ export const isEmptyGenUIDraft = (draft: GenUIDraft): boolean =>
   Object.keys(draft.other ?? {}).length === 0 &&
   Object.keys(draft.fields ?? {}).length === 0
 
-const readStoredDrafts = (): Map<string, GenUIDraft> => {
-  const store = storage()
+/** By account, then by uiId. */
+type Drafts = ReadonlyMap<string, ReadonlyMap<string, GenUIDraft>>
+
+const parseDrafts = (value: unknown): Map<string, GenUIDraft> => {
   const drafts = new Map<string, GenUIDraft>()
-  if (!store) return drafts
-  try {
-    const raw = store.getItem(STORAGE_KEY)
-    if (!raw) return drafts
-    const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed)) return drafts
-    const cutoff = Date.now() - DRAFT_TTL_MS
-    for (const [uiId, value] of Object.entries(parsed)) {
-      const draft = parseDraft(value)
-      if (!draft || draft.updatedAt < cutoff || isEmptyGenUIDraft(draft)) {
-        continue
-      }
-      drafts.set(uiId, draft)
-    }
-  } catch {
-    return new Map()
+  if (!isRecord(value)) return drafts
+  const cutoff = Date.now() - DRAFT_TTL_MS
+  for (const [uiId, raw] of Object.entries(value)) {
+    const draft = parseDraft(raw)
+    if (!draft || draft.updatedAt < cutoff || isEmptyGenUIDraft(draft)) continue
+    drafts.set(uiId, draft)
   }
   return drafts
 }
 
-const writeStoredDrafts = (drafts: ReadonlyMap<string, GenUIDraft>): void => {
-  const store = storage()
-  if (!store) return
+const readStored = (key: string): unknown => {
+  try {
+    return JSON.parse(storage()?.getItem(key) ?? "null")
+  } catch {
+    return null
+  }
+}
+
+const readStoredDrafts = (): Drafts => {
+  const stored = readStored(STORAGE_KEY)
+  if (!isRecord(stored)) return new Map()
+  return new Map(
+    Object.entries(stored).map(([uid, value]) => [uid, parseDrafts(value)])
+  )
+}
+
+const writeStoredDrafts = (drafts: Drafts): void => {
   // Newest first, then capped: an abandoned card from earlier in the session
   // matters less than the form being typed into right now.
-  const kept = [...drafts.entries()]
-    .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-    .slice(0, MAX_DRAFTS)
+  const kept = [...drafts]
+    .filter(([uid, own]) => uid !== "" && own.size > 0)
+    .map(([uid, own]) => [
+      uid,
+      Object.fromEntries(
+        [...own]
+          .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+          .slice(0, MAX_DRAFTS)
+      ),
+    ])
   try {
-    if (kept.length === 0) {
-      store.removeItem(STORAGE_KEY)
-      return
-    }
-    store.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(kept)))
+    const store = storage()
+    if (kept.length === 0) store?.removeItem(STORAGE_KEY)
+    else store?.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(kept)))
   } catch {
     // Quota or a blocked store. The in-memory copy still serves this tab, so
     // closing and reopening the modal keeps working; only a reload loses it.
   }
 }
 
-const [drafts, setDrafts] =
-  createSignal<ReadonlyMap<string, GenUIDraft>>(readStoredDrafts())
+const [drafts, setDrafts] = createSignal<Drafts>(readStoredDrafts())
+
+// Plain for writes, which must not wait for a flush to know whose they are, and
+// a signal so that an open card shows the next account its own draft. The auth
+// provider sets it while it is being created.
+let account = ""
+const [shownAccount, setShownAccount] = createSignal("", { ownedWrite: true })
+
+/** The auth provider names the signed-in account ("" for nobody). */
+export function setGenUIDraftAccount(uid: string): void {
+  if (uid === account) return
+  account = uid
+  setShownAccount(uid)
+}
+
+/** Whose draft a card is showing now. Take it before waiting, to clear later. */
+export const genUIDraftAccount = (): string => account
+
+/** Change one account's drafts. `change` returns false when nothing did. */
+function updateDrafts(
+  uid: string,
+  change: (own: Map<string, GenUIDraft>) => boolean
+): void {
+  setDrafts((current) => {
+    const own = new Map(current.get(uid))
+    if (!change(own)) return current
+    const updated = new Map(current)
+    if (own.size > 0) updated.set(uid, own)
+    else updated.delete(uid)
+    writeStoredDrafts(updated)
+    return updated
+  })
+}
 
 /** Reactive read. Returns undefined when this card has nothing saved. */
 export function genUIDraftFor(uiId: string): GenUIDraft | undefined {
   if (!uiId) return undefined
-  return drafts().get(uiId)
+  return drafts().get(shownAccount())?.get(uiId)
 }
 
 /**
@@ -185,40 +231,87 @@ export function saveGenUIDraft(
   patch: Partial<Omit<GenUIDraft, "updatedAt">>
 ): void {
   if (!uiId) return
-  setDrafts((current) => {
-    const existing = current.get(uiId)
+  updateDrafts(account, (own) => {
     const next: GenUIDraft = {
-      ...existing,
+      ...own.get(uiId),
       ...patch,
       updatedAt: Date.now(),
     }
-    const updated = new Map(current)
-    if (isEmptyGenUIDraft(next)) updated.delete(uiId)
-    else updated.set(uiId, next)
-    writeStoredDrafts(updated)
-    return updated
+    if (isEmptyGenUIDraft(next)) own.delete(uiId)
+    else own.set(uiId, next)
+    return true
   })
 }
 
-/** Forgets one card's draft — the card was answered, or its answer was sent. */
-export function clearGenUIDraft(uiId: string): void {
+/**
+ * Forgets one card's draft — the card was answered, or its answer was sent.
+ * After waiting for that, name the account it was sent as: another one may be
+ * signed in by then, with a draft of its own.
+ */
+export function clearGenUIDraft(uiId: string, uid = account): void {
   if (!uiId) return
-  setDrafts((current) => {
-    if (!current.has(uiId)) return current
-    const updated = new Map(current)
-    updated.delete(uiId)
-    writeStoredDrafts(updated)
-    return updated
-  })
+  updateDrafts(uid, (own) => own.delete(uiId))
 }
 
-/** Forgets every draft. Used on sign-out and by tests and harnesses. */
+/** Forgets every draft. Used by tests and harnesses. */
 export function clearAllGenUIDrafts(): void {
   setDrafts(new Map())
   const store = storage()
   try {
     store?.removeItem(STORAGE_KEY)
+    store?.removeItem(UNOWNED_STORAGE_KEY)
   } catch {
     // Nothing to do: the in-memory map is already empty.
+  }
+}
+
+// As file drafts: gone when the person removes the account or signs out, and
+// kept when the session ended without them asking.
+onAccountStorageForgotten((uid, unsavedWork) => {
+  if (unsavedWork === "keep") return
+  updateDrafts(uid, (own) => {
+    const had = own.size > 0
+    own.clear()
+    return had
+  })
+})
+
+/** An approval's or an away reply's id names its account. */
+const namesAccount = (uiId: string, uid: string): boolean =>
+  ["tool-approval", "composio-proposal", "away-reply"].some((kind) =>
+    uiId.startsWith(`${kind}:${uid}:`)
+  )
+
+/**
+ * Give drafts from before they had an account to the one that typed them. Call
+ * once it is known who is signed in; `accounts` is everyone who is. With a single
+ * account they are that account's. With more, only an id that names its account
+ * tells, and the rest can be shown to no one, so they go.
+ */
+export function settleUnownedGenUIDrafts(
+  uid: string,
+  accounts: readonly string[]
+): void {
+  const unowned = parseDrafts(readStored(UNOWNED_STORAGE_KEY))
+  try {
+    storage()?.removeItem(UNOWNED_STORAGE_KEY)
+  } catch {
+    return
+  }
+  if (unowned.size === 0) return
+  const everyone = [...new Set([uid, ...accounts])].filter(Boolean)
+  for (const owner of everyone) {
+    updateDrafts(owner, (own) => {
+      let changed = false
+      for (const [uiId, draft] of unowned) {
+        if (own.has(uiId)) continue
+        if (everyone.length > 1 && !namesAccount(uiId, owner)) continue
+        // Nobody was signed in when this was settled: it may be anyone's.
+        if (!uid && !namesAccount(uiId, owner)) continue
+        own.set(uiId, draft)
+        changed = true
+      }
+      return changed
+    })
   }
 }

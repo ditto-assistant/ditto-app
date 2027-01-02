@@ -12,6 +12,7 @@ import type { ToolApproval } from "@/api/chatToolApprovals"
 import { FLAG_TWEET_CARD } from "@/api/features"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
+import { settleUnownedTweetDrafts } from "@/lib/tweetDrafts"
 import {
   containsSensitiveToken,
   type TweetDraftCardProposal,
@@ -676,6 +677,31 @@ describe("TweetCard", () => {
     expect(textarea().value).toBe("Saved edit for B")
     expect(sessionStorage.getItem(draftKey("draft-b"))).toBe("Saved edit for B")
     expect(sessionStorage.getItem(draftKey("draft-a"))).toBe("Saved edit for A")
+    sessionStorage.clear()
+  })
+
+  it("shows a draft that gets its account while the card is open", async () => {
+    sessionStorage.clear()
+    sessionStorage.setItem("ditto:tweet-draft:draft-a", "Written before")
+    render(() => (
+      <TweetDraftCard
+        proposal={{
+          kind: "tweet_draft_card",
+          draftId: "draft-a",
+          action: "post",
+          text: "Base",
+          account: "@heyditto",
+          media: [],
+          status: "draft",
+        }}
+      />
+    ))
+    const text = () =>
+      document.querySelector<HTMLTextAreaElement>("textarea[data-tweet-text]")
+        ?.value
+    expect(text()).toBe("Base")
+    settleUnownedTweetDrafts("user-1", ["user-1"])
+    await waitFor(() => expect(text()).toBe("Written before"))
     sessionStorage.clear()
   })
 

@@ -36,6 +36,7 @@ import {
 } from "@/lib/genUIAnswers"
 import {
   clearGenUIDraft,
+  genUIDraftAccount,
   genUIDraftFor,
   saveGenUIDraft,
 } from "@/lib/genUIDrafts"
@@ -597,6 +598,7 @@ export const GenUICard: Component<{
     if (action.kind !== "invoke" || activeAction()) return
     const confirmed = confirmationAction() === action.id
     if (confirmed && event && isSecondClick(askingClick, event)) return
+    const draftAccount = genUIDraftAccount()
     setActiveAction(action.id)
     setError("")
     try {
@@ -611,8 +613,10 @@ export const GenUICard: Component<{
         )
       } else if (outcome.status === "ran") {
         setConfirmationAction()
-        if (action.action === "cancelTask" || action.action === "approveTask")
+        if (action.action === "cancelTask" || action.action === "approveTask") {
+          answeredAs = draftAccount
           setSent(true)
+        }
       } else {
         setError("Ditto could not do that from here.")
       }
@@ -647,8 +651,9 @@ export const GenUICard: Component<{
   // it sends reads as losing it — but must not reopen holding a form that has
   // already gone to the agent, next to the "You answered" receipt for it. So
   // the draft is dropped when this card goes away, not when it sends.
+  let answeredAs = ""
   onCleanup(() => {
-    if (sent()) clearGenUIDraft(props.value.uiId)
+    if (sent()) clearGenUIDraft(props.value.uiId, answeredAs)
   })
 
   const submit = async (event?: MouseEvent) => {
@@ -711,6 +716,7 @@ export const GenUICard: Component<{
       response,
       style: "primary" as const,
     }
+    answeredAs = genUIDraftAccount()
     setSending(true)
     setError("")
     const receipt = await requestGenUIResponse({
@@ -762,6 +768,7 @@ export const GenUICard: Component<{
       ),
       style: "secondary" as const,
     }
+    answeredAs = genUIDraftAccount()
     setSending(true)
     setSkipping(true)
     setError("")
@@ -804,6 +811,7 @@ export const GenUICard: Component<{
   const sendReply = async () => {
     const text = reply().trim()
     if (!text || sendingReply() || sending()) return
+    const repliedAs = genUIDraftAccount()
     setSendingReply(true)
     setError("")
     const syntheticAction = {
@@ -830,7 +838,7 @@ export const GenUICard: Component<{
       receipt.status === "queued" ||
       receipt.status === "completed"
     ) {
-      clearGenUIDraft(props.value.uiId)
+      clearGenUIDraft(props.value.uiId, repliedAs)
       props.onSubmitted?.({
         receipt,
         actionId: syntheticAction.id,

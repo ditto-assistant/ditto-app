@@ -64,6 +64,16 @@ describe("stores that hold more than one account", () => {
     )
   })
 
+  it("forgets a code thread recorded with no account, however it ends", () => {
+    for (const mode of ["forget", "forget-stored", "keep"] as const) {
+      setCodeThreadAccount("")
+      rememberCodeThread("thread-nobody", "job-nobody", 1)
+      forgetAccountStorage(LEAVING, mode)
+      flush()
+      expect(codeThreadJobId("thread-nobody")).toBeFalsy()
+    }
+  })
+
   it("forgets an export link once it is known whose it is, and no other", () => {
     for (const id of ["mine", "theirs", "unopened"])
       captureAccountExportLinkToken(id, {

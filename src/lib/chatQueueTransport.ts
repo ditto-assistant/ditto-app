@@ -67,6 +67,12 @@ function supportsFailedTurnRetry(
   )
 }
 
+/** Started by nobody: never let whoever signs in meanwhile finish it. */
+function startedBy({ user }: ChatQueueTransportBase): User {
+  if (!user) throw new AccountTransitionPendingError()
+  return user
+}
+
 async function executeQueueCommand(
   client: ChatSocketClient,
   options: ChatQueueTransportBase,
@@ -145,7 +151,7 @@ export async function enqueueChatQueueMessage(
     input,
     options.graphID,
     undefined,
-    options.user ?? undefined
+    startedBy(options)
   )
   return { event, command: null, transport: "rest" }
 }
@@ -172,7 +178,7 @@ export async function cancelChatQueueMessage(
     messageID,
     options.graphID,
     undefined,
-    options.user ?? undefined
+    startedBy(options)
   )
   return { event, command: null, transport: "rest" }
 }

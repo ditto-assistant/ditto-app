@@ -922,7 +922,7 @@ export const ComposioActionApprovalCard: Component<{
             t(msg("Draft updated. Review and click Send to approve."))
           )
         } else if (originalDraftKey) {
-          clearGenUIDraft(originalDraftKey)
+          clearGenUIDraft(originalDraftKey, userId)
         }
       }
     } catch {

@@ -1,4 +1,8 @@
-import { readTweetDraft, writeTweetDraft } from "@/lib/tweetDrafts"
+import {
+  readTweetDraft,
+  tweetDraftsSettled,
+  writeTweetDraft,
+} from "@/lib/tweetDrafts"
 import {
   Check,
   Copy,
@@ -1238,9 +1242,19 @@ export const TweetDraftCard: Component<{
   let loadedDraftId = initialId
   let loadedUid = untrack(uid)
   createEffect(
-    () => [props.proposal.draftId, props.proposal.status, uid()] as const,
+    () =>
+      [
+        props.proposal.draftId,
+        props.proposal.status,
+        uid(),
+        tweetDraftsSettled(),
+      ] as const,
     ([nextId, nextProposalStatus, nextUid]) => {
-      if (nextId === loadedDraftId && nextUid === loadedUid) return
+      if (nextId === loadedDraftId && nextUid === loadedUid) {
+        // Only an untouched card: what is typed here already is newer.
+        setDraftTextSignal((text) => text ?? readStoredDraft(nextId))
+        return
+      }
       loadedDraftId = nextId
       loadedUid = nextUid
       const uncertain = readStoredAttemptUncertain(nextId)

@@ -18,7 +18,11 @@ import {
   toolApprovalCardKey,
 } from "@/lib/chatCardState"
 import { resetClosedApprovalsForTest } from "@/hooks/useNotificationInbox"
-import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
+import {
+  clearAllGenUIDrafts,
+  genUIDraftFor,
+  setGenUIDraftAccount,
+} from "@/lib/genUIDrafts"
 import { DittoHTTPError } from "@/types/errors"
 import { ToolApprovalCard } from "./ToolApprovalCard"
 import { NOTICE_SETTLE_MS } from "./shownMarkGuard"
@@ -2137,6 +2141,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     api.get.mockResolvedValue(telegramRow("pending"))
     clearHydratedChatCardStates()
     clearAllGenUIDrafts()
+    setGenUIDraftAccount("user-1")
     sessionStorage.clear()
   })
 
@@ -2158,7 +2163,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     fireEvent.input(message(), { target: { value: edited } })
     flush()
     // Written synchronously, under this account and this approval only.
-    expect(sessionStorage.getItem("ditto:gen-ui-drafts:v1")).toContain(
+    expect(sessionStorage.getItem("ditto:gen-ui-drafts:v2")).toContain(
       JSON.stringify(draftKey("user-1"))
     )
 
@@ -2171,6 +2176,8 @@ describe("ToolApprovalCard for a Telegram message", () => {
     cleanup()
     vi.resetModules()
     const reloaded = await import("@/lib/genUIDrafts")
+    reloaded.setGenUIDraftAccount("user-1")
+    flush()
     expect(reloaded.genUIDraftFor(draftKey("user-1"))?.reply).toBe(edited)
   })
 

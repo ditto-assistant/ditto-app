@@ -150,7 +150,7 @@ export function AwayMailRow(props: {
         )
       return
     }
-    clearGenUIDraft(box)
+    clearGenUIDraft(box, owner)
     setSent(true)
   }
 

@@ -1,15 +1,23 @@
 import { flush } from "solid-js"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { forgetAccountStorage } from "./accountStorage"
 import {
   clearAllGenUIDrafts,
   clearGenUIDraft,
   genUIDraftFor,
   isEmptyGenUIDraft,
   saveGenUIDraft,
+  setGenUIDraftAccount,
+  settleUnownedGenUIDrafts,
 } from "./genUIDrafts"
 
+const KEY = "ditto:gen-ui-drafts:v2"
+const UNOWNED = "ditto:gen-ui-drafts:v1"
+
+beforeEach(() => setGenUIDraftAccount("a"))
 afterEach(() => {
   clearAllGenUIDrafts()
+  setGenUIDraftAccount("")
 })
 
 describe("gen UI drafts", () => {
@@ -31,10 +39,10 @@ describe("gen UI drafts", () => {
     // The signal is module state; sessionStorage is what actually crosses a
     // reload, so read it the way a fresh module instance would.
     flush()
-    const raw = sessionStorage.getItem("ditto:gen-ui-drafts:v1")
+    const raw = sessionStorage.getItem(KEY)
     expect(raw).toBeTruthy()
     expect(JSON.parse(raw ?? "{}")).toMatchObject({
-      ui_reload: { fields: { city: ["fort-collins"] } },
+      a: { ui_reload: { fields: { city: ["fort-collins"] } } },
     })
   })
 
@@ -75,15 +83,91 @@ describe("gen UI drafts", () => {
 
     flush()
     expect(genUIDraftFor("ui_sent")).toBeUndefined()
-    expect(sessionStorage.getItem("ditto:gen-ui-drafts:v1")).toBeNull()
+    expect(sessionStorage.getItem(KEY)).toBeNull()
   })
 
   it("ignores unreadable stored values instead of throwing", () => {
-    sessionStorage.setItem("ditto:gen-ui-drafts:v1", "{not json")
+    sessionStorage.setItem(KEY, "{not json")
     expect(() => genUIDraftFor("ui_1")).not.toThrow()
 
     saveGenUIDraft("ui_after", { reply: "still works" })
     flush()
     expect(genUIDraftFor("ui_after")?.reply).toBe("still works")
+  })
+})
+
+describe("gen UI drafts of several accounts", () => {
+  const replyOf = (uid: string, uiId = "shared") => {
+    setGenUIDraftAccount(uid)
+    flush()
+    return genUIDraftFor(uiId)?.reply
+  }
+  const write = (uid: string, reply: string, uiId = "shared") => {
+    setGenUIDraftAccount(uid)
+    saveGenUIDraft(uiId, { reply })
+  }
+
+  it("keeps each account's draft of the same card apart, and through a switch", () => {
+    write("a", "from a")
+    expect(replyOf("a2")).toBeUndefined()
+    write("a2", "from a2")
+    expect(replyOf("a")).toBe("from a")
+    expect(replyOf("a2")).toBe("from a2")
+
+    // A's answer was sent while A2 was already on screen.
+    clearGenUIDraft("shared", "a")
+    expect(replyOf("a")).toBeUndefined()
+    expect(replyOf("a2")).toBe("from a2")
+  })
+
+  it.each([
+    ["forget", undefined],
+    ["forget-stored", undefined],
+    ["keep", "from a"],
+  ] as const)("when an account leaves with %s", (unsavedWork, left) => {
+    write("a", "from a")
+    write("a2", "from a2")
+    forgetAccountStorage("a", unsavedWork)
+    expect(replyOf("a")).toBe(left)
+    expect(replyOf("a2")).toBe("from a2")
+    expect(sessionStorage.getItem(KEY)?.includes('"from a"') ?? false).toBe(
+      left !== undefined
+    )
+  })
+
+  it("does not store what is typed with nobody signed in", () => {
+    write("", "anyone's")
+    expect(replyOf("")).toBe("anyone's")
+    expect(sessionStorage.getItem(KEY)).toBeNull()
+    expect(replyOf("a")).toBeUndefined()
+  })
+
+  const unowned = (...uiIds: string[]) =>
+    sessionStorage.setItem(
+      UNOWNED,
+      JSON.stringify(
+        Object.fromEntries(
+          uiIds.map((id) => [id, { reply: "old", updatedAt: Date.now() }])
+        )
+      )
+    )
+
+  it("gives the only account its drafts from before, without replacing any", () => {
+    unowned("shared", "other")
+    write("a", "newer")
+    settleUnownedGenUIDrafts("a", ["a"])
+    expect(replyOf("a")).toBe("newer")
+    expect(replyOf("a", "other")).toBe("old")
+    expect(sessionStorage.getItem(UNOWNED)).toBeNull()
+  })
+
+  it("with more accounts, gives back only those that name theirs", () => {
+    unowned("shared", "tool-approval:a:1", "away-reply:a2:x")
+    settleUnownedGenUIDrafts("a", ["a", "a2"])
+    for (const uid of ["a", "a2"]) expect(replyOf(uid)).toBeUndefined()
+    expect(replyOf("a", "tool-approval:a:1")).toBe("old")
+    expect(replyOf("a2", "tool-approval:a:1")).toBeUndefined()
+    expect(replyOf("a2", "away-reply:a2:x")).toBe("old")
+    expect(sessionStorage.getItem(UNOWNED)).toBeNull()
   })
 })

@@ -1294,13 +1294,16 @@ describe("AuthProvider signOut", () => {
       })
     })
 
-    it.each(["Sign out", "Sign out of all"])(
+    it.each(["Sign out", "Sign out of all", "Remove account"])(
       "%s with nobody left clears drafts and settings, but not the guards",
       async (action) => {
         firebaseMocks.removeAccountSession.mockReset()
         const nobody = async () => {
           firebaseMocks.state.sessions = []
+          firebaseMocks.auth.currentUser = null
         }
+        const clearAuthSession = vi.fn(async () => ({ ok: true }))
+        window.dittoDesktop = { clearAuthSession } as never
         firebaseMocks.removeAccountSession.mockImplementationOnce(nobody)
         firebaseMocks.removeAllAccountSessions.mockImplementationOnce(nobody)
         const receipt = `ditto:composer-confirmed:v1:${JSON.stringify([LEAVING, "main", "", false, "x"])}`
@@ -1312,8 +1315,32 @@ describe("AuthProvider signOut", () => {
         expect(localStorage.getItem(draftKey(LEAVING))).toBeNull()
         expect(localStorage.getItem(payKey(LEAVING))).toBe("x")
         expect(localStorage.getItem(receipt)).toBe("x")
+        expect(queryClientMocks.clearQueryCaches).toHaveBeenCalled()
+        await waitFor(() => expect(clearAuthSession).toHaveBeenCalledOnce())
+        delete window.dittoDesktop
       }
     )
+
+    it("clears caches but no work or settings when the last session ends elsewhere", async () => {
+      firebaseMocks.removeAccountSession
+        .mockReset()
+        .mockImplementationOnce(async () => {
+          firebaseMocks.state.sessions = []
+          firebaseMocks.auth.currentUser = null
+        })
+      const clearAuthSession = vi.fn(async () => ({ ok: true }))
+      window.dittoDesktop = { clearAuthSession } as never
+      await revalidateCredential(revokedUser(LEAVING))
+      await waitFor(() =>
+        expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledOnce()
+      )
+      await waitFor(() => expect(mirrorRemove).toHaveBeenCalledWith(LEAVING))
+      for (const key of [draftKey(LEAVING), payKey(LEAVING), ...SHARED])
+        expect(localStorage.getItem(key)).toBe("x")
+      // It would delete their scheduled posts.
+      expect(clearAuthSession).not.toHaveBeenCalled()
+      delete window.dittoDesktop
+    })
 
     it("keeps unsaved work when the session was ended elsewhere", async () => {
       await revalidateCredential(revokedUser(LEAVING))
@@ -1408,9 +1435,11 @@ describe("AuthProvider signOut", () => {
     expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith("default")
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
 
+    // Nobody is left once it is done, so the device is cleared as on a sign-out.
     finishRemoval()
-    await Promise.resolve()
-    expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledOnce()
+    )
   })
 })
 

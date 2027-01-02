@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { beforeEach, describe, expect, it } from "vitest"
+import { forgetAccountStorage } from "./accountStorage"
 import {
-  dropUnownedTweetDrafts,
   readTweetDraft,
   settleUnownedTweetDrafts,
   writeTweetDraft,
@@ -36,7 +36,15 @@ describe("tweet drafts", () => {
     settleUnownedTweetDrafts("b", ["b"])
     expect(readTweetDraft("a", "d-1")).toBeUndefined()
     expect(readTweetDraft("b", "d-1")).toBeUndefined()
-    dropUnownedTweetDrafts()
+    forgetAccountStorage("c", "forget-stored")
+    expect(sessionStorage.getItem(UNOWNED)).not.toBeNull()
+    // As in another tab, which only hears about it.
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "ditto:account-forgotten",
+        newValue: JSON.stringify(["a", "forget"]),
+      })
+    )
     expect(sessionStorage.getItem(UNOWNED)).toBeNull()
     expect(sessionStorage.getItem(UNCERTAIN)).toBe("true")
   })

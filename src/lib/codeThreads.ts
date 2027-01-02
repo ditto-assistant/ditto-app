@@ -219,7 +219,7 @@ export function forgetPersonalPRThread(uid: string, threadId: string): void {
   }
 }
 
-onAccountStorageForgotten((uid, unsavedWork) => {
+onAccountStorageForgotten((uid) => {
   const kept = [...prEntries].filter(
     ([key]) => !key.startsWith(prThreadKey(uid, ""))
   )
@@ -228,10 +228,10 @@ onAccountStorageForgotten((uid, unsavedWork) => {
     setKnownPRThreads(prEntries)
     store(PR_THREADS_STORAGE_KEY, kept)
   }
-  // An entry without an account is from an earlier version. It is only a
-  // shortcut that loading the task finds again, so it goes on a removal.
+  // One without an account may be theirs. It is only a shortcut that loading the
+  // task finds again, so it goes too.
   const threads = [...entries].filter(
-    ([, entry]) => entry.uid !== uid && (entry.uid || unsavedWork !== "forget")
+    ([, entry]) => entry.uid && entry.uid !== uid
   )
   if (threads.length !== entries.size) {
     entries = new Map(threads)

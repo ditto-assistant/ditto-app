@@ -368,6 +368,29 @@ describe("chatQueueTransport", () => {
     expect(client.executeCommand).not.toHaveBeenCalled()
   })
 
+  it("runs nothing that nobody started", async () => {
+    const target = {
+      client: null,
+      user: null,
+      topic: "",
+      agentID: "main",
+      graphID: "",
+      allowRestFallback: true,
+    }
+    await expect(
+      cancelChatQueueMessage({ ...target, messageID: "turn-1" })
+    ).rejects.toMatchObject({ name: "AbortError" })
+    await expect(
+      enqueueChatQueueMessage({
+        ...target,
+        waitForSocketAck: vi.fn(() => makeAck()),
+        input: { clientMessageID: "c", content: "hi" },
+      })
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(cancelChatMessageREST).not.toHaveBeenCalled()
+    expect(enqueueChatMessageREST).not.toHaveBeenCalled()
+  })
+
   it("names the account that started it on the REST path", async () => {
     signedIn.uid = "u2"
     const target = {
