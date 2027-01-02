@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   Component,
   createEffect,
@@ -464,6 +465,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
                       </span>
                     </Button>
                     <Button
+                      ref={removesListItem}
                       type="button"
                       size="sm"
                       variant="ghost"
@@ -807,6 +809,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
                     </div>
                     <Show when={vault.source === "custom"}>
                       <Button
+                        ref={removesListItem}
                         type="button"
                         size="sm"
                         variant="ghost"

@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { For, Show } from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -119,6 +120,7 @@ export function ModelComparison(props: ModelComparisonProps) {
                       <th scope="col">
                         <span class="block">{model.displayName}</span>
                         <Button
+                          ref={removesListItem}
                           variant="ghost"
                           class="mt-1 min-h-11 px-2 text-sm"
                           aria-label={t(

@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   Check,
@@ -851,6 +852,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                       </Button>
                     </Show>
                     <Button
+                      ref={removesListItem}
                       size="sm"
                       variant="ghost"
                       class="min-h-11 min-w-11 md:min-h-8 md:min-w-8"

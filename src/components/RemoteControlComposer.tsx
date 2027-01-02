@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { Check, CircleAlert, Loader2, Paperclip, Square, X } from "lucide-solid"
 import {
   createEffect,
@@ -1835,6 +1836,7 @@ export default function RemoteControlComposer(
                   </Show>
                 </span>
                 <button
+                  ref={removesListItem}
                   type="button"
                   class="rounded-full p-0.5 hover:bg-muted"
                   aria-label={removeLabels().get(a().key)}
@@ -1854,6 +1856,7 @@ export default function RemoteControlComposer(
                   <T>Reattach</T>
                 </span>
                 <button
+                  ref={removesListItem}
                   type="button"
                   class="rounded-full p-0.5 hover:bg-muted"
                   aria-label={removeLabels().get(item.key)}

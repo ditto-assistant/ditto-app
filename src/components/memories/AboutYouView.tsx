@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   Check,
   History,
@@ -598,6 +599,7 @@ const FactRow: Component<{
               <Pencil />
             </Button>
             <Button
+              ref={removesListItem}
               variant="ghost"
               size="icon"
               disabled={props.busy}

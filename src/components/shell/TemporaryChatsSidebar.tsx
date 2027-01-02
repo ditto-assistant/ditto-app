@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   createMemo,
   createSignal,
@@ -107,6 +108,7 @@ export default function TemporaryChatsSidebar(props: {
                     </small>
                   </button>
                   <button
+                    ref={removesListItem}
                     type="button"
                     class="temporary-remove"
                     aria-label={`Delete temporary chat “${chat.title || "Temporary chat"}”`}

@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { Component, createUniqueId, For, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
 import {
@@ -118,6 +119,7 @@ const ScheduleCard: Component<Actions & { automation: Automation }> = (
           </Show>
           <Show when={writable() && !!props.onRemove}>
             <DeleteAction
+              ref={removesListItem}
               title={t(msg("Remove schedule"))}
               aria-label={t(msg("Remove schedule"))}
               aria-describedby={titleId}

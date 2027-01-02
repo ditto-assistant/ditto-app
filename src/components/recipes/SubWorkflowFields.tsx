@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { type Component, createMemo, createUniqueId, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { NodeControl } from "@/api/recipes"
@@ -268,6 +269,7 @@ export const SubWorkflowFields: Component<{
                         {t(msg("The workflow it calls has no such input."))}
                       </Note>
                       <Button
+                        ref={removesListItem}
                         type="button"
                         size="sm"
                         variant="outline"

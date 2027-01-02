@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   Component,
   createSignal,
@@ -499,6 +500,7 @@ export const WorkflowInputsSection: Component<{
                           : t(msg("No step uses this yet."))}
                       </p>
                       <DeleteAction
+                        ref={removesListItem}
                         aria-label={t(msg("Remove “{{name}}”"), {
                           name: displayName(input),
                         })}

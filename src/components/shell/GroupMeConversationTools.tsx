@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   createEffect,
   createMemo,
@@ -1568,6 +1569,7 @@ export default function GroupMeConversationTools(props: {
                         </label>
                         <Show when={pollOptions().length > 2}>
                           <Button
+                            ref={removesListItem}
                             type="button"
                             variant="ghost"
                             class="min-h-11 min-w-11 shrink-0"

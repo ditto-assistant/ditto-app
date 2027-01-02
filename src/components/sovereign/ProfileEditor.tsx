@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -231,6 +232,7 @@ export function ProfileEditor(props: {
               </label>
               <Show when={kind === "Custom fields" && fields().length > 1}>
                 <Button
+                  ref={removesListItem}
                   variant="outline"
                   onClick={() =>
                     setFields((prev) => prev.filter((_, j) => i !== j))

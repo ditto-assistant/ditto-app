@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { type Component, createSignal, For, Show } from "solid-js"
 import { FLAG_EMAIL_SEQUENCES } from "@/api/features"
 import {
@@ -578,6 +579,7 @@ const SequenceEditor: Component<{ initial: Draft; onDone: () => void }> = (
                 </span>
                 <Show when={i > 0}>
                   <Button
+                    ref={removesListItem}
                     type="button"
                     variant="ghost"
                     size="sm"

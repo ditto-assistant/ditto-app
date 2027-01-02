@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { PageHeading } from "@/components/shell/PageHeading"
 import {
   createEffect,
@@ -476,6 +477,7 @@ function LibraryActiveFilters(props: { searchField: SearchField }) {
         <For each={typeChips()}>
           {(type) => (
             <button
+              ref={removesListItem}
               type="button"
               class="library-chip"
               onClick={(event) => {
@@ -493,6 +495,7 @@ function LibraryActiveFilters(props: { searchField: SearchField }) {
         </For>
         <Show when={directory.sourceFilter() !== "all"}>
           <button
+            ref={removesListItem}
             type="button"
             class="library-chip"
             onClick={(event) => {
@@ -509,6 +512,7 @@ function LibraryActiveFilters(props: { searchField: SearchField }) {
         </Show>
         <Show when={directory.agentFilter() !== null}>
           <button
+            ref={removesListItem}
             type="button"
             class="library-chip"
             onClick={(event) => {

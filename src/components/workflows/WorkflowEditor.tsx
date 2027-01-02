@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { scrollGuardedToCenter } from "@/lib/scroll-place"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import {
@@ -3783,6 +3784,7 @@ export const WorkflowEditor: Component<{
               </Show>
               <Show when={f.steps.length > 1}>
                 <DeleteAction
+                  ref={removesListItem}
                   id={`wf-step-remove-${step.id}`}
                   aria-label={t(msg("Remove step {{n}}"), {
                     n: n(),

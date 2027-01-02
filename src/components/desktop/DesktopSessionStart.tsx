@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js"
 import { CHAT_SESSION_PROJECT } from "@/api/sessionControl"
 import SettingsDrawer from "@/components/shell/SettingsDrawer"
@@ -614,6 +615,7 @@ export default function DesktopSessionStart() {
                         </div>
                         <Show when={folder().saved && api?.removeProject}>
                           <Button
+                            ref={removesListItem}
                             variant="ghost"
                             size="sm"
                             class="shrink-0"

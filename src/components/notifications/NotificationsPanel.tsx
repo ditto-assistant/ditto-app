@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   openWorkflowTarget,
   workflowDraftFromHref,
@@ -1467,6 +1468,7 @@ export const NotificationList: Component<{
             </span>
           </button>
           <button
+            ref={removesListItem}
             type="button"
             class="notification-dismiss"
             {...busyControlAttrs(busy())}
@@ -1685,6 +1687,7 @@ export const NotificationList: Component<{
         </Show>
         <Show when={canDismissNotification(entry())}>
           <button
+            ref={removesListItem}
             type="button"
             class="notification-dismiss"
             disabled={isNotificationPending(entry().id)}

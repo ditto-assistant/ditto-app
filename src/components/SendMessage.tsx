@@ -1,4 +1,4 @@
-import { guardSharedButtonPlace } from "@/lib/doubleClick"
+import { guardSharedButtonPlace, removesListItem } from "@/lib/doubleClick"
 import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
@@ -12349,6 +12349,7 @@ export default function SendMessage(props: SendMessageProps) {
                             onRetry={() => composerAttachmentUploads.retry(img)}
                           />
                           <Button
+                            ref={removesListItem}
                             variant="ghost"
                             size="icon"
                             type="button"
@@ -12384,6 +12385,7 @@ export default function SendMessage(props: SendMessageProps) {
                           onRetry={() => composerAttachmentUploads.retry(doc)}
                         />
                         <Button
+                          ref={removesListItem}
                           variant="ghost"
                           size="icon"
                           type="button"
@@ -12432,6 +12434,7 @@ export default function SendMessage(props: SendMessageProps) {
                           onRetry={() => composerAttachmentUploads.retry(audio)}
                         />
                         <Button
+                          ref={removesListItem}
                           variant="ghost"
                           size="icon"
                           type="button"

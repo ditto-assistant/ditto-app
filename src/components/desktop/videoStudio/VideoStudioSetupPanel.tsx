@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { Check, Copy, FolderPlus, RefreshCw, Trash2 } from "lucide-solid"
 import {
@@ -264,6 +265,7 @@ function RepoRow(props: {
         </Show>
       </span>
       <Button
+        ref={removesListItem}
         type="button"
         size="icon"
         variant="ghost"

@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { Loader2, X } from "lucide-solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import type { Accessor, Component } from "solid-js"
@@ -300,6 +301,7 @@ export const RecipientField: Component<{
                 </span>
                 <Show when={!disabled()}>
                   <button
+                    ref={removesListItem}
                     type="button"
                     class="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-7 sm:pointer-coarse:size-11"
                     aria-label={t(msg("Remove {{address}}"), {

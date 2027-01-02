@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { ArrowUp, Loader2, X } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
@@ -53,6 +54,7 @@ function PastedImage(props: {
         )}
       </Show>
       <button
+        ref={removesListItem}
         type="button"
         class="absolute -top-1.5 -right-1.5 inline-flex size-6 items-center justify-center rounded-full border border-border bg-background text-foreground! after:absolute after:-inset-2.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-50"
         aria-label={t(msg("Remove {{name}}"), { name: props.file.name })}

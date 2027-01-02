@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   createMemo,
   createSignal,
@@ -236,6 +237,7 @@ export function CodeProjectEditor(props: {
                     <li class="code-project-item">
                       <span>{repoRefFromUrl(url).fullName}</span>
                       <button
+                        ref={removesListItem}
                         type="button"
                         class="studio-icon-button"
                         aria-label={t(msg("Remove {{name}}"), {
@@ -322,6 +324,7 @@ export function CodeProjectEditor(props: {
                     <li class="code-project-item">
                       <span>{resource.label || resource.ref}</span>
                       <button
+                        ref={removesListItem}
                         type="button"
                         class="studio-icon-button"
                         aria-label={t(msg("Remove {{name}}"), {

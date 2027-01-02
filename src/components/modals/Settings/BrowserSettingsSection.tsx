@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import {
   type Component,
   createEffect,
@@ -1699,6 +1700,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                         </td>
                         <td class="px-2 py-2 text-right">
                           <button
+                            ref={removesListItem}
                             type="button"
                             class="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
                             aria-label={t(msg("Remove website permission"))}

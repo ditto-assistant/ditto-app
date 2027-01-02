@@ -1,3 +1,4 @@
+import { removesListItem } from "@/lib/doubleClick"
 import { isComposingKey } from "@/lib/isComposingKey"
 import { queryData } from "@/lib/queryData"
 import { untrackedSettled } from "@/lib/untrackedQueryData"
@@ -814,6 +815,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     }}
                   />
                   <Button
+                    ref={removesListItem}
                     type="button"
                     variant="ghost"
                     size="sm"
@@ -1362,6 +1364,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                       </Button>
                     </Show>
                     <Button
+                      ref={removesListItem}
                       type="button"
                       variant="ghost"
                       size="sm"
