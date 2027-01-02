@@ -10,6 +10,7 @@ import {
   libraryEntryMatchesQuery,
   libraryEntryMatchesTypes,
   sortLibraryEntries,
+  suggestedLibraryEntries,
 } from "./libraryModel"
 import { safeDriveURL } from "./FilesDirectory"
 
@@ -129,6 +130,34 @@ describe("libraryModel", () => {
     )
     expect(entries.map(formatLibrarySize)).toEqual(["2.0 KB", "1 B", "—"])
   })
+
+  it.each(["date", "name", "size"] as const)(
+    "picks the 24 most recent files for Suggested when sorted by %s (DITTO-5326)",
+    (sort) => {
+      const old = Array.from({ length: 30 }, (_, index) =>
+        dittoLibraryEntry(
+          artifact({
+            id: `old-${index}`,
+            title: `Alpha ${String(index).padStart(2, "0")}`,
+            sizeBytes: 5000 + index,
+            updatedAt: new Date(Date.UTC(2026, 1, 1 + index)).toISOString(),
+          }),
+          0
+        )
+      )
+      // Last by name and by size, but opened most recently.
+      const opened = dittoLibraryEntry(
+        artifact({ id: "opened", title: "Zulu", sizeBytes: 1 }),
+        Date.parse("2027-01-02T00:00:00Z")
+      )
+      const suggested = suggestedLibraryEntries([...old, opened], sort)
+      const keys = (entries: typeof old) => entries.map((entry) => entry.key)
+      const recent = [opened, ...old.slice(-23)]
+      expect(suggested).toHaveLength(24)
+      expect(keys(suggested)).toEqual(keys(sortLibraryEntries(recent, sort)))
+      expect(suggested[sort === "date" ? 0 : 23].key).toBe(opened.key)
+    }
+  )
 
   it("formats Last activity like the reference", () => {
     const now = Date.parse("2026-09-26T12:00:00Z")

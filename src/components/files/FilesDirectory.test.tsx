@@ -1716,6 +1716,27 @@ describe("FilesDirectory", () => {
       expect(older()).toBeNull()
     })
 
+    it("keeps a just-opened file in Suggested when sorted by name (DITTO-5326)", () => {
+      const old = Array.from({ length: 26 }, (_, index) => ({
+        ...artifact,
+        id: `old-${index}`,
+        title: `Alpha ${index}`,
+        updatedAt: "2026-02-28T12:00:00Z",
+      }))
+      const opened = { ...artifact, id: "opened", title: "Zulu" }
+      mocks.feed.loaded = [{ items: [...old, opened] }]
+      mocks.feed.bump()
+      const directory = setup()
+      directory.noteOpenedArtifact(opened)
+      directory.selectSort("name")
+      directory.selectCategory("recents")
+      flush()
+      const names = directory.libraryEntries().map((entry) => entry.name)
+      expect(names).toHaveLength(24)
+      expect(names[0]).toMatch(/^Alpha/)
+      expect(names.at(-1)).toBe("Zulu")
+    })
+
     it.each(["next", "previous", "last", "moved", "press"])(
       "keeps focus after hiding a Drive file (%s)",
       async (scenario) => {

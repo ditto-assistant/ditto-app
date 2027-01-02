@@ -50,7 +50,7 @@ export const LIBRARY_TYPE_FILTERS: ReadonlyArray<{
 ]
 
 /** How many entries Suggested shows: a short list, not the whole library. */
-export const LIBRARY_SUGGESTED_LIMIT = 24
+const LIBRARY_SUGGESTED_LIMIT = 24
 
 export type LibraryEntry =
   | {
@@ -180,6 +180,21 @@ export function sortLibraryEntries(
       right.activityAt - left.activityAt || left.key.localeCompare(right.key)
     )
   })
+}
+
+/**
+ * Suggested: the most recently active entries, in the chosen order. Recency
+ * picks them whatever the sort, so A–Z or size can't push a new file out.
+ */
+export function suggestedLibraryEntries(
+  entries: readonly LibraryEntry[],
+  sort: LibrarySort
+): LibraryEntry[] {
+  const recent = sortLibraryEntries(entries, "date").slice(
+    0,
+    LIBRARY_SUGGESTED_LIMIT
+  )
+  return sort === "date" ? recent : sortLibraryEntries(recent, sort)
 }
 
 export function libraryEntryMatchesTypes(
