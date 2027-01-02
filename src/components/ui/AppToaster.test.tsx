@@ -21,6 +21,7 @@ import {
   resetNotificationsForTest,
   upsertNotification,
 } from "@/components/notifications/notificationList"
+import { publishChatAgentNames } from "@/components/notifications/notificationSenders"
 
 vi.unmock("@/lib/toast")
 vi.stubGlobal(
@@ -55,6 +56,7 @@ vi.mock("@/lib/updateService", () => ({
 afterEach(() => {
   cleanup()
   resetNotificationsForTest()
+  publishChatAgentNames(new Map())
   vi.useRealTimers()
 })
 
@@ -75,6 +77,26 @@ describe("shared top notification drawer", () => {
     const said = await screen.findByRole("status")
     expect(said.textContent).toContain("Delete page")
     expect(said.textContent).toContain("Claude Code asked to use it.")
+  })
+
+  it("says which agent replied", async () => {
+    publishChatAgentNames(new Map([["planner", "Trip Planner"]]))
+    render(() => <AppToaster />)
+    upsertNotification({
+      id: "srv:reply",
+      serverId: "reply",
+      kind: "system",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "Plan my week",
+      thread: { graphId: "", sessionId: "planner" },
+      timestamp: Date.now(),
+    })
+    flush()
+    expect(await screen.findByText("Trip Planner replied")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Dismiss: Trip Planner replied" })
+    ).toBeInTheDocument()
   })
 
   it.each([

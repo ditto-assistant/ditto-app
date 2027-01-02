@@ -48,7 +48,10 @@ import {
   topDrawerHeaderBusy,
 } from "@/lib/topDrawer"
 import { msg, useT } from "@/i18n"
-import { replyNotificationText } from "@/components/notifications/replyNotificationText"
+import {
+  notificationTitle,
+  replyNotificationText,
+} from "@/components/notifications/replyNotificationText"
 import "@/components/shell/app.css"
 import type { JSX } from "@solidjs/web"
 
@@ -148,7 +151,7 @@ export function AppToaster(_props: {
               const current = entry()
               return (
                 getNotificationContent(current.id)?.title ??
-                replyNotificationText(current, current.title, t)
+                notificationTitle(current, t)
               )
             }
             const description = () => {
@@ -377,7 +380,7 @@ export function AppToaster(_props: {
                       (entry().action === "apply_update" && updateApplying())
                     }
                     aria-label={t(msg("Dismiss: {{title}}"), {
-                      title: replyNotificationText(entry(), entry().title, t),
+                      title: notificationTitle(entry(), t),
                     })}
                     onClick={() => dismissNotificationPeek(entry().id)}
                   >

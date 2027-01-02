@@ -129,7 +129,10 @@ import {
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
 import { msg, type TranslateFn, useT } from "@/i18n"
-import { replyNotificationText } from "@/components/notifications/replyNotificationText"
+import {
+  notificationTitle,
+  replyNotificationText,
+} from "@/components/notifications/replyNotificationText"
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -1406,14 +1409,6 @@ export const NotificationList: Component<{
     }
   )
 
-  // A reply says which agent wrote it, when this app has listed its chat.
-  const rowTitle = (entry: Notification) => {
-    const agent = chatAgentNames().get(entry.thread?.sessionId ?? "")
-    return agent && entry.title === "Ditto replied"
-      ? t(msg("{{name}} replied"), { name: agent })
-      : replyNotificationText(entry, entry.title, t)
-  }
-
   const time = (entry: Notification) => (
     <time
       class="notification-time"
@@ -1584,7 +1579,7 @@ export const NotificationList: Component<{
               {closedWorkflowRequest(entry())
                 ? t(msg("Workflow run"))
                 : (getNotificationContent(entry().id)?.title ??
-                  rowTitle(entry()))}
+                  notificationTitle(entry(), t))}
             </strong>
             <Show when={!expanded()}>
               <span id={previewId}>
@@ -1714,7 +1709,7 @@ export const NotificationList: Component<{
             class="notification-dismiss"
             disabled={isNotificationPending(entry().id)}
             aria-label={t(msg("Dismiss: {{title}}"), {
-              title: replyNotificationText(entry(), entry().title, t),
+              title: notificationTitle(entry(), t),
             })}
             aria-describedby={expanded() ? undefined : previewId}
             onClick={(event) => {

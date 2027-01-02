@@ -1,5 +1,6 @@
 import { msg, type TranslateFn } from "@/i18n"
 import type { Notification } from "@/components/notifications/notificationList"
+import { chatAgentNames } from "@/components/notifications/notificationSenders"
 
 /**
  * The server saves these sentences in English with each finished chat turn.
@@ -31,4 +32,15 @@ export function replyNotificationText(
   return entry.serverKind === "turn_completed" && SERVER_COPY.has(text)
     ? t(text)
     : text
+}
+
+/** A title that says which agent replied, once this app has listed its chat. */
+export function notificationTitle(
+  entry: Pick<Notification, "serverKind" | "thread" | "title">,
+  t: TranslateFn
+): string {
+  const agent = chatAgentNames().get(entry.thread?.sessionId ?? "")
+  return agent && entry.title === "Ditto replied"
+    ? t(msg("{{name}} replied"), { name: agent })
+    : replyNotificationText(entry, entry.title, t)
 }
