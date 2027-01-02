@@ -985,6 +985,7 @@ function Board(props: {
                     placeholder={t(msg("Add a to-do"))}
                     value={draft()}
                     onPaste={notePaste}
+                    onKeyDown={preventRepeatedEnter}
                     onInput={(e) => typed(e.currentTarget.value)}
                   />
                   <Button
