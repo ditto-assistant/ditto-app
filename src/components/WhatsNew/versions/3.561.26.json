@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse Library folders",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after retrying a folder",
+          "description": "If opening a Library folder fails, retrying now keeps keyboard focus in the folder list so you can continue browsing."
+        }
+      ]
+    }
+  ]
+}

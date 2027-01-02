@@ -100785,6 +100785,30 @@
     "The Library now shows a file's new name as soon as you rename it, including when you use Smart name. Focus also moves to the renamed file if its new sort position changes while the dialog closes.": {
       "hash": "1eea82373adaaa91",
       "source": "The Library now shows a file's new name as soon as you rename it, including when you use Smart name. Focus also moves to the renamed file if its new sort position changes while the dialog closes."
+    },
+    "Browse Library folders": {
+      "hash": "826e57c6e79d5f7e",
+      "source": "Browse Library folders"
+    },
+    "If opening a Library folder fails, retrying now keeps keyboard focus in the folder list so you can continue browsing.": {
+      "hash": "551f174e61b734e7",
+      "source": "If opening a Library folder fails, retrying now keeps keyboard focus in the folder list so you can continue browsing."
+    },
+    "Keep keyboard focus after retrying a folder": {
+      "hash": "81be30d29f2dc827",
+      "source": "Keep keyboard focus after retrying a folder"
+    },
+    "Navigate agent memories more easily": {
+      "hash": "70650d2f6283748d",
+      "source": "Navigate agent memories more easily"
+    },
+    "Return to memory search results": {
+      "hash": "4c854135d1cf2c00",
+      "source": "Return to memory search results"
+    },
+    "When you open a subject from agent memory search, Back now returns you to your search and its results. Group labels stay with the correct groups, and chat details use consistent loading text.": {
+      "hash": "6a0ea0d840e29fbd",
+      "source": "When you open a subject from agent memory search, Back now returns you to your search and its results. Group labels stay with the correct groups, and chat details use consistent loading text."
     }
   }
 }
