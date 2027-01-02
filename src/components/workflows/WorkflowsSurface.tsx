@@ -1201,16 +1201,18 @@ const WorkflowsSurface: Component = () => {
     open?: boolean
   }) => {
     const created = !editorSeed()?.existing
-    const refetched = Promise.allSettled([
-      automationsQ.refetch(),
-      recipesQ.refetch(),
-    ])
     if (!created && !saved.open) {
+      // The save put its result in the lists and reads them again itself.
+      // Reading them here as well would hide that result until it answers.
       // Saved without its schedule: this page's address was the schedule's.
       if (selectedAutomationId() && !saved.automationId)
         openRecipe(saved.recipeId)
       return
     }
+    const refetched = Promise.allSettled([
+      automationsQ.refetch(),
+      recipesQ.refetch(),
+    ])
     setOpeningCreated(true)
     openRecipe(saved.recipeId)
     void refetched.then(() => {

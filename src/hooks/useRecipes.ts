@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import { createEffect, createMemo } from "solid-js"
 import { type z } from "zod"
@@ -61,6 +66,7 @@ import {
 } from "@/types/errors"
 import { msg, useT } from "@/i18n"
 import { retryUnlessGone } from "@/lib/retryUnlessGone"
+import { onceShown } from "@/lib/onceShown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const RUNNING_RUN_STATUSES = new Set([
@@ -496,6 +502,41 @@ export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
   }))
 }
 
+/**
+ * Puts a just-saved workflow where its page and the list read it, so neither
+ * shows the old name while the refetch that follows is on its way. A list row
+ * takes only what a save writes: the list leaves out steps and edges, and its
+ * run state is newer than the save's.
+ */
+function showSavedRecipe(queryClient: QueryClient, saved: Recipe) {
+  queryClient.setQueriesData<Recipe>(
+    { queryKey: ["recipe", saved.id] },
+    (prev) => prev && saved
+  )
+  queryClient.setQueriesData<{ recipes: Recipe[] }>(
+    { queryKey: ["recipes"] },
+    (prev) =>
+      prev?.recipes.some((row) => row.id === saved.id)
+        ? {
+            ...prev,
+            recipes: prev.recipes.map((row) =>
+              row.id === saved.id
+                ? {
+                    ...row,
+                    name: saved.name,
+                    description: saved.description,
+                    status: saved.status,
+                    enabled: saved.enabled,
+                    inputSchema: saved.inputSchema,
+                    updatedAt: saved.updatedAt,
+                  }
+                : row
+            ),
+          }
+        : prev
+  )
+}
+
 export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
   const t = useT()
   const { user } = useAuth()
@@ -504,15 +545,18 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
     () => ({
       mutationFn: async ({ id, spec }) =>
         unwrap(await updateRecipe(user()!.uid, id, spec)),
-      onSuccess: (_r, vars) => {
-        queryClient.invalidateQueries({ queryKey: ["recipes"] })
-        // The detail query is keyed ["recipe", id, userId] — not a prefix of
-        // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
-        queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
-        queryClient.invalidateQueries({
-          queryKey: ["workflow-status", vars.id],
+      onSuccess: (r, vars) => {
+        showSavedRecipe(queryClient, r)
+        onceShown(() => {
+          queryClient.invalidateQueries({ queryKey: ["recipes"] })
+          // The detail query is keyed ["recipe", id, userId], not a prefix of
+          // ["recipes"], so invalidate it explicitly or the edit view stays stale.
+          queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
+          queryClient.invalidateQueries({
+            queryKey: ["workflow-status", vars.id],
+          })
+          queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
         })
-        queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
         track("recipes", { action: "update" })
         if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
       },

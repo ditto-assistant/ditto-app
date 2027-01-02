@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import { type z } from "zod"
 import { toast } from "@/lib/toast"
 import {
@@ -41,6 +46,7 @@ import { notifyError } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
+import { onceShown } from "@/lib/onceShown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { retryUnlessGone } from "@/lib/retryUnlessGone"
 import { isTerminalPollError } from "@/types/errors"
@@ -293,6 +299,42 @@ export function useCreateAutomation(
   }))
 }
 
+/**
+ * Shows a just-saved schedule in the lists while their refetch is on its way.
+ * Only what a save writes: health and run counts come with the refetch.
+ */
+function showSavedAutomation(queryClient: QueryClient, saved: Automation) {
+  const withSaved = (row: Automation): Automation =>
+    row.id === saved.id
+      ? {
+          ...row,
+          name: saved.name,
+          description: saved.description,
+          enabled: saved.enabled,
+          status: saved.status,
+          triggerType: saved.triggerType,
+          cronExpr: saved.cronExpr,
+          timezone: saved.timezone,
+          runAt: saved.runAt,
+          nextRunAt: saved.nextRunAt,
+          maxRuns: saved.maxRuns,
+          expiresAt: saved.expiresAt,
+          updatedAt: saved.updatedAt,
+        }
+      : row
+  // The lists and the single schedules share the ["automations"] prefix.
+  queryClient.setQueriesData<{ automations: Automation[] } | Automation>(
+    { queryKey: ["automations"] },
+    (prev) => {
+      if (!prev) return prev
+      if (!("automations" in prev)) return withSaved(prev)
+      return prev.automations.some((row) => row.id === saved.id)
+        ? { ...prev, automations: prev.automations.map(withSaved) }
+        : prev
+    }
+  )
+}
+
 export function useUpdateAutomation(
   opts: {
     // The caller says it saved.
@@ -311,10 +353,13 @@ export function useUpdateAutomation(
   >(() => ({
     mutationFn: async ({ id, spec }) =>
       unwrap(await updateAutomation(user()!.uid, id, spec)),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["automations"] })
-      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
-      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
+    onSuccess: (saved) => {
+      showSavedAutomation(queryClient, saved)
+      onceShown(() => {
+        queryClient.invalidateQueries({ queryKey: ["automations"] })
+        queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+        queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
+      })
       track("automations", { action: "update" })
       if (!opts.quietSuccess) toast.success(t(msg("Schedule updated")))
     },

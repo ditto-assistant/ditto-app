@@ -158,4 +158,28 @@ describe("useWorkflowOutline", () => {
     expect(h.outline.blocks()).toEqual([])
     h.dispose()
   })
+
+  it("is pending only until the first reading arrives or fails", async () => {
+    outlineRecipe.mockResolvedValueOnce({ ok: [blockOf("read")] })
+    const h = mount("u1")
+    flush()
+    expect(h.outline.pending()).toBe(true)
+    await vi.advanceTimersByTimeAsync(600)
+    flush()
+    expect(h.outline.pending()).toBe(false)
+    h.dispose()
+
+    outlineRecipe.mockResolvedValue({ err: "offline" })
+    const failed = mount("u1")
+    flush()
+    expect(failed.outline.pending()).toBe(true)
+    await vi.advanceTimersByTimeAsync(600)
+    flush()
+    expect(failed.outline.pending()).toBe(false)
+    // The steps are on the page by then: a change to them hides nothing.
+    failed.setSpec(specOf("two"))
+    flush()
+    expect(failed.outline.pending()).toBe(false)
+    failed.dispose()
+  })
 })
