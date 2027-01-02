@@ -100901,6 +100901,18 @@
     "You can now navigate the model menu with the keyboard, and Fusion gets a clear screen-reader label when you select it.": {
       "hash": "6501983a9259c9f6",
       "source": "You can now navigate the model menu with the keyboard, and Fusion gets a clear screen-reader label when you select it."
+    },
+    "Open agent menus with the keyboard": {
+      "hash": "721f2bd2ae6fefb3",
+      "source": "Open agent menus with the keyboard"
+    },
+    "Open an agent menu with Shift+F10": {
+      "hash": "59940e444475b069",
+      "source": "Open an agent menu with Shift+F10"
+    },
+    "You can now press Shift+F10 to open an expanded agent’s menu in the sidebar, making its actions available without a mouse.": {
+      "hash": "7e0510bae7dd684a",
+      "source": "You can now press Shift+F10 to open an expanded agent’s menu in the sidebar, making its actions available without a mouse."
     }
   }
 }
