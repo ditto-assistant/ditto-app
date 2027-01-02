@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read long skill names and previews",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Wrap long folder names and file previews",
+          "description": "Long folder names and file previews in agent skill dialogs now wrap onto multiple lines, making them easier to read without overflowing the dialog."
+        }
+      ]
+    }
+  ]
+}

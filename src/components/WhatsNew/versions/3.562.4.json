@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep composing on phones smooth",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reduce extra layout work while composing",
+          "description": "The message composer now skips an unnecessary layout check on phones, reducing work as you write and send messages."
+        }
+      ]
+    }
+  ]
+}
