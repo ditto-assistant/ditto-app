@@ -200,12 +200,20 @@ export default function AgentMemoryView(props: {
       kgId,
       () => ({ subjectIds: chosen.subjectIds })
     )
+    let listHeading: HTMLHeadingElement | undefined
     const list = () => queryData(listQuery)
     const total = () => topic()?.count ?? group()?.count ?? 0
     return (
       <section class="agent-memory__detail">
         <div class="agent-memory__detail-title">
-          <h3>{topic()?.name ?? t(msg("Memories"))}</h3>
+          <h3
+            ref={(element) => {
+              listHeading = element
+            }}
+            tabindex={-1}
+          >
+            {topic()?.name ?? t(msg("Memories"))}
+          </h3>
           <p>
             {(list()?.memories.length ?? total()) < total()
               ? t(msg("Latest {{shown}} of {{count}} memories"), {
@@ -223,7 +231,13 @@ export default function AgentMemoryView(props: {
           fallback={
             <Status
               failed={listQuery.isError}
-              onRetry={() => void listQuery.refetch()}
+              onRetry={(event) => {
+                // Retry disappears while the list reloads. A held Enter must
+                // not activate the first memory or navigate back.
+                if (document.activeElement === event.currentTarget)
+                  moveFocusFromPressed(event, { field: listHeading })
+                void listQuery.refetch()
+              }}
             />
           }
         >

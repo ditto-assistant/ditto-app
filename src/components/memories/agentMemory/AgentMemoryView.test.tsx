@@ -298,6 +298,28 @@ describe("AgentMemoryView", () => {
     await waitFor(() => expect(document.activeElement).toBe(bubble))
   })
 
+  it.each(["keyboard", "pointer", "moved"])(
+    "keeps topic list retry focus predictable for %s",
+    async (input) => {
+      mountView()
+      const group = await screen.findByRole("button", { name: /^Solar, 61/ })
+      mocks.fetch.mockRejectedValueOnce(new Error("offline"))
+      fireEvent.click(group)
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      const heading = screen.getByRole("heading", {
+        level: 3,
+        name: "Memories",
+      })
+      const back = screen.getByRole("button", { name: "Back" })
+      retry.focus()
+      fireEvent.click(retry, { detail: input === "pointer" ? 1 : 0 })
+      if (input === "moved") back.focus()
+      await screen.findByText("Panel count")
+      if (input === "moved") expect(back).toHaveFocus()
+      else expect(document.activeElement === heading).toBe(input === "keyboard")
+    }
+  )
+
   it.each([0, 1])(
     "restores search only for keyboard retry (detail %i)",
     async (detail) => {
