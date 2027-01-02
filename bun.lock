@@ -41,7 +41,7 @@
         "@polkadot/keyring": "14.0.3",
         "@polkadot/util": "14.0.3",
         "@polkadot/util-crypto": "14.0.3",
-        "@revenuecat/purchases-capacitor": "^13.8.0",
+        "@revenuecat/purchases-capacitor": "^15.5.1",
         "@ricky0123/vad-web": "^0.0.30",
         "@sigma/edge-curve": "^3.1.0",
         "@sigma/node-border": "^3.0.0",
@@ -1243,9 +1243,9 @@
 
     "@redis/time-series": ["@redis/time-series@6.3.1", "", { "peerDependencies": { "@redis/client": "^6.3.1" } }, "sha512-MNDgrm+i63M/1a+XA+HcDsScwt4uBh/fGGJ84swTQZTFK5K5wMmxdlTRa4ZgmNJzjxMaszW/ipPScMUGV3aAMg=="],
 
-    "@revenuecat/purchases-capacitor": ["@revenuecat/purchases-capacitor@13.8.0", "", { "dependencies": { "@revenuecat/purchases-typescript-internal-esm": "19.17.0" }, "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-ZktCol/FdDGhtBiIIZpSxF9gUvSSrza9iJt420dyb5nv2jd5VMPYXsDoBl4oa75GGHboVJjG25Js0mSKP6az0Q=="],
+    "@revenuecat/purchases-capacitor": ["@revenuecat/purchases-capacitor@15.5.1", "", { "dependencies": { "@revenuecat/purchases-typescript-internal-esm": "22.2.1" }, "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-QOlMeF6MKPNZim8U4S3w6E7AJl7a27gftB/JquBh2Bryikw08sIUmUjM2uP4WUC9CP8unJAIi9NoeYXBkrU4lg=="],
 
-    "@revenuecat/purchases-typescript-internal-esm": ["@revenuecat/purchases-typescript-internal-esm@19.17.0", "", {}, "sha512-Ys7MTgxLu4/HE92G+Ji+nWiL08optp+xySutCL6lqP4uIByY/98dShcDZ3PEatzX3ZroffJCG2krWANBvb83UQ=="],
+    "@revenuecat/purchases-typescript-internal-esm": ["@revenuecat/purchases-typescript-internal-esm@22.2.1", "", {}, "sha512-Oyvq1tkCnqf9mGoFOXlJnJlTfCTLyvoOKWzxf+whEEQXG3P5zIAi69CVT4pQswDgtcZbLips/4U+IY6DDOdcqw=="],
 
     "@ricky0123/vad-web": ["@ricky0123/vad-web@0.0.30", "", { "dependencies": { "onnxruntime-web": "^1.17.0" } }, "sha512-cJyYrh4YeeUBJcbR9Bic/bFDyB9qBkAepvpuWM3vLxnAi7bC3VHzf51UeNdT+OtY4D7MLAgV8iJMc4z41ZnaWg=="],
 
