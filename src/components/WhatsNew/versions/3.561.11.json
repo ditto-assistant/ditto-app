@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your to-do updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Save changes made while your list reloads",
+          "description": "To-dos, edits, comments, and links you type while the list is reloading now stay up to date, and Ditto saves your latest changes."
+        }
+      ]
+    }
+  ]
+}

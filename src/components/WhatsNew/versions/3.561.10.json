@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose tools for workflow auto-runs",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Remove auto-runs when you turn off a tool",
+          "description": "Turning off a tool now removes its Auto-run setting, and workflow forms no longer include tools that were previously saved but are no longer allowed."
+        }
+      ]
+    }
+  ]
+}
