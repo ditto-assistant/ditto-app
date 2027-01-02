@@ -153,3 +153,32 @@ describe("simulator artifact bytes", () => {
     expect(cancel).toHaveBeenCalledOnce()
   })
 })
+
+describe("simulator spreadsheet bytes", () => {
+  const workbookURL = new URL(url.href.replace(/content$/, "workbook"))
+  const source = "https://simulator.test/member/attachments/workbooks/plan.xlsx"
+  const spreadsheet = (content: string) =>
+    artifact({
+      path: "workbooks/plan.md",
+      title: "Plan.xlsx",
+      content,
+      metadata: { workbookFormat: "xlsx" },
+    })
+
+  it("serves the upload a spreadsheet links to", async () => {
+    spreadsheet(`[workbook-source]: ${source}`)
+    const fetchUpload = vi.fn(async () => new Response("xlsx bytes"))
+    vi.stubGlobal("fetch", fetchUpload)
+    const response = await simulatorArtifactContentResponse(workbookURL, "GET")
+    expect(fetchUpload).toHaveBeenCalledWith(source)
+    expect(response?.status).toBe(200)
+    expect(response?.headers.get("Content-Type")).toContain("spreadsheetml")
+    expect(await response?.text()).toBe("xlsx bytes")
+  })
+
+  it("answers 404 when there is no upload to serve", async () => {
+    spreadsheet("Just a note")
+    const response = await simulatorArtifactContentResponse(workbookURL, "GET")
+    expect(response?.status).toBe(404)
+  })
+})
