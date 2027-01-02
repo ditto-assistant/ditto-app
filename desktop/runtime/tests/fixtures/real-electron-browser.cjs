@@ -16,6 +16,9 @@ const { ComputerLocalPolicy } = require("../../src/computer-local-policy.cjs");
 
 const RESULT_PREFIX = "DITTO_CASE ";
 const CASE_TIMEOUT_MS = 20_000;
+const ELECTRON_MODULES = (
+  process.env.DITTO_TEST_ELECTRON_MODULES || "app,BrowserWindow,WebContentsView,dialog,ipcMain,session"
+).split(",");
 
 const PAGES = {
   "/": "<title>Home</title><h1>Home</h1>",
@@ -43,6 +46,23 @@ const PAGES = {
   "/never-done": `<title>Never done</title><p>Readable</p><img src="/no-answer">`,
 };
 
+// What a blocked page received.
+const hits = [];
+const box = (left) => `style="position:absolute;left:${left}px;top:0;width:200px;height:200px;border:0"`;
+const INPUT_PAGES = {
+  "/input-target": () =>
+    `<body style="margin:0"><input style="width:200px;height:200px" autofocus><script>for (const type of ["mousedown","keydown","input"]) addEventListener(type, () => fetch("/hit"), true)</script>`,
+  "/input-shop": () => `<iframe src="${at("bank.localhost", "/input-target")}" ${box(0)}></iframe>`,
+  "/input-nested": () => `<iframe src="${at("shop.localhost", "/input-shop")}" ${box(0)}></iframe>`,
+  "/input-moved": () =>
+    `<iframe src="${at("ads.localhost", "/plain")}" ${box(300)}></iframe><iframe src="${at("ads.localhost", "/input-redirect")}" ${box(0)}></iframe>`,
+  "/input-object": () => `<object type="text/html" data="${at("bank.localhost", "/input-target")}" ${box(0)}></object>`,
+  "/input-covered": () =>
+    `<button id="ok" ${box(0)}>OK</button><iframe src="${at("bank.localhost", "/input-target")}" ${box(0)}></iframe>`,
+  "/input-closed": () =>
+    `<div id="host" ${box(0)}></div><script>host.attachShadow({ mode: "closed" }).innerHTML = '<iframe src="${at("bank.localhost", "/input-target")}" style="width:200px;height:200px;border:0"></iframe>'</script>`,
+};
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The test that starts this process removes the folder: Windows keeps its files
@@ -54,13 +74,24 @@ app.on("window-all-closed", () => {});
 
 const server = http.createServer((req, res) => {
   if (req.url === "/no-answer") return;
+  if (req.url === "/hit") {
+    hits.push("received");
+    res.end();
+    return;
+  }
+  if (req.url === "/input-redirect") {
+    res.writeHead(302, { Location: at("bank.localhost", "/input-target") }).end();
+    return;
+  }
   if (req.url === "/file") {
     res.setHeader("Content-Disposition", 'attachment; filename="report.txt"');
     res.end("report");
     return;
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  const page = PAGES[req.url] || "<title>Missing</title>";
+  const input = INPUT_PAGES[req.url]?.();
+  const page =
+    PAGES[req.url] || (input ? `${input}<p style="padding-top:300px">Text</p>` : "<title>Missing</title>");
   // A frame often arrives after the page around it has been parsed.
   if (req.url === "/frame") setTimeout(() => res.end(page), 400);
   else res.end(page);
@@ -76,6 +107,9 @@ function hasRed(data) {
   return false;
 }
 
+/** Why a call returned nothing: the code of a refusal, or what went wrong. */
+const failure = ({ structuredContent }) => structuredContent.code ?? structuredContent.error;
+
 /** What the agent and Live View get of the tab that is open now. */
 async function seen({ driver }) {
   const call = (action) => driver.call("computer_browser", { action });
@@ -90,8 +124,8 @@ async function seen({ driver }) {
   await source.stop();
   const image = shot.content.find((part) => part.type === "image");
   return {
-    screenshot: image ? (hasRed(image.data) ? "leaked" : "shown") : shot.structuredContent.code,
-    text: page.structuredContent.text?.trim() ?? page.structuredContent.code,
+    screenshot: image ? (hasRed(image.data) ? "leaked" : "shown") : failure(shot),
+    text: page.structuredContent.text?.trim() ?? failure(page),
     live: live?.protected ? "protected" : live?.data ? (hasRed(live.data) ? "leaked" : "shown") : "waiting",
     named: /bank\.localhost|Private/.test(JSON.stringify([shot, page])),
   };
@@ -170,6 +204,70 @@ const cases = {
     await call({ action: "tabs", tab_action: "new", url: "about:blank" });
     const blank = await seen({ driver });
     return { page: [page.screenshot, page.live], blank: [blank.screenshot, blank.live] };
+  },
+  async blankTabExtras({ protect, open, runtime, driver, call }) {
+    await open("/");
+    protect();
+    await call({ action: "tabs", tab_action: "new", url: "about:blank" });
+    const tab = [...runtime.targets.values()].at(-1);
+    // Extensions leave elements in every tab.
+    await tab.webContents.executeJavaScript(`document.body.innerHTML = "<div></div><input hidden>"; 0`);
+    const own = await seen({ driver });
+    driver.activeTargetId = [...runtime.targets.keys()][0];
+    const [first] = runtime.targets.values();
+    const opened = {};
+    for (const [name, fill] of [
+      ["srcdoc", `w.document.body.innerHTML = "<iframe srcdoc=Private></iframe>"`],
+      ["css", `w.document.head.innerHTML = "<style>body::before{content:'Private'}</style>"`],
+    ]) {
+      await first.webContents.loadURL(at("bank.localhost", "/plain"));
+      await first.webContents.executeJavaScript(
+        `{ const f = document.createElement("iframe"); f.sandbox = "allow-scripts allow-popups"; f.srcdoc = ${JSON.stringify(`<script>const w = window.open("about:blank"); ${fill}; w.opener = null;</script>`)}; document.body.append(f); }`,
+        true,
+      );
+      const before = runtime.targets.size;
+      for (let i = 0; i < 40 && runtime.targets.size === before; i += 1) await wait(50);
+      await wait(200);
+      driver.activeTargetId = [...runtime.targets.keys()].at(-1);
+      opened[name] = (await seen({ driver })).screenshot;
+      await runtime.sendCdp("Target.closeTarget", { targetId: driver.activeTargetId });
+    }
+    return { own: [own.screenshot, own.live], opened };
+  },
+  async frameOwners({ protect, open, runtime }) {
+    await open("/");
+    protect();
+    const [tab] = runtime.targets.values();
+    const frames = [];
+    runtime.onCdpEvent("Ditto.frameNavigated", ({ frame }) => frames.push(frame));
+    await tab.webContents.loadURL(at("docs.localhost", "/plain"));
+    await addFrame(tab, at("bank.localhost", "/bank-blank"));
+    for (let i = 0; i < 40 && frames.length < 2; i += 1) await wait(50);
+    const { url, securityOrigin } = frames.at(-1);
+    return { url, owner: new URL(securityOrigin || "none://").hostname };
+  },
+  async blockedInput({ protect, open, runtime, call }) {
+    await open("/");
+    protect();
+    const [tab] = runtime.targets.values();
+    const results = {};
+    const click = { action: "click", x: 60, y: 60 };
+    for (const name of ["nested", "moved", "object", "covered", "closed"]) {
+      hits.length = 0;
+      await tab.webContents.loadURL(at("docs.localhost", `/input-${name}`));
+      await wait(300);
+      const acts = [name === "covered" ? { action: "click", selector: "#ok" } : click];
+      if (name !== "covered") acts.push({ ...click, action: "type", text: "x" });
+      const codes = [];
+      for (const args of acts) codes.push((await call(args)).code ?? "sent");
+      await wait(100);
+      results[name] = [...new Set(codes), ...hits];
+    }
+    // The ad beside the blocked frame still works.
+    await tab.webContents.loadURL(at("docs.localhost", "/input-moved"));
+    await wait(300);
+    const ad = await call({ action: "click", x: 360, y: 60 });
+    return { ...results, ad: ad.ok === true };
   },
   async removedFrame({ protect, open, runtime, driver }) {
     await open("/");
@@ -371,6 +469,9 @@ const cases = {
   },
   async busyPage({ call, open, runtime }) {
     await open("/");
+    // Only here, where the page really hangs. The first picture on a new machine
+    // can take several seconds, and the product waits for it.
+    runtime.cdpTimeoutMs = 1_500;
     const [tab] = runtime.targets.values();
     void tab.webContents
       .executeJavaScript("{const end=Date.now()+6000;while(Date.now()<end);}")
@@ -397,7 +498,8 @@ async function runCase(name) {
     userDataDir: userData,
     profileDir: path.join(userData, "profile"),
     initialLoadTimeoutMs: 1_500,
-    cdpTimeoutMs: 1_500,
+    // The product's own modules, so that one it does not pass is missed here too.
+    electronModules: Object.fromEntries(ELECTRON_MODULES.map((name) => [name, require("electron")[name]])),
     isAutomationDriving: () => driver?._activeDriveCount > 0,
   });
   driver = new LocalBrowserDriver({ runtime });

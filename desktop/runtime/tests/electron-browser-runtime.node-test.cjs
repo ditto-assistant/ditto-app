@@ -924,7 +924,7 @@ test("Downloads without a web address follow the rule of the site they came from
   await runtime.launch({ initialUrl: "https://docs.example.com/" });
   const frame = (url, origin = new URL(url).origin) => ({ url, origin, name: "" });
   const download = async (url, page, ...embedded) => {
-    page.framesInSubtree = [page, ...embedded];
+    if (page) page.frames = embedded;
     let cancelled = false;
     const item = Object.assign(new EventEmitter(), {
       getURL: () => url,
@@ -936,7 +936,7 @@ test("Downloads without a web address follow the rule of the site they came from
         cancelled = true;
       },
     });
-    fake.fakeSession.emit("will-download", {}, item, { mainFrame: page });
+    fake.fakeSession.emit("will-download", {}, item, page && { mainFrame: page });
     await new Promise((resolve) => setImmediate(resolve));
     return cancelled;
   };
@@ -954,4 +954,15 @@ test("Downloads without a web address follow the rule of the site they came from
   assert.deepEqual(asked, []);
   await download(data, frame("https://ask.example.com/"));
   assert.deepEqual(asked, ["https://ask.example.com"]);
+
+  // Nobody knows where these came from, and some site has a stricter rule.
+  asked.length = 0;
+  await download(data, null);
+  await download("blob:null/1f0c", null);
+  await download(data, frame("about:blank", "null"));
+  assert.deepEqual(asked, [data, "blob:null/1f0c", data]);
+  runtime.confirmDownload = null;
+  assert.equal(await download(data, null), true, "nobody to ask");
+  for (const { pattern } of settings.getSettings().sitePermissions) settings.removeSitePermission(pattern);
+  assert.equal(await download(data, null), false, "no rule to pass over");
 });

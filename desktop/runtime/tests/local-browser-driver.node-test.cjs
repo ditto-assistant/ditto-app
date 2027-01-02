@@ -25,13 +25,15 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
   let automationStopped = false;
   const tabs = [{ targetId: "tab-1", type: "page", url: currentUrl, title: currentTitle }];
   const frames = []; // embedded in the first tab: a URL, or { url, securityOrigin, name }
-  const blank = { securityOrigin: "://", hasContent: false }; // who wrote a blank first tab
+  const blank = { securityOrigin: "://" }; // who wrote a blank first tab
+  const aimedFrame = { id: "" }; // the frame under the pointer, or with the keyboard focus
   const frameTrees = new Map(); // session -> frame tree of a frame in its own process
   const asFrame = (frame, i) => ({ id: `child-${i}`, ...(typeof frame === "string" ? { url: frame } : frame) });
 
   return {
     frames,
     blank,
+    aimedFrame,
     frameTrees,
     get state() {
       return { currentUrl, currentTitle, screencastStarted, screencastStopped, screencastAcks, automationStopped, tabs };
@@ -104,7 +106,7 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
         case "Runtime.evaluate": {
           const expr = String(params.expression || "");
           if (expr === "document.readyState") return { result: { value: "complete" } };
-          if (expr.startsWith("Boolean(document.title")) return { result: { value: blank.hasContent } };
+          if (params.returnByValue === false) return { result: aimedFrame.id ? { objectId: "hit" } : {} };
           if (expr.includes("sensitivePageKind")) {
             return {
               result: {
@@ -142,6 +144,8 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
         }
         case "Accessibility.getFullAXTree":
           return { nodes: [{ role: { value: "button" }, name: { value: "Continue" } }] };
+        case "DOM.describeNode":
+          return { node: { nodeName: "IFRAME", frameId: aimedFrame.id } };
         case "Page.startScreencast":
           screencastStarted = true;
           return {};
@@ -2365,7 +2369,8 @@ const OWNED_PAGES = [
     "a blank page nobody can be found for",
     (runtime) => {
       runtime.setCurrentUrl("about:blank", "Private title");
-      Object.assign(runtime.blank, { securityOrigin: "null", hasContent: true });
+      runtime.blank.securityOrigin = "null";
+      runtime.state.tabs[0].openerId = "gone";
     },
   ],
 ];
@@ -2414,16 +2419,16 @@ test("Site permissions follow a page whose address does not name its site", asyn
 test("Blank tabs and pages a site made still work", async (t) => {
   const { driver, runtime } = createProtectedPagesFixture(t);
   const source = driver.createLiveViewSource();
-  for (const [url, securityOrigin, site] of [
-    ["about:blank", "://", ""],
-    ["about:blank", "https://docs.example.com", "https://docs.example.com"],
-    ["blob:https://docs.example.com/1f0c", "", "https://docs.example.com"],
+  for (const [url, securityOrigin] of [
+    ["about:blank", "://"],
+    ["about:blank", "https://docs.example.com"],
+    ["blob:https://docs.example.com/1f0c", ""],
   ]) {
     runtime.setCurrentUrl(url, "Receipt");
     runtime.blank.securityOrigin = securityOrigin;
     const shot = await driver.call("computer_browser", { action: "screenshot" });
     assert.equal(hasImage(shot), true, url);
-    assert.equal(shot.structuredContent.origin, site);
+    assert.equal(shot.structuredContent.origin, "", "the backend judges these by address");
     const snapshot = await driver.call("computer_browser", { action: "snapshot" });
     assert.equal(snapshot.structuredContent.text, "Hello docs page");
     assert.equal(snapshot.structuredContent.tabs[0].title, "Receipt");
@@ -2542,9 +2547,10 @@ test("Nothing is returned when the tab changes while it is being read", async (t
 });
 
 test("Back and Forward do not name a protected page", async (t) => {
-  const { driver, runtime } = createProtectedPagesFixture(t, {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t, {
     permissions: { "blocked.example.org": "deny", "ask.example.org": "ask" },
   });
+  const navigated = () => sent.some(({ method }) => method === "Page.navigateToHistoryEntry");
   const sendCdp = runtime.sendCdp;
   let history = [];
   runtime.sendCdp = async (method, ...rest) =>
@@ -2559,11 +2565,18 @@ test("Back and Forward do not name a protected page", async (t) => {
       assert.doesNotMatch(JSON.stringify(res), /bank|blocked\.example|password-manager/, url);
     }
   }
-  history = ["https://ask.example.org/", "https://docs.example.com/guide"];
-  const ask = await driver.call("browser_back", {});
-  assert.equal(ask.structuredContent.code, "site_permission_approval_required");
+  for (const [site, code] of [
+    ["https://blocked.example.org/", "site_permission_denied"],
+    ["https://ask.example.org/", "site_permission_approval_required"],
+  ]) {
+    history = [site, "https://docs.example.com/guide", site];
+    for (const tool of ["browser_back", "browser_forward"])
+      assert.equal((await driver.call(tool, {})).structuredContent.code, code, `${tool} ${site}`);
+  }
+  assert.equal(navigated(), false);
   history = ["https://docs.example.com/first", "https://docs.example.com/guide"];
   assert.equal((await driver.call("browser_back", {})).isError, false);
+  assert.equal(navigated(), true);
 });
 
 test("Live View drops pictures taken while a blocked site was embedded", async (t) => {
@@ -2614,41 +2627,47 @@ test("Live View drops pictures taken while a blocked site was embedded", async (
 
 test("The agent cannot use an embedded site the person blocked", async (t) => {
   const { driver, runtime, sent } = createProtectedPagesFixture(t);
-  let aimed = { src: `${BANK}/pay`, name: "", title: "", left: 0, top: 0 };
-  const sendCdp = runtime.sendCdp;
-  runtime.sendCdp = async (method, params, opts) => {
-    const result = await sendCdp(method, params, opts);
-    const value = result?.result?.value;
-    if (value && "sensitivePageKind" in value)
-      Object.assign(value, { targetedIframe: aimed, elementLabel: "", elementRole: "iframe" });
-    return result;
-  };
   const acts = [
     { action: "click", x: 5, y: 5 },
     { action: "type", text: "hello" },
     { action: "press", key: "Enter" },
   ];
+  const inputs = () => sent.filter(({ method }) => method.startsWith("Input."));
   const assertRefused = async (label) => {
     for (const args of acts) {
       sent.length = 0;
       const res = await driver.call("computer_browser", args);
       assert.equal(res.structuredContent.decision, "refused_locally", `${args.action} ${label}`);
       assert.doesNotMatch(JSON.stringify(res), /bank/);
-      assert.equal(sent.some(({ method }) => method.startsWith("Input.")), false);
+      assert.deepEqual(inputs(), [], `${args.action} ${label}`);
     }
   };
-  runtime.frames.push("https://ads.example.net/", `${BANK}/pay`);
-  await assertRefused("declared");
-  aimed = { ...aimed, src: "https://redirect.example.net/" };
-  await assertRefused("redirected");
+  // child-0 is an ad, child-1 a shop that embeds the bank.
+  runtime.frames.push(
+    "https://ads.example.net/",
+    "https://shop.example.net/",
+    { id: "inner", parentId: "child-1", url: `${BANK}/pay` },
+  );
+  for (const id of ["inner", "child-1", "nobody-knows"]) {
+    runtime.aimedFrame.id = id;
+    await assertRefused(id);
+  }
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, ...rest) => {
+    if (method === "DOM.describeNode") throw new Error("The page did not respond in time.");
+    return sendCdp(method, ...rest);
+  };
+  await assertRefused("no answer");
+  runtime.sendCdp = sendCdp;
 
-  aimed = { ...aimed, src: "https://ads.example.net/" };
-  for (const args of acts) assert.equal((await driver.call("computer_browser", args)).isError, false, args.action);
-  const inspected = await driver.inspectTarget("computer_browser", acts[0]);
-  assert.equal("aimsAtRefusedFrame" in inspected, false);
+  for (const id of ["child-0", ""]) {
+    runtime.aimedFrame.id = id;
+    for (const args of acts)
+      assert.equal((await driver.call("computer_browser", args)).isError, false, `${args.action} ${id}`);
+  }
 
   // A person in control is not the agent.
-  aimed = { ...aimed, src: `${BANK}/pay` };
+  runtime.aimedFrame.id = "inner";
   driver.setHumanControl(true);
   const person = await driver.call(
     "computer_browser_human_input",
@@ -2656,4 +2675,88 @@ test("The agent cannot use an embedded site the person blocked", async (t) => {
     { verifiedHumanInput: true, controlState: "human" },
   );
   assert.equal(person.isError, false, person.content?.[0]?.text);
+});
+
+test("A page the browser does not confirm is never treated as the last known one", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-upload-")), "a.txt");
+  fs.writeFileSync(file, "x");
+  let attached = false;
+  let failing = false;
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, ...rest) => {
+    if (method === "DOM.setFileInputFiles") attached = true;
+    if (failing && method === "Target.getTargetInfo") throw new Error("The page did not respond in time.");
+    const result = await sendCdp(method, ...rest);
+    if (/getFullAXTree|captureScreenshot/.test(method)) failing = true;
+    return result;
+  };
+  driver.onApproveUpload = async () => (failing = true);
+  for (const args of [
+    { action: "snapshot" },
+    { action: "screenshot" },
+    { action: "upload_files", files: [file], x: 5, y: 5 },
+  ]) {
+    failing = false;
+    const res = await driver.call("computer_browser", args);
+    assert.equal(res.isError, true, args.action);
+    assert.equal(hasImage(res), false);
+    assert.doesNotMatch(JSON.stringify(res), /Hello docs/);
+  }
+  assert.equal(attached, false);
+  failing = true;
+  await assert.rejects(driver.inspectTarget("computer_browser", { action: "click", x: 1, y: 1 }));
+  // The agent can still leave a tab that does not answer.
+  const away = await driver.inspectTarget("computer_browser", { action: "open", url: "https://docs.example.com/" });
+  assert.equal(away.url, "about:protected");
+});
+
+test("The backend is told a page's address and nothing about a protected page", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t, { permissions: { "ask.example.org": "ask" } });
+  const told = async (args = { action: "click", x: 1, y: 1 }) => {
+    const { url, origin, title, elementLabel } = await driver.inspectTarget("computer_browser", args);
+    return [url, origin, title, elementLabel];
+  };
+  const show = (url, securityOrigin = "") => {
+    runtime.setCurrentUrl(url, "Title");
+    runtime.blank.securityOrigin = securityOrigin;
+  };
+  show("https://docs.example.com/guide");
+  assert.deepEqual(await told(), ["https://docs.example.com/guide", "https://docs.example.com", "Title", "Continue"]);
+  show("https://ask.example.org/");
+  assert.deepEqual(await told(), ["https://ask.example.org/", "https://ask.example.org", "Title", "Continue"]);
+  // The owner is only used on this Mac: it must not make a page look like an ordinary site.
+  show("blob:https://docs.example.com/1f0c");
+  assert.deepEqual(await told(), ["blob:https://docs.example.com/1f0c", "", "Title", ""]);
+  show("about:blank", "https://docs.example.com");
+  assert.deepEqual(await told(), ["about:blank", "", "Title", ""]);
+
+  const nothing = ["about:protected", "", "", ""];
+  for (const [url, owner] of [[`${BANK}/accounts`], [`blob:${BANK}/1f0c`], ["about:blank", BANK]]) {
+    show(url, owner);
+    for (const args of [undefined, { action: "open", url: "https://docs.example.com/" }, { action: "tabs" }]) {
+      sent.length = 0;
+      assert.deepEqual(await told(args), nothing, url);
+      assert.equal(sent.some(({ method }) => method === "Runtime.evaluate"), false, "none of its code runs");
+    }
+  }
+
+  // An approval for a site does not carry over to a blob page it made.
+  show("blob:https://docs.example.com/1f0c");
+  const moved = await driver.call(
+    "computer_browser",
+    { action: "snapshot" },
+    { expectedOrigin: "https://docs.example.com" },
+  );
+  assert.equal(moved.structuredContent.code, "origin_changed");
+});
+
+test("A tab without an address yet is checked like a blank one", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  runtime.setCurrentUrl("about:blank", "Private title");
+  runtime.blank.securityOrigin = BANK;
+  runtime.state.tabs[0].url = "";
+  const list = await driver.call("computer_browser", { action: "tabs" });
+  assert.equal(list.structuredContent.tabs[0].title, "[Protected tab]");
+  assert.equal((await driver.call("computer_browser", { action: "screenshot" })).isError, true);
 });

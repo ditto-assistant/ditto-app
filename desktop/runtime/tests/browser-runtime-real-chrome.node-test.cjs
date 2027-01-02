@@ -279,3 +279,183 @@ test(
     await source.stop();
   },
 );
+
+test(
+  "real Chrome sends no input into an embedded site that is blocked",
+  { skip: !HAS_REAL_CHROME && "No installed Chrome/Chromium binary found" },
+  async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-chrome-input-"));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 }));
+    const file = path.join(tmpDir, "report.txt");
+    fs.writeFileSync(file, "report");
+    const received = [];
+    let at;
+    const box = (left) => `style="position:absolute;left:${left}px;top:0;width:200px;height:200px;border:0"`;
+    // Reports whatever reaches it.
+    const reports = (name) =>
+      `<body style="margin:0"><input style="width:200px;height:200px" autofocus><script>for (const type of ["mousedown", "keydown", "input"]) addEventListener(type, () => fetch("/got/${name}/" + type), true)</script>`;
+    const pages = {
+      "/pay": () => reports("pay"),
+      "/shop": () => `<body style="margin:0"><iframe src="${at("pay", "/pay")}" ${box(0)}></iframe>`,
+      "/ad": () => reports("ad"),
+      "/nested": () => `<iframe src="${at("shop", "/shop")}" ${box(0)}></iframe>`,
+      "/moved-sibling": () =>
+        `<iframe src="${at("ads", "/ad")}" ${box(300)}></iframe><iframe src="${at("ads", "/moved")}" ${box(0)}></iframe>`,
+      "/object": () => `<object type="text/html" data="${at("pay", "/pay")}" ${box(0)}></object>`,
+      "/embed": () => `<embed type="text/html" src="${at("pay", "/pay")}" ${box(0)}>`,
+      "/frameset": () => `<frameset cols="*"><frame src="${at("pay", "/pay")}"></frameset>`,
+      "/covered": () =>
+        `<button id="ok" ${box(0)}>OK</button><iframe src="${at("pay", "/pay")}" ${box(0)}></iframe>`,
+      "/closed": () =>
+        `<div id="host" ${box(0)}></div><script>host.attachShadow({ mode: "closed" }).innerHTML = '<iframe src="${at("pay", "/pay")}" style="width:200px;height:200px;border:0"></iframe>'</script>`,
+    };
+    const srv = http.createServer((req, res) => {
+      if (req.url.startsWith("/got/")) {
+        received.push(req.url.slice(5));
+        return res.end();
+      }
+      if (req.url === "/moved") return res.writeHead(302, { Location: at("pay", "/pay") }).end();
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      // Clicks wait until the page around the frames has drawn something.
+      const text = req.url === "/frameset" ? "" : "<p style='padding-top:300px'>Text</p>";
+      res.end(`<!doctype html>${pages[req.url]?.() || ""}${text}`);
+    });
+    srv.listen(0, "127.0.0.1");
+    await once(srv, "listening");
+    t.after(() => new Promise((r) => srv.close(r)));
+    at = (host, page) => `http://${host}.localhost:${srv.address().port}${page}`;
+
+    const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+    policy.setBrowserControlEnabled(true);
+    policy.addDeniedOrigin("pay.localhost");
+    const runtime = new SystemChromeCdpRuntime({ profileDir: path.join(tmpDir, "profile"), readyTimeoutMs: 20_000 });
+    t.after(() => runtime.close("test_cleanup"));
+    await runtime.launch({
+      headless: true,
+      noSandbox: process.platform === "linux" && process.getuid?.() === 0,
+      windowBounds: { left: 40, top: 40, width: 800, height: 600 },
+    });
+    const driver = new LocalBrowserDriver({ runtime, localPolicy: policy, onApproveUpload: async () => true });
+    const call = (args) => driver.call("computer_browser", args);
+    const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+    const at100 = { x: 100, y: 100 };
+    for (const [page, ...acts] of [
+      ["/nested", { action: "click", ...at100 }, { action: "type", text: "x", ...at100 }],
+      ["/moved-sibling", { action: "click", ...at100 }],
+      ["/object", { action: "click", ...at100 }],
+      ["/embed", { action: "click", ...at100 }],
+      // A page made only of frames never draws anything itself, so no click here.
+      ["/frameset"],
+      ["/closed", { action: "click", ...at100 }],
+      [
+        "/covered",
+        { action: "click", selector: "#ok" },
+        { action: "upload_files", selector: "#ok", files: [file] },
+      ],
+    ]) {
+      await call({ action: "open", url: at("docs", page) });
+      await settle();
+      for (const args of acts) {
+        const res = await call(args);
+        assert.equal(res.structuredContent.decision, "refused_locally", `${args.action} on ${page}`);
+      }
+      // The person had clicked in there, so the keyboard is in the blocked site.
+      const sessionId = await driver._ensureSession(driver.activeTargetId);
+      await runtime.sendCdp("Runtime.evaluate", { expression: `document.querySelector("iframe,object,embed,frame")?.focus()` }, { sessionId });
+      if (page !== "/closed" && page !== "/moved-sibling") {
+        const press = await call({ action: "press", key: "a" });
+        assert.equal(press.structuredContent.decision, "refused_locally", `press on ${page}`);
+      }
+      await settle(100);
+      assert.deepEqual(received, [], page);
+    }
+    // The ad beside it still works.
+    await call({ action: "open", url: at("docs", "/moved-sibling") });
+    await settle();
+    const ad = await call({ action: "click", x: 400, y: 100 });
+    assert.equal(ad.isError, false, ad.content[0].text);
+    assert.equal((await call({ action: "type", text: "hello" })).isError, false);
+    await settle();
+    assert.deepEqual([...new Set(received)].sort(), ["ad/input", "ad/mousedown"]);
+  },
+);
+
+test(
+  "real Chrome: blank popups without a known owner stay hidden, and short-lived nested frames are noticed",
+  { skip: !HAS_REAL_CHROME && "No installed Chrome/Chromium binary found" },
+  async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-chrome-blank-"));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 }));
+    let at;
+    const popup = (fill) =>
+      `<iframe sandbox="allow-scripts allow-popups" srcdoc="<script>onmessage = () => { const w = window.open('about:blank'); ${fill}; w.opener = null; }</script>"></iframe>`;
+    const pages = {
+      "/srcdoc": () => popup("w.document.body.innerHTML = '<iframe srcdoc=Private></iframe>'"),
+      "/css": () => popup("w.document.head.innerHTML = '<style>body::before{content:String.fromCharCode(80)}</style>'"),
+      "/www": () => `<iframe src="${at("pay.shop", "/")}"></iframe>`,
+    };
+    const srv = http.createServer((req, res) => {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(pages[req.url]?.() || "<p>Plain</p>");
+    });
+    srv.listen(0, "127.0.0.1");
+    await once(srv, "listening");
+    t.after(() => new Promise((r) => srv.close(r)));
+    at = (host, page) => `http://${host}.localhost:${srv.address().port}${page}`;
+    const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+    policy.setBrowserControlEnabled(true);
+    policy.addDeniedOrigin("pay.shop.localhost");
+    const runtime = new SystemChromeCdpRuntime({ profileDir: path.join(tmpDir, "profile"), readyTimeoutMs: 20_000 });
+    t.after(() => runtime.close("test_cleanup"));
+    await runtime.launch({
+      headless: true,
+      noSandbox: process.platform === "linux" && process.getuid?.() === 0,
+      windowBounds: { left: 40, top: 40, width: 800, height: 600 },
+    });
+    const driver = new LocalBrowserDriver({ runtime, localPolicy: policy, livePaintHoldMs: 200 });
+    const call = (args) => driver.call("computer_browser", args);
+    const settle = (ms = 500) => new Promise((r) => setTimeout(r, ms));
+    await call({ action: "open", url: at("docs", "/") });
+    const first = driver.activeTargetId;
+    const sessionId = await driver._ensureSession(first);
+    const go = async (url) => {
+      driver.activeTargetId = first;
+      await runtime.sendCdp("Page.navigate", { url }, { sessionId });
+      await settle();
+    };
+
+    for (const page of ["/srcdoc", "/css"]) {
+      await go(at("pay.shop", page));
+      const [inner] = [...driver.frameSessions.values()];
+      assert.ok(inner, "Chrome attached to the sandboxed frame");
+      await runtime.sendCdp("Runtime.evaluate", { expression: "postMessage(1, '*')", userGesture: true }, { sessionId: inner });
+      await settle();
+      const opened = (await driver._listPageTargets()).find((tab) => tab.targetId !== first);
+      assert.ok(opened, `popup from ${page}`);
+      driver.activeTargetId = opened.targetId;
+      for (const action of ["screenshot", "snapshot"])
+        assert.equal((await call({ action })).structuredContent.decision, "refused_locally", `${action} ${page}`);
+      const { tabs } = (await call({ action: "tabs" })).structuredContent;
+      assert.equal(tabs.find((tab) => tab.targetId === opened.targetId).protected, true);
+      await runtime.sendCdp("Target.closeTarget", { targetId: opened.targetId });
+    }
+
+    // www.shop and pay.shop share a process, so only that process reports pay.shop.
+    await go(at("docs", "/"));
+    const source = driver.createLiveViewSource();
+    await source.capture();
+    assert.ok((await source.capture()).data);
+    await runtime.sendCdp(
+      "Runtime.evaluate",
+      {
+        expression: `new Promise((done) => { const f = document.createElement("iframe"); f.src = ${JSON.stringify(at("www.shop", "/www"))}; f.onload = () => setTimeout(() => { f.remove(); done(); }, 200); document.body.append(f); })`,
+        awaitPromise: true,
+      },
+      { sessionId },
+    );
+    assert.equal(await source.capture(), null, "a picture from while it was there is not sent");
+    await settle();
+    assert.ok((await source.capture()).data);
+    await source.stop();
+  },
+);

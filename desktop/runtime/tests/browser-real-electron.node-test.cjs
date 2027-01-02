@@ -27,6 +27,13 @@ function findElectron() {
   }
 }
 
+/** The Electron parts that Ditto Desktop hands to its browser. */
+function productionModules() {
+  const source = fs.readFileSync(path.join(__dirname, "../../localBrowser.ts"), "utf8");
+  const [, names] = source.match(/electronModules: \{([^}]*)\}/);
+  return names.match(/\w+/g).join(",");
+}
+
 const electron = findElectron();
 const hasDisplay = process.platform !== "linux" || Boolean(process.env.DISPLAY);
 const missing = !electron
@@ -51,6 +58,19 @@ const EXPECTED = {
   blobPages: { bank: PROTECTED_TAB, docs: ["shown", "shown", "shown"] },
   blockedFrames: { address: PROTECTED_FRAME, blank: PROTECTED_FRAME },
   ordinaryFrames: { page: ["shown", "shown"], blank: ["shown", "shown"] },
+  blankTabExtras: {
+    own: ["shown", "shown"],
+    opened: { srcdoc: "denied_locally", css: "denied_locally" },
+  },
+  frameOwners: { url: "about:blank", owner: "bank.localhost" },
+  blockedInput: {
+    nested: ["denied_locally"],
+    moved: ["denied_locally"],
+    object: ["denied_locally"],
+    covered: ["denied_locally"],
+    closed: ["denied_locally"],
+    ad: true,
+  },
   removedFrame: { unnoticed: "waiting", during: "protected", removed: "waiting", after: "shown" },
   afterProtected: { pictures: ["shown", "shown", "shown", "shown"] },
   alert: {
@@ -103,9 +123,13 @@ test("Ditto Browser handles pages that used to break it", { skip: !process.env.C
   const args = process.platform === "linux" ? ["--no-sandbox", FIXTURE] : [FIXTURE];
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-electron-"));
   t.after(() => fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10 }));
-  const env = { ...process.env, DITTO_TEST_USER_DATA: userData };
+  const env = {
+    ...process.env,
+    DITTO_TEST_USER_DATA: userData,
+    DITTO_TEST_ELECTRON_MODULES: productionModules(),
+  };
   delete env.ELECTRON_RUN_AS_NODE;
-  const run = spawnSync(electron, args, { env, encoding: "utf8", timeout: 100_000 });
+  const run = spawnSync(electron, args, { env, encoding: "utf8", timeout: 150_000 });
   const ending = `Electron ended with ${run.error?.message || `exit code ${run.status}`}:\n${(run.stderr || "").slice(-2_000)}`;
   const results = new Map(
     (run.stdout || "")

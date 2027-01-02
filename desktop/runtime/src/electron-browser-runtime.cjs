@@ -813,14 +813,14 @@ class ElectronBrowserRuntime {
           return;
         }
         let needsConfirm = false;
-        const ruleUrl = this._downloadRuleUrl(downloadUrl, sourceContents);
+        let ruleUrl = downloadUrl;
         if (
           this.browserSettings &&
           typeof this.browserSettings.checkPermission === "function"
         ) {
-          const decision = downloadUrl
-            ? this.browserSettings.checkPermission(ruleUrl, "downloads")
-            : "deny";
+          const rule = this._downloadRule(downloadUrl, sourceContents);
+          const { decision } = rule;
+          ruleUrl = rule.url;
           if (decision === "deny") {
             try {
               item.cancel?.();
@@ -1434,12 +1434,11 @@ class ElectronBrowserRuntime {
       // CDP reports nothing here about frames in other processes.
       wc.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame, processId, routingId) => {
         if (isMainFrame || !this.targets.has(targetId)) return;
-        let securityOrigin = "";
-        try {
-          securityOrigin = electron.webFrameMain?.fromId?.(processId, routingId)?.origin || "";
-        } catch {
-          // The frame is already gone. Its address still counts.
-        }
+        const frame = this._listFrames(wc).find(
+          (item) => item.processId === processId && item.routingId === routingId,
+        );
+        // A frame that is already gone still counts by its address.
+        const securityOrigin = frame?.securityOrigin || "";
         this._emitCdpEvent(FRAME_NAVIGATED_EVENT, { targetId, frame: { url, securityOrigin } }, "");
       });
       wc.on("did-navigate", notifyTabChange);
@@ -1803,23 +1802,35 @@ class ElectronBrowserRuntime {
   }
 
   _listFrames(webContents) {
-    const main = webContents?.mainFrame;
-    if (!main) return [];
-    const frames = (main.framesInSubtree || []).filter((frame) => frame !== main);
-    return [main, ...frames].map((frame) => ({
-      url: String(frame.url || ""),
-      name: String(frame.name || ""),
-      securityOrigin: String(frame.origin || ""),
-    }));
+    const listed = [];
+    const add = (frame, path) => {
+      listed.push({
+        url: String(frame.url || ""),
+        name: String(frame.name || ""),
+        securityOrigin: String(frame.origin || ""),
+        processId: frame.processId,
+        routingId: frame.routingId,
+        path, // its position among the frames of each page around it
+      });
+      (frame.frames || []).forEach((inner, i) => add(inner, [...path, i]));
+    };
+    if (webContents?.mainFrame) add(webContents.mainFrame, []);
+    return listed;
   }
 
   /**
-   * The address whose download rule applies. A data: file names no site, and
-   * Electron reports the tab it came from but not the frame. The page's site
-   * counts then, unless a frame in it has a stricter rule of its own.
+   * Which download rule applies, and the address to name when asking. A data:
+   * file names no site, and Electron reports the tab it came from but not the
+   * frame. The page's site counts then, unless a frame in it has a stricter rule
+   * of its own. When not even the page is known, such as a popup that closed
+   * right away, no site's stricter rule may be passed over: the person decides.
    */
-  _downloadRuleUrl(url, sourceContents) {
-    if (!url || pageSite({ url })) return url;
+  _downloadRule(url, sourceContents) {
+    if (!url) return { decision: "deny", url };
+    const settings = this.browserSettings;
+    const check = (address) => settings.checkPermission(address, "downloads");
+    if (pageSite({ url })) return { decision: check(url), url };
+    const strictness = { allow: 0, ask: 1, deny: 2 };
     let sites = [];
     try {
       sites = this._listFrames(sourceContents).map(pageSite);
@@ -1827,18 +1838,17 @@ class ElectronBrowserRuntime {
       // The tab is already gone.
     }
     const [page = "", ...embedded] = sites;
-    const settings = this.browserSettings;
-    if (typeof settings?.resolveSitePermissions !== "function") return page || url;
-    const strictness = { allow: 0, ask: 1, deny: 2 };
-    const ruleOf = (site) => settings.resolveSitePermissions(site);
-    const strictest = embedded
-      .filter((site) => site && ruleOf(site).matchedPattern !== "default")
-      .reduce(
-        (found, site) =>
-          strictness[ruleOf(site).downloads] > strictness[ruleOf(found).downloads] ? site : found,
-        page,
+    if (!page) {
+      const decision = check(url);
+      const stricter = (settings.getSettings?.().sitePermissions || []).some(
+        (rule) => strictness[rule.downloads] > strictness[decision],
       );
-    return strictest || url;
+      return { decision: stricter ? "ask" : decision, url };
+    }
+    const strictest = embedded
+      .filter((site) => site && settings.resolveSitePermissions?.(site).matchedPattern !== "default")
+      .reduce((found, site) => (strictness[check(site)] > strictness[check(found)] ? site : found), page);
+    return { decision: check(strictest), url: strictest };
   }
 
   _targetInfo(entry) {
@@ -1852,6 +1862,7 @@ class ElectronBrowserRuntime {
       url: url || "about:blank",
       attached: entry.debuggerAttached,
       canAccessOpener: false,
+      ...(entry.openerTargetId ? { openerId: entry.openerTargetId } : {}),
       browserContextId: this.partition,
     };
   }
