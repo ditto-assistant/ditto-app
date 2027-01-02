@@ -100221,6 +100221,38 @@
     "Retry Library files that won't load": {
       "hash": "0785614121f0c2dc",
       "source": "Retry Library files that won't load"
+    },
+    "Agent search in the merge picker now matches the full displayed label, including its identifying details, so you can find the right destination when agents have similar names.": {
+      "source": "Agent search in the merge picker now matches the full displayed label, including its identifying details, so you can find the right destination when agents have similar names.",
+      "hash": "f6ef113194928db3"
+    },
+    "Browse agents with older chats": {
+      "source": "Browse agents with older chats",
+      "hash": "24898f3a66119d03"
+    },
+    "Chat history now includes agents even when their chats aren’t on the currently loaded page. Choose Load more agents to look through additional pages and find older conversations.": {
+      "source": "Chat history now includes agents even when their chats aren’t on the currently loaded page. Choose Load more agents to look through additional pages and find older conversations.",
+      "hash": "c33cdf90cb5e9969"
+    },
+    "Find agents in chat history": {
+      "source": "Find agents in chat history",
+      "hash": "f80a2ba1598d3e4b"
+    },
+    "Find destinations by their full name": {
+      "source": "Find destinations by their full name",
+      "hash": "eb56aba289e9eefc"
+    },
+    "Clearer focus in the app shell": {
+      "hash": "461b674027805eda",
+      "source": "Clearer focus in the app shell"
+    },
+    "Focused controls in the app shell and drawers now show a single focus frame instead of overlapping outlines, making keyboard focus easier to see.": {
+      "hash": "8e30024f00c477c9",
+      "source": "Focused controls in the app shell and drawers now show a single focus frame instead of overlapping outlines, making keyboard focus easier to see."
+    },
+    "Show one focus frame around controls": {
+      "hash": "9b3859a0ec0be45f",
+      "source": "Show one focus frame around controls"
     }
   }
 }
