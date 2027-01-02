@@ -1398,14 +1398,16 @@ export default function BotSidebar(props: {
             // Unpin can also push a chat out of the limited recent list.
             const beforeRemoval = () =>
               beforeRecentRemoval(row.agent, session().id)
-            const press = longPress.rowHandlers((trigger) =>
-              contextMenus.openThreadContextMenu(trigger, session(), {
-                isMain: isMain(),
-                beforeArchive: beforeRemoval,
-                beforeUnpin: beforeRemoval,
-                onOpen: () => openRecent(row.agent, session()),
-                onNavigate: props.onNavigate,
-              })
+            const press = longPress.rowHandlers(
+              (trigger) =>
+                contextMenus.openThreadContextMenu(trigger, session(), {
+                  isMain: isMain(),
+                  beforeArchive: beforeRemoval,
+                  beforeUnpin: beforeRemoval,
+                  onOpen: () => openRecent(row.agent, session()),
+                  onNavigate: props.onNavigate,
+                }),
+              { desktopShiftF10: true }
             )
             return (
               <li class="bot-thread">
@@ -1420,7 +1422,7 @@ export default function BotSidebar(props: {
                       ? "page"
                       : undefined
                   }
-                  aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
+                  aria-keyshortcuts="Shift+F10"
                   onPointerDown={press.onPointerDown}
                   onPointerMove={press.onPointerMove}
                   onPointerUp={press.onPointerUp}
@@ -3192,14 +3194,16 @@ function BotThreads(props: {
               const unread = () => threads.isThreadUnread(session())
               const mainLabel = () =>
                 isMainThread(session()) ? t(msg("Main chat")) : undefined
-              const press = longPress.rowHandlers((trigger) =>
-                contextMenus.openThreadContextMenu(trigger, session(), {
-                  isMain: isMainThread(session()),
-                  displayTitle: mainLabel(),
-                  beforeArchive: () => beforeArchive(session().id),
-                  onOpen: () => open(session()),
-                  onNavigate: props.onNavigate,
-                })
+              const press = longPress.rowHandlers(
+                (trigger) =>
+                  contextMenus.openThreadContextMenu(trigger, session(), {
+                    isMain: isMainThread(session()),
+                    displayTitle: mainLabel(),
+                    beforeArchive: () => beforeArchive(session().id),
+                    onOpen: () => open(session()),
+                    onNavigate: props.onNavigate,
+                  }),
+                { desktopShiftF10: true }
               )
               return (
                 <li class="bot-thread">
@@ -3214,7 +3218,7 @@ function BotThreads(props: {
                         ? "page"
                         : undefined
                     }
-                    aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
+                    aria-keyshortcuts="Shift+F10"
                     onPointerDown={press.onPointerDown}
                     onPointerMove={press.onPointerMove}
                     onPointerUp={press.onPointerUp}
