@@ -41,6 +41,7 @@ import {
   manifestFlags,
 } from "./flag-registry"
 import { builtMp4, inspect, InspectError } from "./inspect"
+import { formatLintReport, lintProject, type Viewport } from "./lint"
 import {
   mediaPaths,
   patchManifestFile,
@@ -115,7 +116,11 @@ const COMMANDS = {
     flags: [],
     values: ["--sim-url", "--scenes", "--sim-journal", "--scenario"],
   },
-  film: { flags: [], values: ["--stills"] },
+  film: { flags: ["--lint"], values: ["--stills"] },
+  lint: {
+    flags: ["--warn-only", "--dom"],
+    values: ["--viewport", "--fps"],
+  },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
   captions: { flags: [], values: ["--out"] },
   qa: { flags: [], values: ["--flag-registry"] },
@@ -179,7 +184,8 @@ commands:
   chrome          browser frames -> <work>/chrome
   record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>] [--scenario S]
   build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
-  film            film.html scenes -> <work>/build/video.mp4; then build --audio-only   [--stills 0.5,3.2]
+  film            film.html scenes -> <work>/build/video.mp4; then build --audio-only   [--stills 0.5,3.2] [--lint]
+  lint            pre-render clip, caption-safe, overlap, strobe and asset checks       [--warn-only] [--dom] [--viewport WxH] [--fps N]
   captions        generate SRT -> <work>/out/<output>.srt [--out <file.srt>]
   qa              check the cut -> <work>/build/qa.json   [--flag-registry <snapshot.json>]
   rebuild         <repo-dir>: record, tts, chrome, build and qa every committed .ditto/videos/<slug>/
@@ -317,6 +323,28 @@ export function parseArgs(argv: string[]): Args {
     !/^\d+(\.\d+)?(,\d+(\.\d+)?)*$/.test(values["--stills"])
   ) {
     throw new EngineError("usage", "--stills must be seconds, like 0.5,3.2", 2)
+  }
+  if (
+    values["--viewport"] !== undefined &&
+    !/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(values["--viewport"])
+  ) {
+    throw new EngineError(
+      "usage",
+      "--viewport must be WxH pixels, like 1920x1080 or 1080x1350",
+      2
+    )
+  }
+  if (
+    values["--fps"] !== undefined &&
+    (!/^[1-9]\d{0,2}$/.test(values["--fps"]) ||
+      Number(values["--fps"]) < 1 ||
+      Number(values["--fps"]) > 240)
+  ) {
+    throw new EngineError(
+      "usage",
+      "--fps must be a whole number from 1 to 240",
+      2
+    )
   }
   if (flags.includes("--no-cache") && flags.includes("--cache-only")) {
     throw new EngineError("usage", "--no-cache and --cache-only conflict", 2)
@@ -1034,6 +1062,21 @@ async function execute(a: Args): Promise<unknown> {
       return { scenes, durationSec, events, locatorFailures: [] }
     }
     case "film": {
+      if (a.flags.includes("--lint")) {
+        const lintReport = await lintProject({
+          manifestPath: a.manifest,
+          workDir: a.work,
+        })
+        if (!a.json) console.log(formatLintReport(lintReport))
+        if (!lintReport.pass) {
+          throw new EngineError(
+            "lint_failed",
+            `pre-render lint found ${lintReport.counts.errors} error(s), ${lintReport.counts.warnings} warning(s)`,
+            1,
+            lintReport
+          )
+        }
+      }
       need("ffmpeg")
       await needChromium()
       const stills = a.values["--stills"]
@@ -1055,6 +1098,35 @@ async function execute(a: Args): Promise<unknown> {
         picture: resolve(a.work, "build/video.mp4"),
         timeline: readJSON(resolve(a.work, "build/timeline.json")),
       }
+    }
+    case "lint": {
+      const dom = a.flags.includes("--dom")
+      if (dom) await needChromium()
+      const warnOnly = a.flags.includes("--warn-only")
+      let viewport: Viewport | undefined
+      if (a.values["--viewport"]) {
+        const [w, h] = a.values["--viewport"].split("x").map(Number)
+        viewport = { width: w, height: h }
+      }
+      const fps = a.values["--fps"] ? Number(a.values["--fps"]) : undefined
+      const report = await lintProject({
+        manifestPath: a.manifest,
+        workDir: a.work,
+        warnOnly,
+        dom,
+        viewport,
+        fps,
+      })
+      if (!a.json) console.log(formatLintReport(report))
+      if (!report.pass && !warnOnly) {
+        throw new EngineError(
+          "lint_failed",
+          `lint found ${report.counts.errors} error(s), ${report.counts.warnings} warning(s)`,
+          1,
+          report
+        )
+      }
+      return report
     }
     case "build": {
       need("uv", "ffmpeg", "ffprobe")

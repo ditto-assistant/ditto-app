@@ -35,8 +35,10 @@ Study other companies' films for pacing, never for their copy, art or brand.
 - Check production feature flags for everything shown.
 - No generated photos. Use brand wavegrids, the product's own output, or
   footage we have the rights to.
-- Keep headlines above 864 px so player captions do not cover them. `film`
-  warns when they are not, or when anything runs off the frame.
+- Keep headlines above 864 px so player captions do not cover them. Run
+  `video-engine lint` before rendering to catch viewport clipping, caption-safe
+  intrusions, text/card overlaps, rapid strobe/pacing risks, and missing lifts
+  in milliseconds.
 
 ## Make one
 
@@ -44,8 +46,9 @@ Study other companies' films for pacing, never for their copy, art or brand.
 ve=packages/video-engine/bin/video-engine; ex=.agents/skills/demo-video/examples/<slug>
 $ve record $ex --work <work>                    # lifts the UI into <work>/lifts
 $ve tts $ex --work <work>
+$ve lint $ex --work <work>                      # fast pre-render clip, overlap, strobe & asset checks
 $ve film $ex --work <work> --stills 0,2.2,4.2   # look before rendering
-$ve film $ex --work <work>                      # picture, about 45 s of work
+$ve film $ex --work <work> --lint               # picture with pre-flight lint gate, about 45 s of work
 $ve build $ex --work <work> --audio-only --stems --phone
 $ve qa $ex --work <work>
 ```

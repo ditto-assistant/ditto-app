@@ -10,6 +10,7 @@ Ditto Desktop runs the same CLI for Video Studio.
 src/record-lib.ts     recorder library that each project's record.ts imports
 src/render-chrome.ts  backdrop, mask and browser-chrome PNGs (src/frame.html)
 src/film.ts           launch films: film.html scenes -> picture (runtime in src/film/)
+src/lint.ts           pre-render clip, caption-safe, overlap, strobe and asset linter
 src/lift.ts           lifts real UI elements out of the app for a launch film
 src/cli.ts            the video-engine CLI (bin/video-engine)
 src/scene-compile.ts  Video Studio step DSL -> scenes/<name>.ts + a generated record.ts
@@ -52,14 +53,15 @@ video-engine --version
 - `--work` is where recordings, audio and the cut go. It defaults to the
   project dir.
 
-| Command  | Runs                                     | Options                                           | `result` with `--json`                                                                                                              |
-| -------- | ---------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                                                                         |
-| `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                                                                         |
-| `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                                                                      |
-| `film`   | `src/film.ts <manifest> <work>`          | `--stills <0.5,3.2>`                              | `{picture, timeline}`, or `{stills}`                                                                                                |
-| `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                                                                              |
-| `qa`     | `python/qa.py <manifest> <work>`         | `--flag-registry <snapshot.json>`                 | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, flagAudit, renders, brandReview, needsHumanReview, pass}` |
+| Command  | Runs                                     | Options                                                 | `result` with `--json`                                                                                                              |
+| -------- | ---------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only`       | `{lines: [{key, durSec, aligned, source}]}`                                                                                         |
+| `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                         | `{dir, variants: string[]}`                                                                                                         |
+| `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                      | `{scenes: [{name, durationSec, events}], durationSec, events}`                                                                      |
+| `film`   | `src/film.ts <manifest> <work>`          | `--stills <0.5,3.2>`, `--lint`                          | `{picture, timeline}`, or `{stills}`                                                                                                |
+| `lint`   | `src/lint.ts` (pre-render linter)        | `--warn-only`, `--dom`, `--viewport <WxH>`, `--fps <N>` | `{pass, warnOnly, mode, viewport, fps, durationSec, elapsedMs, counts, scenes, findings}`                                           |
+| `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`                    | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                                                                              |
+| `qa`     | `python/qa.py <manifest> <work>`         | `--flag-registry <snapshot.json>`                       | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, flagAudit, renders, brandReview, needsHumanReview, pass}` |
 
 `record` also takes `--scenes a,b` (record and report only those scenes; the
 generated `record.ts` honours it), `--sim-journal <file>` (replay simulator
@@ -77,6 +79,41 @@ A manifest without `chrome` is recorded and built inside a plain app title
 bar: `chrome` renders one variant, `default`, titled with the manifest's
 `title` (else its `slug`), and a scene without `chrome` uses the manifest's
 first variant (or `default`).
+
+### `lint`: fast pre-render clip, overlap, and strobe checks
+
+```
+video-engine lint <project-dir> [--manifest <path>] [--work <dir>]
+                  [--warn-only] [--dom] [--viewport <WxH>] [--fps <N>] [--json]
+```
+
+Checks a launch film's `film.html`, `video.json`, and `<work>/lifts` in
+milliseconds before running full frame capture (`film`):
+
+- **Viewport clipping (`clip_violation`)**: headlines, CTAs, lifted cards, or
+  foreground containers extending outside the frame (default `1920x1080`, or
+  `#film` CSS / `film.viewport` / `--viewport 1080x1350`). Elements marked
+  `data-bleed` are exempt.
+- **Caption-safe zone (`caption_safe`)**: headlines or key text intruding into
+  the bottom 20% caption area (`> 864 px` on 1080p, `> 1080 px` on 1350p).
+- **Element overlap (`overlap_violation`)**: headlines/CTAs overlapping lifted
+  UI cards or competing text blocks during scene hold periods.
+- **Motion strobe and pacing (`strobe_risk`)**: scenes shorter than `1.2 s`,
+  rapid dark/light stage flashes (`< 0.5 s` or WCAG 3+ flashes within `1.0 s`),
+  and excessive per-frame displacement, scale (`data-drift`), or rotation
+  (`data-tilt`) jumps sampled at `--fps` (default `30`).
+- **Asset and manifest sanity (`missing_asset`, `asset_budget`,
+  `unreferenced_scene`, `manifest_mismatch`, `invalid_attribute`)**: missing
+  lift `.json`/`.png` or typing state frames, missing mounted images or cursor
+  parts, scene name/order mismatches between `film.html` and `video.json`,
+  voice-over duration overflow when `audio/vo/durations.json` exists, and
+  oversized image/frame counts.
+
+By default `lint` runs pure static HTML/CSS/timeline simulation without
+launching Chromium and exits `1` (`lint_failed`) on errors. Pass `--warn-only`
+to report findings and still exit `0`, or `--dom` to also mount `film.html` in
+headless Chromium and verify rendered glyph/card bounding boxes. You can also
+pass `--lint` to `video-engine film` to fail fast before frame capture.
 
 ### `diff`: what a re-cut changed
 
@@ -304,6 +341,8 @@ The process exit code equals `error.exitCode`. Error codes:
 - `result_missing`: the stage succeeded but did not write its result file.
 - `locator_failed`: `record` stopped on a target that no longer acts;
   `error.details.locatorFailures` names it.
+- `lint_failed`: `lint` (or `film --lint`) found pre-render errors;
+  `error.details` is the full lint report.
 - `rebuild_failed`: at least one video of `rebuild` failed;
   `error.details` is the full rebuild result.
 - `simulator_failed`: `rebuild` could not build or serve the simulator.
