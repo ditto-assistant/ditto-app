@@ -5,6 +5,7 @@ import {
   composerAgentActionColors,
   estimateCompactInlineSlotWidth,
   measureComposerTextWidth,
+  playComposerMorph,
   readComposerFontMetrics,
   resolveComposerExpanded,
 } from "./composerShape"
@@ -153,6 +154,85 @@ describe("composerShape", () => {
       expect(computedStyleSpy.mock.calls.length).toBe(callsAfterRead)
     } finally {
       computedStyleSpy.mockRestore()
+    }
+  })
+
+  it("batches all getBoundingClientRect reads before animate writes in playComposerMorph", () => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+    }) as unknown as typeof window.matchMedia
+
+    const order: string[] = []
+    const makeEl = (id: string, afterTop: number) => {
+      const el = document.createElement("div")
+      document.body.appendChild(el)
+      el.getBoundingClientRect = () => {
+        order.push(`read:${id}`)
+        return {
+          left: 0,
+          top: afterTop,
+          width: 100,
+          height: 40,
+          right: 100,
+          bottom: afterTop + 40,
+          x: 0,
+          y: afterTop,
+          toJSON: () => ({}),
+        }
+      }
+      el.animate = (() => {
+        order.push(`animate:${id}`)
+        return {
+          cancel: () => {
+            order.push(`cancel:${id}`)
+          },
+          onfinish: null,
+          oncancel: null,
+        } as unknown as Animation
+      }) as typeof el.animate
+      return el
+    }
+
+    const a = makeEl("a", 40)
+    const b = makeEl("b", 80)
+    const beforeRect = {
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 40,
+      right: 100,
+      bottom: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect
+
+    try {
+      const snapshot = {
+        elements: new Map<HTMLElement, DOMRect>([
+          [a, beforeRect],
+          [b, beforeRect],
+        ]),
+      }
+      playComposerMorph(snapshot)
+      expect(order).toEqual(["read:a", "read:b", "animate:a", "animate:b"])
+
+      // Second morph cancels previous animations before any layout reads.
+      order.length = 0
+      playComposerMorph(snapshot)
+      expect(order).toEqual([
+        "cancel:a",
+        "cancel:b",
+        "read:a",
+        "read:b",
+        "animate:a",
+        "animate:b",
+      ])
+    } finally {
+      a.remove()
+      b.remove()
+      window.matchMedia = originalMatchMedia
     }
   })
 

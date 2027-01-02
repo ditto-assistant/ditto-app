@@ -248,6 +248,9 @@ export function playComposerMorph(
   snapshot: ComposerMorphSnapshot | null
 ): void {
   if (!snapshot || prefersReducedMotion()) return
+
+  // 1. Cancel any active morph animations first (writes) before reading layout.
+  const connected: Array<{ el: HTMLElement; before: DOMRect }> = []
   for (const [el, before] of snapshot.elements) {
     if (!el.isConnected || typeof el.animate !== "function") continue
     const prev = activeMorphAnimations.get(el)
@@ -255,11 +258,23 @@ export function playComposerMorph(
       prev.cancel()
       activeMorphAnimations.delete(el)
     }
+    connected.push({ el, before })
+  }
+  if (connected.length === 0) return
+
+  // 2. Batch all layout reads into a single style/layout pass.
+  const deltas: Array<{ el: HTMLElement; dx: number; dy: number }> = []
+  for (const { el, before } of connected) {
     const after = el.getBoundingClientRect()
     if (after.width === 0 && after.height === 0) continue
     const dx = before.left - after.left
     const dy = before.top - after.top
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue
+    deltas.push({ el, dx, dy })
+  }
+
+  // 3. Start all WAAPI animations together (writes) after reads complete.
+  for (const { el, dx, dy } of deltas) {
     const animation = el.animate(
       [
         { transform: `translate3d(${dx}px, ${dy}px, 0)` },

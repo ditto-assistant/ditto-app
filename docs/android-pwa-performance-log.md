@@ -788,3 +788,63 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Boat host load variance**: `bx_sanh3zg3` load average moved from `1.48` during the paired baseline to `2.70` during the AFTER run; both runs stayed well within normal noise and confirmed no measurable win from deferring `lockAppRootForModal()`.
+
+---
+
+## Run 16 (2026-12-29)
+
+- **Environment**: Boat sandbox `bx_s4xmpabm` (`ditto-build-danilabs-review`, `large`, 8 vCPU / 16 GB, AMD EPYC), Chromium headless via Playwright `1.66.1`, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts` (`1440x900` desktop viewport).
+- **Coordination**: Avoided `src/components/SendMessage.tsx` (touched by open perf PR `#6745`).
+
+### Baseline Numbers (3-run medians, load avg 1.75)
+
+| Flow | Click-to-visible (ms) | Long tasks (>50 ms) | Long task max (ms) | Input delay p95 (ms) | Scroll jank (>32 ms / >50 ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| New-agent button | 421.57 (range 373.22 to 761.44) | 2 | 145 (range 139 to 294) | n/a | n/a |
+| Agent switching | 329.99 (range 268.65 to 594.34) | 2 | 206 (range 158 to 302) | n/a | n/a |
+| Thread open (`sim-history-long`) | 727.03 (range 529.01 to 853.60) | 2 | 444 (range 316 to 535) | n/a | n/a |
+| Scroll in long thread (6 DOM rows) | n/a | 0 | 0 | n/a | 0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes) | n/a | 2 | 100 (range 91 to 121) | 4.5 (range 1.1 to 4.6) | key-to-paint p50 22.1 ms, p95 63.7 ms, max 91.1 ms |
+
+### Hotspot Targeted
+
+- **Target**: `playComposerMorph` in `src/components/composer/composerShape.ts` (ranked #1 hypothesis from Run 15 CDP profile: `22.2 ms` self time in `getBoundingClientRect <- playComposerMorph` during `composerTyping`).
+- **Root cause**: `playComposerMorph` iterated over each morph element in a single loop, interleaving `prev.cancel()` (write), `el.getBoundingClientRect()` (forced synchronous layout read), and `el.animate(...)` (write) per element, causing up to 3 forced style/layout flushes during compact-to-expanded transitions while typing.
+
+### Experiment 14 (Kept)
+
+- **Change**: Refactored `playComposerMorph` in `src/components/composer/composerShape.ts` into three strict phases: (1) cancel any active morph animations for connected elements, (2) batch all `el.getBoundingClientRect()` reads into a single layout pass, and (3) start all WAAPI `el.animate(...)` transitions together. Added a unit test in `src/components/composer/composerShape.test.ts` asserting read/write phase ordering on both initial and interrupted morphs.
+- **Re-measure (3-run medians, same `bx_s4xmpabm` sandbox, load avg 2.78)**:
+  - **Composer typing (37 keystrokes, target flow)**:
+    - key-to-paint p50: `22.1 ms` -> `16.7 ms` (`-24.4%`, range `15.1` to `18.5 ms`)
+    - key-to-paint p95: `63.7 ms` -> `52.7 ms` (`-17.3%`, range `46.3` to `59.5 ms`)
+    - key-to-paint max: `91.1 ms` -> `64.6 ms` (`-29.1%`, range `63.8` to `74.3 ms`)
+    - input delay p95: `4.5 ms` -> `1.6 ms` (`-64.4%`, range `0.8` to `1.9 ms`)
+    - long task total: `175 ms` (range `155` to `175`) -> `118 ms` (range `110` to `154`, `-32.6%`, non-overlapping)
+    - long task max: `100 ms` (range `91` to `121`) -> `61 ms` (range `58` to `87`, `-39.0%`, non-overlapping)
+  - New-agent button: `421.57 ms` -> `427.41 ms` (`+1.4%`, unaffected flow; range `348.51` to `513.24 ms`)
+  - Agent switching: `329.99 ms` -> `307.98 ms` (`-6.7%`, range `251.25` to `482.97 ms`)
+  - Thread open (`sim-history-long`): `727.03 ms` -> `534.16 ms` (`-26.5%`, range `435.92` to `646.86 ms`), long task max `444 ms` -> `343 ms` (`-22.7%`)
+  - Scroll in long thread (6 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+- **Desktop Hidden-Views Audit (1440x900, Flag OFF, after change)**:
+  - `Chat (initial)`: `0` long tasks, `39.6 MB` heap, `4210` DOM nodes, `454` listeners.
+  - `Code`: `96 ms` switch, `0` long tasks, `41.9 MB` heap, `5113` DOM nodes.
+  - `Chat (from Code)`: `165 ms` switch, `1` long task (max `112 ms`), `51.7 MB` heap, `6662` DOM nodes, `727` listeners.
+  - `Settings`: `441 ms` switch, `1` long task (max `60 ms`), `43.6 MB` heap, `5895` DOM nodes.
+  - `Chat (return)`: `75 ms` switch, `0` long tasks, `49.7 MB` heap, `6259` DOM nodes (still mounts `["settings(display:flex)", "settings(display:flex)"]`).
+- **Validation (Boat `bx_s4xmpabm`)**:
+  - `bunx vitest run src/components/composer/composerShape.test.ts`: `9/9` passed.
+  - `bun run format:check`: passed (`7157` files).
+  - `bunx oxlint -c .oxlintrc.json --deny-warnings src/components/composer/composerShape.ts src/components/composer/composerShape.test.ts`: `0` warnings, `0` errors.
+  - `bun run typecheck`: passed.
+  - `bun run build:simulator`: passed.
+- **Decision**: **Kept**. Non-overlapping reductions in `composerTyping` `longTaskTotalMs` (`-32.6%`) and `longTaskMaxMs` (`-39.0%`), plus lower `typingP50Ms` (`-24.4%`), `typingP95Ms` (`-17.3%`), `typingMaxMs` (`-29.1%`), and `inputDelayP95Ms` (`-64.4%`), with zero visual or behavioral change.
+- **Next hypotheses**:
+  1. **Desktop `Settings` -> `Chat (return)` dual `settings(display:flex)` surfaces and `Code -> Chat` `112 ms` long task / `+2452` DOM nodes**: Audit why `Code -> Chat` still triggers a `112 ms` long task and why returning from Settings leaves two `settings(display:flex)` surfaces mounted.
+  2. **`NewThreadModal` initial focus lookup (`isFocusable <- findFirstFocusableElement`, `31.0 ms` self time)**: Check whether passing a direct initial focus target avoids walking focusable descendants with `getComputedStyle` on modal open.
+
+### Limitations / Not Measured in Run 16
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
