@@ -1465,6 +1465,23 @@ describe("NewThreadModal", () => {
     expect(create).toBeEnabled()
   })
 
+  it("previews role colors and shapes before a new agent has an id", () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    const selected = (id: string) =>
+      expect(screen.getByTestId(id)).toHaveAttribute("aria-checked", "true")
+    typeInto("Agent name", "Music")
+    selected("pixel-color-coral")
+    selected("pixel-shape-ears")
+    typeInto("Agent name", "Music lessons")
+    selected("pixel-color-sky")
+    selected("pixel-shape-round")
+    fireEvent.click(screen.getByTestId("pixel-color-rose"))
+    typeInto("Agent name", "Code")
+    selected("pixel-color-rose")
+    selected("pixel-shape-tall")
+  })
+
   it.each([
     [{}, "ears", "tall"],
     [{ avatar: { shape: "bunny" } }, "bunny", "bunny"],
