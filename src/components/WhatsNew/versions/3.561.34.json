@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See the latest archived workflows",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh the archived workflow list",
+          "description": "When you open the archived workflows list, Ditto now waits for the latest results and shows loading or error feedback instead of relying on an outdated list. Newly archived workflows also appear when your browser has an older copy of the list."
+        }
+      ]
+    }
+  ]
+}
