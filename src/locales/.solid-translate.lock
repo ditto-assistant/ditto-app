@@ -100585,6 +100585,42 @@
     "When you select Only specific tools, leaving the list empty now keeps the step from using any tools. You can search tool names in any word order, and the result count stays in place while you browse.": {
       "hash": "848e445f1c63462c",
       "source": "When you select Only specific tools, leaving the list empty now keeps the step from using any tools. You can search tool names in any word order, and the result count stays in place while you browse."
+    },
+    "Clear workflow approval notifications": {
+      "source": "Clear workflow approval notifications",
+      "hash": "7c0930ff18044565"
+    },
+    "Dismiss labels for closed workflow requests no longer show stale approval demands, so the notification describes what still needs your attention.": {
+      "source": "Dismiss labels for closed workflow requests no longer show stale approval demands, so the notification describes what still needs your attention.",
+      "hash": "33bcce0cd20cee6c"
+    },
+    "Dismiss notifications with accurate labels": {
+      "source": "Dismiss notifications with accurate labels",
+      "hash": "7fafc946c6185347"
+    },
+    "Find pinned chats in custom sections": {
+      "source": "Find pinned chats in custom sections",
+      "hash": "735f68dab28be133"
+    },
+    "Pinned chats now appear in their custom sidebar sections, making it easier to find them alongside the rest of your organization.": {
+      "source": "Pinned chats now appear in their custom sidebar sections, making it easier to find them alongside the rest of your organization.",
+      "hash": "b2d5d7747d95d909"
+    },
+    "Show pinned chats where you organized them": {
+      "source": "Show pinned chats where you organized them",
+      "hash": "d1e43997f52b82df"
+    },
+    "Keep workflow tools in sync": {
+      "hash": "25f360e5f7db80bb",
+      "source": "Keep workflow tools in sync"
+    },
+    "Remove Auto-run after you turn off a tool": {
+      "hash": "1d94f9b107150ade",
+      "source": "Remove Auto-run after you turn off a tool"
+    },
+    "When you turn off a tool, Ditto removes its Auto-run setting too. Workflow forms also omit tools that are no longer allowed, including ones left over from earlier settings.": {
+      "hash": "591d1ec781e4a0c1",
+      "source": "When you turn off a tool, Ditto removes its Auto-run setting too. Workflow forms also omit tools that are no longer allowed, including ones left over from earlier settings."
     }
   }
 }
