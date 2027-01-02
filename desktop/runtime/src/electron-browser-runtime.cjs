@@ -38,6 +38,8 @@ const INITIAL_LOAD_TIMEOUT_MS = 15_000;
  * or gone would otherwise hold the browser driver's queue forever.
  */
 const DEFAULT_CDP_TIMEOUT_MS = 30_000;
+/** For questions to single frames. One that hangs must not hold up the page around it. */
+const FRAME_TIMEOUT_MS = 2_000;
 const CDP_TIMEOUT_MS_BY_METHOD = Object.freeze({
   "Page.captureScreenshot": 10_000,
   "Page.navigate": 60_000,
@@ -1860,6 +1862,13 @@ class ElectronBrowserRuntime {
     return trees.filter(Boolean);
   }
 
+  /** Makes a frame's process answer as if its window were in front. */
+  async emulateFocusInFrame(targetId, { sessionId }, enabled) {
+    const entry = this.targets.get(targetId);
+    if (!entry) throw new Error("This browser tab was closed.");
+    await this._sendToFrame(entry, sessionId, "Emulation.setFocusEmulationEnabled", { enabled });
+  }
+
   /** Runs a script in a frame from `readFrameTrees`, apart from the page's own scripts. */
   async evaluateInFrame(targetId, { id, sessionId }, expression) {
     const entry = this.targets.get(targetId);
@@ -1878,14 +1887,17 @@ class ElectronBrowserRuntime {
 
   _sendToFrame(entry, sessionId, method, params = {}) {
     const command = [method, params, ...(sessionId ? [sessionId] : [])];
-    return this._withTimeout(entry, command, this.cdpTimeoutMs || DEFAULT_CDP_TIMEOUT_MS);
+    return this._withTimeout(entry, command, this.cdpTimeoutMs || FRAME_TIMEOUT_MS);
   }
 
   _followFrames(entry, sessionId = "") {
-    const params = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
-    const following = entry.webContents.debugger
-      .sendCommand("Target.setAutoAttach", params, ...(sessionId ? [sessionId] : []))
-      .catch(() => {})
+    const filter = [{ type: "iframe", exclude: false }];
+    const params = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter };
+    const following = this._sendToFrame(entry, sessionId, "Target.setAutoAttach", params)
+      .catch(() => {
+        // Ask again next time. Until then the frames may not all be known.
+        if (!sessionId) entry.followsFrames = false;
+      })
       .then(() => entry.followingFrames.delete(following));
     entry.followingFrames.add(following);
   }

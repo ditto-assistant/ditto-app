@@ -496,6 +496,9 @@ const BLANK_PAGE_SHOWS_SOMETHING = `Boolean(document.title || document.body?.inn
   }))`;
 
 const DIALOG_LEFT_OPEN = "dialog_left_open";
+const HELD_UP_MESSAGE = "This tab is waiting for the person to answer a dialog. Use another tab.";
+/** For checks before input. A page that takes longer is not used this time. */
+const PROBE_TIMEOUT_MS = 2_000;
 
 function localRefusalError({ code, reason }, page = {}) {
   const err = new Error(reason);
@@ -837,10 +840,10 @@ class LocalBrowserDriver {
   }
 
   /** The page itself, as the browser describes its main frame. */
-  async _readMainFrame(target, sessionId) {
+  async _readMainFrame(target, sessionId, timeoutMs) {
     const listed = this.runtime.listFrames?.(target.targetId);
     if (listed?.length) return listed[0];
-    const tree = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
+    const tree = await this._sendToPage("Page.getFrameTree", {}, { sessionId, timeoutMs });
     return tree.frameTree.frame;
   }
 
@@ -851,7 +854,7 @@ class LocalBrowserDriver {
     if (listed?.length) return listed.map(withSite);
     if (!this._mayRefuseFrames()) return [withSite(await this._readMainFrame(target, sessionId))];
     const [tree, targets] = await Promise.all([
-      this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }),
+      this._sendToPage("Page.getFrameTree", {}, { sessionId }),
       this.runtime.sendCdp("Target.getTargets"),
     ]);
     const main = withSite({ ...tree.frameTree.frame, parentId: "" });
@@ -894,7 +897,11 @@ class LocalBrowserDriver {
       const cached = this.frameSessions.get(targetId);
       try {
         const sessionId = cached || (await this._attachFrame(targetId));
-        const { frameTree } = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
+        const { frameTree } = await this._sendToPage(
+          "Page.getFrameTree",
+          {},
+          { sessionId, timeoutMs: PROBE_TIMEOUT_MS },
+        );
         // The list of targets can know a frame's new address first, so both count.
         return [
           ...frames,
@@ -902,11 +909,12 @@ class LocalBrowserDriver {
           ...collectChildFrames(frameTree, Infinity),
         ].map((frame) => ({ ...frame, sessionId }));
       } catch (err) {
+        // After a passing error the session still works, so keep it for next time.
+        if (!/no target|not found|crashed|closed|detached/i.test(err?.message || "")) throw err;
         this.frameSessions.delete(targetId);
         if (cached && attempt === 0) continue;
         // A frame that is gone or has crashed shows nothing.
-        if (/no target|not found|crashed|closed|detached/i.test(err?.message || "")) return frames;
-        throw err;
+        return frames;
       }
     }
   }
@@ -914,7 +922,7 @@ class LocalBrowserDriver {
   async _attachFrame(targetId) {
     const { sessionId } = await this.runtime.sendCdp("Target.attachToTarget", { targetId, flatten: true });
     this.frameSessions.set(targetId, sessionId);
-    await this.runtime.sendCdp("Page.enable", {}, { sessionId }).catch(() => {});
+    await this.runtime.sendCdp("Page.enable", {}, { sessionId, timeoutMs: PROBE_TIMEOUT_MS }).catch(() => {});
     return sessionId;
   }
 
@@ -928,9 +936,11 @@ class LocalBrowserDriver {
       this.runtime.sendCdp(
         "Target.setAutoAttach",
         { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter },
-        { sessionId },
+        { sessionId, timeoutMs: PROBE_TIMEOUT_MS },
       ),
-      sessionId === tabSessionId ? null : this.runtime.sendCdp("Page.enable", {}, { sessionId }),
+      sessionId === tabSessionId
+        ? null
+        : this.runtime.sendCdp("Page.enable", {}, { sessionId, timeoutMs: PROBE_TIMEOUT_MS }),
     ]).catch(() => {});
   }
 
@@ -968,6 +978,8 @@ class LocalBrowserDriver {
       const page = await this._confirmPage(target);
       const early = refusalFor(page);
       if (early) return { state: "protected", refusal: early, page };
+      // A dialog of a blocked frame is in the picture, and the page cannot be asked.
+      if (this._dialogStays(sessionId)) return { state: "protected", refusal: EMBEDDED_REFUSAL, page: {} };
       const [main, ...embedded] = await this._readFrames(target, sessionId);
       // They differ for a moment while the tab navigates.
       const shown = { ...main, unattributed: page.unattributed };
@@ -1109,8 +1121,9 @@ class LocalBrowserDriver {
       const refused = listed.slice(1).filter((frame) => this._frameRefused(frame));
       allowed =
         refused.length === 0 || (await isAllowed(await this._frameMap(target, listed, refused))) === true;
-    } catch {
-      // Refused below.
+    } catch (err) {
+      if (err?.code === DIALOG_LEFT_OPEN) throw err;
+      // Otherwise refused below.
     }
     if (!allowed) throw localRefusalError(INPUT_REFUSAL);
   }
@@ -1161,20 +1174,22 @@ class LocalBrowserDriver {
    * again here. A page scrolled by part of a pixel has more than one candidate.
    */
   async _framesAtPoint(sessionId, { x, y }) {
-    await this.runtime.sendCdp("DOM.enable", {}, { sessionId });
-    const { cssVisualViewport: view } = await this.runtime.sendCdp("Page.getLayoutMetrics", {}, { sessionId });
-    const around = (offset, at) => {
-      const exact = offset + at / (view.scale || 1);
-      return [...new Set([Math.floor(exact), Math.ceil(exact)])];
-    };
-    const columns = around(view.pageX, x);
-    const points = around(view.pageY, y).flatMap((row) => columns.map((column) => ({ x: column, y: row })));
+    await this._sendToPage("DOM.enable", {}, { sessionId, timeoutMs: PROBE_TIMEOUT_MS });
+    const { cssVisualViewport: view } = await this._sendToPage("Page.getLayoutMetrics", {}, { sessionId, timeoutMs: PROBE_TIMEOUT_MS });
+    const around = (offset, at) => [...new Set([Math.floor(offset + at), Math.ceil(offset + at)])];
+    // While a person has zoomed in with two fingers, a click counts in page
+    // pixels here, but other ways to show a page scale it. So both must be clear.
+    const scales = [...new Set([1, view.scale || 1])];
+    const points = scales.flatMap((scale) => {
+      const columns = around(view.pageX, x / scale);
+      return around(view.pageY, y / scale).flatMap((row) => columns.map((column) => ({ x: column, y: row })));
+    });
     return Promise.all(
       points.map(async (at) => {
-        const found = await this.runtime.sendCdp(
+        const found = await this._sendToPage(
           "DOM.getNodeForLocation",
           { ...at, includeUserAgentShadowDOM: true },
-          { sessionId },
+          { sessionId, timeoutMs: PROBE_TIMEOUT_MS },
         );
         const node = await this._describeNode(sessionId, { backendNodeId: found.backendNodeId });
         return { inside: found.frameId, embeds: this._embeddedIn(node, found.frameId) };
@@ -1184,7 +1199,10 @@ class LocalBrowserDriver {
 
   /** Where typing goes. Only the browser sees into a closed shadow root. */
   async _framesWithFocus(sessionId) {
-    const focused = await this._evalInIsolatedWorld(sessionId, FOCUSED_ELEMENT, { returnByValue: false });
+    const focused = await this._evalInIsolatedWorld(sessionId, FOCUSED_ELEMENT, {
+      returnByValue: false,
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
     if (!focused?.objectId) return [];
     let node = await this._describeNode(sessionId, { objectId: focused.objectId });
     const isClosed = (root) => root.shadowRootType === "closed";
@@ -1209,15 +1227,33 @@ class LocalBrowserDriver {
     const ask = (frame) =>
       this.runtime.evaluateInFrame
         ? this.runtime.evaluateInFrame(target.targetId, frame, expression)
-        : this._evalInFrameIsolatedWorld(frame.sessionId || sessionId, frame.id, expression, { cacheContext: false });
+        : this._evalInFrameIsolatedWorld(frame.sessionId || sessionId, frame.id, expression, {
+            cacheContext: false,
+            timeoutMs: PROBE_TIMEOUT_MS,
+          });
     const answers = () => Promise.all(frames.map(ask));
-    if ((await this._evalInIsolatedWorld(sessionId, expression)) === true)
+    if ((await this._evalInIsolatedWorld(sessionId, expression, { timeoutMs: PROBE_TIMEOUT_MS })) === true)
       return (await answers()).some((has) => has !== false);
-    // Nothing has the focus while the tab is not in use. Input would change that.
+    // Nothing has the focus while the tab is not in use. Input would change that,
+    // so ask as if it were. Each process answers only for its own frames.
+    const byProcess = new Map(frames.map((frame) => [frame.sessionId || "", frame]));
+    byProcess.delete(sessionId);
+    byProcess.delete("");
     const emulate = (enabled) =>
-      this.runtime.sendCdp("Emulation.setFocusEmulationEnabled", { enabled }, { sessionId });
-    await emulate(true);
+      Promise.all([
+        this._sendToPage("Emulation.setFocusEmulationEnabled", { enabled }, { sessionId, timeoutMs: PROBE_TIMEOUT_MS }),
+        ...[...byProcess.values()].map((frame) =>
+          this.runtime.emulateFocusInFrame
+            ? this.runtime.emulateFocusInFrame(target.targetId, frame, enabled)
+            : this._sendToPage(
+                "Emulation.setFocusEmulationEnabled",
+                { enabled },
+                { sessionId: frame.sessionId, timeoutMs: PROBE_TIMEOUT_MS },
+              ),
+        ),
+      ]);
     try {
+      await emulate(true);
       return (await answers()).some((has) => has !== false);
     } finally {
       await emulate(false).catch(() => {});
@@ -1225,7 +1261,7 @@ class LocalBrowserDriver {
   }
 
   async _describeNode(sessionId, params) {
-    const { node } = await this.runtime.sendCdp("DOM.describeNode", params, { sessionId });
+    const { node } = await this._sendToPage("DOM.describeNode", params, { sessionId, timeoutMs: PROBE_TIMEOUT_MS });
     if (!node) throw new Error("The browser did not describe this element.");
     return node;
   }
@@ -1235,7 +1271,7 @@ class LocalBrowserDriver {
     if (/^(?:html|#document)$/i.test(node.nodeName || "")) return [];
     if (node.frameId) return node.frameId === inside ? [] : [node.frameId];
     // One that has not loaded yet could become anything.
-    if (/^i?frame$/i.test(node.nodeName || "")) throw new Error("This frame is not ready.");
+    if (/^(?:i?frame|object|embed)$/i.test(node.nodeName || "")) throw new Error("This frame is not ready.");
     return [];
   }
 
@@ -1243,20 +1279,32 @@ class LocalBrowserDriver {
    * Chrome forgets who opened a tab once that page has closed, so note it as tabs
    * appear. The Electron browser remembers by itself.
    */
-  async _watchOpeners() {
+  _watchOpeners() {
+    if (this.runtime.listFrames) return null;
     const connection = this.runtime.cdp || this.runtime;
-    if (this.openersWatchedOn === connection || this.runtime.listFrames) return;
-    this.openersWatchedOn = connection;
+    if (this.openersWatchedOn !== connection) {
+      this.unwatchOpeners?.();
+      this.openersWatchedOn = connection;
+      this.openersWatched = this._startOpenerWatch().catch((err) => {
+        this.unwatchOpeners?.();
+        throw err;
+      });
+    }
+    // Calls that start together all wait for the same list of earlier tabs.
+    return this.openersWatched;
+  }
+
+  async _startOpenerWatch() {
     const note = ({ targetInfo } = {}) => {
       if (targetInfo?.openerId) this.openedTabs.add(targetInfo.targetId);
     };
-    this.unwatchOpeners?.();
     const offs = ["Target.targetCreated", "Target.targetInfoChanged"].map((event) =>
       this.runtime.onCdpEvent?.(event, note),
     );
     this.unwatchOpeners = () => {
       for (const off of offs) off?.();
       this.openersWatchedOn = null;
+      this.unwatchOpeners = null;
     };
     await this.runtime.sendCdp("Target.setDiscoverTargets", { discover: true }).catch(() => {});
     const { targetInfos } = await this.runtime.sendCdp("Target.getTargets");
@@ -1329,8 +1377,8 @@ class LocalBrowserDriver {
     }
     this.sessions.set(targetId, sessionId);
     this._watchDialogs(targetId, sessionId);
-    await this.runtime.sendCdp("Page.enable", {}, { sessionId }).catch(() => {});
-    await this.runtime.sendCdp("Runtime.enable", {}, { sessionId }).catch(() => {});
+    await this.runtime.sendCdp("Page.enable", {}, { sessionId, timeoutMs: PROBE_TIMEOUT_MS }).catch(() => {});
+    await this.runtime.sendCdp("Runtime.enable", {}, { sessionId, timeoutMs: PROBE_TIMEOUT_MS }).catch(() => {});
     // Chrome then reports frames in other processes. The Electron browser always does.
     if (!this.runtime.listFrames && typeof this.runtime.onCdpEvent === "function") {
       const offFrames = this._watchAttachedFrames(sessionId);
@@ -1406,7 +1454,7 @@ class LocalBrowserDriver {
     const dialog = this.openDialogs.get(sessionId);
     if (!dialog || dialog.answering) return;
     dialog.answering = true;
-    if (await this._isOffLimits(dialog.targetId)) {
+    if (await this._isOffLimits(dialog)) {
       dialog.answering = false;
       if (this.openDialogs.get(sessionId) !== dialog) return;
       dialog.leftOpen = true;
@@ -1433,9 +1481,13 @@ class LocalBrowserDriver {
     });
   }
 
-  async _isOffLimits(targetId) {
+  /** True when the tab, or the frame that asks, belongs to a site the agent may not use. */
+  async _isOffLimits({ targetId, url = "" }) {
+    if (this._frameRefused({ url })) return true;
     const page = await this._pageBehindDialog(targetId);
-    return !page || Boolean(this._pageRefusal("browser_tabs", page));
+    if (!page || this._pageRefusal("browser_tabs", page)) return true;
+    // A frame without an address of its own, which could belong to a blocked site.
+    return Boolean(url) && !pageSite({ url }) && url !== page.url && this._mayRefuseFrames();
   }
 
   /** The page cannot be asked, so a blank one counts only as it was last seen. */
@@ -1450,13 +1502,14 @@ class LocalBrowserDriver {
     }
   }
 
+  _dialogStays(sessionId) {
+    return this.openDialogs.get(sessionId)?.leftOpen === true;
+  }
+
   /** Waits for the page, unless a dialog that stays open keeps it from answering. */
   async _unlessDialogStays(sessionId, start) {
-    const leftOpen = () =>
-      Object.assign(new Error("This tab is waiting for the person to answer a dialog. Use another tab."), {
-        code: DIALOG_LEFT_OPEN,
-      });
-    if (this.openDialogs.get(sessionId)?.leftOpen) throw leftOpen();
+    const leftOpen = () => Object.assign(new Error(HELD_UP_MESSAGE), { code: DIALOG_LEFT_OPEN });
+    if (this._dialogStays(sessionId)) throw leftOpen();
     let end;
     const stays = new Promise((_, reject) => {
       end = () => reject(leftOpen());
@@ -1469,6 +1522,13 @@ class LocalBrowserDriver {
       waiters.delete(end);
       if (waiters.size === 0) this.dialogWaiters.delete(sessionId);
     }
+  }
+
+  /** A command that the page itself has to answer. */
+  _sendToPage(method, params, { sessionId, timeoutMs }) {
+    return this._unlessDialogStays(sessionId, () =>
+      this.runtime.sendCdp(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }),
+    );
   }
 
   /** Adds the dialogs answered during this call to its result, so the agent knows. */
@@ -1499,8 +1559,10 @@ class LocalBrowserDriver {
     if (this.runtime?.requiresIsolatedEval && !this.runtime?.developerFullCdp) {
       return this._evalInIsolatedWorld(sessionId, expression, { returnByValue, awaitPromise });
     }
-    const res = await this._unlessDialogStays(sessionId, () =>
-      this.runtime.sendCdp("Runtime.evaluate", { expression, returnByValue, awaitPromise }, { sessionId }),
+    const res = await this._sendToPage(
+      "Runtime.evaluate",
+      { expression, returnByValue, awaitPromise },
+      { sessionId },
     );
     if (res?.exceptionDetails) {
       throw new Error(
@@ -1530,15 +1592,15 @@ class LocalBrowserDriver {
     this.isolatedWorlds.delete(`${sessionId}:${frameId}`);
   }
 
-  async _createIsolatedWorld(sessionId, frameId, { cacheContext = true } = {}) {
-    const world = await this.runtime.sendCdp(
+  async _createIsolatedWorld(sessionId, frameId, { cacheContext = true, timeoutMs } = {}) {
+    const world = await this._sendToPage(
       "Page.createIsolatedWorld",
       {
         frameId,
         worldName: "ditto-policy-probe",
         grantUniveralAccess: false,
       },
-      { sessionId },
+      { sessionId, timeoutMs },
     );
     if (typeof world?.executionContextId !== "number") {
       throw new Error("Page.createIsolatedWorld did not return executionContextId.");
@@ -1549,17 +1611,12 @@ class LocalBrowserDriver {
     return world.executionContextId;
   }
 
-  async _evalInFrameIsolatedWorld(sessionId, frameId, expression, { cacheContext = true } = {}) {
+  async _evalInFrameIsolatedWorld(sessionId, frameId, expression, { cacheContext = true, timeoutMs } = {}) {
     const evalOnce = async (contextId) => {
-      const res = await this.runtime.sendCdp(
+      const res = await this._sendToPage(
         "Runtime.evaluate",
-        {
-          expression,
-          contextId,
-          returnByValue: true,
-          awaitPromise: false,
-        },
-        { sessionId },
+        { expression, contextId, returnByValue: true, awaitPromise: false },
+        { sessionId, timeoutMs },
       );
       if (res?.exceptionDetails) {
         throw new Error(
@@ -1582,7 +1639,7 @@ class LocalBrowserDriver {
       }
     }
 
-    const contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext });
+    const contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext, timeoutMs });
     try {
       return await evalOnce(contextId);
     } catch (err) {
@@ -1596,7 +1653,7 @@ class LocalBrowserDriver {
   async _evalInIsolatedWorld(
     sessionId,
     expression,
-    { frameTree = null, cacheContext = true, returnByValue = true, awaitPromise = false } = {},
+    { frameTree = null, cacheContext = true, returnByValue = true, awaitPromise = false, timeoutMs } = {},
   ) {
     const evalOnce = async (contextId) => {
       const evalParams = {
@@ -1607,9 +1664,7 @@ class LocalBrowserDriver {
       if (contextId !== undefined) {
         evalParams.contextId = contextId;
       }
-      const res = await this._unlessDialogStays(sessionId, () =>
-        this.runtime.sendCdp("Runtime.evaluate", evalParams, { sessionId }),
-      );
+      const res = await this._sendToPage("Runtime.evaluate", evalParams, { sessionId, timeoutMs });
       if (res?.exceptionDetails) {
         throw new Error(
           res.exceptionDetails.exception?.description ||
@@ -1624,9 +1679,7 @@ class LocalBrowserDriver {
     try {
       const tree =
         frameTree ||
-        (await this._unlessDialogStays(sessionId, () =>
-          this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }),
-        ));
+        (await this._sendToPage("Page.getFrameTree", {}, { sessionId, timeoutMs }));
       frameId = typeof tree?.frameTree?.frame?.id === "string" ? tree.frameTree.frame.id : "";
     } catch (err) {
       if (err?.code === "page_crashed" || err?.code === DIALOG_LEFT_OPEN) throw err;
@@ -1647,7 +1700,7 @@ class LocalBrowserDriver {
     let contextId;
     if (frameId) {
       try {
-        contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext });
+        contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext, timeoutMs });
       } catch (err) {
         if (this.runtime?.requiresIsolatedEval && !this.runtime?.developerFullCdp) {
           throw err;
@@ -1830,8 +1883,9 @@ class LocalBrowserDriver {
       const sessionId = await this._ensureSession(target.targetId);
       // A dialog stops the page from answering. It is still the page it was.
       const known = this.knownPages.get(target.targetId);
-      if (this.openDialogs.has(sessionId) && known?.url === page.url) return known;
-      const main = await this._readMainFrame(target, sessionId);
+      if (this.openDialogs.has(sessionId))
+        return known?.url === page.url ? known : { ...page, unattributed: true };
+      const main = await this._readMainFrame(target, sessionId, PROBE_TIMEOUT_MS);
       page.site = pageSite(main);
       // Such as file://. An opaque origin is "null", or "://" in CDP.
       const isOtherOrigin = !page.site && !/^(?:null|:\/\/)?$/.test(main.securityOrigin || "");
@@ -1840,12 +1894,20 @@ class LocalBrowserDriver {
         (!page.site &&
           (this.openedTabs.has(target.targetId) ||
             (this.earlierTabs.has(target.targetId) &&
-              (await this._evalInIsolatedWorld(sessionId, BLANK_PAGE_SHOWS_SOMETHING)) === true)));
+              (await this._blankPageShowsSomething(sessionId)))));
       this.knownPages.set(target.targetId, page);
     } catch (error) {
       return { url: "", title: "", origin: "", site: "", error };
     }
     return page;
+  }
+
+  async _blankPageShowsSomething(sessionId) {
+    const options = { timeoutMs: PROBE_TIMEOUT_MS };
+    if ((await this._evalInIsolatedWorld(sessionId, BLANK_PAGE_SHOWS_SOMETHING, options)) === true) return true;
+    // The page's own scripts cannot see into a closed shadow root.
+    const body = await this._evalInIsolatedWorld(sessionId, "document.body", { ...options, returnByValue: false });
+    return Boolean(body?.objectId) && Boolean((await this._describeNode(sessionId, { objectId: body.objectId })).shadowRoots?.length);
   }
 
   /** The same, for checks: a page the browser did not confirm is an error. */
@@ -1865,7 +1927,7 @@ class LocalBrowserDriver {
    * creates tabs or mutates `activeTargetId` during a probe.
    */
   async inspectTarget(toolName, rawArgs = {}) {
-    const { page: _local, ...inspected } = await this._inspectTarget(toolName, rawArgs);
+    const { page: _page, isHeldUp: _isHeldUp, ...inspected } = await this._inspectTarget(toolName, rawArgs);
     return inspected;
   }
 
@@ -1949,6 +2011,7 @@ class LocalBrowserDriver {
     }
     const realUrl = page.url;
     let realTitle = page.title;
+    const isHeldUp = this._dialogStays(sessionId);
 
     let elementLabel = "";
     let elementRole = "";
@@ -1956,10 +2019,11 @@ class LocalBrowserDriver {
     let sensitivePageKind = "";
 
     const realOrigin = page.origin;
-    if (realOrigin) {
+    if (isHeldUp) isSecureField = true; // Nobody could look, so it gets the most care.
+    if (realOrigin && !isHeldUp) {
       let frameTreeRes = null;
       try {
-        frameTreeRes = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
+        frameTreeRes = await this._sendToPage("Page.getFrameTree", {}, { sessionId });
       } catch {
         frameTreeRes = null;
       }
@@ -2051,6 +2115,7 @@ class LocalBrowserDriver {
       isSecureField,
       sensitivePageKind,
       page,
+      isHeldUp,
       available: true,
       running: true,
     };
@@ -2280,6 +2345,8 @@ class LocalBrowserDriver {
     }
 
     const tracksDriving = action !== "human_input" && action !== "takeover";
+    if (currentTarget.isHeldUp && tracksDriving && !navAction && !isTabMeta)
+      return makeMcpResult({ ok: false, error: HELD_UP_MESSAGE }, HELD_UP_MESSAGE, { isError: true });
     let reportedDriving = false;
 
     // The user may have handed control back during the awaits above.
@@ -2740,9 +2807,7 @@ class LocalBrowserDriver {
     const target = await this._ensureActiveTarget();
     const sessionId = await this._ensureSession(target.targetId);
     this._throwIfHumanControlActive();
-    const navRes = await this._unlessDialogStays(sessionId, () =>
-      this.runtime.sendCdp("Page.navigate", { url }, { sessionId }),
-    );
+    const navRes = await this._sendToPage("Page.navigate", { url }, { sessionId });
     if (navRes?.isDownload) {
       return makeMcpResult(
         { ok: true, download: true, url: redactTabUrl(url), origin: destOrigin },
@@ -2819,7 +2884,7 @@ class LocalBrowserDriver {
       // Fetch compact accessibility tree summary via CDP Accessibility domain.
       let axNodes = [];
       try {
-        const axRes = await this.runtime.sendCdp(
+        const axRes = await this._sendToPage(
           "Accessibility.getFullAXTree",
           { depth: 4 },
           { sessionId },
@@ -2899,7 +2964,7 @@ class LocalBrowserDriver {
   }
 
   async _captureScreenshotImage(sessionId, fullPage = false) {
-    const res = await this.runtime.sendCdp(
+    const res = await this._sendToPage(
       "Page.captureScreenshot",
       {
         format: "png",
@@ -2910,7 +2975,7 @@ class LocalBrowserDriver {
     const data = typeof res?.data === "string" ? res.data : "";
     if (!data) throw new Error("CDP Page.captureScreenshot returned empty image.");
     if (Buffer.byteLength(data, "base64") > MAX_SCREENSHOT_BYTES) {
-      const jpegRes = await this.runtime.sendCdp(
+      const jpegRes = await this._sendToPage(
         "Page.captureScreenshot",
         {
           format: "jpeg",
@@ -3036,11 +3101,11 @@ class LocalBrowserDriver {
     if (!allowDuringHumanControl) await this._waitForFirstPaint(sessionId);
     if (!allowDuringHumanControl) await this._assertInputAllowed(target, sessionId, { x, y });
     if (!allowDuringHumanControl) this._throwIfHumanControlActive();
-    await this.runtime.sendCdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, { sessionId });
+    await this._sendToPage("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, { sessionId });
     // The page can react to the pointer, for example by putting something under it.
     if (!allowDuringHumanControl) await this._assertInputAllowed(target, sessionId, { x, y });
     if (!allowDuringHumanControl) this._throwIfHumanControlActive();
-    await this.runtime.sendCdp(
+    await this._sendToPage(
       "Input.dispatchMouseEvent",
       { type: "mousePressed", x, y, button, clickCount },
       { sessionId },
@@ -3048,11 +3113,9 @@ class LocalBrowserDriver {
     if (!allowDuringHumanControl && this.humanControlActive) {
       // Release off-target so the page is not left stuck in a pressed/dragging
       // state while avoiding activating a click on the target element.
-      await this.runtime
-        .sendCdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: -1, y: -1 }, { sessionId })
+      await this._sendToPage("Input.dispatchMouseEvent", { type: "mouseMoved", x: -1, y: -1 }, { sessionId })
         .catch(() => {});
-      await this.runtime
-        .sendCdp(
+      await this._sendToPage(
           "Input.dispatchMouseEvent",
           { type: "mouseReleased", x: -1, y: -1, button, clickCount: 0 },
           { sessionId },
@@ -3060,7 +3123,7 @@ class LocalBrowserDriver {
         .catch(() => {});
       this._throwIfHumanControlActive();
     }
-    await this.runtime.sendCdp(
+    await this._sendToPage(
       "Input.dispatchMouseEvent",
       { type: "mouseReleased", x, y, button, clickCount },
       { sessionId },
@@ -3144,7 +3207,7 @@ class LocalBrowserDriver {
     if (text) {
       await this._assertInputAllowed(target, sessionId);
       this._throwIfHumanControlActive();
-      await this.runtime.sendCdp("Input.insertText", { text }, { sessionId });
+      await this._sendToPage("Input.insertText", { text }, { sessionId });
     }
     if (args.submit === true) {
       this._throwIfHumanControlActive();
@@ -3188,7 +3251,7 @@ class LocalBrowserDriver {
     const spec = SPECIAL_KEY_MAP[lower] || characterKey(clean, modifiers);
     if (!allowDuringHumanControl) await this._assertInputAllowed(target, sessionId);
     if (!allowDuringHumanControl) this._throwIfHumanControlActive();
-    await this.runtime.sendCdp(
+    await this._sendToPage(
       "Input.dispatchKeyEvent",
       {
         type: "keyDown",
@@ -3203,8 +3266,7 @@ class LocalBrowserDriver {
     );
     if (!allowDuringHumanControl && this.humanControlActive) {
       // Release the pressed key so the page is not left with a stuck key/modifier.
-      await this.runtime
-        .sendCdp(
+      await this._sendToPage(
           "Input.dispatchKeyEvent",
           {
             type: "keyUp",
@@ -3218,7 +3280,7 @@ class LocalBrowserDriver {
         .catch(() => {});
       this._throwIfHumanControlActive();
     }
-    await this.runtime.sendCdp(
+    await this._sendToPage(
       "Input.dispatchKeyEvent",
       {
         type: "keyUp",
@@ -3301,7 +3363,7 @@ class LocalBrowserDriver {
     } else {
       const deltaX = direction === "left" ? -amount : direction === "right" ? amount : 0;
       const deltaY = direction === "up" ? -amount : direction === "down" ? amount : 0;
-      await this.runtime.sendCdp(
+      await this._sendToPage(
         "Input.dispatchMouseEvent",
         {
           type: "mouseWheel",
@@ -3332,7 +3394,7 @@ class LocalBrowserDriver {
     // The agent did not name this page, so a refusal must not either.
     if (destUrl) this._assertPageAllowed(delta < 0 ? "browser_back" : "browser_forward", { url: destUrl });
     this._throwIfHumanControlActive();
-    await this.runtime.sendCdp(
+    await this._sendToPage(
       "Page.navigateToHistoryEntry",
       { entryId: entries[nextIndex].id },
       { sessionId },
@@ -3345,7 +3407,7 @@ class LocalBrowserDriver {
     const target = await this._resolveTargetById(targetId);
     const sessionId = await this._ensureSession(target.targetId);
     this._throwIfHumanControlActive();
-    await this.runtime.sendCdp("Page.reload", {}, { sessionId });
+    await this._sendToPage("Page.reload", {}, { sessionId });
     await this._waitForDocumentReady(sessionId, 10_000);
     return this._snapshotIfSameOrigin(target, authorizedOrigin, {});
   }
@@ -3443,7 +3505,7 @@ class LocalBrowserDriver {
     const chooserTimeoutMs = Math.max(1_000, Math.min(15_000, Number(args.timeout_ms) || 5_000));
     let timeoutHandle = null;
 
-    await this.runtime.sendCdp(
+    await this._sendToPage(
       "Page.setInterceptFileChooserDialog",
       { enabled: true },
       { sessionId },
@@ -3485,7 +3547,7 @@ class LocalBrowserDriver {
         );
       }
 
-      await this.runtime.sendCdp(
+      await this._sendToPage(
         "DOM.setFileInputFiles",
         { files: resolvedFiles, backendNodeId },
         { sessionId },
@@ -3507,8 +3569,7 @@ class LocalBrowserDriver {
     } finally {
       if (timeoutHandle) clearTimeout(timeoutHandle);
       if (unsubChooser) unsubChooser();
-      await this.runtime
-        .sendCdp("Page.setInterceptFileChooserDialog", { enabled: false }, { sessionId })
+      await this._sendToPage("Page.setInterceptFileChooserDialog", { enabled: false }, { sessionId })
         .catch(() => {});
     }
   }
@@ -3679,7 +3740,7 @@ class LocalBrowserDriver {
         break;
       case "type_text":
         if (typeof args.text === "string" && args.text) {
-          await this.runtime.sendCdp("Input.insertText", { text: args.text }, { sessionId });
+          await this._sendToPage("Input.insertText", { text: args.text }, { sessionId });
         }
         break;
       case "press_key":
@@ -3886,7 +3947,7 @@ class LocalBrowserDriver {
 
         // Static pages may not emit a screencast frame until paint; send one
         // immediate JPEG capture so the phone viewer renders without stalling.
-        const shot = await this.runtime.sendCdp(
+        const shot = await this._sendToPage(
           "Page.captureScreenshot",
           { format: "jpeg", quality },
           { sessionId },

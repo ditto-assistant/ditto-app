@@ -2845,3 +2845,91 @@ test("A blank tab is hidden when a page that is not a website wrote it", async (
     assert.equal(tabs[0].protected === true, isHidden, label);
   }
 });
+
+test("Openers are watched once per connection, and calls that start together all know the earlier tabs", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  const sendCdp = runtime.sendCdp;
+  let lists = 0;
+  runtime.sendCdp = async (method, ...rest) => {
+    if (method === "Target.setDiscoverTargets") {
+      lists += 1;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return sendCdp(method, ...rest);
+  };
+  await Promise.all(
+    [1, 2].map(async () => {
+      await driver._watchOpeners();
+      assert.equal(driver.earlierTabs.has("tab-1"), true);
+    }),
+  );
+  // Chrome was started again.
+  runtime.cdp = {};
+  await driver._listPageTargets();
+  const { targetId } = await runtime.sendCdp("Target.createTarget", { url: "about:blank" });
+  await driver._listPageTargets();
+  assert.equal(driver.earlierTabs.has(targetId), false, "a tab opened since then is not an earlier one");
+  assert.equal(lists, 2);
+
+  // A failed start is tried again.
+  runtime.cdp = {};
+  const working = runtime.sendCdp;
+  runtime.sendCdp = async () => {
+    throw new Error("The page did not respond in time.");
+  };
+  await assert.rejects(driver._listPageTargets());
+  runtime.sendCdp = working;
+  assert.equal((await driver._listPageTargets()).length, 2);
+});
+
+test("A passing error does not leave a frame attached twice", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t);
+  runtime.state.tabs.push({ targetId: "oopif", type: "iframe", url: "https://shop.example.com/", parentFrameId: "tab-1" });
+  runtime.frameTrees.set("sess-oopif", { frame: { id: "oopif", url: "https://shop.example.com/" } });
+  const sendCdp = runtime.sendCdp;
+  let failing = true;
+  runtime.sendCdp = async (method, params, opts) => {
+    if (failing && method === "Page.getFrameTree" && opts?.sessionId === "sess-oopif")
+      throw new Error("The page did not respond in time.");
+    return sendCdp(method, params, opts);
+  };
+  const attached = () => sent.filter(({ method, params }) => method === "Target.attachToTarget" && params.targetId === "oopif").length;
+  assert.equal((await driver.call("computer_browser", { action: "screenshot" })).isError, true);
+  failing = false;
+  assert.equal(hasImage(await driver.call("computer_browser", { action: "screenshot" })), true);
+  assert.equal(attached(), 1);
+});
+
+test("A frame element that has not loaded yet gets no input beside a blocked site", async (t) => {
+  for (const nodeName of ["IFRAME", "OBJECT", "EMBED"]) {
+    const { driver, runtime } = createProtectedPagesFixture(t);
+    runtime.frames.push(`${BANK}/pay`);
+    const sendCdp = runtime.sendCdp;
+    runtime.sendCdp = async (method, ...rest) =>
+      method === "DOM.describeNode" ? { node: { nodeName } } : sendCdp(method, ...rest);
+    const res = await driver.call("computer_browser", { action: "click", x: 5, y: 5 });
+    assert.equal(res.structuredContent.decision, "refused_locally", nodeName);
+  }
+});
+
+test("A blank tab with a dialog open does not hold up the tab list", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  await driver._ensureSession("tab-1");
+  runtime.setCurrentUrl("about:blank", "Private title");
+  const sendCdp = runtime.sendCdp;
+  let limit = 0;
+  runtime.sendCdp = async (method, params, opts) => {
+    if (method !== "Page.getFrameTree") return sendCdp(method, params, opts);
+    limit = opts.timeoutMs || Infinity;
+    return new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), 20));
+  };
+  // Open since before Ditto attached, so no event told of it.
+  const before = await driver.call("computer_browser", { action: "tabs" });
+  assert.equal(before.structuredContent.tabs[0].title, "");
+  assert.ok(limit <= 2_000);
+  limit = 0;
+  runtime.emitEvent("Page.javascriptDialogOpening", { type: "alert", message: "Private", url: "about:blank" });
+  const list = await driver.call("computer_browser", { action: "tabs" });
+  assert.equal(list.structuredContent.tabs[0].title, "[Protected tab]");
+  assert.equal(limit, 0, "the page was not asked");
+});

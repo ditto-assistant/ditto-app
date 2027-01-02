@@ -5,6 +5,7 @@
  * it before, and prints one JSON result per case. Started by
  * `browser-real-electron.node-test.cjs`.
  */
+const assert = require("node:assert/strict");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
@@ -13,6 +14,7 @@ const { app, nativeImage } = require("electron");
 const { ElectronBrowserRuntime } = require("../../src/electron-browser-runtime.cjs");
 const { LocalBrowserDriver } = require("../../src/local-browser-driver.cjs");
 const { ComputerLocalPolicy } = require("../../src/computer-local-policy.cjs");
+const { createFrameChecks } = require("./frame-checks.cjs");
 const { createFrameLayouts } = require("./frame-layouts.cjs");
 
 const RESULT_PREFIX = "DITTO_CASE ";
@@ -82,7 +84,7 @@ app.on("window-all-closed", () => {});
 
 const server = http.createServer((req, res) => {
   if (req.url === "/no-answer") return;
-  if (layouts.serve(req, res)) return;
+  if (layouts.serve(req, res) || checks.serve(req, res)) return;
   if (req.url === "/hit") {
     hits.push("received");
     res.end();
@@ -289,17 +291,40 @@ const cases = {
     await open("/");
     protect(["pay.docs.localhost", "pay.shop.localhost"]);
     const [tab] = runtime.targets.values();
+    await tab.webContents.setVisualZoomLevelLimits(1, 4);
     const { totals, problems, enough } = await layouts.run({
       driver,
       go: async (url) => {
         await tab.webContents.loadURL(url);
         await wait(120);
       },
+      send: (method, params) => tab.webContents.debugger.sendCommand(method, params),
       focusFrame: (_sessionId, n) =>
         tab.webContents.executeJavaScript(`document.querySelectorAll("iframe,object")[${n}]?.focus()`),
     });
     console.log(`Layouts: ${JSON.stringify(totals)}`);
     return { problems, enough };
+  },
+  async blockedFrameChecks({ open, runtime, driver, protect }) {
+    await open("/");
+    protect(["pay.docs.localhost", "pay.shop.localhost"]);
+    const [tab] = runtime.targets.values();
+    const { webContents } = tab;
+    await webContents.setVisualZoomLevelLimits(1, 4);
+    const results = await checks.run({
+      driver,
+      browser: {
+        send: (method, params) => webContents.debugger.sendCommand(method, params),
+        go: (url) => webContents.loadURL(url),
+        inPage: (expression) => webContents.executeJavaScript(`${expression}; `),
+        inFrame: (host, expression) =>
+          webContents.mainFrame.frames
+            .find((frame) => new URL(frame.url).hostname === host)
+            .executeJavaScript(`${expression}; 0`),
+      },
+    });
+    assert.deepEqual(results, checks.expected);
+    return "as expected";
   },
   async removedFrame({ protect, open, runtime, driver }) {
     await open("/");
@@ -516,8 +541,8 @@ const cases = {
   },
 };
 
+const checks = createFrameChecks({ at: (host, page) => at(host, page) });
 const layouts = createFrameLayouts({
-  seed: 7883,
   at: (host, page) => at(host, page),
   // pay.docs shares a process with the page, pay.shop has its own.
   hosts: {
@@ -561,7 +586,7 @@ async function runCase(name) {
     const result = await Promise.race([
       cases[name]({ call, open, protect, runtime, driver }),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("The browser froze.")), name === "randomLayouts" ? LAYOUTS_TIMEOUT_MS : CASE_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("The browser froze.")), /^(?:randomLayouts|blockedFrameChecks)$/.test(name) ? LAYOUTS_TIMEOUT_MS : CASE_TIMEOUT_MS);
       }),
     ]);
     console.log(RESULT_PREFIX + JSON.stringify({ name, result }));

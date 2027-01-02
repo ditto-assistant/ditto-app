@@ -968,3 +968,37 @@ test("Downloads without a web address follow the rule of the site they came from
   for (const { pattern } of settings.getSettings().sitePermissions) settings.removeSitePermission(pattern);
   assert.equal(await download(data, null), false, "no rule to pass over");
 });
+
+test("Reading a tab's frames ends when the browser does not answer", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-electron-frames-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const fake = createFakeElectron();
+  const runtime = new ElectronBrowserRuntime({
+    userDataDir: path.join(tmpDir, "userData"),
+    profileDir: path.join(tmpDir, "profile"),
+    electronModules: fake.electron,
+    cdpTimeoutMs: 30,
+  });
+  await runtime.launch({ initialUrl: "https://docs.example.com/" });
+  const [[targetId, entry]] = runtime.targets;
+  const dbg = entry.webContents.debugger;
+  const sendCommand = dbg.sendCommand;
+  const asked = [];
+  let answers = false;
+  dbg.sendCommand = async (method, params) => {
+    if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main", url: "https://docs.example.com/" } } };
+    if (method !== "Target.setAutoAttach") return sendCommand(method, params);
+    asked.push(params.filter);
+    return answers ? {} : new Promise(() => {});
+  };
+  const ended = await Promise.race([
+    runtime.readFrameTrees(targetId).then(() => "ended"),
+    new Promise((resolve) => setTimeout(() => resolve("still waiting"), 500)),
+  ]);
+  assert.equal(ended, "ended");
+  answers = true;
+  await runtime.readFrameTrees(targetId);
+  await runtime.readFrameTrees(targetId);
+  assert.equal(asked.length, 2, "asked again after the failure, and then not any more");
+  assert.deepEqual(asked[0], [{ type: "iframe", exclude: false }], "workers are left alone");
+});

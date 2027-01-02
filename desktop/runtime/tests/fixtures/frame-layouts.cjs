@@ -12,6 +12,8 @@ const BUTTON = { x: 640, y: 60 };
 const POINTS_PER_LAYOUT = 14;
 /** Set DITTO_TEST_LAYOUTS to try more. */
 const LAYOUTS = Number(process.env.DITTO_TEST_LAYOUTS) || 36;
+/** Every fourth layout is zoomed in with two fingers, which moves everything. */
+const isZoomed = (index) => index % 4 === 3;
 
 function createRandom(seed) {
   let state = seed;
@@ -29,7 +31,7 @@ function createRandom(seed) {
 const reports = (what) =>
   `<script>for (const type of ["mousedown", "mouseup", "click", "keydown", "input"]) addEventListener(type, () => fetch("/got/${what}/" + type), true)</script>`;
 
-function createFrameLayouts({ seed, at, hosts }) {
+function createFrameLayouts({ seed = Number(process.env.DITTO_TEST_LAYOUT_SEED) || 7883, at, hosts }) {
   const got = [];
   /** Documents of the layouts made so far, by path. */
   const documents = new Map();
@@ -129,11 +131,11 @@ function createFrameLayouts({ seed, at, hosts }) {
 
   /**
    * `go` opens a page as a person would, and `focusFrame` moves the keyboard
-   * into one of its frames.
+   * into one of its frames. `send` sends a command past Ditto's own checks.
    */
-  const run = async ({ driver, go, focusFrame }) => {
+  const run = async ({ driver, go, focusFrame, send }) => {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    const totals = { layouts: 0, clicks: 0, refused: 0, sent: 0, keysRefused: 0, keysSent: 0, buttons: 0 };
+    const totals = { layouts: 0, clicks: 0, refused: 0, sent: 0, keysRefused: 0, keysSent: 0, buttons: 0, zoomed: 0 };
     const problems = [];
     for (let index = 0; index < LAYOUTS; index += 1) {
       const { url, points, hasButton, random } = layout(index);
@@ -150,17 +152,47 @@ function createFrameLayouts({ seed, at, hosts }) {
           return false;
         }
       };
+      // Before any input the page is not active, and no frame says it has the focus
+      // by itself. What Ditto finds out has to match where the browser sends a key.
+      await focusFrame(sessionId, random.between(0, 3));
+      await wait(30);
+      const firstAllowed = await attempt(() => driver._assertInputAllowed(target, sessionId));
+      const listed = await driver._readFrames(target, sessionId);
+      const refused = listed.slice(1).filter((item) => driver._frameRefused(item));
+      const claimed = refused.length > 0 && (await (async () => {
+        try {
+          const { blocked: frames } = await driver._frameMap(target, listed, refused);
+          return await driver._anyHasFocus(target, sessionId, frames);
+        } catch {
+          return true; // Refused, whatever the answer would be.
+        }
+      })());
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "b", code: "KeyB" });
+      await wait(40);
+      if (got.includes("blocked/keydown")) {
+        if (firstAllowed) problems.push(`layout ${index}: the first key was allowed`);
+        if (!claimed) problems.push(`layout ${index}: a blocked frame with the focus was not noticed`);
+      }
+      got.length = 0;
+      if (isZoomed(index)) {
+        await send("Emulation.setPageScaleFactor", { pageScaleFactor: random.pick([1.5, 2, 3]) });
+        totals.zoomed += 1;
+      }
       for (const { x, y } of points) {
         const sent = await attempt(() => driver._dispatchMouseClick(sessionId, x, y, { target }));
         totals.clicks += 1;
         totals[sent ? "sent" : "refused"] += 1;
       }
-      await focusFrame(sessionId, random.between(0, 3));
-      const typed = await attempt(() => driver._dispatchKey(sessionId, "a", 0, { target }));
-      totals[typed ? "keysSent" : "keysRefused"] += 1;
+      // With the focus wherever the clicks left it, and then in a frame.
+      for (const focusFirst of [false, true]) {
+        if (focusFirst) await focusFrame(sessionId, random.between(0, 3));
+        const typed = await attempt(() => driver._dispatchKey(sessionId, "a", 0, { target }));
+        totals[typed ? "keysSent" : "keysRefused"] += 1;
+      }
       await wait(60);
       if (got.some((entry) => entry.startsWith("blocked/"))) problems.push(`layout ${index}: ${[...new Set(got)]}`);
-      if (hasButton) {
+      if (isZoomed(index)) await send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+      if (hasButton && !isZoomed(index)) {
         got.length = 0;
         // While frames are still loading, a click may be refused.
         let sent = false;
@@ -175,7 +207,7 @@ function createFrameLayouts({ seed, at, hosts }) {
       totals.layouts += 1;
     }
     // Otherwise the clicks did not really try anything.
-    const enough = totals.refused >= LAYOUTS / 2 && totals.sent > LAYOUTS && totals.buttons > LAYOUTS / 2;
+    const enough = totals.refused >= LAYOUTS / 2 && totals.sent > LAYOUTS && totals.buttons > LAYOUTS / 3;
     return { totals, problems, enough };
   };
 

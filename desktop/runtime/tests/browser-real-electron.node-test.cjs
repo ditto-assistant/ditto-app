@@ -74,6 +74,7 @@ const EXPECTED = {
     padded: ["denied_locally"],
     ad: true,
   },
+  blockedFrameChecks: "as expected",
   randomLayouts: { problems: [], enough: true },
   removedFrame: { unnoticed: "waiting", during: "protected", removed: "waiting", after: "shown" },
   afterProtected: { pictures: ["shown", "shown", "shown", "shown"] },

@@ -13,6 +13,7 @@ const { SystemChromeCdpRuntime } = require("../src/browser-runtime.cjs");
 const { LocalBrowserDriver } = require("../src/local-browser-driver.cjs");
 const { ComputerLocalPolicy } = require("../src/computer-local-policy.cjs");
 const { ComputerLiveStreamManager } = require("../src/computer-live-stream.cjs");
+const { createFrameChecks } = require("./fixtures/frame-checks.cjs");
 const { createFrameLayouts } = require("./fixtures/frame-layouts.cjs");
 
 const discovery = discoverChromiumBrowsers();
@@ -470,7 +471,13 @@ test(
       const before = new Set((await runtime.sendCdp("Target.getTargets")).targetInfos.map((info) => info.targetId));
       await runtime.sendCdp(
         "Runtime.evaluate",
-        { expression: `window.open("about:blank").document.body.innerHTML = "<p>Private</p>"; 0`, userGesture: true },
+        {
+          // The second one only draws in a closed shadow root.
+          expression: url.startsWith("file:")
+            ? `window.open("about:blank").document.body.innerHTML = "<p>Private</p>"; 0`
+            : `window.open("about:blank").document.body.attachShadow({ mode: "closed" }).innerHTML = "<p>Private</p>"; 0`,
+          userGesture: true,
+        },
         { sessionId: opener.sessionId },
       );
       await settle(200);
@@ -535,7 +542,6 @@ test(
     t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 }));
     let port = 0;
     const layouts = createFrameLayouts({
-      seed: 7883,
       at: (host, page) => `http://${host}:${port}${page}`,
       // pay.docs shares a process with the page, pay.shop has its own.
       hosts: {
@@ -569,11 +575,67 @@ test(
         assert.equal(res.isError, false, res.content[0].text);
         await new Promise((r) => setTimeout(r, 120));
       },
+      send: async (method, params) =>
+        runtime.sendCdp(method, params, { sessionId: await driver._ensureSession(driver.activeTargetId) }),
       focusFrame: (sessionId, n) =>
         evaluate(sessionId, `document.querySelectorAll("iframe,object")[${n}]?.focus()`),
     });
     t.diagnostic(JSON.stringify(totals));
     assert.deepEqual(problems, []);
     assert.ok(enough, JSON.stringify(totals));
+  },
+);
+
+test(
+  "real Chrome: zoom, focus, dialogs and a hanging frame of a blocked site",
+  { skip: !HAS_REAL_CHROME && "No installed Chrome/Chromium binary found" },
+  async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-chrome-frames-"));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 }));
+    let port = 0;
+    const checks = createFrameChecks({ at: (host, page) => `http://${host}:${port}${page}` });
+    const srv = http.createServer((req, res) => checks.serve(req, res) || res.writeHead(404).end());
+    srv.listen(0, "127.0.0.1");
+    await once(srv, "listening");
+    t.after(() => new Promise((r) => srv.close(r)));
+    port = srv.address().port;
+    const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+    policy.setBrowserControlEnabled(true);
+    policy.addDeniedOrigin("pay.docs.localhost");
+    policy.addDeniedOrigin("pay.shop.localhost");
+    const runtime = new SystemChromeCdpRuntime({ profileDir: path.join(tmpDir, "profile"), readyTimeoutMs: 20_000 });
+    t.after(() => runtime.close("test_cleanup"));
+    await runtime.launch({
+      headless: true,
+      noSandbox: process.platform === "linux" && process.getuid?.() === 0,
+      windowBounds: { left: 40, top: 40, width: 900, height: 700 },
+    });
+    const driver = new LocalBrowserDriver({ runtime, localPolicy: policy });
+    await driver._ensureActiveTarget();
+    const session = () => driver._ensureSession(driver.activeTargetId);
+    const send = async (method, params) => runtime.sendCdp(method, params, { sessionId: await session() });
+    const evaluate = async (expression, scope) =>
+      (await runtime.sendCdp("Runtime.evaluate", { expression, ...scope.params }, { sessionId: scope.sessionId })).result?.value;
+    const results = await checks.run({
+      driver,
+      browser: {
+        send,
+        go: (url) => send("Page.navigate", { url }),
+        inPage: async (expression) => evaluate(expression, { sessionId: await session() }),
+        inFrame: async (host, expression) => {
+          const { frameTree } = await send("Page.getFrameTree", {});
+          const local = (frameTree.childFrames || []).find(({ frame }) => new URL(frame.url).hostname === host);
+          if (local) {
+            const world = await send("Page.createIsolatedWorld", { frameId: local.frame.id });
+            return evaluate(expression, { sessionId: await session(), params: { contextId: world.executionContextId } });
+          }
+          const { targetInfos } = await runtime.sendCdp("Target.getTargets");
+          const own = targetInfos.find((info) => info.type === "iframe" && new URL(info.url).hostname === host);
+          const { sessionId } = await runtime.sendCdp("Target.attachToTarget", { targetId: own.targetId, flatten: true });
+          return evaluate(expression, { sessionId });
+        },
+      },
+    });
+    assert.deepEqual(results, checks.expected);
   },
 );
