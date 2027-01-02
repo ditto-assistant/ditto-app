@@ -68,6 +68,11 @@ import {
 import { SignInSecuritySection } from "@/components/modals/Settings/SignInSecuritySection"
 import { WalletKeysSection } from "@/components/modals/Settings/WalletKeysSection"
 import { ManagedWalletsSection } from "@/components/modals/Settings/ManagedWalletsSection"
+import {
+  type ProfileDraft,
+  readProfileDraft,
+  writeProfileDraft,
+} from "@/components/modals/Settings/profileDraft"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -302,6 +307,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     profileLinks: props.user.profileLinks.length
       ? props.user.profileLinks.map((link) => ({ ...link }))
       : [],
+    ...readProfileDraft(props.user.uid),
   })
   const descriptionLength = createMemo(
     () => [...profileForm.profileDescription].length
@@ -337,20 +343,33 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     const changes = pendingChanges()
     return changes.name || changes.handle || changes.details
   }
-  // Whether the fields differ from what a reset would put back: the saved
+  // The fields that differ from what a reset would put back: the saved
   // profile as the form first showed it.
-  const canReset = createMemo(() => {
+  const unsavedFields = createMemo((): ProfileDraft => {
     const saved = baseline()
-    return (
-      profileForm.firstName.trim() !==
-        displayFirstName(saved, props.authDisplayName).trim() ||
-      profileForm.lastName.trim() !==
-        displayLastName(saved, props.authDisplayName).trim() ||
-      profileForm.handle.trim() !== currentHandle() ||
-      profileForm.profileDescription !== saved.profileDescription ||
-      !profileLinksEqual(profileForm.profileLinks, saved.profileLinks)
-    )
+    const { firstName, lastName, handle, profileDescription } = profileForm
+    return {
+      ...(firstName.trim() !==
+        displayFirstName(saved, props.authDisplayName).trim() && { firstName }),
+      ...(lastName.trim() !==
+        displayLastName(saved, props.authDisplayName).trim() && { lastName }),
+      ...(handle.trim() !== currentHandle() && { handle }),
+      ...(profileDescription !== saved.profileDescription && {
+        profileDescription,
+      }),
+      ...(!profileLinksEqual(profileForm.profileLinks, saved.profileLinks) && {
+        profileLinks: profileForm.profileLinks.map(({ title, url }) => ({
+          title,
+          url,
+        })),
+      }),
+    }
   })
+  const canReset = () => Object.keys(unsavedFields()).length > 0
+  createEffect(
+    () => ({ uid: props.user.uid, draft: unsavedFields() }),
+    ({ uid, draft }) => writeProfileDraft(uid, draft)
+  )
   let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
@@ -880,7 +899,10 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           variant="outline"
           size="sm"
           disabled={pending() || (!!props.embedded && !canReset())}
-          onClick={props.onCancel}
+          onClick={() => {
+            writeProfileDraft(props.user.uid, {})
+            props.onCancel()
+          }}
         >
           <X class="h-4 w-4" />
           <Show when={props.embedded} fallback={<T>Cancel</T>}>
