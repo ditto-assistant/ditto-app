@@ -101225,6 +101225,30 @@
     "Start guides reliably from the workflow list": {
       "hash": "78bc068432aaae20",
       "source": "Start guides reliably from the workflow list"
+    },
+    "Choose the right agent": {
+      "source": "Choose the right agent",
+      "hash": "1ab94a2172bd554e"
+    },
+    "Tell same-name agents apart in Skills and Projects": {
+      "source": "Tell same-name agents apart in Skills and Projects",
+      "hash": "9b1f5814eb090175"
+    },
+    "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent.": {
+      "source": "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent.",
+      "hash": "b05330c0d8131f1c"
+    },
+    "Identify and remove an agent that stops a space": {
+      "hash": "1076ff107e0a02a5",
+      "source": "Identify and remove an agent that stops a space"
+    },
+    "Keep Sovereign Spaces safe during sync": {
+      "hash": "48678aecd776ae25",
+      "source": "Keep Sovereign Spaces safe during sync"
+    },
+    "When Sovereign Memory detects an unexpected agent change during sync, it pauses only the affected space and identifies the agent so you can remove it. The space stays paused until you create a new key, while your other spaces and device actions can continue.": {
+      "hash": "e3002efa87f134e4",
+      "source": "When Sovereign Memory detects an unexpected agent change during sync, it pauses only the affected space and identifies the agent so you can remove it. The space stays paused until you create a new key, while your other spaces and device actions can continue."
     }
   }
 }
