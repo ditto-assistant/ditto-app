@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clearer bookmark errors",
+          "description": "If saving or removing a conversation bookmark fails, you’ll now see one helpful message suggesting you check your connection or try again. Saving also reports connection problems instead of waiting silently."
+        },
+        {
+          "type": "fixed",
+          "title": "Choose agents when forwarding a message",
+          "description": "The “Send to another agent” menu now lists agents only, making it easier to choose where to forward a message."
+        }
+      ]
+    }
+  ]
+}
