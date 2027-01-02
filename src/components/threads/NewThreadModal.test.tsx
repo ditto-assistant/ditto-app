@@ -202,6 +202,12 @@ vi.mock("@/hooks/useTopSubjects", () => ({
   }),
 }))
 
+const mockPairDetails = vi.hoisted(() => vi.fn())
+vi.mock("@/api/kg", async (importActual) => ({
+  ...(await importActual<typeof import("@/api/kg")>()),
+  getComprehensivePairDetails: mockPairDetails,
+}))
+
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
   useUnifiedMemorySearch: () => ({
     ...mockSearchState,
@@ -527,6 +533,7 @@ describe("NewThreadModal", () => {
     setTopError(null)
     refetchSubjects.mockReset()
     mockFetch.mockReset()
+    mockPairDetails.mockReset().mockResolvedValue({ err: "unavailable" })
     mockToolsEnabled.mockReset()
     mockRequestConfirmation.mockReset().mockResolvedValue(true)
     vi.mocked(toast.success).mockClear()
@@ -881,6 +888,145 @@ describe("NewThreadModal", () => {
     }
   })
 
+  it("names attached memories so that ones with the same subjects differ (DITTO-5390)", () => {
+    const initial = { ...mockSearchState }
+    const detail = (title: string) => ({
+      title,
+      subjects: [{ subjectText: "Ditto Web App" }, { subjectText: "GitHub" }],
+      description: "",
+      timestampFormatted: "Yesterday",
+    })
+    try {
+      Object.assign(mockSearchState, {
+        subjects: [],
+        memories: [
+          { id: "a" },
+          { id: "b" },
+          { id: "c", input: [{ type: "text", content: "What is trending?" }] },
+        ],
+        pairDetails: {
+          a: detail("Trending repositories report"),
+          b: detail("Trending page layout"),
+          // What the API client fills in when there is no title.
+          c: detail("Memory"),
+        },
+      })
+      render(() => <NewThreadModal />)
+      const input = screen.getByLabelText("Search subjects or memories")
+      fireEvent.input(input, { target: { value: "github" } })
+      flush()
+      vi.advanceTimersByTime(300)
+      flush()
+      for (const row of screen.getAllByRole("button", {
+        name: /Ditto Web App/,
+      })) {
+        fireEvent.click(row)
+        flush()
+      }
+      fireEvent.input(input, { target: { value: "" } })
+      flush()
+      for (const name of [
+        "Trending repositories report",
+        "Trending page layout",
+        "What is trending?",
+      ]) {
+        expect(screen.getByLabelText(`Remove memory ${name}`)).toBeVisible()
+        expect(screen.getByText(name)).toHaveAttribute(
+          "title",
+          `${name} · Yesterday`
+        )
+      }
+    } finally {
+      Object.assign(mockSearchState, initial)
+    }
+  })
+
+  it("names saved memories once they are read, and keeps their label if they can't be (DITTO-5390)", async () => {
+    mockEditingSession = editableAgent({ thought_train_id: 42 })
+    const label = "Ditto Web App · GitHub"
+    mockFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          thought_trains: [
+            {
+              id: 42,
+              items: ["a", "gone"].map((reference_id, i) => ({
+                id: i + 1,
+                item_type: "memory",
+                reference_id,
+                label,
+              })),
+            },
+          ],
+        })
+      )
+    )
+    let answer!: (value: unknown) => void
+    mockPairDetails.mockReturnValue(new Promise((done) => (answer = done)))
+    render(() => <NewThreadModal />)
+    await vi.waitFor(() =>
+      expect(screen.getAllByLabelText(`Remove memory ${label}`)).toHaveLength(2)
+    )
+    answer({
+      ok: {
+        a: {
+          title: "Trending page layout",
+          description: "",
+          timestampFormatted: "Yesterday",
+          subjects: [],
+        },
+      },
+    })
+    await vi.waitFor(() =>
+      expect(
+        screen.getByLabelText("Remove memory Trending page layout")
+      ).toBeVisible()
+    )
+    expect(screen.getByLabelText(`Remove memory ${label}`)).toBeVisible()
+  })
+
+  it("shows matches while the search is still looking for more (DITTO-5389)", () => {
+    const initial = { ...mockSearchState }
+    try {
+      Object.assign(mockSearchState, { isSearching: true })
+      render(() => <NewThreadModal />)
+      fireEvent.input(screen.getByLabelText("Search subjects or memories"), {
+        target: { value: "bud" },
+      })
+      flush()
+      expect(screen.queryByRole("button", { name: /Budget/ })).toBeNull()
+      vi.advanceTimersByTime(300)
+      flush()
+      expect(screen.getByRole("button", { name: "React" })).toBeVisible()
+      expect(screen.getByRole("button", { name: /Budget/ })).toBeVisible()
+      expect(screen.getByText("Searching...")).toBeVisible()
+    } finally {
+      Object.assign(mockSearchState, initial)
+    }
+  })
+
+  it("does not say there are no results before the search is done", () => {
+    const initial = { ...mockSearchState }
+    try {
+      Object.assign(mockSearchState, {
+        isSearching: true,
+        subjects: [],
+        memories: [],
+      })
+      render(() => <NewThreadModal />)
+      fireEvent.input(screen.getByLabelText("Search subjects or memories"), {
+        target: { value: "bud" },
+      })
+      flush()
+      vi.advanceTimersByTime(300)
+      flush()
+      expect(screen.getByText("Searching...")).toBeVisible()
+      expect(screen.queryByText(/No results/)).toBeNull()
+    } finally {
+      Object.assign(mockSearchState, initial)
+    }
+  })
+
   it("keeps the query and restores keyboard focus on context search retry", () => {
     const initial = { ...mockSearchState }
     try {
@@ -1036,7 +1182,7 @@ describe("NewThreadModal", () => {
   it.each([
     ["Remove subject Finance", "", /Finance/],
     ["Remove subject React", "rea", /React/],
-    ["Remove memory Budget", "bud", /Budget/],
+    ["Remove memory Monthly budget review", "bud", /Budget/],
   ] as const)(
     "ignores held Enter after activating %s",
     (label, query, name) => {
@@ -2221,7 +2367,9 @@ describe("NewThreadModal", () => {
     flush()
 
     expect(input).toHaveValue("bud")
-    expect(screen.getByLabelText("Remove memory Budget")).toBeInTheDocument()
+    expect(
+      screen.getByLabelText("Remove memory Monthly budget review")
+    ).toBeInTheDocument()
   })
 
   it("focuses the main composer after creating an agent", async () => {

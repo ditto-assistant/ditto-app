@@ -153,7 +153,10 @@ export function memoryExcerpt(text: string, query = "", limit = 160): string {
   return `${start > 0 ? "…" : ""}${normalized.slice(start, end).trim()}${end < normalized.length ? "…" : ""}`
 }
 
-export function memorySearchDisplay(memory: Memory, query = "") {
+export function memorySearchDisplay(
+  memory: Pick<Memory, "source" | "sourceContext" | "input" | "output">,
+  query = ""
+) {
   const connector = connectorMemoryDisplay(memory)
   const origin = memorySourceDisplay(memory)
   const prompt = textFromParts(memory.input)

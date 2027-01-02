@@ -347,6 +347,8 @@ const ComprehensivePairDetailsItemSchema = z
   .object({
     id: z.string(),
     firestorePairId: z.string().optional(),
+    source: z.string().optional(),
+    sourceContext: z.string().optional(),
     input: z.array(z.any()).optional(),
     output: z.array(z.any()).optional(),
     title: z.string().nullable().optional(),
