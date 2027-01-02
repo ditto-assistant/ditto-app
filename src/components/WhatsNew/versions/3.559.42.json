@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Retry Library files that won't load",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry file previews when your connection is unavailable",
+          "description": "If a Library file can't load, Ditto now explains that it may be a connection issue and offers a Try again button. Offline previews no longer remain stuck on Opening file."
+        }
+      ]
+    },
+    {
+      "title": "Open copied spreadsheets correctly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recognize spreadsheet copies",
+          "description": "Copied spreadsheets now open in the spreadsheet editor instead of as text documents, including copies made before this update."
+        }
+      ]
+    }
+  ]
+}

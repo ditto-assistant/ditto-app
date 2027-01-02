@@ -1,0 +1,39 @@
+{
+  "sections": [
+    {
+      "title": "Keep your work and accounts private",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Isolate desktop coding tasks",
+          "description": "Each coding task now uses its own settings and has more limited access to your computer. Your saved settings stay read-only, and Ditto passes credentials separately from the task environment."
+        },
+        {
+          "type": "improved",
+          "title": "Keep protected browser pages private",
+          "description": "Ditto Browser control and Live View no longer expose protected pages to an agent. Live View skips those pages and continues with the next one."
+        },
+        {
+          "type": "improved",
+          "title": "Keep Obsidian actions inside your vault",
+          "description": "Ditto checks Obsidian commands and their options. It limits paths, including links, to the vault you selected."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep calls and listening with the right account",
+          "description": "Live calls, camera and microphone access, and listening for the wake word now end or stop when an account signs out or another account takes over. Each account can choose whether to enable the wake word."
+        },
+        {
+          "type": "improved",
+          "title": "Separate queued prompts by account",
+          "description": "Ditto caches queued, running, and failed prompts separately for each account in use instead of saving them to the device. Removing or signing out of an account clears its cached prompts without affecting other accounts."
+        },
+        {
+          "type": "improved",
+          "title": "Open notification links in the app",
+          "description": "Opening an alert from a notification now loads it from the inbox for your account. Ditto checks each alert link before storing it and again before opening it, ensuring it leads to a page in the app."
+        }
+      ]
+    }
+  ]
+}

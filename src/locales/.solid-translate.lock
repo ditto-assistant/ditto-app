@@ -33406,6 +33406,374 @@
       "hash": "674c3896d7b50b49",
       "source": "Compaction didn't finish. Ditto will try again later."
     },
+    "Accounts and addresses": {
+      "hash": "9f7468bedcedbc7f",
+      "source": "Accounts and addresses"
+    },
+    "Accounts on your profile": {
+      "hash": "a651a710f7a0f083",
+      "source": "Accounts on your profile"
+    },
+    "Add account or address": {
+      "hash": "a836423315fba26c",
+      "source": "Add account or address"
+    },
+    "Add as unverified": {
+      "hash": "b13f7efff3ec73d5",
+      "source": "Add as unverified"
+    },
+    "Added by you, not proved": {
+      "hash": "487ac01a83420fba",
+      "source": "Added by you, not proved"
+    },
+    "Added to your profile as unverified.": {
+      "hash": "c96f77339fe96d16",
+      "source": "Added to your profile as unverified."
+    },
+    "Address": {
+      "hash": "56ef8f20955f2564",
+      "source": "Address"
+    },
+    "Address verified.": {
+      "hash": "e441201df0c83d84",
+      "source": "Address verified."
+    },
+    "Adds your account as verified. It also becomes a way to sign in to Ditto.": {
+      "hash": "33799680187db2b3",
+      "source": "Adds your account as verified. It also becomes a way to sign in to Ditto."
+    },
+    "Already on your profile": {
+      "hash": "04e579f30e52ef75",
+      "source": "Already on your profile"
+    },
+    "Anyone who sees an address can look up its balance and history.": {
+      "hash": "c7bdbcdb9a049fa3",
+      "source": "Anyone who sees an address can look up its balance and history."
+    },
+    "Bittensor coldkey": {
+      "hash": "a2ec429a9ca4d26c",
+      "source": "Bittensor coldkey"
+    },
+    "Bittensor hotkey": {
+      "hash": "e87ec71f737c7a5d",
+      "source": "Bittensor hotkey"
+    },
+    "Can't be verified yet": {
+      "hash": "bc2933ef1b039818",
+      "source": "Can't be verified yet"
+    },
+    "Change history": {
+      "hash": "964de7c92efed6df",
+      "source": "Change history"
+    },
+    "Change or remove the entry you have.": {
+      "hash": "b7aac57f2edfb5bc",
+      "source": "Change or remove the entry you have."
+    },
+    "Changed {{date}}": {
+      "hash": "1fa05cca9d158985",
+      "source": "Changed {{date}}"
+    },
+    "Changed. It is unverified until you prove it again.": {
+      "hash": "ef33be4c177a1b1b",
+      "source": "Changed. It is unverified until you prove it again."
+    },
+    "Check signature": {
+      "hash": "b37be7e6c948ba8b",
+      "source": "Check signature"
+    },
+    "Check the GitHub username": {
+      "hash": "a46ef1aa5861d8d1",
+      "source": "Check the GitHub username"
+    },
+    "Check the address": {
+      "hash": "b092b174ac2bc2c2",
+      "source": "Check the address"
+    },
+    "Copy {{account}}": {
+      "hash": "4d5585c1c0495bc1",
+      "source": "Copy {{account}}"
+    },
+    "Couldn't add this account": {
+      "hash": "0fbd745a5290fc05",
+      "source": "Couldn't add this account"
+    },
+    "Couldn't change this account": {
+      "hash": "87b5462ab793c01b",
+      "source": "Couldn't change this account"
+    },
+    "Couldn't change who sees this": {
+      "hash": "c6c4fa48bb7105e5",
+      "source": "Couldn't change who sees this"
+    },
+    "Couldn't check your GitHub account": {
+      "hash": "0e4dfc47f766bbf6",
+      "source": "Couldn't check your GitHub account"
+    },
+    "Couldn't load your accounts.": {
+      "hash": "f202f9ce29f637e8",
+      "source": "Couldn't load your accounts."
+    },
+    "Couldn't remove this account": {
+      "hash": "b35910a1558f0ac1",
+      "source": "Couldn't remove this account"
+    },
+    "Couldn't verify this address": {
+      "hash": "c272b53459b44b69",
+      "source": "Couldn't verify this address"
+    },
+    "Couldn't verify your GitHub account": {
+      "hash": "2154914948fdf62a",
+      "source": "Couldn't verify your GitHub account"
+    },
+    "Ditto can't check signatures for this kind of address yet.": {
+      "hash": "6eb574dd6289b538",
+      "source": "Ditto can't check signatures for this kind of address yet."
+    },
+    "Ditto can't verify this kind yet": {
+      "hash": "0f055610ab9c2413",
+      "source": "Ditto can't verify this kind yet"
+    },
+    "Ditto reads your username from GitHub after you sign in.": {
+      "hash": "12e456bc4f0cfe36",
+      "source": "Ditto reads your username from GitHub after you sign in."
+    },
+    "Each message works once, for one hour. Get a new one and sign it.": {
+      "hash": "d21799cb24ff55d7",
+      "source": "Each message works once, for one hour. Get a new one and sign it."
+    },
+    "Enter a username without verifying": {
+      "hash": "fb0d83a37a57959c",
+      "source": "Enter a username without verifying"
+    },
+    "Enter only the username, such as octocat.": {
+      "hash": "c34f232d1f414b93",
+      "source": "Enter only the username, such as octocat."
+    },
+    "Enter the public address. Ditto never needs your seed phrase or private key.": {
+      "hash": "35891e7ed02c57d6",
+      "source": "Enter the public address. Ditto never needs your seed phrase or private key."
+    },
+    "Ethereum / EVM": {
+      "hash": "edc5c7e4be4501ff",
+      "source": "Ethereum / EVM"
+    },
+    "GitHub account verified.": {
+      "hash": "cb4c5d4174b6d839",
+      "source": "GitHub account verified."
+    },
+    "GitHub username": {
+      "hash": "64477e38cfb55c5f",
+      "source": "GitHub username"
+    },
+    "It isn't a valid address for this network. Look for a missing or wrong character.": {
+      "hash": "8728b51e1a3ebb39",
+      "source": "It isn't a valid address for this network. Look for a missing or wrong character."
+    },
+    "Key type": {
+      "hash": "90bb1f8c9745ab7d",
+      "source": "Key type"
+    },
+    "Message to sign": {
+      "hash": "1351934e68754024",
+      "source": "Message to sign"
+    },
+    "Name the network": {
+      "hash": "4fe7f4eff68e6ffa",
+      "source": "Name the network"
+    },
+    "New GitHub username": {
+      "hash": "e9e767c927a1d542",
+      "source": "New GitHub username"
+    },
+    "New address": {
+      "hash": "b71b5df47d4bef1e",
+      "source": "New address"
+    },
+    "No longer on your profile": {
+      "hash": "990bf487dd81b54a",
+      "source": "No longer on your profile"
+    },
+    "Nothing changed.": {
+      "hash": "874ab5c895535572",
+      "source": "Nothing changed."
+    },
+    "Nothing was sent. Ditto never needs your seed phrase or private key. Paste only the signature.": {
+      "hash": "1f325179618fe68b",
+      "source": "Nothing was sent. Ditto never needs your seed phrase or private key. Paste only the signature."
+    },
+    "Or run this with btcli, also offline": {
+      "hash": "d003561077ab7c91",
+      "source": "Or run this with btcli, also offline"
+    },
+    "Other network": {
+      "hash": "d6a1305ecd84b754",
+      "source": "Other network"
+    },
+    "Paste the signature your wallet or btcli gave you.": {
+      "hash": "d61e7a0be446ccee",
+      "source": "Paste the signature your wallet or btcli gave you."
+    },
+    "Proved with a signature": {
+      "hash": "fbf2682a20e3b4e3",
+      "source": "Proved with a signature"
+    },
+    "Proved with your GitHub sign-in": {
+      "hash": "b5263cba4ffb6772",
+      "source": "Proved with your GitHub sign-in"
+    },
+    "Remove an account before you add another.": {
+      "hash": "f42f9e17b15a0a05",
+      "source": "Remove an account before you add another."
+    },
+    "Remove this entry and add the key as a Bittensor hotkey.": {
+      "hash": "c1655adc89fbf10a",
+      "source": "Remove this entry and add the key as a Bittensor hotkey."
+    },
+    "Remove this from your profile?": {
+      "hash": "9eeca6d92e4ed838",
+      "source": "Remove this from your profile?"
+    },
+    "Removed from your profile.": {
+      "hash": "b915d3721adb26ab",
+      "source": "Removed from your profile."
+    },
+    "Save change": {
+      "hash": "cdc7f43504e56a83",
+      "source": "Save change"
+    },
+    "Show on your public profile": {
+      "hash": "d1aa93b5dd30131d",
+      "source": "Show on your public profile"
+    },
+    "Show {{account}} on your public profile": {
+      "hash": "2bbf25f4082515bc",
+      "source": "Show {{account}} on your public profile"
+    },
+    "Sign a one-time message with the key of this address. It makes no transaction and costs nothing. Ditto never asks for your seed phrase or private key.": {
+      "hash": "63d56be0b44f0d43",
+      "source": "Sign a one-time message with the key of this address. It makes no transaction and costs nothing. Ditto never asks for your seed phrase or private key."
+    },
+    "Sign in with GitHub": {
+      "hash": "22f6738880de1034",
+      "source": "Sign in with GitHub"
+    },
+    "Sign in with GitHub first": {
+      "hash": "bd18b9c6b17df495",
+      "source": "Sign in with GitHub first"
+    },
+    "Sign somewhere else": {
+      "hash": "90595579c23b1d63",
+      "source": "Sign somewhere else"
+    },
+    "Sign the exact message shown here with the key of this address, then paste the new signature.": {
+      "hash": "3c8416a75dde6a27",
+      "source": "Sign the exact message shown here with the key of this address, then paste the new signature."
+    },
+    "Sign with browser wallet": {
+      "hash": "3ade0fdc7ab8cbe2",
+      "source": "Sign with browser wallet"
+    },
+    "Switch to the account of this address in your wallet, then try again.": {
+      "hash": "c2567280bff88401",
+      "source": "Switch to the account of this address in your wallet, then try again."
+    },
+    "That looks like a secret key": {
+      "hash": "2383a86b81c154e5",
+      "source": "That looks like a secret key"
+    },
+    "The new one starts as unverified. People who see your profile also see the date it changed.": {
+      "hash": "9dd47d2a9ffef495",
+      "source": "The new one starts as unverified. People who see your profile also see the date it changed."
+    },
+    "This account was removed. Refresh to see what is there now.": {
+      "hash": "7bcde894443fb409",
+      "source": "This account was removed. Refresh to see what is there now."
+    },
+    "This browser has no wallet for this address. Sign the message elsewhere and paste the signature.": {
+      "hash": "bd1cab7da8e63453",
+      "source": "This browser has no wallet for this address. Sign the message elsewhere and paste the signature."
+    },
+    "This key is a hotkey": {
+      "hash": "23433ef97601b98f",
+      "source": "This key is a hotkey"
+    },
+    "This message no longer works": {
+      "hash": "aa17441b5acc211e",
+      "source": "This message no longer works"
+    },
+    "Too many changes": {
+      "hash": "abfa0a85bf903ca3",
+      "source": "Too many changes"
+    },
+    "Unverified": {
+      "hash": "33c8e8de41c3a351",
+      "source": "Unverified"
+    },
+    "Use up to 40 characters.": {
+      "hash": "ccfc35f4705ab4b8",
+      "source": "Use up to 40 characters."
+    },
+    "Verified": {
+      "hash": "4f7838402f37674e",
+      "source": "Verified"
+    },
+    "Verify with GitHub": {
+      "hash": "8130db25eca7b1f3",
+      "source": "Verify with GitHub"
+    },
+    "Works once, until {{time}}.": {
+      "hash": "97b1791a6b0407ca",
+      "source": "Works once, until {{time}}."
+    },
+    "Your GitHub account and wallet addresses. Anyone can claim an address, so Verified appears only after you prove that it is yours. Changes here save right away.": {
+      "hash": "b75f57625a1741a3",
+      "source": "Your GitHub account and wallet addresses. Anyone can claim an address, so Verified appears only after you prove that it is yours. Changes here save right away."
+    },
+    "Your profile is full": {
+      "hash": "ee2c292cfdcb11cd",
+      "source": "Your profile is full"
+    },
+    "Your signature is fine. Try again in a few minutes with the same one.": {
+      "hash": "c91b63ad76463f3e",
+      "source": "Your signature is fine. Try again in a few minutes with the same one."
+    },
+    "Your wallet has another address open": {
+      "hash": "3402b57df5cfbfe2",
+      "source": "Your wallet has another address open"
+    },
+    "sr25519 (usual)": {
+      "hash": "84633ac1a079d6fb",
+      "source": "sr25519 (usual)"
+    },
+    "{{account}} added: {{value}}": {
+      "hash": "8b7af11f8b654f84",
+      "source": "{{account}} added: {{value}}"
+    },
+    "{{account}} changed from {{previous}} to {{value}}": {
+      "hash": "359434ba2e4c5faf",
+      "source": "{{account}} changed from {{previous}} to {{value}}"
+    },
+    "{{account}} made private: {{value}}": {
+      "hash": "ddc0dbcf1ce9dbde",
+      "source": "{{account}} made private: {{value}}"
+    },
+    "{{account}} made public: {{value}}": {
+      "hash": "fd16731b1cfcbdc4",
+      "source": "{{account}} made public: {{value}}"
+    },
+    "{{account}} no longer verified: {{value}}": {
+      "hash": "a5f191279ed33bda",
+      "source": "{{account}} no longer verified: {{value}}"
+    },
+    "{{account}} removed: {{value}}": {
+      "hash": "62dfe7ac9623396f",
+      "source": "{{account}} removed: {{value}}"
+    },
+    "{{account}} verified: {{value}}": {
+      "hash": "c0701494f315ca17",
+      "source": "{{account}} verified: {{value}}"
+    },
     "Company access couldn't be checked.": {
       "hash": "54b0e3cc5c0dd3df",
       "source": "Company access couldn't be checked."
@@ -100026,373 +100394,201 @@
       "hash": "b0069d39208814a6",
       "source": "Keep agent name suggestions current"
     },
-    "Accounts and addresses": {
-      "hash": "9f7468bedcedbc7f",
-      "source": "Accounts and addresses"
-    },
-    "Accounts on your profile": {
-      "hash": "a651a710f7a0f083",
-      "source": "Accounts on your profile"
-    },
-    "Add account or address": {
-      "hash": "a836423315fba26c",
-      "source": "Add account or address"
-    },
-    "Add as unverified": {
-      "hash": "b13f7efff3ec73d5",
-      "source": "Add as unverified"
-    },
-    "Added by you, not proved": {
-      "hash": "487ac01a83420fba",
-      "source": "Added by you, not proved"
-    },
-    "Added to your profile as unverified.": {
-      "hash": "c96f77339fe96d16",
-      "source": "Added to your profile as unverified."
-    },
-    "Address": {
-      "hash": "56ef8f20955f2564",
-      "source": "Address"
-    },
-    "Address verified.": {
-      "hash": "e441201df0c83d84",
-      "source": "Address verified."
-    },
-    "Adds your account as verified. It also becomes a way to sign in to Ditto.": {
-      "hash": "33799680187db2b3",
-      "source": "Adds your account as verified. It also becomes a way to sign in to Ditto."
-    },
-    "Already on your profile": {
-      "hash": "04e579f30e52ef75",
-      "source": "Already on your profile"
-    },
-    "Anyone who sees an address can look up its balance and history.": {
-      "hash": "c7bdbcdb9a049fa3",
-      "source": "Anyone who sees an address can look up its balance and history."
-    },
-    "Bittensor coldkey": {
-      "hash": "a2ec429a9ca4d26c",
-      "source": "Bittensor coldkey"
-    },
-    "Bittensor hotkey": {
-      "hash": "e87ec71f737c7a5d",
-      "source": "Bittensor hotkey"
-    },
-    "Can't be verified yet": {
-      "hash": "bc2933ef1b039818",
-      "source": "Can't be verified yet"
-    },
-    "Change history": {
-      "hash": "964de7c92efed6df",
-      "source": "Change history"
-    },
-    "Change or remove the entry you have.": {
-      "hash": "b7aac57f2edfb5bc",
-      "source": "Change or remove the entry you have."
-    },
-    "Changed {{date}}": {
-      "hash": "1fa05cca9d158985",
-      "source": "Changed {{date}}"
-    },
-    "Changed. It is unverified until you prove it again.": {
-      "hash": "ef33be4c177a1b1b",
-      "source": "Changed. It is unverified until you prove it again."
-    },
-    "Check signature": {
-      "hash": "b37be7e6c948ba8b",
-      "source": "Check signature"
-    },
-    "Check the GitHub username": {
-      "hash": "a46ef1aa5861d8d1",
-      "source": "Check the GitHub username"
-    },
-    "Check the address": {
-      "hash": "b092b174ac2bc2c2",
-      "source": "Check the address"
-    },
-    "Copy {{account}}": {
-      "hash": "4d5585c1c0495bc1",
-      "source": "Copy {{account}}"
-    },
-    "Couldn't add this account": {
-      "hash": "0fbd745a5290fc05",
-      "source": "Couldn't add this account"
-    },
-    "Couldn't change this account": {
-      "hash": "87b5462ab793c01b",
-      "source": "Couldn't change this account"
-    },
-    "Couldn't change who sees this": {
-      "hash": "c6c4fa48bb7105e5",
-      "source": "Couldn't change who sees this"
-    },
-    "Couldn't check your GitHub account": {
-      "hash": "0e4dfc47f766bbf6",
-      "source": "Couldn't check your GitHub account"
-    },
-    "Couldn't load your accounts.": {
-      "hash": "f202f9ce29f637e8",
-      "source": "Couldn't load your accounts."
-    },
-    "Couldn't remove this account": {
-      "hash": "b35910a1558f0ac1",
-      "source": "Couldn't remove this account"
-    },
-    "Couldn't verify this address": {
-      "hash": "c272b53459b44b69",
-      "source": "Couldn't verify this address"
-    },
-    "Couldn't verify your GitHub account": {
-      "hash": "2154914948fdf62a",
-      "source": "Couldn't verify your GitHub account"
-    },
-    "Ditto can't check signatures for this kind of address yet.": {
-      "hash": "6eb574dd6289b538",
-      "source": "Ditto can't check signatures for this kind of address yet."
-    },
-    "Ditto can't verify this kind yet": {
-      "hash": "0f055610ab9c2413",
-      "source": "Ditto can't verify this kind yet"
-    },
-    "Ditto reads your username from GitHub after you sign in.": {
-      "hash": "12e456bc4f0cfe36",
-      "source": "Ditto reads your username from GitHub after you sign in."
-    },
-    "Each message works once, for one hour. Get a new one and sign it.": {
-      "hash": "d21799cb24ff55d7",
-      "source": "Each message works once, for one hour. Get a new one and sign it."
-    },
-    "Enter a username without verifying": {
-      "hash": "fb0d83a37a57959c",
-      "source": "Enter a username without verifying"
-    },
-    "Enter only the username, such as octocat.": {
-      "hash": "c34f232d1f414b93",
-      "source": "Enter only the username, such as octocat."
-    },
-    "Enter the public address. Ditto never needs your seed phrase or private key.": {
-      "hash": "35891e7ed02c57d6",
-      "source": "Enter the public address. Ditto never needs your seed phrase or private key."
-    },
-    "Ethereum / EVM": {
-      "hash": "edc5c7e4be4501ff",
-      "source": "Ethereum / EVM"
-    },
-    "GitHub account verified.": {
-      "hash": "cb4c5d4174b6d839",
-      "source": "GitHub account verified."
-    },
-    "GitHub username": {
-      "hash": "64477e38cfb55c5f",
-      "source": "GitHub username"
-    },
-    "It isn't a valid address for this network. Look for a missing or wrong character.": {
-      "hash": "8728b51e1a3ebb39",
-      "source": "It isn't a valid address for this network. Look for a missing or wrong character."
-    },
-    "Key type": {
-      "hash": "90bb1f8c9745ab7d",
-      "source": "Key type"
-    },
-    "Message to sign": {
-      "hash": "1351934e68754024",
-      "source": "Message to sign"
-    },
-    "Name the network": {
-      "hash": "4fe7f4eff68e6ffa",
-      "source": "Name the network"
-    },
-    "New GitHub username": {
-      "hash": "e9e767c927a1d542",
-      "source": "New GitHub username"
-    },
-    "New address": {
-      "hash": "b71b5df47d4bef1e",
-      "source": "New address"
-    },
-    "No longer on your profile": {
-      "hash": "990bf487dd81b54a",
-      "source": "No longer on your profile"
-    },
-    "Nothing changed.": {
-      "hash": "874ab5c895535572",
-      "source": "Nothing changed."
-    },
-    "Nothing was sent. Ditto never needs your seed phrase or private key. Paste only the signature.": {
-      "hash": "1f325179618fe68b",
-      "source": "Nothing was sent. Ditto never needs your seed phrase or private key. Paste only the signature."
-    },
-    "Or run this with btcli, also offline": {
-      "hash": "d003561077ab7c91",
-      "source": "Or run this with btcli, also offline"
-    },
-    "Other network": {
-      "hash": "d6a1305ecd84b754",
-      "source": "Other network"
-    },
-    "Paste the signature your wallet or btcli gave you.": {
-      "hash": "d61e7a0be446ccee",
-      "source": "Paste the signature your wallet or btcli gave you."
-    },
-    "Proved with a signature": {
-      "hash": "fbf2682a20e3b4e3",
-      "source": "Proved with a signature"
-    },
-    "Proved with your GitHub sign-in": {
-      "hash": "b5263cba4ffb6772",
-      "source": "Proved with your GitHub sign-in"
-    },
-    "Remove an account before you add another.": {
-      "hash": "f42f9e17b15a0a05",
-      "source": "Remove an account before you add another."
-    },
-    "Remove this entry and add the key as a Bittensor hotkey.": {
-      "hash": "c1655adc89fbf10a",
-      "source": "Remove this entry and add the key as a Bittensor hotkey."
-    },
-    "Remove this from your profile?": {
-      "hash": "9eeca6d92e4ed838",
-      "source": "Remove this from your profile?"
-    },
-    "Removed from your profile.": {
-      "hash": "b915d3721adb26ab",
-      "source": "Removed from your profile."
-    },
-    "Save change": {
-      "hash": "cdc7f43504e56a83",
-      "source": "Save change"
-    },
-    "Show on your public profile": {
-      "hash": "d1aa93b5dd30131d",
-      "source": "Show on your public profile"
-    },
-    "Show {{account}} on your public profile": {
-      "hash": "2bbf25f4082515bc",
-      "source": "Show {{account}} on your public profile"
-    },
-    "Sign a one-time message with the key of this address. It makes no transaction and costs nothing. Ditto never asks for your seed phrase or private key.": {
-      "hash": "63d56be0b44f0d43",
-      "source": "Sign a one-time message with the key of this address. It makes no transaction and costs nothing. Ditto never asks for your seed phrase or private key."
-    },
-    "Sign in with GitHub": {
-      "hash": "22f6738880de1034",
-      "source": "Sign in with GitHub"
-    },
-    "Sign in with GitHub first": {
-      "hash": "bd18b9c6b17df495",
-      "source": "Sign in with GitHub first"
-    },
-    "Sign somewhere else": {
-      "hash": "90595579c23b1d63",
-      "source": "Sign somewhere else"
-    },
-    "Sign the exact message shown here with the key of this address, then paste the new signature.": {
-      "hash": "3c8416a75dde6a27",
-      "source": "Sign the exact message shown here with the key of this address, then paste the new signature."
-    },
-    "Sign with browser wallet": {
-      "hash": "3ade0fdc7ab8cbe2",
-      "source": "Sign with browser wallet"
-    },
-    "Switch to the account of this address in your wallet, then try again.": {
-      "hash": "c2567280bff88401",
-      "source": "Switch to the account of this address in your wallet, then try again."
-    },
-    "That looks like a secret key": {
-      "hash": "2383a86b81c154e5",
-      "source": "That looks like a secret key"
-    },
-    "The new one starts as unverified. People who see your profile also see the date it changed.": {
-      "hash": "9dd47d2a9ffef495",
-      "source": "The new one starts as unverified. People who see your profile also see the date it changed."
-    },
-    "This account was removed. Refresh to see what is there now.": {
-      "hash": "7bcde894443fb409",
-      "source": "This account was removed. Refresh to see what is there now."
-    },
-    "This browser has no wallet for this address. Sign the message elsewhere and paste the signature.": {
-      "hash": "bd1cab7da8e63453",
-      "source": "This browser has no wallet for this address. Sign the message elsewhere and paste the signature."
-    },
-    "This key is a hotkey": {
-      "hash": "23433ef97601b98f",
-      "source": "This key is a hotkey"
-    },
-    "This message no longer works": {
-      "hash": "aa17441b5acc211e",
-      "source": "This message no longer works"
-    },
-    "Too many changes": {
-      "hash": "abfa0a85bf903ca3",
-      "source": "Too many changes"
-    },
-    "Unverified": {
-      "hash": "33c8e8de41c3a351",
-      "source": "Unverified"
-    },
-    "Use up to 40 characters.": {
-      "hash": "ccfc35f4705ab4b8",
-      "source": "Use up to 40 characters."
-    },
-    "Verified": {
-      "hash": "4f7838402f37674e",
-      "source": "Verified"
-    },
-    "Verify with GitHub": {
-      "hash": "8130db25eca7b1f3",
-      "source": "Verify with GitHub"
-    },
-    "Works once, until {{time}}.": {
-      "hash": "97b1791a6b0407ca",
-      "source": "Works once, until {{time}}."
-    },
-    "Your GitHub account and wallet addresses. Anyone can claim an address, so Verified appears only after you prove that it is yours. Changes here save right away.": {
-      "hash": "b75f57625a1741a3",
-      "source": "Your GitHub account and wallet addresses. Anyone can claim an address, so Verified appears only after you prove that it is yours. Changes here save right away."
-    },
-    "Your profile is full": {
-      "hash": "ee2c292cfdcb11cd",
-      "source": "Your profile is full"
-    },
-    "Your signature is fine. Try again in a few minutes with the same one.": {
-      "hash": "c91b63ad76463f3e",
-      "source": "Your signature is fine. Try again in a few minutes with the same one."
-    },
-    "Your wallet has another address open": {
-      "hash": "3402b57df5cfbfe2",
-      "source": "Your wallet has another address open"
-    },
-    "sr25519 (usual)": {
-      "hash": "84633ac1a079d6fb",
-      "source": "sr25519 (usual)"
-    },
-    "{{account}} added: {{value}}": {
-      "hash": "8b7af11f8b654f84",
-      "source": "{{account}} added: {{value}}"
-    },
-    "{{account}} changed from {{previous}} to {{value}}": {
-      "hash": "359434ba2e4c5faf",
-      "source": "{{account}} changed from {{previous}} to {{value}}"
-    },
-    "{{account}} made private: {{value}}": {
-      "hash": "ddc0dbcf1ce9dbde",
-      "source": "{{account}} made private: {{value}}"
-    },
-    "{{account}} made public: {{value}}": {
-      "hash": "fd16731b1cfcbdc4",
-      "source": "{{account}} made public: {{value}}"
-    },
-    "{{account}} no longer verified: {{value}}": {
-      "hash": "a5f191279ed33bda",
-      "source": "{{account}} no longer verified: {{value}}"
-    },
-    "{{account}} removed: {{value}}": {
-      "hash": "62dfe7ac9623396f",
-      "source": "{{account}} removed: {{value}}"
-    },
-    "{{account}} verified: {{value}}": {
-      "hash": "c0701494f315ca17",
-      "source": "{{account}} verified: {{value}}"
+    "After retrying an agent memory action with the keyboard, focus now returns to search so you can continue navigating results.": {
+      "source": "After retrying an agent memory action with the keyboard, focus now returns to search so you can continue navigating results.",
+      "hash": "9463776d37579e29"
+    },
+    "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats.": {
+      "source": "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats.",
+      "hash": "f9b317172cd145e1"
+    },
+    "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly.": {
+      "source": "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly.",
+      "hash": "b191e9311df9ea4d"
+    },
+    "Chat history search no longer lists Ditto's main chat twice. Searching for its stored name finds the same chat, and in a Space, its result opens that Space's main chat.": {
+      "source": "Chat history search no longer lists Ditto's main chat twice. Searching for its stored name finds the same chat, and in a Space, its result opens that Space's main chat.",
+      "hash": "5265d8995dd64e85"
+    },
+    "Ditto Browser control and Live View no longer expose protected pages to an agent. Live View skips those pages and continues with the next one.": {
+      "source": "Ditto Browser control and Live View no longer expose protected pages to an agent. Live View skips those pages and continues with the next one.",
+      "hash": "9d021d4c800014f0"
+    },
+    "Ditto caches queued, running, and failed prompts separately for each account in use instead of saving them to the device. Removing or signing out of an account clears its cached prompts without affecting other accounts.": {
+      "source": "Ditto caches queued, running, and failed prompts separately for each account in use instead of saving them to the device. Removing or signing out of an account clears its cached prompts without affecting other accounts.",
+      "hash": "1228e9ccdddb8941"
+    },
+    "Ditto checks Obsidian commands and their options. It limits paths, including links, to the vault you selected.": {
+      "source": "Ditto checks Obsidian commands and their options. It limits paths, including links, to the vault you selected.",
+      "hash": "6b5ba5242aac0bf7"
+    },
+    "Each coding task now uses its own settings and has more limited access to your computer. Your saved settings stay read-only, and Ditto passes credentials separately from the task environment.": {
+      "source": "Each coding task now uses its own settings and has more limited access to your computer. Your saved settings stay read-only, and Ditto passes credentials separately from the task environment.",
+      "hash": "a521edfe53c6f004"
+    },
+    "Find agents when merging": {
+      "source": "Find agents when merging",
+      "hash": "9fd7cde1507b5bff"
+    },
+    "Find the main chat in history search": {
+      "source": "Find the main chat in history search",
+      "hash": "f04a6b1bbb175eac"
+    },
+    "Find your agents more easily": {
+      "source": "Find your agents more easily",
+      "hash": "963daf300137ea5c"
+    },
+    "Get a suggested name when copying a file": {
+      "source": "Get a suggested name when copying a file",
+      "hash": "02e638003100db8e"
+    },
+    "Get clearer spreadsheet error messages": {
+      "source": "Get clearer spreadsheet error messages",
+      "hash": "7d0b9b3080279a93"
+    },
+    "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations.": {
+      "source": "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations.",
+      "hash": "997cb2efc1477f2b"
+    },
+    "Holding Enter on an agent memory control no longer causes it to toggle repeatedly.": {
+      "source": "Holding Enter on an agent memory control no longer causes it to toggle repeatedly.",
+      "hash": "341275245faf06b5"
+    },
+    "Isolate desktop coding tasks": {
+      "source": "Isolate desktop coding tasks",
+      "hash": "85ee050141a5d504"
+    },
+    "Keep calls and listening with the right account": {
+      "source": "Keep calls and listening with the right account",
+      "hash": "a0a30f0ed658c9ab"
+    },
+    "Keep memory controls steady": {
+      "source": "Keep memory controls steady",
+      "hash": "da10417fccee7c07"
+    },
+    "Keep Obsidian actions inside your vault": {
+      "source": "Keep Obsidian actions inside your vault",
+      "hash": "495faff44ff7b3e9"
+    },
+    "Keep protected browser pages private": {
+      "source": "Keep protected browser pages private",
+      "hash": "2e0f0edf210968a4"
+    },
+    "Keep recovery actions easy to use": {
+      "source": "Keep recovery actions easy to use",
+      "hash": "2ace01b8ad245e34"
+    },
+    "Keep recovery buttons at their intended size": {
+      "source": "Keep recovery buttons at their intended size",
+      "hash": "f56dc5f8ee4e7022"
+    },
+    "Keep your place when retrying a memory action": {
+      "source": "Keep your place when retrying a memory action",
+      "hash": "651caa6e6adbf58d"
+    },
+    "Keep your work and accounts private": {
+      "source": "Keep your work and accounts private",
+      "hash": "b26b59fd1da2cedd"
+    },
+    "Live calls, camera and microphone access, and listening for the wake word now end or stop when an account signs out or another account takes over. Each account can choose whether to enable the wake word.": {
+      "source": "Live calls, camera and microphone access, and listening for the wake word now end or stop when an account signs out or another account takes over. Each account can choose whether to enable the wake word.",
+      "hash": "125d467989e0f220"
+    },
+    "Make file actions easier": {
+      "source": "Make file actions easier",
+      "hash": "7582b72ea4688836"
+    },
+    "Navigate custom chat sections reliably": {
+      "source": "Navigate custom chat sections reliably",
+      "hash": "96c3e7a16af5ac6d"
+    },
+    "Open notification links in the app": {
+      "source": "Open notification links in the app",
+      "hash": "191c4d3638529896"
+    },
+    "Opening an alert from a notification now loads it from the inbox for your account. Ditto checks each alert link before storing it and again before opening it, ensuring it leads to a page in the app.": {
+      "source": "Opening an alert from a notification now loads it from the inbox for your account. Ditto checks each alert link before storing it and again before opening it, ensuring it leads to a page in the app.",
+      "hash": "b6d0d59c580c1e88"
+    },
+    "Prevent repeated chat activation from a held key": {
+      "source": "Prevent repeated chat activation from a held key",
+      "hash": "650718bbc41b257d"
+    },
+    "Restore archived agents right away": {
+      "source": "Restore archived agents right away",
+      "hash": "cdf559888678817e"
+    },
+    "Return to memory search after a keyboard retry": {
+      "source": "Return to memory search after a keyboard retry",
+      "hash": "31dde5d59be311cb"
+    },
+    "Saving, opening, importing, and downloading spreadsheets now show clear messages instead of browser or server text. If your connection drops during a save, the message tells you to check it; export errors also explain why Ditto couldn't safely export the file.": {
+      "source": "Saving, opening, importing, and downloading spreadsheets now show clear messages instead of browser or server text. If your connection drops during a save, the message tells you to check it; export errors also explain why Ditto couldn't safely export the file.",
+      "hash": "ccb2adb4746d220f"
+    },
+    "Search for agents by their displayed name": {
+      "source": "Search for agents by their displayed name",
+      "hash": "922624e10e6b3c7e"
+    },
+    "Separate queued prompts by account": {
+      "source": "Separate queued prompts by account",
+      "hash": "c8fc808febb618cc"
+    },
+    "Show the main chat only once": {
+      "source": "Show the main chat only once",
+      "hash": "554f73945425bdfd"
+    },
+    "Show unarchived agents in the sidebar": {
+      "source": "Show unarchived agents in the sidebar",
+      "hash": "ffb60018d1db87f4"
+    },
+    "Show your agents in pickers": {
+      "source": "Show your agents in pickers",
+      "hash": "8c464a4cffb86929"
+    },
+    "The agent merge search now finds Ditto using the name shown in the app, so you can locate it even when that differs from its internal name.": {
+      "source": "The agent merge search now finds Ditto using the name shown in the app, so you can locate it even when that differs from its internal name.",
+      "hash": "fee4fd38606c19fe"
+    },
+    "Understand spreadsheet issues": {
+      "source": "Understand spreadsheet issues",
+      "hash": "bc6478f20b314234"
+    },
+    "Use Enter without toggling memory controls repeatedly": {
+      "source": "Use Enter without toggling memory controls repeatedly",
+      "hash": "de1bd1274eb6a2f4"
+    },
+    "When you make a copy, Ditto now suggests the first available name. If a name is already taken, the message explains that for copies, moves, and renames.": {
+      "source": "When you make a copy, Ditto now suggests the first available name. If a name is already taken, the message explains that for copies, moves, and renames.",
+      "hash": "d0fe4c1cdcf5eae7"
+    },
+    "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload.": {
+      "source": "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload.",
+      "hash": "4c54116635f3b1bc"
+    },
+    "Copied spreadsheets now open in the spreadsheet editor instead of as text documents, including copies made before this update.": {
+      "hash": "079c377df44e90d2",
+      "source": "Copied spreadsheets now open in the spreadsheet editor instead of as text documents, including copies made before this update."
+    },
+    "If a Library file can't load, Ditto now explains that it may be a connection issue and offers a Try again button. Offline previews no longer remain stuck on Opening file.": {
+      "hash": "bdc750927edae0ef",
+      "source": "If a Library file can't load, Ditto now explains that it may be a connection issue and offers a Try again button. Offline previews no longer remain stuck on Opening file."
+    },
+    "Open copied spreadsheets correctly": {
+      "hash": "d17bdcad0ddd75dc",
+      "source": "Open copied spreadsheets correctly"
+    },
+    "Recognize spreadsheet copies": {
+      "hash": "85d3712584e7854e",
+      "source": "Recognize spreadsheet copies"
+    },
+    "Retry file previews when your connection is unavailable": {
+      "hash": "709aefb841c52816",
+      "source": "Retry file previews when your connection is unavailable"
+    },
+    "Retry Library files that won't load": {
+      "hash": "0785614121f0c2dc",
+      "source": "Retry Library files that won't load"
     }
   }
 }

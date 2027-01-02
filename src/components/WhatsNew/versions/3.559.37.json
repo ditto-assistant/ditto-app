@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand spreadsheet issues",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer spreadsheet error messages",
+          "description": "Saving, opening, importing, and downloading spreadsheets now show clear messages instead of browser or server text. If your connection drops during a save, the message tells you to check it; export errors also explain why Ditto couldn't safely export the file."
+        }
+      ]
+    }
+  ]
+}

@@ -74,6 +74,10 @@ export const MergeAgentsDialog: Component<{
     searchable() && (term() !== search.settledQuery() || search.isPending())
   const shownName = (agent: ChatAgent) =>
     chatAgentDisplayName(agent, t(msg("Ditto")), t(msg("Untitled agent")))
+  // Include the source when generating suffixes, just as the unfiltered list does.
+  const directoryLabels = createMemo(() =>
+    agentDisplayLabels([props.agent, ...props.candidates], shownName)
+  )
   const matches = createMemo(() => {
     if (!searchable()) return props.candidates
     if (searching()) return []
@@ -82,12 +86,13 @@ export const MergeAgentsDialog: Component<{
     // keeps its error and "Try again" instead of a partial list.
     const found = search.agents()
     const foundIds = new Set(found.map((agent) => agent.id))
+    const needle = term().toLowerCase()
     const named = search.isError()
       ? []
       : props.candidates.filter(
           (agent) =>
             !foundIds.has(agent.id) &&
-            shownName(agent).toLowerCase().includes(term().toLowerCase())
+            directoryLabels().get(agent.id)?.toLowerCase().includes(needle)
         )
     return mergeCandidates(
       [...found, ...named],
