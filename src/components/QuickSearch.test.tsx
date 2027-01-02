@@ -992,7 +992,7 @@ describe("QuickSearch keyboard navigation", () => {
       })
       await openPicker()
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "Couldn't load more agents. Try again."
+        "Couldn't load your agents."
       )
       fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
       expect(await screen.findByText("Computer")).toBeVisible()

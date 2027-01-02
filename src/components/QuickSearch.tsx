@@ -1747,7 +1747,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                     class="px-4 pt-2 text-center text-xs text-muted-foreground"
                     role="alert"
                   >
-                    <T>Couldn't load more agents. Try again.</T>
+                    <T>Couldn't load your agents.</T>
                   </p>
                 </Show>
                 <Show when={canLoadMoreAgents()}>
