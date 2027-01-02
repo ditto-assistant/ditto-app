@@ -198,7 +198,11 @@ export default function SpaceRecovery(props: {
           <p role="alert" class="text-destructive">
             {failure()}
           </p>
-          <Button variant="outline" onClick={() => void load(true)}>
+          <Button
+            class="justify-self-start"
+            variant="outline"
+            onClick={() => void load(true)}
+          >
             <T>Refresh</T>
           </Button>
         </Show>
@@ -257,7 +261,11 @@ export default function SpaceRecovery(props: {
                 </p>
               </Show>
               <Show when={more() && !loading() && !failure()}>
-                <Button variant="outline" onClick={() => void load(false)}>
+                <Button
+                  class="justify-self-start"
+                  variant="outline"
+                  onClick={() => void load(false)}
+                >
                   <T>Load more</T>
                 </Button>
               </Show>
