@@ -241,12 +241,12 @@
 
 .bot-thread:has(.thread-row-pin-error) > .thread-row-menu {
   top: 2px;
-  transform: none;
+  translate: none;
 }
 
 .bot-threads .bot-thread:has(.thread-row-pin-error) > .thread-row-menu {
   top: 8px;
-  transform: none;
+  translate: none;
 }
 
 .bot-row__line:hover,
