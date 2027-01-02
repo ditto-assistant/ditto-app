@@ -1,3 +1,4 @@
+import { getAPIBaseURL } from "@/firebaseConfig"
 import {
   createEffect,
   createMemo,
@@ -1137,8 +1138,7 @@ export default function BrowserSurface() {
   const iframeAllow = () => {
     const origins = new Set<string>(["https://www.browserbase.com"])
     try {
-      const apiOrigin = new URL(browserViewURL("/"), window.location.origin)
-        .origin
+      const apiOrigin = new URL(getAPIBaseURL(), window.location.origin).origin
       if (apiOrigin) origins.add(apiOrigin)
     } catch {
       // Ignore relative paths in non-browser tests.
