@@ -73706,6 +73706,18 @@
       "hash": "9639ac59e9a86569",
       "source": "This chat app's sending permission decides these sends, so Always allow isn't available. Change the permission in Settings instead."
     },
+    "This chat was deleted or moved, so it can't get messages.": {
+      "hash": "60fc65986091deb3",
+      "source": "This chat was deleted or moved, so it can't get messages."
+    },
+    "This chat was deleted, so it can't get messages.": {
+      "hash": "8f99a5cfaeeb5e67",
+      "source": "This chat was deleted, so it can't get messages."
+    },
+    "This chat was deleted, so your message wasn't sent.": {
+      "hash": "5c8e6d3b54cd91c5",
+      "source": "This chat was deleted, so your message wasn't sent."
+    },
     "This computer": {
       "hash": "26f9f95a152ffb42",
       "source": "This computer"
@@ -92966,6 +92978,14 @@
       "hash": "ba48aca5f83428bc",
       "source": "This agent can't be handed over right now"
     },
+    "This agent was deleted, so it can't get messages.": {
+      "hash": "f8cbc1ae657ea35a",
+      "source": "This agent was deleted, so it can't get messages."
+    },
+    "This agent was deleted, so your message wasn't sent.": {
+      "hash": "aec5dc4e72620400",
+      "source": "This agent was deleted, so your message wasn't sent."
+    },
     "Handing an agent to another person isn't possible at the moment. Nothing was changed.": {
       "hash": "58c7373160327add",
       "source": "Handing an agent to another person isn't possible at the moment. Nothing was changed."
@@ -97785,6 +97805,10 @@
     "Copy your Personal Space conversations and current facts into your vault. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": {
       "hash": "b2db6fc09a750dc7",
       "source": "Copy your Personal Space conversations and current facts into your vault. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories."
+    },
+    "Copy your unsent message before dismissing this.": {
+      "hash": "82855268593d8b19",
+      "source": "Copy your unsent message before dismissing this."
     },
     "Couldn't unlock your vault": {
       "hash": "fc806d1abbe99c69",

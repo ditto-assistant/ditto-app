@@ -91,6 +91,8 @@ import {
 import { sharedChatAgent } from "@/components/threads/sharedChatAgent"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { noteUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
+import { readLocalDraft } from "@/lib/composerDrafts"
+import { deletedChat, markChatDeleted } from "@/lib/deletedChats"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
@@ -757,6 +759,27 @@ export function ThreadProvider(props: {
     }
   }
 
+  /**
+   * An open chat that is gone, but has unsent text: leaving it would take the
+   * text off the screen, with no chat in the sidebar to get back to it. The
+   * composer says what happened and offers Copy instead (DITTO-5440).
+   */
+  const keepForUnsentText = (id: string): boolean => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return false
+    if (deletedChat(uid, kgID, id)) return true
+    const draft = readLocalDraft({
+      accountVersion: accountScopedStateVersion(),
+      uid,
+      agentID: id,
+      kgID,
+    })
+    if (!draft?.prompt.trim()) return false
+    markChatDeleted(uid, kgID, id, "unknown")
+    return true
+  }
+
   // The selected item lookup is the one request that asks the server whether
   // an unloaded selection exists in this workspace. A 404/403 there (a link to
   // a deleted chat, an id from another space or account) means every surface
@@ -781,6 +804,13 @@ export function ThreadProvider(props: {
     (unreadable) => {
       if (!unreadable || activeThreadId() !== unreadable.id) return
       if (loadedLaneSessionById(unreadable.id)) return
+      if (
+        hasErrorStatus(unreadable.error, 404) &&
+        keepForUnsentText(unreadable.id)
+      ) {
+        noteUnreadableThreadReported(unreadable.id)
+        return
+      }
       const origin = selectionOrigin
       setActiveThreadId(null)
       // A selection resolved from ANOTHER space's data (DITTO-2802: Main read

@@ -18,6 +18,7 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
+import { forgetDeletedChat } from "@/lib/deletedChats"
 import { TranslationProvider } from "solid-translate"
 import { requestRetryReply } from "@/lib/retryReply"
 import {
@@ -14319,6 +14320,52 @@ describe("SendMessage", () => {
         })
         expect(mockSetMessage).toHaveBeenLastCalledWith("My answer")
       })
+
+      it.each([
+        ["agent_deleted", "This agent was deleted, so it can't get messages."],
+        ["chat_deleted", "This chat was deleted, so it can't get messages."],
+      ])(
+        "keeps the text and says why when the server answers %s",
+        async (code, reason) => {
+          mockActiveThreadId[1]("gone-thread")
+          mockCommandProtocolEnabled[1](true)
+          mockMessage[1]("Plan my long run")
+          mockSocketExecuteCommand.mockRejectedValueOnce(
+            new ChatCommandError({
+              type: "command.nack",
+              code,
+              error: "refused",
+              retryable: false,
+            } as ChatSocketEvent)
+          )
+          try {
+            renderSendMessage()
+            fireEvent.click(screen.getByLabelText("Send message"))
+
+            const notice = await screen.findByTestId("composer-deleted-chat")
+            expect(notice).toHaveTextContent(reason)
+            expect(mockSetMessage).toHaveBeenLastCalledWith("Plan my long run")
+            expect(
+              within(notice).getByRole("button", { name: "Copy" })
+            ).toBeInTheDocument()
+
+            mockSetActiveThreadId.mockClear()
+            fireEvent.click(
+              within(notice).getByRole("button", { name: "Dismiss" })
+            )
+            flush()
+            expect(mockSetMessage).toHaveBeenLastCalledWith("")
+            expect(mockSetActiveThreadId).toHaveBeenCalledWith(null)
+            expect(screen.queryByTestId("composer-deleted-chat")).toBeNull()
+            // Coming back to the chat starts over.
+            mockActiveThreadId[1]("gone-thread")
+            flush()
+            expect(screen.queryByTestId("composer-deleted-chat")).toBeNull()
+          } finally {
+            forgetDeletedChat("test-user-123", "", "gone-thread")
+          }
+        }
+      )
 
       it("still says unsent at once, and restores the draft, for a definitive rejection", async () => {
         mockCommandProtocolEnabled[1](true)
