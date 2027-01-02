@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Browse skills and recent files",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read skill list statuses in your language",
+          "description": "The Skills window now translates its skill list and disabled status, making it easier to browse skills in your selected language."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep recent files in Suggested while sorting",
+          "description": "Recent files now remain in Suggested when you sort the Library by name or size."
+        }
+      ]
+    }
+  ]
+}
