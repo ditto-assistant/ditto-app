@@ -101041,6 +101041,66 @@
     "Use Try it with confidence": {
       "hash": "d5808923b2c687c3",
       "source": "Use Try it with confidence"
+    },
+    "After retrying a Move agent action, holding Enter no longer triggers a destination choice unexpectedly.": {
+      "source": "After retrying a Move agent action, holding Enter no longer triggers a destination choice unexpectedly.",
+      "hash": "d3cf208e142a9d4d"
+    },
+    "Device approval now shows what a code is for before you approve it, and linking an account requires entering its code. Ditto also checks redirects and local file locations before following them, keeping vault links and model files within their allowed locations.": {
+      "source": "Device approval now shows what a code is for before you approve it, and linking an account requires entering its code. Ditto also checks redirects and local file locations before following them, keeping vault links and model files within their allowed locations.",
+      "hash": "acd9e1403780b95b"
+    },
+    "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place.": {
+      "source": "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place.",
+      "hash": "764f64c226e440e9"
+    },
+    "Keep Move agent retries on track": {
+      "source": "Keep Move agent retries on track",
+      "hash": "0f5071c445b702ec"
+    },
+    "Keep your place when referrals reload": {
+      "source": "Keep your place when referrals reload",
+      "hash": "1c0d4acb1ee09300"
+    },
+    "Know what you’re approving": {
+      "source": "Know what you’re approving",
+      "hash": "c495745c57b3418f"
+    },
+    "Make double-clicks safer": {
+      "source": "Make double-clicks safer",
+      "hash": "99c347768dc284e5"
+    },
+    "Prevent held Enter from choosing a destination": {
+      "source": "Prevent held Enter from choosing a destination",
+      "hash": "65783be1a4d3d18e"
+    },
+    "Prevent unintended clicks": {
+      "source": "Prevent unintended clicks",
+      "hash": "1c309cae8716dd57"
+    },
+    "Return focus after retrying referrals": {
+      "source": "Return focus after retrying referrals",
+      "hash": "752a8f85b215472a"
+    },
+    "Safer device linking and links": {
+      "source": "Safer device linking and links",
+      "hash": "e0c6dc6317a28ac3"
+    },
+    "When an action moves or replaces the content under your pointer, Ditto now ignores the second click so it won't activate something that moved into its place.": {
+      "source": "When an action moves or replaces the content under your pointer, Ditto now ignores the second click so it won't activate something that moved into its place.",
+      "hash": "9314185d79bcf2fd"
+    },
+    "Apply menu actions only once": {
+      "hash": "db8378ecf722ed04",
+      "source": "Apply menu actions only once"
+    },
+    "Double-clicking a menu item now triggers its action just once, so the second click won't remove a file you just added to favorites.": {
+      "hash": "a9c2bb1c1551c49f",
+      "source": "Double-clicking a menu item now triggers its action just once, so the second click won't remove a file you just added to favorites."
+    },
+    "Make menu clicks more reliable": {
+      "hash": "931729d8549327df",
+      "source": "Make menu clicks more reliable"
     }
   }
 }
