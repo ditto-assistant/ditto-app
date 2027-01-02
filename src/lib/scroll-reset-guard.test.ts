@@ -647,4 +647,55 @@ describe("installScrollResetGuard", () => {
     expect(state.scrollTop).toBe(0)
     guard.dispose()
   })
+
+  it("keeps reset protection immediately after scrollGuardedTo moves to a non-top offset", () => {
+    // Regression for TLA+ counterexample:
+    // Init -> guardResetNonTop -> programmaticResetToZero
+    vi.useFakeTimers()
+    vi.spyOn(performance, "now").mockImplementation(() => Date.now())
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(0)
+    const onMemoryChange = vi.fn()
+    const guard = installScrollResetGuard(element, {
+      restoreFrames: 1,
+      userInputGraceMs: 700,
+      onMemoryChange,
+    })
+
+    scrollGuardedTo(element, 240)
+    expect(state.scrollTop).toBe(240)
+
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+    expect(state.scrollTop).toBe(240)
+    guard.dispose()
+  })
+
+  it("cancels a pending Tab focus RAF when remember() records a new position", () => {
+    // Regression for TLA+ counterexample:
+    // Init -> tabKeyPress -> guardRemember400 -> programmaticResetToZero -> runTabFocusRaf
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const button = document.createElement("button")
+    element.appendChild(button)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    )
+    guard.remember(400)
+    state.scrollTop = 0
+    flushRaf()
+    element.dispatchEvent(new Event("scroll"))
+
+    expect(state.scrollTop).toBe(400)
+    guard.dispose()
+  })
 })

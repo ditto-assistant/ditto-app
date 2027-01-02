@@ -215,5 +215,18 @@ describe("LiveModeVadGate", () => {
         "activity_start",
       ])
     })
+
+    it("does not commit ambient audio after discarding a barge-in interrupted by markSpeechStarted", () => {
+      // Regression for TLA+ counterexample:
+      // Init -> startWithBargeIn -> markStarted -> commitPending -> frameQuietPlayback -> commitPending
+      const gate = new LiveModeVadGate(2, bargeIn)
+      expect(gate.startSpeech(true)).toEqual([])
+      gate.markSpeechStarted()
+      expect(gate.commitPendingSpeech()).toEqual([])
+      expect(
+        gate.handleFrame(frame(0.1), { ...speaking, speechProbability: 0.1 })
+      ).toEqual([])
+      expect(gate.commitPendingSpeech()).toEqual([])
+    })
   })
 })

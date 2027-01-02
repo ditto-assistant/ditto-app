@@ -132,6 +132,9 @@ export class LiveModeVadGate {
   }
 
   markSpeechStarted(): void {
+    // TLA+ counterexample: Init -> startWithBargeIn -> markStarted -> commitPending -> frameQuietPlayback -> commitPending.
+    // Ignore preliminary start marks once speech is already active or awaiting barge-in confirmation.
+    if (this.speechActive || this.bargeInPending) return
     this.speechStarted = true
   }
 
@@ -140,6 +143,7 @@ export class LiveModeVadGate {
     if (this.bargeInPending) {
       // An unconfirmed interruption is discarded, never committed: muting
       // must not cut Ditto off on the strength of a backchannel.
+      this.speechStarted = false
       this.clearPendingBargeIn()
       this.bufferedFrames = []
       return []

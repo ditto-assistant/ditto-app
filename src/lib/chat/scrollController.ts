@@ -429,6 +429,7 @@ export function createChatScrollController(
   const reduced = () => options.reducedMotion?.() === true
 
   let lastClientHeight = element.clientHeight
+  let viewportShrankSinceResizeObserver = false
   let lastScrollHeight = element.scrollHeight
   let lastMaxScroll = columnReverseMaxScroll(lastScrollHeight, lastClientHeight)
   let lastScrollTop = element.scrollTop
@@ -501,6 +502,7 @@ export function createChatScrollController(
     lifted = null
     cumulativeKeyboardShrinkPx = 0
     lastShrinkAt = 0
+    viewportShrankSinceResizeObserver = false
     if (liftListenersAttached) {
       liftListenersAttached = false
       for (const type of userMoves)
@@ -681,6 +683,7 @@ export function createChatScrollController(
     if (shrinkPx < 0) {
       cumulativeKeyboardShrinkPx = 0
       lastShrinkAt = 0
+      viewportShrankSinceResizeObserver = false
     }
     const keyboardViewport = isMobileKeyboardViewport()
     if (shrinkPx > 0 && (pinnedToLatest || (lifted && keyboardViewport))) {
@@ -716,10 +719,16 @@ export function createChatScrollController(
     if (
       lastClientHeight > 0 &&
       element.clientHeight > 0 &&
-      element.clientHeight < lastClientHeight &&
-      handleViewportResize()
+      element.clientHeight < lastClientHeight
     ) {
-      return
+      if (handleViewportResize()) {
+        return
+      }
+      // TLA+ counterexample: Init -> liftLatestAction -> mobileKeyboardShrinkScrollFirst -> runResizeObserver.
+      // When scroll fires before ResizeObserver on a sub-threshold viewport shrink,
+      // handleViewportResize already updated lastClientHeight; remember the shrink so
+      // the upcoming ResizeObserver pass skips holdLift.
+      if (resizeObserver) viewportShrankSinceResizeObserver = true
     }
     // A forced layout can deliver this scroll before the observer runs.
     if (element.scrollHeight > lastScrollHeight && handleClearanceGrowth())
@@ -768,9 +777,11 @@ export function createChatScrollController(
       const nextClientHeight = element.clientHeight
       const nextScrollHeight = element.scrollHeight
       const viewportShrank =
-        lastClientHeight > 0 &&
-        nextClientHeight > 0 &&
-        nextClientHeight < lastClientHeight
+        viewportShrankSinceResizeObserver ||
+        (lastClientHeight > 0 &&
+          nextClientHeight > 0 &&
+          nextClientHeight < lastClientHeight)
+      viewportShrankSinceResizeObserver = false
       const contentShrank = nextScrollHeight < lastScrollHeight
       if (!handleViewportResize() && !handleClearanceGrowth()) {
         if (lifted) {
@@ -842,8 +853,16 @@ export function createChatScrollController(
       rememberScrollAnchor()
     },
     liftLatest: (turnKey) => {
+      // TLA+ counterexample: Init -> startRestore -> liftLatestAction -> runRestoreRaf.
+      // Cancel any in-flight restore RAF loop before taking scroll ownership.
+      restoreRun += 1
       lifted = { row: null, turnKey }
       cumulativeKeyboardShrinkPx = 0
+      lastShrinkAt = 0
+      // TLA+ counterexample: Init -> mobileKeyboardShrinkScrollFirst -> viewportGrowsBack -> liftLatestAction -> mobileKeyboardShrinkScrollFirst -> runResizeObserver.
+      // Refresh lastClientHeight so a post-send keyboard shrink is measured from the current viewport.
+      lastClientHeight = element.clientHeight
+      viewportShrankSinceResizeObserver = false
       if (!liftListenersAttached) {
         liftListenersAttached = true
         for (const type of userMoves)

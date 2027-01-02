@@ -135,6 +135,10 @@ export const installScrollResetGuard = (
 
   const remember = (scrollTop = element.scrollTop) => {
     if (scrollTop <= topTolerancePx) return
+    // TLA+ counterexample: Init -> tabKeyPress -> guardRemember400 -> programmaticResetToZero -> runTabFocusRaf.
+    // Cancel any pending Tab focus RAF so it cannot overwrite the explicitly remembered offset.
+    keyboardFocusRunId += 1
+    keyboardFocusPending = false
     clearPendingTopClear()
     setLastNonTopScrollTop(scrollTop)
     lastTopScrollIntentAt = Number.NEGATIVE_INFINITY
@@ -388,8 +392,12 @@ export const installScrollResetGuard = (
       keyboardFocusPending = false
       cancelScheduledRestore()
       clearPendingTopClear()
-      setLastNonTopScrollTop(scrollTop > topTolerancePx ? scrollTop : 0)
-      lastTopScrollIntentAt = now()
+      const next = scrollTop > topTolerancePx ? scrollTop : 0
+      setLastNonTopScrollTop(next)
+      // TLA+ counterexample: Init -> guardResetNonTop -> programmaticResetToZero.
+      // Only arm the intentional top-scroll grace window when resetting to the top;
+      // non-top jumps (such as scrollGuardedTo) must retain reset protection.
+      lastTopScrollIntentAt = next > 0 ? Number.NEGATIVE_INFINITY : now()
     },
   }
   guardsByElement.set(element, guard)

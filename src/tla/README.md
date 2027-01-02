@@ -5,7 +5,7 @@ Committed formal specifications checked with [`tla-ts`](https://tla-ts.com/docs)
 ## Layout
 
 - **Shared formal environment (`src/tla/env/`)**: reusable bounded models for browser/runtime effects that TLC cannot execute directly (`async` I/O, timers, DOM, Solid 2 reactivity):
-  - `timers.ts`: bounded timer table with explicit wall-clock jitter.
+  - `timers.ts`: bounded timer table with explicit wall-clock jitter and bounded `requestAnimationFrame` callback queue (`FormalRafQueue`).
   - `network.ts`: bounded out-of-order / droppable / abortable request bag and online/offline state.
   - `dom.ts`: abstract mount/unmount, focus, IME composition, and scroll anchor surface.
   - `solid.ts`: Solid 2 / Solid Query v6 transition, `flush()`, and `<Suspense>` detach semantics.
