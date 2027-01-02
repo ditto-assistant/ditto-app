@@ -107,6 +107,9 @@ describe("known view paths", () => {
       filesCategory: "folders",
       filesFolder: "Work/2026",
     })
+    expect(
+      parsePathToView("/files/folders", "?folder=Work%2F")?.filesFolder
+    ).toBe("Work")
     expect(parsePathToView("/files/folders")?.filesFolder).toBeNull()
     expect(parsePathToView("/files/docs", search)?.filesFolder).toBeNull()
   })

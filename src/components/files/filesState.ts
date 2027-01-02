@@ -311,9 +311,33 @@ export function isLegacyAppArtifact(artifact: AgentArtifact): boolean {
 }
 
 /** A file outside a project's code. Bookmarks aren't files. */
-export function isLooseFile(artifact: AgentArtifact): boolean {
+function isLooseFile(artifact: AgentArtifact): boolean {
   return (
     !projectDirForArtifact(artifact) && artifactMatchesCategory(artifact, "all")
+  )
+}
+
+/**
+ * Where Ditto files things by itself: chat images and screenshots, chat app
+ * attachments, call recordings, and new spreadsheets. Each pattern matches the
+ * names the server or this app generates, so a person's own folder that happens
+ * to be called "meetings" still counts as theirs.
+ */
+const DITTO_FILED_PATHS = [
+  /^messages\/[^/]+\/[a-z]+-\d+\//i,
+  /^(?:chat-attachments|instagram-media)\/[^/]+\/[^/]+$/,
+  /^canva-carousels\//,
+  /^meetings\/meeting-[^/]+$/,
+  /^browser\/[^/]+-\d{13,}-\d+\.png$/,
+  /^workbooks\/[0-9a-z-]{20,}\.md$/i,
+]
+
+/** A loose file in a folder that people would recognize, or in none. */
+export function isInNamedFolder(artifact: AgentArtifact): boolean {
+  const path = artifact.path.replaceAll("\\", "/")
+  return (
+    isLooseFile(artifact) &&
+    !DITTO_FILED_PATHS.some((pattern) => pattern.test(path))
   )
 }
 
@@ -323,7 +347,7 @@ export type OwnFolder = { path: string; count: number }
 /** A file that puts its folder in "Your folders". Old apps are in Projects. */
 export function isOwnFolderFile(artifact: AgentArtifact): boolean {
   return (
-    isLooseFile(artifact) &&
+    isInNamedFolder(artifact) &&
     !isLegacyAppArtifact(artifact) &&
     fileFolder(artifact) !== ""
   )

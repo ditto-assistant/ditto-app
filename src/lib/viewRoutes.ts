@@ -62,6 +62,14 @@ import {
  * this contract yet.
  */
 
+/** Written like every file's own folder: no empty parts, and "/" between. */
+function fileFolderFromSearch(search: string): string | null {
+  const folder = new URLSearchParams(search).get("folder") ?? ""
+  return (
+    folder.replaceAll("\\", "/").split("/").filter(Boolean).join("/") || null
+  )
+}
+
 export interface ParsedView {
   surface: MainSurface
   filesCategory?: FileCategory
@@ -390,7 +398,7 @@ export function parsePathToView(
         ownerAgentId: new URLSearchParams(search).get("owner"),
         filesFolder:
           normalizeFilesCategory(sub) === "folders"
-            ? new URLSearchParams(search).get("folder") || null
+            ? fileFolderFromSearch(search)
             : null,
         threadId: null,
         settingsTab: null,
