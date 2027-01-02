@@ -1,4 +1,5 @@
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+import { type ClickMark, isSecondClick, markClick } from "@/lib/doubleClick"
 
 /** Default auto-disarm window for inline two-step confirmations (matches T3 Code). */
 export const INLINE_ACTION_CONFIRM_TIMEOUT_MS = 3_000
@@ -7,6 +8,7 @@ interface ArmedAction {
   readonly scopeKey: string
   readonly action: string
   readonly element: HTMLElement | null
+  readonly click: ClickMark
   readonly cleanup: () => void
 }
 
@@ -42,7 +44,8 @@ export interface InlineActionConfirmController {
  *
  * First click arms the action in place for a short timeout (3s by default) so
  * the trigger can transform into a confirm/check state without opening a modal
- * or top banner. Clicking again while armed executes `onConfirm`; Escape,
+ * or top banner. Clicking again while armed executes `onConfirm`, except for
+ * the second click of a double-click, which leaves it armed; Escape,
  * clicking outside, blurring, changing scope, or letting the timer expire
  * disarms cleanly.
  */
@@ -72,7 +75,11 @@ export function useInlineActionConfirm(
 
   onCleanup(() => disarmEntry())
 
-  const arm = (action: string, element: HTMLElement | null): void => {
+  const arm = (
+    action: string,
+    element: HTMLElement | null,
+    click: ClickMark
+  ): void => {
     disarmEntry()
     const currentScope = resolveScope()
     const controller = new AbortController()
@@ -141,6 +148,7 @@ export function useInlineActionConfirm(
       scopeKey: currentScope,
       action,
       element,
+      click,
       cleanup: () => {
         if (cleaned) return
         cleaned = true
@@ -174,6 +182,7 @@ export function useInlineActionConfirm(
           current.action === action &&
           current.element === event.currentTarget
         ) {
+          if (isSecondClick(current.click, event)) return
           disarmEntry(current)
           const handleError = (error: unknown) => {
             if (options?.onError) options.onError(error)
@@ -185,7 +194,7 @@ export function useInlineActionConfirm(
             handleError(error)
           }
         } else {
-          arm(action, event.currentTarget)
+          arm(action, event.currentTarget, markClick(event))
         }
       },
       onKeyDown: (event: KeyboardEvent) => {

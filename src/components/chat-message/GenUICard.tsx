@@ -25,6 +25,7 @@ import { Dynamic } from "@solidjs/web"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { GmailRecall, recallSource } from "./GmailRecall"
 import { track } from "@/lib/analytics"
+import { type ClickMark, isSecondClick, markClick } from "@/lib/doubleClick"
 import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import {
@@ -587,15 +588,23 @@ export const GenUICard: Component<{
 
   const [activeAction, setActiveAction] = createSignal<string>()
   const [confirmationAction, setConfirmationAction] = createSignal<string>()
-  const invoke = async (action: GenUICardValue["actions"][number]) => {
+  // The click that brought up "Confirm …", on the same button.
+  let askingClick: ClickMark | null = null
+  const invoke = async (
+    action: GenUICardValue["actions"][number],
+    event?: MouseEvent
+  ) => {
     if (action.kind !== "invoke" || activeAction()) return
+    const confirmed = confirmationAction() === action.id
+    if (confirmed && event && isSecondClick(askingClick, event)) return
     setActiveAction(action.id)
     setError("")
     try {
       const outcome = await runAction(actionHost, action.action, action.args, {
-        confirmed: confirmationAction() === action.id,
+        confirmed,
       })
       if (outcome.status === "needs-confirmation") {
+        askingClick = event ? markClick(event) : null
         setConfirmationAction(action.id)
         setError(
           `${findAction(action.action)?.label ?? "This action"} cannot be undone. Confirm below to continue.`
@@ -663,7 +672,7 @@ export const GenUICard: Component<{
       return
     }
     const action = selectedAction()
-    if (action?.kind === "invoke") return invoke(action)
+    if (action?.kind === "invoke") return invoke(action, event)
     // Picked choices are an answer in their own right, so a card offering
     // both ("pick the split" + "Log pull day") is satisfied by either.
     const choices = formatPickedAnswers()

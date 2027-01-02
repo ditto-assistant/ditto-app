@@ -15,6 +15,7 @@ import { Check, ChevronRight } from "@/components/shell/AppIcons"
 import { INLINE_ACTION_CONFIRM_TIMEOUT_MS } from "@/hooks/useInlineActionConfirm"
 import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { type ClickMark, isSecondClick, markClick } from "@/lib/doubleClick"
 import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
@@ -188,6 +189,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   let menuRef: HTMLDivElement | undefined
   let openSeq = 0
   let reclampFrame: number | undefined
+  /** The click that armed the item; none when a key did. */
+  let armingClick: ClickMark | null = null
   let armedTimer: ReturnType<typeof setTimeout> | undefined
   let expiredPressTimer: ReturnType<typeof setTimeout> | undefined
   let confirmingPressKey: string | null = null
@@ -204,6 +207,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       clearTimeout(expiredPressTimer)
       expiredPressTimer = undefined
     }
+    armingClick = null
     confirmingPressKey = null
     pendingExpiredArmKey = null
     pendingPointerDisarmReclamp = false
@@ -428,12 +432,14 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   const activateItem = (
     entry: ContextMenuItemEntry,
     key: string,
-    keyboard: boolean
+    keyboard: boolean,
+    click?: MouseEvent
   ) => {
     if (entry.disabled) return
     const confirmConfig = resolveConfirmConfig(entry)
     if (confirmConfig && armedKey() !== key) {
       clearArmed({ reclamp: false })
+      armingClick = click ? markClick(click) : null
       setArmedKey(key)
       setActiveKey(key)
       setArmedAnnouncement(confirmConfig.label)
@@ -451,6 +457,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       scheduleReclamp()
       return
     }
+    // A double-click only asks; confirming takes a click of its own.
+    if (confirmConfig && click && isSecondClick(armingClick, click)) return
     clearArmed({ reclamp: false })
     close({ restoreFocus: true })
     try {
@@ -833,7 +841,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          activateItem(entry, key, event.detail === 0)
+          activateItem(entry, key, event.detail === 0, event)
         }}
       >
         <Show when={entry.icon}>

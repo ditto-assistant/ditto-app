@@ -1,3 +1,4 @@
+import { guardSharedButtonPlace } from "@/lib/doubleClick"
 import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
@@ -13884,6 +13885,15 @@ export default function SendMessage(props: SendMessageProps) {
                             whenever the composer has text or an attachment
                             (submitting while busy steers normally). */}
                         <div
+                          ref={(el) =>
+                            guardSharedButtonPlace(el, () =>
+                              showComposerLiveAction()
+                                ? "live"
+                                : showStopInSendSlot()
+                                  ? "stop"
+                                  : "send"
+                            )
+                          }
                           class="composer-send-slot"
                           data-composer-mode={composerVisualMode()}
                           data-composer-draft={composerDraftState()}

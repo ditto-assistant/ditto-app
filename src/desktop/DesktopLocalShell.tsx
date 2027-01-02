@@ -39,6 +39,7 @@ import {
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { guardSharedButtonPlace } from "@/lib/doubleClick"
 import { toast } from "@/lib/toast"
 import {
   cancelDesktopDittoSignIn,
@@ -2624,6 +2625,11 @@ export default function DesktopLocalShell() {
 
                             {/* Trailing Send / Stop circular action matching web composer */}
                             <div
+                              ref={(el) =>
+                                guardSharedButtonPlace(el, () =>
+                                  isSending() ? "stop" : "send"
+                                )
+                              }
                               class="composer-send-slot"
                               data-composer-mode={composerMode()}
                             >

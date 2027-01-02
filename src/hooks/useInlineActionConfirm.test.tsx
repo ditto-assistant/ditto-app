@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+} from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -60,6 +66,33 @@ describe("useInlineActionConfirm", () => {
     flush()
     expect(onConfirm).toHaveBeenCalledTimes(1)
     expect(button).toHaveTextContent("Delete")
+  })
+
+  it("stays armed through the second click of a double-click", () => {
+    const onConfirm = vi.fn()
+    function Harness() {
+      const confirm = useInlineActionConfirm("scope-a")
+      return (
+        <button type="button" {...confirm.props("delete", onConfirm)}>
+          {confirm.isArmed("delete") ? "Confirm delete?" : "Delete"}
+        </button>
+      )
+    }
+    render(() => <Harness />)
+    flush()
+    const button = screen.getByRole("button", { name: "Delete" })
+    fireEvent.click(button, { detail: 1 })
+    flush()
+    fireEvent.click(button, { detail: 2 })
+    flush()
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(button).toHaveTextContent("Confirm delete?")
+
+    const later = createEvent.click(button, { detail: 1 })
+    Object.defineProperty(later, "timeStamp", { value: later.timeStamp + 600 })
+    fireEvent(button, later)
+    flush()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
   })
 
   it("requires a fresh Enter press to confirm a destructive action", () => {

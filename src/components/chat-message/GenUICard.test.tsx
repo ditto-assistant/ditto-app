@@ -1,5 +1,11 @@
 import { flush } from "solid-js"
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createWaiting, WaitingContext } from "@/components/pixel3d/waiting"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -1471,11 +1477,16 @@ describe("local card actions", () => {
       ],
     }
     const view = render(() => <GenUICard value={card} />)
-    fireEvent.click(view.getByRole("button", { name: "Stop" }))
+    fireEvent.click(view.getByRole("button", { name: "Stop" }), { detail: 1 })
     flush()
     const confirm = await view.findByRole("button", { name: "Confirm stop" })
+    // The second click of a double-click doesn't confirm.
+    fireEvent.click(confirm, { detail: 2 })
+    flush()
     expect(invokeHost.cancelTask).not.toHaveBeenCalled()
-    fireEvent.click(confirm)
+    const later = createEvent.click(confirm, { detail: 1 })
+    Object.defineProperty(later, "timeStamp", { value: later.timeStamp + 600 })
+    fireEvent(confirm, later)
     flush()
     await waitFor(() =>
       expect(invokeHost.cancelTask).toHaveBeenCalledExactlyOnceWith("job-1")
