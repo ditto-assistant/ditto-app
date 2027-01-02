@@ -198,7 +198,7 @@ export function SpaceSkills(props: {
           return (
             <details class="rounded-lg border border-border p-3">
               <summary
-                class="cursor-pointer break-words text-sm font-medium"
+                class="cursor-pointer wrap-anywhere text-sm font-medium"
                 onKeyDown={preventRepeatedEnter}
               >
                 /{folder.skill.name}{" "}
@@ -232,7 +232,7 @@ export function SpaceSkills(props: {
                       {(name) => (
                         <div class="text-sm">
                           <span class="break-all font-mono">{name}</span>
-                          <pre class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-xs">
+                          <pre class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md bg-muted p-2 text-xs">
                             {folder.files[name]}
                           </pre>
                         </div>

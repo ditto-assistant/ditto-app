@@ -58,7 +58,10 @@ vi.mock("@/components/CodeThreadStatusBar", () => ({
     <div data-testid="code-thread-status-bar">{props.threadId}</div>
   ),
 }))
-vi.mock("@tanstack/solid-query", () => ({ useQueryClient: () => ({}) }))
+vi.mock("@tanstack/solid-query", async (original) => {
+  const actual = await original<typeof import("@tanstack/solid-query")>()
+  return { ...actual, useQueryClient: () => new actual.QueryClient() }
+})
 vi.mock("@/hooks/useModal", () => ({ ModalId: {}, useModal: () => ({}) }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({}),

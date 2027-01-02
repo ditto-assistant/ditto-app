@@ -1,0 +1,45 @@
+# The Ditto merge queue for this repository: it merges approved pull requests one
+# by one, so nobody has to watch and retry. Add one with `heyditto merge <number>`
+# or the comment `@ditto merge`. Only the copy on main is read.
+# This is a file of its own because heyditto CLIs from before the queue refuse a
+# config.toml with a table they don't know.
+[merge_queue]
+enabled = true
+method = "squash"
+# Only checks that run on every pull request belong here. The CLA status is
+# required by the branch rules, which the queue reads by itself.
+required_checks = ["fast-gate"]
+
+# When the web deploy of a merge fails, nothing else merges until a later deploy
+# works, except a fix added with `@ditto merge fixes-base`.
+# The paths are the ones that start the deploy in
+# .github/workflows/firebase-hosting-merge.yml. scripts/ci/merge-queue.test.ts
+# keeps them equal.
+[[merge_queue.after]]
+name = "Web deploy"
+check = "build_and_deploy"
+timeout_minutes = 60
+on_failure = "hold"
+paths = [
+  "src/**",
+  "public/**",
+  "index.html",
+  "package.json",
+  "bun.lock",
+  "vite.config.*",
+  "tsconfig*.json",
+  "solid-translate.config.json",
+  "firebase.json",
+  ".firebaserc",
+  "scripts/**",
+  ".github/workflows/firebase-hosting-merge.yml",
+  "android/**",
+  "ios/**",
+  "capacitor.config.*",
+  "desktop/**",
+  "extensions/ditto-companion/**",
+  ".github/workflows/chrome-web-store-release.yml",
+  "electron.vite.config.*",
+  "electron-builder.*",
+  "release.config.js",
+]
