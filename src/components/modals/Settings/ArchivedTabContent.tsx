@@ -44,6 +44,7 @@ import { archivedSessionsBaseKey, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { track } from "@/lib/analytics"
+import { deletedChatMessage } from "@/lib/deletedChats"
 import { agentDeleteFailure } from "@/lib/errors"
 import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
@@ -180,9 +181,11 @@ const ArchivedTabContent: Component = () => {
       await updateThread(session.id, { status: "active" })
       track("threads", { action: "unarchive", entry: "settings_archive" })
       toast.success(t(msg("Agent restored")))
-    } catch {
-      releaseFocus?.()
-      toast.error(t(msg("Failed to restore agent")))
+    } catch (error) {
+      const deleted = deletedChatMessage(error)
+      // Deleted somewhere else: its row goes away, so let focus move on.
+      if (!deleted) releaseFocus?.()
+      toast.error(t(deleted ?? msg("Failed to restore agent")))
     }
   }
 

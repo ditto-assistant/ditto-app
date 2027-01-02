@@ -550,6 +550,29 @@ describe("ThreadRowMenu", () => {
     expect(alert).toHaveTextContent("Pin did not stick. Try again.")
   })
 
+  it.each(["Pin", "Archive"])(
+    "says so when %s is refused because the chat was deleted (DITTO-5442)",
+    async (action) => {
+      const { toast } = await import("@/lib/toast")
+      mocks.updateThread.mockRejectedValueOnce(
+        new DittoBackendError({
+          status: 410,
+          code: "chat_deleted",
+          message: "deleted",
+        })
+      )
+      render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
+      await openMenu()
+      select(screen.getByRole("menuitem", { name: action }))
+      await waitFor(() =>
+        expect(vi.mocked(toast.error).mock.calls.at(-1)?.[0]).toBe(
+          "This chat was deleted."
+        )
+      )
+      expect(screen.queryByRole("alert")).toBeNull()
+    }
+  )
+
   it("shows an in-place error when unpinning fails and clears it on retry", async () => {
     mocks.updateThread
       .mockRejectedValueOnce(new Error("PATCH 500"))

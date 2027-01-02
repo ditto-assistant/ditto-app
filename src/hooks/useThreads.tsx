@@ -15,7 +15,8 @@ import {
   useContext,
 } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
-import { hasErrorStatus } from "@/types/errors"
+import { DittoBackendError, hasErrorStatus } from "@/types/errors"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import {
   chatSocketCapabilities,
   chatSocketConnected,
@@ -92,7 +93,12 @@ import { sharedChatAgent } from "@/components/threads/sharedChatAgent"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { noteUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { readLocalDraft } from "@/lib/composerDrafts"
-import { deletedChat, markChatDeleted } from "@/lib/deletedChats"
+import {
+  deletedChat,
+  type DeletedChat,
+  deletedChatFromError,
+  markChatDeleted,
+} from "@/lib/deletedChats"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
@@ -332,6 +338,16 @@ interface ThreadContextType {
    * a conversation back empties and retires the chat it was in). Sends nothing.
    */
   forgetThread: (sessionId: string) => void
+  /**
+   * Drop a chat that the server says was deleted somewhere else, such as in
+   * another tab. Sends nothing. Returns true when the chat is open with unsent
+   * text, and so stays on screen until the person has dealt with that text.
+   */
+  dropDeletedChat: (
+    sessionId: string,
+    reason: DeletedChat,
+    options?: { kgID?: string }
+  ) => boolean
   /** Optimistically bump a session's updatedAt to now (e.g. on message send) */
   touchSession: (sessionId: string) => void
 }
@@ -764,11 +780,17 @@ export function ThreadProvider(props: {
    * text off the screen, with no chat in the sidebar to get back to it. The
    * composer says what happened and offers Copy instead (DITTO-5440).
    */
-  const keepForUnsentText = (id: string): boolean => {
+  const keepForUnsentText = (
+    id: string,
+    reason: DeletedChat = "unknown"
+  ): boolean => {
     const uid = user()?.uid
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return false
-    if (deletedChat(uid, kgID, id)) return true
+    if (deletedChat(uid, kgID, id)) {
+      markChatDeleted(uid, kgID, id, reason)
+      return true
+    }
     const draft = readLocalDraft({
       accountVersion: accountScopedStateVersion(),
       uid,
@@ -776,7 +798,7 @@ export function ThreadProvider(props: {
       kgID,
     })
     if (!draft?.prompt.trim()) return false
-    markChatDeleted(uid, kgID, id, "unknown")
+    markChatDeleted(uid, kgID, id, reason)
     return true
   }
 
@@ -1121,7 +1143,37 @@ export function ThreadProvider(props: {
       sessionEndpoint(uid, kgID, sessionId)
     )
     if (!res.ok) throw new Error("Failed to read thread")
-    return ThreadMetadataSchema.parse(await res.json()).metadata ?? {}
+    const stored = ThreadMetadataSchema.parse(await res.json())
+    // A deleted agent can still be read. Say so before anything is written for
+    // it. Main can't be deleted, whatever its row says.
+    if (
+      stored.status === "deleted" &&
+      sessionId !== "main" &&
+      !sessionId.startsWith("main:")
+    ) {
+      dropDeletedChat(sessionId, "agent", { kgID })
+      throw new DittoBackendError({
+        status: 410,
+        code: "agent_deleted",
+        message: "The agent was deleted",
+      })
+    }
+    return stored.metadata ?? {}
+  }
+
+  /** Why an edit failed. A chat deleted somewhere else leaves the lists too. */
+  const failedThreadUpdate = async (
+    res: Response,
+    sessionId: string,
+    scope: { uid: string; kgID: string }
+  ): Promise<Error> => {
+    let error = new Error("Failed to update thread")
+    if (res.status !== 410) return error
+    error = parseDittoErrorResponse(res, await res.text().catch(() => ""))
+    const reason = deletedChatFromError(error)
+    if (reason && user()?.uid === scope.uid)
+      dropDeletedChat(sessionId, reason, { kgID: scope.kgID })
+    return error
   }
 
   const updateThread = async (
@@ -1211,7 +1263,7 @@ export function ThreadProvider(props: {
                 body: JSON.stringify(params),
               }
             )
-            if (!res.ok) throw new Error("Failed to update thread")
+            if (!res.ok) throw await failedThreadUpdate(res, sessionId, scope)
             flight.confirmedPinned = nextPinned
             flight.anySucceeded = true
             if (flight.seq !== mySeq || !scope.inScope()) return
@@ -1274,7 +1326,7 @@ export function ThreadProvider(props: {
           body: JSON.stringify(params),
         }
       )
-      if (!res.ok) throw new Error("Failed to update thread")
+      if (!res.ok) throw await failedThreadUpdate(res, sessionId, { uid, kgID })
       succeeded = true
       if (params.status === "active") emitAgentRestored(sessionId)
       if (!inScope()) return
@@ -2605,6 +2657,44 @@ export function ThreadProvider(props: {
     if (!uid || kgID === undefined) return
     pruneRegisteredSession(sessionId, kgID, uid)
     removeChatCards(kgID, sessionId)
+    removeFromLoadedLanes(sessionId, kgID, uid)
+    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    queryClient.removeQueries({
+      queryKey: ["conversations", uid, kgID, sessionId],
+    })
+  }
+
+  const dropDeletedChat: ThreadContextType["dropDeletedChat"] = (
+    sessionId,
+    reason,
+    options
+  ) => {
+    const uid = user()?.uid
+    const kgID = options?.kgID ?? activeKgID()
+    if (!uid || kgID === undefined) return false
+    const open = activeKgID() === kgID && activeThreadId() === sessionId
+    const kept = open && keepForUnsentText(sessionId, reason)
+    // The caller says what happened, so "Couldn't open that chat" must not
+    // follow when its lookup fails.
+    if (open) noteUnreadableThreadReported(sessionId)
+    pruneRegisteredSession(sessionId, kgID, uid, { keepOpen: kept })
+    removeChatCards(kgID, sessionId)
+    removeFromLoadedLanes(sessionId, kgID, uid)
+    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+    refreshArchivedSessions(kgID, uid, { removedId: sessionId })
+    if (!kept)
+      queryClient.removeQueries({
+        queryKey: ["conversations", uid, kgID, sessionId],
+      })
+    return kept
+  }
+
+  function removeFromLoadedLanes(
+    sessionId: string,
+    kgID: string,
+    uid: string
+  ): void {
     // The lanes are read from the cache, and invalidating only marks them
     // stale: the retired row would stay on screen until a refetch succeeded,
     // and for good while offline. Take it out of the loaded lanes now.
@@ -2639,10 +2729,6 @@ export function ThreadProvider(props: {
         }
       }
     )
-    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
-    queryClient.removeQueries({
-      queryKey: ["conversations", uid, kgID, sessionId],
-    })
   }
 
   const registerThreadMetadata = (
@@ -2686,7 +2772,8 @@ export function ThreadProvider(props: {
   function pruneRegisteredSession(
     sessionId: string,
     kgID: string,
-    uid: string
+    uid: string,
+    options: { keepOpen?: boolean } = {}
   ) {
     if (user()?.uid !== uid || activeKgID() !== kgID) return
     setRegisteredSessions((sessions) =>
@@ -2697,6 +2784,7 @@ export function ThreadProvider(props: {
     setRegisteredAgents((agents) =>
       agents.filter((agent) => (agent.mainThreadId || agent.id) !== sessionId)
     )
+    if (options.keepOpen) return
     setActiveThreadIdSignal((current) =>
       current === sessionId ? null : current
     )
@@ -2777,6 +2865,7 @@ export function ThreadProvider(props: {
         pinWriteSequence,
         deleteThread,
         forgetThread,
+        dropDeletedChat,
         touchSession,
       }}
     >

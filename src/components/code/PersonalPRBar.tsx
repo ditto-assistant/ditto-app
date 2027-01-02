@@ -35,6 +35,7 @@ import { requestCode } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
+import { deletedChatMessage } from "@/lib/deletedChats"
 import {
   type PersonalPRVisualState,
   resolvePersonalPRVisualState,
@@ -174,9 +175,14 @@ export function PersonalPRBar(props: {
           ? t(msg("PR conversation archived"))
           : t(msg("PR conversation restored"))
       )
-    } catch {
+    } catch (error) {
       if (user()?.uid === uid && accountScopedStateVersion() === version) {
-        toast.error(t(msg("Couldn't update this conversation. Try again.")))
+        toast.error(
+          t(
+            deletedChatMessage(error) ??
+              msg("Couldn't update this conversation. Try again.")
+          )
+        )
       }
     } finally {
       setArchiving(false)

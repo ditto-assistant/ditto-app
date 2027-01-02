@@ -19,6 +19,7 @@ import {
   Switch,
 } from "solid-js"
 import { onAgentRestored } from "@/lib/agentGoneEvents"
+import { deletedChatFromError } from "@/lib/deletedChats"
 import { afterNextPaint } from "@/lib/deferredOpen"
 import { setMobileHomeListed } from "@/lib/mobileHomeHistory"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
@@ -1129,7 +1130,10 @@ export default function BotSidebar(props: {
    * and its open chat, and moves focus to a nearby agent. `asked` when a dialog
    * confirms the write in between.
    */
-  const planAgentRemoval = (agent: ChatAgent, asked = false): (() => void) => {
+  const planAgentRemoval = (
+    agent: ChatAgent,
+    asked = false
+  ): ((keepOpen?: boolean) => void) => {
     const moveFocus = planRemovalFocus(agent, asked)
     const wasActive = isActive(agent)
     const listed = agents()
@@ -1138,7 +1142,7 @@ export default function BotSidebar(props: {
       ...listed.slice(at + 1),
       ...listed.slice(0, Math.max(at, 0)).reverse(),
     ].map(mainThreadOf)
-    return () => {
+    return (keepOpen = false) => {
       moveFocus?.()
       hideAgent(agent)
       const drill = sidebarDrill()
@@ -1147,6 +1151,7 @@ export default function BotSidebar(props: {
         leaveDrill()
         holdFocusOnAgent(nearby, true)
       }
+      if (keepOpen) return
       // Deleting also clears the selection, so its chat may not read as open.
       if (isActive(agent) || (wasActive && !threads.activeThreadId()))
         surfaces.openMainAgent()
@@ -1171,7 +1176,16 @@ export default function BotSidebar(props: {
         kg,
         input: { status: "archived" },
       })
-    } catch {
+    } catch (error) {
+      // useUpdateChatAgent reports the failure. An agent deleted somewhere else
+      // also leaves the list, and its chat unless that has unsent text.
+      const deleted = deletedChatFromError(error)
+      if (deleted)
+        leaveAgent(
+          threads.dropDeletedChat(mainThreadOf(agent), deleted, {
+            kgID: agent.kgId || "",
+          })
+        )
       return
     } finally {
       archivingAgentIds.delete(agentId)

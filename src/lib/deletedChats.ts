@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { msg } from "@/i18n"
 import { getErrorCode } from "@/types/errors"
 
 /**
@@ -28,6 +29,35 @@ const markKey = (uid: string, kgID: string, threadID: string): string =>
 export function deletedChatFromError(error: unknown): DeletedChat | undefined {
   return REASON_BY_CODE[getErrorCode(error) ?? ""]
 }
+
+const DELETED_MESSAGES = {
+  agent: msg("This agent was deleted."),
+  chat: msg("This chat was deleted."),
+} as const
+
+/**
+ * What to say when `error` is the server refusing a change because the agent
+ * or chat was deleted somewhere else (DITTO-5442). Trying again can't help.
+ */
+export function deletedChatMessage(
+  error: unknown
+): (typeof DELETED_MESSAGES)[keyof typeof DELETED_MESSAGES] | undefined {
+  const deleted = deletedChatFromError(error)
+  return deleted === "agent" || deleted === "chat"
+    ? DELETED_MESSAGES[deleted]
+    : undefined
+}
+
+/** For an editor that stays open with what the person typed. */
+export const AGENT_DELETED_UNSAVED = msg(
+  "This agent was deleted, so your changes weren't saved."
+)
+export const CHAT_DELETED_UNSAVED = msg(
+  "This chat was deleted, so your changes weren't saved."
+)
+export const COPY_BEFORE_CLOSING = msg(
+  "Copy any text you want to keep before you close this window."
+)
 
 /** Reactive: why this open chat can't take messages any more. */
 export function deletedChat(

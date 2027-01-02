@@ -22,6 +22,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest"
+import { DittoBackendError } from "@/types/errors"
 import type { SharedAgentSummary } from "@/api/agentShares"
 import type { ChatAgent } from "@/api/chatAgents"
 import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
@@ -136,6 +137,7 @@ const mocks = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   retry: vi.fn(),
   deleteThread: vi.fn(async (_id: string, _options?: unknown) => {}),
+  dropDeletedChat: vi.fn(() => false),
   updateAgent: vi.fn(async () => ({})),
   confirm: vi.fn(),
   toastSuccess: vi.fn(),
@@ -261,6 +263,7 @@ vi.mock("@/hooks/useThreads", () => ({
     setEditingSession: vi.fn(),
     updateThread: vi.fn(async () => {}),
     deleteThread: mocks.deleteThread,
+    dropDeletedChat: mocks.dropDeletedChat,
   }),
 }))
 vi.mock("@/hooks/useAgentShares", () => ({
@@ -4082,6 +4085,27 @@ describe("BotSidebar", () => {
       row("Two").focus()
       await archive("Two")
       await waitFor(() => expect(row("Three")).toHaveFocus())
+    })
+
+    it("drops an agent that was deleted somewhere else, without Undo (DITTO-5442)", async () => {
+      mocks.agents = three
+      mocks.updateAgent.mockRejectedValueOnce(
+        new DittoBackendError({
+          status: 410,
+          code: "agent_deleted",
+          message: "deleted",
+        })
+      )
+      render(() => <BotSidebar />)
+      row("Two").focus()
+      await archive("Two")
+      await waitFor(() => expect(row("Three")).toHaveFocus())
+      expect(mocks.dropDeletedChat).toHaveBeenCalledExactlyOnceWith(
+        "two-main",
+        "agent",
+        { kgID: "" }
+      )
+      expect(mocks.toastSuccess).not.toHaveBeenCalled()
     })
 
     it("stays put when the person has already moved on", async () => {

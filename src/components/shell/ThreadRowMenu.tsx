@@ -17,6 +17,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { deletedChatMessage } from "@/lib/deletedChats"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -164,6 +165,11 @@ export default function ThreadRowMenu(props: {
       toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
     } catch (error) {
       if (guard.shouldIgnoreError(error)) return
+      const deleted = deletedChatMessage(error)
+      if (deleted) {
+        toast.error(t(deleted), { id: errorToastId })
+        return
+      }
       const message = pinned
         ? t(msg("Pin did not stick. Try again."))
         : t(msg("Unpin did not stick. Try again."))
@@ -196,8 +202,8 @@ export default function ThreadRowMenu(props: {
       })
       track("threads", { action: "archive_undo", entry: "v2_sidebar" })
       toast.success(t(msg("Chat restored")))
-    } catch {
-      toast.error(t(msg("Failed to restore chat")))
+    } catch (error) {
+      toast.error(t(deletedChatMessage(error) ?? msg("Failed to restore chat")))
     }
   }
 
@@ -226,8 +232,8 @@ export default function ThreadRowMenu(props: {
           },
         },
       })
-    } catch {
-      toast.error(t(msg("Failed to archive chat")))
+    } catch (error) {
+      toast.error(t(deletedChatMessage(error) ?? msg("Failed to archive chat")))
     } finally {
       setArchiving(false)
     }

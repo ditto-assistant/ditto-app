@@ -92982,6 +92982,26 @@
       "hash": "f8cbc1ae657ea35a",
       "source": "This agent was deleted, so it can't get messages."
     },
+    "This agent was deleted.": {
+      "hash": "3a7b2a538dc2b10f",
+      "source": "This agent was deleted."
+    },
+    "This agent was deleted, so your changes weren't saved.": {
+      "hash": "65a549458f24f3bb",
+      "source": "This agent was deleted, so your changes weren't saved."
+    },
+    "This chat was deleted.": {
+      "hash": "372930a61ae388cb",
+      "source": "This chat was deleted."
+    },
+    "This chat was deleted, so your changes weren't saved.": {
+      "hash": "82ce8927e8a769dd",
+      "source": "This chat was deleted, so your changes weren't saved."
+    },
+    "Copy any text you want to keep before you close this window.": {
+      "hash": "462f4d78b9914e4f",
+      "source": "Copy any text you want to keep before you close this window."
+    },
     "This agent was deleted, so your message wasn't sent.": {
       "hash": "aec5dc4e72620400",
       "source": "This agent was deleted, so your message wasn't sent."

@@ -75,6 +75,7 @@ import {
   restoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { deletedChatMessage } from "@/lib/deletedChats"
 import { notifyError } from "@/lib/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
@@ -1199,10 +1200,13 @@ export function useSidebarContextMenus() {
         toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
       } catch (error) {
         if (guard.shouldIgnoreError(error)) return
+        const deleted = deletedChatMessage(error)
         toast.error(
-          pinned
-            ? t(msg("Pin did not stick. Try again."))
-            : t(msg("Unpin did not stick. Try again.")),
+          deleted
+            ? t(deleted)
+            : pinned
+              ? t(msg("Pin did not stick. Try again."))
+              : t(msg("Unpin did not stick. Try again.")),
           { id: errorToastId }
         )
       }
@@ -1233,12 +1237,20 @@ export function useSidebarContextMenus() {
                   pinned: wasPinned,
                 })
                 .then(() => toast.success(t(msg("Chat restored"))))
-                .catch(() => toast.error(t(msg("Failed to restore chat"))))
+                .catch((error: unknown) =>
+                  toast.error(
+                    t(
+                      deletedChatMessage(error) ?? msg("Failed to restore chat")
+                    )
+                  )
+                )
             },
           },
         })
-      } catch {
-        toast.error(t(msg("Failed to archive chat")))
+      } catch (error) {
+        toast.error(
+          t(deletedChatMessage(error) ?? msg("Failed to archive chat"))
+        )
       } finally {
         archivingThreadIds.delete(session.id)
       }

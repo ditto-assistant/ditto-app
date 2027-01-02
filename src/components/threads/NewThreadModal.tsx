@@ -138,6 +138,12 @@ import {
 import { isRequestTimeout } from "@/lib/requestDeadline"
 import { CreationUnconfirmedError } from "@/lib/settleCreation"
 import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
+import {
+  AGENT_DELETED_UNSAVED,
+  CHAT_DELETED_UNSAVED,
+  COPY_BEFORE_CLOSING,
+  deletedChatFromError,
+} from "@/lib/deletedChats"
 import { isComposingKey } from "@/lib/isComposingKey"
 
 const LazyAgentProjectsDialog = lazy(() =>
@@ -294,6 +300,7 @@ function ThreadEditor() {
     createThread,
     updateThread,
     readThreadMetadata,
+    dropDeletedChat,
     editingSession,
     setEditingSession,
     setActiveThreadId,
@@ -1035,8 +1042,17 @@ function ThreadEditor() {
         // Another tab, or the agent itself, may have changed the agent since
         // this editor opened. PATCH replaces the metadata, so build on what is
         // stored now, not on the copy the editor opened with (DITTO-5182).
+        // Read before changing notes too: the note list outlives a deleted
+        // agent, so those writes would succeed for nobody (DITTO-5443).
+        const notesChanged =
+          !hasSharedContext() &&
+          (items.length !== originalItemIds().size ||
+            items.some(
+              (item) =>
+                !originalItemIds().has(item.referenceId) || noteChanged(item)
+            ))
         const stored =
-          detailsChanged || contextChanged() || (!ttId && items.length > 0)
+          detailsChanged || contextChanged() || notesChanged
             ? await readThreadMetadata(session.id)
             : undefined
         assertCurrent()
@@ -1159,6 +1175,7 @@ function ThreadEditor() {
           tools: currentTools(),
         })
         let avatarSaveFailed = false
+        let deletedError: unknown
         const targetAgentId = matchedAgentId()
         if (avatarChanged() && targetAgentId) {
           try {
@@ -1171,6 +1188,9 @@ function ThreadEditor() {
             )
             if (avatarResult.err) {
               avatarSaveFailed = true
+              deletedError = deletedChatFromError(avatarResult.err)
+                ? avatarResult.err
+                : undefined
             } else if (avatarResult.ok) {
               applyUpdatedChatAgentToCache(queryClient, avatarResult.ok)
               queryClient.invalidateQueries({
@@ -1184,6 +1204,7 @@ function ThreadEditor() {
             avatarSaveFailed = true
           }
         }
+        if (deletedError) throw deletedError
         assertCurrent()
         let modelError: unknown
         try {
@@ -1192,6 +1213,7 @@ function ThreadEditor() {
           modelError = error ?? new Error("Could not save agent model")
           console.warn("[agentModel]", error)
         }
+        if (deletedChatFromError(modelError)) throw modelError
         assertCurrent()
 
         track("threads", {
@@ -1514,6 +1536,18 @@ function ThreadEditor() {
         focusMainInput()
       }
     } catch (error) {
+      const deleted = editing ? deletedChatFromError(error) : undefined
+      if (deleted) {
+        // Trying again can't help: keep the window open to copy from.
+        dropDeletedChat(editingSession()!.id, deleted, {
+          kgID: editorScope.kgID,
+        })
+        showSaveFailure(
+          t(deleted === "agent" ? AGENT_DELETED_UNSAVED : CHAT_DELETED_UNSAVED),
+          t(COPY_BEFORE_CLOSING)
+        )
+        return
+      }
       showSaveFailure(
         editingChat
           ? t(msg("Failed to update chat"))

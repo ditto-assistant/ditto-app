@@ -3,6 +3,7 @@ import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoBackendError } from "@/types/errors"
 import type { Session } from "@/api/sessions"
 import { saveDraft } from "@/lib/composerDrafts"
 import {
@@ -15,6 +16,7 @@ import { toast } from "@/lib/toast"
 const mockCreateThread = vi.fn()
 const mockUpdateThread = vi.fn()
 const mockReadMetadata = vi.fn()
+const mockDropDeletedChat = vi.fn()
 const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockRegisterThreadMetadata = vi.fn()
@@ -173,6 +175,7 @@ vi.mock("@/hooks/useThreads", () => ({
     createThread: mockCreateThread,
     updateThread: mockUpdateThread,
     readThreadMetadata: mockReadMetadata,
+    dropDeletedChat: mockDropDeletedChat,
     sidebarAgents: () => mockSidebarAgents,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
@@ -1862,6 +1865,80 @@ describe("NewThreadModal", () => {
     )
     expect(mockUpdateThread).not.toHaveBeenCalled()
     expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+  })
+
+  describe("when the agent was deleted somewhere else (DITTO-5443)", () => {
+    const deleted = () =>
+      new DittoBackendError({
+        status: 410,
+        code: "agent_deleted",
+        message: "deleted",
+      })
+    const expectRefused = async () => {
+      await vi.waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          /This agent was deleted, so your changes weren't saved\.\s*Copy any text you want to keep before you close this window\./
+        )
+      )
+      expect(mockDropDeletedChat).toHaveBeenCalledWith(
+        "research-main",
+        "agent",
+        expect.anything()
+      )
+      expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+      expect(toast.success).not.toHaveBeenCalled()
+    }
+    beforeEach(() => {
+      mockDropDeletedChat.mockReset()
+      vi.mocked(toast.success).mockClear()
+      mockOpeningContext = "agent"
+    })
+
+    it("stores no note, and keeps what was typed", async () => {
+      mockEditingSession = editableAgent()
+      mockReadMetadata.mockRejectedValueOnce(deleted())
+      render(() => <NewThreadModal />)
+      fireEvent.input(
+        screen.getByPlaceholderText(
+          "e.g. Focus on my work experience in SF..."
+        ),
+        { target: { value: "Use primary sources" } }
+      )
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      flush()
+      saveChanges()
+      await expectRefused()
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(screen.getByText("Use primary sources")).toBeVisible()
+    })
+
+    it("says so when a rename is refused", async () => {
+      mockEditingSession = editableAgent()
+      mockUpdateThread.mockRejectedValueOnce(deleted())
+      render(() => <NewThreadModal />)
+      typeInto("Agent name", "Renamed")
+      saveChanges()
+      await expectRefused()
+      expect(screen.getByRole("textbox", { name: "Agent name" })).toHaveValue(
+        "Renamed"
+      )
+    })
+
+    it("says so when a picked model is refused", async () => {
+      mockEditingSession = editableAgent()
+      mockSaveModel.mockReset()
+      mockSaveModel.mockRejectedValueOnce(deleted())
+      render(() => <NewThreadModal />)
+      fireEvent.click(
+        await vi.waitFor(() =>
+          screen.getByRole("button", { name: "Pick a model" })
+        )
+      )
+      flush()
+      saveChanges()
+      await expectRefused()
+    })
   })
 
   it("saves a picked model with Save changes, and says in the window when that fails (DITTO-5167)", async () => {

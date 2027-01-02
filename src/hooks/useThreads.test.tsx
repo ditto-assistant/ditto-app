@@ -109,7 +109,10 @@ vi.mock("@/firebaseConfig", () => ({
   getAPIBaseURL: () => "https://preview-api.example",
 }))
 
-vi.mock("@/lib/fetchDittoAPI", () => ({
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
+  parseDittoErrorResponse: (
+    await importOriginal<typeof import("@/lib/fetchDittoAPI")>()
+  ).parseDittoErrorResponse,
   fetchDittoAPIOrThrow: threadMocks.fetchDittoAPIOrThrow,
 }))
 
@@ -429,6 +432,103 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
       rejectSelectedItem("no-access", gone(403))
       draftIn("no-access")
       expect((await open("no-access"))().activeThreadId()).toBeNull()
+    })
+  })
+
+  describe("editing a chat deleted somewhere else (DITTO-5442)", () => {
+    const refuse = (code: string) =>
+      threadMocks.fetchWithDittoHeaders.mockImplementation(
+        async () =>
+          new Response(
+            JSON.stringify({ status: 410, code, message: "deleted" }),
+            { status: 410, headers: { "Content-Type": "application/json" } }
+          )
+      )
+    const searchKey = ["sessions", "", "user-1", "search", "trip"]
+    const listed = (id: string) => {
+      queryClient.setQueryData(searchKey, {
+        pages: [sidebarListResponse([makeSession(id), makeSession("kept")])],
+        pageParams: [""],
+      })
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId(id)
+      flush()
+      return threads
+    }
+    const rows = () =>
+      queryClient
+        .getQueryData<{ pages: { items: { id: string }[] }[] }>(searchKey)!
+        .pages[0]!.items.map((item) => item.id)
+
+    it.each([
+      ["a pin", { pinned: true }],
+      ["a rename", { title: "New" }],
+      ["a restore", { status: "active" }],
+    ])("drops the chat when %s is refused", async (_, edit) => {
+      const threads = listed("deleted-chat")
+      refuse("agent_deleted")
+      await expect(
+        threads().updateThread("deleted-chat", edit)
+      ).rejects.toMatchObject({ payload: { code: "agent_deleted" } })
+      flush()
+      expect(rows()).toEqual(["kept"])
+      expect(threads().activeThreadId()).toBeNull()
+      expect(errorMocks.notifyError).not.toHaveBeenCalled()
+    })
+
+    it("keeps an open chat with unsent text on screen", async () => {
+      localStorage.setItem(
+        draftStorageKey({
+          accountVersion: 0,
+          uid: "user-1",
+          agentID: "typed-in",
+          kgID: "",
+        }),
+        JSON.stringify({ prompt: "Half a thought", updatedAt: Date.now() })
+      )
+      const threads = listed("typed-in")
+      refuse("chat_deleted")
+      await expect(
+        threads().updateThread("typed-in", { status: "archived" })
+      ).rejects.toThrow()
+      flush()
+      expect(rows()).toEqual(["kept"])
+      expect(threads().activeThreadId()).toBe("typed-in")
+      expect(deletedChat("user-1", "", "typed-in")).toBe("chat")
+    })
+
+    it("keeps the chat when the edit failed for another reason", async () => {
+      const threads = listed("still-there")
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+        ok: false,
+        status: 503,
+      })
+      await expect(
+        threads().updateThread("still-there", { title: "New" })
+      ).rejects.toThrow()
+      flush()
+      expect(rows()).toEqual(["still-there", "kept"])
+      expect(threads().activeThreadId()).toBe("still-there")
+    })
+
+    it("refuses to read a deleted agent for editing, but not Main or an archived one", async () => {
+      const threads = listed("read-deleted")
+      const stored = (status: string) =>
+        threadMocks.fetchWithDittoHeaders.mockImplementation(async () => ({
+          ok: true,
+          json: async () => ({ metadata: { a: 1 }, status }),
+        }))
+      stored("archived")
+      expect(await threads().readThreadMetadata("read-deleted")).toEqual({
+        a: 1,
+      })
+      stored("deleted")
+      expect(await threads().readThreadMetadata("main")).toEqual({ a: 1 })
+      await expect(
+        threads().readThreadMetadata("read-deleted")
+      ).rejects.toMatchObject({ payload: { code: "agent_deleted" } })
+      flush()
+      expect(rows()).toEqual(["kept"])
     })
   })
 
