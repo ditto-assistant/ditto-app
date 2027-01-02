@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { forgetAccountStorage } from "./accountStorage"
 import {
   activeTemporaryChatID,
   beginTemporaryChatTurn,
@@ -180,5 +181,19 @@ describe("temporary chats store", () => {
     expect(formatTemporaryChatTimeLeft(45 * 60_000, now)).toBe("45m")
     expect(formatTemporaryChatTimeLeft(23.6 * 3_600_000, now)).toBe("24h")
     expect(formatTemporaryChatTimeLeft(2 * 3_600_000, now)).toBe("2h")
+  })
+
+  it("never writes a forgotten account's chats back", () => {
+    hydrateTemporaryChats(UID)
+    const chat = createTemporaryChat()
+    beginTemporaryChatTurn(chat.id, [{ type: "text", content: "private" }])
+    forgetAccountStorage("user-a2")
+    expect(temporaryChats()).toHaveLength(1)
+
+    forgetAccountStorage(UID)
+    vi.advanceTimersByTime(2 * 60_000)
+
+    expect(temporaryChats()).toHaveLength(0)
+    expect(localStorage.getItem(KEY)).toBeNull()
   })
 })

@@ -1,6 +1,7 @@
 import { IDBFactory } from "fake-indexeddb"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  forgetAccountWorkbooks,
   forgetStoredWorkbook,
   openWorkbookSession,
   readStoredWorkbook,
@@ -96,5 +97,52 @@ describe("forgetStoredWorkbook", () => {
     // Restored from Trash and opened again, the file keeps its edits as before.
     await writeStoredWorkbook(key, record, openWorkbookSession() + 1)
     expect(await readStoredWorkbook(key)).toMatchObject({ dirty: true })
+  })
+})
+
+describe("forgetAccountWorkbooks", () => {
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const of = (uid: string, artifactId = "sheet-1") =>
+    workbookSlot({ uid, kgID: "", artifactId })
+
+  it("removes one account's spreadsheets and no other's", async () => {
+    const mine = [of("user-a"), of("user-a", "sheet-2")]
+    // Ids that begin with the removed one, and nobody's.
+    const others = [
+      of("user-ab"),
+      of("user-a-b"),
+      of("user"),
+      workbookSlot({ uid: undefined, kgID: "" }),
+    ]
+    for (const key of [...mine, ...others]) await save(key)
+
+    await forgetAccountWorkbooks("user-a")
+
+    for (const key of mine)
+      expect(await readStoredWorkbook(key)).toBeUndefined()
+    for (const key of others)
+      expect(await readStoredWorkbook(key)).toMatchObject({ dirty: true })
+  })
+
+  it("refuses a late write of an open editor, but not of a later one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000 })
+    const session = openWorkbookSession()
+    const record = { name: "QA.xlsx", dirty: true }
+    vi.setSystemTime(2_000)
+    await forgetAccountWorkbooks("user-a")
+
+    await expect(
+      writeStoredWorkbook(of("user-a"), record, session)
+    ).rejects.toThrow()
+    await writeStoredWorkbook(of("user-ab"), record, session)
+    expect(await readStoredWorkbook(of("user-a"))).toBeUndefined()
+
+    vi.setSystemTime(3_000)
+    await writeStoredWorkbook(of("user-a"), record, openWorkbookSession())
+    expect(await readStoredWorkbook(of("user-a"))).toMatchObject(record)
   })
 })

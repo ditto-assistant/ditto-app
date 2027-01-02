@@ -41,16 +41,23 @@ export function useProjects(
   const kgID = useActiveGraphKgID()
   const client = useQueryClient()
   const key = () => projectsQueryKey(kgID() ?? "", user()?.uid ?? "")
-  const query = useQuery(() => ({
-    queryKey: key(),
-    enabled: enabled() && !!user()?.uid && kgID() !== undefined,
-    queryFn: ({ queryKey }) => listProjects(queryKey[1] || undefined),
-    initialData: EMPTY,
-    initialDataUpdatedAt: 0,
-    staleTime: 30_000,
-    // An older backend answers 404; asking again will not change that.
-    retry: false,
-  }))
+  const query = useQuery(() => {
+    const owner = user()
+    return {
+      queryKey: key(),
+      enabled: enabled() && !!owner?.uid && kgID() !== undefined,
+      queryFn: ({ queryKey, signal }) =>
+        listProjects(queryKey[1] || undefined, {
+          user: owner ?? undefined,
+          signal,
+        }),
+      initialData: EMPTY,
+      initialDataUpdatedAt: 0,
+      staleTime: 30_000,
+      // An older backend answers 404; asking again will not change that.
+      retry: false,
+    }
+  })
 
   const revision = useQueryCacheRevision(key)
   const projects = createMemo(() => {

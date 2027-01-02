@@ -28,7 +28,9 @@ import {
   createUniqueId,
   For,
   Show,
+  untrack,
 } from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
 import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
@@ -1170,14 +1172,24 @@ export const TweetDraftCard: Component<{
   >
 }> = (props) => {
   const t = useT()
-  const draftKeyFor = (id: string) => `ditto:tweet-draft:${id}`
+  const { user } = useAuth()
+  const uid = () => user()?.uid ?? ""
+  const draftKeyFor = (id: string) =>
+    `ditto:tweet-draft:v2:${JSON.stringify([uid(), id])}`
+  // Where an earlier version kept the text, without its account.
+  const unownedDraftKeyFor = (id: string) => `ditto:tweet-draft:${id}`
+  // No account on purpose: it only says "check before posting again".
   const uncertainKeyFor = (id: string) =>
     `ditto:tweet-draft:${id}:attempt-uncertain`
   const readStoredDraft = (id: string): string | undefined => {
     try {
-      return typeof sessionStorage !== "undefined"
-        ? (sessionStorage.getItem(draftKeyFor(id)) ?? undefined)
-        : undefined
+      if (typeof sessionStorage === "undefined") return undefined
+      const unowned = sessionStorage.getItem(unownedDraftKeyFor(id))
+      if (unowned !== null && uid()) {
+        sessionStorage.setItem(draftKeyFor(id), unowned)
+        sessionStorage.removeItem(unownedDraftKeyFor(id))
+      }
+      return sessionStorage.getItem(draftKeyFor(id)) ?? undefined
     } catch {
       return undefined
     }
@@ -1246,11 +1258,13 @@ export const TweetDraftCard: Component<{
   }
 
   let loadedDraftId = initialId
+  let loadedUid = untrack(uid)
   createEffect(
-    () => [props.proposal.draftId, props.proposal.status] as const,
-    ([nextId, nextProposalStatus]) => {
-      if (nextId === loadedDraftId) return
+    () => [props.proposal.draftId, props.proposal.status, uid()] as const,
+    ([nextId, nextProposalStatus, nextUid]) => {
+      if (nextId === loadedDraftId && nextUid === loadedUid) return
       loadedDraftId = nextId
+      loadedUid = nextUid
       const uncertain = readStoredAttemptUncertain(nextId)
       setDraftTextSignal(readStoredDraft(nextId))
       setAttemptUncertainSignal(uncertain)

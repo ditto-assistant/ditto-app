@@ -97,7 +97,9 @@ export async function retryFailedTurn(options: {
   if (queued) {
     options.queryClient.setQueryData<ChatQueueState>(
       chatQueueKey(uid, graphID, agentID),
-      (state) => applyQueueMessageEvent(state, agentID, queued)
+      // Nothing cached means nothing to patch: the account may have been
+      // removed from this device while the retry was on its way.
+      (state) => state && applyQueueMessageEvent(state, agentID, queued)
     )
   }
 }

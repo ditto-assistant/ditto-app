@@ -359,6 +359,27 @@ describe("persistOptions", () => {
     }
   })
 
+  it("does not restore entries stored without their account", async () => {
+    const { persister } = await freshImport()
+    const { dehydrate, QueryClient } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    const owned = [
+      ["agent-projects", "main", "", "uid"],
+      ["agent-projects", "main", "uid", "", ""],
+      ["memory-count", "", "uid"],
+    ]
+    for (const key of [
+      ["agent-projects", "main", ""],
+      ["memory-count", ""],
+      ...owned,
+    ])
+      client.setQueryData(key, { synthetic: true })
+    restoreSnapshot.mockResolvedValueOnce({ clientState: dehydrate(client) })
+    const restored = await persister.restoreClient()
+    expect(restored?.clientState.queries.map((q) => q.queryKey)).toEqual(owned)
+    client.clear()
+  })
+
   it("never persists chat queues", async () => {
     const { shouldPersistQuery } = await freshImport()
     const { QueryClient } = await import("@tanstack/solid-query")

@@ -77,6 +77,7 @@ export const STAGING_API_BASE_OPTIONS = DEV_API_BASE_OPTIONS.filter((option) =>
   option.id.startsWith("staging-")
 )
 
+const PRODUCTION_API_BASE_URL = "https://api.heyditto.ai"
 const MODE = import.meta.env.MODE
 const IS_VITE_DEV_SERVER = import.meta.env.DEV
 const BUILD_BACKEND_ALIAS = import.meta.env.VITE_DITTO_BACKEND_ALIAS
@@ -118,6 +119,21 @@ export function getBuildAPIBaseURL(
   return normalized
 }
 
+/**
+ * Whether this build may only ever talk to the production API: every
+ * production-mode build, and every build pinned to production whatever its Vite
+ * mode. The Android, iOS and extension releases are built in their own modes.
+ */
+function isProductionAPIOnly(
+  mode: string,
+  buildBackendAlias: string | undefined
+) {
+  return (
+    mode === "production" ||
+    getBuildAPIBaseURL(mode, buildBackendAlias) === PRODUCTION_API_BASE_URL
+  )
+}
+
 export function isBuildAPIBasePinned(
   mode = MODE,
   buildBackendAlias = BUILD_BACKEND_ALIAS
@@ -131,12 +147,12 @@ export function isBuildAPIBasePinned(
 // signed-in customer's requests, and the sign-in token they carry, to another
 // backend, or leave the app stuck on one (DITTO-4371). So a host that is not
 // listed here, such as a new alias or the desktop and mobile shells, has the
-// override off.
+// override off. That includes Firebase's default hosting names for the live site
+// (ditto-app-dev.web.app and ditto-app-dev.firebaseapp.com), which serve the live
+// build too. Previews have a `--<channel>` name of their own, matched below.
 const STAGING_APP_HOSTNAMES: ReadonlySet<string> = new Set([
   "staging-app.heyditto.ai",
   "staging-assistant.heyditto.ai",
-  "ditto-app-dev.web.app",
-  "ditto-app-dev.firebaseapp.com",
 ])
 // Firebase preview channels: <site>--<channel>.web.app.
 const PREVIEW_CHANNEL_PATTERN =
@@ -263,19 +279,21 @@ function isLocalDevHostname(hostname: string) {
 
 /**
  * The API base a link may name for one page (the OAuth consent page's
- * `_api_base`): in production builds only the production API origin
- * (`https://api.heyditto.ai`) is trusted so production Firebase ID tokens are
- * never sent to staging or ephemeral preview backends (P3-5 / DITTO-3914).
- * Outside production, Ditto-operated staging/preview lanes and loopback
- * backends remain accepted.
+ * `_api_base`): in production builds, and in builds pinned to production, only
+ * the production API origin (`https://api.heyditto.ai`) is trusted so production
+ * Firebase ID tokens are never sent to staging or ephemeral preview backends
+ * (P3-5 / DITTO-3914). Other builds (local development, unpinned native
+ * development builds, previews and staging) still accept Ditto-operated
+ * staging/preview lanes and loopback backends.
  */
 export function trustedLinkAPIBaseURL(
   value: string | null | undefined,
-  mode = MODE
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
 ): string | null {
   const normalized = normalizeDevAPIBaseURL(value)
-  if (mode === "production") {
-    return normalized === "https://api.heyditto.ai" ? normalized : null
+  if (isProductionAPIOnly(mode, buildBackendAlias)) {
+    return normalized === PRODUCTION_API_BASE_URL ? normalized : null
   }
   if (normalized) return normalized
   try {
@@ -296,10 +314,14 @@ export function trustedLinkAPIBaseURL(
 /**
  * Whether a request to `url` may carry the signed-in user's Ditto credentials:
  * this app's own origin, its configured API, or another Ditto-operated API
- * host (or loopback outside production). A URL from anywhere else gets no
+ * host (or loopback) where this build may use one. A URL from anywhere else gets no
  * Authorization header, whoever built it.
  */
-export function mayCarryDittoCredentials(url: string, mode = MODE): boolean {
+export function mayCarryDittoCredentials(
+  url: string,
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+): boolean {
   const here = typeof window === "undefined" ? undefined : window.location.href
   let target: URL
   try {
@@ -313,7 +335,10 @@ export function mayCarryDittoCredentials(url: string, mode = MODE): boolean {
   } catch {
     // An unparsable configured base cannot vouch for anything.
   }
-  return trustedLinkAPIBaseURL(target.origin, mode) === target.origin
+  return (
+    trustedLinkAPIBaseURL(target.origin, mode, buildBackendAlias) ===
+    target.origin
+  )
 }
 
 export function readDevAPIBaseURLFromSearch(search: string) {
@@ -386,7 +411,13 @@ export function clearConfiguredDevAPIBaseURL() {
   localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
 }
 
-export function getAPIBaseURL(hostname = currentHostname()) {
+export function getAPIBaseURL(
+  hostname = currentHostname(),
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  // A build pinned to production stays there on every host it is served from.
+  if (getBuildAPIBaseURL(MODE, buildBackendAlias) === PRODUCTION_API_BASE_URL)
+    return PRODUCTION_API_BASE_URL
   const canonical = hostname ? previewServiceURL("api", hostname) : null
   if (canonical) return canonical
   const configured = getConfiguredDevAPIBaseURL(hostname)

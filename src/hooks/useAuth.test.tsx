@@ -14,6 +14,18 @@ import {
   fetchWithDittoHeaders,
   fetchWithDittoHeadersForUser,
 } from "@/lib/fetch"
+import { IDBFactory } from "fake-indexeddb"
+import {
+  openWorkbookSession,
+  readStoredWorkbook,
+  workbookSlot,
+  writeStoredWorkbook,
+} from "@/components/workbook/workbookDrafts"
+import {
+  personalPRThreadSummary,
+  rememberPersonalPRThread,
+} from "@/lib/codeThreads"
+import { fileDraftKey } from "@/lib/fileDrafts"
 import { AuthProvider, useAuth } from "./useAuth"
 
 const firebaseMocks = vi.hoisted(() => {
@@ -1150,6 +1162,105 @@ describe("AuthProvider signOut", () => {
       expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
     }
   )
+
+  describe("with two accounts on this device", () => {
+    const draftKey = (uid: string) =>
+      fileDraftKey({ uid, kgID: "", agentId: "main", artifactId: "f" })
+    const chatsKey = (uid: string) => `ditto:v2-temporary-chats:${uid}`
+    const payKey = (uid: string) => `ditto:tao-pending:${uid}`
+    const slot = (uid: string) =>
+      workbookSlot({ uid, kgID: "", artifactId: "sheet-1" })
+    // The second account's id begins with the first's.
+    const [LEAVING, STAYING] = ["user-a", "user-a2"]
+
+    beforeEach(async () => {
+      sessionStorage.clear()
+      globalThis.indexedDB = new IDBFactory()
+      firebaseMocks.state.emittedUser = { uid: LEAVING, email: null }
+      firebaseMocks.state.sessions = [
+        { id: "default", uid: LEAVING, email: null },
+        { id: "account-2", uid: STAYING, email: null },
+      ]
+      firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+        firebaseMocks.state.sessions = firebaseMocks.state.sessions.slice(1)
+      })
+      for (const uid of [LEAVING, STAYING]) {
+        for (const key of [draftKey(uid), chatsKey(uid), payKey(uid)])
+          localStorage.setItem(key, "x")
+        rememberPersonalPRThread(uid, "thread", {
+          repository: "o/r",
+          number: 1,
+          title: "private",
+        })
+        await writeStoredWorkbook(
+          slot(uid),
+          { name: "QA.xlsx", dirty: true },
+          openWorkbookSession()
+        )
+      }
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+          <SignOutButton />
+          <AuthActionButtons />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(LEAVING)
+      )
+    })
+
+    const left = () =>
+      waitFor(() =>
+        expect(queryClientMocks.forgetAccountQueries).toHaveBeenCalledWith(
+          LEAVING
+        )
+      )
+    const expectStayingUntouched = async () => {
+      for (const key of [draftKey, chatsKey, payKey])
+        expect(localStorage.getItem(key(STAYING))).toBe("x")
+      expect(personalPRThreadSummary(STAYING, "thread")).toBeDefined()
+      expect(await readStoredWorkbook(slot(STAYING))).toBeDefined()
+    }
+
+    it("removing one takes its private data and leaves the other's", async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
+      await left()
+      flush()
+      await vi.waitFor(async () =>
+        expect(await readStoredWorkbook(slot(LEAVING))).toBeUndefined()
+      )
+      expect(localStorage.getItem(draftKey(LEAVING))).toBeNull()
+      expect(localStorage.getItem(chatsKey(LEAVING))).toBeNull()
+      expect(personalPRThreadSummary(LEAVING, "thread")).toBeUndefined()
+      expect(sessionStorage.getItem("ditto:personal-pr-threads:v1")).toContain(
+        STAYING
+      )
+      // Guards against paying twice; it says nothing private.
+      expect(localStorage.getItem(payKey(LEAVING))).toBe("x")
+      await expectStayingUntouched()
+    })
+
+    it("signing out of one leaves the other's work, and its own unsaved spreadsheets", async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+      await left()
+      flush()
+      expect(localStorage.getItem(draftKey(LEAVING))).toBeNull()
+      expect(personalPRThreadSummary(LEAVING, "thread")).toBeUndefined()
+      expect(await readStoredWorkbook(slot(LEAVING))).toBeDefined()
+      await expectStayingUntouched()
+    })
+
+    it("keeps unsaved work when the session was ended elsewhere", async () => {
+      await revalidateCredential(revokedUser(LEAVING))
+      await left()
+      flush()
+      expect(localStorage.getItem(draftKey(LEAVING))).toBe("x")
+      expect(localStorage.getItem(chatsKey(LEAVING))).toBe("x")
+      expect(await readStoredWorkbook(slot(LEAVING))).toBeDefined()
+      await expectStayingUntouched()
+    })
+  })
 
   it("forgets drafts when removing an active user not yet in the registry", async () => {
     firebaseMocks.state.emittedUser = { uid: "unregistered-removal" }

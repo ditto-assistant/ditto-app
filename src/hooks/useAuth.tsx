@@ -82,6 +82,8 @@ import {
   queryClient,
 } from "../lib/queryClient"
 import { forgetAccountStorage, isStoredForAccount } from "@/lib/accountStorage"
+import { forgetAccountPRThreads } from "@/lib/codeThreads"
+import { forgetAccountWorkbooks } from "@/components/workbook/workbookDrafts"
 import {
   clearAgentsHomeSnapshot,
   clearAllAgentsHomeSnapshots,
@@ -687,7 +689,16 @@ export const AuthProvider = (props: AuthProviderProps) => {
     void mirrorSwitch(uidForAccount(targetAccountID))
   }
 
-  const removeAccount = async (accountID: string) => {
+  const removeAccount = (accountID: string) => endAccount(accountID)
+
+  /**
+   * `keepUnsavedWork` is for a session that ended without the person asking:
+   * their unsaved files wait here for them to sign in again.
+   */
+  const endAccount = async (
+    accountID: string,
+    { keepUnsavedWork = false }: { keepUnsavedWork?: boolean } = {}
+  ) => {
     const attempt = ++accountTransitionAttempt
     const removingActiveAccount = accountID === activeAccountID()
     const removedUID =
@@ -727,7 +738,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     clearMainFeedSnapshot(removedUID)
     clearAgentsHomeSnapshot(removedUID)
     clearTermsConsentSnapshot(removedUID)
-    forgetAccountStorage(removedUID)
+    forgetAccountStorage(removedUID, { keepUnsavedWork })
+    forgetAccountPRThreads(removedUID)
+    if (!keepUnsavedWork) void forgetAccountWorkbooks(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
@@ -763,6 +776,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     clearMainFeedSnapshot(signedOutUID)
     clearAgentsHomeSnapshot(signedOutUID)
     clearTermsConsentSnapshot(signedOutUID)
+    // Everything of theirs in localStorage goes with the next line, as it always
+    // has. Unsaved work kept elsewhere (spreadsheets, this tab) is not deleted.
+    forgetAccountStorage(signedOutUID, { keepUnsavedWork: true })
+    forgetAccountPRThreads(signedOutUID)
     clearLogoutStorage()
     // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
@@ -800,7 +817,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
         clearMainFeedSnapshot(uid)
         clearAgentsHomeSnapshot(uid)
         clearTermsConsentSnapshot(uid)
-        forgetAccountStorage(uid)
+        forgetAccountStorage(uid, { keepUnsavedWork: true })
+        forgetAccountPRThreads(uid)
         forgetAccountQueries(uid)
       }
       for (const uid of ended) {
@@ -872,7 +890,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
             )
       )
     )
-    void (accountID ? removeAccount(accountID) : signOut())
+    void (
+      accountID ? endAccount(accountID, { keepUnsavedWork: true }) : signOut()
+    )
       .then(clearQueryCachesIfFullySignedOut)
       .catch((err) => console.error("Failed to remove revoked account:", err))
   }

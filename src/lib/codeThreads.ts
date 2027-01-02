@@ -210,6 +210,23 @@ export function forgetPersonalPRThread(uid: string, threadId: string): void {
   }
 }
 
+/** Forget every pull request thread of an account that left this device. */
+export function forgetAccountPRThreads(uid: string): void {
+  if (!uid) return
+  const owned = prThreadKey(uid, "")
+  const next = new Map([...prEntries].filter(([key]) => !key.startsWith(owned)))
+  if (next.size === prEntries.size) return
+  prEntries = next
+  setKnownPRThreads(next)
+  try {
+    if (next.size)
+      sessionStorage.setItem(PR_THREADS_STORAGE_KEY, JSON.stringify([...next]))
+    else sessionStorage.removeItem(PR_THREADS_STORAGE_KEY)
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function personalPRThreadSummary(
   uid: string | null | undefined,
   threadId: string | null | undefined

@@ -3,6 +3,7 @@ import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { armComposerTapGuard } from "@/lib/iosComposerTapGuard"
+import { chatQueueOptions } from "@/lib/chatQueueOptions"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import {
@@ -164,7 +165,6 @@ import {
   isDefinitiveCommandRejection,
   isTurnAlreadyOver,
   isUnknownCommandOutcome,
-  listChatMessagesREST,
   newClientMessageID,
 } from "@/api/chatSocket"
 import {
@@ -368,7 +368,6 @@ import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   activeThreadChatTopicForGraph,
-  chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
   eventGraphID,
@@ -4594,15 +4593,7 @@ export default function SendMessage(props: SendMessageProps) {
   // agent's panel can receive follow-ups while another agent is responding and
   // doesn't vanish the moment a turn finishes.
   const chatQueueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(
-      authUser()?.uid ?? "",
-      activeGraph().kgID,
-      activeAgentId()
-    ),
-    queryFn: () =>
-      listChatMessagesREST(activeAgentId(), activeGraph().kgID).then(
-        (history) => chatHistoryToQueueState(activeAgentId(), history)
-      ),
+    ...chatQueueOptions(authUser(), activeGraph().kgID, activeAgentId()),
     enabled:
       !!authUser()?.uid &&
       activeGraph().ready &&

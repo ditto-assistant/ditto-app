@@ -1,6 +1,7 @@
 import { spaceTrial, type SpaceTrial } from "./spaceTrial"
 import { createSignal, flush } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 import { TEMPORARY_CHATS_STORAGE_PREFIX } from "@/lib/temporaryChatExpiry"
 import type { ContentV2 } from "@/types/memory"
 
@@ -378,6 +379,12 @@ export function hydrateTemporaryChats(uid: string): void {
     }, SWEEP_INTERVAL_MS)
   }
 }
+
+// An account that left: drop its chats from memory as well, so that no timer
+// writes them back. Whether the stored copy goes is the caller's choice.
+onAccountStorageForgotten((uid) => {
+  if (scope() === uid) hydrateTemporaryChats("")
+})
 
 export function setActiveTemporaryChatID(id: string | null): void {
   setActiveChatIDSignal(id)

@@ -472,6 +472,63 @@ describe("link-supplied API bases", () => {
   })
 })
 
+// The Android, iOS and extension releases are pinned to production but built in
+// Vite modes of their own.
+describe("apiBase in a build pinned to production", () => {
+  const elsewhere = [
+    "http://127.0.0.1:9999",
+    "http://localhost:3400",
+    "http://[::1]:3400",
+    "https://staging-api.heyditto.ai",
+    "https://pr-123-api.heyditto.ai",
+    "https://be-9-api.heyditto.ai",
+  ]
+
+  it.each([
+    "capacitor",
+    "chrome-extension",
+    "production",
+    "staging",
+    "development",
+  ])("trusts only the production API in %s mode", (mode) => {
+    for (const alias of ["production", "prod", "https://api.heyditto.ai"]) {
+      for (const base of elsewhere) {
+        expect(trustedLinkAPIBaseURL(base, mode, alias)).toBeNull()
+        expect(mayCarryDittoCredentials(`${base}/x`, mode, alias)).toBe(
+          // Only the page's own origin, which is where the app itself is.
+          base === window.location.origin
+        )
+      }
+      expect(
+        trustedLinkAPIBaseURL("https://api.heyditto.ai/", mode, alias)
+      ).toBe("https://api.heyditto.ai")
+      expect(
+        mayCarryDittoCredentials("https://api.heyditto.ai/x", mode, alias)
+      ).toBe(true)
+    }
+  })
+
+  it("stays on production whatever host serves it", () => {
+    for (const host of ["pr-12-app.heyditto.ai", STAGING, "localhost"])
+      expect(getAPIBaseURL(host, "production")).toBe("https://api.heyditto.ai")
+    expect(getAPIBaseURL("pr-12-app.heyditto.ai", "")).toBe(
+      "https://pr-12-api.heyditto.ai"
+    )
+  })
+
+  it("leaves local native builds and pinned previews as they were", () => {
+    for (const base of elsewhere) {
+      for (const [mode, alias] of [
+        ["capacitor", undefined],
+        ["capacitor", ""],
+        ["development", undefined],
+        ["staging", "https://pr-123-api.heyditto.ai"],
+      ] as const)
+        expect(trustedLinkAPIBaseURL(base, mode, alias)).toBe(base)
+    }
+  })
+})
+
 // The live build is unpinned so that QA can point staging-app.heyditto.ai at
 // a preview backend. The same build serves the hosts customers use, where a
 // link must not be able to move a signed-in customer to another backend
@@ -488,6 +545,9 @@ describe("apiBase on the production app hosts", () => {
       "APP.heyditto.ai",
       "v2.heyditto.ai",
       "ditto-v2.web.app",
+      // Firebase's default names for the live site.
+      "ditto-app-dev.web.app",
+      "ditto-app-dev.firebaseapp.com",
       "app.heyditto.ai.evil.test",
       "staging-app.heyditto.ai.evil.test",
       "ditto-app-dev--pr1.evil.web.app",
@@ -505,8 +565,8 @@ describe("apiBase on the production app hosts", () => {
     for (const host of [
       staging,
       "staging-assistant.heyditto.ai",
-      "ditto-app-dev.web.app",
       "ditto-app-dev--pr12-fix-a1b2c3.web.app",
+      "ditto-v2--pr12-fix-a1b2c3.web.app",
     ]) {
       expect(isDevAPIBaseSelectionEnabled("production", undefined, host)).toBe(
         true
@@ -538,21 +598,24 @@ describe("apiBase on the production app hosts", () => {
       ).toBe(false)
   })
 
-  it.each([production, "v2.heyditto.ai", "app"])(
-    "deletes an override an earlier version stored on %s",
-    (host) => {
-      window.localStorage.setItem(DEV_API_BASE_LOCAL_STORAGE_KEY, preview)
-      try {
-        expect(hydrateDevAPIBaseURLFromQuery(host)).toBeNull()
-        expect(
-          window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
-        ).toBeNull()
-        expect(getAPIBaseURL(host)).toBe(getDefaultAPIBaseURL())
-      } finally {
-        window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
-      }
+  it.each([
+    production,
+    "v2.heyditto.ai",
+    "app",
+    "ditto-app-dev.web.app",
+    "ditto-app-dev.firebaseapp.com",
+  ])("deletes an override an earlier version stored on %s", (host) => {
+    window.localStorage.setItem(DEV_API_BASE_LOCAL_STORAGE_KEY, preview)
+    try {
+      expect(hydrateDevAPIBaseURLFromQuery(host)).toBeNull()
+      expect(
+        window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+      ).toBeNull()
+      expect(getAPIBaseURL(host)).toBe(getDefaultAPIBaseURL())
+    } finally {
+      window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
     }
-  )
+  })
 
   it("ignores ?apiBase= and stores nothing", () => {
     window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)

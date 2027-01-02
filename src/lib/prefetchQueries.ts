@@ -31,7 +31,7 @@ import {
 } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
 import { fetchConversationHistoryPage } from "@/api/conversationFeed"
 import { AGENT_DIRECTORY_FIRST_PAGE } from "@/hooks/useChatAgentDirectory"
-import { memoryCountBaseQueryKey } from "@/hooks/useMemoryCount"
+import { memoryCountQueryKey } from "@/hooks/useMemoryCount"
 import { USER_PROFILE_STALE_TIME_MS } from "@/hooks/useUser"
 import {
   agentsHomeCountsEpoch,
@@ -319,7 +319,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
 
     // useMemoryCount - PersonalityAssessment
     void queryClient.prefetchQuery({
-      queryKey: memoryCountBaseQueryKey(""),
+      queryKey: memoryCountQueryKey("", uid),
       queryFn: getConversationCount,
       staleTime: 5 * 1000,
     })

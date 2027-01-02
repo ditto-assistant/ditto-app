@@ -14,6 +14,7 @@ import {
 import { createPRHandoff } from "./code/prHandoff"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { CardUnavailable } from "@/components/chat-message/feedCards"
+import { chatQueueOptions } from "@/lib/chatQueueOptions"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -122,7 +123,6 @@ import {
   chatSocketConnected,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
-  listChatMessagesREST,
 } from "@/api/chatSocket"
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
@@ -324,7 +324,6 @@ import {
 import {
   activeThreadChatTopicForGraph,
   applyQueueMessageEvent,
-  chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
   MAIN_SESSION_ID,
@@ -1116,15 +1115,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     shouldDeferHiddenChatWork(mainSurface(), deferHiddenChatFeed())
 
   useQuery(() => ({
-    queryKey: chatQueueKey(
-      authUser()?.uid ?? "",
-      activeGraph().kgID,
-      activeAgentID()
-    ),
-    queryFn: () =>
-      listChatMessagesREST(activeAgentID(), activeGraph().kgID).then(
-        (history) => chatHistoryToQueueState(activeAgentID(), history)
-      ),
+    ...chatQueueOptions(authUser(), activeGraph().kgID, activeAgentID()),
     enabled:
       !!authUser()?.uid &&
       activeGraph().ready &&
@@ -1190,14 +1181,30 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // completed/failed/canceled by id, which is the right path for moving a dead
   // turn to `canceled`.
   const dismissFailedPrompt = async (row: ChatSocketEvent) => {
-    const uid = authUser()?.uid ?? ""
+    const owner = authUser()
+    const uid = owner?.uid ?? ""
     const graph = activeGraph()
     const agentID = activeAgentID()
     const messageID = row.messageID || row.id
     if (!messageID) {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
-    const event = await cancelChatMessageREST(agentID, messageID, graph.kgID)
+    const event = await cancelChatMessageREST(
+      agentID,
+      messageID,
+      graph.kgID,
+      undefined,
+      owner ?? undefined
+    )
+    // Dismissed, but another account is on screen now: its chat is not touched,
+    // and the first account reads its own queue again when it returns.
+    if ((authUser()?.uid ?? "") !== uid) {
+      queryClient.removeQueries({
+        queryKey: chatQueueKey(uid, graph.kgID, agentID),
+        exact: true,
+      })
+      return
+    }
     // The timeline hides this turn's live row only while it is failed; once
     // dismissed, that row (ending in the error text) must not reappear.
     conversationHistory.discardCommandMessage(

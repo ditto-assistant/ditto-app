@@ -35,6 +35,11 @@ export class WorkbookDeletedError extends Error {
 
 const spacePrefix = (uid: string, kgID: string) => `${uid}:${kgID}:`
 
+/** The account a slot belongs to. */
+const slotOwner = (slot: string) => slot.slice(0, slot.indexOf(":"))
+/** Set when an account is removed; covers every slot it had open. */
+const accountMarkerKey = (uid: string) => markerKey(`${uid}:`)
+
 /** The slot of a Library spreadsheet, an uploaded .xlsx (its source) or neither. */
 export function workbookSlot(slot: {
   uid: string | undefined
@@ -88,13 +93,14 @@ export async function writeStoredWorkbook(
   try {
     // One transaction, so that a delete in another tab can't come in between.
     await run("readwrite", (store) => {
-      const marker: IDBRequest<DeletedMarker | undefined> = store.get(
-        markerKey(slot)
-      )
-      marker.onsuccess = () => {
-        deleted = (marker.result?.deletedAt ?? 0) >= session
-        // Takes the write below back.
-        if (deleted) store.transaction.abort()
+      for (const key of [markerKey(slot), accountMarkerKey(slotOwner(slot))]) {
+        const marker: IDBRequest<DeletedMarker | undefined> = store.get(key)
+        marker.onsuccess = () => {
+          if (deleted || (marker.result?.deletedAt ?? 0) < session) return
+          deleted = true
+          // Takes the write below back.
+          store.transaction.abort()
+        }
       }
       return store.put(record, slot)
     })
@@ -166,6 +172,41 @@ export async function forgetStoredWorkbook(
   } catch (cause) {
     console.error(
       "Could not remove a deleted spreadsheet from this browser",
+      cause instanceof Error ? cause.name : ""
+    )
+  }
+}
+
+/**
+ * Removes every spreadsheet this browser keeps for an account that was removed
+ * from it, unsaved edits included. An editor still open then can't write its
+ * own back; one opened after the account is added again can.
+ */
+export async function forgetAccountWorkbooks(uid: string): Promise<void> {
+  if (!uid || typeof indexedDB === "undefined") return
+  try {
+    await run("readwrite", (store) => {
+      store.put(
+        { deletedAt: Date.now() } satisfies DeletedMarker,
+        accountMarkerKey(uid)
+      )
+      const request = store.openCursor()
+      request.onsuccess = () => {
+        const cursor = request.result
+        if (!cursor) return
+        const key = String(cursor.key)
+        const slot = key.startsWith(markerKey(""))
+          ? key.slice(markerKey("").length)
+          : key
+        if (slotOwner(slot) === uid && key !== accountMarkerKey(uid))
+          cursor.delete()
+        cursor.continue()
+      }
+      return undefined
+    })
+  } catch (cause) {
+    console.error(
+      "Could not remove an account's spreadsheets from this browser",
       cause instanceof Error ? cause.name : ""
     )
   }

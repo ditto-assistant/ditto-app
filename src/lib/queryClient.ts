@@ -302,6 +302,15 @@ const neverRestored = new Set<unknown>([
   "chatQueue",
 ])
 
+/**
+ * Entries older clients stored without the account they belong to. Their keys
+ * now end with the uid, so nothing reads these; forgetting an account could not
+ * find them either.
+ */
+const lacksAccount = ([root, ...rest]: readonly unknown[]) =>
+  (root === "agent-projects" && rest.length === 2) ||
+  (root === "memory-count" && rest.length === 1)
+
 let writer = createCacheWriter(cacheGeneration)
 export const persister: ReturnType<typeof createAsyncStoragePersister> = {
   persistClient: (client) => writer.persistClient(client),
@@ -310,7 +319,8 @@ export const persister: ReturnType<typeof createAsyncStoragePersister> = {
     if (snapshot) {
       // Older clients included these in their startup snapshot.
       snapshot.clientState.queries = snapshot.clientState.queries.filter(
-        (query) => !neverRestored.has(query.queryKey[0])
+        ({ queryKey }) =>
+          !neverRestored.has(queryKey[0]) && !lacksAccount(queryKey)
       )
     }
     return snapshot

@@ -2,6 +2,7 @@ import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
 import { safeNotificationHref } from "@/lib/nativeNotificationNavigation"
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 import { parseUrl } from "@/lib/parseUrl"
 import { plainText } from "@/lib/plainText"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
@@ -735,6 +736,12 @@ export function setNotificationReadSync(sync: ReadSync | null): void {
 }
 
 let seenScope = ""
+// The account left this device while its list was still loaded. Nothing more is
+// stored for it until the list is bound again.
+let scopeForgotten = false
+onAccountStorageForgotten((uid) => {
+  if (uid === seenScope) scopeForgotten = true
+})
 
 const seenStorageKey = (scope: string): string =>
   `ditto:v2-notifications-seen:${encodeURIComponent(scope)}`
@@ -743,7 +750,8 @@ const historyStorageKey = (scope: string): string =>
   `ditto:v2-notifications-history:${encodeURIComponent(scope)}`
 
 function persistLocalHistory(): void {
-  if (!seenScope || typeof localStorage === "undefined") return
+  if (!seenScope || scopeForgotten || typeof localStorage === "undefined")
+    return
   try {
     const rows = [...latestEntries().values()]
       .filter(
@@ -828,7 +836,8 @@ function loadSeen(scope: string): Set<string> {
 }
 
 function persistSeen(): void {
-  if (!seenScope || typeof localStorage === "undefined") return
+  if (!seenScope || scopeForgotten || typeof localStorage === "undefined")
+    return
   try {
     // Cap what we persist: ancient ids belong to entries that will never be
     // derived again, so they are dead weight in the quota.
@@ -848,7 +857,8 @@ export function notificationScopeUserId(): string {
 
 /** Bind read-state to a user. Switching accounts swaps the seen set. */
 export function setNotificationScope(scope: string): void {
-  if (scope === seenScope) return
+  if (scope === seenScope && !scopeForgotten) return
+  scopeForgotten = false
   {
     resetLocalFeedback()
     seenScope = scope

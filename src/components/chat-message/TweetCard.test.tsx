@@ -644,8 +644,12 @@ describe("TweetCard", () => {
 
   it("resets standalone draft text when proposal draftId changes without overwriting the new draft's saved text", () => {
     sessionStorage.clear()
+    const draftKey = (id: string, uid = api.user()?.uid) =>
+      `ditto:tweet-draft:v2:${JSON.stringify([uid, id])}`
+    sessionStorage.setItem(draftKey("draft-a", "someone-else"), "Not yours")
+    // An earlier version kept this one without its account.
     sessionStorage.setItem("ditto:tweet-draft:draft-a", "Saved edit for A")
-    sessionStorage.setItem("ditto:tweet-draft:draft-b", "Saved edit for B")
+    sessionStorage.setItem(draftKey("draft-b"), "Saved edit for B")
 
     const makeDraft = (
       draftId: string,
@@ -670,12 +674,8 @@ describe("TweetCard", () => {
     setProposal(makeDraft("draft-b", "Base B"))
     flush()
     expect(textarea().value).toBe("Saved edit for B")
-    expect(sessionStorage.getItem("ditto:tweet-draft:draft-b")).toBe(
-      "Saved edit for B"
-    )
-    expect(sessionStorage.getItem("ditto:tweet-draft:draft-a")).toBe(
-      "Saved edit for A"
-    )
+    expect(sessionStorage.getItem(draftKey("draft-b"))).toBe("Saved edit for B")
+    expect(sessionStorage.getItem(draftKey("draft-a"))).toBe("Saved edit for A")
     sessionStorage.clear()
   })
 

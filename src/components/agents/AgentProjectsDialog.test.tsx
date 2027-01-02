@@ -1,9 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Project } from "@/api/projects"
 import { notifyError } from "@/lib/errors"
 
+const maya = { uid: "maya" }
+const auth = vi.hoisted(() => ({
+  user: (): { uid: string } | null => ({ uid: "maya" }),
+}))
 const api = vi.hoisted(() => ({
   listProjects: vi.fn(),
   listAgentProjects: vi.fn(),
@@ -31,7 +36,7 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
   notifyError: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "maya" }) }),
+  useAuth: () => ({ user: () => auth.user() }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
@@ -53,6 +58,7 @@ const openDialog = (client: QueryClient, onClose: () => void) =>
 describe("AgentProjectsDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    auth.user = () => maya
     api.listProjects.mockResolvedValue({
       kgId: "",
       projects: [project("p1", "backend"), project("p2", "ditto-app")],
@@ -115,7 +121,7 @@ describe("AgentProjectsDialog", () => {
     openDialog(client, vi.fn())
     await waitFor(() =>
       expect(
-        client.getQueryState(["agent-projects", "agent-1", ""])?.status
+        client.getQueryState(["agent-projects", "agent-1", "", "maya"])?.status
       ).toBe("success")
     )
     expect(screen.getByText("Loading projects…")).toBeInTheDocument()
@@ -171,7 +177,8 @@ describe("AgentProjectsDialog", () => {
       expect(api.setAgentProjects).toHaveBeenCalledWith(
         "agent-1",
         ["p2"],
-        undefined
+        undefined,
+        { user: maya }
       )
     )
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -262,9 +269,9 @@ describe("AgentProjectsDialog", () => {
     dialog.unmount()
     pending.resolve(saved)
     await waitFor(() =>
-      expect(client.getQueryData(["agent-projects", "agent-1", ""])).toEqual(
-        saved
-      )
+      expect(
+        client.getQueryData(["agent-projects", "agent-1", "", "maya"])
+      ).toEqual(saved)
     )
     expect(onClose).not.toHaveBeenCalled()
   })
@@ -286,7 +293,82 @@ describe("AgentProjectsDialog", () => {
     await waitFor(() => expect(update).toHaveBeenCalled())
     expect(onClose).not.toHaveBeenCalled()
     expect(
-      client.getQueryData(["agent-projects", "agent-1", ""])
+      client.getQueryData(["agent-projects", "agent-1", "", "maya"])
     ).toBeUndefined()
+  })
+
+  describe("with two accounts", () => {
+    const noor = { uid: "noor" }
+    const attachedTo = (...ids: string[]) => ({
+      agentId: "agent-1",
+      kgId: "",
+      projects: ids.map((id) => project(id, id)),
+    })
+    const twoAccounts = () => {
+      const [user, setUser] = createSignal<{ uid: string }>(maya)
+      auth.user = user
+      return (next: { uid: string }) => {
+        setUser(next)
+        flush()
+      }
+    }
+    const checked = () =>
+      screen
+        .getAllByTestId("agent-project-option")
+        .map((option) => option.getAttribute("aria-checked"))
+
+    it("shows and saves each account's own projects", async () => {
+      const switchTo = twoAccounts()
+      api.listAgentProjects.mockImplementation(async (_agent, _kg, scope) =>
+        scope.user.uid === "maya" ? attachedTo("p1") : attachedTo("p2")
+      )
+      api.setAgentProjects.mockResolvedValue(attachedTo("p2"))
+      const client = new QueryClient({
+        defaultOptions: { queries: { staleTime: 60_000 } },
+      })
+      openDialog(client, vi.fn())
+      await screen.findAllByTestId("agent-project-option")
+      await waitFor(() => expect(checked()).toEqual(["true", "false"]))
+
+      switchTo(noor)
+      await waitFor(() => expect(checked()).toEqual(["false", "true"]))
+      await fireEvent.click(screen.getByTestId("agent-projects-save"))
+      await waitFor(() =>
+        expect(api.setAgentProjects).toHaveBeenCalledWith(
+          "agent-1",
+          ["p2"],
+          undefined,
+          { user: noor }
+        )
+      )
+    })
+
+    it("keeps a slow answer with the account that asked", async () => {
+      const switchTo = twoAccounts()
+      const slow = Promise.withResolvers<ReturnType<typeof attachedTo>>()
+      api.listAgentProjects.mockImplementation((_agent, _kg, scope) =>
+        scope.user.uid === "maya"
+          ? slow.promise
+          : Promise.resolve(attachedTo("p2"))
+      )
+      const client = new QueryClient()
+      openDialog(client, vi.fn())
+      await waitFor(() => expect(api.listAgentProjects).toHaveBeenCalled())
+
+      switchTo(noor)
+      slow.resolve(attachedTo("p1"))
+      await screen.findAllByTestId("agent-project-option")
+      await waitFor(() => expect(checked()).toEqual(["false", "true"]))
+      for (const query of client
+        .getQueryCache()
+        .findAll({ queryKey: ["agent-projects"] })) {
+        const ids = (
+          query.state.data as ReturnType<typeof attachedTo> | undefined
+        )?.projects.map(({ id }) => id)
+        expect(ids ?? []).not.toContain(
+          query.queryKey.at(-1) === "maya" ? "p2" : "p1"
+        )
+      }
+    })
   })
 })

@@ -33,12 +33,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isComposingKey } from "@/lib/isComposingKey"
 import type { JSX } from "@solidjs/web"
+import type { User } from "firebase/auth"
 
 /**
  * "Projects…" for one Ditto: which of the space's projects this agent works
@@ -56,20 +58,39 @@ export function AgentProjectsDialog(props: {
   const kg = useActiveGraphKgID()
   const projects = useProjects()
   const client = useQueryClient()
+  const { user } = useAuth()
+  const uid = () => user()?.uid ?? ""
+  // Every account's Main Ditto has the same agent and graph ids.
   const attachmentKey = () =>
-    ["agent-projects", props.agentId, kg() ?? ""] as const
+    ["agent-projects", props.agentId, kg() ?? "", uid()] as const
   const pending = useIsMutating(() => ({
     mutationKey: attachmentKey(),
     exact: true,
   }))
   const saving = () => pending() > 0
-  const attached = useQuery(() => ({
-    queryKey: attachmentKey(),
-    queryFn: () => listAgentProjects(props.agentId, kg() || undefined),
-    enabled: kg() !== undefined && !saving(),
-    retry: false,
-  }))
-  const [selected, setSelected] = createSignal<ReadonlySet<string> | null>(null)
+  const attached = useQuery(() => {
+    const owner = user()
+    return {
+      queryKey: attachmentKey(),
+      queryFn: ({ queryKey, signal }) =>
+        listAgentProjects(queryKey[1], queryKey[2] || undefined, {
+          user: owner ?? undefined,
+          signal,
+        }),
+      enabled: !!owner && kg() !== undefined && !saving(),
+      retry: false,
+    }
+  })
+  // The choice belongs to the account that made it: another account starts from
+  // its own projects, and can never save this one's.
+  const [choice, setChoice] = createSignal<{
+    uid: string
+    ids: ReadonlySet<string>
+  } | null>(null)
+  const selected = () => {
+    const current = choice()
+    return current?.uid === uid() ? current.ids : null
+  }
 
   const failure = createDialogFailure()
   let failed: ReturnType<typeof failure.begin> | undefined
@@ -83,15 +104,19 @@ export function AgentProjectsDialog(props: {
     () => {
       if (saving() || !attached.isSuccess) return
       // A reopened dialog can still observe the old data as the PUT settles.
-      return (
+      const current =
         client.getQueryData<AgentProjects>(attachmentKey()) ?? attached.data
-      )
+      return current && { uid: uid(), projects: current.projects }
     },
     (current) => {
       if (!current) return
-      setSelected(
-        (draft) =>
-          draft ?? new Set(current.projects.map((project) => project.id))
+      setChoice((draft) =>
+        draft?.uid === current.uid
+          ? draft
+          : {
+              uid: current.uid,
+              ids: new Set(current.projects.map((project) => project.id)),
+            }
       )
     }
   )
@@ -103,11 +128,12 @@ export function AgentProjectsDialog(props: {
 
   const toggle = (id: string) => {
     if (saving()) return
-    setSelected((current) => {
-      const next = new Set(current ?? [])
+    const owner = uid()
+    setChoice((current) => {
+      const next = new Set(current?.uid === owner ? current.ids : [])
       if (next.has(id)) next.delete(id)
       else next.add(id)
-      return next
+      return { uid: owner, ids: next }
     })
   }
 
@@ -122,14 +148,17 @@ export function AgentProjectsDialog(props: {
     mutationFn: async ({
       queryKey,
       ids,
+      owner,
     }: {
       queryKey: ReturnType<typeof attachmentKey>
       ids: string[]
+      owner: User
     }) => {
       const saved = await setAgentProjects(
         queryKey[1],
         ids,
-        queryKey[2] || undefined
+        queryKey[2] || undefined,
+        { user: owner }
       )
       // Finish the cache update before another dialog can seed its draft.
       // A slower GET must not overwrite the PUT or recreate a cleared entry.
@@ -148,9 +177,10 @@ export function AgentProjectsDialog(props: {
   }))
   const save = () => {
     const ids = selected()
-    if (!ids || !ready() || saving()) return
+    const owner = user()
+    if (!ids || !owner || !ready() || saving()) return
     failed = failure.begin()
-    update.mutate({ queryKey: attachmentKey(), ids: [...ids] })
+    update.mutate({ queryKey: attachmentKey(), ids: [...ids], owner })
   }
 
   return (

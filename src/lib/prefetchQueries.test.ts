@@ -458,6 +458,13 @@ describe("prefetchQueries", () => {
       timeRemaining: () => 50,
     })
 
+    // Warmed under the account's own key, which is the one the screen reads.
+    expect(
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["memory-count"] })
+        .map((query) => query.queryKey)
+    ).toEqual([["memory-count", "", "user-1"]])
     expect(mocks.prefetchMentionSources).toHaveBeenCalledTimes(1)
     expect(mocks.prefetchMentionSources).toHaveBeenCalledWith({
       uid: "user-1",
