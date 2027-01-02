@@ -100525,6 +100525,30 @@
     "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs.": {
       "hash": "5e8334b1ea414a54",
       "source": "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs."
+    },
+    "Go to the right chat from Needs you": {
+      "hash": "75ffa78bd6a51922",
+      "source": "Go to the right chat from Needs you"
+    },
+    "Holding Enter on Try again no longer closes the Projects dialog after the first retry, so you can keep working there while the list reloads.": {
+      "hash": "141568202e762233",
+      "source": "Holding Enter on Try again no longer closes the Projects dialog after the first retry, so you can keep working there while the list reloads."
+    },
+    "Keep Projects open while retrying": {
+      "hash": "794baadfba03ea29",
+      "source": "Keep Projects open while retrying"
+    },
+    "Open the chat behind a question": {
+      "hash": "c14813a15e43e8d4",
+      "source": "Open the chat behind a question"
+    },
+    "Question cards in Needs you now identify the agent asking and open the chat where the question appears. If someone deletes that chat, its row leaves the list.": {
+      "hash": "e6d4ac235adf7557",
+      "source": "Question cards in Needs you now identify the agent asking and open the chat where the question appears. If someone deletes that chat, its row leaves the list."
+    },
+    "Retry loading Projects without closing the dialog": {
+      "hash": "ee4734ab21cb5f7e",
+      "source": "Retry loading Projects without closing the dialog"
     }
   }
 }
