@@ -101041,6 +101041,18 @@
     "Use Try it with confidence": {
       "hash": "d5808923b2c687c3",
       "source": "Use Try it with confidence"
+    },
+    "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place.": {
+      "hash": "764f64c226e440e9",
+      "source": "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place."
+    },
+    "Keep your place when referrals reload": {
+      "hash": "1c0d4acb1ee09300",
+      "source": "Keep your place when referrals reload"
+    },
+    "Return focus after retrying referrals": {
+      "hash": "752a8f85b215472a",
+      "source": "Return focus after retrying referrals"
     }
   }
 }
