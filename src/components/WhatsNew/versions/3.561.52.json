@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep device approvals matched to what you saw",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Verify the approval request",
+          "description": "When you approve a device sign-in or account link, Ditto now sends the intent shown on the approval page so the backend can check that it matches what you reviewed."
+        }
+      ]
+    }
+  ]
+}

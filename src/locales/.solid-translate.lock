@@ -101041,6 +101041,102 @@
     "Use Try it with confidence": {
       "hash": "d5808923b2c687c3",
       "source": "Use Try it with confidence"
+    },
+    "After retrying a Move agent action, holding Enter no longer triggers a destination choice unexpectedly.": {
+      "source": "After retrying a Move agent action, holding Enter no longer triggers a destination choice unexpectedly.",
+      "hash": "d3cf208e142a9d4d"
+    },
+    "Apply menu actions only once": {
+      "source": "Apply menu actions only once",
+      "hash": "db8378ecf722ed04"
+    },
+    "Device approval now shows what a code is for before you approve it, and linking an account requires entering its code. Ditto also checks redirects and local file locations before following them, keeping vault links and model files within their allowed locations.": {
+      "source": "Device approval now shows what a code is for before you approve it, and linking an account requires entering its code. Ditto also checks redirects and local file locations before following them, keeping vault links and model files within their allowed locations.",
+      "hash": "acd9e1403780b95b"
+    },
+    "Double-clicking a menu item now triggers its action just once, so the second click won't remove a file you just added to favorites.": {
+      "source": "Double-clicking a menu item now triggers its action just once, so the second click won't remove a file you just added to favorites.",
+      "hash": "a9c2bb1c1551c49f"
+    },
+    "Double-clicking Reply no longer opens a different menu that moved under the pointer. Double-clicking an agent's name also keeps Chat details open instead of closing it again.": {
+      "source": "Double-clicking Reply no longer opens a different menu that moved under the pointer. Double-clicking an agent's name also keeps Chat details open instead of closing it again.",
+      "hash": "65ecea6b11873b63"
+    },
+    "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place.": {
+      "source": "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place.",
+      "hash": "764f64c226e440e9"
+    },
+    "Keep chat actions from toggling on a double-click": {
+      "source": "Keep chat actions from toggling on a double-click",
+      "hash": "e9809777cba2deca"
+    },
+    "Keep editing comments": {
+      "source": "Keep editing comments",
+      "hash": "c690591a45756b84"
+    },
+    "Keep Move agent retries on track": {
+      "source": "Keep Move agent retries on track",
+      "hash": "0f5071c445b702ec"
+    },
+    "Keep the cursor in the comment field": {
+      "source": "Keep the cursor in the comment field",
+      "hash": "025b97d56e2d4384"
+    },
+    "Keep your place when referrals reload": {
+      "source": "Keep your place when referrals reload",
+      "hash": "1c0d4acb1ee09300"
+    },
+    "Know what you’re approving": {
+      "source": "Know what you’re approving",
+      "hash": "c495745c57b3418f"
+    },
+    "Make double-clicks safer": {
+      "source": "Make double-clicks safer",
+      "hash": "99c347768dc284e5"
+    },
+    "Make menu clicks more reliable": {
+      "source": "Make menu clicks more reliable",
+      "hash": "931729d8549327df"
+    },
+    "Make quick clicks on chat controls reliable": {
+      "source": "Make quick clicks on chat controls reliable",
+      "hash": "0c9ab88796ff0d3b"
+    },
+    "Prevent held Enter from choosing a destination": {
+      "source": "Prevent held Enter from choosing a destination",
+      "hash": "65783be1a4d3d18e"
+    },
+    "Prevent unintended clicks": {
+      "source": "Prevent unintended clicks",
+      "hash": "1c309cae8716dd57"
+    },
+    "Return focus after retrying referrals": {
+      "source": "Return focus after retrying referrals",
+      "hash": "752a8f85b215472a"
+    },
+    "Safer device linking and links": {
+      "source": "Safer device linking and links",
+      "hash": "e0c6dc6317a28ac3"
+    },
+    "When an action moves or replaces the content under your pointer, Ditto now ignores the second click so it won't activate something that moved into its place.": {
+      "source": "When an action moves or replaces the content under your pointer, Ditto now ignores the second click so it won't activate something that moved into its place.",
+      "hash": "9314185d79bcf2fd"
+    },
+    "When you click Edit comment twice quickly, focus stays in the comment field so you can start typing right away.": {
+      "source": "When you click Edit comment twice quickly, focus stays in the comment field so you can start typing right away.",
+      "hash": "14bc996f94a95b73"
+    },
+    "Keep device approvals matched to what you saw": {
+      "hash": "bf8114a99c2e8d16",
+      "source": "Keep device approvals matched to what you saw"
+    },
+    "Verify the approval request": {
+      "hash": "22d486de68345d14",
+      "source": "Verify the approval request"
+    },
+    "When you approve a device sign-in or account link, Ditto now sends the intent shown on the approval page so the backend can check that it matches what you reviewed.": {
+      "hash": "401881f30868050c",
+      "source": "When you approve a device sign-in or account link, Ditto now sends the intent shown on the approval page so the backend can check that it matches what you reviewed."
     }
   }
 }

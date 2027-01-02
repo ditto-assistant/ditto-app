@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Prevent unintended clicks",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Make double-clicks safer",
+          "description": "When an action moves or replaces the content under your pointer, Ditto now ignores the second click so it won't activate something that moved into its place."
+        }
+      ]
+    }
+  ]
+}
