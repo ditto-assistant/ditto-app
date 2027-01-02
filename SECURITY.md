@@ -10,7 +10,11 @@ Security fixes are applied to `main` and shipped continuously across Web, signed
 
 **Please do not report security vulnerabilities through public GitHub issues, discussions, or pull requests.**
 
-Instead, please email **[support@heyditto.ai](mailto:support@heyditto.ai)** with `[SECURITY]` in the subject line and include:
+Please [report a vulnerability privately on GitHub](https://github.com/ditto-assistant/ditto-app/security/advisories/new).
+
+If you can't use GitHub, email [support@heyditto.ai](mailto:support@heyditto.ai) with `[SECURITY]` in the subject line.
+
+For either method, please include the following.
 
 - A clear description of the vulnerability and its potential impact
 - Steps to reproduce or a minimal proof of concept
