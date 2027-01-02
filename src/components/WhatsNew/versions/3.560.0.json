@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Browse your folders in Library",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open folders that contain your files",
+          "description": "The Folders tab now includes a Your folders group with a card for each folder that contains a file and its file count. Open a folder to browse all its files, and return to it with Back or after reloading."
+        }
+      ]
+    },
+    {
+      "title": "Keep to-do entry on track",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid accidental submissions and misplaced to-dos",
+          "description": "Holding Enter after retrying or removing a to-do no longer submits the next draft. Finished to-dos and epics also no longer appear as parent choices, helping new to-dos land in the right place."
+        }
+      ]
+    }
+  ]
+}

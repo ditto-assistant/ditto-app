@@ -100317,6 +100317,54 @@
     "When a workflow continues after a step fails, the run now shows how many steps failed, and each failed step includes the reason. Check the run details or history to understand what happened.": {
       "hash": "5e588c54bb0a9450",
       "source": "When a workflow continues after a step fails, the run now shows how many steps failed, and each failed step includes the reason. Check the run details or history to understand what happened."
+    },
+    "Avoid accidental submissions and misplaced to-dos": {
+      "hash": "f7b0fd095159b8f7",
+      "source": "Avoid accidental submissions and misplaced to-dos"
+    },
+    "Browse your folders in Library": {
+      "hash": "9f4e440dc19dd082",
+      "source": "Browse your folders in Library"
+    },
+    "Focused outlined buttons now show one focus frame, without an extra line competing with the button border.": {
+      "hash": "14d3e28e1cf63279",
+      "source": "Focused outlined buttons now show one focus frame, without an extra line competing with the button border."
+    },
+    "Holding Enter after retrying or removing a to-do no longer submits the next draft. Finished to-dos and epics also no longer appear as parent choices, helping new to-dos land in the right place.": {
+      "hash": "f997a22474645506",
+      "source": "Holding Enter after retrying or removing a to-do no longer submits the next draft. Finished to-dos and epics also no longer appear as parent choices, helping new to-dos land in the right place."
+    },
+    "Keep a visible focus frame on choices": {
+      "hash": "8ad5efcbb7767216",
+      "source": "Keep a visible focus frame on choices"
+    },
+    "Keep button focus outlines clear": {
+      "hash": "8dbb7516ba09a12a",
+      "source": "Keep button focus outlines clear"
+    },
+    "Keep to-do entry on track": {
+      "hash": "ee886f481212d0c1",
+      "source": "Keep to-do entry on track"
+    },
+    "Keyboard focus is now visible around choice buttons in Settings. On touch screens, fields show a single focus outline instead of a second line inside the border.": {
+      "hash": "7306f1b04081ec0f",
+      "source": "Keyboard focus is now visible around choice buttons in Settings. On touch screens, fields show a single focus outline instead of a second line inside the border."
+    },
+    "Open folders that contain your files": {
+      "hash": "ae1a3e7efad3ede3",
+      "source": "Open folders that contain your files"
+    },
+    "See focus clearly in Settings": {
+      "hash": "319e37b4f6a76fed",
+      "source": "See focus clearly in Settings"
+    },
+    "Show one focus frame on outlined buttons": {
+      "hash": "79c157aed5396655",
+      "source": "Show one focus frame on outlined buttons"
+    },
+    "The Folders tab now includes a Your folders group with a card for each folder that contains a file and its file count. Open a folder to browse all its files, and return to it with Back or after reloading.": {
+      "hash": "1c5442519eeb50df",
+      "source": "The Folders tab now includes a Your folders group with a card for each folder that contains a file and its file count. Open a folder to browse all its files, and return to it with Back or after reloading."
     }
   }
 }
