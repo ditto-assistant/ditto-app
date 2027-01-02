@@ -12935,7 +12935,8 @@ html:not(.dark) .portal-scope .message-dialog button {
    they auto-flow into the narrow Add-button column and crop their preview text.
    Give them the whole row, above the ::before surface like the field itself. */
 .product-shell .composer-form-body > .message-edit-status,
-.product-shell .composer-form-body > .composer-reply-banner {
+.product-shell .composer-form-body > .composer-reply-banner,
+.product-shell .composer-form-body > .composer-deleted-chat {
   position: relative;
   z-index: 2;
   grid-column: 1 / -1;
@@ -14566,7 +14567,11 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .product-shell
     .mobile-command-region
     .composer-form-body
-    > :is(.message-edit-status, .composer-reply-banner) {
+    > :is(
+      .message-edit-status,
+      .composer-reply-banner,
+      .composer-deleted-chat
+    ) {
     margin: 4px 0 2px !important;
   }
 

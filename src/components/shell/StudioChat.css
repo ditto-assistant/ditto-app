@@ -89,6 +89,7 @@ html:is(.dark, :not(.dark))
   .product-shell.product-shell
   .composer-form-body[data-voice-recording="true"]:has(
     > .composer-reply-banner,
+    > .composer-deleted-chat,
     > .message-edit-status,
     > .composer-attachments-tray,
     > .composer-artifact-mentions,
@@ -163,6 +164,7 @@ html:is(.dark, :not(.dark))
     .composer-status,
     .message-edit-status,
     .composer-reply-banner,
+    .composer-deleted-chat,
     [data-testid="send-upload-progress"],
     .composer-attachments-tray,
     .composer-artifact-mentions,

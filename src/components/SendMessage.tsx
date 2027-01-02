@@ -270,6 +270,13 @@ import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
+import { DeletedChatNotice } from "@/components/chat/DeletedChatNotice"
+import {
+  deletedChat,
+  deletedChatFromError,
+  forgetDeletedChat,
+  markChatDeleted,
+} from "@/lib/deletedChats"
 import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
@@ -9046,6 +9053,13 @@ export default function SendMessage(props: SendMessageProps) {
           )
 
           const invalidReplyTarget = isInvalidReplyTargetError(error)
+          // Deleted in another tab or on another device (DITTO-5440).
+          const deleted = deletedChatFromError(error)
+          if (deleted && sameSubmissionAccount()) {
+            markChatDeleted(userID, target.kgID, targetAgentID, deleted)
+            void refreshSessionsKeepingDirectoryPages(queryClient)
+            queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+          }
           if (messageEditDeleted) {
             errorMessage = composerRevisions.owns(
               submissionRevision,
@@ -9061,6 +9075,11 @@ export default function SendMessage(props: SendMessageProps) {
                     "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore."
                   )
                 )
+          } else if (deleted) {
+            errorMessage =
+              deleted === "agent"
+                ? t(msg("This agent was deleted, so your message wasn't sent."))
+                : t(msg("This chat was deleted, so your message wasn't sent."))
           } else if (invalidReplyTarget) {
             errorMessage = t(
               msg(
@@ -9143,6 +9162,30 @@ export default function SendMessage(props: SendMessageProps) {
         releaseSubmittingTurn(submittingToken)
     }
     return receipt
+  }
+
+  const openDeletedChat = () =>
+    accountTransitionMasked() || temporaryComposerActive() || codeChromeActive()
+      ? undefined
+      : deletedChat(authUser()?.uid, activeKgID(), activeThreadId())
+
+  const leaveDeletedChat = () => {
+    const uid = authUser()?.uid
+    const kgID = activeKgID()
+    const threadID = activeThreadId()
+    if (!uid || kgID === undefined || !threadID) return
+    if (editingMessage()) cancelMessageEdit()
+    setMessage("")
+    setComposerMentions([])
+    setImages([])
+    setDocuments([])
+    setAudios([])
+    clearMessageReply()
+    // The draft is saved per chat: empty this one before leaving it.
+    flush()
+    setActiveThreadId(null)
+    forgetDeletedChat(uid, kgID, threadID)
+    scheduleTextareaFocusBurst()
   }
 
   // Cleanup blob URLs when component unmounts
@@ -12199,6 +12242,16 @@ export default function SendMessage(props: SendMessageProps) {
                     <T>Cancel</T>
                   </Button>
                 </div>
+              </Show>
+
+              <Show when={openDeletedChat()}>
+                {(reason) => (
+                  <DeletedChatNotice
+                    reason={reason()}
+                    text={message()}
+                    onDismiss={leaveDeletedChat}
+                  />
+                )}
               </Show>
 
               <Show

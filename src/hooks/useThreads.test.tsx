@@ -13,6 +13,8 @@ import {
 import { emitAgentsGone, onAgentRestored } from "@/lib/agentGoneEvents"
 import type { Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { draftStorageKey } from "@/lib/composerDrafts"
+import { deletedChat, markChatDeleted } from "@/lib/deletedChats"
 import { toast } from "@/lib/toast"
 import {
   beginSharedAgentsLoading,
@@ -378,6 +380,57 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
       })
     }
   )
+
+  describe("a deleted chat with unsent text (DITTO-5440)", () => {
+    const gone = (status: number) =>
+      new DittoBackendError({
+        status,
+        message: "chat sidebar item not found",
+        ref: "req-5440",
+      })
+    const draftIn = (agentID: string) => {
+      const scope = { accountVersion: 0, uid: "user-1", agentID, kgID: "" }
+      localStorage.setItem(
+        draftStorageKey(scope),
+        JSON.stringify({ prompt: "Half a thought", updatedAt: Date.now() })
+      )
+    }
+    const open = async (id: string) => {
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId(id)
+      flush()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      flush()
+      return threads
+    }
+
+    it("stays in the chat, without a notice of its own", async () => {
+      rejectSelectedItem("gone-draft", gone(404))
+      draftIn("gone-draft")
+      const threads = await open("gone-draft")
+      expect(threads().activeThreadId()).toBe("gone-draft")
+      expect(deletedChat("user-1", "", "gone-draft")).toBe("unknown")
+      expect(errorMocks.notifyError).not.toHaveBeenCalled()
+    })
+
+    it("stays, and keeps the reason, once the server refused a message", async () => {
+      rejectSelectedItem("gone-refused", gone(404))
+      markChatDeleted("user-1", "", "gone-refused", "agent")
+      const threads = await open("gone-refused")
+      expect(threads().activeThreadId()).toBe("gone-refused")
+      expect(deletedChat("user-1", "", "gone-refused")).toBe("agent")
+    })
+
+    it("still leaves for a draft in another chat, or a chat that refuses access", async () => {
+      rejectSelectedItem("gone-empty", gone(404))
+      draftIn("another-chat")
+      expect((await open("gone-empty"))().activeThreadId()).toBeNull()
+      cleanup()
+      rejectSelectedItem("no-access", gone(403))
+      draftIn("no-access")
+      expect((await open("no-access"))().activeThreadId()).toBeNull()
+    })
+  })
 
   describe("a selection left behind in another space (DITTO-2802)", () => {
     const notFound = () =>
