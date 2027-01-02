@@ -32,6 +32,7 @@ import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
 import { preloadComposerRichEditor } from "@/components/composer/ComposerEditor"
 import {
   cleanup,
+  createEvent,
   fireEvent as dispatchEvent,
   render,
   screen,
@@ -11635,6 +11636,29 @@ describe("SendMessage", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
       expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+    })
+
+    it("keeps the reply when Send is double-clicked, and stops it on a later click", async () => {
+      mockMessage[1]("hello")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"), { detail: 1 })
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      mockMessage[1]("")
+      mockIsWaitingForResponse[1](true)
+      flush()
+
+      const stop = await screen.findByLabelText("Stop generation")
+      fireEvent.click(stop, { detail: 2 })
+      flush()
+      expect(mockCancelPrompt).not.toHaveBeenCalled()
+      expect(screen.getByLabelText("Stop generation")).toBeEnabled()
+
+      const later = createEvent.click(stop, { detail: 1 })
+      Object.defineProperty(later, "timeStamp", {
+        value: later.timeStamp + 600,
+      })
+      fireEvent(stop, later)
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledTimes(1))
     })
 
     it("does not show stop button when not waiting", () => {

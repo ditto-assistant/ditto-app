@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+} from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider } from "@/i18n"
@@ -547,6 +553,57 @@ describe("ContextMenuProvider", () => {
       expect(screen.queryByRole("menu")).not.toBeInTheDocument()
     }
   )
+
+  it("does not confirm on the second click of a double-click", () => {
+    const onDelete = vi.fn()
+    function Harness() {
+      const menu = useContextMenu()
+      return (
+        <button
+          type="button"
+          onContextMenu={(event) =>
+            menu.openFromEvent(event, [
+              {
+                kind: "item",
+                id: "delete",
+                label: "Delete",
+                confirm: { label: "Confirm delete?" },
+                onSelect: onDelete,
+              },
+            ])
+          }
+        >
+          Row
+        </button>
+      )
+    }
+    render(() => (
+      <AppTranslationProvider>
+        <ContextMenuProvider>
+          <Harness />
+        </ContextMenuProvider>
+      </AppTranslationProvider>
+    ))
+    flush()
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Row" }))
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }), {
+      detail: 1,
+    })
+    flush()
+    const confirm = screen.getByRole("menuitem", { name: "Confirm delete?" })
+    fireEvent.click(confirm, { detail: 2 })
+    flush()
+    expect(onDelete).not.toHaveBeenCalled()
+    expect(confirm).toBeVisible()
+
+    const later = createEvent.click(confirm, { detail: 1 })
+    Object.defineProperty(later, "timeStamp", { value: later.timeStamp + 600 })
+    fireEvent(confirm, later)
+    flush()
+    expect(onDelete).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+  })
 
   it("supports inline two-step confirmation with timeout, Escape disarm, and second-click execution", async () => {
     vi.useFakeTimers()

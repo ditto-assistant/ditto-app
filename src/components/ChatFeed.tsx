@@ -2158,7 +2158,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                 // conversation and the receipt is the confirmation. Its
                 // notification is answered, so it stops counting as unread.
                 controls.resolve({
-                  title: "Sent to Ditto",
+                  title: t(msg("Sent to {{name}}"), {
+                    name: thinkingAgentName(
+                      activeThreadId(),
+                      sessions(),
+                      sidebarAgents(),
+                      activeKgID()
+                    ),
+                  }),
                   detail: `${metadata.title} · ${label}`,
                 })
                 removeNotification(notificationID)
