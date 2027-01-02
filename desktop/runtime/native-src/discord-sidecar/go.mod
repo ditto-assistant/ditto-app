@@ -3,12 +3,12 @@ module github.com/ditto-assistant/ditto-discord-sidecar
 go 1.27.0
 
 require (
-	github.com/andybalholm/brotli v1.2.2
+	github.com/andybalholm/brotli v1.3.0
 	github.com/bwmarrin/discordgo v0.27.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/imroc/req/v3 v3.61.0
-	github.com/klauspost/compress v1.20.1
+	github.com/klauspost/compress v1.20.5
 	github.com/refraction-networking/utls v1.8.3-0.20261118233537-360383f893fb
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/net v0.65.0
