@@ -69,6 +69,9 @@ vi.mock("@/hooks/useRemoteSession", () => ({
 }))
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
 vi.mock("@/lib/prefetchModals", () => ({ prefetchModals: vi.fn() }))
+vi.mock("@/components/files/LibraryImageRoute", () => ({
+  LibraryImageRoute: () => null,
+}))
 vi.mock("@/components/files/FilesDirectory", () => ({
   FilesDirectoryProvider: (props: any) => props.children,
 }))
