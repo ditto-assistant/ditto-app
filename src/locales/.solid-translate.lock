@@ -99733,6 +99733,58 @@
     "Tidier connector settings": {
       "hash": "4b546cb1c11f7b6b",
       "source": "Tidier connector settings"
+    },
+    "Buttons in the Skills and Projects windows now keep their normal widths, making these agent controls easier to scan.": {
+      "source": "Buttons in the Skills and Projects windows now keep their normal widths, making these agent controls easier to scan.",
+      "hash": "c3f18ff1713cfa6e"
+    },
+    "Clearer agent controls": {
+      "source": "Clearer agent controls",
+      "hash": "0492aeda65882d50"
+    },
+    "Get a clearer message when agent deletion fails": {
+      "source": "Get a clearer message when agent deletion fails",
+      "hash": "3ae0b2508fb42094"
+    },
+    "If deleting an agent fails, Ditto now clearly says the agent wasn't deleted and suggests checking the connection when that's the cause.": {
+      "source": "If deleting an agent fails, Ditto now clearly says the agent wasn't deleted and suggests checking the connection when that's the cause.",
+      "hash": "a12ce910f6eaef23"
+    },
+    "Keep button widths consistent": {
+      "source": "Keep button widths consistent",
+      "hash": "ab750d27662d2a4e"
+    },
+    "See translated model and reasoning labels": {
+      "source": "See translated model and reasoning labels",
+      "hash": "b591754919ff7adf"
+    },
+    "Smoother agent controls": {
+      "source": "Smoother agent controls",
+      "hash": "803a0cdbe6a78ca2"
+    },
+    "The model drawer and reasoning labels in the composer are now translated, making them easier to understand in your language.": {
+      "source": "The model drawer and reasoning labels in the composer are now translated, making them easier to understand in your language.",
+      "hash": "5cdc3e0113e8b9c9"
+    },
+    "App descriptions in Connectors can now use more of the available row width before they are cut off.": {
+      "hash": "446d6666f1051844",
+      "source": "App descriptions in Connectors can now use more of the available row width before they are cut off."
+    },
+    "Find the selected Settings tab": {
+      "hash": "0590da33efbeae95",
+      "source": "Find the selected Settings tab"
+    },
+    "On phones, the Settings tab strip now scrolls to show the selected tab without moving the rest of the page. Edge fades indicate when more tabs are available.": {
+      "hash": "f644027129883ea1",
+      "source": "On phones, the Settings tab strip now scrolls to show the selected tab without moving the rest of the page. Edge fades indicate when more tabs are available."
+    },
+    "Read more app details in Connectors": {
+      "hash": "93a8a38ea1880b0c",
+      "source": "Read more app details in Connectors"
+    },
+    "Settings on mobile": {
+      "hash": "7efa95da8b889376",
+      "source": "Settings on mobile"
     }
   }
 }
