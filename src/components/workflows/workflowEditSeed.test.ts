@@ -40,7 +40,8 @@ const automation = (over: Record<string, unknown> = {}) =>
 
 describe("workflowEditSeed", () => {
   it("seeds the simple editor with a straight list of steps, keeping each step's identity", () => {
-    const seed = workflowEditSeed(recipe())
+    const opened = recipe()
+    const seed = workflowEditSeed(opened)
     expect(seed.advancedSpec).toBeUndefined()
     expect(seed.steps).toEqual([
       expect.objectContaining({
@@ -57,6 +58,7 @@ describe("workflowEditSeed", () => {
       recipeId: "r1",
       automationId: undefined,
       keepAutomation: undefined,
+      openedFrom: opened,
     })
   })
 
