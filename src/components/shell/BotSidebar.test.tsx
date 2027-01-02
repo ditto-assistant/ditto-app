@@ -893,6 +893,82 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
   })
 
+  it.each(["next", "last", "moved"])(
+    "keeps section focus after keyboard archive (%s)",
+    async (scenario) => {
+      mocks.realThreadMenu = true
+      mocks.agentsAvailable = true
+      const original = [
+        thread("filed", { title: "Filed chat", pinned: true, agentId: "ops" }),
+      ]
+      if (scenario !== "last")
+        original.push(thread("neighbor", { title: "Neighbor" }))
+      mocks.sections = [
+        {
+          id: "s1",
+          name: "Work",
+          position: 0,
+          agentIds: ["ops"],
+          threadIds: original.map((row) => row.id),
+        },
+      ]
+      const [rows, setRows] = createSignal(original)
+      mocks.recentSessions = rows
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      const section = () => within(screen.getByRole("list", { name: "Work" }))
+      const open = () =>
+        section().getAllByRole("button", { name: /Filed chat/ })[0]!
+      const trigger = open()
+      trigger.focus()
+      fireEvent.keyDown(trigger, { key: "F10", shiftKey: true })
+      flush()
+      const menu = await screen.findByRole("menu")
+      fireEvent.keyDown(menu, { key: "End" })
+      flush()
+      fireEvent.keyDown(menu, { key: "Enter" })
+      flush()
+      await waitFor(() =>
+        expect(mocks.toastSuccess).toHaveBeenCalledWith(
+          "Chat archived",
+          expect.anything()
+        )
+      )
+      await waitFor(() => expect(trigger).toHaveFocus())
+      const heading = screen.getByRole("button", { name: "Rename Work" })
+      if (scenario === "moved") heading.focus()
+      mocks.locallyArchived.add("filed")
+      setRows(original.slice(1))
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(
+        scenario === "next"
+          ? section().getByRole("button", { name: "Neighbor" })
+          : heading
+      ).toHaveFocus()
+      if (scenario !== "next") return
+      const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+        action: { onClick: () => void }
+      }
+      const button = document.createElement("button")
+      document.body.append(button)
+      button.focus()
+      undo.action.onClick()
+      button.remove()
+      mocks.locallyArchived.clear()
+      setRows(original)
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(open()).toHaveFocus()
+    }
+  )
+
   it("hides archived section chats after eviction but keeps unloaded chats and restores on undo", () => {
     mocks.agentsAvailable = true
     mocks.sections = [
