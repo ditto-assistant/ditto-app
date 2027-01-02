@@ -2137,6 +2137,51 @@ describe("ThreadProvider", () => {
     expect(ids()).toContain("old-renamed")
   })
 
+  it("forgets an opened agent once its main chat is deleted or archived", async () => {
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    })
+    const threads = renderThreadProvider()
+    const ids = () =>
+      threads()
+        .sidebarAgents()
+        .map((agent) => agent.id)
+    for (const id of ["deleted", "archived", "kept"]) {
+      threads().registerThreadMetadata(makeSession(`${id}-main`), [
+        {
+          id,
+          name: "Namesake",
+          kind: "chat",
+          mainThreadId: `${id}-main`,
+          kgId: "",
+          status: "active",
+          pinned: false,
+          threadCount: 1,
+          lastActivityAt: null,
+          metadata: {},
+          connections: [],
+        },
+      ])
+    }
+    await waitFor(() => {
+      flush()
+      expect(ids()).toEqual(
+        expect.arrayContaining(["deleted", "archived", "kept"])
+      )
+    })
+
+    await threads().deleteThread("deleted-main")
+    await threads().updateThread("archived-main", { status: "archived" })
+    // A side chat is not its agent: deleting one keeps the agent.
+    await threads().deleteThread("kept-side-chat")
+
+    await waitFor(() => {
+      flush()
+      expect(ids()).toEqual(["kept"])
+    })
+  })
+
   it.each([
     {
       action: "delete",

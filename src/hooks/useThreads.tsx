@@ -2565,6 +2565,11 @@ export function ThreadProvider(props: {
     setRegisteredSessions((sessions) =>
       sessions.filter((session) => session.id !== sessionId)
     )
+    // Its agent goes with its main chat. Left behind, it still counts as a
+    // namesake, and a new agent with the same name shows a code after it.
+    setRegisteredAgents((agents) =>
+      agents.filter((agent) => (agent.mainThreadId || agent.id) !== sessionId)
+    )
     setActiveThreadIdSignal((current) =>
       current === sessionId ? null : current
     )
