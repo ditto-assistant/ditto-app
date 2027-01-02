@@ -822,6 +822,15 @@ function LibraryFolders(props: {
       .ownFolders()
       .filter((folder) => matchesSearchWords(folder.path, query))
   })
+  // A folder made a moment ago is missing from an older list, so "no matching
+  // folders" waits for one fresh answer. Later refreshes say nothing: they
+  // must not take the message and its focused button away.
+  const [checked, setChecked] = createSignal(false)
+  createEffect(directory.listCurrent, (current) => {
+    if (current) setChecked(true)
+  })
+  const reading = () =>
+    directory.categoryPending() || (!checked() && directory.listRefetching())
   const visibleCount = () =>
     visibleFolders().length + visibleOwnFolders().length
   const ownFolderDetail = (count: number): string => {
@@ -832,7 +841,9 @@ function LibraryFolders(props: {
     <>
       {/* Stays mounted so a changed count is announced. */}
       <p class="sr-only" role="status" data-testid="library-folder-count">
-        <Show when={directory.query().trim()}>
+        <Show
+          when={directory.query().trim() && (visibleCount() > 0 || !reading())}
+        >
           <Show
             when={visibleCount() > 0}
             fallback={t(msg("No matching folders"))}
@@ -844,19 +855,32 @@ function LibraryFolders(props: {
       <Show
         when={visibleCount() > 0}
         fallback={
-          <div class="library-empty">
-            <h2>{t(msg("No matching folders"))}</h2>
-            <p>{t(msg("Try another name or clear your search."))}</p>
-            <button
-              type="button"
-              onClick={(event) => {
-                moveFocusFromPressed(event, { field: props.searchField() })
-                directory.setQuery("")
-              }}
-            >
-              {t(msg("Clear search"))}
-            </button>
-          </div>
+          <Show
+            when={reading()}
+            fallback={
+              <div class="library-empty">
+                <h2>{t(msg("No matching folders"))}</h2>
+                <p>{t(msg("Try another name or clear your search."))}</p>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    moveFocusFromPressed(event, { field: props.searchField() })
+                    directory.setQuery("")
+                  }}
+                >
+                  {t(msg("Clear search"))}
+                </button>
+              </div>
+            }
+          >
+            {/* A file moved a moment ago can be the first in its folder. */}
+            <div class="library-skeleton" role="status">
+              <span class="sr-only">{t(msg("Loading folders…"))}</span>
+              <For each={[0, 1, 2, 3]}>
+                {() => <span class="library-skeleton-row" />}
+              </For>
+            </div>
+          </Show>
         }
       >
         <Show when={visibleFolders().length > 0}>

@@ -135,6 +135,7 @@ const mocks = vi.hoisted(() => ({
     remaining: [] as Array<{ items: unknown[] }>,
     fetches: 0,
     failAt: 0,
+    reading: false,
     // Set by the test file once Solid is imported; the mock factory cannot
     // import it itself.
     revision: (() => 0) as () => number,
@@ -342,6 +343,14 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
       get isFetchingNextPage() {
         mocks.feed.revision()
         return false
+      },
+      get isFetching() {
+        mocks.feed.revision()
+        return mocks.feed.reading
+      },
+      get isStale() {
+        mocks.feed.revision()
+        return mocks.feed.reading
       },
       fetchNextPage: () => {
         if (!mocks.feed.remaining.length) return
@@ -1848,6 +1857,45 @@ describe("FilesDirectory", () => {
       expect(field()).toHaveFocus()
     })
 
+    it("says folders are loading, not missing, while the list is read again (DITTO-5399)", () => {
+      const directory = setup()
+      mocks.feed.reading = true
+      directory.selectCategory("folders")
+      directory.setQuery("zzqqxx")
+      mocks.feed.bump()
+      flush()
+      const status = screen.getByTestId("library-folder-count")
+      expect(screen.getByText("Loading folders…")).toBeInTheDocument()
+      expect(screen.queryByText("No matching folders")).toBeNull()
+      expect(status).toBeEmptyDOMElement()
+
+      // A folder that already matches stays on show meanwhile.
+      directory.setQuery("aud")
+      flush()
+      expect(
+        screen.getByRole("button", { name: "Open Audio folder" })
+      ).toBeInTheDocument()
+      expect(screen.queryByText("Loading folders…")).toBeNull()
+
+      directory.setQuery("zzqqxx")
+      mocks.feed.reading = false
+      mocks.feed.bump()
+      flush()
+      expect(screen.queryByText("Loading folders…")).toBeNull()
+      expect(
+        screen.getByRole("heading", { name: "No matching folders" })
+      ).toBeInTheDocument()
+      expect(status).toHaveTextContent(/^No matching folders$/)
+
+      // A later refresh leaves the message and its button alone.
+      const clear = screen.getByRole("button", { name: "Clear search" })
+      clear.focus()
+      mocks.feed.reading = true
+      mocks.feed.bump()
+      flush()
+      expect(clear).toHaveFocus()
+    })
+
     it("returns focus to the search field from the clear button", () => {
       const directory = setup()
       directory.setQuery("brief")
@@ -2256,6 +2304,7 @@ describe("FilesDirectory", () => {
     mocks.feed.remaining = []
     mocks.feed.fetches = 0
     mocks.feed.failAt = 0
+    mocks.feed.reading = false
     mocks.sidebarAgents = []
     mocks.ownerAgents = []
     mocks.chatAgents = []
@@ -2371,6 +2420,38 @@ describe("FilesDirectory", () => {
       flush()
       return { directory, unmount: rendered.unmount }
     }
+
+    it.each([undefined, "spreadsheet"] as const)(
+      "makes one file from a double-click (%s) (DITTO-5398)",
+      async (kind) => {
+        const pending = deferred()
+        mocks.createArtifact.mockReturnValueOnce(pending.promise)
+        const { directory } = mountDirectory()
+        const first = directory.createDocument(kind)
+        await directory.createDocument(kind)
+        expect(mocks.createArtifact).toHaveBeenCalledOnce()
+        pending.resolve(artifact)
+        await first
+        flush()
+        expect(directory.previewTarget()?.artifactId).toBe(artifact.id)
+
+        mocks.createArtifact.mockResolvedValueOnce(otherArtifact)
+        await directory.createDocument(kind)
+        expect(mocks.createArtifact).toHaveBeenCalledTimes(2)
+      }
+    )
+
+    it("can create again after a failure (DITTO-5398)", async () => {
+      const pending = deferred()
+      mocks.createArtifact.mockReturnValueOnce(pending.promise)
+      const { directory } = mountDirectory()
+      const first = directory.createDocument()
+      pending.reject(new Error("offline"))
+      await expect(first).rejects.toThrow("offline")
+      mocks.createArtifact.mockResolvedValueOnce(artifact)
+      await directory.createDocument()
+      expect(mocks.createArtifact).toHaveBeenCalledTimes(2)
+    })
 
     it.each(["preview", "list", "newer create", "none"] as const)(
       "respects subsequent navigation during document creation (%s)",
