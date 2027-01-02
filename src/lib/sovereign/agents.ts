@@ -183,6 +183,8 @@ export interface SpaceAgent extends AgentKeys {
   grantorDeviceId: string
   /** The latest epoch it was approved for. */
   epoch: number
+  /** Trusted devices disagree about its keys, so it never has access. */
+  conflicted?: boolean
 }
 
 /**
@@ -255,7 +257,7 @@ export async function verifiedAgents(
   }
   return [...agents.values()].map((agent) => ({
     ...agent,
-    active: agent.active && !conflicted.has(agent.agentId),
+    ...(conflicted.has(agent.agentId) && { active: false, conflicted: true }),
   }))
 }
 

@@ -165,8 +165,12 @@ export async function startSovereignSpace(
 }
 
 /** The space as it is now, after a pull. Null until it has keys. */
-export async function openSpace(ctx: SpaceContext) {
-  await pullAndMerge(ctx)
+export async function openSpace(
+  ctx: SpaceContext,
+  /** See `pullAndMerge`. */
+  options: { removingAgent?: boolean } = {}
+) {
+  await pullAndMerge({ ...ctx, ...options })
   const state = await ctx.store.loadState(ctx.uid)
   const namespaceId = state.namespaces[ctx.kgId]
   if (!namespaceId) return null
@@ -183,8 +187,11 @@ export async function openSpace(ctx: SpaceContext) {
   return { ...trusted, state, namespaceId, held, agents }
 }
 
-async function currentSpace(ctx: SpaceContext) {
-  const space = await openSpace(ctx)
+async function currentSpace(
+  ctx: SpaceContext,
+  options?: { removingAgent?: boolean }
+) {
+  const space = await openSpace(ctx, options)
   if (!space) throw new VaultError("unknown_space")
   return space
 }
@@ -193,7 +200,9 @@ async function currentSpace(ctx: SpaceContext) {
 export async function listSpaceAgents(
   ctx: SpaceContext
 ): Promise<SpaceAgent[]> {
-  return (await currentSpace(ctx)).agents.filter((agent) => agent.active)
+  // Also when one of them stops the sync: the owner has to see it to remove it.
+  const { agents } = await currentSpace(ctx, { removingAgent: true })
+  return agents.filter((agent) => agent.active)
 }
 
 export interface AgentApproval {
@@ -256,7 +265,7 @@ export async function removeSpaceAgent(
   ctx: SpaceContext,
   agentId: string
 ): Promise<{ epoch: number }> {
-  const space = await currentSpace(ctx)
+  const space = await currentSpace(ctx, { removingAgent: true })
   if (!space.agents.some((agent) => agent.active && agent.agentId === agentId))
     return { epoch: space.held.epoch }
   // Saved before the relay is asked: if its answer is lost, the next write still

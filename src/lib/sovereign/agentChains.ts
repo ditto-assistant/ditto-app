@@ -42,16 +42,12 @@ export function loadAgentChains(
   }
 }
 
-/** Stops when an agent whose envelopes were skipped has access again. */
-export function checkEndedAgents(
+/** Agents that have access again although their envelopes were skipped. */
+export const returnedAgents = (
   chains: AgentChains,
   agents: readonly SpaceAgent[]
-) {
-  if (
-    agents.some((agent) => agent.active && chains.ended.includes(agent.agentId))
-  )
-    throw new SyncError("ERR_SYNC_REVOKED_DEVICE")
-}
+) =>
+  agents.filter((agent) => agent.active && chains.ended.includes(agent.agentId))
 
 /** Counts an envelope whose agent signature was checked. */
 export function countAgentEnvelope(

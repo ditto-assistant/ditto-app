@@ -1034,9 +1034,20 @@ describe("what the relay says beside an envelope", () => {
     await expect(pull()).rejects.toMatchObject({
       code: "ERR_SYNC_REVOKED_DEVICE",
     })
-    // Removing the agent for good lets the space go on.
-    await removeSpaceAgent(setup.space, setup.agent.keys.agentId)
-    await pushMemories({ ...setup.space, ops: [{ id: "on", value: { n: 1 } }] })
+    // Removing the agent for good lets the space go on, also from here.
+    const { agentId } = setup.agent.keys
+    const here = { ...setup.space, store: reader }
+    const state = await reader.loadState(uid)
+    await reader.saveState(uid, {
+      ...state,
+      namespaces: { [kgId]: setup.namespaceId },
+    })
+    expect((await listSpaceAgents(here)).map((known) => known.agentId)).toEqual(
+      [agentId]
+    )
+    await expect(pull()).rejects.toThrow()
+    await removeSpaceAgent(here, agentId)
+    await pushMemories({ ...here, ops: [{ id: "on", value: { n: 1 } }] })
     await pull()
     expect(await values(setup, reader)).toMatchObject({ on: { n: 1 } })
   })
@@ -1136,5 +1147,101 @@ describe("what the relay says beside an envelope", () => {
     })
     await pull()
     expect(await values(setup, reader)).toMatchObject({ last: { id: "last" } })
+  })
+
+  it("cannot hide a changed envelope behind an agent that looks removed", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport, rows, cursor } = setup
+    await rotate(setup)
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("a"))
+    await pull()
+    const before = await cursor()
+    await relay.agentPush(await seal("hidden"))
+    const real = rows.pop()!
+    rows.push({ ...real, envelope: flipLastByte(real.envelope) })
+    for (const epoch of [1, 2])
+      await expect(
+        pull({ ...transport, keybag: withoutGrant(setup, epoch) })
+      ).rejects.toThrow()
+    expect(await cursor()).toBe(before)
+    rows.pop()
+    rows.push(real)
+    expect(await pull()).toEqual({ merged: 1, skipped: 0 })
+  })
+
+  it("loses nothing when a pull fails after another space moved on", async () => {
+    const setup = await withReader()
+    const { relay, space, transport, pull, reader, rows, namespaceId } = setup
+    const kgId = `app_second_${uid}`
+    const second = await startSovereignSpace({ ...space, kgId }, factor)
+    await pull()
+    await rotate(setup)
+    // What the rotating device did not see, so its snapshot has no copy.
+    const snapshot = rows.length
+    const agentId = setup.agent.keys.agentId
+    const old = relay.state.agents.find(
+      (row) => row.agentId === agentId && row.epoch === 1
+    )!
+    const missed = await setup.agent.seal(old, namespaceId, [
+      { id: "missed", value: { n: 1 } },
+    ])
+    rows.splice(snapshot - 1, 0, {
+      ...rows[snapshot - 1]!,
+      deviceId: agentId,
+      epoch: 1,
+      seq: 0,
+      envelope: missed,
+    })
+    rows.forEach((row, index) => (row.relayCursor = index + 1))
+    await pushMemories({ ...space, kgId, ops: [{ id: "x", value: {} }] })
+    let lost = true
+    const first = (row: { namespaceId: string }) =>
+      toHex(fromB64(row.namespaceId)) === second.namespaceId ? 0 : 1
+    const flaky = {
+      ...transport,
+      keybag: async () => {
+        const bag = await transport.keybag()
+        return {
+          ...bag,
+          epochKeybags: bag.epochKeybags.toSorted(
+            (x, y) => first(x) - first(y)
+          ),
+        }
+      },
+      pull: async (ns: string, after: number, limit?: number) => {
+        if (lost && ns === namespaceId) throw new Error("lost")
+        return transport.pull(ns, after, limit)
+      },
+    }
+    await expect(pull(flaky)).rejects.toThrow("lost")
+    expect((await reader.loadState(uid)).epochs[namespaceId]?.epoch).toBe(2)
+    lost = false
+    await pull(flaky)
+    expect(await values(setup, reader)).toMatchObject({ missed: { n: 1 } })
+    // The old key goes once everything is read.
+    expect((await reader.loadState(uid)).replacedEpochs).toEqual({})
+  })
+
+  it("asks again when the keys are newer than the device list", async () => {
+    const setup = await withReader()
+    const { relay, space, pull, transport, reader } = setup
+    const seal = await chainOf(setup)
+    const stale = (await transport.keybag()).roster
+    await relay.agentPush(await seal("unread"))
+    // Another device joins and rotates while the relay puts its answer together.
+    const store = createMemoryDeviceStore()
+    await restoreFromRecovery({ ...space, store, platform: "web", code })
+    await rotate({ ...setup, space: { ...space, store } })
+    await expect(
+      pull({
+        ...transport,
+        keybag: async () => ({ ...(await transport.keybag()), roster: stale }),
+      })
+    ).rejects.toThrow("keybag_mismatch")
+    await pull()
+    expect(await values(setup, reader)).toMatchObject({
+      unread: { id: "unread" },
+    })
   })
 })
