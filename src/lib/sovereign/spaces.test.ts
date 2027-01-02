@@ -12,8 +12,9 @@ import {
   encodeConnectCode,
   recordAgentWatermarks,
   SPACE_INFO_ID,
+  verifiedAgents,
 } from "./agents"
-import { fromB64, randomBytes, toB64 } from "./bytes"
+import { fromB64, randomBytes, toB64, toHex } from "./bytes"
 import {
   epochKeybagInfo,
   generateKemKey,
@@ -28,6 +29,7 @@ import {
   OP_DELTA_BATCH,
   OP_SNAPSHOT_CHUNK,
   sealEnvelope,
+  verifyRoster,
 } from "./dse1"
 import {
   approveSpaceAgent,
@@ -576,7 +578,7 @@ describe("an agent in a space", () => {
     state.receivers[key] = { deviceId: agentId, nextSeq: 4 } as never
     const access = (active: boolean) =>
       recordAgentWatermarks(state, setup.namespaceId, [
-        { ...agent.keys, active, grantorDeviceId: "" },
+        { ...agent.keys, active, grantorDeviceId: "", epoch: 1 },
       ])
     access(false)
     expect(state.revokedCutoffs[key]).toBe(4)
@@ -869,21 +871,133 @@ describe("what the relay says beside an envelope", () => {
     await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
   })
 
-  it("is not blamed when an agent's approval arrives after its envelope", async () => {
+  it("cannot hide an agent's envelopes by holding back its approval", async () => {
     const setup = await withReader()
-    const { relay, space, agent, grant, transport, pull } = setup
+    const { relay, space, agent, grant, transport, pull, cursor, reader } =
+      setup
     // Another agent leaves, and the first is approved again in the new epoch.
     const other = await approved(setup)
     await removeSpaceAgent(space, other.agent.keys.agentId)
-    const before = await transport.keybag()
-    const agents = before.agents!.filter(
-      (row) => row.agentId !== agent.keys.agentId || row.epoch < 2
-    )
     expect(grant().epoch).toBe(2)
     const seal = await chainOf(setup)
     await relay.agentPush(await seal("early"))
-    await pull({ ...transport, keybag: async () => ({ ...before, agents }) })
+    await pull()
+    const before = await cursor()
+    await relay.agentPush(await seal("hidden"))
+    const keybag = async () => {
+      const bag = await transport.keybag()
+      const agents = bag.agents!.filter(
+        (row) => row.agentId !== agent.keys.agentId || row.epoch < 2
+      )
+      return { ...bag, agents }
+    }
+    await expect(pull({ ...transport, keybag })).rejects.toMatchObject({
+      code: "ERR_SYNC_REVOKED_DEVICE",
+    })
+    expect(await cursor()).toBe(before)
     await relay.agentPush(await seal("later"))
-    await expect(pull()).resolves.toMatchObject({ merged: 0 })
+    await pull()
+    expect(await values(setup, reader)).toMatchObject({
+      early: { id: "early" },
+      hidden: { id: "hidden" },
+      later: { id: "later" },
+    })
+  })
+
+  it("cannot leave out the first envelope of an agent approved after the count began", async () => {
+    const setup = await withReader()
+    const { relay, pull, reader, rows } = setup
+    // A vault from before envelopes were counted.
+    await reader.saveState(uid, {
+      ...(await reader.loadState(uid)),
+      agentChains: undefined,
+    })
+    await pull()
+    const added = await approved(setup)
+    const seal = await chainOf({ ...setup, ...added })
+    await relay.agentPush(await seal("a"))
+    await relay.agentPush(await seal("b"))
+    rows.splice(-2, 1)
+    await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
+  })
+
+  it("cannot restart the count by failing a pull after a rotation", async () => {
+    const setup = await withReader()
+    const { relay, space, transport, pull, reader, rows, namespaceId } = setup
+    const kgId = `app_second_${uid}`
+    const second = await startSovereignSpace({ ...space, kgId }, factor)
+    await pull()
+    await reader.saveState(uid, {
+      ...(await reader.loadState(uid)),
+      agentChains: undefined,
+    })
+    const other = await approved(setup)
+    await removeSpaceAgent(space, other.agent.keys.agentId)
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("a"))
+    await relay.agentPush(await seal("b"))
+    // The other space is saved first, with the new epoch of this one.
+    await pushMemories({ ...space, kgId, ops: [{ id: "x", value: {} }] })
+    await expect(
+      pull({
+        ...transport,
+        keybag: async () => {
+          const bag = await transport.keybag()
+          const first = (row: { namespaceId: string }) =>
+            toHex(fromB64(row.namespaceId)) === second.namespaceId ? 0 : 1
+          return {
+            ...bag,
+            epochKeybags: bag.epochKeybags.toSorted(
+              (x, y) => first(x) - first(y)
+            ),
+          }
+        },
+        pull: async (ns, ...rest) => {
+          if (ns === namespaceId) throw new Error("lost")
+          return transport.pull(ns, ...rest)
+        },
+      })
+    ).rejects.toThrow("lost")
+    expect((await reader.loadState(uid)).epochs[namespaceId]?.epoch).toBe(2)
+    rows.splice(
+      rows.findIndex((row) => row.deviceId === setup.agent.keys.agentId),
+      1
+    )
+    await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
+  })
+
+  it("cannot disable an agent by putting a revoked device's approval first", async () => {
+    const setup = await withReader()
+    const { agent, grant, namespaceId, store, transport } = setup
+    const row = grant()
+    const { roster } = await transport.keybag()
+    const identity = fromB64((await store.loadDevice(uid))!.identityPub)
+    const verified = await verifyRoster(roster, identity, uid)
+    const revoked = await newAgent()
+    verified.devices.set(revoked.keys.agentId, {
+      ...verified.devices.get(row.grantorDeviceId)!,
+      deviceId: revoked.keys.agentId,
+      signPub: revoked.keys.signPub,
+      status: "revoked",
+    })
+    const stale = await buildAgentGrant({
+      uid,
+      device: {
+        ...(await store.loadDevice(uid))!,
+        deviceId: revoked.keys.agentId,
+        signing: revoked.signing,
+      },
+      namespaceId,
+      epoch: 1,
+      epochKey: randomBytes(32),
+      agent: agent.keys,
+    })
+    for (const grants of [
+      [stale, row],
+      [row, stale],
+    ])
+      expect(
+        await verifiedAgents(uid, verified, grants, namespaceId, 1)
+      ).toMatchObject([{ active: true }])
   })
 })

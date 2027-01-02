@@ -974,12 +974,16 @@ function maySkip(
   error: unknown,
   raw: string,
   newest: number,
-  fromAgent: boolean
+  /** The agent that signed the envelope, if one did. */
+  agent: SpaceAgent | undefined
 ): boolean {
   if (!(error instanceof SyncError)) return false
   // A revoked device's envelopes past its watermark. Nothing from it is merged,
   // and hiding another device's envelope this way still breaks that one's chain.
-  if (error.code === "ERR_SYNC_REVOKED_DEVICE") return true
+  // The relay takes an agent's envelope only after its approval for that epoch,
+  // and keeps every approval, so a missing one means that the relay hides it.
+  if (error.code === "ERR_SYNC_REVOKED_DEVICE")
+    return !agent || decodeEnvelope(wireBytes(raw)).epoch <= agent.epoch
   // History from before this device's oldest key: rotation deleted those
   // keybags. `openEnvelope` checks the signature before it looks for a key.
   // A newer epoch without a key means that the relay held the keybag back.
@@ -987,7 +991,7 @@ function maySkip(
     return decodeEnvelope(wireBytes(raw)).epoch < newest
   // An agent that sends something broken must not stop the space for everyone.
   // Its own chain ends there. What the relay left out was noticed before.
-  return fromAgent
+  return !!agent
 }
 
 export interface PullResult {
@@ -1011,9 +1015,6 @@ export async function pullAndMerge(input: {
 }): Promise<PullResult> {
   const device = await requireDevice(input.store, input.uid)
   const state = await input.store.loadState(input.uid)
-  const startEpochs = new Map(
-    Object.entries(state.epochs).map(([ns, { epoch }]) => [ns, epoch])
-  )
   // Ask for what is new together with the keybag, to save a round trip. It is
   // opened only after the roster is verified below. Not while a push is
   // pending: that goes first, so that this pull returns it.
@@ -1055,6 +1056,24 @@ export async function pullAndMerge(input: {
         )
     for (const [ns, entry] of Object.entries(state.epochs))
       add(ns, entry.epoch, fromB64u(entry.key))
+
+    // Begin counting before a newer epoch is adopted and saved below.
+    const spaceAgents = new Map<string, SpaceAgent[]>()
+    for (const [ns, perNs] of keys) {
+      const agents = await verifiedAgents(
+        input.uid,
+        roster,
+        keybag.agents ?? [],
+        ns,
+        Math.max(...perNs.keys())
+      )
+      spaceAgents.set(ns, agents)
+      const epoch = state.epochs[ns]?.epoch ?? 0
+      state.agentChains = {
+        ...state.agentChains,
+        [ns]: loadAgentChains(state, ns, epoch, agents),
+      }
+    }
 
     // Another device rotated: adopt the newest epoch sealed to this one.
     for (const [ns, perNs] of keys) {
@@ -1099,17 +1118,11 @@ export async function pullAndMerge(input: {
     for (const [ns, perNs] of keys) {
       const incoming: LocalMemory[] = []
       const newest = Math.max(...perNs.keys())
-      const agents = await verifiedAgents(
-        input.uid,
-        roster,
-        keybag.agents ?? [],
-        ns,
-        newest
-      )
+      const agents = spaceAgents.get(ns) ?? []
       recordAgentWatermarks(state, ns, agents)
       const agentsById = new Map(agents.map((agent) => [agent.agentId, agent]))
       const writers = withAgents(roster, agents)
-      const chains = loadAgentChains(state, ns, startEpochs.get(ns) ?? 0)
+      const chains = loadAgentChains(state, ns, newest, agents)
       let after = state.cursors[ns] ?? 0
       for (;;) {
         const page = await (early.get(ns) ?? input.transport.pull(ns, after))
@@ -1155,7 +1168,8 @@ export async function pullAndMerge(input: {
               )
             )
           } catch (error) {
-            if (!maySkip(error, row.envelope, newest, !!sent)) throw error
+            const agent = sent ? agentsById.get(sent.deviceId) : undefined
+            if (!maySkip(error, row.envelope, newest, agent)) throw error
             skipped += 1
           }
         }
@@ -1358,6 +1372,7 @@ export async function restoreWithFactor(
       ...state,
       cursors: {},
       receivers: {},
+      agentChains: {},
     })
     await input.store.writeMemories(input.uid, mergeMemories(local, memories))
     await input.store.saveState(input.uid, state)

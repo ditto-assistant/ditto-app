@@ -64,8 +64,8 @@ export interface DeviceRecord {
 export interface AgentChains {
   /** The namespace's cursor when this was saved. */
   cursor: number
-  /** Chains up to this epoch may have begun before they were counted. */
-  uncountedEpoch: number
+  /** Agents whose chains up to an epoch may have begun before the count. */
+  uncounted: { epoch: number; agents: string[] }
   /** The next sequence number, keyed `${epoch}:${agentId}`. */
   next: Record<string, number>
 }

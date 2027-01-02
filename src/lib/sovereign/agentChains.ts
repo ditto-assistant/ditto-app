@@ -1,4 +1,5 @@
 import { type Dse1Envelope, SyncError } from "./dse1"
+import type { SpaceAgent } from "./agents"
 import type { AgentChains, VaultState } from "./opfsStore"
 
 /**
@@ -15,13 +16,22 @@ export function loadAgentChains(
   state: VaultState,
   namespaceId: string,
   /** The namespace's epoch on this device before this pull. */
-  epoch: number
+  epoch: number,
+  agents: readonly SpaceAgent[]
 ): AgentChains {
   const cursor = state.cursors[namespaceId] ?? 0
   const saved = state.agentChains?.[namespaceId]
   // Another cursor means that an older app, which does not count, pulled since.
   if (saved?.cursor === cursor) return { ...saved, next: { ...saved.next } }
-  return { cursor, uncountedEpoch: cursor > 0 ? epoch : 0, next: {} }
+  return {
+    cursor,
+    uncounted: {
+      epoch,
+      // One that is approved later cannot have sent anything before.
+      agents: cursor > 0 ? agents.map((agent) => agent.agentId) : [],
+    },
+    next: {},
+  }
 }
 
 /** Counts an envelope whose agent signature was checked. */
@@ -30,7 +40,10 @@ export function countAgentEnvelope(
   { epoch, deviceId, seq }: Dse1Envelope
 ) {
   const key = `${epoch}:${deviceId}`
-  const next = chains.next[key] ?? (epoch <= chains.uncountedEpoch ? seq : 0)
+  const { uncounted } = chains
+  const next =
+    chains.next[key] ??
+    (epoch <= uncounted.epoch && uncounted.agents.includes(deviceId) ? seq : 0)
   if (seq > next) throw new SyncError("ERR_SYNC_CHAIN_GAP")
   chains.next[key] = Math.max(next, seq + 1)
 }

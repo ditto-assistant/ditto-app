@@ -181,6 +181,8 @@ export interface SpaceAgent extends AgentKeys {
   /** Approved for the space's current epoch by a device that is trusted now. */
   active: boolean
   grantorDeviceId: string
+  /** The latest epoch it was approved for. */
+  epoch: number
 }
 
 /**
@@ -194,7 +196,7 @@ export async function verifiedAgents(
   namespaceId: string,
   currentEpoch: number
 ): Promise<SpaceAgent[]> {
-  const agents = new Map<string, SpaceAgent & { epoch: number }>()
+  const agents = new Map<string, SpaceAgent>()
   // The sealed key isn't here to check against `keyHash`: the relay returns it
   // to the agent alone, and the agent checks it.
   const signed = async (grant: AgentGrantWire, grantor: RosterDevice) => {
@@ -232,17 +234,25 @@ export async function verifiedAgents(
       (known.signPub !== grant.signPub || known.kemPub !== grant.kemPub)
     )
       conflicted.add(grant.agentId)
-    if (known && known.epoch >= grant.epoch) continue
+    const active = grant.epoch === currentEpoch && grantor.status === "active"
+    // The relay picks the order, so a revoked device's approval must not stand
+    // in for a trusted one's.
+    if (
+      known &&
+      (known.epoch > grant.epoch ||
+        (known.epoch === grant.epoch && (known.active || !active)))
+    )
+      continue
     agents.set(grant.agentId, {
       agentId: grant.agentId,
       signPub: grant.signPub,
       kemPub: grant.kemPub,
       grantorDeviceId: grant.grantorDeviceId,
       epoch: grant.epoch,
-      active: grant.epoch === currentEpoch && grantor.status === "active",
+      active,
     })
   }
-  return [...agents.values()].map(({ epoch: _epoch, ...agent }) => ({
+  return [...agents.values()].map((agent) => ({
     ...agent,
     active: agent.active && !conflicted.has(agent.agentId),
   }))
