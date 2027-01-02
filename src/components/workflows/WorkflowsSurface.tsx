@@ -1872,7 +1872,15 @@ const WorkflowsSurface: Component = () => {
                                 <T>Couldn't load workflows.</T>
                               </span>
                               <SecondaryAction
-                                onClick={() => {
+                                onClick={(event) => {
+                                  // Retry disappears while loading. Move focus now so
+                                  // the response cannot undo later keyboard navigation.
+                                  if (
+                                    event.detail === 0 &&
+                                    document.activeElement ===
+                                      event.currentTarget
+                                  )
+                                    archivedToggle?.focus()
                                   automationsQ.refetch()
                                   recipesQ.refetch()
                                   if (needsArchivedRecipes())

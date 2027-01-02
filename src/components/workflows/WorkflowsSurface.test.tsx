@@ -2913,3 +2913,30 @@ describe("Show archived while its list is on the way", () => {
     await waitFor(() => expect(button).toHaveTextContent(/^Restore$/))
   })
 })
+
+it.each(["keyboard", "pointer", "moved"])(
+  "keeps the workflow list retry focus local for %s input",
+  async (input) => {
+    const failed = deferred<unknown>()
+    state.recipesPending = failed
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    failed.reject(new Error("offline"))
+    await screen.findByText("Couldn't load workflows.")
+    const retry = screen.getByRole("button", { name: "Retry" })
+    const toggle = screen.getByRole("checkbox", { name: "Show archived" })
+    const answer = deferred<unknown>()
+    state.recipesPending = answer
+    retry.focus()
+    fireEvent.click(retry, { detail: input === "pointer" ? 1 : 0 })
+    flush()
+    const elsewhere = screen.getByRole("button", { name: "New workflow" })
+    if (input === "moved") elsewhere.focus()
+    answer.resolve({ recipes: [recipe] })
+    await screen.findByRole("button", { name: /^Daily project brief/ })
+    if (input === "moved") expect(document.activeElement).toBe(elsewhere)
+    else expect(document.activeElement === toggle).toBe(input === "keyboard")
+    expect(toggle).not.toBeChecked()
+  }
+)
