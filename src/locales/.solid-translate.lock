@@ -1070,6 +1070,14 @@
       "hash": "a7e1a69c419fc6c7",
       "source": "Couldn't create the skill folder."
     },
+    "Couldn't update that message. Check your connection and try again.": {
+      "hash": "9b33595f869d51f3",
+      "source": "Couldn't update that message. Check your connection and try again."
+    },
+    "Couldn't update that message. The original is unchanged.": {
+      "hash": "0dd04cbb5c1382c7",
+      "source": "Couldn't update that message. The original is unchanged."
+    },
     "Couldn't update the skill folder.": {
       "hash": "8666698ef2c3e21a",
       "source": "Couldn't update the skill folder."
@@ -9198,6 +9206,14 @@
       "hash": "839eebfe7658f117",
       "source": "The more you share, the better Ditto understands who you are"
     },
+    "The original message was deleted. Your edited text is kept in its chat.": {
+      "hash": "566c2c400e28fe4f",
+      "source": "The original message was deleted. Your edited text is kept in its chat."
+    },
+    "The original message was deleted. Your text is still in the box, and you can send it as a new message.": {
+      "hash": "2cdb2c8bb7815311",
+      "source": "The original message was deleted. Your text is still in the box, and you can send it as a new message."
+    },
     "The original message was removed, but the edit was not sent. Your revised text is back in the composer.": {
       "hash": "95b2d7a709322fe5",
       "source": "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
@@ -9457,6 +9473,10 @@
     "This memory could not be loaded.": {
       "hash": "ebbd86bcb996e220",
       "source": "This memory could not be loaded."
+    },
+    "This message was deleted, or you no longer have access to it.": {
+      "hash": "5b0491fd0c805aba",
+      "source": "This message was deleted, or you no longer have access to it."
     },
     "This message's workspace could not be verified": {
       "hash": "3c449985e0ecc9e8",

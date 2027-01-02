@@ -15,6 +15,7 @@ import {
   resetPendingMessageDeletesForTesting,
   setPendingDeleteHost,
 } from "@/lib/pendingMessageDeletes"
+import { DittoHTTPError } from "@/types/errors"
 import { createMemoryDeletion } from "./useMemoryDeletion"
 
 vi.unmock("@/lib/toast")
@@ -22,11 +23,13 @@ const mocks = vi.hoisted(() => ({
   deleteConversation: vi.fn(),
   memoryUpdated: vi.fn(),
   confirm: vi.fn(),
+  isMessageGone: vi.fn(async (..._args: unknown[]) => false),
   user: { uid: "deletion-test" } as { uid: string } | null,
 }))
 vi.mock("@/api/userContent", () => ({
   deleteConversation: mocks.deleteConversation,
 }))
+vi.mock("@/lib/goneMessage", () => ({ isMessageGone: mocks.isMessageGone }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.user }),
 }))
@@ -233,4 +236,33 @@ describe("memory deletion feedback", () => {
     ).toEqual([])
     expect(JSON.stringify(notice)).not.toContain("pgx")
   })
+
+  it.each([
+    [true, "Message deleted"],
+    [false, "Failed to delete message"],
+  ])(
+    "counts a message deleted elsewhere as deleted only if it is gone: %s",
+    async (gone, title) => {
+      const error = new DittoHTTPError(404, "HTTP 404: memory not found")
+      mocks.deleteConversation.mockResolvedValueOnce(error)
+      mocks.isMessageGone.mockResolvedValueOnce(gone)
+      const onSuccess = vi.fn()
+      const options = {
+        kind: "message" as const,
+        kgID: "graph-a",
+        sessionID: "thread-a",
+        onSuccess,
+      }
+      await deletion().deleteMemory("saved-memory", options)
+      flush()
+      expect(mocks.isMessageGone).toHaveBeenCalledWith(
+        error,
+        "saved-memory",
+        options
+      )
+      expect(notificationPeek()?.title).toBe(title)
+      expect(onSuccess).toHaveBeenCalledTimes(gone ? 1 : 0)
+      expect(mocks.memoryUpdated).toHaveBeenCalledTimes(gone ? 1 : 0)
+    }
+  )
 })

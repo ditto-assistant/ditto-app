@@ -6,6 +6,12 @@ const mocks = vi.hoisted(() => ({
   applyView: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
+  isMessageGone: vi.fn(async (..._args: unknown[]) => false),
+}))
+
+vi.mock("@/lib/goneMessage", () => ({
+  MESSAGE_GONE: "This message was deleted.",
+  isMessageGone: mocks.isMessageGone,
 }))
 
 vi.mock("@/i18n", () => ({
@@ -45,12 +51,20 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "main" }),
 }))
 
+import { fetchSingleMemory } from "@/api/getSingleMemory"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
+import { DittoHTTPError } from "@/types/errors"
 import { BookmarkProvider, useBookmarkContext } from "./BookmarkContext"
+
+const scope = { kgID: "", sessionID: "main" }
 
 function BookmarkButton() {
   const bookmarks = useBookmarkContext()
   return (
-    <button type="button" onClick={() => void bookmarks.toggleBookmark("p1")}>
+    <button
+      type="button"
+      onClick={() => void bookmarks.toggleBookmark("p1", scope)}
+    >
       Bookmark
     </button>
   )
@@ -107,5 +121,30 @@ describe("bookmark notice", () => {
     expect(mocks.createArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ suppressErrorToast: true })
     )
+  })
+
+  it("says that the message was deleted, and removes it from the chat", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {})
+    const gone = new DittoHTTPError(404, "HTTP 404: memory not found")
+    vi.mocked(fetchSingleMemory).mockRejectedValueOnce(gone)
+    mocks.isMessageGone.mockResolvedValueOnce(true)
+    const removed = Promise.withResolvers<unknown>()
+    const stop = onMemoryUpdated(({ detail }) => removed.resolve(detail))
+    render(() => (
+      <BookmarkProvider>
+        <BookmarkButton />
+      </BookmarkProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Bookmark" }))
+
+    expect(await removed.promise).toEqual({
+      memoryId: "p1",
+      action: "deleted",
+      kgID: "",
+    })
+    stop()
+    expect(mocks.isMessageGone).toHaveBeenCalledWith(gone, "p1", scope)
+    expect(mocks.toastError.mock.calls).toEqual([["This message was deleted."]])
+    expect(mocks.createArtifact).not.toHaveBeenCalled()
   })
 })

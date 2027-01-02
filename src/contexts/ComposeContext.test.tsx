@@ -393,6 +393,24 @@ describe("ComposeProvider message editing", () => {
     )
   })
 
+  it("puts an edit that can't be sent after the draft set aside for it", () => {
+    const compose = renderComposeProvider()
+    const added = new File(["image"], "added.png", { type: "image/png" })
+    compose().setMessage("draft")
+    flush()
+    compose().beginMessageEdit("pair-2", "old text")
+    flush()
+    compose().setMessage("new text")
+    compose().setImages([added])
+    flush()
+
+    compose().finishMessageEdit(compose().editingMessage()!, sentEdit(""))?.()
+    flush()
+    expect(compose().editingMessage()).toBeNull()
+    expect(compose().message()).toBe("draft\n\nnew text")
+    expect(compose().images()).toEqual([added])
+  })
+
   it("brings the draft, its files and its reply back after an edit is sent", () => {
     const compose = renderComposeProvider()
     const image = new File(["image"], "draft.png", { type: "image/png" })

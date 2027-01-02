@@ -80,11 +80,16 @@ export function fetchMemoryBySourcePairID(sourcePairID: string) {
 //
 // Pass the active graph kg_id (from useActiveGraphKgID) as `graph` so the read
 // is scoped to the graph the user is viewing; "" (main KG) sends no graph param.
-export function fetchMemoryByPairID(pairID: string, graphKgID?: string) {
+export function fetchMemoryByPairID(
+  pairID: string,
+  graphKgID?: string,
+  options: { cache?: RequestCache } = {}
+) {
   const query = graphKgID ? `?graph=${encodeURIComponent(graphKgID)}` : ""
   return fetchDittoAPIOrThrow(
     (userID) =>
       `/api/v5/users/${userID}/conversations/${encodeURIComponent(pairID)}${query}`,
-    V5MemoryResponseSchema
+    V5MemoryResponseSchema,
+    options
   )
 }

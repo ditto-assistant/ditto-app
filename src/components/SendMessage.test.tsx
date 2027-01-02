@@ -299,6 +299,7 @@ const mockConfirmRemoteStreamCompletion = vi.fn()
 const mockInvalidateConversation = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
 const mockDeleteConversation = vi.fn()
+const mockIsMessageGone = vi.fn(async (..._args: unknown[]) => false)
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -979,6 +980,10 @@ vi.mock(import("@/api/chatSocket"), async (importOriginal) => {
     ) => mockCancelChatMessageREST(...args),
   }
 })
+
+vi.mock("@/lib/goneMessage", () => ({
+  isMessageGone: (...args: unknown[]) => mockIsMessageGone(...args),
+}))
 
 vi.mock("@/api/userContent", () => ({
   deleteConversation: (...args: Parameters<typeof mockDeleteConversation>) =>
@@ -10378,7 +10383,7 @@ describe("SendMessage", () => {
 
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
-          "Couldn't update that message: network unavailable. The original is unchanged."
+          "Couldn't update that message. The original is unchanged."
         )
       )
 
@@ -10388,6 +10393,44 @@ describe("SendMessage", () => {
       expect(mockDispatchMemoryUpdated).not.toHaveBeenCalledWith({
         memoryId: "pair-edit",
         action: "deleted",
+      })
+    })
+
+    it("turns an edit into a new message when its original was deleted elsewhere", async () => {
+      const gone = new DittoHTTPError(404, "HTTP 404: memory not found")
+      const edit = {
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+        kgID: "",
+      }
+      mockMessage[1]("revised text")
+      mockEditingMessage[1](edit)
+      mockDeleteConversation.mockResolvedValue(gone)
+      mockIsMessageGone.mockResolvedValueOnce(true)
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "The original message was deleted. Your text is still in the box, and you can send it as a new message."
+        )
+      )
+      expect(mockIsMessageGone).toHaveBeenCalledWith(gone, "pair-edit", {
+        kgID: "",
+        sessionID: "main",
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockFinishMessageEdit).toHaveBeenCalledExactlyOnceWith(
+        edit,
+        expect.objectContaining({ message: "" })
+      )
+      expect(mockMessage[0]()).toBe("revised text")
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        memoryId: "pair-edit",
+        action: "deleted",
+        kgID: "",
       })
     })
 

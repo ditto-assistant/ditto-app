@@ -4,6 +4,7 @@ import {
   DeleteConversationResponse,
 } from "@/api/userContent"
 import { notifyError } from "@/lib/errors"
+import { isMessageGone } from "@/lib/goneMessage"
 import { track } from "@/lib/analytics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
@@ -19,6 +20,8 @@ interface MemoryDeletionOptions {
   kgID?: string
   /** What the person pressed Delete on; only the wording depends on it. */
   kind?: "message" | "memory"
+  /** The chat the message is shown in; left out for one opened on its own. */
+  sessionID?: string
   onSuccess?: (docId: string) => void
   onError?: (error: Error | DeleteConversationResponse) => void
 }
@@ -74,7 +77,11 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
         ? await deleteConversation(docId, options.kgID)
         : await deleteConversation(docId)
 
-      if (result instanceof Error) {
+      // Already deleted in another tab or on another device: that is what was
+      // asked for, so it counts as done.
+      const gone = await isMessageGone(result, docId, options)
+
+      if (result instanceof Error && !gone) {
         // notifyError files a notice of its own; it can't replace this one.
         toast.dismiss(toastId)
         notifyError(result, t, {
@@ -89,7 +96,7 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       }
 
       // Check if deletion succeeded overall
-      if (!result.success) {
+      if (!(result instanceof Error) && !result.success) {
         toast.error(failedText(), { id: toastId })
         if (options.onError) {
           options.onError(result)
