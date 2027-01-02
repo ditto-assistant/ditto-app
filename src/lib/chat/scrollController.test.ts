@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activeChatScrollController,
   clampColumnReverseScrollTop,
@@ -741,6 +741,88 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     expect(window.__dittoChatScrollWrites?.latest).toBeUndefined()
     controller.dispose()
   })
+})
+
+describe("The message box growing over the end of the chat (DITTO-5330)", () => {
+  let resize = () => {}
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** A feed whose newest message ends above `state.padding` px of clearance. */
+  const restingAt = (top: number) => {
+    const { el, content, state } = feed({ height: 3000, viewport: 800 })
+    const clearance = { px: 112 }
+    content.getBoundingClientRect = () =>
+      ({ bottom: state.viewport - state.top }) as DOMRect
+    const list = document.createElement("div")
+    list.className = "messages-list"
+    list.style.paddingBottom = "112px"
+    const message = document.createElement("div")
+    message.className = "chat-message-row"
+    message.getBoundingClientRect = () =>
+      ({ bottom: state.viewport - state.top - clearance.px }) as DOMRect
+    list.appendChild(message)
+    content.appendChild(list)
+    state.top = top
+    const controller = createChatScrollController(el, content)
+    return {
+      el,
+      state,
+      controller,
+      /** Desktop: the feed shrinks and the browser anchors the reader. */
+      shrink: (px: number) => {
+        state.viewport -= px
+        state.top -= px
+      },
+      /** Phone: the list's padding grows and the browser anchors the reader. */
+      pad: (px: number) => {
+        clearance.px += px
+        list.style.paddingBottom = `${clearance.px}px`
+        state.height += px
+        state.top -= px
+      },
+    }
+  }
+
+  it.each(["shrink", "pad"] as const)(
+    "moves a reader resting just above the latest up with the box (%s)",
+    (grow) => {
+      const view = restingAt(-55)
+      view[grow](60)
+      resize()
+      expect(view.state.top).toBe(-55)
+      view[grow](56)
+      // The anchoring scroll can arrive before the observer.
+      view.el.dispatchEvent(new Event("scroll"))
+      resize()
+      expect(view.state.top).toBe(-55)
+      view.controller.dispose()
+    }
+  )
+
+  it.each(["shrink", "pad"] as const)(
+    "leaves a reader alone once the end of the chat is off screen (%s)",
+    (grow) => {
+      const view = restingAt(-200)
+      view[grow](116)
+      view.el.dispatchEvent(new Event("scroll"))
+      resize()
+      expect(view.state.top).toBe(-316)
+      expect(window.__dittoChatScrollWrites?.latest).toBeUndefined()
+      view.controller.dispose()
+    }
+  )
 })
 
 describe("WebKit fallback (no native scroll anchoring)", () => {
