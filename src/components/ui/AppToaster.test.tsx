@@ -19,6 +19,7 @@ import {
   notificationList,
   notificationPeek,
   resetNotificationsForTest,
+  setNotificationRuntime,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import { publishChatAgentNames } from "@/components/notifications/notificationSenders"
@@ -77,6 +78,35 @@ describe("shared top notification drawer", () => {
     const said = await screen.findByRole("status")
     expect(said.textContent).toContain("Delete page")
     expect(said.textContent).toContain("Claude Code asked to use it.")
+  })
+
+  it("keeps a closed workflow request neutral even with stale runtime content", async () => {
+    render(() => <AppToaster />)
+    setNotificationRuntime("srv:resolved", {
+      content: {
+        title: "Approve now",
+        description: "Waiting for your approval",
+      },
+    })
+    upsertNotification({
+      id: "srv:resolved",
+      serverId: "resolved",
+      kind: "workflow",
+      serverKind: "workflow_needs_you",
+      actionable: false,
+      title: "Approval required",
+      body: '"Weekly report" paused at step 1',
+      timestamp: Date.now(),
+    })
+    enqueueNotificationPeek("srv:resolved")
+    flush()
+    expect(await screen.findByText("Workflow run")).toBeVisible()
+    expect(screen.getByText("Weekly report")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Dismiss: Workflow run" })
+    ).toBeVisible()
+    expect(screen.queryByText("Approve now")).toBeNull()
+    expect(screen.queryByText("Waiting for your approval")).toBeNull()
   })
 
   it("says which agent replied", async () => {

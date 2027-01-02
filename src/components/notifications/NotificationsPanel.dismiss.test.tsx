@@ -63,6 +63,28 @@ describe("V2 notification dismiss action", () => {
     expect(dismiss.closest("li")).toHaveClass("is-dismissible")
   })
 
+  it("names a closed workflow dismissal without repeating a stale demand", () => {
+    upsertNotification({
+      id: "srv:resolved",
+      serverId: "resolved",
+      kind: "workflow",
+      serverKind: "workflow_needs_you",
+      actionable: false,
+      title: "Approval required",
+      body: '"Weekly report" paused at step 1',
+      timestamp: Date.now(),
+    })
+
+    render(() => <NotificationList onDismiss={vi.fn()} />)
+    expect(screen.getByText("Workflow run")).toBeVisible()
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss: Workflow run",
+        description: "Weekly report",
+      })
+    ).toBeVisible()
+  })
+
   it("distinguishes same-title dismiss buttons by their visible previews", () => {
     const previews = ["Weather in Tokyo", "Research notes"]
     for (const [index, body] of previews.entries()) {

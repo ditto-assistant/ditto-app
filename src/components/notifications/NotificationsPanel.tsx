@@ -54,7 +54,6 @@ import {
   canDismissNotification,
   dismissNotificationPeek,
   getNotification,
-  getNotificationContent,
   getNotificationScopeRevision,
   hasClearableNotifications,
   isNotificationActionPending,
@@ -131,6 +130,8 @@ import {
 } from "@/hooks/toolApprovalDecisions"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import {
+  closedWorkflowRequest,
+  notificationContent,
   notificationPreview,
   notificationTitle,
   replyNotificationText,
@@ -307,29 +308,6 @@ const WorkflowQuestionActions: Component<{
         </Show>
       </div>
     </div>
-  )
-}
-
-function closedWorkflowRequest(entry: Notification): boolean {
-  return (
-    entry.serverKind === "workflow_needs_you" &&
-    !entry.workflowFailed &&
-    (entry.done === true || entry.actionable === false)
-  )
-}
-
-// The inbox has no separate name field. Keep only the quoted workflow
-// name from known question/approval templates. Never replay unknown demands.
-function historicalWorkflowName({ title, body }: Notification): string {
-  // Pending decisions use the workflow name as their title. An answer
-  // accepted in this drawer still has that shape until the inbox refreshes.
-  if (
-    body === "Waiting for your answer" ||
-    body === "Waiting for your approval"
-  )
-    return title
-  return (
-    /^"(.+)" (?:has a question for you |paused at step )/u.exec(body)?.[1] ?? ""
   )
 }
 
@@ -1586,19 +1564,15 @@ export const NotificationList: Component<{
           </span>
           <span class="notification-copy">
             <strong>
-              {closedWorkflowRequest(entry())
-                ? t(msg("Workflow run"))
-                : (getNotificationContent(entry().id)?.title ??
-                  notificationTitle(entry(), t))}
+              {notificationContent(entry())?.title ??
+                notificationTitle(entry(), t)}
             </strong>
             <Show when={!expanded()}>
               <span id={previewId}>
                 <NotificationPreview
                   text={
-                    closedWorkflowRequest(entry())
-                      ? historicalWorkflowName(entry())
-                      : (getNotificationContent(entry().id)?.description ??
-                        notificationPreview(entry(), t))
+                    notificationContent(entry())?.description ??
+                    notificationPreview(entry(), t)
                   }
                 />
               </span>

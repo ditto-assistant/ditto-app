@@ -15,7 +15,6 @@ import {
 import { Check, Info, LoaderCircle, TriangleAlert, X } from "lucide-solid"
 import {
   dismissNotificationPeek,
-  getNotificationContent,
   getNotificationPresentationId,
   isNotificationActionPending,
   isNotificationPending,
@@ -49,6 +48,7 @@ import {
 } from "@/lib/topDrawer"
 import { msg, useT } from "@/i18n"
 import {
+  notificationContent,
   notificationTitle,
   replyNotificationText,
 } from "@/components/notifications/replyNotificationText"
@@ -150,7 +150,7 @@ export function AppToaster(_props: {
             const title = () => {
               const current = entry()
               return (
-                getNotificationContent(current.id)?.title ??
+                notificationContent(current)?.title ??
                 notificationTitle(current, t)
               )
             }
@@ -160,7 +160,7 @@ export function AppToaster(_props: {
                 (current.action === "apply_update"
                   ? updateApplyError()
                   : undefined) ??
-                getNotificationContent(current.id)?.description ??
+                notificationContent(current)?.description ??
                 replyNotificationText(
                   current,
                   notificationPreviewText(current),
