@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read document tables more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep table words and search matches visible",
+          "description": "Document tables now keep words together and scroll sideways when they need more room, instead of cutting off text. Find results and page breaks also account for the table layout, so matches stay visible."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to bookmark search",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place after a keyboard retry",
+          "description": "After retrying a bookmark search with the keyboard, focus now returns to the search field so you can continue typing."
+        }
+      ]
+    }
+  ]
+}

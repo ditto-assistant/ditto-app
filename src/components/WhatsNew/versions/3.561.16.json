@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep open chats out of unread counts",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See unread replies in other chats",
+          "description": "Replies in the chat you already have open no longer add to its unread badge, so the count better reflects conversations that still need your attention."
+        }
+      ]
+    }
+  ]
+}
