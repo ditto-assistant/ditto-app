@@ -2,6 +2,7 @@ import { movesWhatIsUnderPointer, removesListItem } from "@/lib/doubleClick"
 import { CodeHandoff, LinkedText, SourceBadge, SourceBody } from "./TodoSource"
 import { ScreenshotUpload } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
+import { DeletedTodo } from "./DeletedTodo"
 import { submitOnModEnter, TodoActivityEntry } from "./TodoActivityEntry"
 import {
   type BoardSpot,
@@ -44,6 +45,7 @@ import {
   type TodoLink,
   todoPageSize,
   type TodoRef,
+  TodoSchema,
   type TodoStatus,
 } from "@/api/todos"
 import { Badge, badgeVariants } from "@/components/ui/badge"
@@ -55,6 +57,7 @@ import {
   useCommentTodo,
   useDeleteTodo,
   useDeleteTodoComment,
+  useRecheckTodos,
   useRemoveTodoLink,
   useTodoHistory,
   useTodoIssue,
@@ -83,8 +86,10 @@ import { hasErrorStatus } from "@/types/errors"
 import { isComposingKey } from "@/lib/isComposingKey"
 import {
   dropUntouchedEdits,
+  rememberTodos,
   type TodoDraft,
   todoDraft,
+  todosWithUnsentText,
   typedTodoDraft,
   updateCommentEdit,
   updateTodoDraft,
@@ -347,6 +352,42 @@ function Board(props: {
       return []
     return [item]
   })
+  const { user } = useAuth()
+  const uid = untrack(() => user()?.uid)
+  createEffect(
+    () =>
+      todos.isSuccess && !todos.isError
+        ? items().map(({ id, key, title, status, priority, position }) => ({
+            graph: props.graph,
+            id,
+            key,
+            title,
+            status,
+            priority,
+            position,
+          }))
+        : undefined,
+    (list) => {
+      if (list) rememberTodos(uid, list)
+    }
+  )
+  // Every to-do of this Space is on the page.
+  const complete = () => offset() === 0 && items().length < todoPageSize
+  // Deleted somewhere else while text for them was unsent. They keep their
+  // place until the text is dismissed (DITTO-5432).
+  const gone = createMemo(() => {
+    const left = props.issue
+      ? todos.isError && hasErrorStatus(todos.error, 404)
+      : todos.isSuccess && !todos.isError
+    if (!left) return []
+    const here = new Set(items().map((item) => item.id))
+    return todosWithUnsentText(uid, props.graph)
+      .filter(
+        ({ id, key }) => !here.has(id) && (!props.issue || key === props.issue)
+      )
+      .map((todo) => TodoSchema.parse(todo))
+  })
+  const isGone = (id: string) => gone().some((item) => item.id === id)
   const keys = createMemo(() =>
     Array.from(new Set(items().map((i) => i.projectKey || "LIFE"))).sort()
   )
@@ -381,9 +422,7 @@ function Board(props: {
   // them may be on another page of the board.
   const deletedWith = (item: Todo) => {
     if (props.issue) return under()?.length
-    return offset() === 0 && items().length < todoPageSize
-      ? childrenCount(item)
-      : undefined
+    return complete() ? childrenCount(item) : undefined
   }
   const parents = createMemo(() =>
     items().filter(
@@ -472,7 +511,9 @@ function Board(props: {
     update.mutate({ id, patch: { status } })
   )
   // Its own page has nothing left to show once it is deleted.
-  const remove = useDeleteTodo(() => {
+  const remove = useDeleteTodo((id) => {
+    // Before the list loads without it, or its text would be offered back.
+    updateTodoDraft(uid, id, () => ({}))
     if (!left && props.issue) props.onBack()
   })
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -515,8 +556,6 @@ function Board(props: {
     }
   )
   let newTodo: HTMLInputElement | undefined
-  const { user } = useAuth()
-  const uid = untrack(() => user()?.uid)
   // A pull request's own follow-up isn't the board's half-typed to-do.
   const [followUp, setFollowUp] = createSignal(
     props.pull
@@ -551,15 +590,16 @@ function Board(props: {
       return next
     })
   const matches = createMemo(() => new Set(visible().map((item) => item.id)))
-  const mounted = createMemo(() =>
-    draftCards().size && visible().length !== items().length
-      ? groupTodos(
-          items().filter(
-            (item) => matches().has(item.id) || draftCards().has(item.id)
-          )
-        )
-      : grouped()
-  )
+  const mounted = createMemo(() => {
+    const filtered = draftCards().size && visible().length !== items().length
+    if (!filtered && !gone().length) return grouped()
+    return groupTodos([
+      ...items().filter(
+        (item) => matches().has(item.id) || draftCards().has(item.id)
+      ),
+      ...gone(),
+    ])
+  })
   const wontDo = () => grouped().dropped
   const active = createMemo(
     () => grouped().open.length + grouped().doing.length + grouped().done.length
@@ -567,7 +607,9 @@ function Board(props: {
   const total = () => active() + wontDo().length
   // Folded until opened, except that a search shows what it found there.
   const [wontDoToggled, setWontDoToggled] = createSignal(place?.wontDo)
-  const wontDoOpen = () => wontDoToggled() ?? !!filter().trim()
+  const wontDoOpen = () =>
+    wontDoToggled() ??
+    (!!filter().trim() || mounted().dropped.some((item) => isGone(item.id)))
 
   const droppedCards = createMemo(() =>
     wontDoOpen()
@@ -689,7 +731,11 @@ function Board(props: {
     const beside = neighbours(item)
     const byKeyboard = !!pressedControl()?.matches(":focus-visible")
     const saved = await statusSaves.set(id, status)
-    if (!saved) return
+    if (!saved) {
+      // It was deleted somewhere else, and its card with it.
+      if (!document.getElementById(cardId(id))) holdFocusOnCard(near)
+      return
+    }
     // The card is drawn again in its new column. Focus follows it only where
     // it can be seen: a long list's Done can be screens away (DITTO-5257).
     holdFocusOnCard(
@@ -748,7 +794,6 @@ function Board(props: {
         const near = cardsNear(item)
         try {
           await remove.mutate({ id })
-          updateTodoDraft(uid, id, () => ({}))
         } catch {
           // notifyError in the hook shows the reason; the to-do is kept.
           return
@@ -760,7 +805,29 @@ function Board(props: {
     })
   }
 
+  // The card focus was last in. Its text may be taken away while in use.
+  let lastCard: string | undefined
   const card = (item: () => Todo) => (
+    <Show when={!isGone(item().id)} fallback={deletedCard(item)}>
+      {liveCard(item)}
+    </Show>
+  )
+  const deletedCard = (item: () => Todo) => (
+    <DeletedTodo
+      id={cardId(item().id)}
+      uid={uid}
+      graph={props.graph}
+      item={item()}
+      certain={!!props.issue || complete()}
+      wasInUse={lastCard === cardId(item().id)}
+      onDismiss={() => {
+        const near = cardsNear(item())
+        updateTodoDraft(uid, item().id, () => ({}))
+        holdFocusOnCard(near)
+      }}
+    />
+  )
+  const liveCard = (item: () => Todo) => (
     <TodoCard
       graph={props.graph}
       alias={props.alias}
@@ -796,6 +863,9 @@ function Board(props: {
     <div
       ref={(el) => {
         page = el
+      }}
+      onFocusIn={(event) => {
+        lastCard = event.target.closest('[id^="todo-card-"]')?.id
       }}
       class="flex justify-center"
     >
@@ -1142,7 +1212,7 @@ function Board(props: {
               </div>
             </Show>
           </Show>
-          <Show when={missing()}>
+          <Show when={missing() && !gone().length}>
             <p
               class="text-sm text-muted-foreground"
               role="status"
@@ -1176,6 +1246,7 @@ function Board(props: {
               todos.isSuccess &&
               !props.issue &&
               active() === 0 &&
+              !gone().length &&
               // "No matches" would be wrong above a match in Won't do.
               (total() === 0 || !filtering())
             }
@@ -1189,14 +1260,17 @@ function Board(props: {
 
           <Show
             when={
-              props.issue ? total() > 0 : active() > 0 || draftCards().size > 0
+              gone().length > 0 ||
+              (props.issue
+                ? total() > 0
+                : active() > 0 || draftCards().size > 0)
             }
           >
             <div
               class={
                 props.issue
                   ? "mx-auto max-w-2xl"
-                  : active()
+                  : active() || gone().length
                     ? "grid w-full gap-4 md:grid-cols-3"
                     : "hidden"
               }
@@ -1205,7 +1279,7 @@ function Board(props: {
                 each={
                   props.issue
                     ? [...SECTIONS, WONT_DO].filter(
-                        (section) => grouped()[section.status].length
+                        (section) => mounted()[section.status].length
                       )
                     : SECTIONS
                 }
@@ -1249,7 +1323,10 @@ function Board(props: {
 
           <Show when={!props.issue && mounted().dropped.length > 0}>
             <section
-              hidden={!wontDo().length}
+              hidden={
+                !wontDo().length &&
+                !mounted().dropped.some((item) => isGone(item.id))
+              }
               aria-labelledby="todos-dropped"
               data-testid="todos-section-dropped"
               class="rounded-2xl bg-muted/50 p-3"
@@ -1932,6 +2009,14 @@ function Activity(props: {
   const expectedUserID = user()?.uid
   const comment = useCommentTodo()
   const todoId = untrack(() => props.id)
+  const recheck = useRecheckTodos()
+  // The to-do was deleted somewhere else, and the board doesn't know yet.
+  createEffect(
+    () => history.isError && hasErrorStatus(history.error, 404),
+    (deleted) => {
+      if (deleted) void recheck()
+    }
+  )
   const draft = () => todoDraft(expectedUserID, todoId).comment ?? ""
   const setDraft = (text: string) =>
     updateTodoDraft(expectedUserID, todoId, (kept) => ({

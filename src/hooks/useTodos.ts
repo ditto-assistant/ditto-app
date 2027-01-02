@@ -17,6 +17,7 @@ import {
 import { msg, useT } from "@/i18n"
 import { notifyError, todoLinkRefusal } from "@/lib/errors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { hasErrorStatus } from "@/types/errors"
 
 // To-do caches are memory-only. Every page and direct issue lookup includes its Space.
 const TODOS_KEY = ["todos", 2] as const
@@ -50,6 +51,9 @@ function useTodoMutation<V>(
     onError: (error: Error) => {
       if (shownInline?.(error)) return
       notifyError(error, t, { operation: t(operation), where: "todos" })
+      // Deleted or moved elsewhere, so what is on the page is out of date.
+      if (hasErrorStatus(error, 404))
+        return queryClient.invalidateQueries({ queryKey: [...TODOS_KEY] })
     },
   }))
 }
@@ -69,14 +73,30 @@ export function useUpdateTodo() {
   )
 }
 
+/** Checks which to-dos are left, after one turned out to be gone. */
+export function useRecheckTodos() {
+  const queryClient = useQueryClient()
+  return () =>
+    queryClient.invalidateQueries({
+      queryKey: [...TODOS_KEY],
+      // Its own failed history asked for this; asking again would go on forever.
+      predicate: ({ queryKey }) => queryKey[TODOS_KEY.length] !== "history",
+    })
+}
+
 /**
  * `onDeleted` runs before the to-dos are refetched, so a page showing only the
  * deleted one can leave instead of looking it up again and finding nothing.
  */
-export function useDeleteTodo(onDeleted?: () => void) {
+export function useDeleteTodo(onDeleted?: (id: string) => void) {
   return useTodoMutation(async (vars: { id: string }) => {
-    await deleteTodo(vars.id)
-    onDeleted?.()
+    try {
+      await deleteTodo(vars.id)
+    } catch (error) {
+      // Already deleted somewhere else, which is what was asked for.
+      if (!hasErrorStatus(error, 404)) throw error
+    }
+    onDeleted?.(vars.id)
   }, msg("Couldn't delete the to-do"))
 }
 
