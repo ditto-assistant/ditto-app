@@ -11,6 +11,7 @@ import type {
 } from "@/api/agentArtifacts"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
+import { isConnectionError } from "@/lib/errors"
 import {
   collectArtifactImageCandidateURLs,
   fetchRecoveredArtifactImage,
@@ -40,6 +41,8 @@ export function RecoverableArtifactImagePreview(
   const [status, setStatus] = createSignal<"ready" | "recovering" | "error">(
     "ready"
   )
+
+  const [needsConnection, setNeedsConnection] = createSignal(false)
 
   let requestSeq = 0
   let activeController: AbortController | undefined
@@ -99,6 +102,7 @@ export function RecoverableArtifactImagePreview(
     const controller = new AbortController()
     activeController = controller
     triedAuthenticatedFetch = true
+    setNeedsConnection(false)
     setStatus("recovering")
 
     void fetchRecoveredArtifactImage({
@@ -117,8 +121,9 @@ export function RecoverableArtifactImagePreview(
         setRecoveredURL(recovered.url)
         setStatus("ready")
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (request !== requestSeq || controller.signal.aborted) return
+        setNeedsConnection(isConnectionError(error))
         setStatus("error")
       })
   }
@@ -173,6 +178,11 @@ export function RecoverableArtifactImagePreview(
                 <p class="text-sm font-medium text-foreground">
                   <T>Image preview unavailable</T>
                 </p>
+                <Show when={needsConnection()}>
+                  <p class="text-sm text-muted-foreground">
+                    <T>Check your connection and try again.</T>
+                  </p>
+                </Show>
                 <Button size="sm" variant="outline" onClick={handleRetry}>
                   {t(msg("Retry preview"))}
                 </Button>

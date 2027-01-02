@@ -14,8 +14,10 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
 import { Button } from "@/components/ui/button"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { msg, useT } from "@/i18n"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { renderDocxPreview } from "@/lib/docxPreview"
+import { isConnectionError } from "@/lib/errors"
 import { toast, type ToastId } from "@/lib/toast"
 import {
   DOCX_CONTENT_TYPE,
@@ -180,6 +182,7 @@ export default function DocxArtifactViewer(props: Props) {
   const graph = useActiveGraphState()
   const [loading, setLoading] = createSignal(true)
   const [loadingProgress, setLoadingProgress] = createSignal<number>()
+  const t = useT()
   const [error, setError] = createSignal("")
   const [previewError, setPreviewError] = createSignal("")
   const [model, setModel] = createSignal<DocxDocument>()
@@ -361,7 +364,11 @@ export default function DocxArtifactViewer(props: Props) {
       } else if (
         !(cause instanceof DOMException && cause.name === "AbortError")
       ) {
-        setError(getErrorMessage(cause))
+        setError(
+          isConnectionError(cause)
+            ? t(msg("Check your connection and try again."))
+            : getErrorMessage(cause)
+        )
       }
     } finally {
       if (notice !== undefined) toast.dismiss(notice)

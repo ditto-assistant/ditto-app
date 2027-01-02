@@ -386,6 +386,15 @@ describe("DocxArtifactViewer", () => {
     }
   )
 
+  it("asks to check the connection instead of showing the browser's own text", async () => {
+    fetchContent.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
+    expect(
+      await screen.findByText("Check your connection and try again.")
+    ).toBeVisible()
+    expect(screen.queryByText("Failed to fetch")).toBeNull()
+  })
+
   it("fails safe when the body response omits authoritative revision metadata", async () => {
     fetchContent.mockResolvedValueOnce(
       new Response(bytes.slice().buffer, { status: 200 })
