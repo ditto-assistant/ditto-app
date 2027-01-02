@@ -99945,6 +99945,14 @@
     "Reuse names for deleted agents": {
       "hash": "e016ba4d3ed8d366",
       "source": "Reuse names for deleted agents"
+    },
+    "This page is only shown on your computer": {
+      "source": "This page is only shown on your computer",
+      "hash": "9a5269eb1f140aad"
+    },
+    "It's a private browser page, or it includes a site you blocked. Live view continues when you open another page.": {
+      "source": "It's a private browser page, or it includes a site you blocked. Live view continues when you open another page.",
+      "hash": "42d9a97899043683"
     }
   }
 }
