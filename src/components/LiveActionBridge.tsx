@@ -213,6 +213,7 @@ export default function LiveActionBridge() {
       memoriesTab: surfaces.memoriesTab(),
       agentTasksView: agentTasksView(),
       filesMemoryView: filesMemoryView(),
+      filesCategory: filesRouteState().category,
       mainChat: isMainChat(),
     }),
     activeAgentId: activeAgentId(),

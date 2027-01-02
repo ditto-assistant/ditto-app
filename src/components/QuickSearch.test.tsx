@@ -343,8 +343,6 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
 const surfaceMocks = vi.hoisted(() => ({
   surface: "chat",
   applyView: vi.fn(),
-  openModal: vi.fn(),
-  requestArtifactWorkspaceMode: vi.fn(),
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
@@ -352,17 +350,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     applyView: surfaceMocks.applyView,
   }),
 }))
-vi.mock("@/hooks/useModal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/hooks/useModal")>()),
-  useModal: () => ({
-    createOpenHandler:
-      (...args: unknown[]) =>
-      () =>
-        surfaceMocks.openModal(...args),
-  }),
-}))
 vi.mock("@/hooks/useArtifactViewer", () => ({
-  requestArtifactWorkspaceMode: surfaceMocks.requestArtifactWorkspaceMode,
   useArtifactViewer: () => ({ viewArtifact: fileMocks.viewArtifact }),
 }))
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
@@ -1475,10 +1463,13 @@ describe("QuickSearch keyboard navigation", () => {
 
     it("opens the saved messages", async () => {
       await openFeature("library", "Bookmark messages")
-      expect(
-        surfaceMocks.requestArtifactWorkspaceMode
-      ).toHaveBeenCalledExactlyOnceWith("bookmarks")
-      expect(surfaceMocks.openModal).toHaveBeenCalledOnce()
+      expect(surfaceMocks.applyView).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          surface: "files",
+          filesCategory: "bookmarks",
+        }),
+        { announce: true }
+      )
     })
 
     it("goes to the chat for something you ask Ditto to do", async () => {

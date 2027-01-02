@@ -65106,6 +65106,46 @@
       "source": "Bookmarks",
       "hash": "96316f0f6404dbe1"
     },
+    "Could not refresh. Showing the bookmarks already loaded.": {
+      "source": "Could not refresh. Showing the bookmarks already loaded.",
+      "hash": "e4122a31e31ac472"
+    },
+    "In a chat, open a message's menu and choose Bookmark to keep it here.": {
+      "source": "In a chat, open a message's menu and choose Bookmark to keep it here.",
+      "hash": "1c7836c3cb66a3f7"
+    },
+    "Loading bookmarks…": {
+      "source": "Loading bookmarks…",
+      "hash": "37c59d12239dede0"
+    },
+    "No matching bookmarks": {
+      "source": "No matching bookmarks",
+      "hash": "aaf65169d90057ca"
+    },
+    "Remove bookmark {{name}}": {
+      "source": "Remove bookmark {{name}}",
+      "hash": "3583befa2aa64b68"
+    },
+    "Saved message": {
+      "source": "Saved message",
+      "hash": "5d7a298bbb05f4fc"
+    },
+    "Search bookmarks": {
+      "source": "Search bookmarks",
+      "hash": "f7e62e8448fcc316"
+    },
+    "This message was deleted.": {
+      "source": "This message was deleted.",
+      "hash": "27f65f114e9349e6"
+    },
+    "Try other words or clear the search.": {
+      "source": "Try other words or clear the search.",
+      "hash": "b6d4f54bfd7abc47"
+    },
+    "Your bookmarks could not be loaded": {
+      "source": "Your bookmarks could not be loaded",
+      "hash": "27cc7a4422cc62c8"
+    },
     "Bookmarks & history": {
       "source": "Bookmarks & history",
       "hash": "3de71a68a3680dd0"

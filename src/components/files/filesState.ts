@@ -18,7 +18,7 @@ const agentLabelCollator = new Intl.Collator(undefined, { sensitivity: "base" })
 
 export type FilesView = "list" | "create" | "editor"
 /**
- * What the Files surface lists. The first five are the Library's tabs —
+ * What the Files surface lists. The first six are the Library's tabs —
  * `recents` is Suggested, kept under its historical id so `/files/recents`
  * links still land there — and docs/projects/audio are folders reached from
  * the Folders tab.
@@ -26,6 +26,7 @@ export type FilesView = "list" | "create" | "editor"
 export type FileCategory =
   | "recents"
   | "favorites"
+  | "bookmarks"
   | "folders"
   | "all"
   | "docs"
@@ -47,6 +48,7 @@ export const FILE_CATEGORIES: ReadonlyArray<{
 }> = [
   { id: "recents", label: "Suggested" },
   { id: "favorites", label: "Favorites" },
+  { id: "bookmarks", label: "Bookmarks" },
   { id: "folders", label: "Folders" },
   { id: "all", label: "All" },
   { id: "docs", label: "Docs" },
@@ -77,10 +79,10 @@ export const FOLDER_CATEGORIES: ReadonlySet<FileCategory> = new Set([
 /** The Library tab a category belongs to. */
 export function libraryTabForCategory(
   category: FileCategory
-): "recents" | "favorites" | "folders" | "images" | "all" {
+): "recents" | "favorites" | "bookmarks" | "folders" | "images" | "all" {
   if (FOLDER_CATEGORIES.has(category) || category === "folders")
     return "folders"
-  return category as "recents" | "favorites" | "images" | "all"
+  return category as "recents" | "favorites" | "bookmarks" | "images" | "all"
 }
 
 export const FILE_SORT_OPTIONS: ReadonlyArray<{
@@ -258,6 +260,8 @@ export function artifactFiltersForCategory(
       return { kind: "image" }
     case "audio":
       return { kind: "audio" }
+    case "bookmarks":
+      return { artifactType: "bookmark" }
     case "recents":
     case "favorites":
     case "folders":
@@ -278,6 +282,7 @@ export function artifactMatchesCategory(
   category: FileCategory
 ): boolean {
   if (category === "projects") return false
+  if (category === "bookmarks") return isBookmarkArtifact(artifact)
   if (
     category === "recents" ||
     category === "favorites" ||

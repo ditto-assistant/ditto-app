@@ -213,6 +213,7 @@ const FILES_LIST_ONLY_SEGMENTS = new Set([
   "about-you",
   "decisions",
   "tasks",
+  "bookmarks",
 ])
 
 const WORKFLOWS_PATHS = new Set([
@@ -704,6 +705,7 @@ function safeDecodeRouteSegment(value: string): string | null {
 const FILES_CATEGORY_SEGMENTS: ReadonlySet<string> = new Set<FileCategory>([
   "recents",
   "favorites",
+  "bookmarks",
   "folders",
   "all",
   "docs",

@@ -302,6 +302,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "automations",
   "billing",
   "bittensor",
+  "bookmarks",
   "build",
   "callback",
   "chats",

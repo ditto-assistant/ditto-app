@@ -41,6 +41,7 @@ import {
 } from "@/components/files/FileDirectoryControls"
 import FileDirectoryList from "@/components/files/FileDirectoryList"
 import FileRowMenu from "@/components/files/FileRowMenu"
+import LibraryBookmarks from "@/components/files/LibraryBookmarks"
 import {
   safeDriveURL,
   useFilesDirectory,
@@ -131,6 +132,8 @@ export default function Library(props: {
   }
   let searchInput: HTMLInputElement | undefined
   const searchField = () => searchInput
+  // Bookmarks are messages: file filters, views and settings don't apply.
+  const showsBookmarks = () => directory.category() === "bookmarks"
   const folderCategory = (): FileCategory | null => {
     const category = directory.category()
     return category === "docs" ||
@@ -161,15 +164,22 @@ export default function Library(props: {
           />
           <LibraryTrash />
           <LibraryNewMenu />
-          <FileFilterMenu class="library-icon-button" placement="bottom-end" />
-          <FileLayoutToggle />
-          <LibrarySettings />
+          <Show when={!showsBookmarks()}>
+            <FileFilterMenu
+              class="library-icon-button"
+              placement="bottom-end"
+            />
+            <FileLayoutToggle />
+            <LibrarySettings />
+          </Show>
         </div>
       </header>
 
       <LibraryTabs />
-      <LibraryActiveFilters searchField={searchField} />
-      <LibraryResultStatus />
+      <Show when={!showsBookmarks()}>
+        <LibraryActiveFilters searchField={searchField} />
+        <LibraryResultStatus />
+      </Show>
 
       <div
         class="library-body"
@@ -185,6 +195,9 @@ export default function Library(props: {
               onOpenMemories={props.onOpenMemories}
               searchField={searchField}
             />
+          </Match>
+          <Match when={showsBookmarks()}>
+            <LibraryBookmarks searchField={searchField} />
           </Match>
           <Match when={folderCategory()}>
             {(category) => (
@@ -230,6 +243,10 @@ function LibrarySearch(props: {
   const t = useT()
   const directory = useFilesDirectory()
   let input: HTMLInputElement | undefined
+  const label = () =>
+    directory.category() === "bookmarks"
+      ? t(msg("Search bookmarks"))
+      : t(msg("Search library"))
   return (
     <div class="library-search">
       <BrandIcon name="search" />
@@ -240,8 +257,8 @@ function LibrarySearch(props: {
           props.inputRef(element)
         }}
         type="search"
-        aria-label={t(msg("Search library"))}
-        placeholder={t(msg("Search library"))}
+        aria-label={label()}
+        placeholder={label()}
         value={directory.query()}
         onInput={(event) => directory.setQuery(event.currentTarget.value)}
       />
@@ -1221,7 +1238,7 @@ function DriveItemMenu(props: {
         </Show>
         <DropdownMenuItem onSelect={props.onToggleFavorite}>
           <span class="library-menu-glyph">
-            <BrandIcon name="bookmark" />
+            <BrandIcon name="star" />
           </span>
           <span>
             {props.item.favorite

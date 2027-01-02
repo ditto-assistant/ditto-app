@@ -544,7 +544,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   // are all text would see an empty Images tab despite owning hundreds.
   // Keep local matches responsive without sending every prefix to the server.
   const [settledSearch, setSettledSearch] = createSignal("")
-  const searchTerm = () => (category() === "projects" ? "" : query().trim())
+  // Projects and bookmarks are narrowed here, over the rows already loaded.
+  const searchTerm = () =>
+    category() === "projects" || category() === "bookmarks"
+      ? ""
+      : query().trim()
   const settling = () => !!searchTerm() && searchTerm() !== settledSearch()
   createEffect(searchTerm, (term) => {
     if (!term) {
@@ -575,6 +579,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
           return "image"
         case "audio":
           return "audio"
+        case "bookmarks":
+          return "bookmark"
         case "docs":
         case "projects":
           return "doc"
@@ -595,6 +601,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         // The Library tabs list project files too, like Recents always did.
         case "recents":
         case "favorites":
+        case "bookmarks":
         case "folders":
         case "all":
           return undefined
@@ -1007,7 +1014,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const isLibraryListing = (): boolean =>
-    !FOLDER_CATEGORIES.has(category()) && category() !== "folders"
+    !FOLDER_CATEGORIES.has(category()) &&
+    category() !== "folders" &&
+    // Bookmarked messages aren't files: LibraryBookmarks lists them.
+    category() !== "bookmarks"
 
   /**
    * Ditto's own files for a Library tab. Unlike `artifacts()` for Recents,
@@ -1880,6 +1890,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
           else nextCategory = "docs"
         } else if (
           category() === "favorites" ||
+          category() === "bookmarks" ||
           category() === "folders" ||
           (category() === "images" && !uploadedType.startsWith("image/"))
         ) {

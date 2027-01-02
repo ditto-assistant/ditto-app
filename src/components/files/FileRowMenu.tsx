@@ -230,7 +230,7 @@ export default function FileRowMenu(props: {
           <Show when={props.onToggleFavorite}>
             {(toggle) => (
               <DropdownMenuItem onSelect={() => toggle()()}>
-                <BrandIcon name="bookmark" />
+                <BrandIcon name="star" />
                 <span>
                   {props.favorite
                     ? t(msg("Remove from favorites"))

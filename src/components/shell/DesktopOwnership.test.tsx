@@ -701,7 +701,14 @@ describe("V2 desktop content ownership", () => {
       within(tabs)
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual(["Suggested", "Favorites", "Folders", "Images", "All"])
+    ).toEqual([
+      "Suggested",
+      "Favorites",
+      "Bookmarks",
+      "Folders",
+      "Images",
+      "All",
+    ])
     expect(within(tabs).getByRole("tab", { name: "Folders" })).toHaveAttribute(
       "aria-selected",
       "true"
@@ -737,7 +744,7 @@ describe("V2 desktop content ownership", () => {
       within(views)
         .getAllByRole("button")
         .map((button) => button.textContent)
-    ).toEqual(["Suggested", "Favorites", "Images", "All files"])
+    ).toEqual(["Suggested", "Favorites", "Bookmarks", "Images", "All files"])
     const memoriesFolder = folderQueries.getByRole("button", {
       name: "Open Memories folder",
     })

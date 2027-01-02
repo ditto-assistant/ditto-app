@@ -1951,6 +1951,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Save standout question-and-answer pairs to a bookmarks collection you can revisit anytime.",
     category: "chat",
     kind: "action",
+    deepLink: "/files/bookmarks",
     exampleQueries: [
       "bookmark this answer",
       "save this message",
@@ -1958,7 +1959,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Use the bookmark action on a message to save it",
-      "Open the Bookmarks tab in the Files workspace to browse saved pairs",
+      "Open Bookmarks in the Library to browse saved pairs from every chat",
     ],
     keywords: ["bookmark", "save", "favorite", "collection", "library"],
   },

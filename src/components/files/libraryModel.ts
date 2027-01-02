@@ -17,7 +17,13 @@ import { matchesSearchWords } from "@/lib/searchWords"
  * there. Folders drill into the older per-kind folders (docs, projects, audio)
  * and Memories.
  */
-export type LibraryTab = "recents" | "favorites" | "folders" | "images" | "all"
+export type LibraryTab =
+  | "recents"
+  | "favorites"
+  | "bookmarks"
+  | "folders"
+  | "images"
+  | "all"
 
 export const LIBRARY_TABS: ReadonlyArray<{
   id: LibraryTab
@@ -25,6 +31,7 @@ export const LIBRARY_TABS: ReadonlyArray<{
 }> = [
   { id: "recents", label: msg("Suggested") },
   { id: "favorites", label: msg("Favorites") },
+  { id: "bookmarks", label: msg("Bookmarks") },
   { id: "folders", label: msg("Folders") },
   { id: "images", label: msg("Images") },
   { id: "all", label: msg("All") },

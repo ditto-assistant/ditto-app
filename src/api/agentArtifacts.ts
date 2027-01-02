@@ -704,6 +704,17 @@ export const RecentArtifactSchema = z.object({
   sizeBytes: z.number().optional().default(0),
   totalLines: z.number().optional().default(0),
   editable: z.boolean().optional().default(false),
+  // Only on bookmarked messages.
+  bookmark: z
+    .object({
+      /** The message's id in its chat. */
+      conversationID: z.string().optional().default(""),
+      /** Opens the message. Empty once the message is deleted. */
+      sourcePairID: z.string().optional().default(""),
+      /** How the saved reply starts. An encrypted graph keeps no copy. */
+      reply: z.string().optional().default(""),
+    })
+    .optional(),
 })
 
 export type RecentArtifact = z.infer<typeof RecentArtifactSchema>
@@ -730,7 +741,7 @@ export interface ListRecentArtifactsOptions {
    * artifactMatchesCategory's default branch: not image, not audio, not a
    * bookmark or memory.
    */
-  kind?: "image" | "audio" | "doc"
+  kind?: "image" | "audio" | "doc" | "bookmark"
   project?: boolean
   kg?: string
   /**

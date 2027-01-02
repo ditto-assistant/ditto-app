@@ -5,6 +5,7 @@ import type {
   MemoriesTab,
   SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import type { FileCategory } from "@/components/files/filesState"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
   navigationPathForTab,
@@ -344,6 +345,13 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
     target: view("/files"),
   },
   {
+    key: "bookmarks",
+    label: "Bookmarks",
+    description: "Messages you bookmarked in any chat.",
+    aliases: ["bookmarked messages", "saved messages", "saved answers"],
+    target: view("/files/bookmarks"),
+  },
+  {
     key: "tasks",
     label: "Tasks",
     description: "Agent tasks and their progress.",
@@ -549,6 +557,7 @@ export interface LiveShellState {
   memoriesTab: MemoriesTab
   agentTasksView: AgentTasksView
   filesMemoryView: FilesMemoryView
+  filesCategory?: FileCategory
   /** The open chat is Main's own conversation (not another agent's). */
   mainChat?: boolean
 }
@@ -579,6 +588,7 @@ export function currentLiveSurfaceKey(state: LiveShellState): string {
     case "files":
       if (state.filesMemoryView === "graph") return "memories.map"
       if (state.filesMemoryView === "list") return "memories.subjects"
+      if (state.filesCategory === "bookmarks") return "bookmarks"
       return "files"
     case "settings":
       if (state.settingsTab === "friends") return "friends"

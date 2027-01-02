@@ -116,6 +116,7 @@ export type IconName =
   | "sidebar-create"
   | "subject"
   | "sliders"
+  | "star"
   | "reset"
   | "stop"
   | "thumb-down"
