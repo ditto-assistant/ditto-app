@@ -8,6 +8,7 @@ import {
 import { type Accessor, createMemo } from "solid-js"
 import { DittoHTTPError } from "@/types/errors"
 import { agentNameInSentence } from "@/lib/agentNameLimit"
+import { emitAgentsGone } from "@/lib/agentGoneEvents"
 import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
@@ -558,6 +559,7 @@ export function useUpdateChatAgent(options: { notify?: boolean } = {}) {
       applyUpdatedChatAgentToCache(queryClient, updated, captured?.uid, {
         skipSnapshot: clearedSinceStart,
       })
+      if (vars.input.status === "archived") emitAgentsGone([vars.agentId])
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
@@ -833,6 +835,7 @@ export function useMoveChatAgent() {
         "Failed to move agent"
       ),
     onSuccess: async (result, vars) => {
+      emitAgentsGone([vars.agentId])
       await invalidateAfterAgentMove(queryClient)
       const detail = moveSummaryText(result.moved, t)
       const space = vars.destinationLabel?.trim()
@@ -874,7 +877,8 @@ export function useMergeChatAgents() {
         await mergeChatAgents(vars.targetAgentId, vars.input, vars.kg),
         "Failed to merge agents"
       ),
-    onSuccess: (result) => {
+    onSuccess: (result, vars) => {
+      emitAgentsGone(vars.input.sourceAgentIds)
       invalidateAfterAgentMove(queryClient)
       const detail = moveSummaryText(result.moved, t)
       toast.success(
