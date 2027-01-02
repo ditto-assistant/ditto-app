@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -392,6 +393,12 @@ vi.mock("@/components/modals/Settings/settingsNav", async (importOriginal) => ({
   ],
 }))
 
+const activeGraph = vi.hoisted(() => ({ kgID: "" }))
+vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
+  useActiveGraphKgID: () => () => activeGraph.kgID,
+}))
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: threadSearchSignals.activeThreadId,
@@ -615,6 +622,7 @@ describe("QuickSearch keyboard navigation", () => {
     threadSearchSignals.setActiveThreadId(null)
     mockLoadedThreads.sessions = []
     mockLoadedThreads.agents = []
+    activeGraph.kgID = ""
     mockThreadSearchState.hasNextPage = false
     mockThreadSearchState.isFetching = false
     mockThreadSearchState.queryAccessor = undefined
@@ -718,6 +726,106 @@ describe("QuickSearch keyboard navigation", () => {
       screen.getByRole("option", { name: /^Ditto(?! (Features|Debug))/ })
     ).toBe(screen.getAllByRole("option")[0])
     expect(screen.queryByText("Main Agent")).toBeNull()
+  })
+
+  describe("the main agent's own thread", () => {
+    const spaceKgID = "app_team_owner"
+    const mainSession = (id: string, kgID = "") => ({
+      id,
+      agentId: id,
+      threadKind: "main",
+      kgID,
+      title: "Main Agent",
+      type: "chat",
+      status: "active",
+      createdAt: "2026-05-01T12:00:00.000Z",
+      updatedAt: "2026-05-02T12:00:00.000Z",
+    })
+    const agentOptions = () =>
+      within(screen.getByRole("listbox", { name: /^Agents/ })).getAllByRole(
+        "option"
+      )
+    const openPicker = async (id: string, kgID = "") => {
+      const session = mainSession(id, kgID)
+      activeGraph.kgID = kgID
+      mockLoadedThreads.sessions = [session] as never
+      threadSearchSignals.setActiveThreadId(id === "main" ? null : id)
+      render(() => (
+        <QuickSearch
+          isOpen
+          onClose={mockOnClose}
+          sections={["agents"]}
+          showAgentsWhenEmpty
+        />
+      ))
+      await Promise.resolve()
+      flush()
+      return session
+    }
+
+    it.each([
+      ["personal", "main", "", null],
+      ["a Space", `main:${spaceKgID}`, spaceKgID, `main:${spaceKgID}`],
+    ])("is one Ditto row in %s", async (_where, id, kgID, opens) => {
+      await openPicker(id, kgID)
+
+      const rows = agentOptions()
+      expect(rows[0]).toHaveTextContent("DittoAll conversations")
+      expect(rows[0]).toHaveAttribute("aria-current", "true")
+      expect(
+        rows.filter((row) => row.getAttribute("aria-current") === "true")
+      ).toHaveLength(1)
+      expect(screen.queryByText("Main Agent")).toBeNull()
+      // Every other chat is still listed.
+      expect(rows).toHaveLength(mockSessions.length + 1)
+
+      fireEvent.click(rows[0])
+      flush()
+      expect(mockSetActiveThreadId.mock.lastCall?.[0]).toBe(opens)
+    })
+
+    it("is found as Ditto by its stored name too", async () => {
+      const session = await openPicker("main")
+      mockThreadSearchState.settledQuery = "main"
+      mockThreadSearchState.sessions = [session] as never
+      fireEvent.input(searchInput(), { target: { value: "main" } })
+      threadSearchSignals.bump()
+      flush()
+
+      expect(agentOptions()).toHaveLength(1)
+      expect(agentOptions()[0]).toHaveTextContent("DittoAll conversations")
+    })
+
+    it("does not show Ditto when only another chat matches", async () => {
+      await openPicker("main")
+      mockThreadSearchState.settledQuery = "invoice"
+      mockThreadSearchState.sessions = [
+        {
+          id: "invoice-chat",
+          agentId: "main",
+          title: "Invoice questions",
+          type: "chat",
+          updatedAt: "2026-05-02T12:00:00.000Z",
+        },
+      ] as never
+      mockThreadSearchState.agents = [
+        {
+          id: "main",
+          kind: "main",
+          name: "Main Agent",
+          mainThreadId: "main",
+          kgId: "",
+          status: "active",
+          metadata: {},
+        },
+      ]
+      fireEvent.input(searchInput(), { target: { value: "invoice" } })
+      threadSearchSignals.bump()
+      flush()
+
+      expect(agentOptions()).toHaveLength(1)
+      expect(agentOptions()[0]).toHaveTextContent("Invoice questions")
+    })
   })
 
   it("moves through agent results with ArrowDown before Enter", async () => {
