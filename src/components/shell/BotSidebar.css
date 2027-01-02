@@ -366,7 +366,8 @@ html
 
 /* A long name can shrink, but its distinguishing suffix must stay visible. */
 .bot-row__name:has(> .bot-row__name-suffix),
-.bot-primary__name:has(> .bot-row__name-suffix) {
+.bot-primary__name:has(> .bot-row__name-suffix),
+.bot-threads__identity h3:has(> .bot-row__name-suffix) {
   display: flex;
 }
 

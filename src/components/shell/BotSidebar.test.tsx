@@ -2412,6 +2412,19 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("keeps the All chats suffix outside the truncated agent name", () => {
+    const name = "Research · Development and project operations"
+    mocks.agents = () => [agent("ops", { name }), agent("plan", { name })]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: name + " · ops chats" }))
+    flush()
+    const heading = screen.getByRole("heading", { name: name + " · ops" })
+    expect(heading.querySelector(".bot-row__name-base")?.textContent).toBe(name)
+    expect(heading.querySelector(".bot-row__name-suffix")?.textContent).toBe(
+      "· ops"
+    )
+  })
+
   it("keeps the Main suffix outside the truncated custom name", () => {
     const name = "Research · Development and project operations"
     mocks.agents = () => [

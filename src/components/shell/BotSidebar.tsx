@@ -1599,6 +1599,7 @@ export default function BotSidebar(props: {
           {(_key) => (
             <BotThreads
               agentName={agentName}
+              baseName={baseName}
               drill={sidebarDrill()!}
               agents={agents()}
               mobile={props.mobile}
@@ -2697,6 +2698,7 @@ function LocalChatPane(props: {
 
 function BotThreads(props: {
   agentName: (agent: ChatAgent) => string
+  baseName: (agent: ChatAgent) => string
   drill: SidebarDrill
   agents: readonly ChatAgent[]
   mobile?: boolean
@@ -2839,6 +2841,13 @@ function BotThreads(props: {
       return sidebarAppDisplayName(current) || t(msg("Ditto"))
     if (current) return props.agentName(current) || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
+  }
+  const headingParts = () => {
+    const current = agent()
+    if (!current || title() !== props.agentName(current)) return
+    const base = props.baseName(current)
+    const suffix = title().slice(base.length).trimStart()
+    return suffix ? { base, suffix } : undefined
   }
   // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
   // main chat; its sessions (MCP, coding clients) and an app's chats stay.
@@ -3044,7 +3053,16 @@ function BotThreads(props: {
             )
           }}
         </Show>
-        <h3>{title()}</h3>
+        <h3>
+          <Show when={headingParts()} fallback={title()}>
+            {(parts) => (
+              <>
+                <span class="bot-row__name-base">{parts().base}</span>{" "}
+                <span class="bot-row__name-suffix">{parts().suffix}</span>
+              </>
+            )}
+          </Show>
+        </h3>
       </div>
       <input
         class="bot-threads__search"
