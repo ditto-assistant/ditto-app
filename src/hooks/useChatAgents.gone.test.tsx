@@ -3,6 +3,8 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, expect, it, vi } from "vitest"
 import { onAgentsGone } from "@/lib/agentGoneEvents"
+import { toast } from "@/lib/toast"
+import { DittoBackendError } from "@/types/errors"
 import {
   useMergeChatAgents,
   useMoveChatAgent,
@@ -104,4 +106,17 @@ it("keeps quiet about a restored agent and a failed archive", async () => {
   mocks.result.mockResolvedValue({ err: new Error("offline") })
   await expect(archive(writes)).rejects.toThrow("offline")
   expect(gone).not.toHaveBeenCalled()
+})
+
+it("says so when the agent was deleted somewhere else (DITTO-5442)", async () => {
+  const writes = renderWrites()
+  mocks.result.mockResolvedValue({
+    err: new DittoBackendError({
+      status: 410,
+      code: "agent_deleted",
+      message: "deleted",
+    }),
+  })
+  await expect(archive(writes)).rejects.toThrow()
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith("This agent was deleted.")
 })

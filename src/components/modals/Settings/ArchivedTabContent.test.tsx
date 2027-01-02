@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, createStore } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
+import { DittoBackendError } from "@/types/errors"
 import ArchivedTabContent from "./ArchivedTabContent"
 import type { JSX } from "@solidjs/web"
 
@@ -602,6 +603,24 @@ describe("ArchivedTabContent", () => {
       )
       fireEvent.keyUp(next, { key: "Enter" })
       expect(fireEvent.keyDown(next, { key: "Enter" })).toBe(true)
+    })
+
+    it("says so when the agent was deleted somewhere else (DITTO-5442)", async () => {
+      setRows(["Work", "Personal"])
+      mocks.updateThread.mockRejectedValue(
+        new DittoBackendError({
+          status: 410,
+          code: "agent_deleted",
+          message: "deleted",
+        })
+      )
+      render(() => <ArchivedTabContent />)
+
+      unarchive("Work")
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("This agent was deleted.")
+      )
     })
 
     it("keeps focus on the pressed control when restoring fails", async () => {

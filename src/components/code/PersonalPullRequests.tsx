@@ -39,6 +39,8 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { rememberPersonalPRThread } from "@/lib/codeThreads"
+import { deletedChatMessage } from "@/lib/deletedChats"
+import { toast } from "@/lib/toast"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import {
   type PersonalPRVisualState,
@@ -518,9 +520,17 @@ export function PersonalPullRequests(): JSX.Element {
           queryKey: ["personal-github-prs", uid],
         })
       }
-    } catch {
-      if (user()?.uid === uid && accountScopedStateVersion() === version)
+    } catch (error) {
+      if (user()?.uid !== uid || accountScopedStateVersion() !== version) return
+      const deleted = deletedChatMessage(error)
+      if (!deleted) {
         setArchiveError(true)
+        return
+      }
+      toast.error(t(deleted))
+      void queryClient.invalidateQueries({
+        queryKey: ["personal-github-prs", uid],
+      })
     } finally {
       setArchiving(false)
     }

@@ -10,6 +10,7 @@ import {
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
+import { DittoBackendError } from "@/types/errors"
 import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { setNotificationScope } from "@/components/notifications/notificationList"
@@ -38,6 +39,11 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   notifyError: vi.fn(),
+  dropDeletedChat: vi.fn(),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ dropDeletedChat: mocks.dropDeletedChat }),
 }))
 
 vi.mock("@/lib/firebase", () => ({
@@ -395,6 +401,33 @@ describe("CustomizeAgentModal", () => {
     await fireEvent.click(screen.getByTestId("customize-agent-save"))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.queryByText("Failed to update agent")).toBeNull()
+  })
+
+  it("keeps the typed name when the agent was deleted somewhere else (DITTO-5443)", async () => {
+    mocks.updateChatAgent.mockResolvedValueOnce({
+      err: new DittoBackendError({
+        status: 410,
+        code: "agent_deleted",
+        message: "deleted",
+      }),
+    })
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+    const input = screen.getByTestId("customize-agent-name-input")
+    await fireEvent.input(input, { target: { value: "Writer" } })
+    await fireEvent.click(screen.getByTestId("customize-agent-save"))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This agent was deleted, so your changes weren't saved."
+    )
+    expect(input).toHaveValue("Writer")
+    expect(mocks.dropDeletedChat).toHaveBeenCalledExactlyOnceWith(
+      "agent-research",
+      "agent",
+      { kgID: "" }
+    )
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 
   it("renders every Pixel shape and 8 colors and lets the user rename and customize Main Ditto", async () => {

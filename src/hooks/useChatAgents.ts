@@ -9,6 +9,7 @@ import { type Accessor, createMemo } from "solid-js"
 import { DittoHTTPError } from "@/types/errors"
 import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { emitAgentsGone } from "@/lib/agentGoneEvents"
+import { deletedChatMessage } from "@/lib/deletedChats"
 import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
@@ -593,8 +594,13 @@ export function useUpdateChatAgent(options: { notify?: boolean } = {}) {
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
+      const deleted = deletedChatMessage(error)
+      if (deleted)
+        queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       if (options.notify === false) return
-      notifyError(error, t, { operation: t(msg("Failed to update agent")) })
+      if (deleted) toast.error(t(deleted))
+      else
+        notifyError(error, t, { operation: t(msg("Failed to update agent")) })
     },
   }))
 }

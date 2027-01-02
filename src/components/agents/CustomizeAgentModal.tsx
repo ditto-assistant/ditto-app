@@ -41,6 +41,12 @@ import {
 } from "./customizeAgentModalState"
 import { agentNameTooLong, MAX_AGENT_NAME_LENGTH } from "@/lib/agentNameLimit"
 import { isComposingKey } from "@/lib/isComposingKey"
+import {
+  AGENT_DELETED_UNSAVED,
+  COPY_BEFORE_CLOSING,
+  deletedChatFromError,
+} from "@/lib/deletedChats"
+import { useThreads } from "@/hooks/useThreads"
 import "./CustomizeAgentModal.css"
 
 /**
@@ -59,6 +65,7 @@ function preventRepeatedEnter(event: KeyboardEvent) {
 export function CustomizeAgentModal() {
   const t = useT()
   const updateAgent = useUpdateChatAgent({ notify: false })
+  const threads = useThreads()
   const { requestConfirmation } = useConfirmationDialog()
 
   const target = () => customizeAgentTarget()
@@ -284,7 +291,20 @@ export function CustomizeAgentModal() {
       )
       closeCustomizeAgentModal()
     } catch (error) {
-      failed(error, { operation: t(msg("Failed to update agent")) })
+      const deleted = deletedChatFromError(error)
+      if (deleted)
+        threads.dropDeletedChat(agent.mainThreadId || agent.id, deleted, {
+          kgID: agent.kgId || "",
+        })
+      failed(
+        error,
+        deleted
+          ? {
+              operation: t(AGENT_DELETED_UNSAVED),
+              message: t(COPY_BEFORE_CLOSING),
+            }
+          : { operation: t(msg("Failed to update agent")) }
+      )
     } finally {
       setSaving(false)
     }
