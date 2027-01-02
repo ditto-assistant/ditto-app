@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer profile settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear Ditto handle requirements",
+          "description": "Screen readers can now announce the Ditto handle requirements in your profile settings, making the allowed format easier to understand while editing."
+        }
+      ]
+    }
+  ]
+}
