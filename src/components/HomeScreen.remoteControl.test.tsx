@@ -1,6 +1,8 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, expect, it, vi } from "vitest"
+import { setMainSurface } from "@/hooks/useHomeScreen"
 import HomeScreen from "./HomeScreen"
 
 const mocks = vi.hoisted(() => ({
@@ -51,7 +53,11 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 }))
 // Keep HomeScreen and the real notification dialog; isolate the unrelated shell.
 vi.mock("@solidjs/router", () => ({ useLocation: () => ({ pathname: "/" }) }))
-vi.mock("@/components/CodeThreadStatusBar", () => ({ default: () => null }))
+vi.mock("@/components/CodeThreadStatusBar", () => ({
+  default: (props: { threadId: string }) => (
+    <div data-testid="code-thread-status-bar">{props.threadId}</div>
+  ),
+}))
 vi.mock("@tanstack/solid-query", () => ({ useQueryClient: () => ({}) }))
 vi.mock("@/hooks/useModal", () => ({ ModalId: {}, useModal: () => ({}) }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -127,7 +133,11 @@ vi.mock("@/components/onboarding/OnboardingGate", () => ({
   default: () => null,
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  setMainSurface("chat")
+  flush()
+  cleanup()
+})
 it("shows a connecting state while remote control is loading", async () => {
   mocks.row = {
     id: "pending-remote",
@@ -241,4 +251,23 @@ it("controls a native MCP session with explicit launch identity", async () => {
     "native-launch"
   )
   expect(screen.queryByTestId("ditto-composer")).toBeNull()
+})
+
+it("gates remote session lookup and CodeThreadStatusBar when a non-chat surface is active", () => {
+  mocks.row = row
+  mocks.control = { placement: { kind: "local" } }
+  setMainSurface("agent-tasks")
+  flush()
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <HomeScreen />
+    </TranslationProvider>
+  ))
+  expect(mocks.enabled).toHaveBeenLastCalledWith(false)
+  expect(mocks.lookup).toHaveBeenLastCalledWith(null)
+  expect(screen.queryByTestId("code-thread-status-bar")).toBeNull()
+
+  setMainSurface("chat")
+  flush()
+  expect(screen.getByTestId("code-thread-status-bar").textContent).toBe(row.id)
 })

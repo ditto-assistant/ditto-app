@@ -46,6 +46,7 @@ import { Eye } from "@/components/shell/AppIcons"
 import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
 import Shell from "@/components/shell/Shell"
 import { activeGraphCanChat, useActiveGraphState } from "@/hooks/useActiveGraph"
+import { isChatSurfaceActive } from "@/lib/chat/hiddenChatFeedGate"
 import { isKnownPersonalPRThread } from "@/lib/codeThreads"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -139,6 +140,7 @@ export default function HomeScreen() {
   // app-root Suspense, so it must never read the placement resource directly.
   const controlId = createMemo(() => remoteSessionId(activeSession()))
   const remoteTarget = createMemo(() => {
+    if (!isChatSurfaceActive(mainSurface())) return null
     const graph = activeGraph()
     const threadId = activeThreadId()
     const alias = controlId()
@@ -372,7 +374,13 @@ export default function HomeScreen() {
                   keyed
                   fallback={
                     <div class="flex h-full min-h-0 flex-col">
-                      <Show when={activeThreadId()}>
+                      <Show
+                        when={
+                          isChatSurfaceActive(mainSurface())
+                            ? activeThreadId()
+                            : undefined
+                        }
+                      >
                         {(threadId) => (
                           <CodeThreadStatusBar threadId={threadId()} />
                         )}
