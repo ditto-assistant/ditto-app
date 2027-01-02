@@ -99945,6 +99945,30 @@
     "Reuse names for deleted agents": {
       "hash": "e016ba4d3ed8d366",
       "source": "Reuse names for deleted agents"
+    },
+    "Edit instructions more reliably": {
+      "hash": "fc7cb70cf7c0ea0b",
+      "source": "Edit instructions more reliably"
+    },
+    "Keep instruction details from toggling repeatedly": {
+      "hash": "5b599b844c860ec3",
+      "source": "Keep instruction details from toggling repeatedly"
+    },
+    "Long workflow names now display in full beside their icon, making them easier to identify.": {
+      "hash": "dc4b39113a951666",
+      "source": "Long workflow names now display in full beside their icon, making them easier to identify."
+    },
+    "Read workflow names at a glance": {
+      "hash": "5bda88eb12505fe2",
+      "source": "Read workflow names at a glance"
+    },
+    "See the full name of long workflows": {
+      "hash": "7a5d19fee7954f61",
+      "source": "See the full name of long workflows"
+    },
+    "When you hold Enter on an instruction’s details, it now opens or closes just once; repeated key presses no longer keep toggling it.": {
+      "hash": "f86371e191bd8142",
+      "source": "When you hold Enter on an instruction’s details, it now opens or closes just once; repeated key presses no longer keep toggling it."
     }
   }
 }
