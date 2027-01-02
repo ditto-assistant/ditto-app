@@ -196,6 +196,44 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     expect(customAgent.name).toBe("Researcher")
   })
 
+  it.each(["Retry", "destination", "Cancel"])(
+    "ignores held Enter on %s after retrying the Space list",
+    async (outcome) => {
+      setGraphError("initial")
+      if (outcome === "Cancel") mocks.graphs = [personalSpace]
+      mocks.refetch.mockImplementation(async () => {
+        if (outcome !== "Retry") setGraphError(null)
+      })
+      const onOpenChange = vi.fn()
+      render(() => (
+        <MoveAgentDialog
+          agent={customAgent}
+          currentKgID=""
+          open
+          onOpenChange={onOpenChange}
+        />
+      ))
+      const retry = screen.getByRole("button", { name: "Retry" })
+      retry.focus()
+      fireEvent.click(retry)
+      flush()
+      const target =
+        outcome === "destination"
+          ? await screen.findByTestId("move-agent-destination-work")
+          : await screen.findByRole("button", { name: outcome })
+      await waitFor(() => expect(target).toHaveFocus())
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(target, held)).toBe(false)
+      expect(fireEvent.keyDown(target, { ...held, isComposing: true })).toBe(
+        true
+      )
+      expect(fireEvent.keyDown(target, { key: "Enter" })).toBe(true)
+      expect(mocks.refetch).toHaveBeenCalledOnce()
+      expect(onOpenChange).not.toHaveBeenCalled()
+      expect(screen.getByTestId("move-agent-confirm")).toBeDisabled()
+    }
+  )
+
   it("offers retry instead of access advice when Spaces fail to load", async () => {
     setGraphError("initial")
     mocks.refetch.mockImplementation(async () => setGraphError(null))

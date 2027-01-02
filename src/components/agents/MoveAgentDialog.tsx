@@ -51,6 +51,13 @@ import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { moveInRadioList } from "@/lib/radioListKeys"
 import { cn } from "@/lib/utils"
 
+// A retry can focus a destination or Cancel before Enter is released.
+// A failed move can also re-enable its confirmation before keyup.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 /**
  * "Move to another Space…": re-homes an agent (and everything attached to it)
  * into another graph the caller can write to. The destination list mirrors the
@@ -210,6 +217,7 @@ export const MoveAgentDialog: Component<{
                     )
                 }}
                 data-retry-spaces
+                onKeyDown={preventRepeatedEnter}
               >
                 <T>Retry</T>
               </Button>
@@ -248,6 +256,7 @@ export const MoveAgentDialog: Component<{
                             <button
                               type="button"
                               role="radio"
+                              onKeyDown={preventRepeatedEnter}
                               {...busyControlAttrs(move.isPending)}
                               tabindex={
                                 (target() ?? destinations()[0]) === graph
@@ -298,6 +307,7 @@ export const MoveAgentDialog: Component<{
           <DialogFooter class="gap-2">
             <Button
               data-cancel-move
+              onKeyDown={preventRepeatedEnter}
               variant="outline"
               onClick={() => props.onOpenChange(false)}
             >
@@ -306,11 +316,7 @@ export const MoveAgentDialog: Component<{
             <Button
               data-testid="move-agent-confirm"
               disabled={!target() || !movable() || move.isPending}
-              onKeyDown={(event) => {
-                // A failed move can re-enable the button before keyup.
-                if (event.key !== "Enter" || !event.repeat) return
-                if (!isComposingKey(event)) event.preventDefault()
-              }}
+              onKeyDown={preventRepeatedEnter}
               onClick={confirm}
             >
               <ArrowRightLeft class="h-4 w-4" />
