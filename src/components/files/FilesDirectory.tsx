@@ -85,8 +85,8 @@ import {
   type FilesView,
   FOLDER_CATEGORIES,
   groupCodeRuns,
+  isInNamedFolder,
   isLegacyAppArtifact,
-  isLooseFile,
   isOwnFolderFile,
   libraryTabForCategory,
   loadProjectEntrypoint,
@@ -307,6 +307,13 @@ const newDocumentPathId = () => {
   documentPathSequence += 1
   return `${Date.now().toString(36)}-${documentPathSequence.toString(36)}-${Math.random().toString(36).slice(2)}`
 }
+
+const pathInFolder = (folder: string | null, name: string): string =>
+  folder ? `${folder}/${name}` : name
+
+/** A spreadsheet is a Markdown record, kept out of sight unless it's filed. */
+const workbookPath = (folder: string | null): string =>
+  pathInFolder(folder ?? "workbooks", `${newDocumentPathId()}.md`)
 
 const GOOGLE_FILE_HOSTS = new Set([
   "docs.google.com",
@@ -1675,14 +1682,15 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     invalidateProjectOpen()
     const revision = projectOpenRevision
     const surface = mainSurface()
+    const folder = ownFolder()
     const artifact = await createArtifact.mutate({
       agentId: "main",
       kg: kgID,
       title: kind === "spreadsheet" ? "Untitled.xlsx" : "Untitled document",
       path:
         kind === "spreadsheet"
-          ? `workbooks/${newDocumentPathId()}.md`
-          : `Untitled document ${newDocumentPathId()}.md`,
+          ? workbookPath(folder)
+          : pathInFolder(folder, `Untitled document ${newDocumentPathId()}.md`),
       artifactType: "markdown",
       ...(kind === "spreadsheet"
         ? {
@@ -1719,6 +1727,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const revision = projectOpenRevision
     const surface = mainSurface()
     const initialFolderRevision = folderRevision
+    // New files go into the folder that is open when they are added.
+    const folder = ownFolder()
     let nextCategory = category()
     let uploadedCount = 0
     // Files that still need a confirmation. Audio that is indexed into a Space
@@ -1799,7 +1809,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               kg: kgID,
               agentId: "main",
               title: file.name,
-              path: `workbooks/${newDocumentPathId()}.md`,
+              path: workbookPath(folder),
               artifactType: "markdown",
               fileType: "md",
               contentType: "text/markdown",
@@ -1837,7 +1847,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               agentId: "main",
               file,
               title: file.name,
-              path: uploadPath,
+              path: pathInFolder(folder, uploadPath),
               ingestToGraph: Boolean(parseSpaceAppIdFromKg(kgID)),
               suppressErrorToast: true,
               keepBoth: true,
@@ -1899,7 +1909,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               kg: kgID,
               agentId: "main",
               title: file.name,
-              path: uploadPath,
+              path: pathInFolder(folder, uploadPath),
               artifactType: file.type.startsWith("image/")
                 ? "image"
                 : isTextFile
@@ -1947,8 +1957,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
           revision === projectOpenRevision &&
           mainSurface() === surface &&
           folderRevision === initialFolderRevision
-        )
-          selectCategory(nextCategory)
+        ) {
+          if (folder !== null && ownFolder() === folder) openOwnFolder(folder)
+          else selectCategory(nextCategory)
+        }
         if (unconfirmedNames.length === 1) {
           toast.success(
             t(msg("Uploaded {{name}}"), { name: unconfirmedNames[0] })
@@ -2005,7 +2017,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               folderArtifacts()
                 // A project's folders belong to its code, and bookmarks
                 // aren't files.
-                .filter(isLooseFile)
+                .filter(isInNamedFolder)
                 .map(fileFolder)
             ),
           ].sort((left, right) => left.localeCompare(right)),

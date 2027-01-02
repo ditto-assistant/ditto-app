@@ -3662,6 +3662,83 @@ describe("FilesDirectory", () => {
       ).toHaveAccessibleDescription("2 files")
     })
 
+    it("leaves out the folders Ditto files things in by itself (DITTO-5362)", () => {
+      const directory = setup()
+      mocks.feed.loaded = [
+        {
+          items: [
+            at("a", "messages/a94694ee-17c/output-5/screenshot.png"),
+            at("b", "chat-attachments/slack/0123456789abcdef-photo.png"),
+            at("c", "instagram-media/upload/0123456789abcdef-photo.png"),
+            at("d", "canva-carousels/launch/abc/slide-01.png"),
+            at("e", "meetings/meeting-42.mp4"),
+            at("f", "browser/bx_1-1735790000000000000-0.png"),
+            at("g", "workbooks/5641c4ac-0000-4000-8000-000000000000.md"),
+            // The same words, as a person's own folders.
+            at("h", "meetings/Notes.md"),
+            at("i", "messages/Draft.md"),
+            at("j", "workbooks/Budget.md"),
+          ],
+        },
+      ]
+      mocks.feed.bump()
+      flush()
+      const named = ["meetings", "messages", "workbooks"]
+      expect(directory.ownFolders()).toEqual(
+        named.map((path) => ({ path, count: 1 }))
+      )
+      directory.openOwnFolder("meetings")
+      flush()
+      expect(directory.artifacts().map((file) => file.id)).toEqual(["h"])
+    })
+
+    it.each([
+      [undefined, /^Work\/2026\/Untitled document .+\.md$/],
+      ["spreadsheet" as const, /^Work\/2026\/[0-9a-z-]+\.md$/],
+    ])(
+      "creates a new document in the open folder (%s, DITTO-5362)",
+      async (kind, path) => {
+        const directory = setup()
+        directory.openOwnFolder("Work/2026")
+        flush()
+        mocks.createArtifact.mockResolvedValueOnce(artifact)
+        await directory.createDocument(kind)
+        expect(mocks.createArtifact).toHaveBeenLastCalledWith(
+          expect.objectContaining({ path: expect.stringMatching(path) })
+        )
+        flush()
+        expect(directory.ownFolder()).toBe("Work/2026")
+      }
+    )
+
+    it("uploads into the open folder and stays there (DITTO-5362)", async () => {
+      const directory = setup()
+      directory.openOwnFolder("Notes")
+      flush()
+      mocks.createArtifact.mockResolvedValueOnce({
+        ...artifact,
+        title: "three.txt",
+      })
+      await fireEvent.change(
+        screen.getByLabelText("Upload files from device"),
+        {
+          target: {
+            files: [new File(["3"], "three.txt", { type: "text/plain" })],
+          },
+        }
+      )
+      await waitFor(() => expect(toast.success).toHaveBeenCalled())
+      expect(mocks.createArtifact).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          path: "Notes/three.txt.md",
+          title: "three.txt",
+        })
+      )
+      flush()
+      expect(directory.ownFolder()).toBe("Notes")
+      expect(directory.category()).toBe("folders")
+    })
+
     it("shows no group when no file is in a folder", () => {
       setup()
       mocks.feed.loaded = [{ items: [at("d", "Top.md")] }]
