@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { createSignal, flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -1192,6 +1193,52 @@ describe("AccountTabContent", () => {
     )
     expect(screen.getByLabelText("Link 1 title")).not.toHaveFocus()
   })
+
+  it.each(["success", "error", "pointer", "moved"])(
+    "handles embedded profile retry focus on %s",
+    async (scenario) => {
+      const [state, setState] = createSignal("error")
+      const original = mocks.userQuery
+      const query = {
+        ...original,
+        get isError() {
+          return state() === "error"
+        },
+        get isSuccess() {
+          return state() === "success"
+        },
+        refetch: () => setState("pending"),
+      }
+      mocks.userQuery = query
+      onTestFinished(() => {
+        mocks.userQuery = original
+      })
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <button>Elsewhere</button>
+          <AccountProfileEditor embedded />
+        </QueryClientProvider>
+      ))
+      const retry = screen.getByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(await screen.findByText("Loading profile…")).toBeInTheDocument()
+      const elsewhere = screen.getByRole("button", { name: "Elsewhere" })
+      if (scenario === "moved") elsewhere.focus()
+      setState(scenario === "error" ? "error" : "success")
+      flush()
+      const target =
+        scenario === "error"
+          ? await screen.findByRole("button", { name: "Try again" })
+          : await screen.findByRole("textbox", { name: "First name" })
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      if (scenario === "moved") expect(elsewhere).toHaveFocus()
+      else if (scenario === "pointer") expect(target).not.toHaveFocus()
+      else expect(target).toHaveFocus()
+    }
+  )
 
   it("moves focus to the first profile field after Reset changes (DITTO-3864)", async () => {
     render(() => (
