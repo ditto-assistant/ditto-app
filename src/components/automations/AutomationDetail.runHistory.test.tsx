@@ -1,8 +1,8 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AutomationSchema } from "@/api/automations"
+import { type Automation, AutomationSchema } from "@/api/automations"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 // A scheduled workflow's run history sorts like a workflow's: newest first by
@@ -146,4 +146,27 @@ describe("a scheduled workflow's run history", () => {
     )
     expect(onSelectRun).toHaveBeenCalledWith("waiting")
   })
+})
+
+// As the workflow's own page does (RecipeDetail, DITTO-5361).
+it("keeps showing its workflow when the selection reads as none", () => {
+  mocks.runs = [run("first", "succeeded", "2026-10-06T10:00:00Z")]
+  const [selected, setSelected] = createSignal<Automation | null>(automation)
+  render(() => (
+    <ConfirmationDialogProvider>
+      <AutomationDetail
+        automation={selected() as Automation}
+        onBack={() => {}}
+        onSelectRun={() => {}}
+        onDelete={() => {}}
+        writable
+      />
+    </ConfirmationDialogProvider>
+  ))
+
+  setSelected(null)
+  flush()
+
+  expect(screen.getByRole("heading", { name: "Morning brief" })).toBeVisible()
+  expect(rowIds()).toEqual(["first"])
 })

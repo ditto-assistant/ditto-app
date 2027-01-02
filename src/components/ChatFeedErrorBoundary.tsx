@@ -34,6 +34,8 @@ interface ChatFeedErrorBoundaryProps {
    */
   resetKey?: string
   personalPR?: boolean
+  /** The view inside is not a conversation (Settings, Library, …). */
+  outsideChat?: boolean
 }
 
 function OptionalLazyFallback(props: {
@@ -137,6 +139,7 @@ const ChatFeedFallback: Component<{
   reset: () => void
   resetKey?: string
   personalPR?: boolean
+  outsideChat?: boolean
   /** Set once a silent redraw has already been tried for this error. */
   redrawn?: boolean
   /** The owning boundary's retry window. */
@@ -208,6 +211,7 @@ const ChatFeedFallback: Component<{
           error={error}
           reset={props.reset}
           resetKey={props.resetKey}
+          outsideChat={props.outsideChat}
           staleRetry={staleRetry}
           redrawn
         />
@@ -290,10 +294,20 @@ const ChatFeedFallback: Component<{
         <T>Something went wrong</T>
       </h2>
       <p class="text-muted-foreground mb-6 max-w-md">
-        <T>
-          We encountered an error while loading your conversation. Your messages
-          are safe - try reloading to continue.
-        </T>
+        <Show
+          when={props.outsideChat}
+          fallback={
+            <T>
+              We encountered an error while loading your conversation. Your
+              messages are safe - try reloading to continue.
+            </T>
+          }
+        >
+          <T>
+            Check your connection and try again. If the problem continues,
+            reload Ditto.
+          </T>
+        </Show>
       </p>
       <Button
         onClick={() => {
@@ -303,7 +317,9 @@ const ChatFeedFallback: Component<{
         class="flex items-center gap-2"
       >
         <RefreshCw class="h-4 w-4" />
-        <T>Reload chat</T>
+        <Show when={props.outsideChat} fallback={<T>Reload chat</T>}>
+          <T>Try again</T>
+        </Show>
       </Button>
       {(import.meta.env.DEV || import.meta.env.MODE === "staging") && (
         <details class="mt-4 text-left text-sm text-muted-foreground">
@@ -335,6 +351,7 @@ export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
             reset={reset}
             resetKey={props.resetKey}
             personalPR={props.personalPR}
+            outsideChat={props.outsideChat}
             staleRetry={staleRetry}
           />
         )
