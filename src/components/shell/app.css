@@ -10118,7 +10118,7 @@ button.search-result {
 
 .thread-row-wrap:has(.thread-row-pin-error) > .thread-row-menu {
   top: 8px;
-  transform: none;
+  translate: none;
 }
 
 .thread-row-pin-error {
@@ -10150,7 +10150,8 @@ button.search-result {
   color: var(--app-muted);
   cursor: pointer;
   opacity: 0;
-  transform: translateY(-50%);
+  /* Not `transform`: the pressed style for buttons replaces it. */
+  translate: 0 -50%;
   transition: opacity 120ms ease;
 }
 

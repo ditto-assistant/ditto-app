@@ -699,7 +699,7 @@
 
 .studio-recent-row .thread-row-menu {
   position: static;
-  transform: none;
+  translate: none;
   display: grid;
   place-items: center;
   flex: none;

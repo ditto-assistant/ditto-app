@@ -906,7 +906,7 @@
   flex: 0 0 44px;
   min-height: 44px;
   opacity: 1;
-  transform: none;
+  translate: none;
 }
 
 .contact-sheet-overlay {
