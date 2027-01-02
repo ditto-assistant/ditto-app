@@ -27,6 +27,7 @@ import {
   type AutomationWriteSpec,
   completeCodeModeScript,
   createAutomation,
+  NO_TOOLS,
   synthesizeAutomation,
   synthesizeCodeModeScript,
   updateAutomation,
@@ -672,18 +673,13 @@ export const AutomationForm: Component<{
   const [docsOpen, setDocsOpen] = createSignal(false)
   const [showModelPicker, setShowModelPicker] = createSignal(false)
   let modelFieldRef: HTMLDivElement | undefined
-  // Tool access: "all" (default) vs "specific". Stored as a UI mode so the
-  // intent is explicit instead of the confusing "empty = all" convention.
-  const [allowMode, setAllowMode] = createSignal<"all" | "specific">(
-    untrack(() => (f.allowedTools ? "specific" : "all"))
-  )
+  // An empty list means every tool, so "Only specific tools" starts from none.
+  const allowMode = () => (f.allowedTools ? "specific" : "all")
   const [showAutoRun, setShowAutoRun] = createSignal(false)
   // Advanced (limits + budget) is collapsed by default to cut scrolling.
   const [showAdvanced, setShowAdvanced] = createSignal(false)
-  const chooseAllowMode = (mode: "all" | "specific") => {
-    setAllowMode(mode)
-    if (mode === "all") setField("allowedTools", "") // all tools allowed
-  }
+  const chooseAllowMode = (mode: "all" | "specific") =>
+    setField("allowedTools", mode === "all" ? "" : f.allowedTools || NO_TOOLS)
 
   // Client-side validation mirrors the backend's required-field rules so the
   // user gets immediate feedback instead of a deferred 400.

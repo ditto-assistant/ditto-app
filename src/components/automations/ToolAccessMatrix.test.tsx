@@ -212,6 +212,74 @@ describe("ToolAccessMatrix", () => {
     ).toBeInTheDocument()
   })
 
+  // DITTO-5370: "web search" found nothing although "Search the web" is listed.
+  it("finds the words of a filter in any order", () => {
+    const tool = (name: string, label: string): AutomationTool => ({
+      name,
+      label,
+      group: "built-in",
+      requiresApproval: false,
+    })
+    render(() => (
+      <ToolAccessMatrix
+        catalog={[
+          tool("google_search", "Search the web"),
+          tool("read_links", "Read web pages"),
+          ...makeToolkitTools("Slack", 1),
+        ]}
+        allowed="none"
+        autoApprove=""
+        onAllowedChange={vi.fn()}
+        onAutoApproveChange={vi.fn()}
+      />
+    ))
+    const filter = (value: string) => {
+      fireEvent.input(screen.getByRole("textbox", { name: "Filter tools" }), {
+        target: { value },
+      })
+      flush()
+      return screen
+        .queryAllByRole("checkbox", { name: /^Allow / })
+        .map((box) => box.getAttribute("aria-label"))
+    }
+    expect(filter(" web  SEARCH ")).toEqual(["Allow Search the web"])
+    expect(filter("action slack")).toEqual(["Allow Slack Action 1"])
+    expect(filter("web slack")).toEqual([])
+  })
+
+  // DITTO-5371: Auto-run could be ticked on a tool the run never gets.
+  it("offers Auto-run only on allowed tools and counts only those", () => {
+    const [allowed, setAllowed] = createSignal("none")
+    const [auto, setAuto] = createSignal("slack_action_1")
+    render(() => (
+      <ToolAccessMatrix
+        catalog={makeToolkitTools("Slack", 3)}
+        allowed={allowed()}
+        autoApprove={auto()}
+        onAllowedChange={setAllowed}
+        onAutoApproveChange={setAuto}
+      />
+    ))
+    const autoRun = (n: number) =>
+      screen.getByLabelText<HTMLInputElement>(`Auto-run Slack Action ${n}`)
+    const count = () => screen.queryByText(/^\d+ auto-run$/)?.textContent
+    expect(autoRun(1)).toBeDisabled()
+    expect(autoRun(1).checked).toBe(false)
+    expect(count()).toBeUndefined()
+
+    fireEvent.click(screen.getByLabelText("Allow Slack Action 1"))
+    flush()
+    expect(autoRun(1)).toBeEnabled()
+    expect(autoRun(1).checked).toBe(true)
+    expect(autoRun(3)).toBeDisabled()
+    expect(count()).toBe("1 auto-run")
+
+    fireEvent.click(autoRun(1))
+    flush()
+    expect(auto()).toBe("")
+    expect(count()).toBeUndefined()
+  })
+
   // DITTO-1478: an allowlist of ["none"] gives a run no tools, whatever else
   // is listed; an empty one gives it every tool.
   describe("the no-tools entry", () => {
@@ -240,7 +308,7 @@ describe("ToolAccessMatrix", () => {
     it("goes away when a tool is picked, so the run really gets the tool", () => {
       const { allowed, toggle } = mount("none")
       expect(screen.queryByLabelText("Allow none")).toBeNull()
-      expect(screen.getByText("0")).toBeInTheDocument()
+      expect(screen.getByText("No tools allowed")).toBeInTheDocument()
       toggle(2)
       expect(allowed()).toBe("slack_action_2")
     })

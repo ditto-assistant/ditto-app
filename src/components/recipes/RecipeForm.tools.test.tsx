@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
-import { expect, it, vi } from "vitest"
+import { beforeEach, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
@@ -61,6 +61,52 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 }))
 
 import { RecipeForm } from "./RecipeForm"
+
+beforeEach(() => vi.clearAllMocks())
+
+// DITTO-5369: with nothing picked the list stayed empty, which means every tool.
+it("saves no tools for 'Only specific tools' with nothing picked, and every tool again for 'All tools'", async () => {
+  mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+  mocks.updateRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <RecipeForm
+        onDone={() => {}}
+        initialSpec={{
+          name: "Audit",
+          steps: [
+            { name: "Sum up", kind: "agentic", goal: "Sum up", outputKey: "o" },
+          ],
+        }}
+      />
+    </QueryClientProvider>
+  ))
+  const specific = () => screen.getByLabelText("Only specific tools")
+  const all = () => screen.getByLabelText(/^All tools/)
+  expect(all()).toBeChecked()
+
+  fireEvent.click(specific())
+  flush()
+  expect(specific()).toBeChecked()
+  expect(screen.getByText("No tools allowed")).toBeInTheDocument()
+  expect(screen.queryByText("All tools allowed")).toBeNull()
+  await waitFor(() => expect(mocks.createRecipe).toHaveBeenCalled(), {
+    timeout: 3000,
+  })
+  expect(mocks.createRecipe.mock.calls[0][1].steps[0].allowedTools).toEqual([
+    "none",
+  ])
+
+  fireEvent.click(all())
+  flush()
+  expect(all()).toBeChecked()
+  await waitFor(() => expect(mocks.updateRecipe).toHaveBeenCalled(), {
+    timeout: 3000,
+  })
+  expect(
+    mocks.updateRecipe.mock.calls.at(-1)![2].steps[0].allowedTools
+  ).toEqual([])
+})
 
 // DITTO-1478: Ditto writes ["none"] on a step that needs no tools. Picking a
 // tool there saved ["search_web", "none"], which still runs with no tools.

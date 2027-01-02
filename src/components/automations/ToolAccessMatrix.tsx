@@ -8,6 +8,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { msg, Plural, T, useT, Var } from "@/i18n"
+import { matchesSearchWords } from "@/lib/searchWords"
 
 // Catalogs above this size start third-party connected-app sections collapsed
 // and page each open section so thousands of tools never dump a multi-megabyte
@@ -109,6 +110,11 @@ export const ToolAccessMatrix: Component<{
   // Restricted = the user has explicitly limited the allowed set; otherwise all
   // tools are allowed (the default).
   const restricted = createMemo(() => noTools() || allowedSet().size > 0)
+  const isAllowed = (name: string) => !restricted() || allowedSet().has(name)
+  // A tool the run doesn't get can't run unattended either, even when its name
+  // is still saved from when it was allowed.
+  const autoRuns = (name: string) => autoSet().has(name) && isAllowed(name)
+  const autoRunCount = createMemo(() => [...autoSet()].filter(autoRuns).length)
 
   // Selected-but-uncatalogued names, kept stable so the list doesn't regenerate
   // while toggling catalog tools.
@@ -139,7 +145,7 @@ export const ToolAccessMatrix: Component<{
 
   // Group → tools, filtered by query. Depends only on catalog/extras/query.
   const groups = createMemo(() => {
-    const q = query().trim().toLowerCase()
+    const q = query()
     const priorities = priorityKeys()
     const byGroup = new Map<
       string,
@@ -152,17 +158,17 @@ export const ToolAccessMatrix: Component<{
       // Auto-run-only mode (all tools already allowed): list just the tools that
       // can actually be pre-authorized; the rest run without asking anyway.
       if (!showAllow() && !needsApproval(tool)) continue
-      if (
-        q &&
-        !tool.label.toLowerCase().includes(q) &&
-        !tool.name.toLowerCase().includes(q) &&
-        !(tool.toolkit ?? "").toLowerCase().includes(q)
-      )
-        continue
       // Branded MCP connectors already carry their own app section. Split
       // Composio/app tools by toolkit too so a user with dozens of connected
       // apps gets per-app sections instead of one flat multi-thousand list.
       let section = automationToolSection(tool)
+      const searchText = [
+        tool.label,
+        tool.name,
+        tool.toolkit,
+        section.appName,
+      ].join(" ")
+      if (!matchesSearchWords(searchText, q)) continue
       const toolkit = tool.toolkit?.trim()
       if (
         toolkit &&
@@ -301,36 +307,49 @@ export const ToolAccessMatrix: Component<{
   return (
     <div class="flex flex-col gap-2 rounded-md border border-input p-2.5">
       <Show when={showAllow()}>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <Show
-            when={!restricted()}
-            fallback={
-              <span>
+        {/* The counts keep a line of their own: beside the help text, a new
+            count wrapped it and moved the list under the pointer. */}
+        <div class="flex flex-col gap-1 text-xs text-muted-foreground">
+          <div class="flex items-center gap-x-3">
+            <Show
+              when={restricted()}
+              fallback={
                 <span class="font-medium text-foreground">
-                  {allowedSet().size}
-                </span>{" "}
-                <T>allowed</T>
+                  <T>All tools allowed</T>
+                </span>
+              }
+            >
+              <Show
+                when={allowedSet().size > 0}
+                fallback={
+                  <span class="font-medium text-foreground">
+                    <T>No tools allowed</T>
+                  </span>
+                }
+              >
+                <span>
+                  <span class="font-medium text-foreground">
+                    {allowedSet().size}
+                  </span>{" "}
+                  <T>allowed</T>
+                </span>
+              </Show>
+            </Show>
+            <Show when={autoRunCount() > 0}>
+              <span class="text-amber-500">
+                <T>
+                  <Var>{autoRunCount()}</Var> auto-run
+                </T>
               </span>
-            }
-          >
-            <span class="font-medium text-foreground">
-              <T>All tools allowed</T>
-            </span>
-          </Show>
-          <Show when={autoSet().size > 0}>
-            <span class="text-amber-500">
-              <T>
-                <Var>{autoSet().size}</Var> auto-run
-              </T>
-            </span>
-          </Show>
-          <span>
+            </Show>
+          </div>
+          <p>
             <T>Click a tool to include it;</T>{" "}
             <span class="font-medium">
               <T>Auto-run</T>
             </span>{" "}
             <T>lets an approval-gated tool run without asking.</T>
-          </span>
+          </p>
         </div>
       </Show>
 
@@ -407,8 +426,7 @@ export const ToolAccessMatrix: Component<{
                     <div class="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
                       <For each={visibleTools()}>
                         {(tool) => {
-                          const effAllowed = () =>
-                            !restricted() || allowedSet().has(tool.name)
+                          const effAllowed = () => isAllowed(tool.name)
                           return (
                             <div
                               class="flex cursor-pointer items-center justify-between gap-2 rounded px-1 py-1 hover:bg-muted/40"
@@ -444,8 +462,10 @@ export const ToolAccessMatrix: Component<{
                               <Show when={needsApproval(tool)}>
                                 <label
                                   class={[
-                                    "flex shrink-0 cursor-pointer items-center gap-1 text-[11px]",
-                                    { "opacity-40": !effAllowed() },
+                                    "flex shrink-0 items-center gap-1 text-[11px]",
+                                    effAllowed()
+                                      ? "cursor-pointer"
+                                      : "cursor-not-allowed opacity-40",
                                   ]}
                                   onClick={stop}
                                   title={
@@ -465,7 +485,8 @@ export const ToolAccessMatrix: Component<{
                                   <input
                                     type="checkbox"
                                     class="h-3.5 w-3.5 rounded border-input accent-amber-500"
-                                    checked={autoSet().has(tool.name)}
+                                    checked={autoRuns(tool.name)}
+                                    disabled={!effAllowed()}
                                     aria-label={t(msg("Auto-run {{tool}}"), {
                                       tool: tool.label,
                                     })}

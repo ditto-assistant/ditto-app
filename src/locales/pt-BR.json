@@ -13981,6 +13981,7 @@
   "No threads yet.": "Ainda não há threads.",
   "No tool-capable {{provider}} models are available right now.": "Nenhum modelo {{provider}} compatível com ferramentas está disponível no momento.",
   "No tool-capable models match your search.": "Nenhum modelo compatível com ferramentas corresponde à sua pesquisa.",
+  "No tools allowed": "Nenhuma ferramenta permitida",
   "No tools available": "Nenhuma ferramenta disponível",
   "No tools match \"{0}\".": "Nenhuma ferramenta corresponde a \"{0}\".",
   "No tools match your filter.": "Nenhuma ferramenta corresponde ao seu filtro.",
