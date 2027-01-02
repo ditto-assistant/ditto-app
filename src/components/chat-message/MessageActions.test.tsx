@@ -613,7 +613,11 @@ describe("MessageActions - More menu", () => {
 
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }))
     flush()
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+      // The first menu is still closing, and takes no presses until reopened.
+      expect(screen.queryByRole("menu")).toBeNull()
+    })
     const reopened = await openReport()
     expect(reopened.queryByRole("alert")).toBeNull()
     expect.soft(reopened.getByRole("textbox")).toHaveValue("")
