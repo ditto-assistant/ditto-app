@@ -80,7 +80,7 @@ import {
 } from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
-import { msg, T, useAppLocale, useT } from "@/i18n"
+import { msg, Plural, T, useAppLocale, useT } from "@/i18n"
 import {
   compactChatTime,
   formatChatTimeDistance,
@@ -2943,6 +2943,16 @@ function BotThreads(props: {
     !rows().length
   const noMatches = () =>
     !!search().trim() && !lane.isFetching() && emptyHistory()
+  // Count the visible rows, not archived or folded results from the server.
+  const resultCount = () =>
+    search().trim() &&
+    !lane.isSearchPending() &&
+    !lane.isPending() &&
+    !lane.isFetching() &&
+    !failed() &&
+    !(needsHistory() && (historyLane.isPending() || historyLane.isFetching()))
+      ? rows().length
+      : 0
   // A rename can remove its own return target from a filtered history,
   // either during the save or when the refreshed results arrive afterward.
   let afterRename: (() => () => void) | undefined
@@ -3178,6 +3188,16 @@ function BotThreads(props: {
         </Show>
         <Show when={noMatches()}>
           <T>No chats match.</T>
+        </Show>
+        <Show when={resultCount() > 0}>
+          <Show
+            when={lane.hasNextPage()}
+            fallback={
+              <Plural n={resultCount()} one="1 result" other="{n} results" />
+            }
+          >
+            {t(msg("{{count}}+ results"), { count: resultCount() })}
+          </Show>
         </Show>
       </p>
       <Show when={!showSkeleton()} fallback={<BotSkeleton />}>

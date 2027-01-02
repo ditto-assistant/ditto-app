@@ -1,3 +1,4 @@
+import { AppTranslationProvider } from "@/i18n"
 import MobileHomeSearch from "./MobileHomeSearch"
 import { emitAgentRestored } from "@/lib/agentGoneEvents"
 import * as sidebarMenus from "./contextMenus/useSidebarContextMenus"
@@ -2451,8 +2452,51 @@ describe("BotSidebar", () => {
     expect(field).toHaveFocus()
     setPhase("match")
     flush()
-    expect(status).toHaveTextContent(/^$/)
+    expect(status).toHaveTextContent(/^1 result$/)
     expect(screen.getByRole("button", { name: /^found/ })).toBeVisible()
+    expect(field).toHaveFocus()
+  })
+
+  it("counts visible chat search results only when settled and qualifies partial pages", () => {
+    const [phase, setPhase] = createSignal("settled")
+    mocks.lanePhase = phase
+    mocks.laneError = () => phase() === "error"
+    mocks.laneRows = [
+      thread("a"),
+      thread("b"),
+      thread("archived", { status: "archived" }),
+      thread("deleted", { status: "deleted" }),
+    ]
+    render(() => (
+      <AppTranslationProvider>
+        <BotSidebar />
+      </AppTranslationProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const field = screen.getByRole("searchbox")
+    const status = field
+      .closest(".bot-threads")!
+      .querySelector('[role="status"]')
+    expect(status).toHaveTextContent(/^$/)
+    fireEvent.input(field, { target: { value: "chat" } })
+    flush()
+    expect(status).toHaveTextContent(/^2 results$/)
+    setPhase("more")
+    flush()
+    expect(status).toHaveTextContent(/^2\+ results$/)
+    for (const state of ["fetching", "pending", "error"]) {
+      setPhase(state)
+      flush()
+      expect(status).toHaveTextContent(/^$/)
+    }
+    setPhase("debounce")
+    flush()
+    expect(status).toHaveTextContent("Searching…")
+    setPhase("settled")
+    fireEvent.input(field, { target: { value: "  " } })
+    flush()
+    expect(status).toHaveTextContent(/^$/)
   })
 
   it("removes stale chats and retry while a history search is debouncing", () => {
