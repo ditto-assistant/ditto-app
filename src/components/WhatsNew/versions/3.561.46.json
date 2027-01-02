@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Safer device linking and links",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know what you’re approving",
+          "description": "Device approval now shows what a code is for before you approve it, and linking an account requires entering its code. Ditto also checks redirects and local file locations before following them, keeping vault links and model files within their allowed locations."
+        }
+      ]
+    }
+  ]
+}
