@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know which agent replied",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the agent name in reply notifications",
+          "description": "Reply notifications now name the agent that responded, making it easier to tell which agent sent the reply."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Identify spreadsheets in Library",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show spreadsheets as XLSX files",
+          "description": "Spreadsheets in the Library are now labeled XLSX instead of Markdown, so their file type is clear at a glance."
+        }
+      ]
+    }
+  ]
+}

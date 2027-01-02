@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Open spreadsheets from your Space",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open spreadsheets saved by Space members",
+          "description": "You can now open a spreadsheet saved by another member of your Space."
+        }
+      ]
+    },
+    {
+      "title": "Keep files in the right folders",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save new files in the folder you opened",
+          "description": "New documents, spreadsheets, and uploads now go into the folder you’re viewing, and uploaded files stay there. Ditto’s internal storage folders no longer appear in folder lists."
+        }
+      ]
+    },
+    {
+      "title": "Read memory details more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep long topics and descriptions visible",
+          "description": "Long memory topics and descriptions now wrap in the details pane, making the full text easier to read."
+        }
+      ]
+    }
+  ]
+}
