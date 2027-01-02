@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate agent memories more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to memory search results",
+          "description": "When you open a subject from agent memory search, Back now returns you to your search and its results. Group labels stay with the correct groups, and chat details use consistent loading text."
+        }
+      ]
+    }
+  ]
+}
