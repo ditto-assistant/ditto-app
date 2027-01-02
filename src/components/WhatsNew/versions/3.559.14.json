@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Clearer agent controls",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get a clearer message when agent deletion fails",
+          "description": "If deleting an agent fails, Ditto now clearly says the agent wasn't deleted and suggests checking the connection when that's the cause."
+        },
+        {
+          "type": "improved",
+          "title": "See translated model and reasoning labels",
+          "description": "The model drawer and reasoning labels in the composer are now translated, making them easier to understand in your language."
+        }
+      ]
+    }
+  ]
+}

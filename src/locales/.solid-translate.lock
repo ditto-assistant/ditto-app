@@ -99733,6 +99733,38 @@
     "Tidier connector settings": {
       "hash": "4b546cb1c11f7b6b",
       "source": "Tidier connector settings"
+    },
+    "Buttons in the Skills and Projects windows now keep their normal widths, making these agent controls easier to scan.": {
+      "hash": "c3f18ff1713cfa6e",
+      "source": "Buttons in the Skills and Projects windows now keep their normal widths, making these agent controls easier to scan."
+    },
+    "Clearer agent controls": {
+      "hash": "0492aeda65882d50",
+      "source": "Clearer agent controls"
+    },
+    "Get a clearer message when agent deletion fails": {
+      "hash": "3ae0b2508fb42094",
+      "source": "Get a clearer message when agent deletion fails"
+    },
+    "If deleting an agent fails, Ditto now clearly says the agent wasn't deleted and suggests checking the connection when that's the cause.": {
+      "hash": "a12ce910f6eaef23",
+      "source": "If deleting an agent fails, Ditto now clearly says the agent wasn't deleted and suggests checking the connection when that's the cause."
+    },
+    "Keep button widths consistent": {
+      "hash": "ab750d27662d2a4e",
+      "source": "Keep button widths consistent"
+    },
+    "See translated model and reasoning labels": {
+      "hash": "b591754919ff7adf",
+      "source": "See translated model and reasoning labels"
+    },
+    "Smoother agent controls": {
+      "hash": "803a0cdbe6a78ca2",
+      "source": "Smoother agent controls"
+    },
+    "The model drawer and reasoning labels in the composer are now translated, making them easier to understand in your language.": {
+      "hash": "5cdc3e0113e8b9c9",
+      "source": "The model drawer and reasoning labels in the composer are now translated, making them easier to understand in your language."
     }
   }
 }
