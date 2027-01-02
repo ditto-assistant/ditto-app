@@ -7,6 +7,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "@/components/shell/AppIcons"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
 
@@ -43,11 +44,12 @@ export function ResponseActions(props: {
   isUser?: boolean
   children: JSX.Element
 }) {
+  const t = useT()
   return (
     <div
       class={cn("response-actions", props.isUser && "is-user")}
       role="group"
-      aria-label="Message actions"
+      aria-label={t(msg("Message actions"))}
     >
       {props.children}
     </div>

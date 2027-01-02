@@ -1,4 +1,5 @@
 import { render, screen } from "@solidjs/testing-library"
+import { TranslationProvider } from "solid-translate"
 import { describe, expect, it } from "vitest"
 import { ResponseActions } from "./ResponseActions"
 
@@ -24,6 +25,26 @@ describe("ResponseActions", () => {
       screen.queryByRole("button", { name: /message actions/i })
     ).toBeNull()
     expect(screen.getAllByRole("button")).toHaveLength(2)
+  })
+
+  it("localizes the message action group for both speakers", () => {
+    render(() => (
+      <TranslationProvider
+        locale="es"
+        translations={{ es: { "Message actions": "Acciones de mensajes" } }}
+      >
+        <ResponseActions>
+          <button type="button">Copiar</button>
+        </ResponseActions>
+        <ResponseActions isUser>
+          <button type="button">Editar</button>
+        </ResponseActions>
+      </TranslationProvider>
+    ))
+
+    expect(
+      screen.getAllByRole("group", { name: "Acciones de mensajes" })
+    ).toHaveLength(2)
   })
 
   it("reverses the rail for user messages", () => {
