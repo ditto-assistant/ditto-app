@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow edits in view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep active steps open while editing",
+          "description": "Saved workflows now open with their steps folded, while steps you are using stay open as the outline loads. Saving shows the updated workflow name right away, before the lists refresh."
+        }
+      ]
+    }
+  ]
+}

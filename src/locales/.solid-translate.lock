@@ -100713,6 +100713,30 @@
     "Start editing while details load": {
       "hash": "2d30d237f7ee1ab7",
       "source": "Start editing while details load"
+    },
+    "Open chat menus from the keyboard": {
+      "source": "Open chat menus from the keyboard",
+      "hash": "8b3f9959ff342c0a"
+    },
+    "Use Shift+F10 in custom sections": {
+      "source": "Use Shift+F10 in custom sections",
+      "hash": "67acad982b68edf2"
+    },
+    "You can now open a chat's menu from a custom sidebar section with Shift+F10, making its actions available without a mouse.": {
+      "source": "You can now open a chat's menu from a custom sidebar section with Shift+F10, making its actions available without a mouse.",
+      "hash": "2c58137a38a26a83"
+    },
+    "Keep active steps open while editing": {
+      "hash": "9c83b353aacc489e",
+      "source": "Keep active steps open while editing"
+    },
+    "Keep workflow edits in view": {
+      "hash": "967292dd964785df",
+      "source": "Keep workflow edits in view"
+    },
+    "Saved workflows now open with their steps folded, while steps you are using stay open as the outline loads. Saving shows the updated workflow name right away, before the lists refresh.": {
+      "hash": "0c6c0fd433321472",
+      "source": "Saved workflows now open with their steps folded, while steps you are using stay open as the outline loads. Saving shows the updated workflow name right away, before the lists refresh."
     }
   }
 }
