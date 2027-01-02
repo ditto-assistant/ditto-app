@@ -37,6 +37,7 @@ import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
+import { isComposingKey } from "@/lib/isComposingKey"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -96,7 +97,8 @@ export function AgentProjectsDialog(props: {
   )
 
   const preventRepeatedToggle = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && event.repeat) event.preventDefault()
+    if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+      event.preventDefault()
   }
 
   const toggle = (id: string) => {
@@ -235,7 +237,11 @@ export function AgentProjectsDialog(props: {
         </Switch>
         <DialogFailure failure={failure.current()} />
         <DialogFooter class="gap-2">
-          <Button variant="outline" onClick={() => props.onClose()}>
+          <Button
+            variant="outline"
+            onKeyDown={preventRepeatedToggle}
+            onClick={() => props.onClose()}
+          >
             <T>Cancel</T>
           </Button>
           <Button
