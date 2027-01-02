@@ -61,6 +61,15 @@ export interface DeviceRecord {
   createdAt: string
 }
 
+export interface AgentChains {
+  /** The namespace's cursor when this was saved. */
+  cursor: number
+  /** Chains up to this epoch may have begun before they were counted. */
+  uncountedEpoch: number
+  /** The next sequence number, keyed `${epoch}:${agentId}`. */
+  next: Record<string, number>
+}
+
 export interface VaultState {
   pendingRecallTurns?: string[]
   /** Server time of the last copy of cloud memories to this device's vault. */
@@ -98,6 +107,8 @@ export interface VaultState {
   /** Per sending device, keyed `${namespaceId}:${epoch}:${deviceId}`. */
   receivers: Record<string, ReceiverState>
   cursors: Record<string, number>
+  /** What the agents of each namespace sent so far. See `agentChains.ts`. */
+  agentChains?: Record<string, AgentChains>
   /** kgId → opaque namespace id, so a device without the root key can map them. */
   namespaces: Record<string, string>
   /**

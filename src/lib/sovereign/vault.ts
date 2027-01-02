@@ -61,6 +61,7 @@ import {
   verifiedSpaceInfo,
   withAgents,
 } from "./agents"
+import { countAgentEnvelope, loadAgentChains } from "./agentChains"
 import { signMpcEnroll } from "./deviceProof"
 import {
   namespaceId as deriveNamespaceId,
@@ -943,51 +944,50 @@ async function adoptSpaceInfo(
   }
 }
 
+/** The envelope in a relay row, when one of these agents signed it for `ns`. */
+async function agentEnvelope(
+  raw: string,
+  uid: string,
+  ns: string,
+  agents: ReadonlyMap<string, SpaceAgent>
+): Promise<Dse1Envelope | null> {
+  try {
+    const envelope = decodeEnvelope(wireBytes(raw))
+    const agent = agents.get(envelope.deviceId)
+    return agent &&
+      envelope.userId === uid &&
+      envelope.namespaceId === ns &&
+      (await verifyEnvelopeSignature(envelope, fromB64(agent.signPub)))
+      ? envelope
+      : null
+  } catch {
+    return null // opening it says what is wrong
+  }
+}
+
 /**
  * Whether an envelope that failed to open may be skipped instead of stopping
  * the pull. The relay is not trusted, so this reads the envelope's own signed
  * header and never the relay's columns beside it (`row.deviceId`, `row.epoch`).
  */
-async function maySkip(
+function maySkip(
   error: unknown,
   raw: string,
-  context: {
-    uid: string
-    ns: string
-    newest: number
-    agents: ReadonlyMap<string, SpaceAgent>
-  }
-): Promise<boolean> {
+  newest: number,
+  fromAgent: boolean
+): boolean {
   if (!(error instanceof SyncError)) return false
   // A revoked device's envelopes past its watermark. Nothing from it is merged,
   // and hiding another device's envelope this way still breaks that one's chain.
   if (error.code === "ERR_SYNC_REVOKED_DEVICE") return true
-  let envelope: Dse1Envelope
-  try {
-    envelope = decodeEnvelope(wireBytes(raw))
-  } catch {
-    return false
-  }
-  if (
-    envelope.userId !== context.uid ||
-    envelope.namespaceId !== context.ns ||
-    error.code === "ERR_SYNC_BAD_SIGNATURE"
-  )
-    return false
   // History from before this device's oldest key: rotation deleted those
   // keybags. `openEnvelope` checks the signature before it looks for a key.
   // A newer epoch without a key means that the relay held the keybag back.
   if (error.code === "ERR_SYNC_NO_EPOCH_KEY")
-    return envelope.epoch < context.newest
+    return decodeEnvelope(wireBytes(raw)).epoch < newest
   // An agent that sends something broken must not stop the space for everyone.
-  // Its own chain ends there, so a gap in it is skipped too. Only its signature proves that it sent this.
-  const agent = context.agents.get(envelope.deviceId)
-  return (
-    !!agent &&
-    (await verifyEnvelopeSignature(envelope, fromB64(agent.signPub)).catch(
-      () => false
-    ))
-  )
+  // Its own chain ends there. What the relay left out was noticed before.
+  return fromAgent
 }
 
 export interface PullResult {
@@ -1011,6 +1011,9 @@ export async function pullAndMerge(input: {
 }): Promise<PullResult> {
   const device = await requireDevice(input.store, input.uid)
   const state = await input.store.loadState(input.uid)
+  const startEpochs = new Map(
+    Object.entries(state.epochs).map(([ns, { epoch }]) => [ns, epoch])
+  )
   // Ask for what is new together with the keybag, to save a round trip. It is
   // opened only after the roster is verified below. Not while a push is
   // pending: that goes first, so that this pull returns it.
@@ -1106,6 +1109,7 @@ export async function pullAndMerge(input: {
       recordAgentWatermarks(state, ns, agents)
       const agentsById = new Map(agents.map((agent) => [agent.agentId, agent]))
       const writers = withAgents(roster, agents)
+      const chains = loadAgentChains(state, ns, startEpochs.get(ns) ?? 0)
       let after = state.cursors[ns] ?? 0
       for (;;) {
         const page = await (early.get(ns) ?? input.transport.pull(ns, after))
@@ -1114,6 +1118,13 @@ export async function pullAndMerge(input: {
         if (page.nextCursor <= after)
           throw new SyncError("ERR_SYNC_CURSOR_STALLED")
         for (const row of page.envelopes) {
+          const sent = await agentEnvelope(
+            row.envelope,
+            input.uid,
+            ns,
+            agentsById
+          )
+          if (sent) countAgentEnvelope(chains, sent)
           try {
             const { envelope, payload } = await openEnvelope(
               wireBytes(row.envelope),
@@ -1144,13 +1155,7 @@ export async function pullAndMerge(input: {
               )
             )
           } catch (error) {
-            const skip = await maySkip(error, row.envelope, {
-              uid: input.uid,
-              ns,
-              newest,
-              agents: agentsById,
-            })
-            if (!skip) throw error
+            if (!maySkip(error, row.envelope, newest, !!sent)) throw error
             skipped += 1
           }
         }
@@ -1168,6 +1173,10 @@ export async function pullAndMerge(input: {
           await input.store.writeMemories(input.uid, next)
       }
       state.cursors[ns] = after
+      state.agentChains = {
+        ...state.agentChains,
+        [ns]: { ...chains, cursor: after },
+      }
       state.receivers = Object.fromEntries(receivers)
       await input.store.saveState(input.uid, state)
       merged += incoming.length
@@ -1675,6 +1684,7 @@ export async function shredNamespace(input: {
     epochs: keep(state.epochs, (key) => key === ns),
     senders: keep(state.senders, (key) => key === ns),
     cursors: keep(state.cursors, (key) => key === ns),
+    agentChains: keep(state.agentChains ?? {}, (key) => key === ns),
     receivers: keep(state.receivers, (key) => key.startsWith(`${ns}:`)),
     revokedCutoffs: keep(state.revokedCutoffs, (key) =>
       key.startsWith(`${ns}:`)

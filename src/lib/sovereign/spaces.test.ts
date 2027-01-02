@@ -725,4 +725,165 @@ describe("what the relay says beside an envelope", () => {
     await pull()
     expect(await cursor()).toBeGreaterThan(before!)
   })
+
+  /** Envelopes of one agent, in one chain. */
+  async function chainOf({
+    agent,
+    grant,
+    namespaceId,
+  }: Awaited<ReturnType<typeof withReader>>) {
+    const header = {
+      userId: uid,
+      deviceId: agent.keys.agentId,
+      table: "memory_pairs" as const,
+    }
+    let sender = await newSenderState(
+      await agent.open(grant()),
+      uid,
+      namespaceId,
+      grant().epoch,
+      agent.keys.agentId
+    )
+    return async (id: string, opKind: 1 | 3 = OP_DELTA_BATCH) => {
+      const sealed = await sealEnvelope({
+        header: { ...header, opKind },
+        sender,
+        signingKey: agent.signing,
+        ops: [{ id, value: { id } }],
+        now: Date.now(),
+      })
+      sender = sealed.sender
+      return toB64(sealed.raw)
+    }
+  }
+
+  it("cannot leave out an agent's envelope", async () => {
+    const setup = await withReader()
+    const { relay, rows, pull, cursor, reader } = setup
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("a"))
+    await pull()
+    const before = await cursor()
+    await relay.agentPush(await seal("b"))
+    await relay.agentPush(await seal("c"))
+    const [withheld] = rows.splice(-2, 1)
+    await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
+    expect(await cursor()).toBe(before)
+    // It reads on once the relay hands it over.
+    rows.splice(-1, 0, withheld!)
+    await pull()
+    expect(await values(setup, reader)).toMatchObject({
+      a: { id: "a" },
+      b: { id: "b" },
+      c: { id: "c" },
+    })
+  })
+
+  it("cannot leave out an agent's first envelope, also for a new device", async () => {
+    const setup = await withReader()
+    const seal = await chainOf(setup)
+    await setup.relay.agentPush(await seal("a"))
+    await setup.relay.agentPush(await seal("b"))
+    setup.rows.splice(-2, 1)
+    await expect(setup.pull()).rejects.toMatchObject({
+      code: "ERR_SYNC_CHAIN_GAP",
+    })
+    await expect(
+      restoreFromRecovery({
+        ...setup.space,
+        store: createMemoryDeviceStore(),
+        platform: "web",
+        code,
+      })
+    ).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
+  })
+
+  it("is not blamed for an agent whose own chain broke", async () => {
+    const setup = await withReader()
+    const { relay, pull, space, reader, rows, agent, grant, namespaceId } =
+      setup
+    const seal = await chainOf(setup)
+    // Another key than the grant's, so nobody can read it or what follows.
+    const unreadable = await sealEnvelope({
+      header: {
+        userId: uid,
+        deviceId: agent.keys.agentId,
+        table: "memory_pairs",
+        opKind: OP_DELTA_BATCH,
+      },
+      sender: await newSenderState(
+        randomBytes(32),
+        uid,
+        namespaceId,
+        grant().epoch,
+        agent.keys.agentId
+      ),
+      signingKey: agent.signing,
+      ops: [{ id: "x", value: {} }],
+      now: Date.now(),
+    })
+    await seal("never sent")
+    await relay.agentPush(toB64(unreadable.raw))
+    expect(await pull()).toEqual({ merged: 0, skipped: 1 })
+    await relay.agentPush(await seal("after"))
+    await pushMemories({ ...space, ops: [{ id: "own", value: { n: 1 } }] })
+    // Also in a later pull, and on a device that starts from nothing.
+    expect(await pull()).toEqual({ merged: 1, skipped: 1 })
+    const fresh = createMemoryDeviceStore()
+    await restoreFromRecovery({
+      ...space,
+      store: fresh,
+      platform: "web",
+      code,
+    })
+    for (const store of [reader, fresh])
+      expect(await values(setup, store)).toMatchObject({ own: { n: 1 } })
+    // The relay still cannot leave one out of the broken chain.
+    await relay.agentPush(await seal("third"))
+    await relay.agentPush(await seal("fourth"))
+    rows.splice(-2, 1)
+    await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
+  })
+
+  it("counts on after an older app pulled without counting", async () => {
+    const setup = await withReader()
+    const { relay, pull, reader, rows } = setup
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("a"))
+    await pull()
+    const old = (await reader.loadState(uid)).agentChains
+    await relay.agentPush(await seal("b"))
+    await pull()
+    // What an app from before this leaves: no count, or one that stood still.
+    for (const agentChains of [undefined, old]) {
+      await reader.saveState(uid, {
+        ...(await reader.loadState(uid)),
+        agentChains,
+      })
+      await relay.agentPush(await seal(`next-${agentChains ? 2 : 1}`))
+      expect(await pull()).toEqual({ merged: 1, skipped: 0 })
+    }
+    await relay.agentPush(await seal("withheld"))
+    await relay.agentPush(await seal("last"))
+    rows.splice(-2, 1)
+    await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
+  })
+
+  it("is not blamed when an agent's approval arrives after its envelope", async () => {
+    const setup = await withReader()
+    const { relay, space, agent, grant, transport, pull } = setup
+    // Another agent leaves, and the first is approved again in the new epoch.
+    const other = await approved(setup)
+    await removeSpaceAgent(space, other.agent.keys.agentId)
+    const before = await transport.keybag()
+    const agents = before.agents!.filter(
+      (row) => row.agentId !== agent.keys.agentId || row.epoch < 2
+    )
+    expect(grant().epoch).toBe(2)
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("early"))
+    await pull({ ...transport, keybag: async () => ({ ...before, agents }) })
+    await relay.agentPush(await seal("later"))
+    await expect(pull()).resolves.toMatchObject({ merged: 0 })
+  })
 })
