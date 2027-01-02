@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep to-do changes while lists refresh",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Save the latest text you entered",
+          "description": "To-dos, edits, comments, and links you enter while a list is reloading now appear right away and save with your latest text."
+        }
+      ]
+    }
+  ]
+}
