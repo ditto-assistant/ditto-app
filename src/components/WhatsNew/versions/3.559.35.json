@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find your agents more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show your agents in pickers",
+          "description": "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats."
+        }
+      ]
+    }
+  ]
+}

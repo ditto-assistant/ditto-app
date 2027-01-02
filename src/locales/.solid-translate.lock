@@ -99981,6 +99981,54 @@
     "Keep agent name suggestions current": {
       "hash": "b0069d39208814a6",
       "source": "Keep agent name suggestions current"
+    },
+    "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly.": {
+      "source": "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly.",
+      "hash": "b191e9311df9ea4d"
+    },
+    "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations.": {
+      "source": "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations.",
+      "hash": "997cb2efc1477f2b"
+    },
+    "Keep recovery actions easy to use": {
+      "source": "Keep recovery actions easy to use",
+      "hash": "2ace01b8ad245e34"
+    },
+    "Keep recovery buttons at their intended size": {
+      "source": "Keep recovery buttons at their intended size",
+      "hash": "f56dc5f8ee4e7022"
+    },
+    "Navigate custom chat sections reliably": {
+      "source": "Navigate custom chat sections reliably",
+      "hash": "96c3e7a16af5ac6d"
+    },
+    "Prevent repeated chat activation from a held key": {
+      "source": "Prevent repeated chat activation from a held key",
+      "hash": "650718bbc41b257d"
+    },
+    "Restore archived agents right away": {
+      "source": "Restore archived agents right away",
+      "hash": "cdf559888678817e"
+    },
+    "Show unarchived agents in the sidebar": {
+      "source": "Show unarchived agents in the sidebar",
+      "hash": "ffb60018d1db87f4"
+    },
+    "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload.": {
+      "source": "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload.",
+      "hash": "4c54116635f3b1bc"
+    },
+    "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats.": {
+      "hash": "f9b317172cd145e1",
+      "source": "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats."
+    },
+    "Find your agents more easily": {
+      "hash": "963daf300137ea5c",
+      "source": "Find your agents more easily"
+    },
+    "Show your agents in pickers": {
+      "hash": "8c464a4cffb86929",
+      "source": "Show your agents in pickers"
     }
   }
 }
