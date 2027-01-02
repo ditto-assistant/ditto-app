@@ -788,3 +788,63 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Boat host load variance**: `bx_sanh3zg3` load average moved from `1.48` during the paired baseline to `2.70` during the AFTER run; both runs stayed well within normal noise and confirmed no measurable win from deferring `lockAppRootForModal()`.
+
+
+---
+
+## Run 16 (2026-12-31)
+
+- **Environment**: Boat sandbox `bx_ycdt875q` (`ditto-build-peyton-large-b76748`, `large`, 8 vCPU / 16 GB, AMD EPYC), Chromium headless via Playwright, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts` (`1440x900` desktop viewport, Flag OFF).
+
+### Baseline Numbers (Initial Run and Paired A/B Baseline, 3-run medians)
+
+| Flow | Initial Baseline | Paired A/B Baseline (load avg 3.69) | Long tasks (>50 ms) | Long task max (ms) | Input delay p95 (ms) | Scroll jank (>32 ms / >50 ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| New-agent button | 313.74 (range 281.86 to 374.41) | 345.48 (range 298.74 to 371.47) | 2 | 119 (range 111 to 139) | n/a | n/a |
+| Agent switching | 286.82 (range 268.28 to 287.63) | 237.10 (range 228.59 to 263.28) | 1 | 138 (range 135 to 153) | n/a | n/a |
+| Thread open (`sim-history-long`) | 468.89 (range 395.00 to 479.54) | 441.24 (range 387.08 to 484.27) | 2 | 290 (range 226 to 295) | n/a | n/a |
+| Scroll in long thread (6 DOM rows) | n/a | n/a | 0 | 0 | n/a | 0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes) | p50 18.6, p95 49.0, max 58.4 | p50 20.7, p95 39.7, max 58.5 | 1 | 52 (range 0 to 65) | 0.9 (range 0.7 to 0.9) | n/a |
+
+### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF, Paired A/B)
+
+| View | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | DOM mutations (idle 2.5s) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chat (initial) | n/a | 0 | 0 | 9 | 3 / 0 | 39.0 | 3822 |
+| Code | 111 | 0 | 0 | 9 | 3 / 0 | 41.1 | 4725 |
+| Chat (from Code) | 146 | 1 | 98 | 9 | 4 / 0 | 51.1 | 6293 |
+| Settings | 476 | 2 | 75 | 6 | 2 / 0 | 43.2 | 5542 |
+| Chat (return) | 77 | 0 | 0 | 6 | 2 / 0 | 49.3 | 5907 |
+
+### Hotspot Profiled (CDP CPU + Performance.getMetrics, 4x CPU throttle)
+
+- **Target**: `threadOpen` (`sim-history-long`, `468.89 ms` initial / `441.24 ms` paired baseline median, `2` long tasks, max `290 ms`, total `423 ms`).
+- **CDP profile finding**: During `threadOpen` (`492 ms` profiled run, `RecalcStyleCount=15`, `RecalcStyleDuration=83.9 ms`, `LayoutCount=5`), the top non-devtools application frames were `publishComposerGrowth` (`28.8 ms`, already covered by open PR `#6745`), DOM `remove` (`26.3 ms`), `readChatScroll` (`23.6 ms`), and `watchScroller` in `src/lib/chat/farRows.ts` (`14.6 ms` self time).
+- **Root cause**: Although `#6201` deferred `scroller.clientWidth` in `watchScroller`, a later commit (`#6519`, row parking) introduced `let checkedAt = scroller.scrollTop` right beneath it. Reading `scroller.scrollTop` synchronously when the first chat message row mounts forced a style recalculation and layout mid-mount, and `onScroll` also read `scroller.scrollTop` on every scroll event even when `watch.parked.size === 0`.
+
+### Experiment 16 (Kept)
+
+- **Change**: In `src/lib/chat/farRows.ts`, initialize `let checkedAt: number | null = null` in `watchScroller` so mounting the first row performs zero synchronous `scroller.scrollTop` reads, and short-circuit `onScroll` before reading `scroller.scrollTop` whenever `watch.parked.size === 0`. Updated `src/lib/chat/farRows.test.ts` to assert zero synchronous `scroller.clientWidth` and `scroller.scrollTop` reads on mount and on scroll while no rows are parked.
+- **Re-measure (Paired A/B AFTER on same `bx_ycdt875q` sandbox, load avg 2.43, 3-run medians)**:
+  - Thread open (`sim-history-long`): click-to-visible `441.24 ms` -> `407.49 ms` (range `402.14` to `444.43 ms`, `-33.75 ms` / `-7.6%`), long task max `290 ms` -> `249 ms` (`-41 ms` / `-14.1%`), long task total `423 ms` -> `387 ms` (`-36 ms` / `-8.5%`).
+  - New-agent button: click-to-visible `345.48 ms` -> `300.20 ms` (range `298.91` to `310.42 ms`, `-45.28 ms` / `-13.1%`), long task max `119 ms` -> `111 ms` (`-6.7%`), long task total `205 ms` -> `186 ms` (`-9.3%`).
+  - Agent switching: click-to-visible `237.10 ms` -> `245.28 ms` (within noise; range `239.13` to `246.55 ms`), long task max `138 ms` -> `141 ms`.
+  - Scroll in long thread (6 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `20.7 ms` -> `20.2 ms`, p95 `39.7 ms` -> `43.3 ms` (initial baseline `49.0 ms`), max `58.5 ms` -> `53.8 ms` (`-8.0%`), `1` long task (max `53 ms`).
+  - Desktop Hidden-Views Audit (`1440x900`, Flag OFF): `Code` `111 ms` -> `107 ms`, `Chat (from Code)` `146 ms` -> `158 ms` (`1` LT, `107 ms`), `Settings` `476 ms` -> `567 ms` (max LT `75 ms` -> `50 ms`, `-33.3%`), `Chat (return)` `77 ms` -> `60 ms` (`-22.1%`).
+- **Validation (Boat `bx_ycdt875q`)**:
+  - `bunx vitest run src/lib/chat/farRows.test.ts` (19/19 passed)
+  - `bun run format:check` (passed on 7,519 files)
+  - `bunx oxlint -c .oxlintrc.json --deny-warnings src/lib/chat/farRows.ts src/lib/chat/farRows.test.ts` (0 warnings, 0 errors)
+  - `bun run typecheck` (passed)
+  - `bun run build:simulator` (passed)
+- **Decision**: **Kept**. Eliminates the synchronous `scroller.scrollTop` forced layout regression on chat row mount and skips scroll-handler layout reads when no rows are parked, improving `threadOpen` (`-7.6%` click-to-visible, `-14.1%` max long task) and `newAgentButton` (`-13.1%` click-to-visible) with zero visual or behavioral change.
+- **Next hypotheses**:
+  1. **Desktop `Settings` open (`476 to 567 ms`) and `Chat (from Code)` DOM growth (`3,822` -> `6,302` nodes)**: Profile `Settings` mount and `Code -> Chat` DOM node retention once open perf PRs (`#7122`, `#6929`, `#6745`) land.
+  2. **12 desktop background controllers (`src/desktop/Desktop*Controller.tsx`)**: Coalesce independent 30s `setInterval` heartbeat/reconnect timers or pause non-essential polling when `document.visibilityState === "hidden"`.
+
+### Limitations / Not Measured in Run 16
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.

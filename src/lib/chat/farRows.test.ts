@@ -159,17 +159,28 @@ describe("skipRowWhenFar", () => {
     vi.useRealTimers()
   })
 
-  it("does not read scroller.clientWidth synchronously on mount", () => {
+  it("does not read scroller.clientWidth or scroller.scrollTop synchronously on mount", () => {
     const { scroller, rows } = feed(1)
-    let reads = 0
+    let widthReads = 0
+    let scrollTopReads = 0
     Object.defineProperty(scroller, "clientWidth", {
       get: () => {
-        reads += 1
+        widthReads += 1
         return 800
       },
     })
+    Object.defineProperty(scroller, "scrollTop", {
+      get: () => {
+        scrollTopReads += 1
+        return 0
+      },
+    })
     skipRowWhenFar(rows[0])
-    expect(reads).toBe(0)
+    expect(widthReads).toBe(0)
+    expect(scrollTopReads).toBe(0)
+    // Scrolls while no rows are parked should also skip scrollTop reads.
+    scroller.dispatchEvent(new Event("scroll"))
+    expect(scrollTopReads).toBe(0)
   })
 
   it("does nothing outside a chat scroller or without browser support", () => {

@@ -192,14 +192,19 @@ function wakeInView(watch: Watch, scroller: Element) {
 }
 
 function watchScroller(scroller: Element): Watch {
-  // Defer reading scroller.clientWidth until the first ResizeObserver callback
-  // so mounting the first message row does not force a synchronous layout.
+  // Defer reading scroller.clientWidth and scroller.scrollTop until needed so
+  // mounting the first message row does not force a synchronous layout.
   let width: number | null = null
-  let checkedAt = scroller.scrollTop
+  let checkedAt: number | null = null
   const onScroll = () => {
-    if (Math.abs(scroller.scrollTop - checkedAt) < JUMP_PX) return
-    checkedAt = scroller.scrollTop
-    if (watch.parked.size > 0) wakeInView(watch, scroller)
+    if (watch.parked.size === 0) {
+      checkedAt = null
+      return
+    }
+    const top = scroller.scrollTop
+    if (checkedAt !== null && Math.abs(top - checkedAt) < JUMP_PX) return
+    checkedAt = top
+    wakeInView(watch, scroller)
   }
   const onUse = (event: Event) => {
     if (!(event.target instanceof Element)) return
