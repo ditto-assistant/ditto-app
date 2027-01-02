@@ -10,7 +10,7 @@ import { SkillImportPanel } from "./SkillImportPanel"
 import type { SkillImportSeed } from "./skillImport"
 import { useStartGuide } from "./startGuide"
 import { toolActionTitle } from "@/components/recipes/stepDescription"
-import { AlertTriangle, CalendarClock, ChevronRight } from "lucide-solid"
+import { AlertTriangle, CalendarClock } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
@@ -2179,50 +2179,51 @@ const AutomationRow: Component<{
             a().status === "draft" ? props.onConfigure() : props.onOpen()
           }
         >
-          <div class="workflow-directory-title flex items-center gap-2">
+          <div class="workflow-directory-title">
             <CalendarClock size={15} class="text-muted-foreground" />
-            <span class="truncate font-medium">{name()}</span>
-            <Show when={a().status === "draft"}>
-              <DraftChip />
-            </Show>
-            <Show when={isArchived()}>
-              <ArchivedChip />
-            </Show>
-            <Show when={completedByLimit()}>
-              <span class="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                <T>Completed</T>
-              </span>
-            </Show>
-            <StructureChip
-              steps={
-                a().executionMode === "recipe"
-                  ? props.recipe?.steps.length
-                  : // A goal or a script on its own is one step.
-                    1
-              }
-            />
-            <Show when={needsApproval(runState())}>
-              <NeedsApprovalChip count={runState().pendingActions} />
-            </Show>
-            {/* A system pause names its reason; the plain chip is for a pause the
-                owner chose. Showing both would say "paused" twice. */}
-            <WorkflowAttentionChip automation={a()} />
-            <Show
-              when={
-                a().status !== "draft" &&
-                !isArchived() &&
-                !completedByLimit() &&
-                !a().enabled &&
-                !attentionFor(a())
-              }
-            >
-              <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                <Show when={isOneTimeDone(a())} fallback={<T>paused</T>}>
-                  <T>Finished</T>
-                </Show>
-              </span>
-            </Show>
-            <ChevronRight size={14} class="text-muted-foreground" />
+            <div class="workflow-directory-name">
+              <span class="font-medium">{name()}</span>
+              <Show when={a().status === "draft"}>
+                <DraftChip />
+              </Show>
+              <Show when={isArchived()}>
+                <ArchivedChip />
+              </Show>
+              <Show when={completedByLimit()}>
+                <span class="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  <T>Completed</T>
+                </span>
+              </Show>
+              <StructureChip
+                steps={
+                  a().executionMode === "recipe"
+                    ? props.recipe?.steps.length
+                    : // A goal or a script on its own is one step.
+                      1
+                }
+              />
+              <Show when={needsApproval(runState())}>
+                <NeedsApprovalChip count={runState().pendingActions} />
+              </Show>
+              {/* A system pause names its reason; the plain chip is for a pause the
+                  owner chose. Showing both would say "paused" twice. */}
+              <WorkflowAttentionChip automation={a()} />
+              <Show
+                when={
+                  a().status !== "draft" &&
+                  !isArchived() &&
+                  !completedByLimit() &&
+                  !a().enabled &&
+                  !attentionFor(a())
+                }
+              >
+                <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                  <Show when={isOneTimeDone(a())} fallback={<T>paused</T>}>
+                    <T>Finished</T>
+                  </Show>
+                </span>
+              </Show>
+            </div>
           </div>
           <Show when={a().description || a().goal}>
             <p class="workflow-directory-purpose text-sm text-muted-foreground">
@@ -2377,37 +2378,38 @@ const RecipeRow: Component<{
             r().status === "draft" ? props.onConfigure() : props.onOpen()
           }
         >
-          <div class="workflow-directory-title flex items-center gap-2">
+          <div class="workflow-directory-title">
             <CalendarClock size={15} class="text-muted-foreground" />
-            <span class="truncate font-medium">{name()}</span>
-            <Show when={r().status === "draft"}>
-              <DraftChip />
-            </Show>
-            <Show when={isArchived()}>
-              <ArchivedChip />
-            </Show>
-            <StructureChip steps={r().steps.length} />
-            <Show when={needsApproval(recipeRunState())}>
-              <NeedsApprovalChip count={recipeRunState().pendingActions} />
-            </Show>
-            <ChevronRight size={14} class="text-muted-foreground" />
+            <div class="workflow-directory-name">
+              <span class="font-medium">{name()}</span>
+              <Show when={r().status === "draft"}>
+                <DraftChip />
+              </Show>
+              <Show when={isArchived()}>
+                <ArchivedChip />
+              </Show>
+              <StructureChip steps={r().steps.length} />
+              <Show when={needsApproval(recipeRunState())}>
+                <NeedsApprovalChip count={recipeRunState().pendingActions} />
+              </Show>
+            </div>
           </div>
           <Show when={r().description}>
             <p class="workflow-directory-purpose text-sm text-muted-foreground">
               {r().description}
             </p>
           </Show>
-          <p class="mt-0.5 text-xs text-muted-foreground">
-            {isArchived() ? (
-              <T>Archived</T>
-            ) : r().status === "draft" ? (
-              <T>Continue editing</T>
-            ) : (
-              <>
-                <T>Runs when you start it</T>
-              </>
-            )}
-          </p>
+          {/* An archived workflow already says so beside its name. */}
+          <Show when={!isArchived()}>
+            <p class="mt-0.5 text-xs text-muted-foreground">
+              <Show
+                when={r().status === "draft"}
+                fallback={<T>Runs when you start it</T>}
+              >
+                <T>Continue editing</T>
+              </Show>
+            </p>
+          </Show>
         </button>
         <Show when={r().status !== "draft" && recipeRunState().status}>
           <LastRunLine state={recipeRunState()} onOpenRun={props.onOpen} />
