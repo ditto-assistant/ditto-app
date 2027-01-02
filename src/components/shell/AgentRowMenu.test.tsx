@@ -10,6 +10,7 @@ import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
+import type { EditingLoad } from "@/hooks/useThreads"
 import {
   closeMoveAgentModal,
   moveAgentTarget,
@@ -22,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   registerThreadMetadata: vi.fn(),
   setEditingSession: vi.fn(),
   openEditor: vi.fn(),
+  closeEditor: vi.fn(),
+  editingLoad: null as EditingLoad | null,
   openNewChat: vi.fn(),
   activeGraphHooks: vi.fn(),
   surfaceHooks: vi.fn(),
@@ -57,13 +60,23 @@ vi.mock("@/hooks/useThreads", () => ({
     updateThread: vi.fn(),
     pinWriteSequence: () => 0,
     registerThreadMetadata: mocks.registerThreadMetadata,
-    setEditingSession: mocks.setEditingSession,
+    setEditingSession: (next: unknown) => {
+      mocks.editingLoad = null
+      mocks.setEditingSession(next)
+    },
+    editingLoad: () => mocks.editingLoad,
+    setEditingLoad: (load: EditingLoad | null) => {
+      mocks.editingLoad = load
+    },
     captureThreadWriteScope: () => undefined,
   }),
 }))
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "newThread" },
-  useModal: () => ({ createOpenHandler: () => mocks.openEditor }),
+  useModal: () => ({
+    createOpenHandler: () => mocks.openEditor,
+    createCloseHandler: () => mocks.closeEditor,
+  }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
@@ -112,6 +125,7 @@ function renderMenu(ui: () => ReturnType<typeof AgentRowMenu> | unknown) {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  mocks.editingLoad = null
 })
 
 describe("AgentRowMenu", () => {
@@ -238,9 +252,12 @@ describe("AgentRowMenu", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit agent" }))
     flush()
 
-    await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(mocks.setEditingSession).toHaveBeenLastCalledWith(session)
+    )
+    expect(mocks.openEditor).toHaveBeenCalledOnce()
+    expect(mocks.closeEditor).not.toHaveBeenCalled()
     expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(session)
-    expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
     expect(mocks.fetchSession.mock.calls[0]?.[0]).toContain("research-main")
     expect(mocks.fetchSession.mock.calls[0]?.[0]).toContain("kg=graph-a")
   })
@@ -279,7 +296,61 @@ describe("AgentRowMenu", () => {
     resolveFetch(session)
     await Promise.resolve()
     await Promise.resolve()
-    expect(mocks.openEditor).not.toHaveBeenCalled()
+    expect(mocks.closeEditor).toHaveBeenCalledOnce()
+    expect(mocks.setEditingSession).not.toHaveBeenCalledWith(session)
+  })
+
+  const startEditing = () => {
+    renderMenu(() => (
+      <AgentRowMenu
+        agentId="research"
+        agentName="Research"
+        mainThreadId="research-main"
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Agent actions for Research" })
+    )
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit agent" }))
+    flush()
+  }
+
+  it("opens the editor before the agent has loaded, and retries in it (DITTO-5379)", async () => {
+    mocks.fetchSession.mockRejectedValueOnce(new Error("offline"))
+    startEditing()
+    expect(mocks.openEditor).toHaveBeenCalledOnce()
+    expect(mocks.editingLoad).toMatchObject({ failed: false })
+
+    await waitFor(() =>
+      expect(mocks.editingLoad).toMatchObject({ failed: true })
+    )
+    mocks.fetchSession.mockResolvedValue(session)
+    mocks.editingLoad!.retry()
+    expect(mocks.editingLoad).toMatchObject({ failed: false })
+    await waitFor(() =>
+      expect(mocks.setEditingSession).toHaveBeenLastCalledWith(session)
+    )
+    expect(mocks.openEditor).toHaveBeenCalledOnce()
+    expect(mocks.closeEditor).not.toHaveBeenCalled()
+  })
+
+  it("leaves the window to a form that took it over while the agent loaded", async () => {
+    let answer!: (value: unknown) => void
+    mocks.fetchSession.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    startEditing()
+    const load = mocks.editingLoad!
+    mocks.editingLoad = null // New agent was opened.
+    answer(session)
+    await Promise.resolve()
+    await Promise.resolve()
+    load.cancel()
+    expect(mocks.setEditingSession).not.toHaveBeenCalledWith(session)
+    expect(mocks.closeEditor).not.toHaveBeenCalled()
   })
 
   it("offers Move to another Space for custom agents when writable, hides it for main/space-main and read-only spaces", async () => {

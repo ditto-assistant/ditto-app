@@ -172,6 +172,13 @@ export type ThreadWriteScope = {
   patch: (sessionId: string, patch: Partial<Session>) => boolean
 }
 
+/** An editor window that is open before the agent it edits has loaded. */
+export interface EditingLoad {
+  failed: boolean
+  retry: () => void
+  cancel: () => void
+}
+
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
   setActiveThreadId: (
@@ -189,7 +196,11 @@ interface ThreadContextType {
     }
   ) => void
   editingSession: Accessor<Session | null>
+  /** Also ends a load shown with `setEditingLoad`. */
   setEditingSession: (session: Session | null) => void
+  /** The agent the open editor window waits for, if it is still loading. */
+  editingLoad: Accessor<EditingLoad | null>
+  setEditingLoad: (load: EditingLoad | null) => void
   sessions: Accessor<Session[]>
   isLocallyArchived: (id: string) => boolean
   /** Query has no data yet (disabled or first load) */
@@ -335,7 +346,13 @@ export function ThreadProvider(props: {
   const [activeThreadId, setActiveThreadIdSignal] = createSignal<string | null>(
     null
   )
-  const [editingSession, setEditingSession] = createSignal<Session | null>(null)
+  const [editingSession, setLoadedEditingSession] =
+    createSignal<Session | null>(null)
+  const [editingLoad, setEditingLoad] = createSignal<EditingLoad | null>(null)
+  const setEditingSession = (session: Session | null) => {
+    setEditingLoad(null)
+    setLoadedEditingSession(session)
+  }
   const [registeredSessions, setRegisteredSessions] = createSignal<Session[]>(
     []
   )
@@ -2681,6 +2698,8 @@ export function ThreadProvider(props: {
         setActiveThreadId,
         editingSession,
         setEditingSession,
+        editingLoad,
+        setEditingLoad,
         sessions: sortedSessions,
         isLocallyArchived: (id) => localArchives().has(id),
         isPending: () =>
