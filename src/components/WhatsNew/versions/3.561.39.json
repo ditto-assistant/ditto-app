@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable chat actions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent accidental actions on double-click",
+          "description": "A second click on Send no longer stops a reply or toggles Live mode, and double-clicking a delete action no longer confirms it. Question card receipts also now identify the agent."
+        }
+      ]
+    }
+  ]
+}
