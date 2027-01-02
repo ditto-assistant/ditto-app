@@ -3,7 +3,8 @@ import {
   clearPendingFilePreviewReturnFocusOrigin,
   rememberFilePreviewReturnFocusOrigin,
 } from "@/components/files/filePreviewFocusReturn"
-import { queryData } from "@/lib/queryData"
+import { createPressGuard } from "@/lib/pressGuard"
+import { latestQueryData, queryData } from "@/lib/queryData"
 import { uploadFile } from "@/api/userContent"
 import {
   type Accessor,
@@ -205,6 +206,10 @@ interface FilesDirectory {
   storageDetail: Accessor<string>
   storageStatus: Accessor<string>
   createPending: Accessor<boolean>
+  /** True while a list that was read before is read again, not a later page. */
+  listRefetching: Accessor<boolean>
+  /** True once the list on show is the newest answer, with none on its way. */
+  listCurrent: Accessor<boolean>
   showList: () => void
   showCreate: () => void
   selectCategory: (category: FileCategory) => void
@@ -563,6 +568,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   })
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
+  const createGuard = createPressGuard()
   const uploadAudioArtifact = useUploadSpaceAudioArtifact()
   const recentFiles = createMemo(() => {
     recentRevision()
@@ -1048,8 +1054,16 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       : sortArtifacts(matchingArtifacts, sort())
   }
 
+  // The last answer, while a newer one is on its way: waiting for that one here
+  // would hold back the sign that the list is being read (`listRefetching`).
   const ownFolders = createMemo((): OwnFolder[] =>
-    category() === "folders" ? countOwnFolders(fetchedArtifacts()) : []
+    category() === "folders" && !artifactsQuery.isPending
+      ? countOwnFolders(
+          (latestQueryData(artifactsQuery)?.pages ?? []).flatMap(
+            (page) => page.items
+          )
+        )
+      : []
   )
 
   const isLibraryListing = (): boolean =>
@@ -1682,40 +1696,51 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     const kgID = activeGraphKgID()
     if (!uid || kgID === undefined) return
-    // Project opens and document creation compete for the same preview.
-    // Let a later navigation win without cancelling the creation itself.
-    invalidateProjectOpen()
-    const revision = projectOpenRevision
-    const surface = mainSurface()
-    const folder = ownFolder()
-    const artifact = await createArtifact.mutate({
-      agentId: "main",
-      kg: kgID,
-      title: kind === "spreadsheet" ? "Untitled.xlsx" : "Untitled document",
-      path:
-        kind === "spreadsheet"
-          ? workbookPath(folder)
-          : pathInFolder(folder, `Untitled document ${newDocumentPathId()}.md`),
-      artifactType: "markdown",
-      ...(kind === "spreadsheet"
-        ? {
-            metadata: {
-              workbookFormat: "xlsx",
-              workbookFilename: "Untitled.xlsx",
-            },
-          }
-        : {}),
-      fileType: "md",
-      contentType: "text/markdown",
-      content: "",
-    })
-    if (
-      revision === projectOpenRevision &&
-      user()?.uid === uid &&
-      activeGraphKgID() === kgID &&
-      mainSurface() === surface
-    )
-      openArtifact(artifact, undefined, true)
+    // A double-click presses the menu item twice before the menu closes. A
+    // document and a spreadsheet are separate requests: the newer one opens.
+    const press = kind ?? "document"
+    if (!createGuard.take(press)) return
+    try {
+      // Project opens and document creation compete for the same preview.
+      // Let a later navigation win without cancelling the creation itself.
+      invalidateProjectOpen()
+      const revision = projectOpenRevision
+      const surface = mainSurface()
+      const folder = ownFolder()
+      const artifact = await createArtifact.mutate({
+        agentId: "main",
+        kg: kgID,
+        title: kind === "spreadsheet" ? "Untitled.xlsx" : "Untitled document",
+        path:
+          kind === "spreadsheet"
+            ? workbookPath(folder)
+            : pathInFolder(
+                folder,
+                `Untitled document ${newDocumentPathId()}.md`
+              ),
+        artifactType: "markdown",
+        ...(kind === "spreadsheet"
+          ? {
+              metadata: {
+                workbookFormat: "xlsx",
+                workbookFilename: "Untitled.xlsx",
+              },
+            }
+          : {}),
+        fileType: "md",
+        contentType: "text/markdown",
+        content: "",
+      })
+      if (
+        revision === projectOpenRevision &&
+        user()?.uid === uid &&
+        activeGraphKgID() === kgID &&
+        mainSurface() === surface
+      )
+        openArtifact(artifact, undefined, true)
+    } finally {
+      createGuard.release(press)
+    }
   }
 
   const uploadFiles = async (files: FileList | null): Promise<void> => {
@@ -2060,6 +2085,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         storageDetail,
         storageStatus,
         createPending: () => createArtifact.isPending,
+        listRefetching: () =>
+          artifactsQuery.isFetching && !artifactsQuery.isFetchingNextPage,
+        listCurrent: () =>
+          artifactsQuery.isSuccess &&
+          !artifactsQuery.isFetching &&
+          !artifactsQuery.isStale,
         showList,
         showCreate,
         selectCategory,
