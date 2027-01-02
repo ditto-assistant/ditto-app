@@ -22,6 +22,34 @@ export const mayBeWorkbookRecord = (artifact: WorkbookRecord): boolean =>
     (/\.xlsx$/i.test(artifact.title ?? "") ||
       (artifact.path ?? "").startsWith("workbooks/")))
 
+/** The text every saved spreadsheet starts with, up to its cells. */
+const RECORD_START =
+  /^# [^\n]*\n\n(?:\[workbook-source\]: https?:\/\/\S+\n\n)?Excel workbook\. Download: (https?:\/\/\S+)\n\n```json\n\{/
+
+/**
+ * Whether a file that was read in full is a Library spreadsheet. A copy has no
+ * metadata, so its text has to prove it: the exact record a save writes, with
+ * nothing added after the cells, or no text yet.
+ */
+export const isWorkbookRecord = (
+  artifact: WorkbookRecord,
+  content: string | undefined,
+  truncated = false
+): boolean => {
+  if (artifact.metadata?.workbookFormat === "xlsx") return true
+  if (content === undefined || !mayBeWorkbookRecord(artifact)) return false
+  if (content === "")
+    return (
+      !truncated &&
+      /\.xlsx$/i.test(artifact.title ?? "") &&
+      /^workbooks\/|\.xlsx\.md$/i.test(artifact.path ?? "")
+    )
+  return (
+    RECORD_START.test(content) &&
+    (truncated || content.trimEnd().endsWith("\n```"))
+  )
+}
+
 /** The uploaded .xlsx behind a workbook record, or "" when it has none yet. */
 export const workbookSourceURL = (
   content: string | undefined,
@@ -32,4 +60,6 @@ export const workbookSourceURL = (
   ) ||
   (typeof metadata?.workbookFileURL === "string"
     ? safeBrowserURL(metadata.workbookFileURL)
-    : "")
+    : "") ||
+  // A copy of an uploaded .xlsx that was never edited names it only here.
+  safeBrowserURL(content?.match(RECORD_START)?.[1])
