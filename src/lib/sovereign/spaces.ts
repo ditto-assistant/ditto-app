@@ -30,14 +30,17 @@ import {
   sign,
   wireBytes,
 } from "./crypto"
-import { returnedAgents } from "./agentChains"
 import {
   newSenderState,
   SyncError,
   type VerifiedRoster,
   verifyRoster,
 } from "./dse1"
-import { type SovereignDeviceStore, storeEpochKey } from "./opfsStore"
+import {
+  type SovereignDeviceStore,
+  storeEpochKey,
+  type VaultState,
+} from "./opfsStore"
 import {
   pullAndMerge,
   pushMemories,
@@ -148,8 +151,9 @@ export async function startSovereignSpace(
       ns,
       info?.value
     )
-    // The owner's other devices can't work out which space this is.
-    if (!known)
+    // The owner's other devices can't work out which space this is. One that is
+    // stopped can't be written yet: the owner first removes the agent there.
+    if (!known && !isSpaceStopped(await ctx.store.loadState(ctx.uid), ns))
       await pushMemories({
         ...ctx,
         ops: [
@@ -179,8 +183,11 @@ export async function openSpace(
   /** See `readStopped` in `pullAndMerge`. */
   options: { removingAgent?: boolean } = {}
 ) {
+  // One answer for both: two could differ, and hide what the pull found.
+  const trusted = await trustedKeybag(ctx)
   await pullAndMerge({
     ...ctx,
+    keybag: trusted.keybag,
     ...(options.removingAgent && {
       readStopped: (ns, { namespaces }) => namespaces[ctx.kgId] === ns,
     }),
@@ -188,7 +195,6 @@ export async function openSpace(
   const state = await ctx.store.loadState(ctx.uid)
   const namespaceId = state.namespaces[ctx.kgId]
   if (!namespaceId) return null
-  const trusted = await trustedKeybag(ctx)
   const held = state.epochs[namespaceId]
   if (!held) throw new VaultError("unknown_space")
   const agents = await verifiedAgents(
@@ -199,9 +205,14 @@ export async function openSpace(
     held.epoch
   )
   const chains = state.agentChains?.[namespaceId]
-  const returned = chains ? returnedAgents(chains, agents) : []
+  const returned = chains?.stopped
+    ? agents.filter((agent) => chains.ended.includes(agent.agentId))
+    : []
   return { ...trusted, state, namespaceId, held, agents, returned }
 }
+
+const isSpaceStopped = (state: VaultState, namespaceId: string) =>
+  state.agentChains?.[namespaceId]?.stopped !== undefined
 
 async function currentSpace(
   ctx: SpaceContext,
@@ -216,8 +227,8 @@ async function currentSpace(
 export async function listSpaceAgents(
   ctx: SpaceContext
 ): Promise<SpaceAgent[]> {
-  const { agents } = await currentSpace(ctx)
-  return agents.filter((agent) => agent.active)
+  const { agents, returned } = await currentSpace(ctx)
+  return agents.filter((agent) => agent.active || returned.includes(agent))
 }
 
 export interface AgentApproval {
@@ -234,7 +245,8 @@ export async function approveSpaceAgent(
   const agent = await decodeConnectCode(connectCode)
   if (!agent) throw new VaultError("bad_connect_code")
   const space = await currentSpace(ctx)
-  if (space.returned.length) throw new SyncError("ERR_SYNC_AGENT_RETURNED")
+  if (isSpaceStopped(space.state, space.namespaceId))
+    throw new SyncError("ERR_SYNC_AGENT_RETURNED")
   const approval = {
     agent,
     checkCode: await agentCheckCode({
@@ -282,7 +294,12 @@ export async function removeSpaceAgent(
   agentId: string
 ): Promise<{ epoch: number }> {
   const space = await currentSpace(ctx, { removingAgent: true })
-  if (!space.agents.some((agent) => agent.active && agent.agentId === agentId))
+  // The relay may say that one it hid something of has no access any more.
+  if (
+    ![...space.agents.filter((agent) => agent.active), ...space.returned].some(
+      (agent) => agent.agentId === agentId
+    )
+  )
     return { epoch: space.held.epoch }
   // Saved before the relay is asked: if its answer is lost, the next write still
   // sends what a device restored later needs.

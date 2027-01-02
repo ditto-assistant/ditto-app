@@ -61,11 +61,7 @@ import {
   verifiedSpaceInfo,
   withAgents,
 } from "./agents"
-import {
-  countAgentEnvelope,
-  loadAgentChains,
-  returnedAgents,
-} from "./agentChains"
+import { countAgentEnvelope, isStopped, loadAgentChains } from "./agentChains"
 import { signMpcEnroll } from "./deviceProof"
 import {
   namespaceId as deriveNamespaceId,
@@ -1155,18 +1151,20 @@ export async function pullAndMerge(input: {
       const newest = Math.max(...perNs.keys())
       let agents = spaceAgents.get(ns) ?? []
       const chains = loadAgentChains(state, ns, newest, agents)
-      const returned = returnedAgents(chains, agents)
-      if (returned.length) {
+      const stopped = isStopped(chains, newest, agents)
+      if (stopped) {
         // Only this space stops, until its owner removes the agent.
         if (!input.readStopped?.(ns, state)) {
           state.agentChains = {
             ...state.agentChains,
-            [ns]: { ...chains, stopped: true },
+            [ns]: { ...chains, stopped: newest },
           }
           continue
         }
         agents = agents.map((agent) =>
-          returned.includes(agent) ? { ...agent, active: false } : agent
+          chains.ended.includes(agent.agentId)
+            ? { ...agent, active: false }
+            : agent
         )
       }
       recordAgentWatermarks(state, ns, agents)
@@ -1258,7 +1256,7 @@ export async function pullAndMerge(input: {
           ended: [...new Set(chains.ended)],
           cursor: after,
           finishedEpoch: newest,
-          stopped: false,
+          stopped: stopped ? newest : undefined,
         },
       }
       state.receivers = Object.fromEntries(receivers)
@@ -1617,6 +1615,8 @@ export async function rotateNamespace(input: {
     )
     input.committed?.()
     if (!state.pendingSnapshots.includes(ns)) state.pendingSnapshots.push(ns)
+    // No agent that the relay hid something of has this key.
+    delete state.agentChains?.[ns]?.stopped
     await input.store.saveState(uid, state)
     // Optional follow-ups: the rotation is already durable here.
     let mpcError: unknown
@@ -1669,8 +1669,8 @@ export async function revokeDeviceAndRotate(input: {
 
   // Catch up first: the snapshot published after rotation should hold
   // everything this device can read, and the epoch numbers must be current.
-  await pullAndMerge({ ...input, readStopped: () => true })
   const keybag = await input.transport.keybag()
+  await pullAndMerge({ ...input, keybag, readStopped: () => true })
   const roster = await verifyRoster(
     keybag.roster,
     fromB64(device.identityPub),

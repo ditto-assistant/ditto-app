@@ -42,12 +42,17 @@ export function loadAgentChains(
   }
 }
 
-/** Agents that have access again although their envelopes were skipped. */
-export const returnedAgents = (
+/**
+ * Whether an agent has access again although its envelopes were skipped. Once
+ * noticed, that holds until the next epoch, whatever the relay says by then.
+ */
+export const isStopped = (
   chains: AgentChains,
+  epoch: number,
   agents: readonly SpaceAgent[]
 ) =>
-  agents.filter((agent) => agent.active && chains.ended.includes(agent.agentId))
+  chains.stopped === epoch ||
+  agents.some((agent) => agent.active && chains.ended.includes(agent.agentId))
 
 /** Counts an envelope whose agent signature was checked. */
 export function countAgentEnvelope(

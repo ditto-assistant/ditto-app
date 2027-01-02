@@ -111,7 +111,7 @@ export function useSovereignSpace(appID: Accessor<string>) {
           ready: true,
           memories: memories.sort((a, b) => b.updatedAt - a.updatedAt),
           agents: agents
-            .filter((agent) => agent.active)
+            .filter((agent) => agent.active || returned.includes(agent))
             .map((agent) => ({
               agentId: agent.agentId,
               returned: returned.includes(agent),

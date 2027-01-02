@@ -1370,4 +1370,98 @@ describe("what the relay says beside an envelope", () => {
     })
     expect(await values(setup, reader)).toMatchObject({ a: { id: "a" } })
   })
+
+  /** A space that stopped on the reader, which knows both of its names. */
+  async function withStopped() {
+    const setup = await withReader()
+    const { relay, pull, transport, reader, space } = setup
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("hidden"))
+    await rotate(setup)
+    await pull({ ...transport, keybag: withoutGrant(setup, 2) })
+    await pull()
+    expect(await stopped(setup)).toBe(true)
+    const { agentId } = setup.agent.keys
+    return { ...setup, agentId, here: { ...space, store: reader } }
+  }
+
+  it("cannot make a stopped space look healthy, or its agent removed", async () => {
+    const setup = await withStopped()
+    const { here, transport, agentId, grant } = setup
+    // The agent's approval comes and goes between two answers.
+    let answers = 0
+    const hide = withoutGrant(setup, 2)
+    const twoFaced = (first: number) => ({
+      ...here,
+      transport: {
+        ...transport,
+        keybag: () => (answers++ % 2 === first ? transport.keybag() : hide()),
+      },
+    })
+    for (const first of [0, 1]) {
+      const ctx = twoFaced(first)
+      answers = 0
+      expect((await openSpace(ctx))!.returned).toMatchObject([{ agentId }])
+      answers = 0
+      const other = await encodeConnectCode((await newAgent()).keys)
+      await expect(approveSpaceAgent(ctx, other)).rejects.toMatchObject({
+        code: "ERR_SYNC_AGENT_RETURNED",
+      })
+    }
+    answers = 0
+    expect((await removeSpaceAgent(twoFaced(1), agentId)).epoch).toBe(3)
+    expect(grant().epoch).toBe(2)
+    expect(await stopped(setup)).toBe(false)
+  })
+
+  it("stays stopped when removing the agent or a device fails", async () => {
+    const setup = await withStopped()
+    const { here, transport, agentId, pull, reader } = setup
+    const write = { ...here, ops: [{ id: "x", value: { n: 1 } }] }
+    const refused = { code: "ERR_SYNC_AGENT_RETURNED" }
+    const offline = {
+      ...transport,
+      rotate: () => Promise.reject(new Error("offline")),
+    }
+    await expect(
+      removeSpaceAgent({ ...here, transport: offline }, agentId)
+    ).rejects.toThrow("rotation_incomplete")
+    await expect(pushMemories(write)).rejects.toMatchObject(refused)
+    await removeSpaceAgent(here, deviceIdFromBytes(randomBytes(16)))
+    await expect(pushMemories(write)).rejects.toMatchObject(refused)
+    await expect(
+      revokeDeviceAndRotate({
+        uid,
+        transport,
+        store: reader,
+        targetDeviceId: deviceIdFromBytes(randomBytes(16)),
+      })
+    ).rejects.toThrow("unknown_device")
+    await expect(pushMemories(write)).rejects.toMatchObject(refused)
+
+    await removeSpaceAgent(here, agentId)
+    await pushMemories(write)
+    await pull()
+    expect(await values(setup, reader)).toMatchObject({ x: { n: 1 } })
+  })
+
+  it("goes on once another device removed the agent", async () => {
+    const setup = await withStopped()
+    await removeSpaceAgent(setup.space, setup.agentId)
+    await setup.pull()
+    expect(await stopped(setup)).toBe(false)
+    expect((await openSpace(setup.here))!.returned).toEqual([])
+  })
+
+  it("can name a stopped space whose name never arrived", async () => {
+    const setup = await withStopped()
+    const { reader, here, agentId } = setup
+    await reader.saveState(uid, {
+      ...(await reader.loadState(uid)),
+      namespaces: {},
+    })
+    await reader.writeMemories(uid, [])
+    await startSovereignSpace(here, factor)
+    expect((await openSpace(here))!.returned).toMatchObject([{ agentId }])
+  })
 })
