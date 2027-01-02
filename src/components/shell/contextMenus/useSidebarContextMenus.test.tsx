@@ -349,6 +349,31 @@ describe("useSidebarContextMenus", () => {
     }
   }
 
+  it.each([
+    ["other-space-agent-btn", "agent-other-space", "Research Bot · -space"],
+    ["agent-btn", "agent-alpha", "Research Bot"],
+  ])(
+    "confirms Mark all read with the menu name for %s",
+    async (id, agentId, name) => {
+      const { toast } = await import("@/lib/toast")
+      renderHarness()
+      fireEvent.contextMenu(screen.getByTestId(id), {
+        clientX: 40,
+        clientY: 160,
+      })
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Mark all read" }))
+      flush()
+      expect(markAllSidebarRead).toHaveBeenCalledWith({
+        scope: "agent",
+        agentId,
+      })
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(`Marked ${name} as read`)
+      )
+    }
+  )
+
   it("marks a connector provider read from the Slack sidebar item context menu", () => {
     renderHarness()
     fireEvent.contextMenu(screen.getByTestId("slack-btn"), {

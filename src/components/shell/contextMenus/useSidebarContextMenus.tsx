@@ -958,7 +958,7 @@ export function useSidebarContextMenus() {
               onSelect: () =>
                 runMarkAllRead(
                   { scope: "agent", agentId },
-                  t(msg("Marked {{name}} as read"), { name })
+                  t(msg("Marked {{name}} as read"), { name: displayName })
                 ),
             },
           ]
