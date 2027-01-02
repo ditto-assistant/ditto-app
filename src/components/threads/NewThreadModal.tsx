@@ -75,7 +75,9 @@ import { getComprehensivePairDetails } from "@/api/kg"
 import {
   attachedMemoryName,
   memoryTitle,
+  memoryWhen,
   memoryWords,
+  namesLookAlike,
 } from "@/components/threads/attachedMemoryName"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
@@ -507,6 +509,15 @@ function ThreadEditor() {
     [memoryName(item), memoryNames()[item.referenceId]?.when]
       .filter(Boolean)
       .join(" · ")
+  // The date, when another attached memory goes by the same name.
+  const memoryDate = (item: ThoughtTrainSeedItem) =>
+    memories().some(
+      (other) =>
+        other.referenceId !== item.referenceId &&
+        namesLookAlike(memoryName(other), memoryName(item))
+    )
+      ? memoryNames()[item.referenceId]?.when
+      : undefined
   // Attached memories show their saved label until this answers, or if it
   // can't.
   const nameMemories = async (
@@ -520,18 +531,18 @@ function ThreadEditor() {
     }).catch(() => undefined)
     if (disposed || !details?.ok) return
     const found = Object.entries(details.ok)
-      .map(
-        ([id, detail]) =>
-          [
-            id,
-            {
-              name: attachedMemoryName(detail),
-              when: detail.timestampFormatted,
-            },
-          ] as const
-      )
-      .filter(([, { name }]) => name)
-    setMemoryNames((prev) => ({ ...prev, ...Object.fromEntries(found) }))
+    setMemoryNames((prev) => ({
+      ...prev,
+      ...Object.fromEntries(
+        found.map(([id, detail]) => [
+          id,
+          {
+            name: attachedMemoryName(detail) || prev[id]?.name || "",
+            when: memoryWhen(detail) || prev[id]?.when || "",
+          },
+        ])
+      ),
+    }))
   }
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0
@@ -1711,7 +1722,7 @@ function ThreadEditor() {
     const detail = search.pairDetails[m.id]
     const name = {
       name: attachedMemoryName(detail, m, contextQuery()),
-      when: detail?.timestampFormatted ?? "",
+      when: memoryWhen(detail, m),
     }
     setMemoryNames((prev) => ({ ...prev, [m.id]: name }))
     setMemories((prev) =>
@@ -2382,11 +2393,17 @@ function ThreadEditor() {
                       {(item, i) => (
                         <span class="flex max-w-full items-center gap-1 px-2 py-0.5 bg-accent text-accent-foreground border border-border rounded-full text-xs font-medium sm:max-w-80">
                           <Brain class="h-2.5 w-2.5 flex-shrink-0" />
-                          <span
-                            class="min-w-0 truncate"
-                            title={memoryTooltip(item)}
-                          >
-                            {memoryName(item)}
+                          <span class="min-w-0" title={memoryTooltip(item)}>
+                            <span class="block truncate">
+                              {memoryName(item)}
+                            </span>
+                            <Show when={memoryDate(item)}>
+                              {(date) => (
+                                <span class="block truncate text-[10px] text-muted-foreground">
+                                  {date()}
+                                </span>
+                              )}
+                            </Show>
                           </span>
                           <button
                             type="button"
@@ -2398,7 +2415,9 @@ function ThreadEditor() {
                             }}
                             class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
                             aria-label={t(msg("Remove memory {{label}}"), {
-                              label: memoryName(item),
+                              label: memoryDate(item)
+                                ? memoryTooltip(item)
+                                : memoryName(item),
                             })}
                           >
                             <X class="h-3 w-3" />
@@ -2678,8 +2697,10 @@ function ThreadEditor() {
                                                   <T>
                                                     Memory from{" "}
                                                     <Var>
-                                                      {detail()
-                                                        ?.timestampFormatted ||
+                                                      {memoryWhen(
+                                                        detail(),
+                                                        m
+                                                      ) ||
                                                         t(msg("unknown date"))}
                                                     </Var>
                                                   </T>
@@ -2706,7 +2727,7 @@ function ThreadEditor() {
                                           </p>
                                         </Show>
                                         <p class="text-[10px] text-muted-foreground/60 mt-0.5">
-                                          {detail()?.timestampFormatted || ""}
+                                          {memoryWhen(detail(), m)}
                                         </p>
                                       </button>
                                     )
