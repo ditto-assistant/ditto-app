@@ -100821,6 +100821,18 @@
     "When a renamed or moved file changes position in the Library, the list now scrolls to keep that file in view.": {
       "hash": "e5a08e8250774831",
       "source": "When a renamed or moved file changes position in the Library, the list now scrolls to keep that file in view."
+    },
+    "In Customize Agent, selecting an option that’s already checked no longer replaces your agent’s automatically generated avatar.": {
+      "hash": "a842324d42ad5986",
+      "source": "In Customize Agent, selecting an option that’s already checked no longer replaces your agent’s automatically generated avatar."
+    },
+    "Keep your agent’s automatic avatar": {
+      "hash": "5ecf3a4462a7a77b",
+      "source": "Keep your agent’s automatic avatar"
+    },
+    "Preserve the avatar when reselecting an option": {
+      "hash": "644e145374a8f568",
+      "source": "Preserve the avatar when reselecting an option"
     }
   }
 }

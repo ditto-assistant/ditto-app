@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your agent’s automatic avatar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve the avatar when reselecting an option",
+          "description": "In Customize Agent, selecting an option that’s already checked no longer replaces your agent’s automatically generated avatar."
+        }
+      ]
+    }
+  ]
+}
