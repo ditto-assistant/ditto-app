@@ -135,6 +135,34 @@ describe("AgentMemoryView", () => {
     }
   )
 
+  it("wraps long topic labels and descriptions in memory search", async () => {
+    const style = document.createElement("style")
+    style.textContent = readFileSync(
+      "src/components/memories/agentMemory/AgentMemory.css",
+      "utf8"
+    )
+    document.head.append(style)
+    try {
+      const name = "Solar" + "W".repeat(72)
+      const description = "https://example.com/" + "w".repeat(80)
+      overview = {
+        ...overview,
+        topics: [{ ...solar, name, description }, tariffs, warranty],
+      }
+      mountView()
+      fireEvent.input(await screen.findByRole("searchbox"), {
+        target: { value: "Solar" },
+      })
+      const chip = await screen.findByRole("button", { name })
+      expect.soft(getComputedStyle(chip).overflowWrap).toBe("anywhere")
+      fireEvent.click(chip)
+      const text = await screen.findByText(description)
+      expect(getComputedStyle(text).overflowWrap).toBe("anywhere")
+    } finally {
+      style.remove()
+    }
+  })
+
   it("blocks only repeated Enter outside composition on memory navigation buttons", async () => {
     mountView()
     mount(() => <AgentMemoryRow agentId="a" onOpen={() => {}} />)
