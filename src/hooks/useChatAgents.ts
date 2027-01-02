@@ -224,28 +224,28 @@ export function useArtifactOwnerAgents(
             return null
           }
         }
-        const resolved: (ChatAgent | null)[] = []
-        for (let i = 0; i < ids.length; i += 4) {
-          signal.throwIfAborted()
-          resolved.push(...(await Promise.all(ids.slice(i, i + 4).map(lookup))))
-        }
-        const found = resolved.filter(
-          (agent): agent is ChatAgent => agent !== null
-        )
-        if (!options.includeDeleted || found.length === ids.length) return found
-        const foundIds = new Set(found.map((agent) => agent.id))
-        try {
-          const deleted = await fetchDittoAPIOrThrow(
-            () => agentsUrl(kgID, false, "deleted"),
-            ChatAgentsResponseSchema
-          )
-          found.push(
-            ...deleted.agents.filter(
-              (agent) => ids.includes(agent.id) && !foundIds.has(agent.id)
+        const found: ChatAgent[] = []
+        // One read answers for every deleted owner, so it goes first and the
+        // single-owner reads are left with the rest.
+        if (options.includeDeleted) {
+          try {
+            const deleted = await fetchDittoAPIOrThrow(
+              () => agentsUrl(kgID, false, "deleted"),
+              ChatAgentsResponseSchema
             )
-          )
-        } catch (error) {
-          if (options.rejectLookupErrors) throw error
+            found.push(
+              ...deleted.agents.filter((agent) => ids.includes(agent.id))
+            )
+          } catch (error) {
+            if (options.rejectLookupErrors) throw error
+          }
+        }
+        const foundIds = new Set(found.map((agent) => agent.id))
+        const rest = ids.filter((id) => !foundIds.has(id))
+        for (let i = 0; i < rest.length; i += 4) {
+          signal.throwIfAborted()
+          const resolved = await Promise.all(rest.slice(i, i + 4).map(lookup))
+          found.push(...resolved.filter((agent) => agent !== null))
         }
         return found
       },

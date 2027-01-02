@@ -80,6 +80,24 @@ export const simulatorNotificationSeed = (): SimulatorNotification[] => {
       },
     },
     {
+      // Its agent was deleted: the row must keep the agent's old name.
+      id: "sim-notif-turn-deleted-agent",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "where could we hold the offsite?",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-deleted-agent",
+      agentId: "sim-deleted-agent",
+      kgId: "",
+      readAt: "",
+      createdAt: at(1.2),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
       // A reply in ANOTHER space: opening it from Personal Space must switch
       // to Research first, or the request waits for a graph never selected.
       id: "sim-notif-turn-research",
