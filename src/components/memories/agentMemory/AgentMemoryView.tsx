@@ -258,6 +258,7 @@ export default function AgentMemoryView(props: {
             aria-label={
               props.expanded ? t(msg("Exit full view")) : t(msg("Expand"))
             }
+            onKeyDown={preventRepeatedEnter}
             onClick={() => props.onToggleExpanded?.()}
           >
             {props.expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -572,6 +573,7 @@ function GroupMap(props: {
                     top: `${point().y - r()}px`,
                     "--agent-memory-dot": `${r() * 2}px`,
                   }}
+                  onKeyDown={preventRepeatedEnter}
                   onClick={() => props.onSelect(item.id)}
                 >
                   <i aria-hidden="true" />
@@ -623,7 +625,7 @@ function MemoryItems(props: { memories: AgentMemoryItem[] }) {
         {(memory) => (
           <li>
             <details>
-              <summary>
+              <summary onKeyDown={preventRepeatedEnter}>
                 <span>{memory.title}</span>
                 <Show when={memory.private}>
                   <span class="agent-memory__private">
