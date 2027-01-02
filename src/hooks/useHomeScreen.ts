@@ -40,6 +40,8 @@ export interface FilesRouteState {
   category: FileCategory
   artifactId: string | null
   ownerAgentId: string | null
+  /** One of the person's own folders, open on the Folders tab. */
+  folder?: string | null
 }
 export const [filesRouteState, setFilesRouteState] =
   createSignal<FilesRouteState>({

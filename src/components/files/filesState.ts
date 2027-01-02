@@ -11,6 +11,7 @@ import {
   isImageArtifact,
   isVideoArtifact,
 } from "@/lib/artifactTypes"
+import { fileFolder } from "@/lib/filePreferences"
 
 // Reuse the locale comparator: constructing it for every sort comparison is
 // expensive when the account has many agent and artifact owners.
@@ -307,6 +308,38 @@ export function isLegacyAppArtifact(artifact: AgentArtifact): boolean {
     artifact.fileType.toLowerCase() === "html" ||
     artifact.contentType.toLowerCase().startsWith("text/html")
   )
+}
+
+/** A file outside a project's code. Bookmarks aren't files. */
+export function isLooseFile(artifact: AgentArtifact): boolean {
+  return (
+    !projectDirForArtifact(artifact) && artifactMatchesCategory(artifact, "all")
+  )
+}
+
+/** One of the person's own folders, on the Folders tab. */
+export type OwnFolder = { path: string; count: number }
+
+/** A file that puts its folder in "Your folders". Old apps are in Projects. */
+export function isOwnFolderFile(artifact: AgentArtifact): boolean {
+  return (
+    isLooseFile(artifact) &&
+    !isLegacyAppArtifact(artifact) &&
+    fileFolder(artifact) !== ""
+  )
+}
+
+/** Folders are only a part of each file's path, so the files name them. */
+export function countOwnFolders(artifacts: AgentArtifact[]): OwnFolder[] {
+  const counts = new Map<string, number>()
+  for (const artifact of artifacts) {
+    if (!isOwnFolderFile(artifact)) continue
+    const path = fileFolder(artifact)
+    counts.set(path, (counts.get(path) ?? 0) + 1)
+  }
+  return [...counts]
+    .map(([path, count]) => ({ path, count }))
+    .sort((left, right) => left.path.localeCompare(right.path))
 }
 
 export function artifactMatchesSource(

@@ -474,59 +474,64 @@ export function FileLibraryToolbar(props: {
   return (
     <div class="file-library-toolbar">
       <div class="file-library-filters">
-        <Popover gutter={6} placement="bottom-start">
-          <PopoverTrigger
-            class="file-toolbar-button file-toolbar-folder"
-            aria-label="Filter by folder"
-            aria-pressed={directory.folderFilter() !== null ? "true" : "false"}
-            title={
-              directory.folderFilter() === null
-                ? "All folders"
-                : directory.folderFilter() || "Top level"
-            }
-          >
-            <BrandIcon name="folder" />
-            <span>
-              {directory.folderFilter() === null
-                ? "All folders"
-                : directory.folderFilter() || "Top level"}
-            </span>
-            <BrandIcon name="down" />
-          </PopoverTrigger>
-          <PopoverPortal>
-            <PopoverContent class="file-toolbar-menu floating-menu portal-scope">
-              <strong>Folder</strong>
-              <button
-                type="button"
-                aria-pressed={
-                  directory.folderFilter() === null ? "true" : "false"
-                }
-                onClick={() => directory.selectFolderFilter(null)}
-              >
-                All folders
-                <Show when={directory.folderFilter() === null}>
-                  <BrandIcon name="check" />
-                </Show>
-              </button>
-              <For each={directory.folderOptions()}>
-                {(folder) => (
-                  <button
-                    type="button"
-                    aria-pressed={
-                      directory.folderFilter() === folder ? "true" : "false"
-                    }
-                    onClick={() => directory.selectFolderFilter(folder)}
-                  >
-                    <span>{folder || "Top level"}</span>
-                    <Show when={directory.folderFilter() === folder}>
-                      <BrandIcon name="check" />
-                    </Show>
-                  </button>
-                )}
-              </For>
-            </PopoverContent>
-          </PopoverPortal>
-        </Popover>
+        {/* Inside one of your folders, the folder is already chosen. */}
+        <Show when={directory.ownFolder() === null}>
+          <Popover gutter={6} placement="bottom-start">
+            <PopoverTrigger
+              class="file-toolbar-button file-toolbar-folder"
+              aria-label="Filter by folder"
+              aria-pressed={
+                directory.folderFilter() !== null ? "true" : "false"
+              }
+              title={
+                directory.folderFilter() === null
+                  ? "All folders"
+                  : directory.folderFilter() || "Top level"
+              }
+            >
+              <BrandIcon name="folder" />
+              <span>
+                {directory.folderFilter() === null
+                  ? "All folders"
+                  : directory.folderFilter() || "Top level"}
+              </span>
+              <BrandIcon name="down" />
+            </PopoverTrigger>
+            <PopoverPortal>
+              <PopoverContent class="file-toolbar-menu floating-menu portal-scope">
+                <strong>Folder</strong>
+                <button
+                  type="button"
+                  aria-pressed={
+                    directory.folderFilter() === null ? "true" : "false"
+                  }
+                  onClick={() => directory.selectFolderFilter(null)}
+                >
+                  All folders
+                  <Show when={directory.folderFilter() === null}>
+                    <BrandIcon name="check" />
+                  </Show>
+                </button>
+                <For each={directory.folderOptions()}>
+                  {(folder) => (
+                    <button
+                      type="button"
+                      aria-pressed={
+                        directory.folderFilter() === folder ? "true" : "false"
+                      }
+                      onClick={() => directory.selectFolderFilter(folder)}
+                    >
+                      <span>{folder || "Top level"}</span>
+                      <Show when={directory.folderFilter() === folder}>
+                        <BrandIcon name="check" />
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </PopoverContent>
+            </PopoverPortal>
+          </Popover>
+        </Show>
         <button
           type="button"
           class="file-toolbar-button file-toolbar-starred"
@@ -573,7 +578,8 @@ export function FileLibraryToolbar(props: {
             directory.query().trim() ||
             directory.agentFilter() !== null ||
             directory.sourceFilter() !== "all" ||
-            directory.folderFilter() !== null
+            (directory.folderFilter() !== null &&
+              directory.ownFolder() === null)
           }
         >
           <button

@@ -709,3 +709,15 @@ it("canonicalizes the same graph without prompting a dirty editor", async () => 
     unregister()
   }
 })
+
+it("keeps the open Library folder in the address until it is left (DITTO-5359)", async () => {
+  mount("/files/folders?folder=Work%2F2026&graph=team-a")
+  await waitFor(() => expect(filesRouteState().folder).toBe("Work/2026"))
+  const folder = () => new URLSearchParams(window.location.search).get("folder")
+  expect(folder()).toBe("Work/2026")
+  fireEvent.click(screen.getByText("Open image"))
+  await waitFor(() => expect(window.location.pathname).toBe("/files/images"))
+  expect(folder()).toBeNull()
+  window.history.back()
+  await waitFor(() => expect(filesRouteState().folder).toBe("Work/2026"))
+})

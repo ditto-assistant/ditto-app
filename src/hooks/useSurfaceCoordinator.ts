@@ -444,6 +444,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
           category: view.filesCategory ?? "recents",
           artifactId: view.artifactId ?? null,
           ownerAgentId: view.ownerAgentId ?? null,
+          ...(view.filesFolder ? { folder: view.filesFolder } : {}),
         })
         openFiles()
         setFilesMemoryView("closed")
