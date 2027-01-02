@@ -99829,6 +99829,30 @@
     "Settings pages now align their content with the page title, making it easier to scan from one page to another. Model preferences and workflows also follow the same layout.": {
       "hash": "8c7c0dbc07cde461",
       "source": "Settings pages now align their content with the page title, making it easier to scan from one page to another. Model preferences and workflows also follow the same layout."
+    },
+    "After you delete a project's last to-do, the board now returns to All projects instead of keeping the project filter active. Choosing New project also starts with an empty project key.": {
+      "hash": "3e9af20ecc57b3a0",
+      "source": "After you delete a project's last to-do, the board now returns to All projects instead of keeping the project filter active. Choosing New project also starts with an empty project key."
+    },
+    "Clearer message actions": {
+      "hash": "ac7571f090b9a715",
+      "source": "Clearer message actions"
+    },
+    "Hear a translated name for message actions": {
+      "hash": "11abc41d53567e28",
+      "source": "Hear a translated name for message actions"
+    },
+    "Keep your to-do board in sync": {
+      "hash": "9707cfb5f9ca6522",
+      "source": "Keep your to-do board in sync"
+    },
+    "Return to all projects when a project has no to-dos": {
+      "hash": "85b37dd5dc1efef4",
+      "source": "Return to all projects when a project has no to-dos"
+    },
+    "Screen readers now announce message action groups in your selected language, making the available actions easier to understand.": {
+      "hash": "dfc04324bd0e4343",
+      "source": "Screen readers now announce message action groups in your selected language, making the available actions easier to understand."
     }
   }
 }

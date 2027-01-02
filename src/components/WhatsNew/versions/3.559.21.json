@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer message actions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear a translated name for message actions",
+          "description": "Screen readers now announce message action groups in your selected language, making the available actions easier to understand."
+        }
+      ]
+    }
+  ]
+}
