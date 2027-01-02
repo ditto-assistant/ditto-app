@@ -289,7 +289,12 @@ function BookmarkContent(props: { row: BookmarkRow; deleted?: boolean }) {
         </Show>
       </span>
       <span class="library-row-activity">
-        {[props.row.from, when()].filter(Boolean).join(" · ")}
+        <Show when={props.row.from}>
+          <span class="library-bookmark-from">{props.row.from}</span>
+        </Show>
+        <span class="library-bookmark-when">
+          {props.row.from ? ` · ${when()}` : when()}
+        </span>
       </span>
     </>
   )

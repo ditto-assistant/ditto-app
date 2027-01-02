@@ -44,6 +44,12 @@
   gap: 6px;
   min-width: 0;
 }
+.library-file-controls {
+  display: contents;
+}
+.library-file-controls[data-hidden] {
+  visibility: hidden;
+}
 .library .library-icon-button,
 .library .file-filter-trigger.library-icon-button {
   display: inline-grid;
@@ -489,6 +495,24 @@
   height: 17px;
 }
 /* ── Bookmarks ──────────────────────────────────────────────────────── */
+.library-bookmark {
+  /* One button, and a chat's name beside the time. */
+  --app-library-activity-width: 200px;
+  --app-library-actions-width: 46px;
+}
+/* A long name shortens; the time always shows. */
+.library-bookmark .library-row-activity {
+  display: flex;
+}
+.library-bookmark-from {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.library-bookmark-when {
+  flex: 0 0 auto;
+  white-space: pre;
+}
 .library-bookmark > .library-row-main {
   padding-block: 10px;
 }
