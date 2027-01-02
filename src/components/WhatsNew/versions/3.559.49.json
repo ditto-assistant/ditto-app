@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See focus clearly in Settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep a visible focus frame on choices",
+          "description": "Keyboard focus is now visible around choice buttons in Settings. On touch screens, fields show a single focus outline instead of a second line inside the border."
+        }
+      ]
+    }
+  ]
+}
