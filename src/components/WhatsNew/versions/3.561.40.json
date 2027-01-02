@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in public profile settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return keyboard focus after retrying",
+          "description": "If your public profile fails to load, retrying now returns keyboard focus to the retry button or the profile form when it becomes available, so you can continue without losing your place."
+        }
+      ]
+    }
+  ]
+}
