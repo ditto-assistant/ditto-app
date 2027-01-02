@@ -41,7 +41,11 @@ import { z } from "zod"
 import type { User } from "firebase/auth"
 import { getToken } from "@/api/auth"
 import { getActiveAuth } from "@/lib/firebase"
-import { requireAccount, requireCurrentAccount } from "@/lib/principalGate"
+import {
+  AccountTransitionPendingError,
+  requireAccount,
+  requireCurrentAccount,
+} from "@/lib/principalGate"
 import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import {
@@ -1100,12 +1104,19 @@ export function createChatSocketClient(
    * once it commits. Ask again with the SAME commandID until it settles.
    */
   async function commandOverRESTUntilSettled(
-    command: ChatCommandRequest
+    command: ChatCommandRequest,
+    maybeSent: boolean
   ): Promise<ChatSocketEvent> {
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await commandOverREST(command)
       } catch (error) {
+        // Refused here, but an earlier try may have reached the server.
+        if (
+          error instanceof AccountTransitionPendingError &&
+          (maybeSent || attempt > 0)
+        )
+          throw new ChatSocketUnavailableError("Chat command outcome unknown")
         if (
           !isCommandInProgress(error) ||
           attempt >= CHAT_COMMAND_IN_PROGRESS_RETRIES ||
@@ -1700,8 +1711,10 @@ export function createChatSocketClient(
         commandID: input.commandID || newChatCommandID(),
       }
       const localCommand = musicCommand(command, options.userID)
+      let maybeSent = false
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         try {
+          maybeSent = true
           return await commandOverSocket(localCommand)
         } catch (error) {
           if (
@@ -1717,7 +1730,7 @@ export function createChatSocketClient(
       }
       // Same commandID throughout: a retry of command_in_progress asks about
       // this very command, never submits a new one.
-      return commandOverRESTUntilSettled(localCommand)
+      return commandOverRESTUntilSettled(localCommand, maybeSent)
     },
     enqueue(topic, input) {
       return sendFrame({
@@ -2042,6 +2055,7 @@ export async function enqueueChatMessageREST(
     // signed-in uid, send none.
     const url = agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner)
     const token = await getToken(user)
+    if (token.err instanceof AccountTransitionPendingError) throw token.err
     const senderUid = token.ok?.userID
     const metadata = withDesktopObsidianMetadata(
       withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),

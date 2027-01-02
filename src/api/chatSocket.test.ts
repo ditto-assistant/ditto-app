@@ -1,3 +1,4 @@
+import { AccountTransitionPendingError } from "@/lib/principalGate"
 import type { User } from "firebase/auth"
 import { getActiveAuth } from "@/lib/firebase"
 import {
@@ -1732,6 +1733,55 @@ describe("createChatSocketClient", () => {
       "open",
       "idle",
     ])
+  })
+})
+
+// The composer gives a message back only when it was never sent.
+describe("a command refused because the account changed", () => {
+  const ready = async () => {
+    vi.useFakeTimers()
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    await flush()
+    return { client, socket: sockets[0] }
+  }
+  const submit = (client: ReturnType<typeof makeClient>["client"]) =>
+    client
+      .executeCommand({
+        name: "turn.submit",
+        target: { graphID: "", threadID: "main" },
+        payload: { content: "hi" },
+      })
+      .catch((error: unknown) => error)
+
+  it("says so when nothing was tried", async () => {
+    const { client, socket } = await ready()
+    socket.readyState = 3
+    mocks.fetchDittoAPIOrThrow.mockRejectedValueOnce(
+      new AccountTransitionPendingError()
+    )
+    expect(await submit(client)).toBeInstanceOf(AccountTransitionPendingError)
+    client.close()
+  })
+
+  it("does not say so after the socket may have carried it", async () => {
+    const { client } = await ready()
+    mocks.fetchDittoAPIOrThrow.mockRejectedValueOnce(
+      new AccountTransitionPendingError()
+    )
+    const outcome = submit(client)
+    await vi.advanceTimersByTimeAsync(10_000)
+    const error = await outcome
+    expect(error).not.toBeInstanceOf(AccountTransitionPendingError)
+    expect(isUnknownCommandOutcome(error)).toBe(true)
+    client.close()
   })
 })
 

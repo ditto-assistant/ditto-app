@@ -1,5 +1,5 @@
 import { flush } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { forgetAccountStorage } from "./accountStorage"
 import {
   clearAllGenUIDrafts,
@@ -161,6 +161,19 @@ describe("gen UI drafts of several accounts", () => {
     // It says it is from an account that is no longer here.
     expect(replyOf("a", "tool-approval:gone:1")).toBeUndefined()
     expect(sessionStorage.getItem(UNOWNED)).toBeNull()
+  })
+
+  it("keeps the old copy when the new one can't be stored", () => {
+    unowned("other")
+    const set = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("full")
+      })
+    settleUnownedGenUIDrafts("a", ["a"])
+    set.mockRestore()
+    expect(sessionStorage.getItem(UNOWNED)).toContain("old")
+    clearAllGenUIDrafts()
   })
 
   it("with more accounts, gives back only those that name theirs", () => {

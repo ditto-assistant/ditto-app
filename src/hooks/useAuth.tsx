@@ -774,8 +774,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
       knownUID ||
       uidForAccount(accountID) ||
       (removingActiveAccount ? (user()?.uid ?? "") : "")
+    // The server refuses a revoked credential. Asking anyway reports it revoked
+    // again, and this device's push token is deleted locally in any case.
+    const revoked = unsavedWork === "keep"
     if (removingActiveAccount) {
-      await unregisterNativeNotifications("while removing account")
+      if (!revoked)
+        await unregisterNativeNotifications("while removing account")
       await logOutNativePurchases("while removing account")
     }
     await resetNativeAuthSession("while removing account")
@@ -792,7 +796,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
         () => attempt === accountTransitionAttempt && stillOriginal(),
         stillOriginal
       )
-      if (!prepared) return
+      // Something newer took over, such as a switch or Firebase clearing the
+      // user itself. A revoked account still has to go.
+      if (!prepared && !revoked) return
     }
     const abortPreparation = abortActiveAuthPreparation
     try {
@@ -919,12 +925,17 @@ export const AuthProvider = (props: AuthProviderProps) => {
    * can no longer reach. Firebase already revokes the session — the app's job
    * is to stop pretending otherwise.
    */
+  // Every request still on its way reports it too. One sign-out is enough, and a
+  // second would stop the first.
+  const endingRevoked = new Set<string>()
   const handleRevokedCredential = (uid: string, error?: unknown) => {
+    if (endingRevoked.has(uid)) return
     const accountID = listAccountSessions().find(
       (account) => account.uid === uid
     )?.id
     const isActiveUser = user()?.uid === uid
     if (!accountID && !isActiveUser) return
+    endingRevoked.add(uid)
     toast.error(
       t(
         isBlockedAccountError(error)
@@ -937,9 +948,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     void (
       // They did not ask to leave, so unsaved files wait for them here. The
       // active account may not have reached the registry yet.
-      endAccount(accountID ?? activeAccountID(), "keep", uid).catch((err) =>
-        console.error("Failed to remove revoked account:", err)
-      )
+      endAccount(accountID ?? activeAccountID(), "keep", uid)
+        .catch((err) => console.error("Failed to remove revoked account:", err))
+        .finally(() => endingRevoked.delete(uid))
     )
   }
 

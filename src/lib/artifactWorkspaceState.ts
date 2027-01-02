@@ -188,7 +188,8 @@ export function writeArtifactWorkspaceStates(
 }
 
 // One key holds every account's places, so the one that left is taken out.
-onAccountStorageForgotten((uid) => {
+onAccountStorageForgotten((uid, unsavedWork) => {
+  if (unsavedWork === "keep") return
   const states = readArtifactWorkspaceStates()
   const own = `${accountKeyPart(uid)}::`
   const kept = Object.entries(states).filter(([key]) => !key.startsWith(own))

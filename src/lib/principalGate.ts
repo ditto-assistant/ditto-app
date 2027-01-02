@@ -14,7 +14,10 @@ import { getActiveAuth } from "./firebase"
  * published account did not change and its principal is that account.
  */
 
-/** Thrown when a held request's account changed before it could run. */
+/**
+ * Thrown when a held request's account changed before it could run. It always
+ * means that nothing was sent: whoever started it may keep what they wrote.
+ */
 export class AccountTransitionPendingError extends DOMException {
   constructor() {
     // Callers already treat an aborted request as a quiet cancellation, and

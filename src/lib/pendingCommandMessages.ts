@@ -95,4 +95,5 @@ export const pendingCommandScopeKey = (
 onAccountStorageForgotten((uid) => {
   for (const scope of [...pendingCommandMessages.keys()])
     if (scope.startsWith(`${uid}\x00`)) pendingCommandMessages.delete(scope)
+  setPendingCommandRevision((revision) => revision + 1)
 })

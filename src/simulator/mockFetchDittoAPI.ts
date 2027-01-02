@@ -1,3 +1,4 @@
+import { AccountTransitionPendingError } from "@/lib/principalGate"
 import { matchesSearchWords } from "@/lib/searchWords"
 import { agentHandoffApprovalRow } from "./agentHandoffFixture"
 import { chatOverflowApprovalRow } from "./chatOverflowFixture"
@@ -232,7 +233,7 @@ export interface FetchDittoAPIOptions {
    * The account a call acts as. With `?simAccounts=1` a call can act as a
    * secondary account; the routes read it from SIMULATOR_UID_HEADER.
    */
-  user?: User
+  user?: User | null
   expectedUserID?: string
 }
 
@@ -10162,6 +10163,8 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       }
     : callerOptions
   try {
+    if (options.user === null)
+      return { err: new AccountTransitionPendingError() }
     const principalUID = options.user?.uid ?? SIMULATOR_USER_ID
     if (options.expectedUserID && principalUID !== options.expectedUserID) {
       const error = new Error("Account scope changed")

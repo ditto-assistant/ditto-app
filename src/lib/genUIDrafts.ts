@@ -157,6 +157,7 @@ const readStoredDrafts = (): Drafts => {
   )
 }
 
+let lastWriteStored = true
 const writeStoredDrafts = (drafts: Drafts): void => {
   // Newest first, then capped: an abandoned card from earlier in the session
   // matters less than the form being typed into right now.
@@ -174,7 +175,9 @@ const writeStoredDrafts = (drafts: Drafts): void => {
     const store = storage()
     if (kept.length === 0) store?.removeItem(STORAGE_KEY)
     else store?.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(kept)))
+    lastWriteStored = true
   } catch {
+    lastWriteStored = false
     // Quota or a blocked store. The in-memory copy still serves this tab, so
     // closing and reopening the modal keeps working; only a reload loses it.
   }
@@ -291,12 +294,6 @@ export function settleUnownedGenUIDrafts(
   accounts: readonly string[]
 ): void {
   const unowned = parseDrafts(readStored(UNOWNED_STORAGE_KEY))
-  try {
-    storage()?.removeItem(UNOWNED_STORAGE_KEY)
-  } catch {
-    return
-  }
-  if (unowned.size === 0) return
   const everyone = [...new Set([uid, ...accounts])].filter(Boolean)
   for (const owner of everyone) {
     updateDrafts(owner, (own) => {
@@ -311,5 +308,13 @@ export function settleUnownedGenUIDrafts(
       }
       return changed
     })
+  }
+  // Only once they are stored under their accounts. Otherwise the next load
+  // tries again.
+  if (!lastWriteStored) return
+  try {
+    storage()?.removeItem(UNOWNED_STORAGE_KEY)
+  } catch {
+    // Nothing else to clear.
   }
 }

@@ -19,7 +19,10 @@ import {
   setCodeThreadAccount,
 } from "./codeThreads"
 import { pendingCrew, stageCrew } from "./crewPlan"
-import { pendingCommandMessages } from "./pendingCommandMessages"
+import {
+  pendingCommandMessages,
+  pendingCommandRevision,
+} from "./pendingCommandMessages"
 import { addRecentRepo, getRecentRepos } from "./recentRepos"
 
 // One id begins with the other.
@@ -46,6 +49,8 @@ describe("stores that hold more than one account", () => {
       [key(LEAVING)]: defaultArtifactWorkspaceState(),
       [key(STAYING)]: defaultArtifactWorkspaceState(),
     })
+    forgetAccountStorage(LEAVING, "keep")
+    expect(Object.keys(readArtifactWorkspaceStates())).toHaveLength(2)
     forgetAccountStorage(LEAVING, "forget")
     expect(Object.keys(readArtifactWorkspaceStates())).toEqual([key(STAYING)])
   })
@@ -106,7 +111,10 @@ describe("stores that hold more than one account", () => {
       pendingCommandMessages.set(`${uid}\x00\x00main`, [])
     }
     const staged = pendingCrew(STAYING)
+    const shown = pendingCommandRevision()
     forgetAccountStorage(LEAVING, "forget")
+    flush()
+    expect(pendingCommandRevision()).not.toBe(shown)
     expect(pendingCrew(LEAVING)).toBeNull()
     expect(pendingCrew(STAYING)).toEqual(staged)
     expect([...pendingCommandMessages.keys()]).toEqual([

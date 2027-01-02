@@ -124,6 +124,7 @@ import {
   reconcileDismissedMentionAtPos,
 } from "@/lib/chat/mentionSearch"
 import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
+import { AccountTransitionPendingError } from "@/lib/principalGate"
 import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import {
   actionDraftRecoveryRevision,
@@ -2341,6 +2342,7 @@ export default function SendMessage(props: SendMessageProps) {
           setImages(restoreAsideList(snapshot.images, images()))
           setDocuments(restoreAsideList(snapshot.documents, documents()))
           setAudios(restoreAsideList(snapshot.audios, audios()))
+          if (snapshot.replyTo && !replyingTo()) setReplyingTo(snapshot.replyTo)
         })
       }
     }
@@ -7111,11 +7113,14 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     const submissionAccountVersion = accountScopedStateVersion()
-    const sameSubmissionAccount = () =>
-      !composerDisposed &&
+    const submissionAccountActive = () =>
       isCurrentPrincipal() &&
       authUser()?.uid === userID &&
       accountScopedStateVersion() === submissionAccountVersion
+    const sameSubmissionAccount = () =>
+      !composerDisposed && submissionAccountActive()
+    // Where this message's draft belongs, once the composer gave it up.
+    let submittedDraftIdentity = ""
     const sameSubmissionScope = () =>
       sameSubmissionAccount() &&
       composerRevisions.sameScope(submissionRevision, observeComposerRevision())
@@ -7850,6 +7855,7 @@ export default function SendMessage(props: SendMessageProps) {
           throw new WorkspaceChangedDuringSubmitError()
         }
 
+        submittedDraftIdentity = actionDraftIdentity()
         if (messageEdit) {
           let result: Awaited<ReturnType<typeof deleteConversation>>
           try {
@@ -7867,6 +7873,12 @@ export default function SendMessage(props: SendMessageProps) {
               { kgID: messageEdit.kgID, sessionID: messageEdit.agentID }
             )
             throw new MessageEditDeletionError(result, originalGone)
+          }
+
+          // The composer is another account's now, and let go of this edit.
+          if (!submissionAccountActive()) {
+            messageEditDeleted = true
+            throw new WorkspaceChangedDuringSubmitError()
           }
 
           // The destructive half happens only after consent and uploads have
@@ -8160,6 +8172,7 @@ export default function SendMessage(props: SendMessageProps) {
             }
             ownedSubmission.revision = submissionRevision
           }
+          submittedDraftIdentity = actionDraftIdentity()
           if (opensCreatedThread)
             createdThreadDraftMove = {
               from: draftScopeBefore,
@@ -8625,6 +8638,28 @@ export default function SendMessage(props: SendMessageProps) {
           promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
         receipt = { status: "completed" }
       } catch (error) {
+        // The account changed after the composer gave the message up, and the
+        // message never left this device: it waits in its chat for the account
+        // that wrote it. One that may have reached the server does not come
+        // back, or it could be sent twice. A card's own answer is not a draft.
+        if (
+          !submissionAccountActive() &&
+          (ownedSubmission.consumed || messageEditDeleted) &&
+          (!ownedSubmission.dispatched ||
+            error instanceof AccountTransitionPendingError) &&
+          !submittedGenUIAction
+        )
+          rememberActionDraftRecovery({
+            identity: submittedDraftIdentity,
+            uid: userID,
+            draft: submittedDraft.messageText,
+            placed: "",
+            images: submittedDraft.images,
+            documents: submittedDraft.documents,
+            audios: submittedDraft.audios,
+            mentions: submittedMentions,
+            replyTo: submittedDraft.replyTo,
+          })
         if (!sameSubmissionAccount())
           return {
             status: "failed",

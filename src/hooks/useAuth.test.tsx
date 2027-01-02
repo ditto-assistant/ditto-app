@@ -121,6 +121,7 @@ const notificationMocks = vi.hoisted(() => ({
 vi.mock("@capacitor/core", () => ({
   Capacitor: {
     isNativePlatform: () => capacitorMocks.isNativePlatform,
+    getPlatform: () => (capacitorMocks.isNativePlatform ? "ios" : "web"),
   },
 }))
 
@@ -132,6 +133,12 @@ vi.mock("@capacitor-firebase/authentication", () => ({
 
 vi.mock("@/api/nativeNotifications", () => ({
   unregisterNativeNotificationDevice: notificationMocks.unregisterDevice,
+}))
+
+const webPushMocks = vi.hoisted(() => ({ supported: false }))
+vi.mock("@/lib/webPush", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/webPush")>()),
+  isWebPushSupported: () => webPushMocks.supported,
 }))
 
 vi.mock("@/lib/deviceId", () => ({
@@ -1715,6 +1722,148 @@ describe("AuthProvider revoked credentials", () => {
         "account-2"
       )
     })
+  })
+
+  describe.each(["native", "installed web app", "web"])("on %s", (platform) => {
+    it.each([
+      ["listed", [{ id: "default", uid: "uid-1", email: null }]],
+      ["not listed yet", []],
+    ])(
+      "signs out once, however often the server refuses (%s)",
+      async (_listed, sessions) => {
+        // The cached token still works here, and the server refuses it.
+        const revoked = {
+          ...(revokedUser("uid-1") as object),
+          uid: "uid-1",
+          email: null,
+          getIdToken: async (force?: boolean) => {
+            if (!force) return "cached"
+            throw Object.assign(new Error("token revoked"), {
+              code: "auth/user-token-expired",
+            })
+          },
+        } as unknown as User
+        capacitorMocks.isNativePlatform = platform === "native"
+        webPushMocks.supported = platform === "installed web app"
+        const { unregisterNativeNotificationDevice } = await vi.importActual<
+          typeof import("@/api/nativeNotifications")
+        >("@/api/nativeNotifications")
+        notificationMocks.unregisterDevice.mockImplementation((async (
+          id: string
+        ) => unregisterNativeNotificationDevice(id)) as never)
+        let calls = 0
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () =>
+            // Stops a runaway loop so that the test can report it.
+            ++calls > 20
+              ? Response.json({})
+              : new Response("{}", { status: 401 })
+          )
+        )
+        firebaseMocks.state.emittedUser = revoked as never
+        firebaseMocks.state.sessions = sessions
+        firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+          firebaseMocks.state.sessions = []
+          firebaseMocks.auth.currentUser = null
+        })
+        // The keyboard is composing when it happens.
+        let composing = false
+        const notWaiting = () => {}
+        let finish = notWaiting
+        const done = registerAccountTransitionParticipant({
+          waitUntilReady: () =>
+            composing
+              ? new Promise<void>((resolve) => (finish = resolve))
+              : Promise.resolve(),
+          ready: () => !composing,
+          isolate: () => () => {},
+        })
+        try {
+          render(() => (
+            <AuthProvider>
+              <CurrentAccount />
+            </AuthProvider>
+          ))
+          await waitFor(() =>
+            expect(screen.getByTestId("current-account")).toHaveTextContent(
+              "uid-1"
+            )
+          )
+          composing = true
+          const refused = () =>
+            fetchWithDittoHeadersForUser(revoked, () => "/api/x")
+          await Promise.all([refused(), refused(), refused()])
+          await revalidateCredential(revoked)
+          // More of them, while it waits for the keyboard.
+          for (let more = 0; more < 2; more++) {
+            await refused()
+            await revalidateCredential(revoked)
+          }
+          await waitFor(() => expect(finish).not.toBe(notWaiting))
+          composing = false
+          finish()
+          await waitFor(() =>
+            expect(firebaseMocks.removeAccountSession).toHaveBeenCalledOnce()
+          )
+          // Its last step.
+          await waitFor(() =>
+            expect(mirrorRemove).toHaveBeenCalledWith("uid-1")
+          )
+          expect(firebaseMocks.removeAccountSession).toHaveBeenCalledOnce()
+          expect(toastMocks.error).toHaveBeenCalledOnce()
+          // Only the five requests above: none with the dead credential after.
+          expect(calls).toBe(5)
+        } finally {
+          done()
+          vi.unstubAllGlobals()
+          webPushMocks.supported = false
+          notificationMocks.unregisterDevice.mockReset()
+          notificationMocks.unregisterDevice.mockResolvedValue(undefined)
+        }
+      }
+    )
+  })
+
+  it("finishes when Firebase clears the user while it waits", async () => {
+    firebaseMocks.state.emittedUser = { uid: "uid-1", email: null }
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "uid-1", email: null },
+    ]
+    const notWaiting = () => {}
+    let finish = notWaiting
+    let composing = false
+    const done = registerAccountTransitionParticipant({
+      waitUntilReady: () =>
+        composing
+          ? new Promise<void>((resolve) => (finish = resolve))
+          : Promise.resolve(),
+      ready: () => !composing,
+      isolate: () => () => {},
+    })
+    try {
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent("uid-1")
+      )
+      composing = true
+      await revalidateCredential(revokedUser("uid-1"))
+      await waitFor(() => expect(finish).not.toBe(notWaiting))
+      firebaseMocks.auth.currentUser = null
+      composing = false
+      finish()
+      await waitFor(() =>
+        expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(
+          "default"
+        )
+      )
+    } finally {
+      done()
+    }
   })
 
   it("clears cached data after removing the last revoked account", async () => {

@@ -146,34 +146,30 @@ export const isAlwaysKept = (key: string): boolean =>
 
 // Accounts whose session ended without them asking, and whose unsaved work waits
 // here. Others leaving, even the last one, must not take it.
-const WAITING = "ditto:unsaved-work-waiting"
-function waitingAccounts(): string[] {
-  try {
-    const uids: unknown = JSON.parse(localStorage.getItem(WAITING) ?? "[]")
-    return Array.isArray(uids)
-      ? uids.filter((uid): uid is string => typeof uid === "string")
-      : []
-  } catch {
-    return []
-  }
-}
+// One key each, so that two tabs never rewrite a shared list.
+const WAITING_PREFIX = "ditto:unsaved-work-waiting:"
 function setWaiting(uid: string, waits: boolean): void {
-  const before = waitingAccounts()
-  if (before.includes(uid) === waits) return
-  const uids = before.filter((other) => other !== uid)
-  if (waits) uids.push(uid)
   try {
-    if (uids.length) localStorage.setItem(WAITING, JSON.stringify(uids))
-    else localStorage.removeItem(WAITING)
+    if (waits) localStorage.setItem(WAITING_PREFIX + uid, "1")
+    else localStorage.removeItem(WAITING_PREFIX + uid)
   } catch {
     // Storage may be blocked; then no work waits in it either.
   }
 }
 
 /** Whether `key` holds unsaved work that waits for its account to return. */
-export const isWaitingWork = (key: string): boolean =>
-  key === WAITING ||
-  waitingAccounts().some((uid) => kindFor(key, uid) === "work")
+export function isWaitingWork(key: string): boolean {
+  if (key.startsWith(WAITING_PREFIX)) return true
+  for (let index = 0; index < localStorage.length; index++) {
+    const other = localStorage.key(index)
+    if (
+      other?.startsWith(WAITING_PREFIX) &&
+      kindFor(key, other.slice(WAITING_PREFIX.length)) === "work"
+    )
+      return true
+  }
+  return false
+}
 
 type ForgottenListener = (uid: string, unsavedWork: UnsavedWork) => void
 const listeners = new Set<ForgottenListener>()
