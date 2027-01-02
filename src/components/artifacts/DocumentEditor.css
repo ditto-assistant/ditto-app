@@ -435,20 +435,62 @@ html
   font-family: "Courier New", monospace;
   opacity: 0.6;
 }
+/* Columns fit their content and keep words whole. A table that is still too
+   wide scrolls sideways in its wrapper (DocumentTableView). */
 html .file-preview .doc-page table {
-  table-layout: fixed;
+  table-layout: auto;
   border-collapse: collapse;
   width: 100%;
   margin-block: 16px;
-  overflow: hidden;
+}
+.doc-page .tableWrapper {
+  margin-block: 16px;
+  overflow-x: auto;
+}
+html .file-preview .doc-page .tableWrapper > table {
+  margin-block: 0;
 }
 html .file-preview .doc-page :is(td, th) {
   position: relative;
   min-width: 48px;
+  /* Only text with no break this long, such as an address, is split. */
+  max-width: 288px;
   border: 1px solid var(--doc-rule);
   padding: 8px 10px;
   vertical-align: top;
   background: transparent;
+  overflow-wrap: break-word;
+}
+/* Fade an edge with more columns past it. Not while the page has the cursor,
+   which could be in the faded part. */
+.doc-page:not(.ProseMirror-focused)
+  .tableWrapper:is([data-scroll-start], [data-scroll-end]) {
+  --table-fade-start: 0px;
+  --table-fade-end: 0px;
+  --table-fade: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--table-fade-start),
+    #000 calc(100% - var(--table-fade-end)),
+    transparent
+  );
+  -webkit-mask-image: var(--table-fade);
+  mask-image: var(--table-fade);
+}
+.doc-page:not(.ProseMirror-focused) .tableWrapper[data-scroll-start] {
+  --table-fade-start: 40px;
+}
+.doc-page:not(.ProseMirror-focused) .tableWrapper[data-scroll-end] {
+  --table-fade-end: 40px;
+}
+/* Paper doesn't scroll. */
+@media print {
+  .doc-page .tableWrapper {
+    overflow: visible;
+  }
+  html .file-preview .doc-page :is(td, th) {
+    overflow-wrap: anywhere;
+  }
 }
 html .file-preview .doc-page th {
   background: color-mix(in srgb, var(--doc-text) 5%, var(--doc-paper));

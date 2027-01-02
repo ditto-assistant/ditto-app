@@ -58,6 +58,10 @@ import {
   replaceImageMarkers,
   usesImageMarkers,
 } from "./documentInlineImages"
+import {
+  DocumentTableView,
+  scrollTableColumnIntoView,
+} from "./documentTableView"
 import { needsRichFormatting } from "./markdownEditorFormatting"
 import {
   type DocumentMarkdownSource,
@@ -193,6 +197,11 @@ function scrollDocumentMatchIntoView(
   if (!scrollOwner || !scrollOwner.clientHeight) return
   const bounds = scrollOwner.getBoundingClientRect()
   const coordinates = editor.view.coordsAtPos(match.from)
+  scrollTableColumnIntoView(
+    editor.view.domAtPos(match.from).node,
+    coordinates.left,
+    editor.view.coordsAtPos(match.to).right
+  )
   const panel = scrollOwner
     .closest(".document-editor")
     ?.querySelector(".doc-search-panel")
@@ -2050,7 +2059,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
       TextAlign.configure({
         types: ["heading", "paragraph", "tableCell", "tableHeader"],
       }),
-      TableKit.configure({ table: { resizable: false } }),
+      TableKit.configure({
+        table: { resizable: false, View: DocumentTableView },
+      }),
       TableRowAlignment,
       TaskList,
       TaskItem.configure({ nested: true }),

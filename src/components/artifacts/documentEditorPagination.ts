@@ -138,6 +138,22 @@ const measureTextLineStarts = (
   return points
 }
 
+/** Lines start in a table's first columns, which must be in view to measure. */
+const withoutSideScroll = <T>(block: HTMLElement, measure: () => T): T => {
+  const scrolled = [
+    block,
+    ...block.querySelectorAll<HTMLElement>(".tableWrapper"),
+  ]
+    .filter((element) => element.scrollLeft)
+    .map((element) => ({ element, left: element.scrollLeft }))
+  for (const { element } of scrolled) element.scrollLeft = 0
+  try {
+    return measure()
+  } finally {
+    for (const { element, left } of scrolled) element.scrollLeft = left
+  }
+}
+
 const sameBreaks = (a: DocumentPageBreak[], b: DocumentPageBreak[]) =>
   a.length === b.length &&
   a.every(
@@ -198,13 +214,15 @@ const readPageBreaks = (view: EditorView): DocumentPageBreak[] => {
       height: rect.height / Math.max(zoom, 0.01),
     }
     if (metric.height > contentHeight)
-      metric.splitPoints = measureTextLineStarts(
-        view,
-        block,
-        rootRect,
-        zoom,
-        borderTop,
-        paddingTop
+      metric.splitPoints = withoutSideScroll(block, () =>
+        measureTextLineStarts(
+          view,
+          block,
+          rootRect,
+          zoom,
+          borderTop,
+          paddingTop
+        )
       )
     metrics.push(metric)
   }
