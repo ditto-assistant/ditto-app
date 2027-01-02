@@ -81,6 +81,32 @@ describe("AgentProjectsDialog", () => {
     expect(allowed(" ", true)).toBe(true)
   })
 
+  it("does not close Projects when held Enter reaches Cancel during retry", async () => {
+    const pending = Promise.withResolvers<{
+      agentId: string
+      kgId: string
+      projects: Project[]
+    }>()
+    api.listAgentProjects
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValueOnce(pending.promise)
+    openDialog(new QueryClient(), vi.fn())
+    const retry = await screen.findByText("Try again")
+    retry.focus()
+    await fireEvent.click(retry)
+    await screen.findByText("Loading projects…")
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    cancel.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(cancel, held)).toBe(false)
+    expect(fireEvent.keyDown(cancel, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(cancel, { ...held, keyCode: 229 })).toBe(true)
+    expect(fireEvent.keyDown(cancel, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(cancel, { key: " " })).toBe(true)
+    pending.resolve({ agentId: "agent-1", kgId: "", projects: [] })
+    await screen.findAllByTestId("agent-project-option")
+  })
+
   it("waits for a real empty catalog after attachments load", async () => {
     const empty = { kgId: "", projects: [] }
     const pending = Promise.withResolvers<typeof empty>()
