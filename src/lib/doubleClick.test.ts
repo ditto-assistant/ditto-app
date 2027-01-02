@@ -253,4 +253,57 @@ describe("guardDoubleClicks", () => {
     two.el.dispatchEvent(clickAt(2_001_100, 2))
     expect(two.pressed).toHaveBeenCalledTimes(1)
   })
+
+  describe("a menu that opens as the mouse goes down", () => {
+    const menuUnderPointer = (attribute = "aria-haspopup") => {
+      const menu = button("Memory")
+      menu.el.setAttribute(attribute, "true")
+      const opened = vi.fn()
+      menu.el.addEventListener("pointerdown", opened)
+      const press = (
+        at: number,
+        { pointerType = "mouse", clientY = 0 } = {}
+      ) => {
+        const event = new MouseEvent("pointerdown", { bubbles: true, clientY })
+        Object.defineProperties(event, {
+          timeStamp: { value: at },
+          pointerType: { value: pointerType },
+        })
+        menu.el.dispatchEvent(event)
+      }
+      return { ...menu, opened, press }
+    }
+
+    it.each(["aria-haspopup", "aria-expanded"])(
+      "stays closed on the second press, and opens on a later one (%s)",
+      (attribute) => {
+        const reply = button("Reply")
+        const { opened, press } = menuUnderPointer(attribute)
+        reply.el.dispatchEvent(clickAt(2_001_000, 1))
+        press(2_001_100)
+        expect(opened).not.toHaveBeenCalled()
+        press(2_001_700)
+        expect(opened).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it("opens on a quick press somewhere else, a tap, or after a key press", () => {
+      const reply = button("Reply")
+      const { opened, press } = menuUnderPointer()
+      reply.el.dispatchEvent(clickAt(2_001_000, 1))
+      press(2_001_100, { clientY: 30 })
+      press(2_001_100, { pointerType: "touch" })
+      expect(opened).toHaveBeenCalledTimes(2)
+      reply.el.dispatchEvent(clickAt(2_002_000, 0))
+      press(2_002_100)
+      expect(opened).toHaveBeenCalledTimes(3)
+    })
+
+    it("takes every press on its own button", () => {
+      const { el, opened, press } = menuUnderPointer()
+      el.dispatchEvent(clickAt(2_001_000, 1))
+      press(2_001_100)
+      expect(opened).toHaveBeenCalledTimes(1)
+    })
+  })
 })

@@ -1,7 +1,18 @@
-import { type ClickMark, isSecondClick, markClick } from "./doubleClick"
+import {
+  type ClickMark,
+  DOUBLE_CLICK_MS,
+  isSecondClick,
+  markClick,
+} from "./doubleClick"
 
 const CONTROLS =
   "button, a[href], summary, [role='button'], [role='link'], [role='menuitem'], [role='option'], [role='tab']"
+
+/** Menus and pickers, which open as the mouse goes down, before any click. */
+const OPENS_ON_PRESS = "[aria-haspopup], [aria-expanded]"
+
+/** About how far browsers let the mouse move within one double-click. */
+const SAME_SPOT_PX = 5
 
 const controlAt = (event: MouseEvent) =>
   event.target instanceof Element
@@ -24,13 +35,33 @@ const controlName = (control: HTMLElement) =>
  * Call once for the page. Returns a function that removes it.
  */
 export function guardDoubleClicks(): () => void {
-  let first: (ClickMark & { control: HTMLElement; name: string }) | null = null
-  const strays = (event: MouseEvent) => {
-    if (!first || event.detail <= first.detail || !isSecondClick(first, event))
-      return false
-    if (event.composedPath().includes(first.control)) return false
+  let first:
+    | (ClickMark & { control: HTMLElement; name: string; x: number; y: number })
+    | null = null
+  const isElsewhere = (event: MouseEvent) => {
+    if (!first || event.composedPath().includes(first.control)) return false
     const control = controlAt(event)
     return !control || controlName(control) !== first.name
+  }
+  const strays = (event: MouseEvent) =>
+    !!first &&
+    event.detail > first.detail &&
+    isSecondClick(first, event) &&
+    isElsewhere(event)
+  const onPointerDown = (event: PointerEvent) => {
+    // The browser hasn't counted this press yet, so go by time and place. Only
+    // for the mouse: menus open on the click of a tap, which may not count up.
+    if (
+      first &&
+      first.detail > 0 &&
+      event.pointerType === "mouse" &&
+      event.timeStamp - first.at < DOUBLE_CLICK_MS &&
+      Math.hypot(event.clientX - first.x, event.clientY - first.y) <=
+        SAME_SPOT_PX &&
+      controlAt(event)?.matches(OPENS_ON_PRESS) &&
+      isElsewhere(event)
+    )
+      event.stopImmediatePropagation()
   }
   const onMouseDown = (event: MouseEvent) => {
     // It must not take focus or select text either.
@@ -45,12 +76,22 @@ export function guardDoubleClicks(): () => void {
     }
     const control = controlAt(event)
     first = control
-      ? { ...markClick(event), control, name: controlName(control) }
+      ? {
+          ...markClick(event),
+          control,
+          name: controlName(control),
+          x: event.clientX,
+          y: event.clientY,
+        }
       : null
   }
+  document.addEventListener("pointerdown", onPointerDown, { capture: true })
   document.addEventListener("mousedown", onMouseDown, { capture: true })
   document.addEventListener("click", onClick, { capture: true })
   return () => {
+    document.removeEventListener("pointerdown", onPointerDown, {
+      capture: true,
+    })
     document.removeEventListener("mousedown", onMouseDown, { capture: true })
     document.removeEventListener("click", onClick, { capture: true })
   }

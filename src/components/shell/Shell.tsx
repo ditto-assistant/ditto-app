@@ -97,6 +97,7 @@ import { LiveModeHeaderButton } from "@/components/live/LiveModeDock"
 import { useThreads } from "@/hooks/useThreads"
 import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import { chatHeaderTitle } from "./chatHeaderTitle"
+import { type ClickMark, isSecondClick, markClick } from "@/lib/doubleClick"
 import { closeContextPane, toggleContextPane } from "./contextPaneNavigation"
 import { requestChatSearch } from "./chatSearchRequest"
 import {
@@ -2340,10 +2341,14 @@ function ShellHeader(props: {
   // The agent name in the middle of the bar is the details button (Grok
   // Bot's pattern). The info icon inside it says that it opens something.
   const detailsFromTitle = () => isThread() && chrome.shows("chat-tools")
+  let detailsClick: ClickMark | null = null
   const toggleDetails = (
     event: MouseEvent & { currentTarget: HTMLElement }
   ) => {
     event.currentTarget.focus({ preventScroll: true })
+    // The second click of a double-click must not undo the first.
+    if (isSecondClick(detailsClick, event)) return
+    detailsClick = markClick(event)
     if (!rightSidebarOpen() && directory.previewTarget()) {
       runAfterSurfaceLeave(() => {
         directory.showList()
