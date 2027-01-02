@@ -180,7 +180,7 @@ import {
   safeBrowserURL,
 } from "@/lib/artifactTypes"
 import { htmlFrameDocument } from "@/lib/artifactHtmlFrame"
-import { workbookSourceURL } from "@/lib/workbookArtifact"
+import { isWorkbookRecord, workbookSourceURL } from "@/lib/workbookArtifact"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { parseCsv } from "@/lib/csvUtils"
@@ -601,6 +601,17 @@ export default function FilePreview(props: {
   const title = createMemo(() => previewTitle(artifact()))
   // A rename's response has no body, so the text comes from the read itself.
   const workbookContent = () => detail()?.content ?? artifact()?.content
+  // The file that proved to be a spreadsheet. It stays one while it is open, so
+  // a refetch can't swap the editor out from under someone's edits.
+  const workbookId = createMemo<string | undefined>((known) => {
+    const file = artifact()
+    if (!file || file.id === known) return known
+    // Only the file's own read counts: a list row's text can be missing.
+    return isWorkbookRecord(file, detail()?.content, detail()?.truncated)
+      ? file.id
+      : undefined
+  })
+  const isWorkbook = () => !!artifact() && workbookId() === artifact()?.id
   const openURL = createMemo(() => artifactOpenURL(artifact(), attachment()))
   // A file of a deployed Ditto Code project: the bar above it opens the live
   // app and sets who may open it (DITTO-818). A string, so a refetch that
@@ -2966,7 +2977,7 @@ export default function FilePreview(props: {
           "is-fullscreen": fullscreen(),
           "is-document": displayKind() === "markdown",
           "has-workbook":
-            artifact()?.metadata?.workbookFormat === "xlsx" ||
+            isWorkbook() ||
             (/\.xlsx$/i.test(
               artifact()?.originalFilename ||
                 artifact()?.path ||
@@ -3539,7 +3550,7 @@ export default function FilePreview(props: {
               aria-label={`${canEditContent() && isEditing() ? "Edit" : "Read"} ${title()}`}
             />
           </Match>
-          <Match when={artifact()?.metadata?.workbookFormat === "xlsx"}>
+          <Match when={isWorkbook()}>
             <Loading fallback={<WorkbookLoading />}>
               <WorkbookEditor
                 initialContent={workbookContent()}

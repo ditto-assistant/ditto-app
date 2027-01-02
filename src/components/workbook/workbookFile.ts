@@ -5,7 +5,11 @@ import {
 } from "@/api/agentArtifacts"
 import { presignURLV2 } from "@/api/bucket"
 import { getActiveAuth } from "@/lib/firebase"
-import { workbookSourceURL, XLSX_CONTENT_TYPE } from "@/lib/workbookArtifact"
+import {
+  isWorkbookRecord,
+  workbookSourceURL,
+  XLSX_CONTENT_TYPE,
+} from "@/lib/workbookArtifact"
 import {
   parseLegacyWorkbook,
   recoverLegacyWorkbook,
@@ -47,7 +51,8 @@ export async function readWorkbookFile(
   const agentId = artifact.agentId || "main"
   const detail = await readAgentArtifact(agentId, artifact.id, { kg })
   const { metadata, title } = detail.artifact
-  if (metadata?.workbookFormat !== "xlsx") return null
+  if (!isWorkbookRecord(detail.artifact, detail.content, detail.truncated))
+    return null
   // The read above can be cut short; an older snapshot needs all of its text.
   const content = detail.truncated
     ? await (
@@ -63,7 +68,7 @@ export async function readWorkbookFile(
     : await writeWorkbook(
         legacy ? recoverLegacyWorkbook(legacy) : newWorkbook()
       )
-  const name = title || String(metadata.workbookFilename || "Untitled")
+  const name = title || String(metadata?.workbookFilename || "Untitled")
   return {
     blob: new Blob([bytes], { type: XLSX_CONTENT_TYPE }),
     filename: `${name.replace(/\.xlsx$/i, "")}.xlsx`,

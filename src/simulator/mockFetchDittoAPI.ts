@@ -9687,6 +9687,8 @@ const handleSimulatorRequest = (
       }
       const copy = {
         ...artifact,
+        // The server never carries metadata over to a copy.
+        metadata: {},
         id: `sim-artifact-${Date.now()}`,
         agentId: "main",
         path: copyPath,

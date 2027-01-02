@@ -123,6 +123,7 @@ vi.mock("../workbook/WorkbookEditor", async () => {
       sourceId?: string
       artifactId?: string
       initialFilename?: string
+      initialURL?: string
       fileTitle?: () => JSX.Element
       fileActions?: () => JSX.Element
       fileMenu?: () => JSX.Element
@@ -132,6 +133,7 @@ vi.mock("../workbook/WorkbookEditor", async () => {
         data-source-id={props.sourceId}
         data-artifact-id={props.artifactId}
         data-filename={props.initialFilename}
+        data-url={props.initialURL}
       >
         {props.fileTitle?.()}
         {props.fileActions?.()}
@@ -1038,6 +1040,36 @@ describe("FilePreview", () => {
       JSON.stringify([workbook.agentId, workbook.id])
     )
     expect(editor).not.toHaveAttribute("data-artifact-id")
+  })
+  it("opens a copied spreadsheet, which has no metadata, as a spreadsheet", async () => {
+    const copy = {
+      ...artifact,
+      title: "Budget copy.xlsx",
+      path: "workbooks/1b2f copy.md",
+      metadata: undefined,
+    }
+    const url = "https://files.test/me/workbooks/budget.xlsx"
+    mocks.read.data = {
+      artifact: copy,
+      content: `# Budget.xlsx\n\n[workbook-source]: ${url}\n\nExcel workbook. Download: ${url}\n\n\`\`\`json\n{"sheets":[]}\n\`\`\``,
+      revision: 1,
+    }
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: copy.id,
+          agentId: copy.agentId,
+          artifact: { ...copy, content: "" },
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+    mocks.releaseWorkbook?.()
+    const editor = await screen.findByTestId("workbook-ready")
+    expect(editor).toHaveAttribute("data-artifact-id", copy.id)
+    expect(editor).toHaveAttribute("data-filename", "Budget copy.xlsx")
+    expect(editor).toHaveAttribute("data-url", url)
   })
   describe("an open spreadsheet", () => {
     const sheet = {
