@@ -77,6 +77,32 @@ describe("space skill folders", () => {
     expect(fireEvent.keyDown(cancel, { ...held, isComposing: true })).toBe(true)
     expect(fireEvent.keyDown(cancel, { key: "Enter" })).toBe(true)
   })
+  it.each(["keyboard", "pointer"])(
+    "keeps folder editing focus local for %s input",
+    (input) => {
+      mount("here", "person")
+      const keyboard = input === "keyboard"
+      const click = { detail: keyboard ? 0 : 1 }
+      const edit = screen.getByText("Edit files")
+      edit.focus()
+      fireEvent.click(edit, click)
+      flush()
+      const field = screen.getByLabelText("SKILL.md")
+      expect(document.activeElement === field).toBe(keyboard)
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(field, held)).toBe(!keyboard)
+      expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(field, held)).toBe(true)
+      const cancel = screen.getByText("Cancel")
+      cancel.focus()
+      fireEvent.click(cancel, click)
+      flush()
+      const returned = screen.getByText("Edit files")
+      expect(document.activeElement === returned).toBe(keyboard)
+      expect(fireEvent.keyDown(returned, held)).toBe(false)
+      expect(fireEvent.keyDown(returned, { key: "Enter" })).toBe(true)
+    }
+  )
   it("blocks Enter carried from Add file but allows typing newlines", () => {
     mount("here", "person")
     fireEvent.click(screen.getByText("Edit files"))
