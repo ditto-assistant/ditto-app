@@ -362,6 +362,33 @@ describe("LocalComputerLiveView", () => {
     expect(notice.textContent).not.toContain("Re-enable Ditto in")
   })
 
+  it("says a protected page is open, then continues with the next frame", async () => {
+    render(() => (
+      <LocalComputerLiveView computerId="host:11111111-1111-4111-8111-111111111111" />
+    ))
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.emitMessage({ type: "ready", controlState: "agent" })
+    ws.emitMessage({ type: "live.status", status: "protected" })
+    expect(await screen.findByTestId("live-view-protected")).toBeInTheDocument()
+    expect(screen.queryByTestId("live-view-permissions-needed")).toBeNull()
+    expect(screen.queryByText("Disconnected")).toBeNull()
+    expect(screen.getByTestId("live-view-take-over")).toBeInTheDocument()
+
+    ws.emitMessage({
+      type: "live.frame",
+      seq: 1,
+      data: "ZmFrZQ==",
+      width: 800,
+      height: 600,
+    })
+    await waitFor(() =>
+      expect(screen.queryByTestId("live-view-protected")).toBeNull()
+    )
+    expect(ws.sent.at(-1)).toContain('"ack"')
+  })
+
   it("shows Accessibility permissions_needed heading and fallback copy on live.status accessibility_missing", async () => {
     render(() => (
       <LocalComputerLiveView

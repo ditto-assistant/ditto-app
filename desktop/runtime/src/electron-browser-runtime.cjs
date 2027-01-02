@@ -1772,6 +1772,12 @@ class ElectronBrowserRuntime {
     return this.launch({ ...this.lastLaunchOptions, ...options });
   }
 
+  /** URLs of every frame inside a tab, including frames in other processes. */
+  listSubframeUrls(targetId) {
+    const main = this.targets.get(targetId)?.webContents?.mainFrame;
+    return (main?.framesInSubtree || []).filter((frame) => frame !== main).map((frame) => frame.url);
+  }
+
   _targetInfo(entry) {
     const wc = entry.webContents;
     const url = typeof wc.getURL === "function" ? String(wc.getURL() || "") : "";

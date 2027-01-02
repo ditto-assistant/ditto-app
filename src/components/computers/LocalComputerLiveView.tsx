@@ -45,6 +45,7 @@ export interface LocalComputerLiveViewProps {
 export type LocalStreamState =
   | "connecting"
   | "streaming"
+  | "protected"
   | "permissions_needed"
   | "offline"
   | "stopped"
@@ -542,6 +543,12 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 setStreamState("streaming")
                 setStatusMessage("")
                 setPermissionCode("")
+              } else if (status === "protected") {
+                // The stream stays open and continues with the next frame.
+                clearStartupTimer()
+                setStreamState("protected")
+                setStatusMessage("")
+                setPermissionCode("")
               } else if (status === "permissions_needed") {
                 clearStartupTimer()
                 setStreamState("permissions_needed")
@@ -737,9 +744,11 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
   const hasLiveFrame = () =>
     streamState() === "streaming" && Boolean(frameSrc())
 
-  // Arbitration uses the control API even if macOS has paused capture.
+  // Arbitration uses the control API even if there is no picture to show.
   const canChangeControl = () =>
-    hasLiveFrame() || streamState() === "permissions_needed"
+    hasLiveFrame() ||
+    streamState() === "protected" ||
+    streamState() === "permissions_needed"
 
   const dispatchInput = (
     action: ComputerLiveInputAction,
@@ -1089,7 +1098,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     if (streamState() === "connecting") return t(msg("Connecting…"))
     if (streamState() === "permissions_needed")
       return t(msg("Permission needed"))
-    if (!hasLiveFrame()) return t(msg("Disconnected"))
+    if (!hasLiveFrame() && streamState() !== "protected")
+      return t(msg("Disconnected"))
     switch (controlState()) {
       case "human":
         return t(msg("You have control"))
@@ -1353,6 +1363,26 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
             <div class="text-sm font-medium">
               <T>Connecting to live view…</T>
             </div>
+          </div>
+        </Show>
+
+        {/* A page that is never streamed is open */}
+        <Show when={streamState() === "protected"}>
+          <div
+            class="flex max-w-sm flex-col items-center gap-3 px-6 text-center"
+            role="status"
+            data-testid="live-view-protected"
+          >
+            <ShieldAlert size={28} class="text-amber-400" aria-hidden="true" />
+            <div class="text-sm font-medium text-white">
+              <T>This page is only shown on your computer</T>
+            </div>
+            <p class="text-xs text-zinc-300">
+              <T>
+                It's a private browser page, or it includes a site you blocked.
+                Live view continues when you open another page.
+              </T>
+            </p>
           </div>
         </Show>
 

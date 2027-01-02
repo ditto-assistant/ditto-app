@@ -453,6 +453,20 @@ class ComputerRelay {
         return false;
     }
   }
+  // Who is acting comes from the relay frame and this Mac's own control state,
+  // as it does for native tools. It never comes from the caller's context.
+  _browserCallContext(frame) {
+    const raw = frame.params?.context;
+    const context = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
+    delete context.verifiedHumanInput;
+    delete context.controlState;
+    const liveStream = this.liveStream;
+    return Object.defineProperties(context, {
+      verifiedHumanInput: { value: frame.params?.humanInput === true, enumerable: true },
+      // Read when used: the call may wait in the driver's queue past a hand-back.
+      controlState: { get: () => liveStream?.controlState || "agent", enumerable: true },
+    });
+  }
   async handle(socket, frame) {
     const policy = this._localPolicy();
     if (policy?.status().localStopped) {
@@ -591,7 +605,7 @@ class ComputerRelay {
           result = await this.browserDriver.call(
             toolName,
             frame.params?.arguments,
-            frame.params?.context || null,
+            this._browserCallContext(frame),
           );
         } else if (isVideoToolName(toolName)) {
           const session = this.sessions.get(frame.turnID);
