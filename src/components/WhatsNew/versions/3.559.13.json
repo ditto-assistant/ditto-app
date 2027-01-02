@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother agent controls",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep button widths consistent",
+          "description": "Buttons in the Skills and Projects windows now keep their normal widths, making these agent controls easier to scan."
+        }
+      ]
+    }
+  ]
+}
