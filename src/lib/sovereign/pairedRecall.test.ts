@@ -1,12 +1,12 @@
-import "@/test/nodeWebCrypto"
+import "@heyditto/sovereign-memory/testing/nodeWebCrypto"
 import { expect, it, vi } from "vitest"
-import {
-  createMemoryDeviceStore,
-  createMemoryRelay,
-} from "@/test/sovereignRelay"
+import { createMemoryDeviceStore, createMemoryRelay } from "@/test/memoryRelay"
 import { AuthRequiredError, DittoHTTPError } from "@/types/errors"
-import { generateRecoveryCode } from "./crypto"
-import { enrollSovereignVault, restoreFromRecovery } from "./vault"
+import { generateRecoveryCode } from "@heyditto/sovereign-memory/crypto"
+import {
+  enrollSovereignVault,
+  restoreFromRecovery,
+} from "@heyditto/sovereign-memory/vault"
 import {
   ApprovalRequired,
   checkPairedDesktop,

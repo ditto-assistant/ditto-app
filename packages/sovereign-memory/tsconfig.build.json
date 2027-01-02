@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "src",
+    "outDir": "build/types"
+  },
+  "include": ["src/index.ts", "src/vault.ts", "src/testing/server.ts"]
+}

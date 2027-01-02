@@ -11,9 +11,9 @@ import {
   SOVEREIGN_STATUS_KEY,
   sovereignDeviceStore,
 } from "@/hooks/useSovereignMemory"
-import { SPACE_INFO_ID } from "@/lib/sovereign/agents"
-import { zeroize } from "@/lib/sovereign/bytes"
-import { withDeviceLock } from "@/lib/sovereign/deviceLock"
+import { SPACE_INFO_ID } from "@heyditto/sovereign-memory/agents"
+import { zeroize } from "@heyditto/sovereign-memory/bytes"
+import { withDeviceLock } from "@heyditto/sovereign-memory/deviceLock"
 import {
   type AgentApproval,
   approveSpaceAgent,
@@ -21,9 +21,16 @@ import {
   removeSpaceAgent,
   type SpaceContext,
   startSovereignSpace,
-} from "@/lib/sovereign/spaces"
-import { type UnlockRequest, withVaultFactor } from "@/lib/sovereign/unlock"
-import { pullAndMerge, pushMemories, unlockRoot } from "@/lib/sovereign/vault"
+} from "@heyditto/sovereign-memory/spaces"
+import {
+  type UnlockRequest,
+  withVaultFactor,
+} from "@heyditto/sovereign-memory/unlock"
+import {
+  pullAndMerge,
+  pushMemories,
+  unlockRoot,
+} from "@heyditto/sovereign-memory/vault"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useSecretMutation } from "@/lib/useSecretMutation"
 

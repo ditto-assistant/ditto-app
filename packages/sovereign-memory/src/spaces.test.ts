@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { AgentGrantWire } from "@/api/sovereignMemory"
-import {
-  createMemoryDeviceStore,
-  createMemoryRelay,
-} from "@/test/sovereignRelay"
+import type { AgentGrantWire } from "./wire"
+import { createMemoryDeviceStore, createMemoryRelay } from "./testing/relay"
 import {
   agentCheckCode,
   type AgentKeys,

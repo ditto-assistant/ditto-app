@@ -12,17 +12,17 @@ import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { getPlatformString } from "@/lib/platform"
 import { useSecretMutation } from "@/lib/useSecretMutation"
-import type { RosterDevice } from "@/lib/sovereign/dse1"
+import type { RosterDevice } from "@heyditto/sovereign-memory/dse1"
 import {
   createBrowserDeviceStore,
   type DevicePlatform,
   requestPersistentStorage,
   type SovereignDeviceStore,
   type StorageTier,
-} from "@/lib/sovereign/opfsStore"
-import { joinWithPasskey } from "@/lib/sovereign/unlock"
-import { withDeviceLock } from "@/lib/sovereign/deviceLock"
-import { pinnedLaunchMeasure } from "@/lib/sovereign/shamir"
+} from "@heyditto/sovereign-memory/opfsStore"
+import { joinWithPasskey } from "@heyditto/sovereign-memory/unlock"
+import { withDeviceLock } from "@heyditto/sovereign-memory/deviceLock"
+import { pinnedLaunchMeasure } from "@heyditto/sovereign-memory/shamir"
 import {
   deviceStanding,
   type EnrollResult,
@@ -35,7 +35,7 @@ import {
   revokeDeviceAndRotate,
   type RevokeResult,
   VaultError,
-} from "@/lib/sovereign/vault"
+} from "@heyditto/sovereign-memory/vault"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const SOVEREIGN_STATUS_KEY = "sovereignStatus"

@@ -4,7 +4,7 @@
  * Every buffer handed to WebCrypto is a `Uint8Array<ArrayBuffer>` so the
  * strict DOM `BufferSource` typing accepts it without casts.
  */
-import { decodeBase64URL, encodeBase64URL } from "@/lib/webauthn"
+import { decodeBase64URL, encodeBase64URL } from "./webauthnPrf"
 
 export type Bytes = Uint8Array<ArrayBuffer>
 

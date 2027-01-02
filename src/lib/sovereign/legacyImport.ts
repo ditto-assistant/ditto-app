@@ -1,6 +1,13 @@
 import { z } from "zod"
-import { type Bytes, fromB64, fromHex, fromUtf8, utf8, zeroize } from "./bytes"
-import { aesGcmOpen, unwrapRoot } from "./crypto"
+import {
+  type Bytes,
+  fromB64,
+  fromHex,
+  fromUtf8,
+  utf8,
+  zeroize,
+} from "@heyditto/sovereign-memory/bytes"
+import { aesGcmOpen, unwrapRoot } from "@heyditto/sovereign-memory/crypto"
 
 const field = z
   .string()

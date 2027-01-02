@@ -16,7 +16,7 @@ vi.mock("@/hooks/useSovereignMemory", () => ({
   useSovereignMemoryEnabled: () => () => true,
   sovereignPlatform: () => "web",
 }))
-vi.mock("@/lib/sovereign/opfsStore", () => ({
+vi.mock("@heyditto/sovereign-memory/opfsStore", () => ({
   createBrowserDeviceStore: () => ({
     loadDevice: async () => ({ deviceId: "test" }),
   }),

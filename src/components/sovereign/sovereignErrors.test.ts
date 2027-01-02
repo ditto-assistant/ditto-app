@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { TranslateFn } from "@/i18n"
 import { DittoBackendError } from "@/types/errors"
-import { VaultError } from "@/lib/sovereign/vault"
+import { VaultError } from "@heyditto/sovereign-memory/vault"
 import { sovereignErrorMessage } from "./sovereignErrors"
 
 const t: TranslateFn = (key) => String(key)

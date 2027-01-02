@@ -3,11 +3,11 @@
  * model against an in-memory relay, with synthetic memories.
  */
 import type { SovereignTransport } from "@/api/sovereignMemory"
-import { generateRecoveryCode } from "@/lib/sovereign/crypto"
+import { generateRecoveryCode } from "@heyditto/sovereign-memory/crypto"
 import { openFactSession } from "@/lib/sovereign/facts"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
-import { enrollSovereignVault } from "@/lib/sovereign/vault"
-import { createMemoryRelay } from "@/test/sovereignRelay"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
+import { enrollSovereignVault } from "@heyditto/sovereign-memory/vault"
+import { createMemoryRelay } from "@/test/memoryRelay"
 import { roundTrip, server } from "./api"
 
 const WORDS =

@@ -3,7 +3,7 @@ import {
   evaluatePasskeyPrf,
   isWebAuthnSupported,
   PasskeyPrfError,
-} from "@/lib/webauthn"
+} from "./webauthnPrf"
 import { copyBytes, randomBytes, utf8 } from "./bytes"
 import { sha256 } from "./crypto"
 import type { PasskeyFactorInput } from "./vault"

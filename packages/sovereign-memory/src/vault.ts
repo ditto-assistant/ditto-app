@@ -1,7 +1,7 @@
 /**
  * Sovereign Memory vault engine (DITTO-3566): enrollment, unlock, sync,
  * fresh-device restore, revocation and epoch rotation, against the relay
- * contract in `@/api/sovereignMemory` (backend `pkg/services/sovereignsync`).
+ * contract in `wire.ts` (backend `pkg/services/sovereignsync`).
  *
  * Key tree (design doc section 2):
  *
@@ -32,7 +32,7 @@ import type {
   RosterEntryWire,
   RotateRequest,
   SovereignTransport,
-} from "@/api/sovereignMemory"
+} from "./wire"
 import { z } from "zod"
 import { PassphraseKdfSchema } from "./kdfParams"
 import {

@@ -1,16 +1,13 @@
-import "@/test/nodeWebCrypto"
+import "@heyditto/sovereign-memory/testing/nodeWebCrypto"
 import { describe, expect, it } from "vitest"
-import {
-  createMemoryDeviceStore,
-  createMemoryRelay,
-} from "@/test/sovereignRelay"
-import { generateRecoveryCode } from "./crypto"
+import { createMemoryDeviceStore, createMemoryRelay } from "@/test/memoryRelay"
+import { generateRecoveryCode } from "@heyditto/sovereign-memory/crypto"
 import { openFactSession } from "./facts"
 import {
   enrollSovereignVault,
   restoreFromRecovery,
   revokeDeviceAndRotate,
-} from "./vault"
+} from "@heyditto/sovereign-memory/vault"
 
 const uid = "synthetic-facts"
 const kgId = "user_memories_" + uid

@@ -8,7 +8,7 @@ import {
   useSovereignMemoryEnabled,
   useSovereignStatus,
 } from "@/hooks/useSovereignMemory"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
 import {
   unlockWebsiteRequest,
   type WebsiteRequest,

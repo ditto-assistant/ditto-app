@@ -15,12 +15,23 @@ import {
   toB64u,
   utf8,
   zeroize,
-} from "./bytes"
-import { aesGcmOpen, aesGcmSeal, hkdf, namespaceId, sha256 } from "./crypto"
-import { withDeviceLock } from "./deviceLock"
-import type { SovereignDeviceStore } from "./opfsStore"
-import { withVaultFactor } from "./unlock"
-import { pullAndMerge, pushMemories, unlockRoot, VaultError } from "./vault"
+} from "@heyditto/sovereign-memory/bytes"
+import {
+  aesGcmOpen,
+  aesGcmSeal,
+  hkdf,
+  namespaceId,
+  sha256,
+} from "@heyditto/sovereign-memory/crypto"
+import { withDeviceLock } from "@heyditto/sovereign-memory/deviceLock"
+import type { SovereignDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
+import { withVaultFactor } from "@heyditto/sovereign-memory/unlock"
+import {
+  pullAndMerge,
+  pushMemories,
+  unlockRoot,
+  VaultError,
+} from "@heyditto/sovereign-memory/vault"
 
 // A credential provider for Desktop's validated cloud-browser relay. This is
 // independent of the passkey used to unlock Ditto itself. There is no export

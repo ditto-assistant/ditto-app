@@ -15,13 +15,13 @@ import {
 import { T } from "@/i18n"
 import { runRecall, searchDevice } from "@/lib/sovereign/deviceRecall"
 import { openFactSession } from "@/lib/sovereign/facts"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
 import {
   recallWindow,
   repeatQueries,
   waitForRecall,
 } from "@/lib/sovereign/scheduledRecall"
-import type { UnlockRequest } from "@/lib/sovereign/unlock"
+import type { UnlockRequest } from "@heyditto/sovereign-memory/unlock"
 
 export function ScheduledRecall(props: { action: ProposedAction }) {
   const { user } = useAuth()

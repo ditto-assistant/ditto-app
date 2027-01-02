@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { T } from "@/i18n"
 import { localQueries, recallLocally } from "@/lib/sovereign/deviceRecall"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
 
 export function DeviceRecall(props: {
   action: ProposedAction

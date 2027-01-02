@@ -1,4 +1,4 @@
-import "@/test/nodeWebCrypto"
+import "./testing/nodeWebCrypto"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fromHex, randomBytes, toB64, toHex, utf8 } from "./bytes"
 import {

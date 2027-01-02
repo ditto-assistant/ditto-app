@@ -2,7 +2,7 @@
  * Sovereign spaces on this device (DITTO-4967): start one, approve an agent
  * for it, and remove that agent again. Callers hold `withDeviceLock`.
  */
-import type { SovereignTransport } from "@/api/sovereignMemory"
+import type { SovereignTransport } from "./wire"
 import {
   addNamespaceMessage,
   agentCheckCode,

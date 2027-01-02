@@ -15,9 +15,9 @@ import {
   useSovereignMemoryEnabled,
   useSovereignStatus,
 } from "./useSovereignMemory"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
 import { openFactSession } from "@/lib/sovereign/facts"
-import type { UnlockRequest } from "@/lib/sovereign/unlock"
+import type { UnlockRequest } from "@heyditto/sovereign-memory/unlock"
 import { FLAG_MEMORY_FACTS } from "@/api/features"
 import {
   type MemoryFact,

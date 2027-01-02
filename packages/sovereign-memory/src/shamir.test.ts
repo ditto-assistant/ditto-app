@@ -1,6 +1,6 @@
-import "@/test/nodeWebCrypto"
+import "./testing/nodeWebCrypto"
 import { describe, expect, it } from "vitest"
-import type { Broker } from "@/api/sovereignMemory"
+import type { Broker } from "./wire"
 import {
   alloc,
   copyBytes,

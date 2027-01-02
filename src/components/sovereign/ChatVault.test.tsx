@@ -11,7 +11,7 @@ import ChatVault from "./ChatVault"
 const mocks = vi.hoisted(() => ({ open: vi.fn(), request: vi.fn() }))
 vi.mock("@/lib/sovereign/secrets", () => ({ openSecretSession: mocks.open }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.request }))
-vi.mock("@/lib/sovereign/opfsStore", () => ({
+vi.mock("@heyditto/sovereign-memory/opfsStore", () => ({
   createBrowserDeviceStore: () => ({}),
 }))
 afterEach(() => {

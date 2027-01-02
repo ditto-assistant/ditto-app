@@ -1,7 +1,7 @@
 import { z, ZodType } from "zod"
 import type { User } from "firebase/auth"
 import type { ZodIssue } from "zod"
-import { PassphraseKdfSchema } from "./sovereign/kdfParams"
+import { PassphraseKdfSchema } from "@heyditto/sovereign-memory/kdfParams"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import {

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Encrypted records example</title>
+    <style>
+      body {
+        font: 16px/1.5 system-ui;
+        max-width: 40rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      label {
+        display: block;
+        margin: 0.75rem 0;
+      }
+      input {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.4rem;
+      }
+      button {
+        font: inherit;
+        margin: 0 0.5rem 0.5rem 0;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: #8882;
+        padding: 0.75rem;
+        max-height: 16rem;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Encrypted records example</h1>
+    <p>
+      For made-up text only. The test server forgets everything when it stops.
+    </p>
+    <p>State: <strong id="state">checking</strong></p>
+    <label>User ID <input id="user" autocomplete="off" /></label>
+    <label
+      >Passphrase, 12 characters or more
+      <input id="passphrase" type="password" autocomplete="off"
+    /></label>
+    <label>Recovery code <input id="code" autocomplete="off" /></label>
+    <button id="setup">Set up</button>
+    <button id="restore">Restore</button>
+    <button id="forget">Forget this browser</button>
+    <label>Chat text <input id="text" autocomplete="off" /></label>
+    <button id="save">Save chat</button>
+    <button id="sync">Sync</button>
+    <button id="stored">Show what the server holds</button>
+    <p id="message" role="status"></p>
+    <h2>Chats in this browser</h2>
+    <ul id="records"></ul>
+    <h2>Held by the server</h2>
+    <pre id="held"></pre>
+    <script type="module" src="/example.js"></script>
+  </body>
+</html>

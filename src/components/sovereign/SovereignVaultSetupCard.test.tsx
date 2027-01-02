@@ -1,5 +1,5 @@
 import "@/test/webLocks"
-import "@/test/nodeWebCrypto"
+import "@heyditto/sovereign-memory/testing/nodeWebCrypto"
 import "fake-indexeddb/auto"
 /// <reference lib="dom" />
 import {
@@ -11,10 +11,10 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { randomBytes, toB64, toHex } from "@/lib/sovereign/bytes"
-import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
-import { pushMemories, unlockRoot } from "@/lib/sovereign/vault"
-import { createMemoryRelay } from "@/test/sovereignRelay"
+import { randomBytes, toB64, toHex } from "@heyditto/sovereign-memory/bytes"
+import { createBrowserDeviceStore } from "@heyditto/sovereign-memory/opfsStore"
+import { pushMemories, unlockRoot } from "@heyditto/sovereign-memory/vault"
+import { createMemoryRelay } from "@/test/memoryRelay"
 import SovereignRestoreForm from "./SovereignRestoreForm"
 import SovereignVaultSetupCard from "./SovereignVaultSetupCard"
 
@@ -22,7 +22,7 @@ const uid = "card-user"
 const kg = `user_memories_${uid}`
 const relayRef = vi.hoisted(() => ({
   current: null as null | ReturnType<
-    typeof import("@/test/sovereignRelay").createMemoryRelay
+    typeof import("@/test/memoryRelay").createMemoryRelay
   >,
 }))
 const passkeyMock = vi.hoisted(() => ({
@@ -32,7 +32,7 @@ const passkeyMock = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/fetchDittoAPI", async () => {
-  const { routeSovereignRequest: route } = await import("@/test/sovereignRelay")
+  const { routeSovereignRequest: route } = await import("@/test/memoryRelay")
   return {
     fetchDittoAPIOrThrow: (
       url: string,
@@ -49,8 +49,8 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 // A PRF-capable authenticator: jsdom has no WebAuthn, so the passkey module
 // returns what a real authenticator would (credential id, salt, PRF output).
-vi.mock("@/lib/sovereign/passkey", async () => {
-  const bytes = await import("@/lib/sovereign/bytes")
+vi.mock("@heyditto/sovereign-memory/passkey", async () => {
+  const bytes = await import("@heyditto/sovereign-memory/bytes")
   return {
     passkeyVaultAvailable: () => true,
     setupVaultPasskey: async () => {

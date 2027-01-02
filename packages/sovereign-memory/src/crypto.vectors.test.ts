@@ -5,9 +5,9 @@
  * side checks or a second client must reproduce. Regenerate with the
  * generator described in `__fixtures__/README.md`.
  */
-import "@/test/nodeWebCrypto"
+import "./testing/nodeWebCrypto"
 import { describe, expect, it } from "vitest"
-import type { RosterEntryWire } from "@/api/sovereignMemory"
+import type { RosterEntryWire } from "./wire"
 import vectors from "./__fixtures__/go-reference-vectors.json"
 import { alloc, fromB64, fromHex, toB64, toHex, utf8 } from "./bytes"
 import {

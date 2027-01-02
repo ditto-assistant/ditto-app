@@ -1,4 +1,9 @@
-import { type Bytes, concat, fromUtf8, utf8 } from "./bytes"
+import {
+  type Bytes,
+  concat,
+  fromUtf8,
+  utf8,
+} from "@heyditto/sovereign-memory/bytes"
 
 /**
  * Change this whenever the model, the way text is split, or the layout below
