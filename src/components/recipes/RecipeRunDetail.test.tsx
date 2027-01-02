@@ -249,6 +249,55 @@ describe("RecipeRunDetail", () => {
     }
   )
 
+  // DITTO-5355: "Completed" and a bare "Failed" hid what went wrong.
+  it("says in a completed run that a step failed, and why", () => {
+    const failed = (over: Record<string, unknown>) =>
+      step({ kind: "script", status: "failed", ...over })
+    const preview = (name: string) =>
+      screen.getByText(name).closest("li")?.querySelector("[data-step-preview]")
+    mocks.run = run({
+      failedSteps: 2,
+      stepRuns: [
+        failed({ name: "Count", errorMessage: "Error: QA boom" }),
+        failed({
+          id: "s2",
+          name: "Format",
+          errorMessage: "raw provider text",
+          failureReason: "Ditto couldn't format the result.",
+        }),
+        step({ id: "s3", name: "Report", output: "All good" }),
+      ],
+    })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    expect(screen.getByText(/Completed in/)).toBeVisible()
+    expect(document.querySelector("[data-run-failed-steps]")).toHaveTextContent(
+      "steps failed"
+    )
+    expect(preview("Count")).toHaveTextContent("Error: QA boom")
+    expect(preview("Format")).toHaveTextContent(
+      "Ditto couldn't format the result."
+    )
+  })
+
+  it("keeps a failed run's raw error out of its step row", () => {
+    mocks.run = run({
+      status: "failed",
+      outcome: undefined,
+      errorMessage: "step 0 (Count) failed: Error: QA boom",
+      stepRuns: [
+        step({
+          name: "Count",
+          kind: "script",
+          status: "failed",
+          errorMessage: "Error: QA boom",
+        }),
+      ],
+    })
+    render(() => <RecipeRunDetail runId="run-1" />)
+    expect(document.querySelector("[data-run-failed-steps]")).toBeNull()
+    expect(document.querySelector("[data-step-preview]")).toBeNull()
+  })
+
   it("says a run that found nothing finished but found nothing, with Fix it", () => {
     const onFix = vi.fn()
     mocks.run = run({

@@ -720,6 +720,9 @@ export const RecipeRunSchema = z.object({
   outcome: RunOutcomeSchema,
   // Why (see OutcomeReasonSchema); absent on older backends.
   outcomeReason: OutcomeReasonSchema,
+  // How many steps of a completed run failed while it carried on ("Continue
+  // to next step"). Absent when none did, and on older backends.
+  failedSteps: z.number().optional().catch(undefined),
   // On a chat workflow's first completed run only (see FirstRunCheckSchema).
   firstRunCheck: FirstRunCheckSchema,
   // Whether a run that started on its own was worth interrupting the person.

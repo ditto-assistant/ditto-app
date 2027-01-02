@@ -165,6 +165,24 @@ describe("a workflow's run history", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(4)
   })
 
+  // DITTO-5355
+  it("says which completed runs carried on past a failed step", () => {
+    mocks.runs = [
+      {
+        ...run("carried-on", "completed", "2026-10-04T10:00:00Z"),
+        failedSteps: 1,
+      },
+      run("clean", "completed", "2026-10-03T10:00:00Z"),
+    ]
+    show()
+    const [carriedOn, clean] = within(
+      screen.getByTestId("run-history-list")
+    ).getAllByRole("button")
+    expect(carriedOn).toHaveTextContent("Completed")
+    expect(carriedOn).toHaveTextContent("1 step failed")
+    expect(clean).not.toHaveTextContent("failed")
+  })
+
   it("shows the newest run first by default", () => {
     show()
     expect(

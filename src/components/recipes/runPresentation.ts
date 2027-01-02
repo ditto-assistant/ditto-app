@@ -814,6 +814,26 @@ export function firstRunCheckSummary(
   }
 }
 
+// --- A completed run with failed steps ---------------------------------------
+
+/**
+ * "1 step failed", for a run that carried on past a failed step and completed;
+ * "" when none failed. Also "" when its decision step had no usable answer:
+ * the run already says so, and that is the failed step.
+ */
+export function failedStepsLabel(
+  run: Pick<RecipeRun, "status" | "outcome" | "outcomeReason" | "failedSteps">,
+  t: TranslateFn
+): string {
+  if (run.status !== "completed" || decisionOutcome(run) === "unusable")
+    return ""
+  const count = run.failedSteps
+  if (!count) return ""
+  return count === 1
+    ? t(msg("1 step failed"))
+    : t(msg("{{count}} steps failed"), { count })
+}
+
 // --- A run that failed -------------------------------------------------------
 
 /** A step as the editor numbers and names it: "Step 1", "Research pricing". */
