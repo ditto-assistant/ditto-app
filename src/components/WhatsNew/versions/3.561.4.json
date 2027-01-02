@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Bookmarks easy to scan",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep bookmark times and controls in place",
+          "description": "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs."
+        }
+      ]
+    }
+  ]
+}
