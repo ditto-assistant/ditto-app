@@ -205,28 +205,31 @@ function preventRepeatedEnter(event: KeyboardEvent) {
     event.preventDefault()
 }
 
-// Both the history drill and the agent card can lose their focused row.
+// History, agent cards and custom sections can lose their focused row.
 // Capture neighbors before the write, but find the restored row at Undo time.
 function createChatRemovalFocus() {
   let releaseRemovalFocus: (() => void) | undefined
   onCleanup(() => releaseRemovalFocus?.())
   return (
     id: string,
-    rows: readonly Session[],
+    ids: readonly string[],
     root: HTMLElement,
-    mobile: boolean | undefined,
+    target: "section" | "row" | "menu",
     current: () => boolean,
     fallback: () => HTMLElement | null
   ) => {
     const control = (threadId: string) => {
+      if (target === "section")
+        return root.querySelector<HTMLElement>(
+          `[data-section-thread-id="${CSS.escape(threadId)}"]`
+        )
       const open = root.querySelector<HTMLElement>(
         `[data-chat-thread-id="${CSS.escape(threadId)}"]`
       )
-      return mobile
+      return target === "row"
         ? open
         : open?.parentElement?.querySelector<HTMLElement>(".thread-row-menu")
     }
-    const ids = rows.map((row) => row.id)
     const index = ids.indexOf(id)
     const trigger = control(id)
     const neighbors = [ids[index + 1], ids[index - 1]]
@@ -1343,6 +1346,23 @@ export default function BotSidebar(props: {
     </Show>
   )
 
+  const planSectionRemoval = createChatRemovalFocus()
+  const beforeSectionArchive = (
+    button: HTMLButtonElement,
+    id: string,
+    ids: string[]
+  ) => {
+    const section = button.closest("section")
+    if (!section) return () => {}
+    return planSectionRemoval(
+      id,
+      ids,
+      section,
+      "section",
+      () => section.isConnected && !section.closest("[hidden], [inert]"),
+      () => section.querySelector<HTMLElement>(".bot-heading__label button")
+    )
+  }
   const planRecentRemoval = createChatRemovalFocus()
   const beforeRecentRemoval = (agent: ChatAgent, id: string) => {
     const root = sidebarRoot
@@ -1352,9 +1372,9 @@ export default function BotSidebar(props: {
     )
     return planRecentRemoval(
       id,
-      recentOf(agent),
+      recentOf(agent).map((row) => row.id),
       root,
-      props.mobile,
+      props.mobile ? "row" : "menu",
       () => !!parent?.isConnected && !root.closest("[hidden], [inert]"),
       () => parent ?? null
     )
@@ -2147,6 +2167,7 @@ export default function BotSidebar(props: {
                   >
                     <For each={group().threadIds}>
                       {(threadId) => {
+                        let button!: HTMLButtonElement
                         const session = () => sessionById().get(threadId)
                         const threadPress = longPress.rowHandlers((trigger) => {
                           const loaded = session()
@@ -2160,6 +2181,12 @@ export default function BotSidebar(props: {
                               trigger,
                               loaded,
                               {
+                                beforeArchive: () =>
+                                  beforeSectionArchive(
+                                    button,
+                                    threadId,
+                                    group().threadIds
+                                  ),
                                 onOpen: open,
                                 onNavigate: props.onNavigate,
                               }
@@ -2179,6 +2206,8 @@ export default function BotSidebar(props: {
                             <div class="bot-row__line">
                               <button
                                 type="button"
+                                ref={button}
+                                data-section-thread-id={threadId}
                                 class="bot-row__open"
                                 aria-current={
                                   !props.mobile &&
@@ -2942,9 +2971,9 @@ function BotThreads(props: {
     const query = search()
     return planArchive(
       id,
-      rows(),
+      rows().map((row) => row.id),
       history,
-      props.mobile,
+      props.mobile ? "row" : "menu",
       () =>
         history.isConnected &&
         props.drill === drill &&
