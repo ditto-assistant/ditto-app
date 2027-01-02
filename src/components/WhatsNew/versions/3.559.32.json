@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep recovery actions easy to use",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep recovery buttons at their intended size",
+          "description": "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly."
+        }
+      ]
+    }
+  ]
+}
