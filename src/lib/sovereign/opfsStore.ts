@@ -68,6 +68,10 @@ export interface AgentChains {
   uncounted: { epoch: number; agents: string[] }
   /** The next sequence number, keyed `${epoch}:${agentId}`. */
   next: Record<string, number>
+  /** Agents that had an envelope skipped because they had no access. */
+  ended: string[]
+  /** The epoch of the last finished pull: older ones are complete. */
+  finishedEpoch: number
 }
 
 export interface VaultState {

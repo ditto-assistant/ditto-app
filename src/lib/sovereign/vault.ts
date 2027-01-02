@@ -61,7 +61,11 @@ import {
   verifiedSpaceInfo,
   withAgents,
 } from "./agents"
-import { countAgentEnvelope, loadAgentChains } from "./agentChains"
+import {
+  checkEndedAgents,
+  countAgentEnvelope,
+  loadAgentChains,
+} from "./agentChains"
 import { signMpcEnroll } from "./deviceProof"
 import {
   namespaceId as deriveNamespaceId,
@@ -944,25 +948,28 @@ async function adoptSpaceInfo(
   }
 }
 
-/** The envelope in a relay row, when one of these agents signed it for `ns`. */
-async function agentEnvelope(
-  raw: string,
-  uid: string,
-  ns: string,
-  agents: ReadonlyMap<string, SpaceAgent>
-): Promise<Dse1Envelope | null> {
+const decodeRow = (raw: string): Dse1Envelope | null => {
   try {
-    const envelope = decodeEnvelope(wireBytes(raw))
-    const agent = agents.get(envelope.deviceId)
-    return agent &&
-      envelope.userId === uid &&
-      envelope.namespaceId === ns &&
-      (await verifyEnvelopeSignature(envelope, fromB64(agent.signPub)))
-      ? envelope
-      : null
+    return decodeEnvelope(wireBytes(raw))
   } catch {
     return null // opening it says what is wrong
   }
+}
+
+/** The agent of this space that signed an envelope, if one did. */
+async function signingAgent(
+  envelope: Dse1Envelope,
+  uid: string,
+  ns: string,
+  agents: ReadonlyMap<string, SpaceAgent>
+): Promise<SpaceAgent | undefined> {
+  const agent = agents.get(envelope.deviceId)
+  if (!agent || envelope.userId !== uid || envelope.namespaceId !== ns) return
+  const signed = await verifyEnvelopeSignature(
+    envelope,
+    fromB64(agent.signPub)
+  ).catch(() => false)
+  return signed ? agent : undefined
 }
 
 /**
@@ -972,10 +979,10 @@ async function agentEnvelope(
  */
 function maySkip(
   error: unknown,
-  raw: string,
+  envelope: Dse1Envelope,
   newest: number,
   /** The agent that signed the envelope, if one did. */
-  agent: SpaceAgent | undefined
+  agent: SpaceAgent | null | undefined
 ): boolean {
   if (!(error instanceof SyncError)) return false
   // A revoked device's envelopes past its watermark. Nothing from it is merged,
@@ -983,12 +990,11 @@ function maySkip(
   // The relay takes an agent's envelope only after its approval for that epoch,
   // and keeps every approval, so a missing one means that the relay hides it.
   if (error.code === "ERR_SYNC_REVOKED_DEVICE")
-    return !agent || decodeEnvelope(wireBytes(raw)).epoch <= agent.epoch
+    return !agent || envelope.epoch <= agent.epoch
   // History from before this device's oldest key: rotation deleted those
   // keybags. `openEnvelope` checks the signature before it looks for a key.
   // A newer epoch without a key means that the relay held the keybag back.
-  if (error.code === "ERR_SYNC_NO_EPOCH_KEY")
-    return decodeEnvelope(wireBytes(raw)).epoch < newest
+  if (error.code === "ERR_SYNC_NO_EPOCH_KEY") return envelope.epoch < newest
   // An agent that sends something broken must not stop the space for everyone.
   // Its own chain ends there. What the relay left out was noticed before.
   return !!agent
@@ -1060,15 +1066,19 @@ export async function pullAndMerge(input: {
     // Begin counting before a newer epoch is adopted and saved below.
     const spaceAgents = new Map<string, SpaceAgent[]>()
     for (const [ns, perNs] of keys) {
+      const newest = Math.max(...perNs.keys())
       const agents = await verifiedAgents(
         input.uid,
         roster,
         keybag.agents ?? [],
         ns,
-        Math.max(...perNs.keys())
+        newest
       )
       spaceAgents.set(ns, agents)
       const epoch = state.epochs[ns]?.epoch ?? 0
+      // The early page may have been read before the rotation, and miss what
+      // came in between. Its keys are gone after this pull, so ask again.
+      if (newest > epoch) early.delete(ns)
       state.agentChains = {
         ...state.agentChains,
         [ns]: loadAgentChains(state, ns, epoch, agents),
@@ -1123,6 +1133,7 @@ export async function pullAndMerge(input: {
       const agentsById = new Map(agents.map((agent) => [agent.agentId, agent]))
       const writers = withAgents(roster, agents)
       const chains = loadAgentChains(state, ns, newest, agents)
+      checkEndedAgents(chains, agents)
       let after = state.cursors[ns] ?? 0
       for (;;) {
         const page = await (early.get(ns) ?? input.transport.pull(ns, after))
@@ -1131,13 +1142,17 @@ export async function pullAndMerge(input: {
         if (page.nextCursor <= after)
           throw new SyncError("ERR_SYNC_CURSOR_STALLED")
         for (const row of page.envelopes) {
-          const sent = await agentEnvelope(
-            row.envelope,
-            input.uid,
-            ns,
-            agentsById
+          const sent = decodeRow(row.envelope)
+          const agent =
+            sent && (await signingAgent(sent, input.uid, ns, agentsById))
+          // One from an agent without access is skipped below, and noted.
+          if (
+            sent &&
+            sent.epoch < chains.finishedEpoch &&
+            (!agent || agent.active)
           )
-          if (sent) countAgentEnvelope(chains, sent)
+            throw new SyncError("ERR_SYNC_REPLAY")
+          if (sent && agent) countAgentEnvelope(chains, sent)
           try {
             const { envelope, payload } = await openEnvelope(
               wireBytes(row.envelope),
@@ -1168,8 +1183,13 @@ export async function pullAndMerge(input: {
               )
             )
           } catch (error) {
-            const agent = sent ? agentsById.get(sent.deviceId) : undefined
-            if (!maySkip(error, row.envelope, newest, agent)) throw error
+            if (!sent || !maySkip(error, sent, newest, agent)) throw error
+            if (
+              agent &&
+              error instanceof SyncError &&
+              error.code === "ERR_SYNC_REVOKED_DEVICE"
+            )
+              chains.ended.push(agent.agentId)
             skipped += 1
           }
         }
@@ -1189,7 +1209,12 @@ export async function pullAndMerge(input: {
       state.cursors[ns] = after
       state.agentChains = {
         ...state.agentChains,
-        [ns]: { ...chains, cursor: after },
+        [ns]: {
+          ...chains,
+          ended: [...new Set(chains.ended)],
+          cursor: after,
+          finishedEpoch: newest,
+        },
       }
       state.receivers = Object.fromEntries(receivers)
       await input.store.saveState(input.uid, state)

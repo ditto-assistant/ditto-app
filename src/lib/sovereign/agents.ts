@@ -215,7 +215,14 @@ export async function verifiedAgents(
     }
   }
   const conflicted = new Set<string>()
-  for (const grant of grants) {
+  // Trusted devices first: a revoked one's word must not undo theirs.
+  const isTrusted = (grant: AgentGrantWire) =>
+    roster.devices.get(grant.grantorDeviceId)?.status === "active"
+  const ordered = [
+    ...grants.filter(isTrusted),
+    ...grants.filter((grant) => !isTrusted(grant)),
+  ]
+  for (const grant of ordered) {
     const grantor = roster.devices.get(grant.grantorDeviceId)
     if (
       !grantor ||
@@ -232,24 +239,18 @@ export async function verifiedAgents(
     if (
       known &&
       (known.signPub !== grant.signPub || known.kemPub !== grant.kemPub)
-    )
+    ) {
+      if (grantor.status !== "active") continue
       conflicted.add(grant.agentId)
-    const active = grant.epoch === currentEpoch && grantor.status === "active"
-    // The relay picks the order, so a revoked device's approval must not stand
-    // in for a trusted one's.
-    if (
-      known &&
-      (known.epoch > grant.epoch ||
-        (known.epoch === grant.epoch && (known.active || !active)))
-    )
-      continue
+    }
+    if (known && known.epoch >= grant.epoch) continue
     agents.set(grant.agentId, {
       agentId: grant.agentId,
       signPub: grant.signPub,
       kemPub: grant.kemPub,
       grantorDeviceId: grant.grantorDeviceId,
       epoch: grant.epoch,
-      active,
+      active: grant.epoch === currentEpoch && grantor.status === "active",
     })
   }
   return [...agents.values()].map((agent) => ({

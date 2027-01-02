@@ -3,14 +3,19 @@ import type { SpaceAgent } from "./agents"
 import type { AgentChains, VaultState } from "./opfsStore"
 
 /**
- * Finds agent envelopes that the relay left out.
+ * Finds envelopes that the relay left out, by remembering what it sent before.
  *
  * An agent that sends something unreadable must not stop its space, so the pull
  * skips that, and everything after it in the agent's chain. A missing envelope
- * must not pass for such a fault. The relay takes an agent's envelopes one
- * sequence number at a time, and the number is signed, so counting the signed
- * envelopes, readable or not, tells the two apart: only the relay can leave out
- * a number. (It can still hold back the newest ones, until a later one arrives.)
+ * must not pass for such a fault. What an honest relay never does:
+ *
+ * - Leave out a number. It takes an agent's envelopes one sequence number at a
+ *   time, and the number is signed, so signed ones are counted, readable or not.
+ * - Give an agent its access back. Once it is not approved in a new epoch, or
+ *   its approver is revoked, it needs a new id.
+ * - Send something from an old epoch after a newer one was read to its end.
+ *
+ * It can still hold back the newest envelopes, until a later one arrives.
  */
 export function loadAgentChains(
   state: VaultState,
@@ -22,7 +27,8 @@ export function loadAgentChains(
   const cursor = state.cursors[namespaceId] ?? 0
   const saved = state.agentChains?.[namespaceId]
   // Another cursor means that an older app, which does not count, pulled since.
-  if (saved?.cursor === cursor) return { ...saved, next: { ...saved.next } }
+  if (saved?.cursor === cursor)
+    return { ...saved, next: { ...saved.next }, ended: [...saved.ended] }
   return {
     cursor,
     uncounted: {
@@ -31,7 +37,20 @@ export function loadAgentChains(
       agents: cursor > 0 ? agents.map((agent) => agent.agentId) : [],
     },
     next: {},
+    ended: [],
+    finishedEpoch: 0,
   }
+}
+
+/** Stops when an agent whose envelopes were skipped has access again. */
+export function checkEndedAgents(
+  chains: AgentChains,
+  agents: readonly SpaceAgent[]
+) {
+  if (
+    agents.some((agent) => agent.active && chains.ended.includes(agent.agentId))
+  )
+    throw new SyncError("ERR_SYNC_REVOKED_DEVICE")
 }
 
 /** Counts an envelope whose agent signature was checked. */

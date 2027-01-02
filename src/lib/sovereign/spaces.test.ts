@@ -1000,4 +1000,141 @@ describe("what the relay says beside an envelope", () => {
         await verifiedAgents(uid, verified, grants, namespaceId, 1)
       ).toMatchObject([{ active: true }])
   })
+
+  const withoutGrant =
+    (setup: Awaited<ReturnType<typeof withReader>>, epoch: number) =>
+    async () => {
+      const bag = await setup.transport.keybag()
+      const { agentId } = setup.agent.keys
+      return {
+        ...bag,
+        agents: bag.agents!.filter(
+          (row) => row.agentId !== agentId || row.epoch !== epoch
+        ),
+      }
+    }
+  /** Another agent leaves, so the space moves on to its next epoch. */
+  const rotate = async (setup: Setup) => {
+    const other = await approved(setup)
+    await removeSpaceAgent(setup.space, other.agent.keys.agentId)
+  }
+
+  it("cannot hide an old epoch's envelopes by making an agent look removed", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport, reader } = setup
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("early"))
+    await pull()
+    await relay.agentPush(await seal("hidden"))
+    await rotate(setup)
+    // Skipped as a removed agent's, which is what the relay makes it look like.
+    expect(
+      await pull({ ...transport, keybag: withoutGrant(setup, 2) })
+    ).toMatchObject({ skipped: 1 })
+    await expect(pull()).rejects.toMatchObject({
+      code: "ERR_SYNC_REVOKED_DEVICE",
+    })
+    // Removing the agent for good lets the space go on.
+    await removeSpaceAgent(setup.space, setup.agent.keys.agentId)
+    await pushMemories({ ...setup.space, ops: [{ id: "on", value: { n: 1 } }] })
+    await pull()
+    expect(await values(setup, reader)).toMatchObject({ on: { n: 1 } })
+  })
+
+  it("cannot use a revoked device's approval to switch an agent off and on", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport, store, agent, grant, namespaceId } = setup
+    const thief = createMemoryDeviceStore()
+    await restoreFromRecovery({
+      ...setup.space,
+      store: thief,
+      platform: "web",
+      code,
+    })
+    const stolen = (await thief.loadDevice(uid))!
+    await revokeDeviceAndRotate({
+      uid,
+      transport,
+      store,
+      targetDeviceId: stolen.deviceId,
+    })
+    await pull()
+    const { epoch } = grant()
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("a"))
+    const forge = (keys: AgentKeys) =>
+      buildAgentGrant({
+        uid,
+        device: stolen,
+        namespaceId,
+        epoch,
+        epochKey: randomBytes(32),
+        agent: keys,
+      })
+    const keybag =
+      (agents: AgentGrantWire[], real = true) =>
+      async () => {
+        const bag = real
+          ? await transport.keybag()
+          : await withoutGrant(setup, epoch)()
+        return { ...bag, agents: [...agents, ...bag.agents!] }
+      }
+    // Other keys for the same agent, next to the real approval: no effect.
+    const otherKeys = await forge({
+      ...agent.keys,
+      kemPub: (await newAgent()).keys.kemPub,
+    })
+    expect(
+      await pull({ ...transport, keybag: keybag([otherKeys]) })
+    ).toMatchObject({ merged: 1, skipped: 0 })
+    // In place of the real approval: noticed once that is back.
+    await relay.agentPush(await seal("b"))
+    const sameKeys = await forge(agent.keys)
+    await pull({ ...transport, keybag: keybag([sameKeys], false) })
+    await expect(pull()).rejects.toMatchObject({
+      code: "ERR_SYNC_REVOKED_DEVICE",
+    })
+  })
+
+  it("cannot send an old epoch's envelopes after their key is gone", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport } = setup
+    const seal = await chainOf(setup)
+    await relay.agentPush(await seal("first"))
+    await rotate(setup)
+    await pull({
+      ...transport,
+      pull: async (_ns, after) => ({
+        ...(await transport.pull(_ns, after)),
+        envelopes: [],
+        nextCursor: after,
+      }),
+    })
+    await expect(pull()).rejects.toMatchObject({ code: "ERR_SYNC_REPLAY" })
+  })
+
+  it("reads what an agent sent right before a rotation", async () => {
+    const setup = await withReader()
+    const { relay, pull, transport, reader } = setup
+    const seal = await chainOf(setup)
+    // The pull asks for envelopes and keys at once. The envelopes are read
+    // first, and then the agent writes and the space rotates.
+    let early: Promise<unknown> | undefined
+    await pull({
+      ...transport,
+      pull: (ns, after, limit) => {
+        const page = transport.pull(ns, after, limit)
+        early ??= page
+        return page
+      },
+      keybag: async () => {
+        await early
+        await relay.agentPush(await seal("last"))
+        await rotate(setup)
+        return transport.keybag()
+      },
+    })
+    await pull()
+    expect(await values(setup, reader)).toMatchObject({ last: { id: "last" } })
+  })
 })
