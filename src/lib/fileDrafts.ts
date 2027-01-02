@@ -13,7 +13,7 @@ const DraftSchema = z.object({
   kgID: z.string(),
   agentId: z.string().min(1),
   artifactId: z.string().min(1),
-  content: z.string(),
+  content: z.string().min(0),
   sourceContent: z.string(),
   baseRevision: z.number().int().nonnegative(),
   updatedAt: z.number().finite(),
@@ -22,12 +22,12 @@ const DraftSchema = z.object({
 export type FileDraft = z.infer<typeof DraftSchema>
 
 export const fileDraftKey = (scope: FileDraftScope): string =>
-  `ditto:v2:file-draft:${JSON.stringify([scope.uid, scope.kgID, scope.agentId, scope.artifactId])}`
+  `ditto:v2:file-draft:${JSON.stringify([scope.kgID, scope.agentId, scope.artifactId])}`
 
 export function readFileDraft(scope: FileDraftScope): FileDraft | null {
   try {
     const raw = localStorage.getItem(fileDraftKey(scope))
-    if (!raw) return null
+    if (raw === null || raw === "") return null
     const result = DraftSchema.safeParse(JSON.parse(raw))
     if (!result.success) return null
     const draft = result.data
@@ -49,6 +49,8 @@ export function writeFileDraft(
         version: 1,
         ...scope,
         ...draft,
+        content: draft.content.trim(),
+        sourceContent: draft.content,
         updatedAt: Date.now(),
       })
     )
