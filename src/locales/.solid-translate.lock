@@ -101169,6 +101169,54 @@
     "Retrying an agent's memory list or memory topics now keeps keyboard focus in place, so you can continue without losing your place.": {
       "hash": "678d0e0d85e0cd80",
       "source": "Retrying an agent's memory list or memory topics now keeps keyboard focus in place, so you can continue without losing your place."
+    },
+    "Follow the skill import flow": {
+      "source": "Follow the skill import flow",
+      "hash": "881a3089d98fcdc0"
+    },
+    "Import skills with keyboard focus in place": {
+      "source": "Import skills with keyboard focus in place",
+      "hash": "da6f49cb21f14a74"
+    },
+    "Keep your place while editing skills": {
+      "source": "Keep your place while editing skills",
+      "hash": "c77e28af2081a52d"
+    },
+    "Opening the import panel moves focus to its input. Cancel returns focus to “Import a skill,” and after importing, focus moves to “Review it.” The introduction now refers to your agent.": {
+      "source": "Opening the import panel moves focus to its input. Cancel returns focus to “Import a skill,” and after importing, focus moves to “Review it.” The introduction now refers to your agent.",
+      "hash": "bf1a31a0d27fa46b"
+    },
+    "Stay focused in the skill folder": {
+      "source": "Stay focused in the skill folder",
+      "hash": "bfc9da9e1ccfa9e0"
+    },
+    "When you edit a skill file, keyboard focus now stays in its folder so you can continue working without losing your place.": {
+      "source": "When you edit a skill file, keyboard focus now stays in its folder so you can continue working without losing your place.",
+      "hash": "f0c7e99b726380d3"
+    },
+    "Choosing “Start in a chat” now sends the guide's opening message after Ditto adds it to the chat. If the chat declines to send it, the message box is ready for you to try again.": {
+      "hash": "141f6f0651e2d3c8",
+      "source": "Choosing “Start in a chat” now sends the guide's opening message after Ditto adds it to the chat. If the chat declines to send it, the message box is ready for you to try again."
+    },
+    "Open a project while its labels load": {
+      "hash": "fc5373f5ce6de17e",
+      "source": "Open a project while its labels load"
+    },
+    "Open projects sooner": {
+      "hash": "b24e475867109090",
+      "source": "Open projects sooner"
+    },
+    "Projects now open using the most recent labels while Ditto looks up older file-owner names in the background, instead of leaving you waiting on “Opening file…”.": {
+      "hash": "3f9184e32f72cc01",
+      "source": "Projects now open using the most recent labels while Ditto looks up older file-owner names in the background, instead of leaving you waiting on “Opening file…”."
+    },
+    "Start a guide in chat": {
+      "hash": "91902e6f9a5875b9",
+      "source": "Start a guide in chat"
+    },
+    "Start guides reliably from the workflow list": {
+      "hash": "78bc068432aaae20",
+      "source": "Start guides reliably from the workflow list"
     }
   }
 }

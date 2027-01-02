@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while editing skills",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay focused in the skill folder",
+          "description": "When you edit a skill file, keyboard focus now stays in its folder so you can continue working without losing your place."
+        }
+      ]
+    }
+  ]
+}

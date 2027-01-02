@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Open projects sooner",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open a project while its labels load",
+          "description": "Projects now open using the most recent labels while Ditto looks up older file-owner names in the background, instead of leaving you waiting on “Opening file…”."
+        }
+      ]
+    },
+    {
+      "title": "Start a guide in chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Start guides reliably from the workflow list",
+          "description": "Choosing “Start in a chat” now sends the guide's opening message after Ditto adds it to the chat. If the chat declines to send it, the message box is ready for you to try again."
+        }
+      ]
+    }
+  ]
+}
