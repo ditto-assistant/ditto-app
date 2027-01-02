@@ -280,7 +280,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const [pending, setPending] = createSignal(false)
   // Why the backend refused the last handle, shown under the field.
   const [handleError, setHandleError] = createSignal("")
-  const handleErrorId = createUniqueId()
+  const handleHintId = createUniqueId()
   const descriptionCountId = createUniqueId()
   // A successful field write advances the baseline without replacing the
   // mounted form or overwriting other unsaved fields.
@@ -671,7 +671,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               }}
               class="h-10 pl-7 font-mono"
               aria-invalid={handleMessage() ? "true" : undefined}
-              aria-describedby={handleMessage() ? handleErrorId : undefined}
+              aria-describedby={handleHintId}
               autocapitalize="none"
               autocomplete="off"
               spellcheck={false}
@@ -683,14 +683,14 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           <Show
             when={handleMessage()}
             fallback={
-              <p class="text-xs text-muted-foreground">
+              <p id={handleHintId} class="text-xs text-muted-foreground">
                 <T>Use 3-20 letters, numbers, or underscores.</T>
               </p>
             }
           >
             {(message) => (
               <p
-                id={handleErrorId}
+                id={handleHintId}
                 role="alert"
                 class="text-xs text-destructive"
                 data-testid="settings-handle-error"

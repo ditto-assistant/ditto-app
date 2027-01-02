@@ -817,6 +817,18 @@ describe("AccountTabContent", () => {
     expect(field.selectionEnd).toBe(0)
   })
 
+  it("describes handle requirements before editing and after correcting an error", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Ditto handle")
+    const hint = "Use 3-20 letters, numbers, or underscores."
+    expect(field).toHaveAccessibleDescription(hint)
+    await fireEvent.input(field, { target: { value: "ab" } })
+    expect(field).toHaveAccessibleDescription("Use at least 3 characters.")
+    await fireEvent.input(field, { target: { value: "maya_2" } })
+    expect(field).toHaveAccessibleDescription(hint)
+  })
+
   it("validates the handle inline as you type and never saves a malformed one (DITTO-1766)", async () => {
     const { toast } = await import("@/lib/toast")
     vi.mocked(toast.error).mockClear()
