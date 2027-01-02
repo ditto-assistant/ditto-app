@@ -161,6 +161,8 @@ export function SpaceSkills(props: {
             revision: number
             files: Record<string, string>
           }>()
+          let editButton: HTMLButtonElement | undefined
+          let focusMarkdown: (() => void) | undefined
           const reportDirty = (dirty: boolean) => {
             if (dirty) editedFolders.add(folder)
             else editedFolders.delete(folder)
@@ -241,6 +243,9 @@ export function SpaceSkills(props: {
                   <FolderFiles
                     pending={pending()}
                     files={draft()?.files ?? {}}
+                    registerMarkdownFocus={(focus) => {
+                      focusMarkdown = focus
+                    }}
                     update={(files) => setDraft((d) => d && { ...d, files })}
                   />
                 </Show>
@@ -252,12 +257,20 @@ export function SpaceSkills(props: {
                         <Button
                           variant="outline"
                           disabled={pending()}
-                          onClick={() =>
+                          ref={(el) => {
+                            editButton = el
+                          }}
+                          onKeyDown={preventRepeatedEnter}
+                          onClick={(event) => {
                             setDraft({
                               revision: folder.revision,
                               files: snapshot(folder.files),
                             })
-                          }
+                            if (event.detail === 0) {
+                              flush()
+                              focusMarkdown?.()
+                            }
+                          }}
                         >
                           <T>Edit files</T>
                         </Button>
@@ -283,9 +296,13 @@ export function SpaceSkills(props: {
                       <Button
                         variant="outline"
                         disabled={pending()}
-                        onClick={() => {
+                        onClick={(event) => {
                           setNotice("")
                           setDraft(undefined)
+                          if (event.detail === 0) {
+                            flush()
+                            editButton?.focus()
+                          }
                         }}
                       >
                         <T>Cancel</T>
@@ -395,14 +412,21 @@ export function SpaceSkills(props: {
 }
 
 function FolderFiles(props: {
+  registerMarkdownFocus?: (focus: () => void) => void
   pending: boolean
   files: Record<string, string>
   update: (files: Record<string, string>) => void
 }) {
   const t = useT()
   let editor: HTMLDivElement | undefined
-  // Add file moves focus before the activation key is released.
+  // Edit files and Add file move focus before the activation key is released.
   let addedByKeyboard: string | undefined
+  props.registerMarkdownFocus?.(() => {
+    addedByKeyboard = "SKILL.md"
+    editor
+      ?.querySelector<HTMLTextAreaElement>('textarea[aria-label="SKILL.md"]')
+      ?.focus()
+  })
   const [path, setPath] = createSignal("")
   const errorId = createUniqueId()
   const [checked, setChecked] = createSignal(false)
