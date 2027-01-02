@@ -1,4 +1,4 @@
-import { removesListItem } from "@/lib/doubleClick"
+import { movesWhatIsUnderPointer, removesListItem } from "@/lib/doubleClick"
 import { CodeHandoff, LinkedText, SourceBadge, SourceBody } from "./TodoSource"
 import { ScreenshotUpload } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
@@ -1795,6 +1795,8 @@ function TodoCard(props: {
             <TodoAction
               ref={(el) => {
                 linkAction = el
+                // Or a double-click opens the field and closes it again.
+                movesWhatIsUnderPointer(el)
               }}
               icon="link"
               label={t(msg("Add link to {{title}}"), {
@@ -2189,6 +2191,8 @@ function IssueEditor(props: { item: Todo }) {
         expanded={!!edit()}
         ref={(el) => {
           editAction = el
+          // The page scrolls to show the title.
+          movesWhatIsUnderPointer(el)
         }}
         onClick={begin}
       />
@@ -2295,6 +2299,8 @@ function IssueEditor(props: { item: Todo }) {
               type="button"
               variant="secondary"
               disabled={update.isPending}
+              // What was below the form moves up.
+              ref={movesWhatIsUnderPointer}
               onClick={close}
             >
               <T>Cancel</T>

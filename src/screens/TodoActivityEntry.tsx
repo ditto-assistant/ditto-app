@@ -1,3 +1,4 @@
+import { movesWhatIsUnderPointer } from "@/lib/doubleClick"
 import { Show, untrack } from "solid-js"
 import type { TodoEvent } from "@/api/todos"
 import { Button } from "@/components/ui/button"
@@ -105,6 +106,8 @@ export function TodoActivityEntry(props: {
                       label={t(msg("Edit comment"))}
                       ref={(el) => {
                         editAction = el
+                        // It goes away, and the field takes its place.
+                        movesWhatIsUnderPointer(el)
                       }}
                       onClick={open}
                     />
@@ -236,6 +239,7 @@ function CommentEditor(props: {
           type="button"
           variant="secondary"
           disabled={edit.isPending}
+          ref={movesWhatIsUnderPointer}
           onClick={() => {
             change(() => undefined)
             props.onClose()

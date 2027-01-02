@@ -35,6 +35,7 @@ import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
 import { ONBOARDING_ENTRY } from "@/lib/onboardingEntry"
 import { startTemporaryChatCleanup } from "@/lib/temporaryChatExpiry"
 import { keepInvalidationsThroughRestore } from "./lib/invalidationsDuringRestore"
+import { guardDoubleClicks } from "./lib/doubleClick"
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
@@ -109,6 +110,7 @@ function applySnapshotThemeOverride() {
 
 function App() {
   applySnapshotThemeOverride()
+  onSettled(guardDoubleClicks)
 
   // Not needed for the first screen, so it stays out of the startup bundle.
   onSettled(() => {

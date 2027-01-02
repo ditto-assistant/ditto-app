@@ -950,3 +950,34 @@ it("starts each new project with an empty key (DITTO-5322)", async () => {
   pickProject("+")
   expect(screen.getByLabelText<HTMLInputElement>("Project key").value).toBe("")
 })
+
+// The second click used to close the field again (DITTO-5409).
+it("keeps Add link open on a double-click", () => {
+  press("button", "Details for Alpha")
+  const add = screen.getByRole("button", { name: "Add link to Alpha" })
+  fireEvent.click(add, { detail: 1 })
+  fireEvent.click(add, { detail: 2 })
+  flush()
+  expect(screen.getByLabelText("Link URL")).toHaveFocus()
+})
+
+// The page scrolls to the title, so Ship can be under the pointer by then.
+it("presses nothing else on a double-click on Edit", async () => {
+  server.rows = [
+    { id: "a", title: "Alpha", status: "open", position: 0, key: "LIFE-1" },
+  ]
+  cleanup()
+  await show()
+  await screen.findByText("Alpha")
+  press("button", "Details for Alpha")
+  const ship = screen.getByRole("button", { name: /Ship in Ditto Code/ })
+  const shipped = vi.fn()
+  ship.addEventListener("click", shipped)
+  fireEvent.click(screen.getByRole("button", { name: "Edit Alpha" }), {
+    detail: 1,
+  })
+  flush()
+  fireEvent.click(ship, { detail: 2 })
+  expect(shipped).not.toHaveBeenCalled()
+  expect(screen.getByLabelText("To-do title")).toHaveFocus()
+})
