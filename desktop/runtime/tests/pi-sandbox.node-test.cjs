@@ -212,20 +212,128 @@ test("a task cannot reach macOS services that act outside the sandbox", needsSan
   assert.deepEqual(result, { apps: "", keychains: "", user: os.userInfo().username });
 });
 
-test("folders of ended tasks are removed, not those of a running process", (t) => {
+/** Another Ditto with a task running: a process that made a task's folder. */
+function startOwner(dataDir) {
+  return spawn(
+    process.execPath,
+    [
+      "-e",
+      `const fs = require("node:fs"), cp = require("node:child_process");
+      // Stand in for the sandbox: keep the folder and run nothing.
+      cp.spawn = () => Object.assign(new (require("node:events"))(), { stdio: [] });
+      const dir = process.argv[1];
+      const { spawnSandboxedPi } = require(${JSON.stringify(require.resolve("../src/pi-sandbox.cjs"))});
+      spawnSandboxedPi(process.execPath, "task.cjs", [], { workspace: dir, agentDir: dir + "/agent", dataDir: dir });
+      console.log("ready");
+      setInterval(() => {}, 1000);`,
+      dataDir,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+}
+
+const taskDirs = (dataDir) => fs.readdirSync(dataDir).filter((name) => name.startsWith("pi-task-"));
+
+test("another running Ditto keeps its task folder, whatever its dates say", needsSandbox, async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-pi-owner-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const owner = startOwner(dataDir);
+  t.after(() => owner.kill("SIGKILL"));
+  await once(owner.stdout, "data");
+  const [folder] = taskDirs(dataDir);
+  assert.match(folder, new RegExp(`^pi-task-${owner.pid}-\\d+-`));
+  const set = (year) => {
+    const date = new Date(`${year}-01-01`);
+    fs.utimesSync(path.join(dataDir, folder), date, date);
+  };
+  for (const year of [1971, 2099]) {
+    set(year);
+    removeStaleTaskDirs(dataDir);
+    assert.deepEqual(taskDirs(dataDir), [folder], String(year));
+  }
+  owner.kill("SIGKILL");
+  await once(owner, "close");
+  removeStaleTaskDirs(dataDir);
+  assert.deepEqual(taskDirs(dataDir), [], "a date in the future does not keep it");
+});
+
+test("folders of ended tasks are removed, not those of a running process", needsSandbox, (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-pi-stale-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+  // Another program of this person, which was given the id of an older Ditto.
+  const other = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+  t.after(() => other.kill());
+  // From a version that did not record when the process started.
   const running = `pi-task-${process.ppid}-a`;
-  // Left by an ended process whose id this running one was given later.
-  const reused = `pi-task-${process.ppid}-b`;
-  for (const name of ["pi-task-abcdef", `pi-task-${ended}-a`, `pi-task-${process.pid}-a`, running, reused, "workspaces"])
-    fs.mkdirSync(path.join(dataDir, name));
+  const stale = [
+    "pi-task-abcdef",
+    `pi-task-${ended}-a`,
+    `pi-task-${process.pid}-a`,
+    // Left by an ended process whose id a running one was given later.
+    `pi-task-${process.ppid}-1000000000-b`,
+    // The id now belongs to another user's process, or never was one.
+    "pi-task-1-a",
+    "pi-task-99999999999-a",
+    `pi-task-${other.pid}-a`,
+  ];
+  for (const name of [...stale, running, "workspaces"]) fs.mkdirSync(path.join(dataDir, name));
   const twoDaysAgo = Date.now() / 1000 - 2 * 24 * 60 * 60;
-  fs.utimesSync(path.join(dataDir, reused), twoDaysAgo, twoDaysAgo);
+  fs.utimesSync(path.join(dataDir, running), twoDaysAgo, twoDaysAgo);
   removeStaleTaskDirs(dataDir);
   assert.deepEqual(fs.readdirSync(dataDir).sort(), [running, "workspaces"]);
   removeStaleTaskDirs(path.join(dataDir, "missing"));
+});
+
+test("a task cannot keep its folder by locking it, nor change anything a link leads to", needsSandbox, async (t) => {
+  const locks = {
+    permissions: `fs.chmodSync(deep, 0o500); fs.chmodSync(agent, 0); fs.chmodSync(temp, 0o500);`,
+    flags: `tool("/usr/bin/chflags", "uchg", path.join(agent, "auth.json"), deep, agent, temp);`,
+    "access lists": `tool("/bin/chmod", "+a", "everyone deny delete,delete_child", path.join(agent, "auth.json"), deep, agent, temp);`,
+    everything: `for (const target of [deep, path.join(agent, "auth.json"), agent, temp]) {
+        tool("/bin/chmod", "+a", "everyone deny delete,delete_child,read,write,list,search,readsecurity,writesecurity", target);
+        fs.chmodSync(target, 0);
+        tool("/usr/bin/chflags", "uappnd", target);
+      }`,
+  };
+  for (const [name, lock] of Object.entries(locks)) {
+    let outside;
+    const { files, result } = await runTask(
+      t,
+      `const temp = process.env.TMPDIR, agent = process.env.PI_CODING_AGENT_DIR;
+      const tool = (...command) => spawnSync(command[0], command.slice(1));
+      const deep = path.join(agent, "a", "b");
+      fs.mkdirSync(deep, { recursive: true });
+      const outside = path.join(path.dirname(files.workspace), "outside");
+      fs.symlinkSync(outside, path.join(deep, "folder"));
+      fs.symlinkSync(path.join(outside, "file"), path.join(temp, "file"));
+      ${lock}
+      report(attempt(() => fs.rmSync(temp, { recursive: true })));`,
+      {
+        prepare: ({ workspace, agentDir }) => {
+          fs.writeFileSync(path.join(agentDir, "auth.json"), "{}");
+          outside = path.join(path.dirname(workspace), "outside");
+          fs.mkdirSync(outside);
+          fs.writeFileSync(path.join(outside, "file"), "keep");
+          fs.chmodSync(path.join(outside, "file"), 0o400);
+          fs.chmodSync(outside, 0o500);
+        },
+      },
+    );
+    const modes = [outside, path.join(outside, "file")].map((target) => fs.statSync(target).mode & 0o777);
+    fs.chmodSync(outside, 0o700); // So the fixture can be removed.
+    assert.notEqual(result, "ok", name);
+    assert.deepEqual(taskDirs(files.dataDir), [], name);
+    assert.deepEqual(modes, [0o500, 0o400], name);
+    assert.equal(fs.readFileSync(path.join(outside, "file"), "utf8"), "keep");
+  }
+});
+
+test("a profile for a disk's root is made without an endless loop", () => {
+  const script = `require(${JSON.stringify(require.resolve("../src/pi-sandbox.cjs"))})
+    .sandboxProfile("/", "/tmp/agent", "/tmp/task", { home: "/Users/nobody-here" });`;
+  const { status, signal } = spawnSync(process.execPath, ["-e", script], { timeout: 10_000, stdio: "ignore" });
+  assert.deepEqual([status, signal], [0, null]);
 });
 
 test("names Ditto uses again for the next task keep their place", needsSandbox, async (t) => {
@@ -235,6 +343,7 @@ test("names Ditto uses again for the next task keep their place", needsSandbox, 
     process.chdir("/");
     report({
       project: attempt(() => fs.renameSync(files.workspace, path.join(process.env.TMPDIR, "moved"))),
+      task: attempt(() => fs.renameSync(process.env.TMPDIR, path.join(files.workspace, "moved"))),
       session: attempt(() => fs.unlinkSync(files.sessionFile)),
       sessionLink: attempt(() => fs.symlinkSync(elsewhere, files.sessionFile)),
       contents: attempt(() => {
@@ -247,6 +356,7 @@ test("names Ditto uses again for the next task keep their place", needsSandbox, 
   );
   assert.deepEqual(result, {
     project: "EPERM",
+    task: "EPERM",
     session: "EPERM",
     sessionLink: "EPERM",
     contents: "ok",

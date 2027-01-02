@@ -19,6 +19,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { type Browser, chromium, type Page } from "playwright"
+import { originOf } from "./confine"
 import { CURSOR_INIT, sleep } from "./record-lib"
 
 export interface DesktopApp {
@@ -158,7 +159,7 @@ export async function launchDesktop(
       page = browser
         .contexts()
         .flatMap((c) => c.pages())
-        .find((p) => p.url().startsWith(url.origin))
+        .find((p) => originOf(p.url()) === url.origin)
       if (!page) await sleep(500)
     }
     if (!page) throw new Error(`Ditto Desktop never opened ${url.origin}`)

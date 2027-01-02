@@ -48,6 +48,9 @@ def load_module(name):
     return mod
 
 
+confine = load_module("confine")
+
+
 def srt_time(t: str) -> float:
     h, m, s = t.replace(",", ".").split(":")
     return int(h) * 3600 + int(m) * 60 + float(s)
@@ -94,14 +97,14 @@ def voice_overlaps(timeline: list[dict], durations: dict) -> list[dict]:
 
 def scene_renders(work: Path, timeline: list[dict] | None) -> list[dict]:
     """Every `render` event in the cut's scenes (or every recorded scene)."""
-    rec = work / "rec"
+    rec = confine.file(work / "rec", work)
     if timeline is not None:
         scenes = list(dict.fromkeys(r["scene"] for r in timeline if r.get("scene")))
     else:
         scenes = sorted(p.name for p in rec.iterdir() if p.is_dir()) if rec.is_dir() else []
     out = []
     for scene in scenes:
-        f = rec / scene / "events.json"
+        f = confine.file(rec / scene / "events.json", work)
         if not f.exists():
             continue
         for e in json.loads(f.read_text()):
@@ -128,7 +131,7 @@ def scene_flag_captures(M: dict, work: Path) -> dict:
     """Each recorded scene's `flags` event (record-lib captureSimFlags), or None."""
     out = {}
     for sc in M.get("scenes") or []:
-        f = work / "rec" / sc.get("name", "") / "events.json"
+        f = confine.file(work / "rec" / sc.get("name", "") / "events.json", work)
         cap = None
         if f.exists():
             try:
@@ -244,8 +247,8 @@ def main(argv: list[str]) -> int:
     if not load_module("audio").bare_mp4_name(name):
         print("qa: video.json output must be a file name ending in .mp4 (no folders)")
         return 2
-    mp4 = work / "out" / name
-    srt = mp4.with_suffix(".srt")
+    mp4 = confine.file(work / "out" / name, work)
+    srt = confine.file(mp4.with_suffix(".srt"), work)
     if not mp4.exists():
         print(f"qa: no cut at {mp4}; run build first")
         return 2
@@ -258,7 +261,7 @@ def main(argv: list[str]) -> int:
     dur, loud, tp = measure(mp4)
     cues = parse_srt(srt.read_text(encoding="utf-8")) if srt.exists() else []
     captions = caption_issues(cues, dur) if srt.exists() else [{"cue": 0, "issue": "no .srt beside the MP4"}]
-    tl_f, d_f = work / "build/timeline.json", work / "audio/vo/durations.json"
+    tl_f, d_f = (confine.file(work / f, work) for f in ("build/timeline.json", "audio/vo/durations.json"))
     timeline = json.loads(tl_f.read_text()) if tl_f.exists() else None
     renders = scene_renders(work, timeline)
     brand_review = [r for r in renders if r["brandAssets"] == "official"]
@@ -278,8 +281,9 @@ def main(argv: list[str]) -> int:
               "renders": renders, "brandReview": brand_review, "needsHumanReview": bool(brand_review),
               "flagAudit": flag_audit(M, work, registry, timeline),
               "pass": bool(in_spec and not captions and not overlaps)}
-    (work / "build").mkdir(exist_ok=True)
-    (work / "build/qa.json").write_text(json.dumps(report, indent=1, allow_nan=False))
+    report_f = confine.file(work / "build/qa.json", work)
+    report_f.parent.mkdir(exist_ok=True)
+    report_f.write_text(json.dumps(report, indent=1, allow_nan=False))
     print(f"qa: {dur:.2f}s, {report['lufs']} LUFS, true peak {report['truePeakDb']} dBTP, {len(cues)} cues, "
           f"{len(captions)} caption issue(s), {len(overlaps)} voice overlap(s) -> {'pass' if report['pass'] else 'FAIL'}; "
           f"flag audit {'pass' if report['flagAudit']['pass'] else 'FAIL'}")

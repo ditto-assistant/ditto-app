@@ -17,6 +17,7 @@ import {
 } from "playwright"
 
 import { writeFileAtomic } from "./atomic-write"
+import { addressOf, fence, onlyAddresses } from "./confine"
 import {
   applySimJournal,
   runSimOp,
@@ -32,7 +33,10 @@ export const MAX_A11Y_CHARS = 200_000
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"])
 
 /** Test seam: how `open` launches Chromium. */
-export const simLauncher = { launch: () => chromium.launch() }
+export const simLauncher = {
+  launch: (origin: string) =>
+    chromium.launch({ args: onlyAddresses(addressOf(origin)) }),
+}
 
 export class SimError extends Error {
   constructor(
@@ -96,7 +100,7 @@ interface Session {
 }
 
 export async function open(origin: string): Promise<Session> {
-  const browser = await simLauncher.launch()
+  const browser = await simLauncher.launch(origin)
   try {
     const ctx = await browser.newContext({
       viewport: VIEWPORT,
@@ -104,18 +108,12 @@ export async function open(origin: string): Promise<Session> {
       deviceScaleFactor: 1,
     })
     // The simulator's origin only, plus inline data.
-    await ctx.route("**/*", (r) => {
-      const url = r.request().url()
-      if (url.startsWith("data:") || url.startsWith("blob:"))
-        return r.continue()
-      let ok = false
-      try {
-        ok = new URL(url).origin === origin
-      } catch {
-        ok = false
-      }
-      return ok ? r.continue() : r.abort()
-    })
+    await fence(
+      ctx,
+      (url) =>
+        /^(data|blob):$/.test(url.protocol) ||
+        url.origin.replace(/^ws/, "http") === origin
+    )
     const page = await ctx.newPage()
     const inflight: Session["inflight"] = new Map()
     page.on("request", (q) =>

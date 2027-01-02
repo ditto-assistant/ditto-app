@@ -21,6 +21,7 @@ final loudness (-16 LUFS) and true peak for every video.
 Loadable on its own: no postponed annotations, so importlib can exec it
 without registering it in sys.modules first.
 """
+import importlib.util
 import json
 import subprocess
 import tempfile
@@ -34,6 +35,17 @@ import numpy as np
 import soundfile as sf
 from scipy.ndimage import minimum_filter1d, uniform_filter1d
 from scipy.signal import butter, lfilter, resample_poly, sosfilt
+
+
+def _load_confine():
+    """confine.py beside this file: `python -I` leaves the folder off sys.path."""
+    spec = importlib.util.spec_from_file_location("confine", Path(__file__).with_name("confine.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+confine = _load_confine()
 
 SR = 48000
 CTRL = 100  # control rate (Hz) for envelopes and automation
@@ -171,7 +183,7 @@ def automation(cues: list[dict], cut: Cut, n: int, default_ramp: float = 0.5) ->
 
 
 def load_vo(work: Path, key: str) -> np.ndarray:
-    v, vsr = sf.read(work / f"audio/vo/{key}.wav")
+    v, vsr = sf.read(confine.file(work / f"audio/vo/{key}.wav", work))
     if v.ndim > 1:
         v = v.mean(axis=1)
     g = gcd(SR, vsr)
@@ -503,10 +515,10 @@ def resolve_path(p: str, work: Path, manifest_dir: Path | None) -> Path:
     """Absolute, else relative to the manifest's directory, else to the work dir."""
     q = Path(p)
     if q.is_absolute():
-        return q
+        return confine.file(q, work, manifest_dir)
     for base in (manifest_dir, work):
         if base is not None and (base / q).exists():
-            return base / q
+            return confine.file(base / q, work, manifest_dir)
     tried = " or ".join(str(b / q) for b in (manifest_dir, work) if b is not None)
     raise FileNotFoundError(f"{p}: not found (looked for {tried})")
 
@@ -732,7 +744,7 @@ class Kit:
     sounds: dict[str, list[np.ndarray]] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, folder: Path, normalize: str = "per-type") -> "Kit":
+    def load(cls, folder: Path, normalize: str = "per-type", roots: tuple = ()) -> "Kit":
         if not folder.is_dir():
             raise FileNotFoundError(f"sfx kit {folder} is not a directory")
         sounds: dict[str, list[np.ndarray]] = {}
@@ -740,7 +752,7 @@ class Kit:
             if f.suffix.lower() not in {".wav", ".flac", ".ogg", ".aif", ".aiff", ".mp3"} or "_" not in f.stem:
                 continue
             kind = f.stem.split("_", 1)[0].lower()
-            sounds.setdefault(kind, []).append(mono(read_audio(f)))
+            sounds.setdefault(kind, []).append(mono(read_audio(confine.file(f, *(roots or (folder,))))))
         if normalize not in ("per-type", "per-file"):
             raise ValueError('sfx.normalize: "per-type" or "per-file"')
         for kind, vs in sounds.items():
@@ -817,7 +829,7 @@ class Sfx:
             raise ValueError(f"sfx palette {palette!r}: choose one of {', '.join(PALETTES)} (or omit 'sfx' for classic)")
         self.palette = PALETTES[palette]
         norm = cfg.get("normalize", "per-type")
-        self.kit = Kit.load(resolve_path(cfg["kit"], work, manifest_dir), norm) if cfg.get("kit") else Kit()
+        self.kit = Kit.load(resolve_path(cfg["kit"], work, manifest_dir), norm, (work, manifest_dir)) if cfg.get("kit") else Kit()
         seed = cfg.get("seed", zlib.crc32(slug.encode()))
         self.pick = Picker(int(seed), cfg.get("pick", "random"))
         self.jit = cfg.get("jitter")
@@ -1139,9 +1151,9 @@ def margin_report(st: Stems, phone_check: bool = False) -> dict:
 
 def cut_from_build(work: Path, total: float, main_end: float, intro: float, xf: float) -> Cut:
     """Rebuild a Cut from build/timeline.json + rec/<scene>/events.json (audio-only rebuilds)."""
-    rows = json.loads((work / "build/timeline.json").read_text())
+    rows = json.loads(confine.file(work / "build/timeline.json", work).read_text())
     for r in rows:
-        r["events"] = json.loads((work / "rec" / r["scene"] / "events.json").read_text())
+        r["events"] = json.loads(confine.file(work / "rec" / r["scene"] / "events.json", work).read_text())
     return Cut(rows, total, main_end, intro, xf)
 
 
@@ -1168,7 +1180,7 @@ def implied_timeline(M: dict, rec: Path, vo_d: dict, has_intro: bool, intro_len:
     rows, t = [], intro_len - xf if has_intro else 0.0
     for sc in M["scenes"]:
         name, vo, off = sc["name"], sc.get("vo"), sc.get("voOffset", 0.5)
-        meta = json.loads((rec / name / "frames.json").read_text())
+        meta = json.loads(confine.file(rec / name / "frames.json", rec.parent).read_text())
         if vo and vo not in vo_d:
             raise ValueError(f"scene {name!r}: voice line {vo!r} is not in audio/vo/durations.json; run tts.py")
         total, _ = scene_length(meta["end"] - meta["t0"], vo, off, vo_d)

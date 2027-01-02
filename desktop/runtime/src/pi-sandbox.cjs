@@ -1,10 +1,10 @@
 const os = require("node:os");
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { spawnLocalTask } = require("./local-task.cjs");
 const { withoutRefreshTokens } = require("./pi-agent-dir.cjs");
-const { isInside } = require("./workspace.cjs");
+const { isInside, realPath } = require("./workspace.cjs");
 
 const SANDBOX = "/usr/bin/sandbox-exec";
 
@@ -108,16 +108,7 @@ function taskEnvironment(env = process.env) {
   );
 }
 
-// Seatbelt compares real paths, in the case they have on disk, and some of these
-// may not exist yet.
-function realPath(target) {
-  try {
-    return fs.realpathSync.native(target);
-  } catch {
-    const parent = path.dirname(target);
-    return parent === target ? target : path.join(realPath(parent), path.basename(target));
-  }
-}
+// Seatbelt compares real paths, in the case they have on disk, as realPath gives them.
 
 /** Where `name` lives, without following `name` itself: a task may have replaced it. */
 function realLocation(target) {
@@ -131,7 +122,11 @@ const literal = (file) => `(literal ${quoted(file)})`;
 // The folders from `folder` down to, but not including, `target`.
 function foldersAbove(folder, target) {
   const found = [];
-  for (let at = path.dirname(target); isInside(folder, at); at = path.dirname(at)) found.push(at);
+  let at = target;
+  while (path.dirname(at) !== at && isInside(folder, path.dirname(at))) {
+    at = path.dirname(at);
+    found.push(at);
+  }
   return found;
 }
 
@@ -158,7 +153,8 @@ function sandboxProfile(
   const inProject = hidden.filter((folder) => folder !== project && isInside(project, folder));
   // Ditto resolves these names again for the next task. Moving one away and
   // leaving a link in its place would give that task the link's target.
-  const pinned = [project, ...inProject.flatMap((folder) => foldersAbove(project, folder))];
+  // The task's own folder is found and removed by its name.
+  const pinned = [project, temp, ...inProject.flatMap((folder) => foldersAbove(project, folder))];
   const rules = [
     "(version 1)",
     "(deny default)",
@@ -179,6 +175,8 @@ function sandboxProfile(
         ]
       : []),
     `(deny file-write-unlink ${[...new Set(pinned)].map(literal).join(" ")})`,
+    // An access list can shut even its owner out, so the task's folder could stay.
+    "(deny file-write-acl)",
     "(allow process*)",
     // Tool shells create their own groups; the runtime may stop only peers
     // inheriting this task's sandbox, while filesystem write boundaries stay intact.
@@ -228,29 +226,88 @@ function removeStaleTaskDirs(dataDir) {
       removeTaskDir(path.join(dataDir, name));
 }
 
-// No task runs this long. Past it, a process with the folder's id is another
-// one that was given the same id.
-const TASK_DIR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** When a process started, in seconds, whose it is and its program; null when it cannot be told. */
+function processInfo(pid) {
+  const { stdout } = spawnSync("/bin/ps", ["-o", "uid=,lstart=,comm=", "-p", String(pid)], {
+    encoding: "utf8",
+    // The same process must give the same answer in every time zone and language.
+    env: { LC_ALL: "C", TZ: "UTC" },
+    timeout: 5_000,
+  });
+  const [, uid, date, program] =
+    /^\s*(\d+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d+)\s+(.*\S)/.exec(stdout ?? "") ?? [];
+  const started = Date.parse(`${date} UTC`) / 1000;
+  return Number.isFinite(started) ? { uid: Number(uid), started, program } : null;
+}
+
+let ownStart;
+
+// "pi-task-<process>-<its start>-". Ids are given out again, a start time with
+// it is not. A task can change its folder's dates, so those say nothing.
+function taskDirPrefix() {
+  ownStart ??= processInfo(process.pid)?.started;
+  return `${TASK_DIR}${process.pid}-${ownStart ? `${ownStart}-` : ""}`;
+}
 
 // The name holds the process that made the folder.
 function belongsToOtherProcess(folder) {
-  const pid = Number(/^pi-task-(\d+)-/.exec(path.basename(folder))?.[1]);
+  const [, id, start] = /^pi-task-(\d+)-(?:(\d+)-)?/.exec(path.basename(folder)) ?? [];
+  const pid = Number(id);
   if (!pid || pid === process.pid) return false;
-  const stat = fs.lstatSync(folder, { throwIfNoEntry: false });
-  if (!stat || Date.now() - stat.mtimeMs > TASK_DIR_MAX_AGE_MS) return false;
   try {
     process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
+  } catch {
+    return false; // Ended, or another user's: Ditto's own always answer.
   }
+  const info = processInfo(pid);
+  if (!info) return true;
+  if (info.uid !== process.getuid?.()) return false;
+  if (start) return info.started === Number(start);
+  // Earlier versions did not record the start, so the program has to tell.
+  const program = path.basename(info.program);
+  return program === path.basename(process.execPath) || /^(Ditto|Electron)\b/.test(program);
+}
+
+const run = (program, ...args) => spawnSync(program, args, { stdio: "ignore", timeout: 20_000 });
+
+const ENDED = ".ended";
+
+/**
+ * Makes a folder removable again after its task changed permissions or file
+ * flags. Returns its new name.
+ */
+function reclaimTaskDir(folder) {
+  let ended = folder;
+  if (!folder.endsWith(ENDED)) {
+    // The sandbox does not let a task replace the folder itself. Under another
+    // name nothing of the task can write in it, so no link can appear below.
+    run("/usr/bin/chflags", "-h", "nouchg,nouappnd", folder);
+    run("/bin/chmod", "-h", "u+rwx", folder);
+    ended = `${folder}${ENDED}`;
+    fs.renameSync(folder, ended);
+  }
+  const fix = (test, ...command) => ["(", ...test, "-exec", ...command, "{}", ";", "-o", "-true", ")"];
+  // find opens each folder after it is fixed, and -P and -h never follow a link.
+  run(
+    "/usr/bin/find",
+    "-Px",
+    ended,
+    ...fix(["(", "-flags", "+uchg", "-o", "-flags", "+uappnd", ")"], "/usr/bin/chflags", "-h", "nouchg,nouappnd"),
+    ...fix(["-type", "d", "!", "-perm", "-u+rwx"], "/bin/chmod", "-h", "u+rwx"),
+  );
+  return ended;
 }
 
 function removeTaskDir(folder) {
+  const remove = (target) => fs.rmSync(target, { recursive: true, force: true });
   try {
-    fs.rmSync(folder, { recursive: true, force: true });
+    remove(folder);
   } catch {
-    /* Temporary files are cleaned before the next task. */
+    try {
+      remove(reclaimTaskDir(folder));
+    } catch {
+      /* Temporary files are cleaned before the next task. */
+    }
   }
 }
 
@@ -307,7 +364,7 @@ function spawnSandboxedPi(
 ) {
   requireSandbox();
   fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-  const tempDir = fs.mkdtempSync(path.join(dataDir, `${TASK_DIR}${process.pid}-`));
+  const tempDir = fs.mkdtempSync(path.join(dataDir, taskDirPrefix()));
   const removeTempDir = () => removeTaskDir(tempDir);
   // Each secret goes through its own pipe, read once at startup. Tool shells
   // inherit the environment, and other processes can list it.
