@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your message when someone deletes a chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover unsent text from a deleted chat",
+          "description": "If someone deletes a chat while it’s open, your unsent message stays available to copy or dismiss. A notice explains what happened."
+        }
+      ]
+    }
+  ]
+}
