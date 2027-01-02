@@ -582,13 +582,13 @@ describe("JSON text and previews", () => {
 
   it("previews output as one short plain line", () => {
     expect(outputPreview(raw)).toBe(
-      "Results Pinecone — $70 a month Qdrant — free tier"
+      "Results: Pinecone — $70 a month · Qdrant — free tier"
     )
     expect(
       outputPreview(
         "## Digest\n\n- **Fixes**: three\n- [the notes](https://x) read"
       )
-    ).toBe("Digest Fixes: three the notes read")
+    ).toBe("Digest: Fixes: three · the notes read")
     const long = outputPreview("word ".repeat(80), 40)
     expect(long.length).toBeLessThanOrEqual(41)
     expect(long.endsWith("…")).toBe(true)
@@ -616,6 +616,33 @@ describe("JSON text and previews", () => {
     expect(
       outputPreview('```json\n{"n":4}\n```\nAll four providers replied.')
     ).toBe("All four providers replied.")
+  })
+})
+
+describe("a step preview's separators", () => {
+  it("keeps the values of a structured output apart", () => {
+    expect(
+      outputPreview({
+        city: "Denver",
+        note: "first step done",
+        items: [1, 2, 3],
+      })
+    ).toBe("City: Denver · Note: first step done · Items: 1 · 2 · 3")
+  })
+
+  it("adds none after punctuation, or around a single line", () => {
+    expect(outputPreview("All sent.\nNothing failed!\nBye")).toBe(
+      "All sent. Nothing failed! Bye"
+    )
+    expect(outputPreview("## Digest")).toBe("Digest")
+    expect(outputPreview("- one")).toBe("one")
+  })
+
+  it("leaves out a table's rule and keeps math in one piece", () => {
+    expect(outputPreview("| A | B |\n|---|:-:|\n| 1 | 2 |")).toBe(
+      "| A | B | · | 1 | 2 |"
+    )
+    expect(outputPreview("Sum\n$$\n1 + 2\n$$")).toBe("Sum · 1 + 2")
   })
 })
 

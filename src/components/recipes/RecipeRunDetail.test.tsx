@@ -405,7 +405,7 @@ describe("RecipeRunDetail", () => {
       (el) => el.textContent
     )
     expect(previews[0]).toBe(
-      "Results Pinecone — $70 a month Qdrant — free tier"
+      "Results: Pinecone — $70 a month · Qdrant — free tier"
     )
     // The result leads, in full.
     expect(screen.getAllByTestId("markdown")[0].textContent).toBe(

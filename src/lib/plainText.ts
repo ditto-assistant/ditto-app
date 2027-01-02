@@ -23,7 +23,48 @@ function unusedMark(text: string): string | null {
   return null
 }
 
+/** Headings without closing punctuation, which introduce what follows them. */
+const OPEN_HEADING =
+  /^([ \t]{0,3}#{1,6}[ \t]+.*?[^\s.!?:;,…。！？：；，、#])[ \t#]*$/gm
+
+const TABLE_RULE = /^(?=.*-)[\s|:-]+$/
+
+const ENDS_IN_PUNCTUATION = /[.!?:;,…。！？：；，、]$/
+
+/**
+ * Lines as one, each kept apart from the next: a line break is where one value
+ * ends and the next begins. The same separator as the server's finished
+ * notices (backend `previewtext.Notice`).
+ */
+function joinLines(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !TABLE_RULE.test(line))
+    .reduce(
+      (all, line) =>
+        !all
+          ? line
+          : `${all}${ENDS_IN_PUNCTUATION.test(all) ? " " : " · "}${line}`,
+      ""
+    )
+    .replace(/:$/, "")
+}
+
+/** `plainText` for a result laid out on several lines, with " · " between. */
+export function plainTextLines(markdown: string, max = 140): string {
+  return toPlainText(markdown.replace(OPEN_HEADING, "$1:"), max, joinLines)
+}
+
 export function plainText(markdown: string, max = 140): string {
+  return toPlainText(markdown, max, (text) => text)
+}
+
+function toPlainText(
+  markdown: string,
+  max: number,
+  join: (text: string) => string
+): string {
   // Inline code and math are set aside before the markdown passes, which
   // would otherwise eat a formula's `_` subscripts and `*` products or turn
   // `$x$` inside code into math, and are read back at the end. The marker is
@@ -35,7 +76,7 @@ export function plainText(markdown: string, max = 140): string {
     return `${mark}${kept.length - 1}${mark}`
   }
   const withoutFences = markdown.replace(/```[\s\S]*?(?:```|$)/g, " ")
-  const plain = (
+  const flat = (
     mark === null
       ? withoutFences
       : withoutFences
@@ -71,6 +112,7 @@ export function plainText(markdown: string, max = 140): string {
     // Underscores only where they mark emphasis, at the edge of a word: the
     // ones inside a name (my_var_name) are part of it.
     .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
+  const plain = join(flat)
     .replace(
       mark === null ? /(?!)/g : new RegExp(`${mark}(\\d+)${mark}`, "g"),
       (_, i: string) => kept[Number(i)] ?? ""
