@@ -71,10 +71,12 @@ import {
   moveFocusFromPressed,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
+import { getComprehensivePairDetails } from "@/api/kg"
 import {
-  connectorMemoryDisplay,
-  memorySearchDisplay,
-} from "@/lib/memory-display"
+  attachedMemoryName,
+  memoryTitle,
+  memoryWords,
+} from "@/components/threads/attachedMemoryName"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
 import {
@@ -493,6 +495,39 @@ function ThreadEditor() {
       metadata.thought_train_owner_uid !== user()?.uid
     )
   }
+  // What to call each attached memory here, by memory id. The label saved with
+  // the agent is only its subjects, which related memories share, and these
+  // names stay in the browser.
+  const [memoryNames, setMemoryNames] = createSignal<
+    Record<string, { name: string; when: string }>
+  >({})
+  const memoryName = (item: ThoughtTrainSeedItem) =>
+    memoryNames()[item.referenceId]?.name || item.label
+  const memoryTooltip = (item: ThoughtTrainSeedItem) =>
+    [memoryName(item), memoryNames()[item.referenceId]?.when]
+      .filter(Boolean)
+      .join(" · ")
+  // Attached memories show their saved label until this answers, or if it
+  // can't.
+  const nameMemories = async (
+    items: ThoughtTrainSeedItem[],
+    kg: string | undefined
+  ) => {
+    if (items.length === 0 || kg === undefined) return
+    const details = await getComprehensivePairDetails({
+      pairIDs: items.map((item) => item.referenceId),
+      kg,
+    }).catch(() => undefined)
+    if (disposed || !details?.ok) return
+    const found = Object.entries(details.ok).map(
+      ([id, detail]) =>
+        [
+          id,
+          { name: attachedMemoryName(detail), when: detail.timestampFormatted },
+        ] as const
+    )
+    setMemoryNames((prev) => ({ ...Object.fromEntries(found), ...prev }))
+  }
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0
 
@@ -524,6 +559,7 @@ function ThreadEditor() {
     setDetails(form.details)
     setSubjects(form.subjects)
     setMemories(form.memories)
+    void nameMemories(form.memories, activeKgID())
     setNotes(form.notes)
     setToolMode(form.toolMode)
     setSelectedTools(form.limitedTools)
@@ -707,6 +743,7 @@ function ThreadEditor() {
 
       setSubjects(newSubjects)
       setMemories(newMemories)
+      void nameMemories(newMemories, kgID)
       setNotes(newNotes)
       setOriginalItemIds(idMap)
       setSavedNoteTexts(
@@ -735,6 +772,9 @@ function ThreadEditor() {
     !search.isSearching
   const hasResults = () =>
     search.subjects.length > 0 || search.memories.length > 0
+  // Matches show as they are found, while the search goes on looking.
+  const showsResults = () =>
+    contextReady() || (search.searchTerm === contextQuery() && hasResults())
   createEffect(contextQuery, (term) => {
     // Retire the previous request before debouncing its replacement.
     search.clear()
@@ -1655,22 +1695,20 @@ function ThreadEditor() {
     return detail.timestampFormatted || null
   }
 
-  // Keep excerpts local to the picker. Seed labels are sent to the server.
-  const chipExcerpts = new WeakMap<ThoughtTrainSeedItem, string>()
-  const memoryExcerpt = (m: Memory) => {
-    if (search.pairDetails[m.id]) return ""
-    // Never fall back to a raw connector envelope when parsing fails.
-    if (m.source?.startsWith("chat:") && !connectorMemoryDisplay(m)) return ""
-    return memorySearchDisplay(m, contextQuery()).excerpt
-  }
+  const memoryExcerpt = (m: Memory) =>
+    search.pairDetails[m.id] ? "" : memoryWords(m, contextQuery())
   const toggleMemoryFromResult = (m: Memory) => {
     const item: ThoughtTrainSeedItem = {
       type: "memory",
       referenceId: m.id,
       label: getMemoryLabel(m) || t(msg("Memory")),
     }
-    const excerpt = memoryExcerpt(m)
-    if (excerpt) chipExcerpts.set(item, excerpt)
+    const detail = search.pairDetails[m.id]
+    const name = {
+      name: attachedMemoryName(detail, m, contextQuery()),
+      when: detail?.timestampFormatted ?? "",
+    }
+    setMemoryNames((prev) => ({ ...prev, [m.id]: name }))
     setMemories((prev) =>
       prev.some((x) => x.referenceId === m.id)
         ? prev.filter((x) => x.referenceId !== m.id)
@@ -2337,10 +2375,13 @@ function ThreadEditor() {
                     </For>
                     <For each={memories()}>
                       {(item, i) => (
-                        <span class="flex items-center gap-1 px-2 py-0.5 bg-accent text-accent-foreground border border-border rounded-full text-xs font-medium max-w-[200px]">
+                        <span class="flex max-w-full items-center gap-1 px-2 py-0.5 bg-accent text-accent-foreground border border-border rounded-full text-xs font-medium sm:max-w-80">
                           <Brain class="h-2.5 w-2.5 flex-shrink-0" />
-                          <span class="truncate">
-                            {chipExcerpts.get(item) ?? item.label}
+                          <span
+                            class="min-w-0 truncate"
+                            title={memoryTooltip(item)}
+                          >
+                            {memoryName(item)}
                           </span>
                           <button
                             type="button"
@@ -2352,7 +2393,7 @@ function ThreadEditor() {
                             }}
                             class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
                             aria-label={t(msg("Remove memory {{label}}"), {
-                              label: chipExcerpts.get(item) ?? item.label,
+                              label: memoryName(item),
                             })}
                           >
                             <X class="h-3 w-3" />
@@ -2490,7 +2531,7 @@ function ThreadEditor() {
                 </div>
                 <Show when={contextQuery().length >= 2}>
                   <Show
-                    when={contextReady()}
+                    when={showsResults()}
                     fallback={
                       <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
                         <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -2614,6 +2655,14 @@ function ThreadEditor() {
                                         data-suggestion-id={m.id}
                                         class="w-full text-left p-2.5 rounded-md border border-border/50 bg-background hover:bg-muted/50 aria-pressed:border-foreground aria-pressed:bg-accent transition-colors group"
                                       >
+                                        {/* The name it gets once attached. */}
+                                        <Show when={memoryTitle(detail())}>
+                                          {(title) => (
+                                            <p class="mb-1 line-clamp-1 wrap-anywhere text-sm font-medium">
+                                              {title()}
+                                            </p>
+                                          )}
+                                        </Show>
                                         <Show
                                           when={subjectTags().length > 0}
                                           fallback={
@@ -2659,6 +2708,13 @@ function ThreadEditor() {
                                   }}
                                 </For>
                               </div>
+                            </div>
+                          </Show>
+                          {/* More may still be found. */}
+                          <Show when={search.isSearching}>
+                            <div class="flex items-center gap-2 border-t border-border/60 px-3 py-2 text-xs text-muted-foreground">
+                              <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                              <T>Searching...</T>
                             </div>
                           </Show>
                         </div>

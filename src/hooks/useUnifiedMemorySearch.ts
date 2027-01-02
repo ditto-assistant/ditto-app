@@ -46,7 +46,10 @@ interface UnifiedSearchResult {
  * 1. Search subjects (semantic, works well) and memories (keyword) in parallel
  * 2. Use matching subjects to find their linked pair IDs
  * 3. Fetch comprehensive details for those pairs
- * 4. Merge subject-linked memories with direct search results (deduped)
+ * 4. Add subject-linked memories after the direct search results (deduped)
+ *
+ * Results fill in while `isSearching` is still true. A reader that wants them
+ * all at once waits for it to turn false.
  *
  * This ensures that even if the memory search endpoint returns generic results,
  * we still surface relevant memories through the subject graph.
@@ -99,52 +102,72 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       return
     }
 
+    // Whatever is listed from here on was found by this search.
     setState((state) =>
       Object.assign(state, {
         isSearching: true,
         searchTerm: term,
+        subjects: [],
+        memories: [],
+        externalMemories: [],
+        pairDetails: {},
         error: null,
       })
     )
 
+    const seenIds = new Set<string>()
+    // Adds to the end, so rows already on screen keep their place and focus.
+    const addMemories = (
+      found: Memory[],
+      details: Record<string, ComprehensivePairDetails>
+    ) => {
+      const added: Memory[] = []
+      for (const memory of found) {
+        if (seenIds.has(memory.id)) continue
+        seenIds.add(memory.id)
+        added.push(withMemoryGraph(memory, uid, kg))
+      }
+      setState((state) => {
+        Object.assign(state.pairDetails, details)
+        state.memories.push(...added)
+      })
+    }
+
     try {
-      // Phase 1: Search subjects and memories in parallel
+      // Phase 1: Search subjects and memories in parallel. Each shows as soon
+      // as it answers; isSearching stays on until everything is in.
       const [subjectsResult, memoriesResult] = await Promise.allSettled([
         searchSubjects({
           query: term.trim(),
           topK: 10,
           minSimilarity: 0.1,
           kg,
+        }).then((result) => {
+          const subjects: Subject[] = result.ok?.results ?? []
+          if (seq === searchSeq && subjects.length > 0)
+            setState((state) => {
+              state.subjects = subjects
+            })
+          return { subjects, failed: !!result.err }
         }),
-        searchMemoriesWithDetails([term.trim()], { kg }),
+        searchMemoriesWithDetails([term.trim()], { kg }).then((result) => {
+          if (seq !== searchSeq) return
+          addMemories(result.memories, result.details)
+          setState((state) => {
+            state.externalMemories = result.externalMemories ?? []
+          })
+        }),
       ])
 
       if (seq !== searchSeq) return
-      const subjects: Subject[] =
-        subjectsResult.status === "fulfilled" && subjectsResult.value.ok
-          ? subjectsResult.value.ok.results
+      const subjects =
+        subjectsResult.status === "fulfilled"
+          ? subjectsResult.value.subjects
           : []
-
-      const directMemories: Memory[] =
-        memoriesResult.status === "fulfilled"
-          ? memoriesResult.value.memories
-          : []
-
-      const externalMemories: ExternalMemory[] =
-        memoriesResult.status === "fulfilled"
-          ? (memoriesResult.value.externalMemories ?? [])
-          : []
-
-      let pairDetails: Record<string, ComprehensivePairDetails> =
-        memoriesResult.status === "fulfilled"
-          ? memoriesResult.value.details
-          : {}
 
       // Phase 2: Use matching subjects to find linked memories
       // Take up to 5 top subjects to avoid too many API calls
       const topMatchedSubjects = subjects.filter((s) => s.id).slice(0, 5)
-
-      let subjectLinkedMemories: Memory[] = []
 
       if (topMatchedSubjects.length > 0) {
         // Fetch pair IDs for all matching subjects in parallel
@@ -154,74 +177,45 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
 
         if (seq !== searchSeq) return
         // Collect all unique pair IDs, excluding ones we already have
-        const existingPairIds = new Set(directMemories.map((m) => m.id))
         const newPairIds = new Set<string>()
 
         pairIdResults.forEach((result) => {
           if (result.status === "fulfilled" && result.value.ok) {
             result.value.ok.pairIds.forEach((id) => {
-              if (!existingPairIds.has(id)) {
-                newPairIds.add(id)
-              }
+              if (!seenIds.has(id)) newPairIds.add(id)
             })
           }
         })
 
-        // Fetch real memory content for subject-linked pairs (up to 10)
+        // Fetch details (subjects, timestamps) and the real memory content for
+        // subject-linked pairs (up to 10)
         const pairIdsToFetch = Array.from(newPairIds).slice(0, 10)
         if (pairIdsToFetch.length > 0) {
-          // Fetch pair details for metadata (subjects, timestamps)
-          const detailsResult = await getComprehensivePairDetails({
-            pairIDs: pairIdsToFetch,
-            kg,
-          })
+          const [detailsResult, memoryResults] = await Promise.all([
+            getComprehensivePairDetails({ pairIDs: pairIdsToFetch, kg }),
+            Promise.allSettled(
+              pairIdsToFetch.map((id) => getMemoryById(id, { kg }))
+            ),
+          ])
           if (seq !== searchSeq) return
-          if (detailsResult.ok) {
-            pairDetails = { ...pairDetails, ...detailsResult.ok }
-          }
-
-          // Fetch real memory content in parallel
-          const memoryResults = await Promise.allSettled(
-            pairIdsToFetch.map((id) => getMemoryById(id, { kg }))
+          addMemories(
+            memoryResults.flatMap((result) =>
+              result.status === "fulfilled" && result.value?.length > 0
+                ? [result.value[0]]
+                : []
+            ),
+            detailsResult.ok ?? {}
           )
-          if (seq !== searchSeq) return
-          memoryResults.forEach((result) => {
-            if (result.status === "fulfilled" && result.value?.length > 0) {
-              subjectLinkedMemories.push(result.value[0])
-            }
-          })
-        }
-      }
-
-      // Phase 3: Merge and deduplicate memories
-      // Direct search results go first (they have real prompt/response content),
-      // then subject-linked memories (synthetic, with summary previews)
-      const seenIds = new Set<string>()
-      const mergedMemories: Memory[] = []
-
-      for (const memory of [...directMemories, ...subjectLinkedMemories]) {
-        if (!seenIds.has(memory.id)) {
-          seenIds.add(memory.id)
-          mergedMemories.push(withMemoryGraph(memory, uid, kg))
         }
       }
 
       const hasError =
         memoriesResult.status === "rejected" &&
-        (subjectsResult.status === "rejected" || !!subjectsResult.value.err)
-
-      // A newer search superseded this one (e.g. graph switched mid-flight);
-      // discard these results so the latest invocation's state wins.
-      if (seq !== searchSeq) return
+        (subjectsResult.status === "rejected" || subjectsResult.value.failed)
 
       setState((state) =>
         Object.assign(state, {
           isSearching: false,
-          searchTerm: term,
-          subjects,
-          memories: mergedMemories,
-          externalMemories,
-          pairDetails,
           error: hasError ? "Search failed. Please try again." : null,
         })
       )
