@@ -100737,6 +100737,30 @@
     "Saved workflows now open with their steps folded, while steps you are using stay open as the outline loads. Saving shows the updated workflow name right away, before the lists refresh.": {
       "hash": "0c6c0fd433321472",
       "source": "Saved workflows now open with their steps folded, while steps you are using stay open as the outline loads. Saving shows the updated workflow name right away, before the lists refresh."
+    },
+    "If loading Library files fails, retrying the listing with the keyboard now returns focus to search so you can continue browsing or refine your query.": {
+      "source": "If loading Library files fails, retrying the listing with the keyboard now returns focus to search so you can continue browsing or refine your query.",
+      "hash": "d508156d336a304f"
+    },
+    "Keep your place in Library search": {
+      "source": "Keep your place in Library search",
+      "hash": "d5857cc360033de0"
+    },
+    "Return to search after retrying a file listing": {
+      "source": "Return to search after retrying a file listing",
+      "hash": "acc73c8647776336"
+    },
+    "Changing a to-do’s status no longer closes its card or moves keyboard focus. Long links also stay on one line on narrower screens.": {
+      "hash": "1f36b0434c2d72e8",
+      "source": "Changing a to-do’s status no longer closes its card or moves keyboard focus. Long links also stay on one line on narrower screens."
+    },
+    "Keep a to-do open when its status changes": {
+      "hash": "58b700d9ab6d1251",
+      "source": "Keep a to-do open when its status changes"
+    },
+    "Keep to-do cards steady": {
+      "hash": "545adeda2f0962d5",
+      "source": "Keep to-do cards steady"
     }
   }
 }
