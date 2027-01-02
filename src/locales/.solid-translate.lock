@@ -100013,6 +100013,102 @@
     "Keep agent name suggestions current": {
       "hash": "b0069d39208814a6",
       "source": "Keep agent name suggestions current"
+    },
+    "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats.": {
+      "source": "Agent pickers now show only your agents and recognize Router and legacy Ditto Code agents, making it easier to find the right one for connections, actions, and chats.",
+      "hash": "f9b317172cd145e1"
+    },
+    "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly.": {
+      "source": "Back to board and retry buttons in Todos and recovery dialogs now keep their normal width instead of stretching unexpectedly.",
+      "hash": "b191e9311df9ea4d"
+    },
+    "Find your agents more easily": {
+      "source": "Find your agents more easily",
+      "hash": "963daf300137ea5c"
+    },
+    "Get a suggested name when copying a file": {
+      "source": "Get a suggested name when copying a file",
+      "hash": "02e638003100db8e"
+    },
+    "Get clearer spreadsheet error messages": {
+      "source": "Get clearer spreadsheet error messages",
+      "hash": "7d0b9b3080279a93"
+    },
+    "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations.": {
+      "source": "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations.",
+      "hash": "997cb2efc1477f2b"
+    },
+    "Holding Enter on an agent memory control no longer causes it to toggle repeatedly.": {
+      "source": "Holding Enter on an agent memory control no longer causes it to toggle repeatedly.",
+      "hash": "341275245faf06b5"
+    },
+    "Keep memory controls steady": {
+      "source": "Keep memory controls steady",
+      "hash": "da10417fccee7c07"
+    },
+    "Keep recovery actions easy to use": {
+      "source": "Keep recovery actions easy to use",
+      "hash": "2ace01b8ad245e34"
+    },
+    "Keep recovery buttons at their intended size": {
+      "source": "Keep recovery buttons at their intended size",
+      "hash": "f56dc5f8ee4e7022"
+    },
+    "Make file actions easier": {
+      "source": "Make file actions easier",
+      "hash": "7582b72ea4688836"
+    },
+    "Navigate custom chat sections reliably": {
+      "source": "Navigate custom chat sections reliably",
+      "hash": "96c3e7a16af5ac6d"
+    },
+    "Prevent repeated chat activation from a held key": {
+      "source": "Prevent repeated chat activation from a held key",
+      "hash": "650718bbc41b257d"
+    },
+    "Restore archived agents right away": {
+      "source": "Restore archived agents right away",
+      "hash": "cdf559888678817e"
+    },
+    "Saving, opening, importing, and downloading spreadsheets now show clear messages instead of browser or server text. If your connection drops during a save, the message tells you to check it; export errors also explain why Ditto couldn't safely export the file.": {
+      "source": "Saving, opening, importing, and downloading spreadsheets now show clear messages instead of browser or server text. If your connection drops during a save, the message tells you to check it; export errors also explain why Ditto couldn't safely export the file.",
+      "hash": "ccb2adb4746d220f"
+    },
+    "Show unarchived agents in the sidebar": {
+      "source": "Show unarchived agents in the sidebar",
+      "hash": "ffb60018d1db87f4"
+    },
+    "Show your agents in pickers": {
+      "source": "Show your agents in pickers",
+      "hash": "8c464a4cffb86929"
+    },
+    "Understand spreadsheet issues": {
+      "source": "Understand spreadsheet issues",
+      "hash": "bc6478f20b314234"
+    },
+    "Use Enter without toggling memory controls repeatedly": {
+      "source": "Use Enter without toggling memory controls repeatedly",
+      "hash": "de1bd1274eb6a2f4"
+    },
+    "When you make a copy, Ditto now suggests the first available name. If a name is already taken, the message explains that for copies, moves, and renames.": {
+      "source": "When you make a copy, Ditto now suggests the first available name. If a name is already taken, the message explains that for copies, moves, and renames.",
+      "hash": "d0fe4c1cdcf5eae7"
+    },
+    "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload.": {
+      "source": "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload.",
+      "hash": "4c54116635f3b1bc"
+    },
+    "Find agents when merging": {
+      "hash": "9fd7cde1507b5bff",
+      "source": "Find agents when merging"
+    },
+    "Search for agents by their displayed name": {
+      "hash": "922624e10e6b3c7e",
+      "source": "Search for agents by their displayed name"
+    },
+    "The agent merge search now finds Ditto using the name shown in the app, so you can locate it even when that differs from its internal name.": {
+      "hash": "fee4fd38606c19fe",
+      "source": "The agent merge search now finds Ditto using the name shown in the app, so you can locate it even when that differs from its internal name."
     }
   }
 }
