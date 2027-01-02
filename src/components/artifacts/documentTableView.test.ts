@@ -101,10 +101,13 @@ describe("document tables", () => {
   })
 
   it.each([
-    { name: "past the right edge", left: 550, zoom: 1, scrolled: 300 },
-    { name: "past the right edge, zoomed", left: 550, zoom: 2, scrolled: 75 },
-    { name: "already in view", left: 200, zoom: 1, scrolled: 0 },
-  ])("Find shows a match $name", ({ left, zoom, scrolled }) => {
+    { name: "past the right edge", left: 550, right: 570, scrolled: 310 },
+    { name: "cut at its end", left: 300, right: 500, scrolled: 150 },
+    { name: "wider than the table", left: 300, right: 700, scrolled: 152 },
+    { name: "that wraps", left: 550, right: 120, scrolled: 300 },
+    { name: "while zoomed", left: 550, right: 670, zoom: 2, scrolled: 105 },
+    { name: "already in view", left: 200, right: 220, scrolled: 0 },
+  ])("Find shows a match $name", ({ left, right, zoom = 1, scrolled }) => {
     const { editor, scroller } = mount()
     vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
       left: 100,
@@ -115,7 +118,7 @@ describe("document tables", () => {
       top: 10,
       bottom: 28,
       left,
-      right: left + (zoom === 2 ? 120 : 20),
+      right,
     })
     expect(selectDocumentEditorMatch(editor, "$4,250")).toBe(0)
     expect(scroller.scrollLeft).toBe(scrolled)

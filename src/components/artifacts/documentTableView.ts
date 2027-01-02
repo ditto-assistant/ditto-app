@@ -23,8 +23,14 @@ export function scrollTableColumnIntoView(
   const bounds = scroller.getBoundingClientRect()
   // Clear of the faded edges too.
   const edge = Math.min(48, bounds.width / 4)
-  if (from >= bounds.left + edge && to <= bounds.right - edge) return
+  const left = bounds.left + edge
+  const right = bounds.right - edge
+  // A match that wraps ends before it starts.
+  const end = Math.max(from, to)
+  if (from >= left && end <= right) return
   // Positions include the document's zoom; scroll distances don't.
   const zoom = bounds.width / scroller.offsetWidth
-  scroller.scrollLeft += (from - (bounds.left + bounds.right) / 2) / zoom
+  // Center the match, but keep the start of a long one in view.
+  scroller.scrollLeft +=
+    Math.min((from + end - left - right) / 2, from - left) / zoom
 }
