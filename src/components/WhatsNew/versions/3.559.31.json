@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent name suggestions current",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Exclude inactive agents from namesake labels",
+          "description": "Archived, moved, merged, and deleted agents no longer appear as namesakes, keeping agent name suggestions focused on agents that are still active."
+        }
+      ]
+    }
+  ]
+}
