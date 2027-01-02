@@ -100713,6 +100713,18 @@
     "Start editing while details load": {
       "hash": "2d30d237f7ee1ab7",
       "source": "Start editing while details load"
+    },
+    "Open chat menus from the keyboard": {
+      "hash": "8b3f9959ff342c0a",
+      "source": "Open chat menus from the keyboard"
+    },
+    "Use Shift+F10 in custom sections": {
+      "hash": "67acad982b68edf2",
+      "source": "Use Shift+F10 in custom sections"
+    },
+    "You can now open a chat's menu from a custom sidebar section with Shift+F10, making its actions available without a mouse.": {
+      "hash": "2c58137a38a26a83",
+      "source": "You can now open a chat's menu from a custom sidebar section with Shift+F10, making its actions available without a mouse."
     }
   }
 }

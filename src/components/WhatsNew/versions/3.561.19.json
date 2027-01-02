@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open chat menus from the keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use Shift+F10 in custom sections",
+          "description": "You can now open a chat's menu from a custom sidebar section with Shift+F10, making its actions available without a mouse."
+        }
+      ]
+    }
+  ]
+}
