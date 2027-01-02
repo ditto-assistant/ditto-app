@@ -41,6 +41,7 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 
 - **Default PR preview:** uses prod API (no minted accounts). Add `[backend:main]` or `[backend:<branch>]` to the PR title for an isolated backend with a synthetic-only database, 72-hour expiry, and minted test accounts. Use `[backend:preview/pr-N]` to share an existing PR backend. Old `qa`/`staging-N` markers are retired. **Public PR hygiene:** do not post temporary preview URLs (including `.web.app` channels), test account email addresses, or test credentials in public PR descriptions, comments, or logs. See [docs/pr-previews.md](docs/pr-previews.md).
 - **Inference host:** API-key inference targets `https://router.heyditto.ai` (from `GET /api/v5/inference/endpoints` `baseUrl`, fallback `INFERENCE_BASE_URL_FALLBACK`).
+- **Merging:** merge through the Ditto merge queue: `heyditto merge <number>`, `@ditto merge` in a comment, or the MCP tool `update_merge_queue`. It waits for the approval and the checks, merges, and follows the web deploy. It comments when it needs you, so stop watching the PR. A failed web deploy stops other merges; add the fix with `@ditto merge fixes-base`. Settings: `.ditto/merge-queue.toml`.
 - **Releases:** conventional PR titles (`<type>(<scope>)?: <subject> [DITTO-123]`) drive `semantic-release` on `main`. Android & iOS versions are derived automatically — never hand-edit literal `versionCode`/`versionName`. See [docs/versioning-and-releases.md](docs/versioning-and-releases.md).
 
 ## Project Structure & Key Files
