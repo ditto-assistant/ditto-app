@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep archived chats out of custom sections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show only active chats in custom sections",
+          "description": "Archived chats no longer appear in your custom sidebar sections, making it easier to focus on the conversations you still use."
+        }
+      ]
+    }
+  ]
+}

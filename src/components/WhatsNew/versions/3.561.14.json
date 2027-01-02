@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add to-dos from search",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your to-do page available after adding",
+          "description": "Adding a to-do from search no longer disrupts the page, so you can continue working with your list."
+        }
+      ]
+    }
+  ]
+}

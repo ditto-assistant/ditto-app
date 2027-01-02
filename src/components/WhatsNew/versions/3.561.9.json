@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Find pinned chats in custom sections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show pinned chats where you organized them",
+          "description": "Pinned chats now appear in their custom sidebar sections, making it easier to find them alongside the rest of your organization."
+        }
+      ]
+    },
+    {
+      "title": "Clear workflow approval notifications",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Dismiss notifications with accurate labels",
+          "description": "Dismiss labels for closed workflow requests no longer show stale approval demands, so the notification describes what still needs your attention."
+        }
+      ]
+    }
+  ]
+}
