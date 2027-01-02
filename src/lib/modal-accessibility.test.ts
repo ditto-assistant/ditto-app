@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activateModalFocusTrap,
   cancelPendingModalFocusRestore,
-  getModalReturnFocusDefault,
   followFocusAfterModalClose,
+  getModalReturnFocusDefault,
   lockAppRootForModal,
   restoreFocusAfterModalClose,
 } from "./modal-accessibility"
