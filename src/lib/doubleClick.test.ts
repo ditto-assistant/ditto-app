@@ -3,6 +3,7 @@ import {
   DOUBLE_CLICK_MS,
   guardSharedButtonPlace,
   isSecondClick,
+  movesWhatIsUnderPointer,
   removesListItem,
 } from "./doubleClick"
 
@@ -146,5 +147,29 @@ describe("removesListItem", () => {
     open.dispatchEvent(clickAt(start + 2000, 1))
     open.dispatchEvent(clickAt(start + 2100, 2))
     expect(opened).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("movesWhatIsUnderPointer", () => {
+  afterEach(() => document.body.replaceChildren())
+
+  it("keeps the rest of the double-click from taking focus, and nothing later", () => {
+    const button = document.createElement("button")
+    const field = document.createElement("input")
+    document.body.append(button, field)
+    movesWhatIsUnderPointer(button)
+    const pressField = (at: number, detail: number) => {
+      const event = new MouseEvent("mousedown", {
+        bubbles: true,
+        cancelable: true,
+        detail,
+      })
+      Object.defineProperty(event, "timeStamp", { value: at })
+      // false when the browser was kept from moving focus.
+      return field.dispatchEvent(event)
+    }
+    button.dispatchEvent(clickAt(900_000, 1))
+    expect(pressField(900_100, 2)).toBe(false)
+    expect(pressField(900_700, 1)).toBe(true)
   })
 })
