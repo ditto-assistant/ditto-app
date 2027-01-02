@@ -94,7 +94,10 @@ import {
   isRouterEndpointAgent,
   routerEndpointName,
 } from "./dittoCodeFilter"
-import { createMobileLongPress } from "@/lib/mobileLongPress"
+import {
+  createMobileLongPress,
+  type MobileLongPressOpen,
+} from "@/lib/mobileLongPress"
 import AgentAvatar from "./AgentAvatar"
 import AppAvatar from "./AppAvatar"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
@@ -2169,7 +2172,7 @@ export default function BotSidebar(props: {
                       {(threadId) => {
                         let button!: HTMLButtonElement
                         const session = () => sessionById().get(threadId)
-                        const threadPress = longPress.rowHandlers((trigger) => {
+                        const openMenu: MobileLongPressOpen = (trigger) => {
                           const loaded = session()
                           const open = () => {
                             dropPendingOpen()
@@ -2200,6 +2203,9 @@ export default function BotSidebar(props: {
                               }
                             )
                           }
+                        }
+                        const threadPress = longPress.rowHandlers(openMenu, {
+                          desktopShiftF10: true,
                         })
                         return (
                           <li class="bot-row">
@@ -2216,9 +2222,7 @@ export default function BotSidebar(props: {
                                     ? "page"
                                     : undefined
                                 }
-                                aria-keyshortcuts={
-                                  props.mobile ? "Shift+F10" : undefined
-                                }
+                                aria-keyshortcuts="Shift+F10"
                                 onPointerDown={threadPress.onPointerDown}
                                 onPointerMove={threadPress.onPointerMove}
                                 onPointerUp={threadPress.onPointerUp}

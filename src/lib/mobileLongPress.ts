@@ -37,10 +37,16 @@ export interface MobileLongPressRowHandlers {
   onKeyDown: (event: KeyboardEvent) => void
 }
 
+interface RowOptions {
+  enabled?: () => boolean
+  /** Rows without a separate desktop menu button need a direct shortcut. */
+  desktopShiftF10?: boolean
+}
+
 export interface MobileLongPressController {
   rowHandlers: (
     open: MobileLongPressOpen,
-    rowOptions?: { enabled?: () => boolean }
+    rowOptions?: RowOptions
   ) => MobileLongPressRowHandlers
   consumeSuppressedClick: (event: MouseEvent) => boolean
   dispose: () => void
@@ -269,7 +275,7 @@ export function createMobileLongPress(options: {
 
   const rowHandlers = (
     open: MobileLongPressOpen,
-    rowOptions?: { enabled?: () => boolean }
+    rowOptions?: RowOptions
   ): MobileLongPressRowHandlers => {
     const isRowEnabled = (): boolean =>
       rowOptions?.enabled ? rowOptions.enabled() : true
@@ -408,7 +414,9 @@ export function createMobileLongPress(options: {
       },
 
       onKeyDown: (event: KeyboardEvent) => {
-        if (!options.enabled() || !isRowEnabled()) return
+        const desktopShortcut =
+          rowOptions?.desktopShiftF10 && event.key === "F10"
+        if ((!options.enabled() && !desktopShortcut) || !isRowEnabled()) return
         const isContextKey =
           event.key === "ContextMenu" ||
           (event.key === "F10" &&

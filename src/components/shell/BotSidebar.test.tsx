@@ -893,6 +893,49 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
   })
 
+  it.each(["Filed chat", "Chat"])(
+    "opens the desktop section chat menu with Shift+F10 (%s)",
+    async (label) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        {
+          id: "s1",
+          name: "Work",
+          position: 0,
+          agentIds: [],
+          threadIds: ["filed", "unloaded"],
+        },
+      ]
+      mocks.sessions = [thread("filed", { title: "Filed chat" })]
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      const section = within(screen.getByRole("list", { name: "Work" }))
+      const row = section.getByRole("button", { name: label })
+      row.focus()
+      const shortcut = { key: "F10", shiftKey: true }
+      fireEvent.keyDown(row, { ...shortcut, ctrlKey: true })
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(fireEvent.keyDown(row, shortcut)).toBe(false)
+      flush()
+      const menu = screen.getByRole("menu", {
+        name: label === "Chat" ? "Chat actions" : "Chat actions for Filed chat",
+      })
+      expect(row).toHaveAttribute("aria-keyshortcuts", "Shift+F10")
+      fireEvent.keyDown(menu, { key: "Escape" })
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(row).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
   it.each(["next", "last", "moved"])(
     "keeps section focus after keyboard archive (%s)",
     async (scenario) => {
