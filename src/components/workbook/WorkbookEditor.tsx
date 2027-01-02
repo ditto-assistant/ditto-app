@@ -1275,7 +1275,17 @@ export default function WorkbookEditor(props: {
         workbook.model = recovered.model
       } else if (source) {
         const loaded = await readWorkbook(
-          await fetchWorkbookSource(source, user())
+          await fetchWorkbookSource(
+            source,
+            user(),
+            props.artifactId
+              ? {
+                  id: props.artifactId,
+                  agentId: props.artifactAgentId ?? "main",
+                  kg: graph().kgID,
+                }
+              : undefined
+          )
         )
         if (key !== scope() || requestVersion !== restoreVersion) return
         workbook.model = loaded.model

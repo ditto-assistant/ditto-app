@@ -355,29 +355,8 @@ export function mintAgentArtifactStreamToken(
   )
 }
 
-/**
- * Authenticated body of any artifact (image, PDF, audio, DOCX, or the full
- * markdown/HTML/CSV text) used by native artifact viewers and downloads. It
- * streams through the API rather than the presigned storage URL persisted on
- * the row, so it keeps working after that URL expires.
- */
-export async function fetchAgentArtifactContent(
-  agentId: string,
-  artifactId: string,
-  options: { kg?: string; signal?: AbortSignal; download?: boolean } = {}
-) {
-  const response = await fetchWithDittoHeaders(
-    () =>
-      agentArtifactContentPath(agentId, artifactId, options.kg, {
-        download: options.download,
-      }),
-    {
-      method: "GET",
-      cache: "no-store",
-      signal: options.signal,
-      headers: { Accept: "application/octet-stream" },
-    }
-  )
+/** The response, or its failure as a DittoHTTPError. */
+async function responseOrThrow(response: Response) {
   if (response.ok) return response
   let detail = ""
   try {
@@ -394,6 +373,55 @@ export async function fetchAgentArtifactContent(
   throw new DittoHTTPError(
     response.status,
     detail ? `HTTP ${response.status}: ${detail}` : `HTTP ${response.status}`
+  )
+}
+
+/**
+ * Authenticated body of any artifact (image, PDF, audio, DOCX, or the full
+ * markdown/HTML/CSV text) used by native artifact viewers and downloads. It
+ * streams through the API rather than the presigned storage URL persisted on
+ * the row, so it keeps working after that URL expires.
+ */
+export async function fetchAgentArtifactContent(
+  agentId: string,
+  artifactId: string,
+  options: { kg?: string; signal?: AbortSignal; download?: boolean } = {}
+) {
+  return responseOrThrow(
+    await fetchWithDittoHeaders(
+      () =>
+        agentArtifactContentPath(agentId, artifactId, options.kg, {
+          download: options.download,
+        }),
+      {
+        method: "GET",
+        cache: "no-store",
+        signal: options.signal,
+        headers: { Accept: "application/octet-stream" },
+      }
+    )
+  )
+}
+
+/**
+ * The .xlsx behind a Library spreadsheet, for anyone who may read the file. It
+ * answers 404 when the file's link isn't one its uploader saved there.
+ */
+export async function fetchAgentArtifactWorkbook(
+  agentId: string,
+  artifactId: string,
+  options: { kg?: string } = {}
+) {
+  return responseOrThrow(
+    await fetchWithDittoHeaders(
+      () =>
+        `${artifactPath(agentId, artifactId)}/workbook${kgQuery(options.kg)}`,
+      {
+        method: "GET",
+        cache: "no-store",
+        headers: { Accept: "application/octet-stream" },
+      }
+    )
   )
 }
 

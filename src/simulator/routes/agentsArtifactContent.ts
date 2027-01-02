@@ -3,7 +3,11 @@
  * artifact (downloads, Markdown/PDF export, the Word viewer). The route table
  * only speaks JSON, so mockFetch.ts calls this before it, and the body is the
  * artifact the Files feed lists, with its own Content-Type.
+ *
+ * `…/artifacts/{id}/workbook` answers here too: the .xlsx a Library spreadsheet
+ * links to, or the server's 404 when there is none to serve.
  */
+import { workbookSourceURL, XLSX_CONTENT_TYPE } from "@/lib/workbookArtifact"
 import { simulatorArtifactsSnapshot } from "../mockFetchDittoAPI"
 import {
   registerSimulatorResponseBodyBytes,
@@ -12,7 +16,7 @@ import {
 } from "../simulatorLatency"
 
 const CONTENT_PATH =
-  /^\/api\/v5\/agents\/[^/]+\/artifacts\/([^/]+)\/content\/?$/
+  /^\/api\/v5\/agents\/[^/]+\/artifacts\/([^/]+)\/(content|workbook)\/?$/
 
 const json = (body: unknown, status: number) =>
   simulatorJSONResponse(body, { status })
@@ -20,6 +24,28 @@ const json = (body: unknown, status: number) =>
 function disposition(filename: string) {
   const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`
+}
+
+async function workbookResponse(
+  artifact: ReturnType<typeof simulatorArtifactsSnapshot>[number]
+): Promise<Response> {
+  const missing = () => json({ error: "workbook not found" }, 404)
+  const source = workbookSourceURL(artifact.content, artifact.metadata)
+  if (!source) return missing()
+  try {
+    const upload = await fetch(source)
+    if (!upload.ok) {
+      await upload.body?.cancel()
+      return missing()
+    }
+    const blob = await upload.blob()
+    return registerSimulatorResponseBodyBytes(
+      new Response(blob, { headers: { "Content-Type": XLSX_CONTENT_TYPE } }),
+      blob.size
+    )
+  } catch {
+    return missing()
+  }
 }
 
 export async function simulatorArtifactContentResponse(
@@ -32,6 +58,8 @@ export async function simulatorArtifactContentResponse(
   const id = decodeURIComponent(match[1])
   const artifact = simulatorArtifactsSnapshot().find((row) => row.id === id)
   if (!artifact) return json({ error: "artifact not found" }, 404)
+
+  if (match[2] === "workbook") return workbookResponse(artifact)
 
   const filename =
     artifact.originalFilename ||
