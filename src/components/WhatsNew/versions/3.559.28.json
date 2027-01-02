@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reuse names for deleted agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Create an agent with a name you used before",
+          "description": "After you delete an agent, you can now reuse its name when creating another agent."
+        }
+      ]
+    }
+  ]
+}

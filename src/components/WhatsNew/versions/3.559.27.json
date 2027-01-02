@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See unread chats in custom sections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show unread indicators in custom sections",
+          "description": "Chats in your custom sidebar sections now show unread indicators, making it easier to spot conversations that need your attention."
+        }
+      ]
+    }
+  ]
+}
