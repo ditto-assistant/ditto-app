@@ -100585,6 +100585,90 @@
     "When you select Only specific tools, leaving the list empty now keeps the step from using any tools. You can search tool names in any word order, and the result count stays in place while you browse.": {
       "hash": "848e445f1c63462c",
       "source": "When you select Only specific tools, leaving the list empty now keeps the step from using any tools. You can search tool names in any word order, and the result count stays in place while you browse."
+    },
+    "After a keyboard retry, focus returns to bookmark search so you can continue typing without refocusing the field.": {
+      "source": "After a keyboard retry, focus returns to bookmark search so you can continue typing without refocusing the field.",
+      "hash": "c2b0c38c0fc15140"
+    },
+    "Clear workflow approval notifications": {
+      "source": "Clear workflow approval notifications",
+      "hash": "7c0930ff18044565"
+    },
+    "Dismiss labels for closed workflow requests no longer show stale approval demands, so the notification describes what still needs your attention.": {
+      "source": "Dismiss labels for closed workflow requests no longer show stale approval demands, so the notification describes what still needs your attention.",
+      "hash": "33bcce0cd20cee6c"
+    },
+    "Dismiss notifications with accurate labels": {
+      "source": "Dismiss notifications with accurate labels",
+      "hash": "7fafc946c6185347"
+    },
+    "Document tables now keep words together and scroll sideways when they need more room, instead of cutting off text. Find results and page breaks also account for the table layout, so matches stay visible.": {
+      "source": "Document tables now keep words together and scroll sideways when they need more room, instead of cutting off text. Find results and page breaks also account for the table layout, so matches stay visible.",
+      "hash": "e6593dd0cee932ca"
+    },
+    "Find pinned chats in custom sections": {
+      "source": "Find pinned chats in custom sections",
+      "hash": "735f68dab28be133"
+    },
+    "Keep searching bookmarks": {
+      "source": "Keep searching bookmarks",
+      "hash": "4e1eaa1f7ffad932"
+    },
+    "Keep table words and search matches visible": {
+      "source": "Keep table words and search matches visible",
+      "hash": "4482956a940d0952"
+    },
+    "Keep to-do changes while lists refresh": {
+      "source": "Keep to-do changes while lists refresh",
+      "hash": "a9825d1de1e071fb"
+    },
+    "Keep workflow tools in sync": {
+      "source": "Keep workflow tools in sync",
+      "hash": "25f360e5f7db80bb"
+    },
+    "Pinned chats now appear in their custom sidebar sections, making it easier to find them alongside the rest of your organization.": {
+      "source": "Pinned chats now appear in their custom sidebar sections, making it easier to find them alongside the rest of your organization.",
+      "hash": "b2d5d7747d95d909"
+    },
+    "Read document tables more easily": {
+      "source": "Read document tables more easily",
+      "hash": "b3e5ec8bffce744c"
+    },
+    "Remove Auto-run after you turn off a tool": {
+      "source": "Remove Auto-run after you turn off a tool",
+      "hash": "1d94f9b107150ade"
+    },
+    "Return to bookmark search after a keyboard retry": {
+      "source": "Return to bookmark search after a keyboard retry",
+      "hash": "0cf27e59c9d25bfb"
+    },
+    "Save the latest text you entered": {
+      "source": "Save the latest text you entered",
+      "hash": "4fc3bed34c2d1018"
+    },
+    "Show pinned chats where you organized them": {
+      "source": "Show pinned chats where you organized them",
+      "hash": "d1e43997f52b82df"
+    },
+    "To-dos, edits, comments, and links you enter while a list is reloading now appear right away and save with your latest text.": {
+      "source": "To-dos, edits, comments, and links you enter while a list is reloading now appear right away and save with your latest text.",
+      "hash": "6d59c9c1abb9e631"
+    },
+    "When you turn off a tool, Ditto removes its Auto-run setting too. Workflow forms also omit tools that are no longer allowed, including ones left over from earlier settings.": {
+      "source": "When you turn off a tool, Ditto removes its Auto-run setting too. Workflow forms also omit tools that are no longer allowed, including ones left over from earlier settings.",
+      "hash": "591d1ec781e4a0c1"
+    },
+    "Add to-dos from search": {
+      "hash": "90d0d1ec763c2cea",
+      "source": "Add to-dos from search"
+    },
+    "Adding a to-do from search no longer disrupts the page, so you can continue working with your list.": {
+      "hash": "4f0f3051498f47f0",
+      "source": "Adding a to-do from search no longer disrupts the page, so you can continue working with your list."
+    },
+    "Keep your to-do page available after adding": {
+      "hash": "779d176a35441bdc",
+      "source": "Keep your to-do page available after adding"
     }
   }
 }
