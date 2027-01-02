@@ -1979,6 +1979,7 @@ const simulatorBookmarkedMemory = (conversationID: string) => {
   const bookmark = simulatorArtifacts.find(
     (artifact) =>
       artifact.artifactType === "bookmark" &&
+      !!artifact.sourcePairID &&
       simulatorRecentBookmark(artifact).conversationID === conversationID
   )
   if (!bookmark) return undefined

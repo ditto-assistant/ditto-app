@@ -190,14 +190,19 @@ export default function Library(props: {
           />
           <LibraryTrash />
           <LibraryNewMenu />
-          <Show when={!showsBookmarks()}>
+          {/* Hidden and not removed on Bookmarks: they keep their room, so the
+              search box and tabs stay where they are between tabs. */}
+          <div
+            class="library-file-controls"
+            data-hidden={showsBookmarks() ? "" : undefined}
+          >
             <FileFilterMenu
               class="library-icon-button"
               placement="bottom-end"
             />
             <FileLayoutToggle />
             <LibrarySettings />
-          </Show>
+          </div>
         </div>
       </header>
 
