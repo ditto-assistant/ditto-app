@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { constants as osConstants } from "node:os"
-import { basename, dirname, isAbsolute, resolve, sep } from "node:path"
+import { basename, dirname, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { UnsafeTargetError } from "./atomic-write"
@@ -330,9 +330,7 @@ export function parseArgs(argv: string[]): Args {
   }
   const project = resolve(positional[0] ?? ".")
   const manifestArg = values["--manifest"] ?? "video.json"
-  const manifest = isAbsolute(manifestArg)
-    ? manifestArg
-    : resolve(project, manifestArg)
+  const manifest = resolve(project, manifestArg)
   const work = resolve(values["--work"] ?? project)
   delete values["--manifest"]
   delete values["--work"]

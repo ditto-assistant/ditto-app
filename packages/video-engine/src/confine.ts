@@ -37,8 +37,16 @@ function finalPath(path: string): string | null {
   }
 }
 
+/**
+ * Whether a path still holds a "..". After a link that is not the folder the
+ * text suggests, so such a path is never inside anything.
+ */
+const climbs = (path: string) =>
+  path.split(sep === "\\" ? /[\\/]/ : "/").includes("..")
+
 /** Whether a file really is one of `roots` or in one. */
 export function leadsInside(file: string, roots: string[]): boolean {
+  if ([file, ...roots].some(climbs)) return false
   const target = finalPath(resolve(file))
   return (
     target !== null &&
@@ -79,9 +87,9 @@ export function outputFile(work: string, ...parts: string[]): string {
  * however that is spelled. Then it has to stay there.
  */
 export function callerFile(file: string, work: string): string {
-  const root = finalPath(resolve(work))
+  const unknown = climbs(file) || finalPath(resolve(work)) === null
   for (let at = resolve(file); ; at = dirname(at)) {
-    if (root === null || finalPath(at) === root) return confineFile(file, work)
+    if (unknown || leadsInside(at, [work])) return confineFile(file, work)
     if (at === dirname(at)) return file
   }
 }
@@ -128,12 +136,22 @@ export function addressOf(url: string): string {
  * Chromium flags that let a browser reach only `addresses`: a host and port, or
  * a host for any port. The browser applies them to everything it connects to,
  * also for redirects and for workers, which do not pass a page's fence. A proxy
- * would look names up by itself, so none is used.
+ * would look names up by itself, so none is used, and WebRTC's own datagrams
+ * are off.
  */
-export const onlyAddresses = (...addresses: string[]) => [
-  `--host-resolver-rules=${[...addresses.map((a) => `MAP ${a} ${a}`), "MAP * ~NOTFOUND"].join(", ")}`,
-  "--no-proxy-server",
-]
+export function onlyAddresses(...addresses: string[]): string[] {
+  // Each one becomes part of a rule.
+  const bad = addresses.find(
+    (a) => !/^(\[[\da-f:]+\]|[\da-z.-]+)(:\d{1,5})?$/i.test(a)
+  )
+  if (bad !== undefined)
+    throw new Error(`${JSON.stringify(bad)} is not a host and port`)
+  return [
+    `--host-resolver-rules=${[...addresses.map((a) => `MAP ${a} ${a}`), "MAP * ~NOTFOUND"].join(", ")}`,
+    "--no-proxy-server",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+  ]
+}
 
 /**
  * Keeps the pages of a context to the URLs `allows` accepts, with a clear error

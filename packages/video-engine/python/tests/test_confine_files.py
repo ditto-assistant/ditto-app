@@ -47,7 +47,7 @@ class ConfinedFiles(unittest.TestCase):
         for name, target in table["links"].items():
             (root / name).symlink_to(target)
         any_case = (root / "BASE").exists()
-        checks = [(c, lambda c=c: confine.file(root / c["path"], *(root / "base" / r for r in c["roots"])))
+        checks = [(c, lambda c=c: confine.file(root / c["path"], *(root / r for r in c["roots"])))
                   for c in table["cases"]]
         checks += [(c, lambda c=c: confine.caller_file(root / c["path"], root / c["work"]))
                    for c in table["callerCases"]]

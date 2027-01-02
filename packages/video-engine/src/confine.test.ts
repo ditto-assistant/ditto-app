@@ -21,7 +21,8 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { createSocket } from "node:dgram"
+import { basename, join, relative, resolve } from "node:path"
 import { chromium } from "playwright"
 
 import { chromiumInstalled } from "./chromium"
@@ -31,10 +32,12 @@ import {
   confineFile,
   leadsInside,
   linkOutOfWork,
+  onlyAddresses,
   originOf,
   outputFile,
   workFile,
 } from "./confine"
+import { parseArgs } from "./cli"
 import { resolveMount } from "./film"
 import { flagsErrors } from "./flag-registry"
 import { builtMp4, framesFor } from "./inspect"
@@ -48,6 +51,7 @@ import { open as openSim } from "./sim"
 setDefaultTimeout(60_000)
 
 const BIN = resolve(import.meta.dir, "../bin/video-engine")
+const ROOT_DIR = resolve(import.meta.dir, "..")
 const canFilm = (await chromiumInstalled()) && !!Bun.which("ffmpeg")
 const made: string[] = []
 const tmp = () => {
@@ -273,14 +277,14 @@ describe.skipIf(process.platform === "win32")("links in the work dir", () => {
     }
     for (const c of table.cases) {
       if (c.anyCase && !anyCase) continue
-      const roots = c.roots.map((r) => join(root, "base", r))
-      const ok = answer(() => confineFile(join(root, c.path), ...roots))
+      const roots = c.roots.map((r) => `${root}/${r}`)
+      const ok = answer(() => confineFile(`${root}/${c.path}`, ...roots))
       expect({ name: c.name, ok }).toEqual({ name: c.name, ok: c.ok })
     }
     for (const c of table.callerCases) {
       if (c.anyCase && !anyCase) continue
       const ok = answer(() =>
-        callerFile(join(root, c.path), join(root, c.work))
+        callerFile(`${root}/${c.path}`, `${root}/${c.work}`)
       )
       expect({ name: c.name, ok }).toEqual({ name: c.name, ok: c.ok })
     }
@@ -300,6 +304,24 @@ describe.skipIf(process.platform === "win32")("links in the work dir", () => {
       expect(
         run("film", dir, ["--manifest", manifest]).error.message
       ).toContain("outside the project")
+    // ".." is settled once, before the check and the use.
+    mkdirSync(join(dir, "a/outside"), { recursive: true })
+    symlinkSync("..", join(dir, "a/b"))
+    const name = `${basename(dir)}-beside.json`
+    const secret = join(dir, "..", name)
+    made.push(secret)
+    writeFileSync(secret, JSON.stringify({ ...FILM, title: "beside" }))
+    const patchFile = join(dir, "patch.json")
+    writeFileSync(
+      patchFile,
+      JSON.stringify([{ op: "add", path: "/title", value: "changed" }])
+    )
+    const climbing = `${dir}/a/b/../${name}`
+    run("manifest-patch", dir, ["--manifest", climbing, "--patch", patchFile])
+    expect(JSON.parse(readFileSync(secret, "utf8")).title).toBe("beside")
+    expect(parseArgs(["qa", dir, "--manifest", climbing]).manifest).toBe(
+      join(dir, "a", name)
+    )
     // Desktop audits a snapshot beside video.json, or one in the work dir.
     mkdirSync(join(dir, "work"))
     for (const name of [".video.json.snapshot-1.json", "work/snapshot.json"]) {
@@ -533,6 +555,30 @@ test("a path relative to a Windows drive is not inside the project", () => {
     expect(relativeFile(path)).toBe(true)
 })
 
+test("the team may name folders with .. when unconfined", () => {
+  const { dir, outside } = project({})
+  const env: Record<string, string | undefined> = { ...process.env }
+  delete env.VIDEO_ENGINE_CONFINE
+  const patch = join(outside, "patch.json")
+  writeFileSync(
+    patch,
+    JSON.stringify([{ op: "add", path: "/title", value: "changed" }])
+  )
+  const name = `${basename(dir)}-shared.json`
+  const up = (path: string) => relative(ROOT_DIR, path)
+  const args = [up(dir), "--manifest", `../${name}`, "--patch", up(patch)]
+  const shared = join(dir, "..", name)
+  made.push(shared)
+  writeFileSync(shared, JSON.stringify(FILM))
+  const r = Bun.spawnSync([BIN, "manifest-patch", ...args, "--json"], {
+    cwd: ROOT_DIR,
+    stdout: "pipe",
+    env,
+  })
+  expect(JSON.parse(r.stdout.toString()).result.ok).toBe(true)
+  expect(JSON.parse(readFileSync(shared, "utf8")).title).toBe("changed")
+})
+
 describe("network", () => {
   test("a recording loads this computer and Google Fonts only", () => {
     const allowed = (url: string) => mayRecord(new URL(url))
@@ -723,6 +769,8 @@ describe("network", () => {
     let own: ReturnType<typeof serve>
     let six: ReturnType<typeof serve>
     let worker = ""
+    let page = ""
+    const datagrams = [createSocket("udp4"), createSocket("udp6")]
     const serve = (
       hostname: string,
       seen: string[],
@@ -742,8 +790,8 @@ describe("network", () => {
       })
     const typed = (body: string, type: string) =>
       new Response(body, { headers: { "Content-Type": type } })
-    // Starts one worker of each kind, then follows a redirect.
-    const page = `
+    // Starts one worker of each kind, follows a redirect, then asks for a call.
+    const pageFor = (ports: number[]) => `
       const done = (target) => new Promise((ok) => { target.onmessage = ok })
       window.tried = (async () => {
         const dedicated = new Worker("/worker.js")
@@ -757,6 +805,11 @@ describe("network", () => {
         }
         await Promise.all(waits)
         await fetch("/away", { mode: "no-cors" }).catch(() => {})
+        const call = new RTCPeerConnection({ iceServers: [
+          { urls: "stun:127.0.0.1:${ports[0]}" }, { urls: "stun:[::1]:${ports[1]}" }] })
+        call.createDataChannel("x")
+        await call.setLocalDescription()
+        await new Promise((ok) => setTimeout(ok, 1000))
       })()`
     const all = ["dedicated", "service", "shared"].flatMap((name) => [
       `/${name}-fetch`,
@@ -764,7 +817,14 @@ describe("network", () => {
     ])
     const before = process.env.VIDEO_ENGINE_CONFINE
 
-    beforeAll(() => {
+    beforeAll(async () => {
+      for (const [i, socket] of datagrams.entries()) {
+        socket.on("message", () => hits.push("datagram"))
+        await new Promise<void>((ok) =>
+          socket.bind(0, ["127.0.0.1", "::1"][i], ok)
+        )
+      }
+      page = pageFor(datagrams.map((socket) => socket.address().port))
       other = serve("127.0.0.1", hits, () => new Response("x"))
       const away = `127.0.0.1:${other.port}`
       // Each worker tries its own address too, which shows that it ran.
@@ -797,7 +857,10 @@ describe("network", () => {
       own = serve("127.0.0.1", ran, answer)
       six = serve("::1", ran, answer)
     })
-    afterAll(() => Promise.all([other, own, six].map((s) => s.stop(true))))
+    afterAll(async () => {
+      for (const socket of datagrams) socket.close()
+      await Promise.all([other, own, six].map((s) => s.stop(true)))
+    })
     beforeEach(() => {
       ran.length = hits.length = 0
     })
@@ -878,6 +941,23 @@ describe("network", () => {
       )
       expect(hits).toEqual([])
     })
+  })
+
+  test("an address cannot hold another rule", () => {
+    for (const bad of [
+      "a,MAP * b",
+      "a;b",
+      "a b",
+      "*",
+      "*.a.test",
+      "~NOTFOUND",
+      "a:1:2",
+      "",
+    ])
+      expect(() => onlyAddresses("localhost:1", bad)).toThrow("host and port")
+    expect(() =>
+      onlyAddresses("[::1]:80", "127.0.0.1", "a-b.test:443")
+    ).not.toThrow()
   })
 
   test("an address names its port", () => {

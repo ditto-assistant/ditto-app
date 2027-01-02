@@ -14,8 +14,11 @@ class ConfineError(ValueError):
 def _place(path) -> tuple[Path, tuple[str, ...]] | None:
     """Where a path really ends up: the deepest part that exists, every link
     followed, and the names below it. None when that cannot be told, as for a
-    link to nowhere: writing there would create its target."""
+    link to nowhere: writing there would create its target. A ".." counts as
+    one too, as after a link it is not the folder the text suggests."""
     at, rest = Path(path).absolute(), ()
+    if ".." in at.parts:
+        return None
     while True:
         try:
             return at.resolve(strict=True), rest
@@ -28,7 +31,7 @@ def _place(path) -> tuple[Path, tuple[str, ...]] | None:
             pass
         except OSError:
             return None
-        if at.parent == at or at.name == "..":
+        if at.parent == at:
             return None
         at, rest = at.parent, (at.name, *rest)
 
@@ -64,6 +67,7 @@ def caller_file(path, work) -> Path:
     dir, however that is spelled. Then it has to stay there."""
     path = Path(path)
     at = path.absolute()
-    if _place(work) is None or any(_same(p, work) for p in (at, *at.parents)):
+    unknown = ".." in at.parts or _place(work) is None
+    if unknown or any(_leads_inside(p, work) for p in (at, *at.parents)):
         return file(path, work)
     return path
