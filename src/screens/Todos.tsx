@@ -28,6 +28,7 @@ import {
   createSignal,
   flush,
   For,
+  latest,
   onCleanup,
   Show,
   untrack,
@@ -81,6 +82,7 @@ import {
   dropUntouchedEdits,
   type TodoDraft,
   todoDraft,
+  typedTodoDraft,
   updateCommentEdit,
   updateTodoDraft,
 } from "@/lib/todoDrafts"
@@ -522,6 +524,10 @@ function Board(props: {
   const newTodoKey = `new:${props.graph}`
   const draft = () =>
     props.pull ? followUp() : (todoDraft(uid, newTodoKey).title ?? "")
+  const typedDraft = () =>
+    props.pull
+      ? latest(followUp)
+      : (typedTodoDraft(uid, newTodoKey).title ?? "")
   const setDraft = (title: string) => {
     if (props.pull) setFollowUp(title)
     else updateTodoDraft(uid, newTodoKey, (kept) => ({ ...kept, title }))
@@ -586,7 +592,7 @@ function Board(props: {
     },
     // Back in the box to correct or send again, unless the next one is there.
     onFailed: ({ title, notes }) => {
-      if (draft().trim()) return false
+      if (typedDraft().trim()) return false
       setDraft(title)
       setPull(notes)
       return true
@@ -619,9 +625,11 @@ function Board(props: {
   }
   const addable = () => valid() && !(parent() && !parentItem())
   const send = (titles: readonly string[]) => {
-    if (!canAdd() || !addable()) return
-    const projectKey = key() || parentItem()?.projectKey
-    const notes = pull()
+    // What was chosen during a reload may not be on the page yet (DITTO-5374).
+    if (!canAdd() || !latest(addable)) return
+    const parentId = latest(parent)
+    const projectKey = latest(() => key() || parentItem()?.projectKey)
+    const notes = latest(pull)
     // The box is ready for the next to-do while this one saves (DITTO-4462).
     newTodo?.focus()
     setDraft("")
@@ -632,13 +640,14 @@ function Board(props: {
       ...(notes ? { notes } : {}),
       ...(projectKey ? { projectKey } : {}),
       ...(props.graph === "main" ? {} : { graph: props.graph }),
-      ...(parent() ? { parentId: parent() } : {}),
+      ...(parentId ? { parentId } : {}),
     }
     for (const title of titles) adds.add({ title, ...shared })
   }
   const add = (event: SubmitEvent) => {
     event.preventDefault()
-    if (draft().trim()) send([draft()])
+    const title = typedDraft()
+    if (title.trim()) send([title])
   }
 
   // The cards to focus once this one is gone: the next in its column, then the
@@ -991,7 +1000,8 @@ function Board(props: {
                   />
                   <Button
                     type="submit"
-                    disabled={!draft().trim() || !addable()}
+                    // The list as last loaded: a reload must not hold the button back.
+                    disabled={!draft().trim() || !latest(addable)}
                   >
                     <Show
                       when={adds.saving() && !draft().trim()}
@@ -1437,7 +1447,7 @@ function TodoCard(props: {
   }
   const submitLink = async (event: SubmitEvent) => {
     event.preventDefault()
-    const value = url().trim()
+    const value = typedTodoDraft(uid, cardKey).link?.trim()
     if (!value) return
     const pressed = pressedControl()
     setLinkProblem(undefined)
@@ -1948,13 +1958,13 @@ function Activity(props: {
       !expectedUserID ||
       user()?.uid !== expectedUserID ||
       !props.writable ||
-      !draft().trim() ||
       comment.isPending
     )
       return
+    const body = typedTodoDraft(expectedUserID, todoId).comment
+    if (!body?.trim()) return
     // The Comment button is disabled while this runs.
     commentField?.focus()
-    const body = draft()
     try {
       await comment.mutate({ id: todoId, body, expectedUserID })
       // Anything typed since, after leaving and coming back, stays.
@@ -2045,11 +2055,14 @@ function IssueEditor(props: { item: Todo }) {
     updateTodoDraft(expectedUserID, todoId, (kept) =>
       kept.edit ? { ...kept, edit: change(kept.edit) } : kept
     )
-  const base = () => edit()?.base ?? props.item
+  // The to-do as last loaded. A plain read would make Save wait for a reload
+  // (DITTO-5374).
+  const item = () => latest(() => props.item)
+  const base = () => edit()?.base ?? item()
   const title = () => edit()?.title ?? ""
   const notes = () => edit()?.notes ?? ""
   // The date as a calendar day, so an untouched one keeps its exact time.
-  const itemDue = () => dueDay(props.item.dueAt)
+  const itemDue = () => dueDay(item().dueAt)
   const baseDue = () => edit()?.base.due ?? itemDue()
   const due = () => edit()?.due ?? baseDue()
   let dueField: HTMLInputElement | undefined
@@ -2072,7 +2085,7 @@ function IssueEditor(props: { item: Todo }) {
   const begin = () => {
     openingTitle = true
     // A double-click presses Edit again. Keep what has been typed.
-    if (edit()) {
+    if (typedTodoDraft(expectedUserID, todoId).edit) {
       titleField?.focus()
       return
     }
@@ -2093,31 +2106,39 @@ function IssueEditor(props: { item: Todo }) {
   // While saving, the refreshed issue is this edit, not someone else's.
   const conflict = () =>
     !update.isPending &&
-    (base().title !== props.item.title ||
-      base().notes !== props.item.notes ||
+    (base().title !== item().title ||
+      base().notes !== item().notes ||
       baseDue() !== itemDue())
-  const changed = () =>
-    title() !== base().title || notes() !== base().notes || due() !== baseDue()
+  const sendable = (edit: TodoEdit | undefined) =>
+    !!edit?.title.trim() &&
+    (edit.title !== edit.base.title ||
+      edit.notes !== edit.base.notes ||
+      (edit.due ?? baseDue()) !== baseDue())
   const save = async (event: SubmitEvent) => {
     event.preventDefault()
     if (
       !expectedUserID ||
       user()?.uid !== expectedUserID ||
       conflict() ||
-      !changed() ||
-      !title().trim() ||
       update.isPending
     )
       return
+    const typed = typedTodoDraft(expectedUserID, todoId).edit
+    if (!typed || !sendable(typed)) return
+    const { base } = typed
     const pressed = pressedControl()
-    const saved = { title: title(), notes: notes(), due: due() }
+    const saved = {
+      title: typed.title,
+      notes: typed.notes,
+      due: typed.due ?? baseDue(),
+    }
     try {
       await update.mutate({
         id: todoId,
         expectedUserID,
         patch: {
-          ...(saved.title !== base().title ? { title: saved.title } : {}),
-          ...(saved.notes !== base().notes ? { notes: saved.notes } : {}),
+          ...(saved.title !== base.title ? { title: saved.title } : {}),
+          ...(saved.notes !== base.notes ? { notes: saved.notes } : {}),
           ...(saved.due !== baseDue() ? { dueAt: dueAtForDay(saved.due) } : {}),
         },
       })
@@ -2243,9 +2264,7 @@ function IssueEditor(props: { item: Todo }) {
               size="sm"
               type="submit"
               class="h-auto min-h-8 max-w-full whitespace-normal py-1"
-              disabled={
-                conflict() || !changed() || !title().trim() || update.isPending
-              }
+              disabled={conflict() || !sendable(edit()) || update.isPending}
             >
               <T>Save changes</T>
             </Button>

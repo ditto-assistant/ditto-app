@@ -10,7 +10,7 @@ import { TodoAction } from "./TodoGlyph"
 import { parseScreenshot, ScreenshotPreview } from "./TodoScreenshot"
 import { ImportedEvent, LinkedText } from "./TodoSource"
 import { isComposingKey } from "@/lib/isComposingKey"
-import { todoDraft, updateCommentEdit } from "@/lib/todoDrafts"
+import { todoDraft, typedTodoDraft, updateCommentEdit } from "@/lib/todoDrafts"
 
 /** Cmd+Enter or Ctrl+Enter sends the form a comment field is in. */
 export function submitOnModEnter(
@@ -143,8 +143,6 @@ export function TodoActivityEntry(props: {
                 <CommentEditor
                   todoId={props.todoId}
                   commentId={commentId()}
-                  draft={edit()?.text ?? ""}
-                  original={edit()?.original ?? ""}
                   ref={(el) => {
                     field = el
                   }}
@@ -174,8 +172,6 @@ export function TodoActivityEntry(props: {
 function CommentEditor(props: {
   todoId: string
   commentId: string
-  draft: string
-  original: string
   ref: (el: HTMLTextAreaElement) => void
   onClose: () => void
 }) {
@@ -188,13 +184,18 @@ function CommentEditor(props: {
   const commentId = untrack(() => props.commentId)
   const change = (next: Parameters<typeof updateCommentEdit>[3]) =>
     updateCommentEdit(expectedUserID, todoId, commentId, next)
-  const ready = () =>
-    !edit.isPending && !!props.draft.trim() && props.draft !== props.original
+  // Read here, not in the row: the row's comment reloads with the page, and
+  // words typed meanwhile would wait for it (DITTO-5374).
+  const kept = () => todoDraft(expectedUserID, todoId).comments?.[commentId]
+  const sendable = (kept: { text: string; original: string } | undefined) =>
+    !!kept?.text.trim() && kept.text !== kept.original
   const save = async (event: SubmitEvent) => {
     event.preventDefault()
-    if (!expectedUserID || user()?.uid !== expectedUserID || !ready()) return
+    if (!expectedUserID || user()?.uid !== expectedUserID) return
+    const typed = typedTodoDraft(expectedUserID, todoId).comments?.[commentId]
+    if (edit.isPending || !typed || !sendable(typed)) return
     const pressed = pressedControl()
-    const body = props.draft
+    const body = typed.text
     try {
       await edit.mutate({ id: todoId, commentId, body, expectedUserID })
       // Anything typed since, after leaving and coming back, stays open.
@@ -214,7 +215,7 @@ function CommentEditor(props: {
         class="w-full rounded-md border p-2 text-sm"
         rows={3}
         aria-label={t(msg("Edit comment"))}
-        value={props.draft}
+        value={kept()?.text ?? ""}
         onInput={(e) => {
           const text = e.currentTarget.value
           change((kept) => kept && { ...kept, text })
@@ -223,7 +224,11 @@ function CommentEditor(props: {
         readonly={edit.isPending}
       />
       <div class="flex flex-wrap gap-2">
-        <Button size="sm" type="submit" disabled={!ready()}>
+        <Button
+          size="sm"
+          type="submit"
+          disabled={edit.isPending || !sendable(kept())}
+        >
           <T>Save</T>
         </Button>
         <Button
