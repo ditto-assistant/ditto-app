@@ -206,7 +206,7 @@ try {
   await button("New workflow").click()
   await page
     .getByText(
-      "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.",
+      "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead.",
       { exact: true }
     )
     .waitFor()
