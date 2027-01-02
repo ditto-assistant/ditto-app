@@ -308,6 +308,8 @@ export default function DeviceAuth() {
       const recovery = queryData(context)
       await verifyMutation.mutate({
         userCode: userCode().trim(),
+        // What this page showed, so the backend can refuse a different request.
+        confirmedIntent: intent(),
         ...(inboxRecovery() &&
         recovery?.previous_inbox &&
         recovery.current_inbox

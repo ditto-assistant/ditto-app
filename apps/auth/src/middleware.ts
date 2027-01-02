@@ -593,6 +593,8 @@ export default async function authMiddleware(
           method: "POST",
           body: {
             user_code: device.userCode,
+            // What this page showed the person for the code.
+            confirmed_intent: deviceContext.intent,
             // Only a CLI that asked for permissions gets the field.
             ...(deviceContext.permissions.length > 0 ? { permissions } : {}),
           },
@@ -697,7 +699,11 @@ export default async function authMiddleware(
             ? await authAPI<{ success: boolean }>(
                 linkContext,
                 "/api/v2/mcp/device-verify",
-                { method: "POST", body: { user_code: code } }
+                {
+                  method: "POST",
+                  // The person ticked this account to link on the consent page.
+                  body: { user_code: code, confirmed_intent: "mcp_link" },
+                }
               )
             : null
           if (approval?.data?.success !== true)

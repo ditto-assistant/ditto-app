@@ -139,6 +139,7 @@ export function useVerifyDeviceCode() {
         endpointId: vars.endpointId,
         setDefault: vars.setDefault,
         inboxRecovery: vars.inboxRecovery,
+        confirmedIntent: vars.confirmedIntent,
       })
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to verify device code")

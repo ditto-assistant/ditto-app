@@ -692,9 +692,13 @@ describe("consent_required on the auth surface (DITTO-2792)", () => {
       failedAccounts: [],
       consentAccounts: ["b@fixture.invalid"],
     })
-    expect(
-      calls.filter((call) => call.path === "/api/v2/mcp/device-verify")
-    ).toHaveLength(1)
+    const approvals = calls.filter(
+      (call) => call.path === "/api/v2/mcp/device-verify"
+    )
+    expect(approvals).toHaveLength(1)
+    expect(approvals[0]).toMatchObject({
+      body: { confirmed_intent: "mcp_link" },
+    })
     // Consent is never recorded on the linked account's behalf.
     expect(
       calls.some((call) => call.path === "/api/v2/terms-of-service/accept")

@@ -306,6 +306,7 @@ describe("DeviceAuth", () => {
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
     expect(mocks.verify.mock.calls[0][0]).toEqual({
       userCode: "ABCD-1234",
+      confirmedIntent: "claude",
       endpointId: "e2",
       setDefault: true,
     })
@@ -412,6 +413,7 @@ describe("DeviceAuth", () => {
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
     expect(mocks.verify.mock.calls[0][0]).toEqual({
       userCode: "ABCD-1234",
+      confirmedIntent: "claude",
       endpointId: "e2",
       setDefault: true,
     })
@@ -525,7 +527,10 @@ describe("DeviceAuth", () => {
     fireEvent.click(screen.getByRole("button", { name: "Link account" }))
     flush()
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
-    expect(mocks.verify.mock.calls[0][0]).toEqual({ userCode: "ABCD-1234" })
+    expect(mocks.verify.mock.calls[0][0]).toEqual({
+      userCode: "ABCD-1234",
+      confirmedIntent: "mcp_link",
+    })
     await screen.findByRole("heading", { name: "Account linked" })
     expect(screen.getByText(/next Ditto tool call/)).toBeInTheDocument()
     expect(screen.queryByText(/terminal/)).not.toBeInTheDocument()
@@ -605,6 +610,7 @@ describe("DeviceAuth", () => {
     await waitFor(() =>
       expect(mocks.verify).toHaveBeenCalledWith({
         userCode: "ABCD-1234",
+        confirmedIntent: "mcp_inbox_recovery",
         inboxRecovery: {
           previousAddress: "oauth_old",
           currentAddress: "oauth_new",
@@ -742,7 +748,10 @@ describe("DeviceAuth", () => {
       fireEvent.click(screen.getByRole("button", { name: "Link account" }))
       flush()
       await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
-      expect(mocks.verify.mock.calls[0][0]).toEqual({ userCode: "ABCD-1234" })
+      expect(mocks.verify.mock.calls[0][0]).toEqual({
+        userCode: "ABCD-1234",
+        confirmedIntent: "mcp_link",
+      })
     }
   )
 

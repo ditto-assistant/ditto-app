@@ -118,6 +118,11 @@ export interface VerifyDeviceCodeOptions {
   /** Ask the CLI to remember that endpoint as its default. */
   setDefault?: boolean
   inboxRecovery?: { previousAddress: string; currentAddress: string }
+  /**
+   * What the backend said the code is for, as shown to the person. The backend
+   * refuses the approval when its own record says something else.
+   */
+  confirmedIntent?: string
 }
 
 // --- Types ---
@@ -175,6 +180,7 @@ export function verifyDeviceCode(
       current_address: options.inboxRecovery.currentAddress,
     }
   }
+  if (options.confirmedIntent) body.confirmed_intent = options.confirmedIntent
   return fetchDittoAPI(
     "/api/v2/mcp/device-verify",
     DeviceVerifyResponseSchema,

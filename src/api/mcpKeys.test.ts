@@ -764,6 +764,20 @@ describe("API functions", () => {
       })
     })
 
+    it("sends the intent the page showed", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: { success: true, message: "ok" },
+      })
+
+      await verifyDeviceCode("ABC-123", { confirmedIntent: "mcp_link" })
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body).toEqual({
+        user_code: "ABC-123",
+        confirmed_intent: "mcp_link",
+      })
+    })
+
     it("passes user code in body as user_code field", async () => {
       mockFetchDittoAPI.mockResolvedValue({
         ok: { success: true, message: "ok" },
