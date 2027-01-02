@@ -100221,6 +100221,26 @@
     "Retry Library files that won't load": {
       "hash": "0785614121f0c2dc",
       "source": "Retry Library files that won't load"
+    },
+    "Agent search in the merge picker now matches the full displayed label, including its identifying details, so you can find the right destination when agents have similar names.": {
+      "hash": "f6ef113194928db3",
+      "source": "Agent search in the merge picker now matches the full displayed label, including its identifying details, so you can find the right destination when agents have similar names."
+    },
+    "Browse agents with older chats": {
+      "hash": "24898f3a66119d03",
+      "source": "Browse agents with older chats"
+    },
+    "Chat history now includes agents even when their chats aren’t on the currently loaded page. Choose Load more agents to look through additional pages and find older conversations.": {
+      "hash": "c33cdf90cb5e9969",
+      "source": "Chat history now includes agents even when their chats aren’t on the currently loaded page. Choose Load more agents to look through additional pages and find older conversations."
+    },
+    "Find agents in chat history": {
+      "hash": "f80a2ba1598d3e4b",
+      "source": "Find agents in chat history"
+    },
+    "Find destinations by their full name": {
+      "hash": "eb56aba289e9eefc",
+      "source": "Find destinations by their full name"
     }
   }
 }
