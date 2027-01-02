@@ -371,6 +371,7 @@ export const TransferAgentDialog: Component<{
               <T>Couldn't load this request.</T>
             </p>
             <Button
+              class="justify-self-start"
               variant="outline"
               onKeyDown={preventRepeatSubmit}
               onClick={() => void pendingQuery.refetch()}
