@@ -1102,6 +1102,19 @@ describe("trying comes first on a new workflow", () => {
     expect(screen.getByText(TRYING)).toBeVisible()
   })
 
+  // DITTO-5408: the page scrolls, so the second click lands on another button.
+  it("leaves the rest of the page alone on a double-click", () => {
+    renderDraft()
+    const more = screen.getByRole("button", { name: "More options" })
+    const open = more.getAttribute("aria-expanded")
+    fireEvent.click(tryFirstButton()!, { detail: 1 })
+    flush()
+    fireEvent.click(more, { detail: 2 })
+    flush()
+    expect(rh.start).toHaveBeenCalledTimes(1)
+    expect(more).toHaveAttribute("aria-expanded", open)
+  })
+
   it("moves focus to the try's report when the pressed button goes away", () => {
     renderDraft()
     const button = tryFirstButton()!

@@ -64,34 +64,52 @@ export function guardSharedButtonPlace(
 /** How far a finger or mouse may drift between the clicks of a double-click. */
 const DOUBLE_CLICK_DRIFT_PX = 40
 
-interface Removal extends ClickMark {
+interface Press extends ClickMark {
   readonly x: number
   readonly y: number
 }
 
-const removeButtons = new WeakSet<EventTarget>()
-let lastRemoval: Removal | null = null
+const shiftingButtons = new WeakSet<EventTarget>()
+let lastShift: Press | null = null
 
-/** True for the rest of a double-click whose first click removed something. */
-function isAfterRemoval(event: MouseEvent): boolean {
+/** True for the rest of a double-click whose first click moved things. */
+function isAfterShift(event: MouseEvent): boolean {
   return (
-    !!lastRemoval &&
-    isSecondClick(lastRemoval, event) &&
-    Math.hypot(event.clientX - lastRemoval.x, event.clientY - lastRemoval.y) <=
+    !!lastShift &&
+    isSecondClick(lastShift, event) &&
+    Math.hypot(event.clientX - lastShift.x, event.clientY - lastShift.y) <=
       DOUBLE_CLICK_DRIFT_PX
   )
 }
 
-function watchRemovals(event: MouseEvent): void {
-  if (isAfterRemoval(event)) {
-    // Keep `lastRemoval`: pressing on means it, so a later click goes through.
+function watchShifts(event: MouseEvent): void {
+  if (isAfterShift(event)) {
+    // Keep `lastShift`: pressing on means it, so a later click goes through.
     event.preventDefault()
     event.stopImmediatePropagation()
     return
   }
-  lastRemoval = event.composedPath().some((node) => removeButtons.has(node))
+  lastShift = event.composedPath().some((node) => shiftingButtons.has(node))
     ? { ...markClick(event), x: event.clientX, y: event.clientY }
     : null
+}
+
+/** The press of a dropped click must not take focus or select text either. */
+function keepFocusAfterShift(event: MouseEvent): void {
+  if (isAfterShift(event)) event.preventDefault()
+}
+
+/**
+ * `ref` for a button whose press puts something else under the pointer, for
+ * example by scrolling the page. Drops the rest of a double-click that began
+ * on it, so the second click doesn't press whatever is there now.
+ */
+export function movesWhatIsUnderPointer(button: HTMLElement): void {
+  shiftingButtons.add(button)
+  // One listener for the page, and adding it again does nothing: the pressed
+  // button may be gone by the second click, and the next may be anywhere.
+  document.addEventListener("click", watchShifts, { capture: true })
+  document.addEventListener("mousedown", keepFocusAfterShift, { capture: true })
 }
 
 /**
@@ -99,9 +117,4 @@ function watchRemovals(event: MouseEvent): void {
  * under the pointer, so without this the second click of a double-click
  * removes that one too, or presses whatever else has moved there.
  */
-export function removesListItem(button: HTMLElement): void {
-  removeButtons.add(button)
-  // One listener for the page, and adding it again does nothing: the pressed
-  // button is gone by the second click, and the next may be in another list.
-  document.addEventListener("click", watchRemovals, { capture: true })
-}
+export const removesListItem = movesWhatIsUnderPointer

@@ -13,6 +13,7 @@ import type { InputType } from "@/api/recipes"
 import { Input } from "@/components/ui/input"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { msg, T, useT } from "@/i18n"
+import { movesWhatIsUnderPointer } from "@/lib/doubleClick"
 import { plainText } from "@/lib/plainText"
 import { cn } from "@/lib/utils"
 import { outputPreview } from "../recipes/runPresentation"
@@ -124,7 +125,12 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
       t
     )
   const tryAgain = () => (
-    <TextAction disabled={!props.canTry} onClick={() => props.onTry()}>
+    // "Cancel" can take its place.
+    <TextAction
+      ref={movesWhatIsUnderPointer}
+      disabled={!props.canTry}
+      onClick={() => props.onTry()}
+    >
       <T>Try again</T>
     </TextAction>
   )
@@ -435,6 +441,7 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
               class="mr-1"
               disabled={!props.canTry}
               aria-describedby={needs().length ? needsId : undefined}
+              ref={movesWhatIsUnderPointer}
               onClick={() => props.onTry()}
             >
               <T>Try it once</T>

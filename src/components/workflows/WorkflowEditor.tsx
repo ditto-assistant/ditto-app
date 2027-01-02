@@ -1,4 +1,4 @@
-import { removesListItem } from "@/lib/doubleClick"
+import { movesWhatIsUnderPointer, removesListItem } from "@/lib/doubleClick"
 import { scrollGuardedToCenter } from "@/lib/scroll-place"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import {
@@ -5250,6 +5250,8 @@ export const WorkflowEditor: Component<{
               type="button"
               disabled={!canTry() && !(tryMissing().length && !saving())}
               aria-describedby="wf-try-first-note"
+              // It scrolls to the report at the top of the page.
+              ref={movesWhatIsUnderPointer}
               onClick={tryFromActions}
             >
               {tryStale() ? <T>Try it again</T> : <T>Try it</T>}
@@ -5297,6 +5299,8 @@ export const WorkflowEditor: Component<{
             <SecondaryAction
               disabled={!canTry() && !(tryMissing().length && !saving())}
               aria-describedby="wf-try-first-note"
+              // It scrolls to the report at the top of the page.
+              ref={movesWhatIsUnderPointer}
               onClick={tryFromActions}
             >
               {tryStale() ? <T>Try it again</T> : <T>Try it</T>}
