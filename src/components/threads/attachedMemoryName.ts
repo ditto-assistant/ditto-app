@@ -4,6 +4,7 @@ import {
   connectorMemoryDisplay,
   memorySearchDisplay,
 } from "@/lib/memory-display"
+import { formatTimestamp } from "@/lib/time"
 import type { Memory } from "@/types/memory"
 
 export const memoryTitle = (
@@ -36,3 +37,23 @@ export const attachedMemoryName = (
   (detail && memoryWords(detail)) ||
   detail?.description?.trim() ||
   ""
+
+/** When a memory was saved, also when the search sent no details for it. */
+export const memoryWhen = (
+  detail: Pick<ComprehensivePairDetails, "timestampFormatted"> | undefined,
+  memory?: Pick<Memory, "timestamp">
+): string => {
+  if (detail?.timestampFormatted) return detail.timestampFormatted
+  const time = memory?.timestamp && new Date(memory.timestamp).getTime()
+  return time ? formatTimestamp(new Date(time).toISOString()) : ""
+}
+
+// About what a phone shows of a name before cutting it off.
+const VISIBLE_START = 24
+
+/** Whether two names read the same on a narrow screen. */
+export const namesLookAlike = (a: string, b: string): boolean => {
+  const start = (name: string) =>
+    name.trim().slice(0, VISIBLE_START).toLowerCase()
+  return start(a) === start(b)
+}

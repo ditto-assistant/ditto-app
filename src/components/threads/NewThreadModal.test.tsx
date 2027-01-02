@@ -931,11 +931,65 @@ describe("NewThreadModal", () => {
         "What is trending?",
       ]) {
         expect(screen.getByLabelText(`Remove memory ${name}`)).toBeVisible()
-        expect(screen.getByText(name)).toHaveAttribute(
-          "title",
-          `${name} · Yesterday`
+        expect(screen.getByTitle(`${name} · Yesterday`)).toHaveTextContent(
+          // No date beside names that already differ.
+          new RegExp(`^${name.replace("?", "\\?")}$`)
         )
       }
+    } finally {
+      Object.assign(mockSearchState, initial)
+    }
+  })
+
+  it("shows the date of attached memories that share a name (DITTO-5390)", () => {
+    const initial = { ...mockSearchState }
+    const name = "Browser Soak Check Results"
+    const soak = (timestampFormatted: string) => ({
+      title: name,
+      subjects: [{ subjectText: "GitHub" }],
+      description: "",
+      timestampFormatted,
+    })
+    const untitled = new Date("2027-01-02T09:30:00Z")
+    try {
+      Object.assign(mockSearchState, {
+        subjects: [],
+        memories: [
+          { id: "a" },
+          { id: "b" },
+          // The search sends no details for some memories.
+          {
+            id: "c",
+            timestamp: untitled,
+            input: [{ type: "text", content: "GitHub trending today" }],
+          },
+        ],
+        pairDetails: { a: soak("Monday"), b: soak("Tuesday") },
+      })
+      render(() => <NewThreadModal />)
+      const input = screen.getByLabelText("Search subjects or memories")
+      fireEvent.input(input, { target: { value: "github" } })
+      flush()
+      vi.advanceTimersByTime(300)
+      flush()
+      for (const row of screen.getAllByRole("button", { name: /GitHub/ })) {
+        fireEvent.click(row)
+        flush()
+      }
+      fireEvent.input(input, { target: { value: "" } })
+      flush()
+      expect(screen.getByText("Monday")).toBeVisible()
+      expect(screen.getByText("Tuesday")).toBeVisible()
+      expect(
+        screen.getByTitle(
+          `GitHub trending today · ${untitled.toLocaleString()}`
+        )
+      ).toHaveTextContent(/^GitHub trending today$/)
+      fireEvent.click(screen.getByLabelText(`Remove memory ${name} · Monday`))
+      flush()
+      // The one left needs no date any more.
+      expect(screen.getByLabelText(`Remove memory ${name}`)).toBeVisible()
+      expect(screen.queryByText("Tuesday")).toBeNull()
     } finally {
       Object.assign(mockSearchState, initial)
     }
