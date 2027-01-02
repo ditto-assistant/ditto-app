@@ -1668,12 +1668,13 @@ main#main-content:focus:not(:focus-visible) {
    pill's ring, and the drawer and studio outlines (id / html-anchored
    selectors) then drew a tight rectangle around the bare input, flush against
    the typed text and excluding the search icon (Add friend, DITTO-1917).
-   The repeated class outranks the reset's :is() list (0,3,2). */
+   The repeated class outranks the reset's :is() list (0,3,2), and below, the
+   drawer's own input outline (1,4,0). */
 :is(.product-shell, .portal-scope) .search-field.search-field:focus-within {
   box-shadow: var(--app-focus-ring);
 }
 
-#v2-top-drawer-root .search-field input:focus-visible,
+#v2-top-drawer-root .search-field.search-field.search-field input:focus-visible,
 html .product-shell.studio-shell .search-field input:focus-visible {
   outline: 0;
 }
@@ -21443,6 +21444,18 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 #v2-top-drawer-root :is(button, a, input, textarea, select):focus-visible {
   outline: 2px solid var(--app-ink);
   outline-offset: 3px;
+  /* The outline is the focus frame here, so no shared ring inside it
+     (DITTO-5353). */
+  box-shadow: none;
+}
+/* Icon buttons get that ring with !important. */
+#v2-top-drawer-root
+  button:is(
+    .icon-action,
+    [data-button-size="icon"],
+    [data-icon-only="true"]
+  ):focus-visible {
+  box-shadow: none !important;
 }
 #v2-top-drawer-root .notification-action {
   min-width: 44px;

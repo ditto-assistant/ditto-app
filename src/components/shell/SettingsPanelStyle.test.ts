@@ -130,7 +130,7 @@ describe("V2 shared settings panel styles", () => {
       /:is\(\.product-shell, \.portal-scope\) \.search-field\.search-field:focus-within \{\s*box-shadow: var\(--app-focus-ring\);/
     )
     expect(styles).toMatch(
-      /#v2-top-drawer-root \.search-field input:focus-visible,\s*html \.product-shell\.studio-shell \.search-field input:focus-visible \{\s*outline: 0;/
+      /#v2-top-drawer-root\s+(?:\.search-field){3}\s+input:focus-visible,\s*html \.product-shell\.studio-shell \.search-field input:focus-visible \{\s*outline: 0;/
     )
   })
 
