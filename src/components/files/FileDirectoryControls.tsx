@@ -24,6 +24,7 @@ import {
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
 import { isComposingKey } from "@/lib/isComposingKey"
+import { isSpreadsheetArtifact } from "@/lib/artifactTypes"
 
 export type {
   FileCategory,
@@ -32,6 +33,9 @@ export type {
 } from "@/components/files/filesState"
 
 export function fileKind(artifact: AgentArtifact): string {
+  // A Library spreadsheet is stored as a Markdown record, so its path ends in
+  // ".md". Name the file people see, as its icon does.
+  if (isSpreadsheetArtifact(artifact)) return "XLSX"
   const raw =
     artifact.originalFilename || artifact.path || artifact.fileType || "FILE"
   const extension = raw.includes(".") ? raw.split(".").pop() : artifact.fileType
