@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry the workflow list",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus on retry",
+          "description": "Retrying the workflow list now keeps keyboard focus on the retry option."
+        }
+      ]
+    }
+  ]
+}

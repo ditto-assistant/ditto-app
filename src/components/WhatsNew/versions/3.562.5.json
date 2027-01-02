@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep message actions in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep working when someone deletes a message",
+          "description": "If someone deletes a message while you edit it, your revised text stays in the composer so you can send it as a new message. Deleting a message that is already gone now counts as complete, and bookmarking a removed message gives a clear notice."
+        }
+      ]
+    }
+  ]
+}

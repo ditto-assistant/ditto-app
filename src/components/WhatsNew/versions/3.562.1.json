@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep lists up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Remove files and workflows deleted elsewhere",
+          "description": "When someone deletes files or workflows elsewhere, their entries now disappear from your lists so you can see what is still available."
+        }
+      ]
+    }
+  ]
+}
