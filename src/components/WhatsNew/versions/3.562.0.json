@@ -1,0 +1,54 @@
+{
+  "sections": [
+    {
+      "title": "Choose which notifications you receive",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Set notification preferences by category",
+          "description": "Choose which types of alerts you want to receive in notification settings. Android offers separate controls for eight categories, and iOS and installed web apps show the available choices in Ditto; your existing notification choices carry over."
+        }
+      ]
+    },
+    {
+      "title": "Keep your work in progress",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep profile edits when you leave Settings",
+          "description": "Unsaved profile changes now stay available when you move to another Settings page, so you can return and finish editing."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep your message box steady in private chats",
+          "description": "The message box no longer shifts unexpectedly when you ask Ditto privately, making it easier to continue writing."
+        },
+        {
+          "type": "improved",
+          "title": "See whose files you are browsing",
+          "description": "The Files library now identifies the person whose files you are viewing, even when you hide the sidebar."
+        }
+      ]
+    },
+    {
+      "title": "Make Space merges more reliable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover from brief merge errors",
+          "description": "Space merges can continue through temporary sign-in or timeout errors. Ditto also gives clearer status when a merge finishes, when it cannot retrieve the status, or when another issue holds it up."
+        }
+      ]
+    },
+    {
+      "title": "Improve browser session handling",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Validate live browser view addresses",
+          "description": "Browser sessions now check live view addresses before using them, helping prevent invalid destinations from appearing in the browser surface."
+        }
+      ]
+    }
+  ]
+}
