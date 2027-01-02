@@ -1416,8 +1416,7 @@ html
       .settings-depth-title,
       .profile-card h2,
       .settings-intro-copy h1,
-      .settings-intro-copy h2,
-      .settings-mobile-section.is-page-title .settings-section-trigger > span
+      .settings-intro-copy h2
     ) {
     font-size: 2rem;
     font-weight: 800;
@@ -1730,8 +1729,15 @@ html
       inset-inline-start: 0;
     }
 
+    /* The section picker is the page title on phones. It keeps one place and
+       one size (SettingsMobileCraft.css) on every page, so it doesn't jump
+       from one to the next. */
     & .studio-settings-picker {
-      padding-inline: clamp(20px, 4vw, 28px);
+      padding-inline: 22px;
+
+      @media (max-width: 559px) {
+        padding-inline: 18px;
+      }
     }
 
     &
@@ -1739,8 +1745,7 @@ html
         .settings-depth-title,
         .profile-card h2,
         .settings-intro-copy h1,
-        .settings-intro-copy h2,
-        .settings-mobile-section.is-page-title .settings-section-trigger > span
+        .settings-intro-copy h2
       ) {
       font-size: 1.75rem;
       line-height: 2.25rem;
