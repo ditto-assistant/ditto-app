@@ -81,6 +81,24 @@ import {
 } from "@/lib/updateService"
 import type { JSX } from "@solidjs/web"
 
+const LONG_MESSAGE_APPROVAL: NonNullable<Notification["approval"]> = {
+  toolName: "googlesuper__reply_to_thread",
+  toolTitle: "Google: reply to thread",
+  arguments: {
+    is_html: false,
+    message_body: [
+      "Hi Sam,",
+      "Thank you for these reports, and for taking the time to write down each step. They made the problems easy to find.",
+      "The first one, where a saved note did not appear until you reloaded the page, is fixed and live. The second, about the search box losing its text, will be in the next release. I expect that on Thursday.",
+      "For the third, could you tell me which browser you were using, and whether it happens in a private window too? A short screen recording would help if you have a moment.",
+      "We would also like to credit you in the release notes. Is the name on your account the one to use?",
+      "Thanks again,\nAlex",
+    ].join("\n\n"),
+    recipient_email: "sam@example.com",
+    thread_id: "1a2d40c8b9634d18",
+  },
+}
+
 export type FeedbackReviewCatalogEntry = {
   id: string
   title: string
@@ -628,6 +646,7 @@ export function installSimulatorFeedbackReview(
         break
       case "approval":
       case "approval-history":
+      case "approval-long-message":
       case "approval-pending":
       case "approval-declining":
       case "approval-expired":
@@ -662,6 +681,9 @@ export function installSimulatorFeedbackReview(
           serverKind: "tool_approval_requested",
           approvalId: settled ? undefined : approvalId,
           approvalTool: "Update README",
+          ...(name === "approval-long-message" && {
+            approval: LONG_MESSAGE_APPROVAL,
+          }),
           title: "Allow this repository change?",
           body: "Ditto wants to update the README in your project.",
           timestamp: Date.now(),

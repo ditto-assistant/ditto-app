@@ -1,4 +1,10 @@
-import { type Component, createSignal, createUniqueId, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  createUniqueId,
+  Show,
+} from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { Bot, ChevronDown, Monitor, Workflow } from "lucide-solid"
 import { msg, useT } from "@/i18n"
@@ -38,6 +44,24 @@ export const NotificationApprovalCard: Component<{
   let header: HTMLButtonElement | undefined
   const detailId = createUniqueId()
   const [open, setOpen] = createSignal(false)
+  // The closed card cuts a long message off, and then says so.
+  const [clipped, setClipped] = createSignal(false)
+  let detail: HTMLDivElement | undefined
+  createEffect(
+    () => [open(), props.entry.approval] as const,
+    ([shown]) => {
+      if (!detail || shown) return
+      const measure = () => {
+        const message = detail?.querySelector("[data-long] > dd")
+        setClipped(!!message && message.scrollHeight > message.clientHeight + 1)
+      }
+      measure()
+      if (typeof ResizeObserver === "undefined") return
+      const observer = new ResizeObserver(measure)
+      observer.observe(detail)
+      return () => observer.disconnect()
+    }
+  )
   const review = () => props.entry.approval
   const who = () => {
     const known = review()
@@ -114,7 +138,13 @@ export const NotificationApprovalCard: Component<{
           </p>
         )}
       </Show>
-      <div id={detailId} class="approval-card-detail">
+      <div
+        id={detailId}
+        class="approval-card-detail"
+        ref={(element) => {
+          detail = element
+        }}
+      >
         <Show
           when={open() && review()}
           fallback={<ReviewFields fields={short().fields} short />}
@@ -139,7 +169,7 @@ export const NotificationApprovalCard: Component<{
             if (focused) header?.focus({ preventScroll: true })
           }}
         >
-          {t(msg("Review details"))}
+          {clipped() ? t(msg("Show full message")) : t(msg("Review details"))}
         </button>
       </Show>
       <div class="notification-actions approval-card-actions">

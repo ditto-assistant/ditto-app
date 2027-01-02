@@ -364,6 +364,12 @@ const cases = [
     "The same live decision in the bell drawer.",
   ],
   [
+    "approval-long-message",
+    "Long email to approve",
+    "approvals",
+    "A held reply with a long message: recipient first, message across the card, and the answer in reach while reading.",
+  ],
+  [
     "approval-pending",
     "Allowing a tool",
     "approvals",

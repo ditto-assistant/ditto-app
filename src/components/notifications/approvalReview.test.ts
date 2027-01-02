@@ -112,6 +112,47 @@ describe("the values of a held call", () => {
     expect(fields.map(({ value }) => plain(value))).toContain("omar")
   })
 
+  const reply = {
+    ...flag,
+    toolName: "googlesuper__reply_to_thread",
+    toolTitle: "Google: reply to thread",
+    arguments: {
+      is_html: false,
+      message_body: "Hi Sam,\n\nThank you for these reports.",
+      recipient_email: "sam@example.com",
+      cc: ["a@example.com"],
+      bcc: ["b@example.com"],
+      extra_recipients: ["c@example.com"],
+      thread_id: "1a2d40",
+    },
+  } as unknown as ApprovalReview
+
+  it("puts who gets a message and its words before the rest", () => {
+    const { fields, more } = shortFields(reply, t)
+    expect(fields.map(({ label }) => label)).toEqual([
+      "Recipient email",
+      "CC",
+      "BCC",
+      "Extra recipients",
+      "Message body",
+    ])
+    expect(more).toBe(true)
+    // The open card still has every value.
+    expect(reviewFields(reply, t)).toHaveLength(7)
+  })
+
+  it("keeps the thread when nothing else says who gets the message", () => {
+    const { message_body, thread_id } = reply.arguments as Record<
+      string,
+      unknown
+    >
+    const only = { ...reply, arguments: { thread_id, message_body } }
+    expect(shortFields(only, t).fields.map(({ label }) => label)).toEqual([
+      "Message body",
+      "Thread ID",
+    ])
+  })
+
   it("shows a described send in its own words", () => {
     const send = {
       ...flag,
@@ -141,6 +182,15 @@ describe("the question and who asks it", () => {
     expect(
       reviewTitle({ toolName: "send_email", toolTitle: "Send an email" }, t)
     ).toBe("Send an email?")
+    expect(
+      reviewTitle(
+        {
+          toolName: "googlesuper__reply_to_thread",
+          toolTitle: "Google: reply to thread",
+        },
+        t
+      )
+    ).toBe("Reply to thread in Google?")
   })
 
   it("prefers the agent, then the program, then the workflow", () => {
