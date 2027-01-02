@@ -223,7 +223,7 @@ describe("AgentSkillsDialog", () => {
       await fireEvent.input(screen.getByLabelText(file), {
         target: { value: "Folder draft" },
       })
-      await click("Cancel")
+      await click("Hide")
       expect(screen.getByRole("button", { name: "Save skills" })).toBeDisabled()
       await click("Reload saved skills")
       await screen.findByText("Loaded the latest saved skills.")
@@ -231,7 +231,7 @@ describe("AgentSkillsDialog", () => {
       await click("Keep editing")
       await waitFor(() => expect(screen.queryByText("Keep editing")).toBeNull())
       expect(mocks.closed).not.toHaveBeenCalled()
-      await click("New skill folder")
+      await click("Resume draft")
       expect(screen.getByLabelText(file)).toHaveValue("Folder draft")
       await click("Close")
       await click("Discard changes")

@@ -65,6 +65,35 @@ describe("space skill folders", () => {
     expect(fireEvent.keyDown(summary, { key: "Enter" })).toBe(true)
     expect(fireEvent.keyDown(summary, { key: " " })).toBe(true)
   })
+  it("exposes the folder disclosure and restores blank labels when the draft is cleared", () => {
+    mount("here", "person")
+    const toggle = screen.getByRole("button", { name: "New skill folder" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(toggle)
+    flush()
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(toggle).toHaveAccessibleName("Cancel")
+    fireEvent.input(screen.getByLabelText("SKILL.md"), {
+      target: { value: "Draft" },
+    })
+    flush()
+    expect(toggle).toHaveAccessibleName("Hide")
+    fireEvent.click(toggle)
+    flush()
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).toHaveAccessibleName("Resume draft")
+    fireEvent.click(toggle)
+    flush()
+    expect(screen.getByLabelText("SKILL.md")).toHaveValue("Draft")
+    fireEvent.input(screen.getByLabelText("SKILL.md"), {
+      target: { value: " " },
+    })
+    flush()
+    expect(toggle).toHaveAccessibleName("Cancel")
+    fireEvent.click(toggle)
+    flush()
+    expect(toggle).toHaveAccessibleName("New skill folder")
+  })
   it("does not toggle the new folder closed on repeated Enter", () => {
     mount("here", "person")
     const toggle = screen.getByText("New skill folder")
@@ -222,7 +251,7 @@ describe("space skill folders", () => {
       flush()
       const reference = screen.getByLabelText(file)
       const remove = screen.getByText("Remove file")
-      const cancel = screen.getByText("Cancel")
+      const cancel = screen.getByText(verb === "create" ? "Hide" : "Cancel")
       fireEvent.input(path, { target: { value: "references/next.md" } })
       flush()
       expect(add).toBeEnabled()
@@ -262,25 +291,28 @@ describe("space skill folders", () => {
     }
   )
   it.each([
-    ["New skill folder", "Create folder"],
-    ["Edit files", "Save everywhere"],
-  ])("clears the failure when %s is cancelled", async (open, submit) => {
-    mount("here", "person")
-    fireEvent.click(screen.getByText(open))
-    flush()
-    fireEvent.input(screen.getByLabelText("SKILL.md"), {
-      target: { value: "Alpha" },
-    })
-    flush()
-    vi.mocked(writeSkillFolder).mockRejectedValueOnce(
-      new TypeError("Failed to fetch")
-    )
-    fireEvent.click(screen.getByText(submit))
-    await screen.findByText(/the skill folder\. Check your connection/)
-    fireEvent.click(screen.getByText("Cancel"))
-    flush()
-    expect(screen.queryByText(/the skill folder\./)).toBeNull()
-  })
+    ["New skill folder", "Create folder", "Hide"],
+    ["Edit files", "Save everywhere", "Cancel"],
+  ])(
+    "clears the failure when the %s form closes",
+    async (open, submit, dismiss) => {
+      mount("here", "person")
+      fireEvent.click(screen.getByText(open))
+      flush()
+      fireEvent.input(screen.getByLabelText("SKILL.md"), {
+        target: { value: "Alpha" },
+      })
+      flush()
+      vi.mocked(writeSkillFolder).mockRejectedValueOnce(
+        new TypeError("Failed to fetch")
+      )
+      fireEvent.click(screen.getByText(submit))
+      await screen.findByText(/the skill folder\. Check your connection/)
+      fireEvent.click(screen.getByText(dismiss))
+      flush()
+      expect(screen.queryByText(/the skill folder\./)).toBeNull()
+    }
+  )
   it("saves the instructions and linked file as one revision", async () => {
     mount("here", "person")
     fireEvent.click(screen.getByText("Edit files"))
