@@ -315,6 +315,13 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   ALL_AGENT_ARTIFACTS_ID: "all",
   // The Files surface now reads ONE cross-agent feed instead of fanning out a
   // request per agent, so these are the cross-agent hooks.
+  useBookmarkedMessages: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    data: { pages: [] },
+  }),
+  useDeleteAgentArtifact: () => ({ mutate: vi.fn() }),
   useRecentArtifactsInfinite: (...args: unknown[]) => {
     mocks.useArtifacts(...args)
     return {
@@ -1583,7 +1590,7 @@ describe("FilesDirectory", () => {
       expect(fireEvent.keyDown(folders, { key: "ArrowLeft" })).toBe(false)
       flush()
       await waitFor(() =>
-        expect(screen.getByRole("tab", { name: "Favorites" })).toHaveFocus()
+        expect(screen.getByRole("tab", { name: "Bookmarks" })).toHaveFocus()
       )
     })
 

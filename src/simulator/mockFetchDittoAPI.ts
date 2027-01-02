@@ -421,6 +421,7 @@ const defaultSimulatorArtifacts: SimulatorArtifact[] = [
     "Drive scope decision",
     "",
     {
+      sourcePairID: "sim-pair-1",
       artifactType: "bookmark",
       fileType: "bookmark",
       contentType: "application/vnd.ditto.bookmark+json",
@@ -432,6 +433,51 @@ const defaultSimulatorArtifacts: SimulatorArtifact[] = [
         userMessage: "Drive scope decision",
         assistantMessage:
           "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary.",
+        source: "simulator",
+      },
+    }
+  ),
+  makeArtifact(
+    "sim-bookmark-2",
+    "bookmarks/sim-pair-2-investor-update.bookmark",
+    "What should the investor update lead with?",
+    "",
+    {
+      agentId: "sim-history-long",
+      sourcePairID: "sim-pair-2",
+      artifactType: "bookmark",
+      fileType: "bookmark",
+      contentType: "application/vnd.ditto.bookmark+json",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: 0,
+      metadata: {
+        conversationId: "sim-pair-2",
+        userMessage: "What should the investor update lead with?",
+        assistantMessage:
+          "Lead with **retention**: weekly active teams grew for the third month in a row.",
+        source: "simulator",
+      },
+    }
+  ),
+  // Its message was deleted: the saved words stay, and it opens nothing.
+  makeArtifact(
+    "sim-bookmark-3",
+    "bookmarks/sim-pair-3-offsite.bookmark",
+    "Where did we land on the offsite?",
+    "",
+    {
+      sourcePairID: "",
+      artifactType: "bookmark",
+      fileType: "bookmark",
+      contentType: "application/vnd.ditto.bookmark+json",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: 0,
+      metadata: {
+        conversationId: "sim-pair-3",
+        userMessage: "Where did we land on the offsite?",
+        assistantMessage: "Lisbon, the second week of March.",
         source: "simulator",
       },
     }
@@ -677,6 +723,7 @@ function simulatorArtifactMatchesKind(
   kind: string
 ): boolean {
   const row = artifact as unknown as AgentArtifact
+  if (kind === "bookmark") return isBookmarkArtifact(row)
   if (kind === "image") return isImageArtifact(row)
   if (kind === "audio") return isAudioArtifact(row)
   if (kind === "doc") {
@@ -688,6 +735,16 @@ function simulatorArtifactMatchesKind(
     )
   }
   return true
+}
+
+/** What the recent feed says about a bookmark instead of its metadata. */
+function simulatorRecentBookmark(artifact: SimulatorArtifact) {
+  const metadata = (artifact.metadata ?? {}) as Record<string, unknown>
+  return {
+    conversationID: String(metadata.conversationId ?? ""),
+    sourcePairID: artifact.sourcePairID || undefined,
+    reply: String(metadata.assistantMessage ?? "").slice(0, 300) || undefined,
+  }
 }
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
@@ -1916,6 +1973,24 @@ const simulatorMemoryForSourcePairID = (sourcePairID: string) => ({
     },
   ],
 })
+
+/** The message a bookmark keeps, as opened from the Library's Bookmarks. */
+const simulatorBookmarkedMemory = (conversationID: string) => {
+  const bookmark = simulatorArtifacts.find(
+    (artifact) =>
+      artifact.artifactType === "bookmark" &&
+      simulatorRecentBookmark(artifact).conversationID === conversationID
+  )
+  if (!bookmark) return undefined
+  const saved = bookmark.metadata as Record<string, string>
+  return {
+    id: conversationID,
+    timestamp: bookmark.createdAt,
+    sessionID: bookmark.agentId,
+    input: [{ type: "text", content: saved.userMessage }],
+    output: [{ type: "text", content: saved.assistantMessage }],
+  }
+}
 
 export const simulatorTopSubjectMemories = [
   makeSimulatorMemory(
@@ -8583,6 +8658,16 @@ const handleSimulatorRequest = (
     }
   }
 
+  const openedPairID = path.match(
+    /^\/api\/v5\/users\/[^/]+\/conversations\/([^/?]+)(?:\?|$)/
+  )?.[1]
+  const bookmarkedMemory =
+    openedPairID && method === "GET"
+      ? simulatorBookmarkedMemory(decodeURIComponent(openedPairID))
+      : undefined
+  if (bookmarkedMemory)
+    return { handled: true, status: 200, body: { memory: bookmarkedMemory } }
+
   if (/^\/api\/v5\/memories\/[^?]+/.test(path)) {
     const sourcePairID = getSourcePairIdFromPath(path)
     if (!sourcePairID) {
@@ -9028,6 +9113,9 @@ const handleSimulatorRequest = (
               ?.projectDir === "string"
               ? (artifact.metadata as Record<string, string>).projectDir
               : "",
+          ...(isBookmarkArtifact(artifact as unknown as AgentArtifact)
+            ? { bookmark: simulatorRecentBookmark(artifact) }
+            : {}),
         })),
         nextCursor,
         hasMore,

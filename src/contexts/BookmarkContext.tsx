@@ -3,17 +3,19 @@ import { toast } from "@/lib/toast"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {
   useAgentArtifactsInfinite,
+  useBookmarkedMessages,
   useCreateAgentArtifact,
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
 import { msg, useT } from "@/i18n"
-import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
-import { ModalId, useModal } from "@/hooks/useModal"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { isConnectionError } from "@/lib/errors"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import { loadedPages } from "@/lib/queryData"
+import { parsePathToView } from "@/lib/viewRoutes"
 import type { JSX } from "@solidjs/web"
 
 interface BookmarkContextType {
@@ -42,29 +44,23 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   )
   const createArtifact = useCreateAgentArtifact({ failOffline: true })
   const deleteArtifact = useDeleteAgentArtifact()
-  const modal = useModal()
+  // What the Library's Bookmarks page has loaded. A message opened from there
+  // can be from any chat, and its menu must know that it is bookmarked.
+  const everyChatQuery = useBookmarkedMessages(() => false)
+  const surfaces = useSurfaceCoordinator()
 
-  /**
-   * Bookmarks have no home in the V2 Folders surface — every V2 file category
-   * filters them out — so the saved-conversation library is still the legacy
-   * artifact browser. What this must NOT do is what it used to: above 1280px
-   * it flipped `rightSidebarOpen`, a signal nothing has rendered since
-   * `DesktopLayout` was removed, so the notice's link silently did nothing on a
-   * desktop window.
-   */
   const openBookmarksLibrary = () => {
-    requestArtifactWorkspaceMode("bookmarks")
-    modal.createOpenHandler(ModalId.artifacts, "bookmarks")()
+    surfaces.applyView(parsePathToView("/files/bookmarks"), { announce: true })
   }
 
   const bookmarkArtifacts = () =>
-    (artifactsQuery.isPending
-      ? []
-      : (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? [])
-    ).filter(
-      (artifact) =>
-        artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
-    )
+    [artifactsQuery, everyChatQuery]
+      .flatMap((query) => loadedPages(query).flatMap((page) => page.items))
+      .filter(
+        (artifact) =>
+          artifact.artifactType === "bookmark" ||
+          artifact.fileType === "bookmark"
+      )
 
   createEffect(
     () =>
@@ -83,20 +79,11 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
     return typeof value === "string" ? value : ""
   }
 
-  const isBookmarked = (pairId: string): boolean => {
-    if (artifactsQuery.isPending) return false
-    return bookmarkArtifacts().some(
+  const bookmarkOf = (pairId: string) =>
+    bookmarkArtifacts().find(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )
-  }
-
-  const getBookmarkId = (pairId: string): string | null => {
-    if (artifactsQuery.isPending) return null
-    const bookmark = bookmarkArtifacts().find(
-      (artifact) => bookmarkConversationId(artifact) === pairId
-    )
-    return bookmark?.id || null
-  }
+  const isBookmarked = (pairId: string): boolean => !!bookmarkOf(pairId)
 
   const toggleBookmark = async (pairId: string) => {
     triggerHaptic(HapticPattern.Light)
@@ -105,11 +92,12 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
     })
 
     if (isBookmarked(pairId)) {
-      const id = getBookmarkId(pairId)
-      if (id) {
+      const bookmark = bookmarkOf(pairId)
+      if (bookmark) {
         deleteArtifact.mutate({
-          agentId: agentId(),
-          artifactId: id,
+          // The chat it was saved in, which may not be the open one.
+          agentId: bookmark.agentId,
+          artifactId: bookmark.id,
           bookmark: true,
         })
       }

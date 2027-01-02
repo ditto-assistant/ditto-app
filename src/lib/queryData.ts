@@ -19,6 +19,20 @@ export function queryData<T>(query: {
 }
 
 /**
+ * The pages an infinite query has loaded. `queryData` alone answers nothing
+ * once a later page fails, although the earlier ones are still there.
+ */
+export function loadedPages<Page>(query: {
+  readonly data: { pages: Page[] } | undefined
+  readonly isSuccess: boolean
+  readonly isRefetchError: boolean
+  readonly isFetchNextPageError: boolean
+}): Page[] {
+  const data = query.isFetchNextPageError ? query.data : queryData(query)
+  return data?.pages ?? []
+}
+
+/**
  * `deep()` for optional query data. Solid 2's `deep` throws on `undefined`,
  * which is exactly what `queryData` returns before a query has data, so a
  * `deep(queryData(query))` crashed every surface that rendered before its

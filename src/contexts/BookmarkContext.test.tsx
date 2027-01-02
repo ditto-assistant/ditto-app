@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   createArtifact: vi.fn(async (_input: object): Promise<void> => undefined),
-  openModal: vi.fn(),
-  requestMode: vi.fn(),
+  applyView: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }))
@@ -30,22 +29,17 @@ vi.mock("@/api/getSingleMemory", () => ({
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   useAgentArtifactsInfinite: () => ({
     isPending: false,
+    isSuccess: true,
     hasNextPage: false,
     isFetchingNextPage: false,
     data: { pages: [{ items: [] }] },
   }),
+  useBookmarkedMessages: () => ({ isPending: true }),
   useCreateAgentArtifact: () => ({ mutate: mocks.createArtifact }),
   useDeleteAgentArtifact: () => ({ mutate: vi.fn() }),
 }))
-vi.mock("@/hooks/useArtifactViewer", () => ({
-  requestArtifactWorkspaceMode: mocks.requestMode,
-}))
-vi.mock("@/hooks/useModal", () => ({
-  ModalId: { artifacts: "artifacts" },
-  useModal: () => ({
-    createOpenHandler: (id: string, tab: string) => () =>
-      mocks.openModal(id, tab),
-  }),
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ applyView: mocks.applyView }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "main" }),
@@ -84,8 +78,10 @@ describe("bookmark notice", () => {
     expect(options.action.label).toBe("View bookmarks")
 
     options.action.onClick()
-    expect(mocks.requestMode).toHaveBeenCalledWith("bookmarks")
-    expect(mocks.openModal).toHaveBeenCalledWith("artifacts", "bookmarks")
+    expect(mocks.applyView).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ surface: "files", filesCategory: "bookmarks" }),
+      { announce: true }
+    )
   })
 
   it.each([

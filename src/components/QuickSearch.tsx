@@ -87,11 +87,7 @@ import {
 } from "@/components/shell/ExternalChatAvatar"
 import type { Subject } from "@/types/common"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
-import {
-  requestArtifactWorkspaceMode,
-  useArtifactViewer,
-} from "@/hooks/useArtifactViewer"
-import { ModalId, useModal } from "@/hooks/useModal"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { parsePathToView } from "@/lib/viewRoutes"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -265,7 +261,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
   const surfaces = useSurfaceCoordinator()
-  const modal = useModal()
   const {
     activeThreadId,
     setActiveThreadId,
@@ -1067,12 +1062,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     }
     if (target?.type === "view") {
       surfaces.applyView(parsePathToView(target.path), { announce: true })
-      return
-    }
-    // Saved messages have no page of their own; they open over the app.
-    if (feature.id === "action.bookmarks") {
-      requestArtifactWorkspaceMode("bookmarks")
-      modal.createOpenHandler(ModalId.artifacts, "bookmarks")()
       return
     }
 

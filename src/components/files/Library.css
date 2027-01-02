@@ -488,6 +488,62 @@
   width: 17px;
   height: 17px;
 }
+/* ── Bookmarks ──────────────────────────────────────────────────────── */
+.library-bookmark > .library-row-main {
+  padding-block: 10px;
+}
+.library-bookmark > div.library-row-main {
+  cursor: default;
+}
+.library-bookmark > .library-row-main[aria-busy="true"] {
+  opacity: 0.6;
+}
+.library-bookmark-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.library-bookmark-text strong,
+.library-bookmark-reply {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.library-bookmark-reply {
+  color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.library-bookmark-text small {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.library-bookmark-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--app-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.library-bookmark-remove:hover {
+  color: var(--app-ink);
+  background: var(--app-control-hover);
+}
+.library-bookmark-remove .brand-icon {
+  width: 17px;
+  height: 17px;
+}
+
 /* Quiet until the row is in play; a favorite always shows its star. */
 @media (min-width: 761px) and (hover: hover) {
   .library-row .library-favorite:not([aria-pressed="true"]),
@@ -1055,6 +1111,7 @@
     padding: 14px;
   }
   .library-favorite,
+  .library-bookmark-remove,
   .library .file-row-menu {
     width: 44px;
     height: 44px;

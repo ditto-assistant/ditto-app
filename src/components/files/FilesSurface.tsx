@@ -687,12 +687,13 @@ const STORAGE_FOLDERS: ReadonlyArray<{
 
 /** The Library's context-panel navigation: its tabs, then its folders. */
 const LIBRARY_SIDEBAR_TABS: ReadonlyArray<{
-  id: "recents" | "favorites" | "images" | "all"
+  id: "recents" | "favorites" | "bookmarks" | "images" | "all"
   label: string
   icon: IconName
 }> = [
   { id: "recents", label: msg("Suggested"), icon: "clock" },
-  { id: "favorites", label: msg("Favorites"), icon: "bookmark" },
+  { id: "favorites", label: msg("Favorites"), icon: "star" },
+  { id: "bookmarks", label: msg("Bookmarks"), icon: "bookmark" },
   { id: "images", label: msg("Images"), icon: "image" },
   { id: "all", label: msg("All files"), icon: "grid" },
 ]

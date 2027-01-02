@@ -57,6 +57,7 @@ import RefreshIcon from "@hugeicons/core-free-icons/RefreshIcon"
 import Settings02Icon from "@hugeicons/core-free-icons/Settings02Icon"
 import Share03Icon from "@hugeicons/core-free-icons/Share03Icon"
 import SidebarLeftIcon from "@hugeicons/core-free-icons/SidebarLeftIcon"
+import StarIcon from "@hugeicons/core-free-icons/StarIcon"
 import StopIcon from "@hugeicons/core-free-icons/StopIcon"
 import Tag01Icon from "@hugeicons/core-free-icons/Tag01Icon"
 import ThumbsDownIcon from "@hugeicons/core-free-icons/ThumbsDownIcon"
@@ -134,6 +135,7 @@ const hugeiconDataByName = {
   Settings02Icon,
   Share03Icon,
   SidebarLeftIcon,
+  StarIcon,
   StopIcon,
   Tag01Icon,
   ThumbsDownIcon,
@@ -261,6 +263,7 @@ export const HUGEICON_SOURCE = {
   share: "Share03Icon",
   sidebar: "SidebarLeftIcon",
   sliders: "Settings02Icon",
+  star: "StarIcon",
   stop: "StopIcon",
   "thumb-down": "ThumbsDownIcon",
   "thumb-up": "ThumbsUpIcon",

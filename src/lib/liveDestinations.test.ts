@@ -26,6 +26,7 @@ const shellState = (path: string): LiveShellState => {
     memoriesTab: view.memoriesTab ?? "map",
     agentTasksView: view.codeView ? "code" : "tasks",
     filesMemoryView: view.filesMemoryView ?? "closed",
+    filesCategory: view.filesCategory,
     mainChat: view.surface === "chat" && !view.threadId,
   }
 }

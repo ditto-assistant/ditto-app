@@ -668,6 +668,13 @@ export function recentArtifactToAgentArtifact(
   if (row.storageKey) artifact.storageKey = row.storageKey
   if (row.fileId) artifact.fileID = row.fileId
   if (row.jobID) artifact.jobID = row.jobID
+  if (row.bookmark) {
+    artifact.sourcePairID = row.bookmark.sourcePairID
+    artifact.metadata = {
+      conversationId: row.bookmark.conversationID,
+      bookmarkReply: row.bookmark.reply,
+    }
+  }
   return artifact as AgentArtifact
 }
 
@@ -689,10 +696,10 @@ export function useRecentArtifactsInfinite(
     pageSize?: Accessor<number>
     query?: Accessor<string>
     /**
-     * "image" | "audio" | "doc" — applied in SQL, never after the page is
-     * cut. "doc" mirrors artifactMatchesCategory's default branch.
+     * "image" | "audio" | "doc" | "bookmark" — applied in SQL, never after
+     * the page is cut. "doc" mirrors artifactMatchesCategory's default branch.
      */
-    kind?: Accessor<"image" | "audio" | "doc" | undefined>
+    kind?: Accessor<"image" | "audio" | "doc" | "bookmark" | undefined>
     /** true = project files only, false = loose files only, undefined = both. */
     project?: Accessor<boolean | undefined>
     includeConnectorThreads?: Accessor<boolean>
@@ -763,6 +770,14 @@ export function useRecentArtifactsInfinite(
       refetchOnWindowFocus: false,
     }
   })
+}
+
+/**
+ * The bookmarked messages of every chat, newest first. With `enabled` off it
+ * still reads what another screen has loaded.
+ */
+export function useBookmarkedMessages(enabled?: Accessor<boolean>) {
+  return useRecentArtifactsInfinite({ kind: () => "bookmark", enabled })
 }
 
 /**
