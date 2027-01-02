@@ -311,9 +311,13 @@ export const RecipeRunDetail: Component<{
   }
   // Running it again, with the inputs this run had, when that is the remedy.
   const rerun = useRunRecipeNow()
+  // `isPending` turns true a moment after the press: too late for the second
+  // click of a double-click, which would start (and charge) another run.
+  let rerunStarting = false
   const runAgain = () => {
     const r = run()
-    if (!r || rerun.isPending) return
+    if (!r || rerunStarting) return
+    rerunStarting = true
     rerun
       .mutate({
         id: r.recipeId,
@@ -322,6 +326,9 @@ export const RecipeRunDetail: Component<{
       })
       .then((next) => props.onOpenRun?.(next.id))
       .catch(() => {})
+      .finally(() => {
+        rerunStarting = false
+      })
   }
 
   // Executed-path highlight over the recipe graph: which nodes ran (and how many

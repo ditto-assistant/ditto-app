@@ -88,3 +88,36 @@ describe("balance after a workflow run", () => {
     expect(w.balanceRefreshes()).toBe(0)
   })
 })
+
+// DITTO-5394: back on the workflow's page, Status still said "Not run yet".
+it("reads the workflow's runs and status again when its run ends", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    flush()
+  }
+  // Read by the workflow's page, which is not up now.
+  const reads: string[] = []
+  for (const key of ["recipe-runs", "workflow-status"])
+    await client.fetchQuery({
+      queryKey: [key, "r1", "recipe-user"],
+      queryFn: async () => reads.push(key),
+    })
+  reads.length = 0
+  server.answer = { ...run("running"), recipeId: "r1" }
+  renderHook(() => useRecipeRunDetail(() => "a"), {
+    wrapper: (props: { children: unknown }) => (
+      <QueryClientProvider client={client}>
+        {props.children as never}
+      </QueryClientProvider>
+    ),
+  })
+  await settle()
+  expect(reads).toEqual([])
+  server.answer = { ...run("completed"), recipeId: "r1" }
+  await client.refetchQueries({ queryKey: ["recipe-run"] })
+  await settle()
+  expect(reads).toEqual(["recipe-runs", "workflow-status"])
+})

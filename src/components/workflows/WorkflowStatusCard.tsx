@@ -1,11 +1,15 @@
 import { waitsForCreator } from "./workflowAttention"
 import { AlertTriangle, Bot, CheckCircle2, Clock, Send } from "lucide-solid"
-import { Component, createEffect, For, Show } from "solid-js"
+import { Component, createEffect, createMemo, For, Show } from "solid-js"
 import {
   fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
-import { decisionOutcome } from "@/api/recipes"
+import {
+  decisionOutcome,
+  type RecipeRun,
+  type WorkflowLastRunView,
+} from "@/api/recipes"
 import { readableRunError } from "@/components/recipes/runPresentation"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestThread } from "@/hooks/useHomeScreen"
@@ -40,6 +44,47 @@ function sessionIdFromChatHref(href: string | undefined): string | null {
   }
 }
 
+type LastRun = Pick<
+  WorkflowLastRunView,
+  | "runId"
+  | "status"
+  | "outcome"
+  | "outcomeReason"
+  | "startedAt"
+  | "finishedAt"
+  | "createdAt"
+> & { wokeAgent?: boolean; deliveredHref?: string }
+
+/**
+ * The last run to name: this card's own, unless the page's run history already
+ * has a newer one, or the end of the same one. The two are read separately, so
+ * either can be a moment behind.
+ */
+export function newestLastRun(
+  own: WorkflowLastRunView | null | undefined,
+  listed: RecipeRun | undefined
+): LastRun | undefined {
+  if (!listed) return own ?? undefined
+  const same = own?.runId === listed.id
+  if (
+    own &&
+    (same
+      ? !!own.finishedAt || !listed.finishedAt
+      : Date.parse(own.createdAt) >= Date.parse(listed.createdAt))
+  )
+    return own
+  return {
+    ...(same ? own : undefined),
+    runId: listed.id,
+    status: listed.status,
+    outcome: listed.outcome,
+    outcomeReason: listed.outcomeReason,
+    startedAt: listed.startedAt,
+    finishedAt: listed.finishedAt,
+    createdAt: listed.createdAt,
+  }
+}
+
 /**
  * Single aggregated status view for a workflow (`GET /api/v5/workflows/{id}/status`).
  * Displays owner agent, output destination & wake policy, schedule state,
@@ -54,6 +99,8 @@ export const WorkflowStatusCard: Component<{
   // Stands for the runs and schedules the page shows, undefined until they have
   // loaded. When it changes, this card is out of date and reads again.
   basis?: string
+  // The newest run in the page's history, once that has loaded.
+  latestRun?: RecipeRun
   // The page's only schedules were for one time, and have run.
   scheduleDone?: boolean
   class?: string
@@ -93,8 +140,11 @@ export const WorkflowStatusCard: Component<{
             : s().routing.destination.label?.trim() ||
               destinationKindLabel(s().routing.destination.kind, t)
 
+        const lastRun = createMemo(() =>
+          newestLastRun(s().lastRun, props.latestRun)
+        )
         const openLastRun = () => {
-          const lr = s().lastRun
+          const lr = lastRun()
           if (!lr) return
           const chatSession = sessionIdFromChatHref(lr.deliveredHref)
           if (chatSession) {
@@ -226,7 +276,7 @@ export const WorkflowStatusCard: Component<{
                 </dt>
                 <dd>
                   <Show
-                    when={s().lastRun}
+                    when={lastRun()}
                     fallback={
                       <span class={helperText}>
                         <T>Not run yet</T>

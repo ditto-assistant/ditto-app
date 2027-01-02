@@ -7,6 +7,7 @@ import { RecipeSchema } from "@/api/recipes"
 const mocks = vi.hoisted(() => ({
   updateRecipe: vi.fn(),
   updateAutomation: vi.fn(),
+  setRecipeArchived: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
   updateRecipe: mocks.updateRecipe,
+  setRecipeArchived: mocks.setRecipeArchived,
 }))
 vi.mock("@/api/automations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/automations")>()),
@@ -24,7 +26,7 @@ vi.mock("@/api/automations", async (importOriginal) => ({
 }))
 
 import { useUpdateAutomation } from "./useAutomations"
-import { useUpdateRecipe } from "./useRecipes"
+import { useSetRecipeArchived, useUpdateRecipe } from "./useRecipes"
 
 afterEach(() => {
   cleanup()
@@ -134,4 +136,30 @@ describe("saving a workflow", () => {
       client.getQueryData(["automations", "one", "a1", "u1"])
     ).toMatchObject({ name: "New name" })
   })
+})
+
+// DITTO-5392: "Workflow restored" showed while the row still said "Archived".
+it("shows a restored workflow as restored before the lists are read again", async () => {
+  const { client, result } = setup(() => useSetRecipeArchived())
+  const archivedAt = "2027-01-01T10:00:00Z"
+  const list = ["recipes", "", "u1", "archived"]
+  client.setQueryData(list, {
+    recipes: [recipe("r1", { archivedAt }), recipe("r2", { archivedAt })],
+  })
+  client.setQueryData(["recipe", "r1", "u1"], recipe("r1", { archivedAt }))
+  // The server leaves the field out once it is no longer archived.
+  mocks.setRecipeArchived.mockResolvedValue({ ok: recipe("r1") })
+
+  await result.mutate({ id: "r1", archived: false })
+
+  expect(client.getQueryData(list)).toMatchObject({
+    recipes: [{ archivedAt: null }, { archivedAt }],
+  })
+  expect(client.getQueryData(["recipe", "r1", "u1"])).toMatchObject({
+    archivedAt: null,
+  })
+  expect(client.getQueryState(list)?.isInvalidated).toBe(false)
+  await vi.waitFor(() =>
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true)
+  )
 })

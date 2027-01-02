@@ -102,6 +102,24 @@ export const AutomationDetail: Component<{
   )
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
+  // `isPending` turns true a moment after the press: too late for the second
+  // click of a double-click, which would start another run.
+  let runStarting = false
+  const startRun = () => {
+    if (runStarting) return
+    runStarting = true
+    void runNow
+      .mutate(a().id)
+      // Land on the live run; its view follows a multi-step workflow's
+      // dispatch to the run doing the work.
+      .then(
+        (run) => props.onSelectRun(run.id),
+        () => undefined
+      )
+      .finally(() => {
+        runStarting = false
+      })
+  }
   const [editing, setEditing] = createSignal(false)
   // The page and its editor swap in place, so each starts at its top.
   createEffect(editing, (_, previous) => {
@@ -187,14 +205,7 @@ export const AutomationDetail: Component<{
                 size="sm"
                 title={t(msg("Run now"))}
                 disabled={runNow.isPending}
-                onClick={() => {
-                  // Land on the live run; its view follows a multi-step
-                  // workflow's dispatch to the run doing the work.
-                  void runNow.mutate(a().id).then(
-                    (run) => props.onSelectRun(run.id),
-                    () => undefined
-                  )
-                }}
+                onClick={startRun}
               >
                 <Run size={15} /> <T>Run now</T>
               </Button>

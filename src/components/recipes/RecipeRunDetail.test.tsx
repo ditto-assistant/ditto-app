@@ -586,6 +586,28 @@ describe("RecipeRunDetail", () => {
       expect(onOpenRun).toHaveBeenCalledWith("run-2")
     })
 
+    // `isPending` is still false for the second click of a double-click.
+    it("starts one run when Run again is double-clicked", async () => {
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage: RAW,
+        failureCode: "output_format",
+        failureReason: REASON,
+        stepRuns: [failedStep({ failureReason: REASON })],
+      })
+      const opened = Promise.withResolvers<void>()
+      render(() => (
+        <RecipeRunDetail runId="run-1" onOpenRun={() => opened.resolve()} />
+      ))
+      const again = screen.getByRole("button", { name: "Run again" })
+      again.click()
+      again.click()
+      expect(mocks.rerun).toHaveBeenCalledTimes(1)
+      await opened.promise
+      expect(mocks.rerun).toHaveBeenCalledTimes(1)
+    })
+
     it("puts Reconnect first when a connected app refused for a missing permission", () => {
       const onBack = vi.fn()
       const reason =

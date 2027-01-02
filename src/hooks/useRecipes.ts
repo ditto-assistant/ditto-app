@@ -288,9 +288,10 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
       success: query.isSuccess,
       updatedAt: query.dataUpdatedAt,
       status: queryData(query)?.status,
+      recipeId: queryData(query)?.recipeId,
       waiting: pendingQuestion(queryData(query))?.stepRun.id,
     }),
-    ({ current, success, status, waiting }) => {
+    ({ current, success, status, recipeId, waiting }) => {
       if (!success) return
       if (watchedRunId === current && previousWait !== waiting)
         void queryClient.invalidateQueries({
@@ -305,6 +306,13 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
       }
       if (wasRunning && !running) {
         void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        // The workflow's page is usually next, and isn't up to ask for these.
+        if (recipeId)
+          for (const key of ["recipe-runs", "workflow-status"])
+            void queryClient.invalidateQueries({
+              queryKey: [key, recipeId],
+              refetchType: "all",
+            })
         // The run was charged by the time it ended: refresh the balance too.
         void queryClient.invalidateQueries({
           queryKey: userQueryKey(user()?.uid),
@@ -690,27 +698,47 @@ export function useSetRecipeArchived() {
       unwrap(await setRecipeArchived(user()!.uid, id, archived)),
     onSuccess: (updated, vars) => {
       const uid = user()?.uid
+      const archivedAt = updated.archivedAt ?? null
       if (uid && (!updated.userId || updated.userId === uid)) {
         queryClient.setQueryData<Recipe>(["recipe", vars.id, uid], (prev) =>
           prev
             ? {
                 ...prev,
                 ...updated,
+                archivedAt,
                 steps: updated.steps.length > 0 ? updated.steps : prev.steps,
                 edges: updated.edges.length > 0 ? updated.edges : prev.edges,
               }
             : updated
         )
       }
-      queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
-      queryClient.invalidateQueries({ queryKey: ["recipes"] })
-      queryClient.invalidateQueries({ queryKey: ["automations"] })
-      queryClient.invalidateQueries({
-        queryKey: ["workflow-status", vars.id],
+      // `updatedAt` is left for the re-read: it would move the row.
+      queryClient.setQueriesData<{ recipes: Recipe[] }>(
+        { queryKey: ["recipes"] },
+        (prev) =>
+          prev?.recipes.some((row) => row.id === vars.id)
+            ? {
+                ...prev,
+                recipes: prev.recipes.map((row) =>
+                  row.id === vars.id
+                    ? { ...row, archivedAt, enabled: updated.enabled }
+                    : row
+                ),
+              }
+            : prev
+      )
+      onceShown(() => {
+        for (const queryKey of [
+          ["recipe", vars.id],
+          ["recipes"],
+          ["automations"],
+          ["workflow-status", vars.id],
+          ["workflow-runs"],
+          ["recipe-runs", vars.id],
+          ["recipe-pending-actions"],
+        ])
+          void queryClient.invalidateQueries({ queryKey })
       })
-      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
-      queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
-      queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
       track("recipes", { action: vars.archived ? "archive" : "restore" })
       toast.success(
         vars.archived

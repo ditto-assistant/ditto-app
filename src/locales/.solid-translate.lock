@@ -110,6 +110,10 @@
       "hash": "2035e3f9baed113a",
       "source": "Connect Google"
     },
+    "Couldn't load archived workflows.": {
+      "hash": "87e563452cc2cb56",
+      "source": "Couldn't load archived workflows."
+    },
     "Couldn't move this agent": {
       "hash": "15a01626c721ae1e",
       "source": "Couldn't move this agent"
@@ -165,6 +169,10 @@
     "It works in its own sandbox and opens a pull request when it's done.": {
       "hash": "e0dbf35ce6f4e948",
       "source": "It works in its own sandbox and opens a pull request when it's done."
+    },
+    "Loading archived workflows…": {
+      "hash": "70122c8e37dde8d4",
+      "source": "Loading archived workflows…"
     },
     "Loading earlier messages…": {
       "hash": "b8507b92eee1d99c",
@@ -293,6 +301,10 @@
     "Remove the shortcut for {{name}}": {
       "hash": "0829f424c7b10acc",
       "source": "Remove the shortcut for {{name}}"
+    },
+    "Restoring…": {
+      "hash": "5a4918e0201c877c",
+      "source": "Restoring…"
     },
     "Review Google": {
       "hash": "d51453e4b8759ddf",
