@@ -28,6 +28,7 @@ import {
 } from "solid-js"
 import {
   emptyRunTone,
+  failedStepsLabel,
   isFirstCompletedRun,
   runInputLines,
   runInputSummary,
@@ -1051,7 +1052,7 @@ export const RecipeDetail: Component<{
                       onClick={() => props.onSelectRun(r().id)}
                     >
                       <div class="min-w-0">
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                           {/* A run whose decision step had no usable answer,
                               or decided nothing needed doing, says which:
                               neither is "found nothing". */}
@@ -1102,7 +1103,19 @@ export const RecipeDetail: Component<{
                               </Show>
                             </span>
                           </Show>
-                          <span class="truncate text-xs text-muted-foreground">
+                          {/* It carried on past a failed step, which
+                              "Completed" alone would hide. */}
+                          <Show when={failedStepsLabel(r(), t)}>
+                            {(label) => (
+                              <span
+                                class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-700 dark:text-amber-300"
+                                data-run-failed-steps
+                              >
+                                {label()}
+                              </span>
+                            )}
+                          </Show>
+                          <span class="max-w-full truncate text-xs text-muted-foreground">
                             {t(runTriggerLabel(r()))} ·{" "}
                             <time
                               datetime={runTime(r())}

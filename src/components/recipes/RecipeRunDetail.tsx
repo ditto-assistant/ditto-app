@@ -100,6 +100,7 @@ import {
   addCreditsFixes,
   elapsedMs,
   emptyRunTone,
+  failedStepsLabel,
   fanoutNote,
   findNextSteps,
   findSavedFiles,
@@ -110,6 +111,7 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  readableRunError,
   reconnectTarget,
   runAgainFixes,
   runDecision,
@@ -467,6 +469,19 @@ export const RecipeRunDetail: Component<{
                   quietEmpty={emptyTone() === "quiet"}
                   decision={decision()?.outcome}
                 />
+                <Show when={failedStepsLabel(r(), t)}>
+                  {(label) => (
+                    <span
+                      class="font-medium text-amber-700 dark:text-amber-400"
+                      data-run-failed-steps
+                    >
+                      <span class="text-muted-foreground" aria-hidden="true">
+                        ·{" "}
+                      </span>
+                      {label()}
+                    </span>
+                  )}
+                </Show>
                 <span
                   class="hidden text-muted-foreground sm:inline"
                   aria-hidden="true"
@@ -1223,6 +1238,7 @@ export const RecipeRunDetail: Component<{
                         events={eventsByStep().get(sr.id) ?? []}
                         now={now() ?? 0}
                         isResult={finalStep()?.id === sr.id}
+                        runFailed={r().status === "failed"}
                       />
                     )}
                   </For>
@@ -1435,7 +1451,14 @@ const RunStatusLine: Component<{
           <T>Finished, but found nothing</T>
         </Match>
         <Match when={props.run.status === "completed"}>
-          <CircleCheck size={16} class="text-[var(--status-positive)]" />
+          <Show
+            when={props.run.failedSteps}
+            fallback={
+              <CircleCheck size={16} class="text-[var(--status-positive)]" />
+            }
+          >
+            <CircleAlert size={16} class="text-amber-700 dark:text-amber-400" />
+          </Show>
           <Show when={dur()} fallback={<T>Completed</T>}>
             <T>
               Completed in <Var>{dur()}</Var>
@@ -1644,6 +1667,8 @@ const StepRow: Component<{
   events: RecipeRunEvent[]
   now: number
   isResult: boolean
+  // Whether the whole run failed: its own card then says why.
+  runFailed: boolean
 }> = (props) => {
   const t = useT()
   const s = () => props.step
@@ -1668,18 +1693,21 @@ const StepRow: Component<{
     return formatDuration(ms)
   }
   // Skipped steps carry the run-only-if explanation, which is readable prose.
-  // A failed step says why only in the backend's plain sentence; its raw
-  // error stays under the run's details.
+  // A failed step says why in the backend's plain sentence. Without one, a run
+  // that carried on shows the error itself, since nothing else on the page
+  // does; a failed run has it in its own card, behind "Show error details".
+  const failed = () => s().status === "failed"
   const note = () =>
     s().status === "skipped"
       ? s().errorMessage
-      : s().status === "failed"
-        ? (s().failureReason ?? "")
+      : failed()
+        ? s().failureReason ||
+          (props.runFailed ? "" : readableRunError(s().errorMessage.trim()))
         : ""
   // Only data opens; a skipped step's reason is short enough to read in the
   // row itself.
   const expandable = () => !!markdown()
-  const line = () => preview() || note()
+  const line = () => (failed() && note()) || preview() || note()
   return (
     <li class="border-t border-border first:border-t-0">
       <button
@@ -1700,7 +1728,13 @@ const StepRow: Component<{
           <span class={cn("block truncate", itemTitle)}>{s().name}</span>
           <Show when={line() && !open()}>
             <span
-              class={cn("mt-1 block truncate", helperText)}
+              class={cn(
+                "mt-1",
+                failed() && note()
+                  ? "line-clamp-6 wrap-anywhere"
+                  : "block truncate",
+                helperText
+              )}
               data-step-preview
             >
               {line()}
