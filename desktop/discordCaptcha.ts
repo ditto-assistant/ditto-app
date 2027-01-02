@@ -417,9 +417,11 @@ export async function solveDiscordCaptcha(
 
     window.once("closed", onClosed)
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
-    window.webContents.on("will-navigate", (event, url) => {
+    const completeFromNavigation = (event: Electron.Event, url: string) => {
       maybeCompleteFromURL(url, () => event.preventDefault())
-    })
+    }
+    window.webContents.on("will-navigate", completeFromNavigation)
+    window.webContents.on("will-redirect", completeFromNavigation)
     window.webContents.on("did-navigate-in-page", (_event, url) => {
       maybeCompleteFromURL(url)
     })

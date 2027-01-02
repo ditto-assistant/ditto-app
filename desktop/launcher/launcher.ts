@@ -804,6 +804,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     const { webContents } = window
     webContents.setWindowOpenHandler(() => ({ action: "deny" }))
     webContents.on("will-navigate", (event) => event.preventDefault())
+    webContents.on("will-redirect", (event) => event.preventDefault())
     webContents.ipc.handle(
       LAUNCHER_PANEL_CHANNEL,
       (event, operation: unknown, ...args: unknown[]) => {

@@ -1,9 +1,11 @@
 "use strict"
 
 const { spawn, spawnSync } = require("node:child_process")
+const { randomUUID } = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
 const { assertLoopbackUrl } = require("./local-harness.cjs")
+const { assertSafeArgument } = require("./local-model-manifest.cjs")
 
 const DEFAULT_HOST = "127.0.0.1"
 const DEFAULT_PORT = 8781
@@ -28,18 +30,42 @@ const ENGINE_CANDIDATES = Object.freeze([
  */
 function ensureTokenizerToolParserConfig(modelPath, toolCallParser = "qwen3_coder") {
   if (!modelPath || !toolCallParser) return { patched: false }
-  if (!fs.existsSync(modelPath)) return { patched: false }
-  const stat = fs.statSync(modelPath)
-  if (!stat.isDirectory()) return { patched: false }
+  const lstat = (target) => fs.lstatSync(target, { throwIfNoEntry: false })
+  const dirStat = lstat(modelPath)
   const configPath = path.join(modelPath, "tokenizer_config.json")
-  if (!fs.existsSync(configPath)) return { patched: false }
+  const configStat = dirStat && lstat(configPath)
+  // The file is rewritten below, so a link could change one outside the model.
+  if (dirStat?.isSymbolicLink() || configStat?.isSymbolicLink()) {
+    throw new Error("The local model folder must not contain a linked tokenizer_config.json.")
+  }
+  if (!dirStat?.isDirectory() || !configStat?.isFile()) return { patched: false }
   const parsed = JSON.parse(fs.readFileSync(configPath, "utf8"))
   if (parsed.tool_parser_type === toolCallParser) {
     return { patched: false, alreadySet: true }
   }
   parsed.tool_parser_type = toolCallParser
-  fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8")
+  // Replaced rather than written in place, so nothing is written through a link.
+  const tmpPath = `${configPath}.${randomUUID()}.tmp`
+  try {
+    fs.writeFileSync(tmpPath, `${JSON.stringify(parsed, null, 2)}\n`, { flag: "wx" })
+    fs.renameSync(tmpPath, configPath)
+  } finally {
+    fs.rmSync(tmpPath, { force: true })
+  }
   return { patched: true, configPath }
+}
+
+/** The model's path, which must really lie in the local models folder. */
+function assertInsideModelsRoot(modelsRoot, modelPath) {
+  let rel = ""
+  try {
+    rel = path.relative(fs.realpathSync(modelsRoot), fs.realpathSync(modelPath))
+  } catch {
+    // Missing: refused below.
+  }
+  if (!rel || rel.split(path.sep)[0] === ".." || path.isAbsolute(rel)) {
+    throw new Error("The local model is missing from the local models folder.")
+  }
 }
 
 function whichCommand(cmd, env = process.env) {
@@ -75,9 +101,17 @@ function buildEngineLaunchSpec({
   contextWindow = DEFAULT_MAX_CONTEXT_CAP,
   toolCallParser = "qwen3_coder",
 }) {
-  const safePort = String(Number(port) || DEFAULT_PORT)
+  const wholeNumber = (value, max, fallback) => {
+    const number = Math.trunc(Number(value))
+    return number >= 1 && number <= max ? number : fallback
+  }
+  const safePort = String(wholeNumber(port, 65_535, DEFAULT_PORT))
   const safeHost = host === "localhost" || host === "::1" ? host : DEFAULT_HOST
   const chatTemplateArgs = JSON.stringify({ enable_thinking: false })
+  if (engine !== "ollama") assertSafeArgument(modelPath, "model path")
+  const servedName = servedModel || path.basename(String(modelPath || ""))
+  if (servedName) assertSafeArgument(servedName, "served model")
+  if (toolCallParser) assertSafeArgument(toolCallParser, "tool call parser")
 
   switch (engine) {
     case "vllm-mlx":
@@ -91,14 +125,14 @@ function buildEngineLaunchSpec({
           "--port",
           safePort,
           "--served-model-name",
-          servedModel || path.basename(modelPath),
+          servedName,
           "--enable-auto-tool-choice",
           "--tool-call-parser",
           toolCallParser || "qwen3_coder",
           "--chat-template-args",
           chatTemplateArgs,
           "--max-model-len",
-          String(Math.min(DEFAULT_MAX_CONTEXT_CAP, Number(contextWindow) || DEFAULT_MAX_CONTEXT_CAP)),
+          String(wholeNumber(contextWindow, DEFAULT_MAX_CONTEXT_CAP, DEFAULT_MAX_CONTEXT_CAP)),
         ],
         baseUrl: `http://${safeHost}:${safePort}/v1`,
       }
@@ -141,7 +175,7 @@ function buildEngineLaunchSpec({
           "--port",
           safePort,
           "--ctx-size",
-          String(Math.min(DEFAULT_MAX_CONTEXT_CAP, Number(contextWindow) || DEFAULT_MAX_CONTEXT_CAP)),
+          String(wholeNumber(contextWindow, DEFAULT_MAX_CONTEXT_CAP, DEFAULT_MAX_CONTEXT_CAP)),
           "--jinja",
           "--chat-template-kwargs",
           chatTemplateArgs,
@@ -278,7 +312,9 @@ class LocalModelRuntimeSupervisor {
     platform = process.platform,
     defaultPort = DEFAULT_PORT,
     startupTimeoutMs = DEFAULT_STARTUP_TIMEOUT_MS,
+    modelsRoot = null,
   } = {}) {
+    this.modelsRoot = modelsRoot
     this.spawnImpl = spawnImpl
     this.whichImpl = whichImpl
     this.fetchImpl = fetchImpl
@@ -464,6 +500,9 @@ class LocalModelRuntimeSupervisor {
       ""
     if (!resolvedModelPath && picked.id !== "ollama") {
       throw new Error("A downloaded local model path is required to start the runtime.")
+    }
+    if (this.modelsRoot && picked.id !== "ollama") {
+      assertInsideModelsRoot(this.modelsRoot, resolvedModelPath)
     }
 
     const toolCallParser =

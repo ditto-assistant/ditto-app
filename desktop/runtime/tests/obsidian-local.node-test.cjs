@@ -3,7 +3,7 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { LocalObsidian } = require("../src/obsidian-cli.cjs")
+const { LocalObsidian, startOfLink } = require("../src/obsidian-cli.cjs")
 
 function makeTempVault(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-test-"))
@@ -290,4 +290,128 @@ test("a note's name never finds a file through a link that leaves the vault", as
   // Names inside the vault are resolved here instead of by Obsidian.
   await cli({ command: "read", params: { file: "Alpha" } })
   assert.deepEqual(runs, [["vault=v1", "read", "path=Projects/Alpha.md"]])
+})
+
+test("a link that leaves the vault is refused even when its target is missing", async (t) => {
+  const { obs } = makeCliObsidian(t)
+  const [{ path: vaultDir }] = obs.listVaults()
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  const missing = path.join(outsideDir, "missing")
+  const link = (target, name) => fs.symlinkSync(target, path.join(vaultDir, name), "junction")
+  link(missing, "gone")
+  link(path.join(vaultDir, "gone"), "gone-twice")
+  link(path.join(vaultDir, "loop"), "loop")
+  for (const dir of ["gone", "gone-twice"]) {
+    for (const notePath of [`${dir}/note.md`, `${dir}/sub/note.md`]) {
+      await assert.rejects(
+        () => obs.callTool("write_note", { path: notePath, content: "x", overwrite: true }),
+        /escapes/i,
+        notePath
+      )
+    }
+    await assert.rejects(() => obs.callTool("manage_file", { action: "move", path: "Beta.md", to: `${dir}/Beta.md` }), /escapes/i)
+  }
+  await assert.rejects(() => obs.callTool("write_note", { path: "loop/note.md", content: "x" }), /too many links/i)
+  assert.deepEqual(fs.readdirSync(outsideDir), [])
+
+  // Links that stay inside the vault keep working, with a target or without.
+  link(path.join(vaultDir, "Projects"), "alias")
+  link(path.join(vaultDir, "Later"), "later-link")
+  assert.equal((await obs.callTool("read_note", { path: "alias/Alpha.md" })).path, "alias/Alpha.md")
+  fs.mkdirSync(path.join(vaultDir, "Later"))
+  await obs.callTool("write_note", { path: "later-link/note.md", content: "x" })
+  assert.equal(fs.readFileSync(path.join(vaultDir, "Later", "note.md"), "utf8"), "x")
+})
+
+test("a relative link cannot climb out of the vault", { skip: process.platform === "win32" }, async (t) => {
+  const { obs } = makeCliObsidian(t)
+  const [{ path: vaultDir }] = obs.listVaults()
+  fs.symlinkSync("Projects/../../outside.md", path.join(vaultDir, "up.md"))
+  fs.symlinkSync("../Beta.md", path.join(vaultDir, "Projects", "beta-link.md"))
+  await assert.rejects(() => obs.callTool("write_note", { path: "up.md", content: "x", overwrite: true }), /escapes/i)
+  assert.match((await obs.callTool("read_note", { path: "Projects/beta-link.md" })).content, /Linked target/)
+})
+
+test("Windows link targets are read as Windows reads them", () => {
+  const start = (target) => {
+    const { from, parts } = startOfLink("C:\\Vault\\Sub", target, path.win32)
+    return [from, parts.filter(Boolean).join("/")]
+  }
+  assert.deepEqual(start("\\\\?\\C:\\Vault\\Notes\\"), ["C:\\", "Vault/Notes"])
+  assert.deepEqual(start("D:\\Other"), ["D:\\", "Other"])
+  assert.deepEqual(start("\\Other"), ["C:\\", "Other"])
+  assert.deepEqual(start("..\\Notes/a.md"), ["C:\\Vault\\Sub", "../Notes/a.md"])
+  for (const share of ["\\\\server\\share\\x", "\\\\?\\UNC\\server\\share\\x"]) {
+    assert.deepEqual(start(share), ["\\\\server\\share\\", "x"])
+  }
+  for (const target of [
+    "D:secret.md",
+    "c:",
+    "\\\\?\\D:secret.md",
+    "\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\x",
+    "\\\\?\\GLOBALROOT\\Device\\x",
+    "\\\\.\\C:\\x",
+    "\\??\\C:\\x",
+  ]) {
+    assert.throws(() => start(target), /escapes/i, target)
+  }
+})
+
+test("a link with a backslash in its name is still followed", { skip: process.platform === "win32" }, async (t) => {
+  const { obs, runs, cli } = makeCliObsidian(t)
+  const [{ path: vaultDir }] = obs.listVaults()
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(outsideDir, "Secret.md"), "private")
+  fs.symlinkSync(outsideDir, path.join(vaultDir, "dir\\escape"))
+  await assert.rejects(() => cli({ command: "read", params: { file: "Secret" } }), /not found/i)
+  assert.deepEqual(runs, [])
+})
+
+test("a link loop does not stop other notes, and names may start with dots", async (t) => {
+  const { obs, runs, cli } = makeCliObsidian(t)
+  const [{ path: vaultDir }] = obs.listVaults()
+  fs.symlinkSync(path.join(vaultDir, "loop"), path.join(vaultDir, "loop"), "junction")
+  await cli({ command: "read", params: { file: "Alpha" } })
+  assert.deepEqual(runs, [["vault=v1", "read", "path=Projects/Alpha.md"]])
+  fs.writeFileSync(path.join(vaultDir, "..draft.md"), "draft")
+  assert.equal((await obs.callTool("read_note", { path: "..draft.md" })).content, "draft")
+})
+
+test("deleting a note never moves it through a linked trash folder", async (t) => {
+  const { obs } = makeCliObsidian(t)
+  const [{ path: vaultDir }] = obs.listVaults()
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  fs.symlinkSync(outsideDir, path.join(vaultDir, ".trash"), "junction")
+  await assert.rejects(() => obs.callTool("manage_file", { action: "delete", path: "Beta.md" }), /escapes/i)
+  assert.deepEqual(fs.readdirSync(outsideDir), [])
+  assert.ok(fs.existsSync(path.join(vaultDir, "Beta.md")))
+
+  fs.unlinkSync(path.join(vaultDir, ".trash"))
+  await obs.callTool("manage_file", { action: "delete", path: "Beta.md" })
+  assert.ok(fs.existsSync(path.join(vaultDir, ".trash", "Beta.md")))
+})
+
+test("bookmarks are never read or written through a link that leaves the vault", async (t) => {
+  const { obs } = makeCliObsidian(t)
+  const [{ path: vaultDir }] = obs.listVaults()
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  const outsideFile = path.join(outsideDir, "bookmarks.json")
+  fs.writeFileSync(outsideFile, JSON.stringify({ items: [{ private: true }] }))
+  // The daily-note folder still comes from shared settings.
+  fs.writeFileSync(path.join(outsideDir, "daily-notes.json"), JSON.stringify({ folder: "Shared" }))
+  const bookmarks = (args) => obs.callTool("bookmarks_and_bases", args)
+
+  await bookmarks({ action: "bookmark_add", path: "Beta.md" })
+  assert.equal((await bookmarks({ action: "bookmarks" })).total, 1)
+
+  fs.rmSync(path.join(vaultDir, ".obsidian"), { recursive: true })
+  fs.symlinkSync(outsideDir, path.join(vaultDir, ".obsidian"), "junction")
+  await assert.rejects(() => bookmarks({ action: "bookmarks" }), /escapes/i)
+  await assert.rejects(() => bookmarks({ action: "bookmark_add", path: "Beta.md" }), /escapes/i)
+  assert.deepEqual(JSON.parse(fs.readFileSync(outsideFile, "utf8")), { items: [{ private: true }] })
+  assert.match((await obs.callTool("daily_note", { action: "path" })).path, /^Shared\//)
 })

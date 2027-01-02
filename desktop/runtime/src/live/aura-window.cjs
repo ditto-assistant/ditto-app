@@ -150,6 +150,7 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {}, onOverlay
     current.setIgnoreMouseEvents(true, { forward: true });
     current.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     current.webContents.on("will-navigate", (event) => event.preventDefault());
+    current.webContents.on("will-redirect", (event) => event.preventDefault());
     // Each of these leaves no live client to stop the session from inside.
     const gone = (reason) => {
       if (window === current) onGone(reason);

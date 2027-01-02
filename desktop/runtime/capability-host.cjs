@@ -314,6 +314,7 @@ class CapabilityRuntime {
     this.localModelRuntime =
       localModelRuntime ||
       new LocalModelRuntimeSupervisor({
+        modelsRoot: this.modelsRoot,
         emit: (event) => this.emit(event),
       })
     this.localRetrieval = new LocalRetrievalProvider({

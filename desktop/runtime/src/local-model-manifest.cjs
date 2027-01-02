@@ -53,9 +53,61 @@ const HF_REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
 const HEX_40_RE = /^[0-9a-f]{40}$/
 const HEX_64_RE = /^[0-9a-f]{64}$/
 const SAFE_RELATIVE_FILE_RE = /^[A-Za-z0-9._/-]{1,240}$/
+const SAFE_RUNTIME_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/
+const SAFE_ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+}
+
+/** A URL that models or the catalog may be fetched from. */
+function assertSafeModelUrl(raw, label) {
+  const value = typeof raw === "string" ? raw.trim() : ""
+  if (!value) throw new Error(`${label} must be a non-empty string.`)
+  if (CONTROL_CHARS_RE.test(value)) {
+    throw new Error(`${label} must not contain control characters.`)
+  }
+  let parsed
+  try {
+    parsed = new URL(value)
+  } catch {
+    throw new Error(`${label} must be a valid URL.`)
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`${label} must not contain credentials.`)
+  }
+  const isLoopbackHttp =
+    parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname)
+  if (parsed.protocol !== "https:" && !isLoopbackHttp) {
+    throw new Error(
+      `${label} must use https:// (or loopback http:// for local tests).`
+    )
+  }
+  return parsed.toString()
+}
+
+/** A value that becomes an argument of the model server must not be an option. */
+function assertSafeArgument(value, label) {
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.startsWith("-") ||
+    CONTROL_CHARS_RE.test(value)
+  ) {
+    throw new Error(`Invalid ${label}.`)
+  }
+  return value
+}
+
+/** Optional trimmed string of `runtime`, checked when present. */
+function readRuntimeString(runtime, key, isSafe) {
+  const value = typeof runtime[key] === "string" ? runtime[key].trim() : ""
+  if (!value) return {}
+  if (!isSafe(value)) throw new Error(`Invalid runtime.${key}.`)
+  return { [key]: value }
 }
 
 function assertQuantizationAllowed(quantization) {
@@ -94,25 +146,7 @@ function validateArtifactFile(file, index) {
     throw new Error(`files[${index}].size_bytes must be a positive integer.`)
   }
   const url = typeof file.url === "string" ? file.url.trim() : ""
-  if (url) {
-    let parsed
-    try {
-      parsed = new URL(url)
-    } catch {
-      throw new Error(`files[${index}].url must be a valid URL.`)
-    }
-    if (
-      parsed.protocol !== "https:" &&
-      !(
-        parsed.protocol === "http:" &&
-        (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
-      )
-    ) {
-      throw new Error(
-        `files[${index}].url must use https:// (or loopback http:// for local testing).`
-      )
-    }
-  }
+  if (url) assertSafeModelUrl(url, `files[${index}].url`)
   return {
     path: relPath,
     sha256,
@@ -222,15 +256,22 @@ function validateLocalModelManifest(raw, options = {}) {
       }
       runtime.base_url = raw.runtime.base_url.trim()
     }
-    if (typeof raw.runtime.served_model === "string" && raw.runtime.served_model.trim()) {
-      runtime.served_model = raw.runtime.served_model.trim()
-    }
-    if (typeof raw.runtime.api_key_env === "string" && raw.runtime.api_key_env.trim()) {
-      runtime.api_key_env = raw.runtime.api_key_env.trim()
-    }
-    if (typeof raw.runtime.artifact_path === "string" && raw.runtime.artifact_path.trim()) {
-      runtime.artifact_path = raw.runtime.artifact_path.trim()
-    }
+    const isName = (value) => SAFE_RUNTIME_NAME_RE.test(value)
+    Object.assign(
+      runtime,
+      readRuntimeString(raw.runtime, "served_model", (value) => SAFE_MODEL_ID_RE.test(value)),
+      readRuntimeString(raw.runtime, "api_key_env", (value) => SAFE_ENV_NAME_RE.test(value)),
+      readRuntimeString(
+        raw.runtime,
+        "artifact_path",
+        (value) => !value.startsWith("-") && !CONTROL_CHARS_RE.test(value)
+      ),
+      // An engine this version does not know is kept and never launched, so a
+      // newer catalog can name one without older apps refusing the catalog.
+      readRuntimeString(raw.runtime, "engine", isName),
+      readRuntimeString(raw.runtime, "tool_call_parser", isName),
+      readRuntimeString(raw.runtime, "tool_parser_type", isName)
+    )
     if (raw.runtime.timeout_ms !== undefined) {
       const timeoutMs = Number(raw.runtime.timeout_ms)
       if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
@@ -238,22 +279,14 @@ function validateLocalModelManifest(raw, options = {}) {
       }
       runtime.timeout_ms = timeoutMs
     }
-    if (typeof raw.runtime.engine === "string" && raw.runtime.engine.trim()) {
-      runtime.engine = raw.runtime.engine.trim()
-    }
     if (Array.isArray(raw.runtime.engines)) {
       const engines = raw.runtime.engines
         .filter((e) => typeof e === "string" && e.trim())
         .map((e) => e.trim())
+      if (!engines.every(isName)) throw new Error("Invalid runtime.engines.")
       if (engines.length > 0) {
         runtime.engines = [...new Set(engines)]
       }
-    }
-    if (typeof raw.runtime.tool_call_parser === "string" && raw.runtime.tool_call_parser.trim()) {
-      runtime.tool_call_parser = raw.runtime.tool_call_parser.trim()
-    }
-    if (typeof raw.runtime.tool_parser_type === "string" && raw.runtime.tool_parser_type.trim()) {
-      runtime.tool_parser_type = raw.runtime.tool_parser_type.trim()
     }
     if (typeof raw.runtime.supports_vision === "boolean") {
       runtime.supports_vision = raw.runtime.supports_vision
@@ -329,7 +362,7 @@ function validateLocalModelManifest(raw, options = {}) {
       ? { size_bytes: raw.size_bytes }
       : {}),
     ...(typeof raw.download_url === "string" && raw.download_url.trim()
-      ? { download_url: raw.download_url.trim() }
+      ? { download_url: assertSafeModelUrl(raw.download_url, "download_url") }
       : {}),
     ...(runtime ? { runtime } : {}),
     ...(files ? { files } : {}),
@@ -786,6 +819,8 @@ function buildDefaultCatalog() {
 }
 
 module.exports = {
+  assertSafeArgument,
+  assertSafeModelUrl,
   SCHEMA_VERSION,
   CATALOG_SCHEMA_VERSION,
   DEFAULT_CATALOG_URL,

@@ -88,6 +88,11 @@ class DesktopBrowser {
         event.preventDefault();
       }
     });
+    // Electron reports server redirects here instead. Sign-in redirects can be
+    // longer than an address a person may enter, so only the scheme counts.
+    view.webContents.on("will-redirect", (event, url) => {
+      if (!/^https?:\/\//i.test(url)) event.preventDefault();
+    });
     for (const event of ["did-navigate", "did-navigate-in-page", "page-title-updated"]) {
       view.webContents.on(event, () => this.onState(this.status()));
     }

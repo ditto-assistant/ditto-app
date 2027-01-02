@@ -24,6 +24,7 @@ import {
   isInferenceEndpointActive,
 } from "@/api/inferenceEndpoints"
 import {
+  type DeviceCodeContext,
   type DeviceCodeIntent,
   deviceIntentWantsEndpoint,
   parseDeviceCodeIntent,
@@ -111,6 +112,21 @@ export default function DeviceAuth() {
   const verifyMutation = useVerifyDeviceCode()
 
   const [userCode, setUserCode] = createSignal("")
+  // The code a link filled in, until the person empties the field: changing
+  // one character of it is not typing the code.
+  const [linkedCode, setLinkedCode] = createSignal("")
+  // What the backend said about a linked code that turned out to be an account
+  // link. Kept after its code is cleared, so that the page does not go back to
+  // what the link's own query says.
+  const [refusedLink, setRefusedLink] = createSignal<Pick<
+    DeviceCodeContext,
+    | "user_code"
+    | "intent"
+    | "hostname"
+    | "wants_endpoint"
+    | "client_unverified"
+    | "network_mismatch"
+  > | null>(null)
   const [verifyState, setVerifyState] = createSignal<VerifyState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
   const [selectedEndpointId, setSelectedEndpointId] = createSignal("")
@@ -126,28 +142,65 @@ export default function DeviceAuth() {
         firstString(searchParams.intent),
       ] as const,
     ([code, rawIntent]) => {
-      if (code && parseDeviceCodeIntent(rawIntent) !== "mcp_link") {
-        setUserCode(formatUserCode(code))
+      const linked = formatUserCode(code)
+      if (
+        linked.length === 9 &&
+        parseDeviceCodeIntent(rawIntent) !== "mcp_link"
+      ) {
+        setLinkedCode(linked)
+        setUserCode(linked)
       }
     }
   )
 
   const context = useDeviceCodeContext(userCode)
 
-  // Query params paint the first frame; the stored context wins once loaded.
-  const intent = createMemo<DeviceCodeIntent>(() =>
-    parseDeviceCodeIntent(
-      queryData(context)?.intent ?? firstString(searchParams.intent)
-    )
+  // The link's own intent is only a claim. When the backend says the code is an
+  // account link, the person has to type it, whatever the link said.
+  createEffect(
+    () => {
+      const stored = queryData(context)
+      if (!stored || !linkedCode()) return null
+      if (parseDeviceCodeIntent(stored.intent) !== "mcp_link") return null
+      return {
+        user_code: stored.user_code,
+        intent: stored.intent,
+        hostname: stored.hostname,
+        wants_endpoint: stored.wants_endpoint,
+        client_unverified: stored.client_unverified,
+        network_mismatch: stored.network_mismatch,
+      }
+    },
+    (refused) => {
+      if (!refused) return
+      setRefusedLink(refused)
+      setLinkedCode("")
+      setUserCode("")
+    }
   )
-  const hostname = createMemo(
-    () => queryData(context)?.hostname || firstString(searchParams.host)
+
+  // Query params paint the first frame; the stored context wins once loaded.
+  // A refused link's stays while its code is typed, not for another code.
+  const details = createMemo(() => {
+    const refused = refusedLink()
+    const typed = userCode()
+    const otherCode =
+      typed.length === 9 && typed !== formatUserCode(refused?.user_code ?? "")
+    return queryData(context) ?? (otherCode ? null : refused)
+  })
+  const intent = createMemo<DeviceCodeIntent>(() =>
+    parseDeviceCodeIntent(details()?.intent ?? firstString(searchParams.intent))
   )
   const wantsEndpoint = createMemo(
-    () =>
-      queryData(context)?.wants_endpoint ?? deviceIntentWantsEndpoint(intent())
+    () => details()?.wants_endpoint ?? deviceIntentWantsEndpoint(intent())
   )
   const accountLink = createMemo(() => intent() === "mcp_link")
+  // An account link names the connection it joins, so only the backend may.
+  const hostname = createMemo(() => {
+    const stored = details()
+    if (stored) return stored.hostname
+    return accountLink() ? "" : firstString(searchParams.host)
+  })
   const inboxRecovery = createMemo(() => intent() === "mcp_inbox_recovery")
   // Whether this account may give MCP connections its connected chats
   // (DITTO-2804): a link never includes them until the person picks apps.
@@ -222,17 +275,21 @@ export default function DeviceAuth() {
   const handleInputChange = (
     e: Event & { currentTarget: HTMLInputElement }
   ) => {
-    setUserCode(formatUserCode(e.currentTarget.value))
+    const typed = formatUserCode(e.currentTarget.value)
+    if (!typed) setLinkedCode("")
+    setUserCode(typed)
   }
 
   const canSubmit = createMemo(() => {
     if (userCode().length < 9 || verifyState() === "verifying") return false
-    if (codeUnusable()) return false
+    // Nothing is approved before the backend has said what this code is for.
+    if (!context.isSuccess || codeUnusable()) return false
+    if (formatUserCode(queryData(context)?.user_code ?? "") !== userCode())
+      return false
+    if (accountLink() && linkedCode()) return false
     if (
       inboxRecovery() &&
-      (context.isError ||
-        !context.isSuccess ||
-        !queryData(context)?.previous_inbox ||
+      (!queryData(context)?.previous_inbox ||
         !queryData(context)?.current_inbox)
     )
       return false
@@ -439,10 +496,7 @@ export default function DeviceAuth() {
               </div>
             </Show>
             <Show
-              when={
-                queryData(context)?.network_mismatch ||
-                queryData(context)?.client_unverified
-              }
+              when={details()?.network_mismatch || details()?.client_unverified}
             >
               <div
                 class="-mt-3 mb-6 flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
@@ -454,7 +508,7 @@ export default function DeviceAuth() {
                 />
                 <p>
                   <Show
-                    when={queryData(context)?.network_mismatch}
+                    when={details()?.network_mismatch}
                     fallback={
                       <T>
                         The client name and hostname shown above are
@@ -489,13 +543,20 @@ export default function DeviceAuth() {
                 <T>Loading inbox details…</T>
               </p>
             </Show>
-            <Show when={inboxRecovery() && context.isError}>
+            <Show when={context.isError}>
               <div class="mb-6 space-y-2 text-sm" role="alert">
                 <p class="text-destructive">
-                  <T>
-                    Could not load the inbox details. Check that you are signed
-                    in to the right Ditto account, then try again.
-                  </T>
+                  <Show
+                    when={inboxRecovery()}
+                    fallback={
+                      <T>The code may have expired. Please try again.</T>
+                    }
+                  >
+                    <T>
+                      Could not load the inbox details. Check that you are
+                      signed in to the right Ditto account, then try again.
+                    </T>
+                  </Show>
                 </p>
                 <Button
                   type="button"
@@ -632,6 +693,7 @@ export default function DeviceAuth() {
                 <Button
                   onClick={() => {
                     setVerifyState("idle")
+                    setLinkedCode("")
                     setUserCode("")
                     setErrorMessage("")
                   }}

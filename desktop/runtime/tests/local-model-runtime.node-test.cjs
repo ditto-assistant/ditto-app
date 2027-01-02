@@ -789,3 +789,83 @@ test("LocalModelRuntimeSupervisor fails closed for missing vllm-mlx model and em
   assert.equal(timeoutEvents.at(-1)?.status, "error")
   assert.match(timeoutEvents.at(-1)?.lastError || "", /timed out/i)
 })
+
+test("model server arguments are never options", () => {
+  const spec = { engine: "vllm-mlx", modelPath: "/models/a", servedModel: "a", toolCallParser: "qwen3_coder" }
+  for (const engine of ["vllm-mlx", "mlx_vlm.server", "mlx_lm.server", "llama-server"]) {
+    assert.ok(buildEngineLaunchSpec({ ...spec, engine }).args.includes("/models/a"))
+    for (const over of [{ modelPath: "--example" }, { modelPath: "a\nb" }, { servedModel: "-e" }, { toolCallParser: "--example" }]) {
+      assert.throws(() => buildEngineLaunchSpec({ ...spec, engine, ...over }), /^Error: Invalid/, JSON.stringify(over))
+    }
+  }
+})
+
+test("model server numbers and names have safe fallbacks", () => {
+  const spec = { engine: "vllm-mlx", modelPath: "/models/a", port: -1, contextWindow: -1 }
+  for (const number of [-1, 0, Infinity, NaN, 1e9]) {
+    const { args, baseUrl } = buildEngineLaunchSpec({ ...spec, port: number, contextWindow: number })
+    assert.equal(baseUrl, "http://127.0.0.1:8781/v1")
+    assert.equal(args.at(-1), "131072")
+  }
+  assert.equal(buildEngineLaunchSpec({ ...spec, port: 8080.5 }).baseUrl, "http://127.0.0.1:8080/v1")
+  assert.throws(() => buildEngineLaunchSpec({ ...spec, modelPath: "/models/--example" }), /served model/)
+})
+
+test("starting a model never touches files outside the local models folder", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-model-confine-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const modelsRoot = path.join(dir, "models")
+  const outside = path.join(dir, "outside")
+  const inside = path.join(modelsRoot, "m", "rev")
+  await fsp.mkdir(outside)
+  await fsp.mkdir(inside, { recursive: true })
+  const original = '{"bos_token":"keep"}'
+  const outsideConfig = path.join(outside, "tokenizer_config.json")
+  await fsp.writeFile(outsideConfig, original)
+  await fsp.symlink(outside, path.join(modelsRoot, "linked"), "junction")
+
+  const spawned = []
+  const runtime = new LocalModelRuntimeSupervisor({
+    modelsRoot,
+    platform: "darwin",
+    whichImpl: (command) => (command === "mlx_lm.server" ? "/bin/mlx_lm.server" : null),
+    spawnImpl: (_command, args) => {
+      spawned.push(args)
+      return new EventEmitter()
+    },
+    fetchImpl: async () => new Response("", { status: 503 }),
+  })
+  const manifest = (artifact_path) => ({
+    format: "mlx",
+    hf_repo: "owner/name",
+    runtime: { ...(artifact_path ? { artifact_path } : {}) },
+  })
+  for (const modelPath of [outside, modelsRoot, path.join(modelsRoot, "linked"), path.join(modelsRoot, "missing")]) {
+    await assert.rejects(() => runtime.start({ modelPath, manifest: manifest() }), /local models folder/, modelPath)
+    await assert.rejects(() => runtime.start({ manifest: manifest(modelPath) }), /local models folder/, modelPath)
+  }
+  await assert.rejects(() => runtime.start({ manifest: manifest() }), /local models folder/)
+
+  if (process.platform !== "win32") {
+    const config = path.join(inside, "tokenizer_config.json")
+    await fsp.symlink(outsideConfig, config)
+    await assert.rejects(() => runtime.start({ modelPath: inside, manifest: manifest() }), /linked tokenizer_config/)
+    await fsp.unlink(config)
+  }
+  assert.deepEqual(spawned, [])
+  assert.equal(await fsp.readFile(outsideConfig, "utf8"), original)
+
+  await fsp.writeFile(path.join(inside, "tokenizer_config.json"), original)
+  await runtime.start({ modelPath: inside, modelId: "m", manifest: manifest(), waitReady: false })
+  assert.equal(spawned.length, 1)
+  assert.deepEqual(JSON.parse(await fsp.readFile(path.join(inside, "tokenizer_config.json"), "utf8")), {
+    bos_token: "keep",
+    tool_parser_type: "qwen3_coder",
+  })
+  assert.deepEqual(await fsp.readdir(inside), ["tokenizer_config.json"])
+})
+
+test("the desktop runtime confines models to its models folder", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../capability-host.cjs"), "utf8")
+  assert.match(source, /new LocalModelRuntimeSupervisor\(\{\s*modelsRoot: this\.modelsRoot/)
+})

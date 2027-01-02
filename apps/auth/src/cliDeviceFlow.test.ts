@@ -225,7 +225,7 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
     expect(JSON.stringify(page)).not.toContain(SENTINEL)
   })
 
-  it.each(["claude", "codex", "mcp_link", "mcp_inbox_recovery"])(
+  it.each(["claude", "codex", "mcp_inbox_recovery"])(
     "sends the %s intent to the app's /device with the same query",
     async (intent) => {
       const { response } = await get(
@@ -242,8 +242,18 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
     deviceContext.intent = "mcp_link"
     const { response } = await get(devicePath)
     expect(response.status).toBe(303)
+    // The person has to type an account link's code, so none is passed on.
     expect(response.headers.get("Location")).toBe(
-      "http://localhost:5173" + devicePath
+      "http://localhost:5173/device?intent=mcp_link"
+    )
+  })
+
+  it("drops the code and claims of an account link", async () => {
+    const { response } = await get(
+      "/device?code=ABCD-1234&intent=mcp_link&host=box"
+    )
+    expect(response.headers.get("Location")).toBe(
+      "http://localhost:5173/device?intent=mcp_link"
     )
   })
 

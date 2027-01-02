@@ -289,8 +289,12 @@ async function hasOutsideLink(vaultRoot) {
     for (const entry of entries) {
       const full = path.join(dir, entry.name)
       if (entry.isSymbolicLink()) {
-        const target = await fsp.realpath(full).catch(() => null)
-        if (target && !isContainedPath(realRoot, target)) return true
+        try {
+          const target = followVaultLinks(realRoot, path.relative(realRoot, full))
+          if (!isContainedPath(realRoot, target)) return true
+        } catch {
+          return true // Unknown, so names are looked up here and not by Obsidian.
+        }
       } else if (entry.isDirectory() && !isProtectedVaultPath(entry.name)) pending.push(full)
     }
   }
@@ -445,15 +449,56 @@ function isProtectedVaultPath(clean) {
 
 function isContainedPath(root, target) {
   const rel = path.relative(root, target)
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
+  return rel.split(path.sep)[0] !== ".." && !path.isAbsolute(rel)
 }
 
-function deepestExistingAncestor(targetPath) {
-  let current = targetPath
-  while (!fs.existsSync(current)) {
-    const parent = path.dirname(current)
-    if (parent === current) break
-    current = parent
+const MAX_LINKS = 40
+
+/** Where following a link starts, and the parts that are left to walk. */
+function startOfLink(current, target, platformPath = path) {
+  const windows = platformPath.sep === "\\"
+  const clean = windows
+    ? target.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\(?=[a-z]:[\\/])/i, "")
+    : target
+  // "D:name" is relative to that drive's current folder, which is not known here.
+  // The others name a device or a volume by its id.
+  if (windows && /^([a-z]:(?![\\/])|[\\/]{2}[?.][\\/]|\\\?\?\\)/i.test(clean)) {
+    throw new Error("Symlink path escapes vault root.")
+  }
+  const { root } = platformPath.parse(clean)
+  return {
+    // "\\name" on Windows starts at the root of the link's own drive.
+    from: root ? platformPath.resolve(current, root) : current,
+    parts: clean.slice(root.length).split(windows ? /[\\/]/ : "/"),
+  }
+}
+
+/**
+ * Where a vault-relative path really leads, following every link on the way,
+ * including one whose target does not exist yet: writing there would create it.
+ */
+function followVaultLinks(realRoot, relPath) {
+  let current = realRoot
+  let links = 0
+  // Elsewhere than on Windows a name may contain a backslash.
+  const pending = relPath.split(path.sep === "\\" ? /[\\/]/ : "/")
+  while (pending.length) {
+    const part = pending.shift()
+    if (!part || part === ".") continue
+    if (part === "..") {
+      current = path.dirname(current)
+      continue
+    }
+    const next = path.join(current, part)
+    const isLink = fs.lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()
+    if (!isLink) {
+      current = next
+      continue
+    }
+    if (++links > MAX_LINKS) throw new Error("Too many links in vault path.")
+    const { from, parts } = startOfLink(current, fs.readlinkSync(next))
+    current = from
+    pending.unshift(...parts)
   }
   return current
 }
@@ -468,23 +513,16 @@ function resolveInsideVault(vaultRoot, relPath, { allowConfig = false } = {}) {
   if (!isContainedPath(root, full)) {
     throw new Error("Path escapes vault root.")
   }
-  // Verify the real path of the target (or its deepest existing ancestor) stays
-  // inside the vault's real root so symlinks cannot escape the vault.
+  // Links must not lead out of the vault, even ones whose target is missing.
   if (fs.existsSync(root)) {
     const realRoot = fs.realpathSync(root)
-    const ancestor = deepestExistingAncestor(full)
-    if (fs.existsSync(ancestor)) {
-      const realAncestor = fs.realpathSync(ancestor)
-      if (!isContainedPath(realRoot, realAncestor)) {
-        throw new Error("Symlink path escapes vault root.")
-      }
-      if (!allowConfig) {
-        const realTarget = path.join(realAncestor, path.relative(ancestor, full))
-        const realRel = path.relative(realRoot, realTarget).replaceAll("\\", "/")
-        if (isProtectedVaultPath(realRel)) {
-          throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
-        }
-      }
+    const realTarget = followVaultLinks(realRoot, clean)
+    if (!isContainedPath(realRoot, realTarget)) {
+      throw new Error("Symlink path escapes vault root.")
+    }
+    const realRel = path.relative(realRoot, realTarget).replaceAll("\\", "/")
+    if (!allowConfig && isProtectedVaultPath(realRel)) {
+      throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
     }
   }
   return { clean, full }
@@ -1216,7 +1254,7 @@ class LocalObsidian {
           if (args.permanent) {
             await fsp.unlink(full)
           } else {
-            const trashDir = path.join(vault.path, ".trash")
+            const { full: trashDir } = resolveInsideVault(vault.path, ".trash", { allowConfig: true })
             await fsp.mkdir(trashDir, { recursive: true })
             const ext = path.extname(target.path)
             const stem = path.basename(target.path, ext)
@@ -1522,14 +1560,14 @@ class LocalObsidian {
       case "bookmarks_and_bases": {
         const action = String(args.action || "bookmarks")
         if (action === "bookmarks") {
-          const bmPath = path.join(vault.path, ".obsidian", "bookmarks.json")
+          const { full: bmPath } = resolveInsideVault(vault.path, ".obsidian/bookmarks.json", { allowConfig: true })
           if (!fs.existsSync(bmPath)) return { total: 0, items: [] }
           const doc = JSON.parse(await fsp.readFile(bmPath, "utf8"))
           const items = Array.isArray(doc.items) ? doc.items : []
           return { total: items.length, items }
         }
         if (action === "bookmark_add") {
-          const bmPath = path.join(vault.path, ".obsidian", "bookmarks.json")
+          const { full: bmPath } = resolveInsideVault(vault.path, ".obsidian/bookmarks.json", { allowConfig: true })
           let doc = { items: [] }
           if (fs.existsSync(bmPath)) {
             try { doc = JSON.parse(await fsp.readFile(bmPath, "utf8")) } catch { doc = { items: [] } }
@@ -1575,6 +1613,8 @@ class LocalObsidian {
     }
   }
 
+  // Only the folder name is read from the two settings files below, and every
+  // path built from it is checked, so a vault may link .obsidian to shared settings.
   async dailyNotePath(vaultRoot) {
     let folder = ""
     try {
@@ -1628,4 +1668,5 @@ module.exports = {
   discoverObsidianVaults,
   installObsidianCli,
   sanitizeRelPath,
+  startOfLink,
 }

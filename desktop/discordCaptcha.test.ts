@@ -329,6 +329,26 @@ describe("desktop Discord interactive CAPTCHA window", () => {
     expect(state.clearCache).toHaveBeenCalledTimes(1)
   })
 
+  it("finishes when the completion URL arrives as a redirect", async () => {
+    const nextWindow = waitForNextWindow()
+    const promise = solveDiscordCaptcha({
+      service: "hcaptcha",
+      sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+    })
+    const win = await nextWindow
+    const preventDefault = vi.fn()
+    win.webContents.emit(
+      "will-redirect",
+      { preventDefault },
+      `${DISCORD_CAPTCHA_DONE_PREFIX}redirected_token`
+    )
+    await expect(promise).resolves.toEqual({
+      ok: true,
+      captchaKey: "redirected_token",
+    })
+    expect(preventDefault).toHaveBeenCalledOnce()
+  })
+
   it("settles as closed when the user closes or cancels the verification window", async () => {
     const nextWindow = waitForNextWindow()
     const promise = solveDiscordCaptcha({

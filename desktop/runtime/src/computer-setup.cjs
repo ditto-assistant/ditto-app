@@ -30,6 +30,7 @@ function createComputerSetup(service, cloudStatus = () => ({})) {
     });
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event) => event.preventDefault());
+    window.webContents.on("will-redirect", (event) => event.preventDefault());
     window.on("closed", () => {
       window = null;
     });

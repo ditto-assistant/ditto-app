@@ -873,3 +873,33 @@ test("ElectronBrowserRuntime integrates electron-chrome-extensions and electron-
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("tabs follow server redirects to web pages only", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-electron-redirect-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const fake = createFakeElectron();
+  const runtime = new ElectronBrowserRuntime({
+    userDataDir: path.join(tmpDir, "userData"),
+    profileDir: path.join(tmpDir, "profile"),
+    downloadsDir: path.join(tmpDir, "downloads"),
+    electronModules: fake.electron,
+  });
+  await runtime.launch({ initialUrl: "https://example.com/" });
+  const { webContents } = fake.createdWindows[0];
+  const blocked = (event, url) => {
+    let prevented = false;
+    webContents.emit(event, { preventDefault: () => (prevented = true) }, url);
+    return prevented;
+  };
+  for (const event of ["will-navigate", "will-redirect"]) {
+    for (const url of [
+      "file:///etc/hosts",
+      "chrome://settings",
+      "ditto-desktop://app/",
+      "chrome-extension://cccccccccccccccccccccccccccccccc/options.html",
+    ])
+      assert.equal(blocked(event, url), true, `${event} ${url}`);
+    assert.equal(blocked(event, `https://example.org/?state=${"x".repeat(4000)}`), false);
+  }
+  await runtime.close("done");
+});

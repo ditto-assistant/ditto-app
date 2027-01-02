@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   classifyNavigationURL,
@@ -9,6 +11,7 @@ import {
   isAllowedDesktopAppURL,
   isAllowedDesktopMediaDownloadURL,
   isAllowedExternalURL,
+  isAllowedRedirectURL,
   isAuthPopupNavigationURL,
   isAuthPopupURL,
   isConnectionPopupNavigationURL,
@@ -1337,5 +1340,115 @@ describe("desktop security policy", () => {
     ]) {
       expect(isAllowedExternalURL(blocked)).toBe(false)
     }
+  })
+})
+
+describe("server redirects", () => {
+  const redirect = (url: string, kind = {}, isMainFrame = true) =>
+    isAllowedRedirectURL(url, bundledOrigin, isMainFrame, kind)
+  const outside = "https://outside.example/page"
+  const unsafe = [
+    "file:///etc/hosts",
+    "chrome://settings",
+    "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/page.html",
+    "ditto-desktop://other/",
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "not a url",
+  ]
+
+  it("keep the app's own window on the app", () => {
+    const kind = { isDesktopApp: true }
+    expect(redirect("ditto-desktop://app/settings", kind)).toBe(true)
+    for (const url of [outside, "https://app.heyditto.ai/", ...unsafe])
+      expect(redirect(url, kind), url).toBe(false)
+  })
+
+  it.each([
+    [
+      { allowAuthNavigation: true },
+      [
+        "https://github.com/login/oauth/authorize?client_id=1",
+        "https://assistant.heyditto.ai/__/auth/handler?code=1",
+        "https://accounts.google.co.za/accounts/SetSID?x=1",
+        "https://accounts.youtube.com/accounts/SetSID?x=1",
+      ],
+    ],
+    [
+      { allowGoogleMessagesSignIn: true },
+      [
+        "https://messages.google.com/web/conversations",
+        "https://accounts.google.cz/accounts/SetSID",
+      ],
+    ],
+    [
+      { allowXSignIn: true },
+      [
+        "https://x.com/home",
+        "https://accounts.google.com.ar/accounts/SetSID",
+        "https://appleid.apple.com/auth/authorize",
+      ],
+    ],
+    [
+      { allowDiscordCaptcha: true },
+      ["https://newassets.hcaptcha.com/captcha/v1"],
+    ],
+  ])("keep a sign-in window with %o on its provider", (kind, allowed) => {
+    for (const url of allowed) expect(redirect(url, kind), url).toBe(true)
+    for (const url of [
+      outside,
+      "https://accounts.google.example/",
+      "https://accounts.google.com.outside.example/",
+      "https://user:pass@accounts.google.cz/",
+      "http://accounts.google.cz/",
+      ...unsafe,
+    ])
+      expect(redirect(url, kind), url).toBe(false)
+  })
+
+  it("do not add Google's country sites to the captcha window", () => {
+    expect(
+      redirect("https://accounts.google.cz/", { allowDiscordCaptcha: true })
+    ).toBe(false)
+  })
+
+  it("let a connection popup reach any provider over HTTPS", () => {
+    const kind = { allowConnectionNavigation: true }
+    for (const url of [outside, "http://127.0.0.1:4100/callback?code=1"])
+      expect(redirect(url, kind), url).toBe(true)
+    for (const url of ["http://outside.example/", ...unsafe])
+      expect(redirect(url, kind), url).toBe(false)
+  })
+
+  it("let browser tabs and frames reach any web page and nothing else", () => {
+    for (const [kind, isMainFrame] of [
+      [{}, true],
+      [{ isDesktopApp: true }, false],
+      [{ allowXSignIn: true }, false],
+    ] as const) {
+      for (const url of [outside, "http://outside.example/"])
+        expect(redirect(url, kind, isMainFrame), url).toBe(true)
+      for (const url of unsafe)
+        expect(redirect(url, kind, isMainFrame), url).toBe(false)
+    }
+  })
+
+  it("are guarded in every file that guards navigation", () => {
+    const root = import.meta.dirname
+    const sources = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter(
+        (file) => /\.(ts|cjs)$/.test(file) && !/\.test\.ts$|tests/.test(file)
+      )
+      .map((file) => [file, readFileSync(join(root, file), "utf8")] as const)
+    const count = (source: string, event: string) =>
+      source.split(`.on("${event}"`).length - 1
+    const guarded = sources.filter(([, source]) =>
+      count(source, "will-navigate")
+    )
+    expect(guarded.length).toBeGreaterThan(10)
+    for (const [file, source] of guarded)
+      expect(count(source, "will-redirect"), file).toBe(
+        count(source, "will-navigate")
+      )
   })
 })
