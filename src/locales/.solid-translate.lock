@@ -100689,6 +100689,18 @@
     "See unread replies in other chats": {
       "hash": "d104fa78c14320b5",
       "source": "See unread replies in other chats"
+    },
+    "Keep focus after archiving or undoing": {
+      "hash": "cad8a4717b1bf828",
+      "source": "Keep focus after archiving or undoing"
+    },
+    "Keep your place in custom sections": {
+      "hash": "d467b91e64200001",
+      "source": "Keep your place in custom sections"
+    },
+    "When you archive a chat or undo the archive from a custom sidebar section, keyboard focus stays in place so you can continue navigating without losing your spot.": {
+      "hash": "df444dbd484c5f1a",
+      "source": "When you archive a chat or undo the archive from a custom sidebar section, keyboard focus stays in place so you can continue navigating without losing your spot."
     }
   }
 }
