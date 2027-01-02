@@ -16,6 +16,7 @@ import {
 import { accountExistsRefusal } from "./accountExistsRefusal"
 import { agentShareRefusal } from "./agentShareRefusal"
 import { bittensorRefusal } from "./bittensorRefusal"
+import { profileAccountRefusal } from "./profileAccountRefusal"
 import { limitRefusal } from "./limitRefusal"
 import { mergeRefusal, PINNED_MERGE_VERDICTS } from "./mergeRefusal"
 import { pluginRefusal } from "./pluginRefusal"
@@ -569,6 +570,8 @@ function classify(
   // request "gone" or a declined signature "forbidden" (DITTO-2803).
   const bittensor = bittensorRefusal(code, t)
   if (bittensor) return bittensor
+  const profileAccount = profileAccountRefusal(code, t)
+  if (profileAccount) return profileAccount
 
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).

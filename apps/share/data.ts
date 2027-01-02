@@ -23,6 +23,7 @@ export interface ProfileData {
   AvatarURL: string
   Appearance: PageAppearance
   ProfileLinks: ProfileLink[] | null
+  Identities: ProfileIdentity[] | null
   Shares: ShareItem[] | null
   Agents: AgentItem[] | null
   ShowStats: boolean
@@ -43,6 +44,17 @@ export interface PageAppearance {
 export interface ProfileLink {
   Title: string
   URL: string
+}
+/** A GitHub account or wallet address. Only Verified means it was proved. */
+export interface ProfileIdentity {
+  Kind: string
+  Network: string
+  Value: string
+  URL: string
+  Added: string
+  Changed: string
+  VerifiedOn: string
+  Verified: boolean
 }
 export interface ShareItem {
   ShareID: string

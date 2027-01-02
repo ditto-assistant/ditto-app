@@ -655,6 +655,32 @@ function ArtifactImage(data: D.ArtifactImageData) {
   )
 }
 
+function accountLabel(item: D.ProfileIdentity) {
+  switch (item.Kind) {
+    case "github":
+      return "GitHub"
+    case "bittensor_hotkey":
+      return "Bittensor hotkey"
+    case "bittensor_coldkey":
+      return "Bittensor coldkey"
+    case "ethereum":
+      return "Ethereum / EVM"
+    case "solana":
+      return "Solana"
+    case "bitcoin":
+      return "Bitcoin"
+    default:
+      return item.Network
+  }
+}
+function accountDates(item: D.ProfileIdentity) {
+  return [
+    item.VerifiedOn ? "Verified " + item.VerifiedOn : "",
+    item.Changed ? "Changed " + item.Changed : "Added " + item.Added,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
 function Profile(data: D.ProfileData, env: Env) {
   return (
     <>
@@ -752,6 +778,64 @@ function Profile(data: D.ProfileData, env: Env) {
                 </>
               ))}
             </ul>
+          </>
+        ) : null}
+        {(data.Identities?.length ?? 0) > 0 ? (
+          <>
+            <section
+              aria-labelledby="profile-accounts"
+              class="mb-6 rounded-lg border border-border bg-card p-6 shadow-paper max-sm:p-4"
+            >
+              <h2 id="profile-accounts" class="mb-1 text-base font-bold">
+                Accounts and addresses
+              </h2>
+              <p class="mb-4 text-sm text-muted-foreground">
+                Verified means {data.DisplayName} proved it is theirs, with a
+                GitHub sign-in or a signed message. Unverified entries were only
+                added by the profile owner.
+              </p>
+              <ul>
+                {data.Identities?.map((item) => (
+                  <>
+                    <li class="border-b border-border py-3.5 first:pt-0 last:border-b-0 last:pb-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-semibold text-foreground">
+                          {accountLabel(item)}
+                        </span>
+                        <span
+                          class={
+                            item.Verified
+                              ? "rounded-md border border-border px-2 py-0.5 text-xs font-semibold text-primary"
+                              : "rounded-md border border-dashed border-border px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                          }
+                        >
+                          {item.Verified ? "✓ Verified" : "Unverified"}
+                        </span>
+                      </div>
+                      <div class="mt-1 break-all font-mono text-sm text-foreground">
+                        {item.URL !== "" ? (
+                          <>
+                            <a
+                              href={safeURL(item.URL)}
+                              rel="me noopener noreferrer"
+                              target="_blank"
+                              class="text-primary"
+                            >
+                              {item.Value}
+                            </a>
+                          </>
+                        ) : (
+                          item.Value
+                        )}
+                      </div>
+                      <div class="mt-1 text-xs text-muted-foreground">
+                        {accountDates(item)}
+                      </div>
+                    </li>
+                  </>
+                ))}
+              </ul>
+            </section>
           </>
         ) : null}
         {(data.Agents?.length ?? 0) > 0 ? (

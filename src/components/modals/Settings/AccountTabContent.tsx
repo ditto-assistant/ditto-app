@@ -65,6 +65,7 @@ import {
 import { SignInSecuritySection } from "@/components/modals/Settings/SignInSecuritySection"
 import { WalletKeysSection } from "@/components/modals/Settings/WalletKeysSection"
 import { ManagedWalletsSection } from "@/components/modals/Settings/ManagedWalletsSection"
+import { ProfileIdentitiesSection } from "@/components/modals/Settings/ProfileIdentitiesSection"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -1120,6 +1121,7 @@ export const AccountProfileEditor: Component<{
               </Show>
             </div>
           </SettingsGroup>
+          <ProfileIdentitiesSection />
         </SettingsPage>
       </div>
     </div>

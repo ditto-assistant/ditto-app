@@ -18,6 +18,7 @@ import { crossToolRoutes } from "./crossTool"
 import { linkPreviewRoutes } from "./linkPreviews"
 import { onboardingProfileRoutes } from "./onboarding"
 import { orchestrationRoutes } from "./orchestration"
+import { profileIdentityRoutes } from "./profileIdentities"
 import { createRouter } from "./router"
 import { todoRoutes } from "./todos"
 import { usageTipRoutes } from "./usageTips"
@@ -41,6 +42,7 @@ export const handleSimulatorRoutes = createRouter([
   ...workspaceRoutes,
   ...connectionRoutes,
   ...onboardingProfileRoutes,
+  ...profileIdentityRoutes,
   ...crossToolRoutes,
   ...orchestrationRoutes,
   ...linkPreviewRoutes,
