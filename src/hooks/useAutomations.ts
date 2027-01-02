@@ -460,11 +460,18 @@ export function useRunAutomationNow() {
       track("automations", { action: "run_now" })
       toast.success(t(msg("Run started")))
     },
-    onError: (e) =>
+    onError: (e) => {
+      // Deleted elsewhere: the list that still offers it is out of date.
+      if (hasErrorStatus(e, 404))
+        onceShown(() => {
+          void queryClient.invalidateQueries({ queryKey: ["automations"] })
+          void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        })
       notifyError(e, t, {
         operation: t(msg("Couldn't start the run")),
         where: "Workflows › run now",
-      }),
+      })
+    },
   }))
 }
 

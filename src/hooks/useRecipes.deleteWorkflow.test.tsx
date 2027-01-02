@@ -7,6 +7,10 @@ import { DittoBackendError } from "@/types/errors"
 const mocks = vi.hoisted(() => ({
   deleteRecipe: vi.fn(),
   deleteAutomation: vi.fn(),
+  getRecipe: vi.fn(),
+  runRecipeNow: vi.fn(),
+  setRecipeArchived: vi.fn(),
+  error: vi.fn(),
   notifyError: vi.fn(),
   success: vi.fn(),
 }))
@@ -14,12 +18,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "workflow-user" }) }),
 }))
-vi.mock("@/lib/toast", () => ({ toast: { success: mocks.success } }))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.success, error: mocks.error },
+}))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
   deleteRecipe: mocks.deleteRecipe,
+  getRecipe: mocks.getRecipe,
+  runRecipeNow: mocks.runRecipeNow,
+  setRecipeArchived: mocks.setRecipeArchived,
 }))
 vi.mock("@/api/automations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/automations")>()),
@@ -27,7 +36,12 @@ vi.mock("@/api/automations", async (importOriginal) => ({
 }))
 
 import { useDeleteAutomation } from "./useAutomations"
-import { useDeleteRecipe, useDeleteScheduledWorkflow } from "./useRecipes"
+import {
+  useDeleteRecipe,
+  useDeleteScheduledWorkflow,
+  useRunRecipeNow,
+  useSetRecipeArchived,
+} from "./useRecipes"
 
 const failed = (status: number) => ({
   err: new DittoBackendError({ status, message: "no", code: "x" }),
@@ -142,5 +156,49 @@ describe("deleting a scheduled workflow", () => {
 
     expect(mocks.deleteRecipe).not.toHaveBeenCalled()
     expect(mocks.deleteAutomation).toHaveBeenCalledWith("workflow-user", "a1")
+  })
+})
+
+// DITTO-5446: the page kept "Healthy" and all its buttons.
+describe("acting on a workflow that was deleted elsewhere", () => {
+  const gone = "This workflow was deleted, or it isn't in this account."
+  const run = { id: "r1", kgId: "" }
+  beforeEach(() => {
+    mocks.runRecipeNow.mockResolvedValue(failed(404))
+    mocks.setRecipeArchived.mockResolvedValue(failed(404))
+    mocks.getRecipe.mockResolvedValue(failed(404))
+  })
+
+  it("says so and reads everything that shows it again", async () => {
+    const { result, invalidated } = setup(() => useRunRecipeNow())
+    await expect(result.mutate(run)).rejects.toBeInstanceOf(DittoBackendError)
+    expect(mocks.error).toHaveBeenCalledWith(gone)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    expect(isRecipeDeleted("workflow-user", "r1")).toBe(true)
+    await vi.waitFor(() =>
+      expect(invalidated()).toEqual(
+        expect.arrayContaining(["recipe", "recipes", "automations"])
+      )
+    )
+  })
+
+  it("leaves the words to the workflow's own page", async () => {
+    const { result, invalidated } = setup(() =>
+      useSetRecipeArchived({ quietGone: true })
+    )
+    await expect(
+      result.mutate({ id: "r1", archived: true })
+    ).rejects.toBeInstanceOf(DittoBackendError)
+    expect(mocks.error).not.toHaveBeenCalled()
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(invalidated()).toContain("recipe"))
+  })
+
+  it("reports a 404 for a workflow that is still there as a failure", async () => {
+    mocks.getRecipe.mockResolvedValue({ ok: { id: "r1" } })
+    const { result } = setup(() => useRunRecipeNow({ quietGone: true }))
+    await expect(result.mutate(run)).rejects.toBeInstanceOf(DittoBackendError)
+    expect(mocks.notifyError).toHaveBeenCalledOnce()
+    expect(isRecipeDeleted("workflow-user", "r1")).toBe(false)
   })
 })

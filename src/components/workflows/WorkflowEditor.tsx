@@ -35,6 +35,7 @@ import {
   moveFocusFromPressed,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
+import { forgetDeletedWorkflow, isWorkflowGone } from "@/lib/goneWorkflow"
 import { getErrorStatus, hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
@@ -373,6 +374,8 @@ export const WorkflowEditor: Component<{
     keepAutomation?: AutomationWriteSpec
     // Still a draft: saving it is what creates it.
     draft?: boolean
+    // Its schedule is paused.
+    schedulePaused?: boolean
     // The workflow as it was read for this page. A save compares it with the
     // workflow as it is then, so it never undoes a change made elsewhere.
     openedFrom?: Recipe
@@ -410,7 +413,8 @@ export const WorkflowEditor: Component<{
   onDone: () => void
   // The rows the save wrote, so the caller can open the workflow it just made.
   // `open` asks for the workflow's own page: this draft was created as a
-  // workflow somewhere else, and nothing was saved here.
+  // workflow somewhere else, and nothing was saved here, or the workflow that
+  // was edited is gone and this is a new one in its place.
   onSaved?: (saved: {
     recipeId: string
     automationId?: string
@@ -514,14 +518,18 @@ export const WorkflowEditor: Component<{
       ? description()
       : undefined
 
-  const isEdit = () => !!props.existing
+  // The workflow was deleted elsewhere while it was edited here, and the person
+  // chose to keep their version as a new one. From then on this page creates.
+  const [asNew, setAsNew] = createSignal(false)
+  const backing = () => (asNew() ? undefined : props.existing)
+  const isEdit = () => !!backing()
   // A workflow that has been created and may be live. It changes only on Save;
   // everything else on this page is a draft, and keeps itself.
-  const savedWorkflow = () => isEdit() && !props.existing?.draft
+  const savedWorkflow = () => isEdit() && !backing()?.draft
   const savedNotifyAbout = untrack(outputRouting)?.notify?.about ?? ""
   // A draft opened again ("Continue editing"): it is kept already, but it was
   // never created, so the page still reads as a new workflow.
-  const continuing = () => !!props.existing?.draft
+  const continuing = () => !!backing()?.draft
   const fromChat = () => !!props.fromChat && !isEdit()
 
   // The time a saved one-time run was opened with. Once it has passed the run
@@ -534,7 +542,7 @@ export const WorkflowEditor: Component<{
       : undefined
   )
   const keepsSavedRun = () =>
-    f.runMode === "once" && !!savedRunAt && f.runAt === savedRunAt
+    !asNew() && f.runMode === "once" && !!savedRunAt && f.runAt === savedRunAt
   // Likewise the end time of a saved schedule that is over.
   const savedEnd = untrack(() =>
     savedWorkflow() &&
@@ -544,7 +552,7 @@ export const WorkflowEditor: Component<{
       : undefined
   )
   const keepsSavedEnd = () =>
-    f.runMode === "cron" && !!savedEnd && f.expiresAt === savedEnd
+    !asNew() && f.runMode === "cron" && !!savedEnd && f.expiresAt === savedEnd
   const hasPassed = (localTime: string) =>
     !(new Date(localTime).getTime() > Date.now())
   // Moves when the picked time passes with the form open, so the page says so.
@@ -568,7 +576,7 @@ export const WorkflowEditor: Component<{
   // schedule is never shown here, so a 0 in the field was typed.
   const runLimitInvalid = () => {
     if (f.runMode !== "cron" || f.maxRuns.trim() === "") return false
-    if (f.maxRuns === savedMaxRuns) return false
+    if (!asNew() && f.maxRuns === savedMaxRuns) return false
     const runs = Number(f.maxRuns)
     return !Number.isInteger(runs) || runs < 1 || runs > MAX_SCHEDULE_RUNS
   }
@@ -660,10 +668,16 @@ export const WorkflowEditor: Component<{
   const [submitting, setSubmitting] = createSignal(false)
   let disposed = false
   let submitted = false
+  const queryClient = useQueryClient()
+  // A save found that the workflow was deleted elsewhere. Pages and cards that
+  // show it are told only once this editor closes: they may hold the editor,
+  // and what was typed would go with them.
+  let deletedId: string | undefined
   onCleanup(() => {
     disposed = true
+    if (!deletedId || !editorUserID || user()?.uid !== editorUserID) return
+    forgetDeletedWorkflow(queryClient, editorUserID, deletedId)
   })
-  const queryClient = useQueryClient()
   const { requestConfirmation } = useConfirmationDialog()
   // A workflow the backend won't save as written comes back as a sentence
   // shown next to Create (serverError), not as a toast. Creating opens the new
@@ -673,10 +687,20 @@ export const WorkflowEditor: Component<{
   // again (saveFailure); a toast is only for an editor that has gone.
   const saveOptions = {
     invalidInline: true,
-    quietSuccess: !isEdit(),
+    // Kept as a new workflow, it may not open by itself (over a chat).
+    get quietSuccess() {
+      return !isEdit() && !asNew()
+    },
     quietError: true,
   }
-  const createRecipe = useCreateRecipe(saveOptions)
+  const createRecipe = useCreateRecipe({
+    ...saveOptions,
+    get quietSuccess() {
+      return saveOptions.quietSuccess
+    },
+    // In place of a deleted workflow: where that one was.
+    kgId: () => (asNew() ? props.existing?.kgId : undefined),
+  })
   const updateRecipe = useUpdateRecipe(saveOptions)
   const [serverError, setServerError] = createSignal("")
   // While Create/Save runs: the writes it will make, the one it is on, and
@@ -694,8 +718,12 @@ export const WorkflowEditor: Component<{
   // A new workflow whose schedule didn't save says so next to Create (the
   // workflow itself was created), so that failure is not also a toast.
   const createAutomation = useCreateAutomation({
-    quietSuccess: !savedWorkflow(),
-    quietError: !savedWorkflow(),
+    get quietSuccess() {
+      return !savedWorkflow()
+    },
+    get quietError() {
+      return !savedWorkflow()
+    },
   })
   // Saving the workflow already says "Workflow updated". The schedule is
   // written each time, so its own toast would claim a change nobody made.
@@ -1775,10 +1803,23 @@ export const WorkflowEditor: Component<{
         : null,
   })
 
+  // What a schedule goes back with besides the fields here. For a workflow
+  // kept as a new one it is a new schedule: in that workflow's space, and
+  // still paused if it was.
+  const keptSchedule = (): AutomationWriteSpec | undefined => {
+    const keep = props.existing?.keepAutomation
+    if (!asNew() || !keep) return keep
+    return {
+      ...keep,
+      kgId: undefined,
+      ...(props.existing?.schedulePaused ? { enabled: false } : {}),
+    }
+  }
+
   const scheduleSpec = (
     recipeId: string,
     recipeKgId?: string,
-    keep = props.existing?.keepAutomation
+    keep = keptSchedule()
   ): AutomationWriteSpec => {
     const limits = normalizedCronLimits()
     return {
@@ -2387,6 +2428,8 @@ export const WorkflowEditor: Component<{
   }
   const hasUnsavedEdits = (): boolean => {
     if (outlineChanges().length > 0) return true
+    // Nothing of it is stored anywhere any more.
+    if (asNew()) return true
     if (savedWorkflow()) return editedSinceOpen()
     // Created, and the page is still open: its schedule didn't save, and later
     // edits are no longer kept as a draft.
@@ -2698,7 +2741,7 @@ export const WorkflowEditor: Component<{
     const recipeId = createdId()
     if (!recipeId) return
     submitted = true
-    props.onSaved?.({ recipeId })
+    props.onSaved?.({ recipeId, ...(asNew() ? { open: true } : {}) })
     props.onDone()
   }
 
@@ -2841,6 +2884,39 @@ export const WorkflowEditor: Component<{
     }
   }
 
+  // Save was disabled while something was asked, so it lost focus.
+  const focusSave = () =>
+    requestAnimationFrame(() => {
+      if (!disposed)
+        formEl
+          ?.querySelector<HTMLButtonElement>("button[type=submit]")
+          ?.focus({ preventScroll: true })
+    })
+
+  // The workflow being saved was deleted elsewhere. True when the save goes
+  // on, as a new workflow.
+  const offerToSaveAsNew = async (): Promise<boolean> => {
+    const ok = await requestConfirmation({
+      title: t(msg("This workflow was deleted")),
+      content: t(
+        msg(
+          "It was deleted somewhere else after you opened it here. You can keep your version by saving it as a new workflow."
+        )
+      ),
+      confirmLabel: t(msg("Save as new workflow")),
+      cancelLabel: t(msg("Keep editing")),
+    })
+    if (disposed || user()?.uid !== editorUserID) return false
+    if (!ok) {
+      focusSave()
+      return false
+    }
+    setAsNew(true)
+    flush()
+    // A time that has passed could stay on the old schedule, not on a new one.
+    return !createError()
+  }
+
   const save = async (e: Event) => {
     e.preventDefault()
     if (createdElsewhere()) {
@@ -2899,7 +2975,7 @@ export const WorkflowEditor: Component<{
     let spec = wanted
     let merged: Awaited<ReturnType<typeof mergeWithLatest>>
     let onWritten: ((saved: Recipe) => void) | undefined
-    const existingAutomationId = props.existing?.automationId
+    const existingAutomationId = backing()?.automationId
     const scheduleAlreadyDeleted =
       !!existingAutomationId && preDeletedAutomationId === existingAutomationId
     let scheduleDeletedBeforeUpdate = scheduleAlreadyDeleted
@@ -2914,13 +2990,7 @@ export const WorkflowEditor: Component<{
         merged = await mergeWithLatest(wanted, openedFrom)
         if (disposed || user()?.uid !== editorUserID) return false
         if (!merged) {
-          // Save was disabled while this was asked, so it lost focus.
-          requestAnimationFrame(() => {
-            if (!disposed)
-              formEl
-                ?.querySelector<HTMLButtonElement>("button[type=submit]")
-                ?.focus({ preventScroll: true })
-          })
+          focusSave()
           return false
         }
         spec = merged.spec
@@ -2931,8 +3001,8 @@ export const WorkflowEditor: Component<{
       }
       const effectiveExisting =
         scheduleAlreadyDeleted || merged?.scheduleGone
-          ? { ...props.existing, automationId: undefined }
-          : (props.existing ?? {})
+          ? { ...backing(), automationId: undefined }
+          : (backing() ?? {})
       const plan = planWorkflowSave(effectiveExisting, scheduled())
       // Removed elsewhere, and nothing here asked for it back.
       if (merged?.scheduleGone && !merged.newTiming) {
@@ -2999,8 +3069,7 @@ export const WorkflowEditor: Component<{
       // would turn the workflow back into a draft.
       const draftId =
         savedWorkflow() || created ? undefined : await draft.stop()
-      const existingId =
-        props.existing?.recipeId ?? created?.recipeId ?? draftId
+      const existingId = backing()?.recipeId ?? created?.recipeId ?? draftId
       if (disposed || user()?.uid !== editorUserID) return false
       // The last autosave found the workflow created already.
       const refusal = draftId ? draft.lastRefusal() : null
@@ -3110,7 +3179,11 @@ export const WorkflowEditor: Component<{
       }
       if (disposed || user()?.uid !== editorUserID) return false
       submitted = true
-      props.onSaved?.({ recipeId, automationId })
+      props.onSaved?.({
+        recipeId,
+        automationId,
+        ...(asNew() ? { open: true } : {}),
+      })
       props.onDone()
     } catch (err) {
       if (isWorkflowAlreadyCreated(err)) {
@@ -3118,6 +3191,18 @@ export const WorkflowEditor: Component<{
         setCreatedElsewhere(true)
         queueMicrotask(showDraftAlert)
         return false
+      }
+      const editedId = savedWorkflow() ? backing()?.recipeId : undefined
+      if (
+        editedId &&
+        editorUserID &&
+        !disposed &&
+        (await isWorkflowGone(editorUserID, editedId, err)) &&
+        !disposed
+      ) {
+        if (user()?.uid !== editorUserID) return false
+        deletedId = editedId
+        return await offerToSaveAsNew()
       }
       // Refused as it stands, or because the workflow was saved elsewhere
       // just now? Only the workflow itself can tell.

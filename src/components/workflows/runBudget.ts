@@ -26,6 +26,14 @@ export function isOneTimeDone(
   )
 }
 
+/** Whether someone (or repeated failures) paused a schedule that isn't over. */
+export const isSchedulePaused = (
+  a: Pick<
+    Automation,
+    "status" | "triggerType" | "enabled" | "runAt" | "nextRunAt" | "lastRunAt"
+  >
+): boolean => !a.enabled && !isCompletedByLimit(a) && !isOneTimeDone(a)
+
 // The server gives up on a run after this long (staleRunCutoff in the backend).
 const RUN_WINDOW_MS = 45 * 60 * 1000
 

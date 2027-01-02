@@ -8,6 +8,7 @@ import type {
   WorkflowOwner,
   WorkflowPlan,
 } from "@/api/recipes"
+import { isSchedulePaused } from "./runBudget"
 import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
 import type { WorkflowBacking } from "./workflowSavePlan"
 
@@ -51,6 +52,7 @@ export interface WorkflowEditSeed {
   existing: WorkflowBacking & {
     kgId?: string
     keepAutomation?: AutomationWriteSpec
+    schedulePaused?: boolean
     openedFrom?: Recipe
   }
 }
@@ -224,6 +226,7 @@ export function workflowEditSeed(
       automationId: automation?.id,
       kgId: recipe.kgId,
       keepAutomation: automation && automationToSpec(automation),
+      schedulePaused: automation && isSchedulePaused(automation),
       openedFrom: recipe,
     },
   }

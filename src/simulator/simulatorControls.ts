@@ -70,7 +70,10 @@ import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestFilePreview } from "@/lib/filePreview"
 import { changeSimulatorSkillsElsewhere } from "./mockAgentSkills"
-import { changeSimulatorRecipeElsewhere } from "./mockRecipes"
+import {
+  changeSimulatorRecipeElsewhere,
+  deleteSimulatorRecipeElsewhere,
+} from "./mockRecipes"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import { recordSimulatorConnection } from "./routes/onboarding"
 import { setSimulatorAppConnectedReplies } from "./scenarios/firstSessionSetup"
@@ -547,6 +550,8 @@ declare global {
         id: string,
         change: { name?: string; description?: string; goals?: string[] }
       ) => void
+      /** Delete a workflow as another tab would: this page isn't told. */
+      deleteWorkflowElsewhere: (id: string) => void
       /** Save an agent's skills as another tab would: this page isn't told. */
       changeSkillsElsewhere: typeof changeSimulatorSkillsElsewhere
       /** Make the next `count` schedule saves fail (the workflow is created). */
@@ -1749,6 +1754,7 @@ export function installSimulatorControls(
     changeWorkflowElsewhere: (id, change) => {
       changeSimulatorRecipeElsewhere(id, change)
     },
+    deleteWorkflowElsewhere: deleteSimulatorRecipeElsewhere,
     changeSkillsElsewhere: changeSimulatorSkillsElsewhere,
     failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
     failNextTermsAccept: (count = 1) => failNextSimulatorTermsAccepts(count),

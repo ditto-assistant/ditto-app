@@ -26410,6 +26410,10 @@
       "hash": "5ac471223b97be3b",
       "source": "It was archived or deleted, so this conversation stays here."
     },
+    "It was deleted somewhere else after you opened it here. You can keep your version by saving it as a new workflow.": {
+      "hash": "57f9d9b5d3126f1c",
+      "source": "It was deleted somewhere else after you opened it here. You can keep your version by saving it as a new workflow."
+    },
     "It will move when the reply finishes": {
       "hash": "1919c1395306bd5f",
       "source": "It will move when the reply finishes"
@@ -32017,6 +32021,10 @@
     "save a memory": {
       "hash": "745c1148fda4e69b",
       "source": "save a memory"
+    },
+    "Save as new workflow": {
+      "hash": "482b0fa9ff7e435d",
+      "source": "Save as new workflow"
     },
     "Save as workflow": {
       "hash": "ef70d0793d9b5910",
@@ -51393,6 +51401,10 @@
     "This run was deleted, or it isn't in this account.": {
       "hash": "d94650002da5fb44",
       "source": "This run was deleted, or it isn't in this account."
+    },
+    "This workflow was deleted": {
+      "hash": "9be5655bcd8da723",
+      "source": "This workflow was deleted"
     },
     "This workflow was deleted, or it isn't in this account.": {
       "hash": "e0d3fb517054b10e",

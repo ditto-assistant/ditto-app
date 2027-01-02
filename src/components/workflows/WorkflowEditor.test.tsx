@@ -3159,7 +3159,7 @@ describe("a workflow the backend won't save as written", () => {
     state.promote.mockRejectedValueOnce(invalid())
     const closed = renderEditor()
     // No success toast either: Create opens the new workflow's page.
-    expect(state.saveHookOptions).toEqual([
+    expect(state.saveHookOptions).toMatchObject([
       { invalidInline: true, quietSuccess: true, quietError: true },
       { invalidInline: true, quietSuccess: true, quietError: true },
     ])
@@ -5192,17 +5192,138 @@ describe("a workflow saved elsewhere since it was opened", () => {
     expect(closed).not.toHaveBeenCalled()
   })
 
-  it("says so and keeps the text when the workflow was deleted elsewhere", async () => {
-    state.read.mockResolvedValue({ err: new DittoHTTPError(404, "gone") })
-    const closed = open()
-    editGoal("My goal")
-    press()
-    expect(
-      await screen.findByTestId("workflow-save-failure")
-    ).toHaveTextContent("Couldn't save the workflow")
-    expect(state.promote).not.toHaveBeenCalled()
-    expect(closed).not.toHaveBeenCalled()
-    expect(screen.getByDisplayValue("My goal")).toBeVisible()
+  // DITTO-5445: saving failed again and again, and leaving lost the edits.
+  describe("deleted elsewhere", () => {
+    const gone = () => ({ err: new DittoHTTPError(404, "gone") })
+    const openGone = (schedule?: Automation) => {
+      const onSaved = vi.fn()
+      const closed = vi.fn()
+      const seed = workflowEditSeed(stored(), schedule)
+      render(() => (
+        <WorkflowEditor
+          seedName={seed.name}
+          seedSteps={seed.steps}
+          seedSchedule={seed.schedule}
+          existing={seed.existing}
+          onSaved={onSaved}
+          onDone={closed}
+        />
+      ))
+      editGoal("My goal")
+      return { onSaved, closed }
+    }
+    beforeEach(() => {
+      state.read.mockResolvedValue(gone())
+      state.readSchedule.mockResolvedValue(gone())
+      state.promote.mockResolvedValue({ id: "r2", kgId: "space-2" })
+      state.createSchedule.mockResolvedValue({ id: "a2" })
+    })
+
+    it("saves the edits as a new workflow", async () => {
+      state.confirm.mockResolvedValue(true)
+      const { onSaved, closed } = openGone()
+      press()
+      await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+      expect(state.confirm).toHaveBeenCalledTimes(1)
+      expect(state.confirm.mock.calls[0][0]).toMatchObject({
+        title: "This workflow was deleted",
+        confirmLabel: "Save as new workflow",
+      })
+      // The create: no id, and nothing of the save it replaces.
+      expect(state.promote).toHaveBeenCalledTimes(1)
+      const sent = state.promote.mock.calls[0][0]
+      expect(sent).toMatchObject({
+        name: "Research",
+        status: "active",
+        steps: [{ goal: "My goal" }],
+        idempotencyKey: expect.any(String),
+      })
+      expect(sent).not.toHaveProperty("id")
+      expect(sent).not.toHaveProperty("ifUnchangedSince")
+      expect(onSaved).toHaveBeenCalledWith(
+        expect.objectContaining({ recipeId: "r2", open: true })
+      )
+    })
+
+    it("keeps the text when the person goes on editing, and asks again", async () => {
+      state.confirm.mockResolvedValue(false)
+      const { closed } = openGone()
+      press()
+      await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+      await screen.findByRole("button", { name: "Save workflow" })
+      expect(state.promote).not.toHaveBeenCalled()
+      expect(closed).not.toHaveBeenCalled()
+      expect(screen.getByDisplayValue("My goal")).toBeVisible()
+      expect(screen.queryByTestId("workflow-save-failure")).toBeNull()
+
+      press()
+      await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(2))
+    })
+
+    it("asks too when it goes between the read and the write", async () => {
+      state.confirm.mockResolvedValue(true)
+      state.read.mockResolvedValueOnce({ ok: stored() })
+      state.promote.mockRejectedValueOnce(new DittoHTTPError(404, "gone"))
+      const { closed } = openGone()
+      press()
+      await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+      expect(state.promote.mock.calls[0][0]).toHaveProperty("id", "r1")
+      expect(state.promote.mock.calls[1][0]).toHaveProperty("idempotencyKey")
+    })
+
+    it("brings its schedule along, paused if it was", async () => {
+      state.confirm.mockResolvedValue(true)
+      const { closed } = openGone(
+        row({ enabled: false, kgId: "space-1", budgetMillicents: 500 })
+      )
+      press()
+      await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+      expect(state.updateSchedule).not.toHaveBeenCalled()
+      expect(state.createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipeId: "r2",
+          kgId: "space-2",
+          cronExpr: "0 9 * * *",
+          budgetMillicents: 500,
+          enabled: false,
+        })
+      )
+    })
+
+    it("keeps the edits when the new workflow can't be created", async () => {
+      state.confirm.mockResolvedValue(true)
+      state.promote.mockRejectedValueOnce(new DittoHTTPError(503, "down"))
+      const { closed } = openGone()
+      press()
+      expect(
+        await screen.findByTestId("workflow-save-failure")
+      ).toHaveTextContent("Couldn't create the workflow")
+      expect(screen.getByDisplayValue("My goal")).toBeVisible()
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create workflow" })
+      )
+      flush()
+      await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+      expect(state.confirm).toHaveBeenCalledTimes(1)
+      // The same key, so a create that did land isn't made twice.
+      const keys = state.promote.mock.calls.map(
+        ([sent]) => (sent as { idempotencyKey: string }).idempotencyKey
+      )
+      expect(keys[0]).toBe(keys[1])
+    })
+
+    it("doesn't call it deleted when only the save answered 404", async () => {
+      state.read.mockResolvedValue({ ok: stored() })
+      state.promote.mockRejectedValue(new DittoHTTPError(404, "no agent"))
+      const { closed } = openGone()
+      press()
+      expect(
+        await screen.findByTestId("workflow-save-failure")
+      ).toHaveTextContent("Couldn't save the workflow")
+      expect(state.confirm).not.toHaveBeenCalled()
+      expect(closed).not.toHaveBeenCalled()
+    })
   })
 
   it("keeps a schedule changed elsewhere", async () => {
