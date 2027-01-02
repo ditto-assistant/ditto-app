@@ -4998,12 +4998,47 @@ describe("BotSidebar", () => {
   })
 
   it.each([
-    { id: "coach", student: true, enabled: false },
-    { id: "optimistic-agent:coach", student: false, enabled: false },
-    { id: "coach", student: false, enabled: true },
+    ["Ditto", "Actions for Ditto"],
+    ["Coach", "Agent actions for Coach"],
   ])(
-    "advertises the mobile agent shortcut only when handled ($id, student=$student)",
-    ({ id, student, enabled }) => {
+    "opens the expanded desktop %s menu with Shift+F10",
+    async (name, title) => {
+      mocks.agents = () => [agent("coach", { name: "Coach" })]
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      const row = screen.getByRole("button", { name })
+      row.focus()
+      const shortcut = { key: "F10", shiftKey: true }
+      fireEvent.keyDown(row, { ...shortcut, ctrlKey: true })
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(fireEvent.keyDown(row, shortcut)).toBe(false)
+      flush()
+      const menu = screen.getByRole("menu", { name: title })
+      expect(row).toHaveAttribute("aria-keyshortcuts", "Shift+F10")
+      fireEvent.keyDown(menu, { key: "Escape" })
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(row).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+      expect(mocks.openMainAgent).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(
+    [
+      { id: "coach", student: true, enabled: false },
+      { id: "optimistic-agent:coach", student: false, enabled: false },
+      { id: "coach", student: false, enabled: true },
+    ].flatMap((item) => [true, false].map((mobile) => ({ ...item, mobile })))
+  )(
+    "advertises the agent shortcut only when handled ($id, student=$student, mobile=$mobile)",
+    ({ id, student, enabled, mobile }) => {
       if (student) {
         mocks.graphState = {
           alias: "test-org/test-course",
@@ -5019,7 +5054,7 @@ describe("BotSidebar", () => {
       render(() => (
         <QueryClientProvider client={new QueryClient()}>
           <ContextMenuProvider>
-            <BotSidebar mobile />
+            <BotSidebar mobile={mobile} />
           </ContextMenuProvider>
         </QueryClientProvider>
       ))

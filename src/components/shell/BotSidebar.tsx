@@ -1825,7 +1825,7 @@ export default function BotSidebar(props: {
                       setSidebarDrill({ kind: "agent", agent: main() }),
                     onNavigate: props.onNavigate,
                   }),
-                { enabled: () => !isStudent() }
+                { enabled: () => !isStudent(), desktopShiftF10: true }
               )
               return (
                 <>
@@ -1842,9 +1842,7 @@ export default function BotSidebar(props: {
                       aria-current={isShownActive(main()) ? "page" : undefined}
                       data-unread={unreadOf(main()) > 0 ? "" : undefined}
                       data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
-                      aria-keyshortcuts={
-                        props.mobile && !isStudent() ? "Shift+F10" : undefined
-                      }
+                      aria-keyshortcuts={!isStudent() ? "Shift+F10" : undefined}
                       onPointerDown={mainPress.onPointerDown}
                       onPointerMove={mainPress.onPointerMove}
                       onPointerUp={mainPress.onPointerUp}
@@ -2297,7 +2295,7 @@ export default function BotSidebar(props: {
                                   needsYouOf(agent()) > 0 ? "" : undefined
                                 }
                                 aria-keyshortcuts={
-                                  props.mobile && canOpenAgentMenu(agent())
+                                  canOpenAgentMenu(agent())
                                     ? "Shift+F10"
                                     : undefined
                                 }

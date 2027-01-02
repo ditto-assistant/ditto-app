@@ -90,7 +90,10 @@ export function createMobileAgentPins(options: {
   // Pressing and holding a row only opens its menu. Dragging used to share that
   // gesture, so a finger that moved during the hold lost the menu.
   function handlers(open: MobileLongPressOpen, enabled: () => boolean) {
-    const press = options.press.rowHandlers(open, { enabled })
+    const press = options.press.rowHandlers(open, {
+      enabled,
+      desktopShiftF10: true,
+    })
     return {
       ...press,
       onKeyDown: (event: KeyboardEvent) => {
