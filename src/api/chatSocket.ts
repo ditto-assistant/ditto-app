@@ -41,6 +41,7 @@ import { z } from "zod"
 import { getToken } from "@/api/auth"
 import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { LAST_EVENTS_STORAGE_PREFIX } from "@/lib/accountStorage"
 import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -475,14 +476,12 @@ function handleChatReadError(
 // Resume state (per-topic last event IDs, persisted per user)
 // ---------------------------------------------------------------------------
 
-const lastEventStoragePrefix = "ditto:chat-socket:last-events:"
-
 export function readChatSocketLastEventIDs(
   userID: string
 ): Record<string, string> {
   if (!userID || typeof localStorage === "undefined") return {}
   try {
-    const raw = localStorage.getItem(lastEventStoragePrefix + userID)
+    const raw = localStorage.getItem(LAST_EVENTS_STORAGE_PREFIX + userID)
     if (!raw) return {}
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -505,7 +504,7 @@ export function writeChatSocketLastEventIDs(
   if (!userID || typeof localStorage === "undefined") return
   try {
     localStorage.setItem(
-      lastEventStoragePrefix + userID,
+      LAST_EVENTS_STORAGE_PREFIX + userID,
       JSON.stringify(lastEventIDs)
     )
   } catch {
@@ -517,7 +516,7 @@ export function writeChatSocketLastEventIDs(
 export function clearChatSocketLastEventIDs(userID: string) {
   if (!userID || typeof localStorage === "undefined") return
   try {
-    localStorage.removeItem(lastEventStoragePrefix + userID)
+    localStorage.removeItem(LAST_EVENTS_STORAGE_PREFIX + userID)
   } catch {
     // Best-effort.
   }

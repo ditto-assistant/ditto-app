@@ -298,6 +298,8 @@ const neverRestored = new Set<unknown>([
   ...sovereignRoots,
   ...approvalRoots,
   "sharedAgentsWithMe",
+  // Older clients stored these without the account whose prompts they are.
+  "chatQueue",
 ])
 
 let writer = createCacheWriter(cacheGeneration)
@@ -341,6 +343,9 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "subject-privacy",
   "recipe-runs",
   "automation-tools",
+  // Unsent, running and failed prompts. The socket and the chat's own request
+  // fill this again on every start.
+  "chatQueue",
   // Large settings/catalog/memories/files caches not needed for first-paint
   // main chat boot; keeping them out of IndexedDB makes startup cache restore
   // fast, avoids multi-megabyte JSON.parse pauses before queries start, and
@@ -435,6 +440,20 @@ export function clearQueryCaches() {
   clearAllMainFeedSnapshots()
   clearAllAgentsHomeSnapshots()
   clearAllTermsConsentSnapshots()
+}
+
+function names(value: unknown, uid: string): boolean {
+  if (value === uid) return true
+  if (!value || typeof value !== "object") return false
+  return Object.values(value).some((part) => names(part, uid))
+}
+
+/** Drop what one account loaded, while another stays signed in. */
+export function forgetAccountQueries(uid: string): void {
+  if (!uid) return
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) => names(queryKey, uid),
+  })
 }
 
 // Session guard so a genuine (non-cache) crash can't reload-loop the app.

@@ -569,10 +569,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   // Write a batch of per-agent queue patches. The column-reverse feed keeps
   // a mid-history reader's spot through the panel reflow by itself.
-  function applyQueuePatches(patches: QueueSnapshotPatch[]) {
+  function applyQueuePatches(uid: string, patches: QueueSnapshotPatch[]) {
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(patch.graphID, patch.agentID),
+        chatQueueKey(uid, patch.graphID, patch.agentID),
         (old) => patch.apply(old)
       )
     }
@@ -767,7 +767,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const agentID = event.agentID || event.threadID || MAIN_SESSION_ID
     const sessionID = agentID === MAIN_SESSION_ID ? null : agentID
     const graphID = event.graphID ?? ""
-    if (!isTurnStillFailed(queryClient, event, graphID, agentID)) {
+    if (!isTurnStillFailed(queryClient, event, uid, graphID, agentID)) {
       toast.info(t(msg("This message no longer needs a retry.")))
       return
     }
@@ -786,7 +786,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       if (
         currentUid !== uid ||
         currentClient !== client ||
-        !isTurnStillFailed(queryClient, event, graphID, agentID)
+        !isTurnStillFailed(queryClient, event, uid, graphID, agentID)
       )
         return false
       await retryFailedTurn({
@@ -795,6 +795,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         queryClient,
         conversation,
         topic: activeThreadChatTopic(graphID, uid, sessionID),
+        uid,
         agentID,
         sessionID,
         graphID,
@@ -1036,7 +1037,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           })
           conversation.invalidateConversation(event.threadID, event.graphID)
           void queryClient.invalidateQueries({
-            queryKey: chatQueueKey(event.graphID, event.threadID),
+            queryKey: chatQueueKey(uid, event.graphID, event.threadID),
             exact: true,
           })
           return
@@ -1070,7 +1071,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         //    also finalizes the feed, so it must fall through to invalidation.
         const snapshotPatches = planQueueSnapshot(event)
         if (snapshotPatches) {
-          applyQueuePatches(snapshotPatches)
+          applyQueuePatches(uid, snapshotPatches)
           for (const link of queueSnapshotCompletedPairs(event)) {
             if (link.joinedTurnID) {
               conversation.discardCommandMessage(
@@ -1091,7 +1092,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
         const messagePatches = planQueueMessage(event)
         if (messagePatches) {
-          applyQueuePatches(messagePatches)
+          applyQueuePatches(uid, messagePatches)
         }
 
         if (event.type === "message") {

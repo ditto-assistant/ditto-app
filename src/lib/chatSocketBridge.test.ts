@@ -1958,19 +1958,26 @@ describe("planStreamEvent", () => {
 })
 
 describe("chatQueueKey", () => {
-  it("keys per graph and agent", () => {
-    expect(chatQueueKey("app_company_owner", "main")).toEqual([
+  it("keys per account, graph and agent", () => {
+    expect(chatQueueKey("user-a", "app_company_owner", "main")).toEqual([
       "chatQueue",
+      "user-a",
       "app_company_owner",
       "main",
     ])
   })
 
   it("keeps A to B to A queue caches isolated", () => {
-    const personal = chatQueueKey("", "main")
-    const company = chatQueueKey("app_company_owner", "main")
+    const personal = chatQueueKey("user-a", "", "main")
+    const company = chatQueueKey("user-a", "app_company_owner", "main")
     expect(company).not.toEqual(personal)
-    expect(chatQueueKey("", "main")).toEqual(personal)
+    expect(chatQueueKey("user-a", "", "main")).toEqual(personal)
+  })
+
+  it("never shares Personal Main between accounts", () => {
+    expect(chatQueueKey("user-a", "", "main")).not.toEqual(
+      chatQueueKey("user-b", "", "main")
+    )
   })
 })
 

@@ -76,7 +76,12 @@ import {
 } from "../lib/apiBase"
 import { unregisterNativeNotificationDevice } from "@/api/nativeNotifications"
 import { prefetchQueries } from "../lib/prefetchQueries"
-import { clearQueryCaches, queryClient } from "../lib/queryClient"
+import {
+  clearQueryCaches,
+  forgetAccountQueries,
+  queryClient,
+} from "../lib/queryClient"
+import { forgetAccountStorage } from "@/lib/accountStorage"
 import {
   clearAgentsHomeSnapshot,
   clearAllAgentsHomeSnapshots,
@@ -719,9 +724,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
     clearMainFeedSnapshot(removedUID)
     clearAgentsHomeSnapshot(removedUID)
     clearTermsConsentSnapshot(removedUID)
+    forgetAccountStorage(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
+    forgetAccountQueries(removedUID)
     await forgetDesktopAccount(removedUID)
     // Await so a reload cannot hydrate the removed account back.
     await mirrorRemove(removedUID)
@@ -756,6 +763,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     clearLogoutStorage()
     // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
+    forgetAccountQueries(signedOutUID)
     clearQueryCachesIfFullySignedOut()
     await forgetDesktopAccount(signedOutUID)
     if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
@@ -789,6 +797,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
         clearMainFeedSnapshot(uid)
         clearAgentsHomeSnapshot(uid)
         clearTermsConsentSnapshot(uid)
+        forgetAccountStorage(uid)
+        forgetAccountQueries(uid)
       }
       for (const uid of ended) {
         await forgetDesktopAccount(uid)

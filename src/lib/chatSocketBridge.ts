@@ -1358,12 +1358,16 @@ function streamStartInput(data: unknown): PromptV2Content[] | undefined {
 }
 
 // ---------------------------------------------------------------------------
-// Queue snapshots → ["chatQueue", graphID, agentID] cache
+// Queue snapshots → ["chatQueue", uid, graphID, agentID] cache
 // ---------------------------------------------------------------------------
 
-/** Query key for a single agent's queued/running chat messages. */
-export const chatQueueKey = (graphID: string, agentID: string) =>
-  ["chatQueue", graphID, agentID] as const
+/**
+ * Query key for a single agent's queued/running chat messages, as one account
+ * sees them. Every account's Personal Main has the same graph and agent id, so
+ * without the uid one account reads another's prompts.
+ */
+export const chatQueueKey = (uid: string, graphID: string, agentID: string) =>
+  ["chatQueue", uid, graphID, agentID] as const
 
 /**
  * The ["chatQueue", agentID] cache: the queued/running messages for one agent

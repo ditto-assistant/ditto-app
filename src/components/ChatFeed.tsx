@@ -1117,7 +1117,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     shouldDeferHiddenChatWork(mainSurface(), deferHiddenChatFeed())
 
   useQuery(() => ({
-    queryKey: chatQueueKey(activeGraph().kgID, activeAgentID()),
+    queryKey: chatQueueKey(
+      authUser()?.uid ?? "",
+      activeGraph().kgID,
+      activeAgentID()
+    ),
     queryFn: () =>
       listChatMessagesREST(activeAgentID(), activeGraph().kgID).then(
         (history) => chatHistoryToQueueState(activeAgentID(), history)
@@ -1140,10 +1144,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   }))
   // Gate on activeGraph().ready so an unresolved ("loading") or unavailable
   // ("missing") Space — whose fallback kgID is "" — never reads Personal Main's
-  // cached failed prompts at chatQueueKey("", "main").
+  // cached failed prompts at chatQueueKey(uid, "", "main").
   const chatQueueState = useChatQueueSnapshot(() =>
     activeGraph().ready
-      ? chatQueueKey(activeGraph().kgID, activeAgentID())
+      ? chatQueueKey(authUser()?.uid ?? "", activeGraph().kgID, activeAgentID())
       : ["chat-queue", "__unavailable__"]
   )
   // A turn deleted while saving and then saved while the app was closed
@@ -1187,6 +1191,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // completed/failed/canceled by id, which is the right path for moving a dead
   // turn to `canceled`.
   const dismissFailedPrompt = async (row: ChatSocketEvent) => {
+    const uid = authUser()?.uid ?? ""
     const graph = activeGraph()
     const agentID = activeAgentID()
     const messageID = row.messageID || row.id
@@ -1202,7 +1207,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       messageID
     )
     queryClient.setQueryData<ChatQueueState>(
-      chatQueueKey(graph.kgID, agentID),
+      chatQueueKey(uid, graph.kgID, agentID),
       (state) =>
         event
           ? applyQueueMessageEvent(state, agentID, event)
@@ -1244,6 +1249,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       queryClient,
       conversation: conversationHistory,
       topic,
+      uid,
       agentID,
       sessionID: activeThreadId() ?? null,
       graphID: graph.kgID,

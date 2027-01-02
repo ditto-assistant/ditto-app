@@ -11984,6 +11984,38 @@ describe("SendMessage", () => {
       ...over,
     })
 
+    it.each([
+      [["chatQueue", "test-user-123", "", "main"], 1],
+      // Left behind by another account, or by a version without the account.
+      [["chatQueue", "someone-else", "", "main"], 0],
+      [["chatQueue", "", "main"], 0],
+    ])(
+      "Stop with a running prompt cached at %j cancels %i turns",
+      async (key, cancelled) => {
+        mockSocketStatus[1]("open")
+        mockCommandProtocolEnabled[1](true)
+        mockThreadWaiting[1]({ main: true })
+        mockIsWaitingForResponse[1](true)
+        mockCacheClient.setQueryData(key, {
+          agentID: "main",
+          agentTitle: "",
+          items: [queueRow({ status: "running" })],
+          queuedCount: 0,
+          runningCount: 1,
+          lastActivityAt: "",
+        })
+        renderSendMessage()
+        fireEvent.click(await screen.findByLabelText("Stop generation"))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+
+        expect(
+          mockSocketExecuteCommand.mock.calls.filter(
+            ([command]) => (command as { name: string }).name === "turn.cancel"
+          )
+        ).toHaveLength(cancelled)
+      }
+    )
+
     it("replaces Stop with a single icon-only Send action while streaming with a follow-up (no separate Stop, Interrupt, or Queue)", () => {
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("follow up")
@@ -15163,7 +15195,8 @@ describe("SendMessage", () => {
 
             // Android foreground resume refetches the queue via REST and finds
             // the turn already completed in the background.
-            mockCacheClient.setQueryData(["chatQueue", "", "main"], {
+            const queueKey = ["chatQueue", "test-user-123", "", "main"]
+            mockCacheClient.setQueryData(queueKey, {
               agentID: "main",
               agentTitle: "",
               items: [

@@ -4503,14 +4503,18 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Per-agent queued/running messages, seeded from the REST chat-messages GET
   // and then patched in place by the ChatSocketProvider queue reducers (both
-  // write chatQueueKey(graphID, agentID)). Enable is RELAXED from the streaming-only gate
+  // write chatQueueKey(uid, graphID, agentID)). Enable is RELAXED from the streaming-only gate
   // (#1845 starved the cache): a backlog can outlive the running turn, so keep
   // it visible BETWEEN turns. Fetch whenever the socket is healthy, while the
   // any prompt is busy, or once a queue is already known — so the visible
   // agent's panel can receive follow-ups while another agent is responding and
   // doesn't vanish the moment a turn finishes.
   const chatQueueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(activeGraph().kgID, activeAgentId()),
+    queryKey: chatQueueKey(
+      authUser()?.uid ?? "",
+      activeGraph().kgID,
+      activeAgentId()
+    ),
     queryFn: () =>
       listChatMessagesREST(activeAgentId(), activeGraph().kgID).then(
         (history) => chatHistoryToQueueState(activeAgentId(), history)
@@ -4535,7 +4539,7 @@ export default function SendMessage(props: SendMessageProps) {
   // undefined until the entry has successful data, as the old gate was.
   const chatQueueState = useChatQueueSnapshot(() =>
     activeGraph().ready
-      ? chatQueueKey(activeGraph().kgID, activeAgentId())
+      ? chatQueueKey(authUser()?.uid ?? "", activeGraph().kgID, activeAgentId())
       : ["chat-queue", "__unavailable__"]
   )
   createEffect(
@@ -4736,12 +4740,15 @@ export default function SendMessage(props: SendMessageProps) {
       authUser()?.uid ?? "",
       activeThreadId()
     )
-  const applyQueueCommandEvent = (event: ChatSocketEvent | null) => {
+  const applyQueueCommandEvent = (
+    uid: string,
+    event: ChatSocketEvent | null
+  ) => {
     const patches = event ? planQueueMessage(event) : null
     if (!patches) return
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(patch.graphID, patch.agentID),
+        chatQueueKey(uid, patch.graphID, patch.agentID),
         (old) => patch.apply(old)
       )
     }
@@ -4791,7 +4798,7 @@ export default function SendMessage(props: SendMessageProps) {
           const queueState = isActiveThread
             ? activeQueueState()
             : queryClient.getQueryData<ChatQueueState>(
-                chatQueueKey(graphID, sessionID)
+                chatQueueKey(authUser()?.uid ?? "", graphID, sessionID)
               )
           // For a background thread whose queue has never been cached, absence
           // from the cache means unknown rather than idle — preserve waiting
@@ -5304,7 +5311,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (uid !== authUser()?.uid || version !== accountScopedStateVersion())
       return
-    applyQueueCommandEvent(result.event)
+    applyQueueCommandEvent(uid ?? "", result.event)
     if (!cancellationWasConfirmed(result)) return
     // Still queued, so it never ran: settle its stream and the composer's
     // waiting state as Stop does. The row itself stays hidden.
@@ -5591,7 +5598,7 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
         if (!sameAccount()) return
-        applyQueueCommandEvent(result.event)
+        applyQueueCommandEvent(uid ?? "", result.event)
         // Stop halts the reply where it is, like Claude Code and Codex: the
         // prompt and any partial answer stay in the transcript, and the
         // composer is left alone. Editing a sent prompt is the Edit action's
@@ -8205,7 +8212,11 @@ export default function SendMessage(props: SendMessageProps) {
             guardEnabledAtDispatch ? { observeSnapshots: true } : undefined
           )
           if (guardEnabledAtDispatch) {
-            const queueQueryKey = chatQueueKey(target.kgID, targetAgentID)
+            const queueQueryKey = chatQueueKey(
+              userID,
+              target.kgID,
+              targetAgentID
+            )
             const inspectQueueCache = () => {
               const cached =
                 queryClient.getQueryData<ChatQueueState>(queueQueryKey)
@@ -8222,9 +8233,7 @@ export default function SendMessage(props: SendMessageProps) {
                 if (
                   !Array.isArray(key) ||
                   key.length !== queueQueryKey.length ||
-                  key[0] !== queueQueryKey[0] ||
-                  key[1] !== queueQueryKey[1] ||
-                  key[2] !== queueQueryKey[2]
+                  queueQueryKey.some((part, i) => key[i] !== part)
                 ) {
                   return
                 }
@@ -8290,7 +8299,7 @@ export default function SendMessage(props: SendMessageProps) {
           // conversational onboarding (ConversationalOnboardingController).
           notePromptSent()
           adoptAcceptedTurn(result.command.turnID)
-          applyQueueCommandEvent(result.event)
+          applyQueueCommandEvent(userID, result.event)
           if (result.command.disposition !== "starting") {
             // Steering behind an active turn: stay at Submitting until a frame
             // for this turn arrives, rather than reading idle between this ack

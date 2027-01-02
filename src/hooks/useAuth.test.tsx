@@ -93,6 +93,7 @@ const revenueCatMocks = vi.hoisted(() => ({
 
 const queryClientMocks = vi.hoisted(() => ({
   clearQueryCaches: vi.fn(),
+  forgetAccountQueries: vi.fn(),
   invalidateQueries: vi.fn(async () => {}),
 }))
 
@@ -167,6 +168,7 @@ vi.mock("../lib/prefetchQueries", () => ({
 
 vi.mock("../lib/queryClient", () => ({
   clearQueryCaches: queryClientMocks.clearQueryCaches,
+  forgetAccountQueries: queryClientMocks.forgetAccountQueries,
   queryClient: { invalidateQueries: queryClientMocks.invalidateQueries },
 }))
 
@@ -1103,6 +1105,51 @@ describe("AuthProvider signOut", () => {
       JSON.parse(localStorage.getItem(wakeWord.WAKE_WORD_STORAGE_KEY) ?? "{}")
     ).toEqual({ accounts: { "user-b": on } })
   })
+
+  it.each(["Remove account", "Sign out"])(
+    "%s forgets what that account cached while another stays signed in",
+    async (action) => {
+      firebaseMocks.state.emittedUser = { uid: "user-a", email: null }
+      firebaseMocks.state.sessions = [
+        { id: "default", uid: "user-a", email: null },
+        { id: "account-2", uid: "user-b", email: null },
+      ]
+      firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+        firebaseMocks.state.sessions = firebaseMocks.state.sessions.slice(1)
+      })
+      const stored = (uid: string) =>
+        ["ditto:chat-socket:last-events:", "ditto:pending-message-deletes:"]
+          .map((prefix) => localStorage.getItem(prefix + uid))
+          .filter((value) => value !== null)
+      for (const uid of ["user-a", "user-b"]) {
+        localStorage.setItem(`ditto:chat-socket:last-events:${uid}`, "{}")
+        localStorage.setItem(`ditto:pending-message-deletes:${uid}`, "[]")
+      }
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+          <SignOutButton />
+          <AuthActionButtons />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "user-a"
+        )
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: action }))
+
+      await waitFor(() =>
+        expect(
+          queryClientMocks.forgetAccountQueries
+        ).toHaveBeenCalledExactlyOnceWith("user-a")
+      )
+      expect(stored("user-a")).toEqual([])
+      if (action === "Remove account") expect(stored("user-b")).toHaveLength(2)
+      expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+    }
+  )
 
   it("forgets drafts when removing an active user not yet in the registry", async () => {
     firebaseMocks.state.emittedUser = { uid: "unregistered-removal" }
