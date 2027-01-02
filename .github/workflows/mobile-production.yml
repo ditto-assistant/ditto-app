@@ -1,0 +1,91 @@
+name: Mobile production
+on:
+  schedule:
+    - cron: "17 11 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Submit eligible builds to production
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mobile-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ditto-assistant/ditto-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, ios]
+    outputs:
+      android: ${{ steps.passed.outputs.android }}
+      ios: ${{ steps.passed.outputs.ios }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/mobile
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: node --test .github/mobile/promote.test.mjs
+      - id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.platform }}
+        run: bash .github/mobile/candidate.sh
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+          ref: ${{ steps.candidate.outputs.sha }}
+          path: candidate
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+        working-directory: candidate
+      - run: bash ../.github/mobile/check.sh
+        working-directory: candidate
+      - id: passed
+        run: echo "${{ matrix.platform }}=${{ steps.candidate.outputs.version }}" >> "$GITHUB_OUTPUT"
+
+  promote:
+    needs: verify
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'ditto-assistant/ditto-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, ios]
+    env:
+      VERSION: ${{ needs.verify.outputs[matrix.platform] }}
+      PLATFORM: ${{ matrix.platform }}
+      APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/mobile
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: test -n "$VERSION"
+      - if: matrix.platform == 'android' && vars.ANDROID_PRODUCTION_ENABLED == 'true'
+        env:
+          PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node .github/mobile/promote.mjs
+      - if: matrix.platform == 'ios' && vars.IOS_PRODUCTION_ENABLED == 'true'
+        env:
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: node .github/mobile/promote.mjs
