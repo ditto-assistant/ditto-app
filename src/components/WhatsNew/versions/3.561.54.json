@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in memories",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when retrying memories",
+          "description": "Retrying an agent's memory list or memory topics now keeps keyboard focus in place, so you can continue without losing your place."
+        }
+      ]
+    }
+  ]
+}
