@@ -101041,6 +101041,30 @@
     "Use Try it with confidence": {
       "hash": "d5808923b2c687c3",
       "source": "Use Try it with confidence"
+    },
+    "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place.": {
+      "source": "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place.",
+      "hash": "764f64c226e440e9"
+    },
+    "Keep your place when referrals reload": {
+      "source": "Keep your place when referrals reload",
+      "hash": "1c0d4acb1ee09300"
+    },
+    "Return focus after retrying referrals": {
+      "source": "Return focus after retrying referrals",
+      "hash": "752a8f85b215472a"
+    },
+    "Make double-clicks safer": {
+      "hash": "99c347768dc284e5",
+      "source": "Make double-clicks safer"
+    },
+    "Prevent unintended clicks": {
+      "hash": "1c309cae8716dd57",
+      "source": "Prevent unintended clicks"
+    },
+    "When an action moves or replaces the content under your pointer, Ditto now ignores the second click so it won't activate something that moved into its place.": {
+      "hash": "9314185d79bcf2fd",
+      "source": "When an action moves or replaces the content under your pointer, Ditto now ignores the second click so it won't activate something that moved into its place."
     }
   }
 }
