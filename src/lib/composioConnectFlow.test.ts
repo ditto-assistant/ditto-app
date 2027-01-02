@@ -496,3 +496,90 @@ describe("connect requests", () => {
     expect(matchesComposioConnectSlug("jira_cloud", "jira")).toBe(false)
   })
 })
+
+describe("concurrent mintLink and same-ms run isolation (TLA+ regressions)", () => {
+  it("does not navigate when a run is cancelled while mintLink is in flight", async () => {
+    const win = fakeWindow()
+    const mint = Promise.withResolvers<string>()
+    const started = beginComposioBundleRun(["gmail", "googlecalendar"], {
+      mintLink: () => mint.promise,
+      navigate: win.navigate,
+      close: win.close,
+    })
+
+    cancelComposioBundleRun()
+    mint.resolve("https://connect.composio.dev/gmail")
+    await started
+
+    expect(win.visited).toEqual([])
+    expect(readComposioBundleRun()?.status).toBe("cancelled")
+  })
+
+  it("does not resurrect a cancelled run or close the window when a stale mintLink rejects", async () => {
+    const win = fakeWindow()
+    const mint = Promise.withResolvers<string>()
+    const started = beginComposioBundleRun(["gmail"], {
+      mintLink: () => mint.promise,
+      navigate: win.navigate,
+      close: win.close,
+    })
+
+    cancelComposioBundleRun()
+    mint.reject(new Error("aborted"))
+    await started
+
+    expect(readComposioBundleRun()?.status).toBe("cancelled")
+    expect(readComposioBundleRun()?.failed).toEqual([])
+    expect(win.closed).toBe(false)
+  })
+
+  it("ignores a stale mintLink rejection after a newer run starts in the same millisecond", async () => {
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
+    try {
+      const win1 = fakeWindow()
+      const win2 = fakeWindow()
+      const mint1 = Promise.withResolvers<string>()
+      const run1Promise = beginComposioBundleRun(["gmail", "googlecalendar"], {
+        mintLink: () => mint1.promise,
+        navigate: win1.navigate,
+        close: win1.close,
+      })
+
+      await beginComposioBundleRun(["notion", "slack"], navigatorFor(win2))
+
+      mint1.reject(new Error("stale failure"))
+      await run1Promise
+
+      expect(readComposioBundleRun()?.slugs).toEqual(["notion", "slack"])
+      expect(readComposioBundleRun()?.status).toBe("running")
+      expect(readComposioBundleRun()?.index).toBe(0)
+      expect(win1.visited).toEqual([])
+      expect(win1.closed).toBe(false)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it("ignores a stale native isConnected check when a new run starts in the same millisecond", async () => {
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_500)
+    try {
+      const win = fakeWindow()
+      writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+      const run = await resumeNativeComposioBundleRun(
+        navigatorFor(win),
+        async () => {
+          writeComposioBundleRun(newComposioBundleRun(["notion", "slack"]))
+          return true
+        }
+      )
+
+      expect(run?.slugs).toEqual(["notion", "slack"])
+      expect(run?.index).toBe(0)
+      expect(run?.connected).toEqual([])
+      expect(win.visited).toEqual([])
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+})

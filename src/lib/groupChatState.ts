@@ -21,10 +21,35 @@ export interface GroupChatActiveStream {
 }
 
 const STREAM_STALE_MS = 2 * 60 * 1000
+const MAX_COMPLETED_STREAM_IDS = 128
 const streamExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const completedExplicitStreamIds = new Set<string>()
 
 function streamTimerKey(threadId: string, streamId: string): string {
   return `${threadId}\x00${streamId}`
+}
+
+function markExplicitStreamCompleted(
+  threadId: string,
+  explicitStreamId: string
+): void {
+  if (!threadId || !explicitStreamId) return
+  const key = streamTimerKey(threadId, explicitStreamId)
+  completedExplicitStreamIds.add(key)
+  if (completedExplicitStreamIds.size > MAX_COMPLETED_STREAM_IDS) {
+    const oldest = completedExplicitStreamIds.values().next().value
+    if (oldest !== undefined) completedExplicitStreamIds.delete(oldest)
+  }
+}
+
+function isExplicitStreamCompleted(
+  threadId: string,
+  explicitStreamId: string
+): boolean {
+  if (!threadId || !explicitStreamId) return false
+  return completedExplicitStreamIds.has(
+    streamTimerKey(threadId, explicitStreamId)
+  )
 }
 
 function clearStreamExpiryTimer(threadId: string, streamId: string): void {
@@ -102,6 +127,7 @@ export function clearGroupChatStreams(threadId?: string): void {
       clearTimeout(timer)
     }
     streamExpiryTimers.clear()
+    completedExplicitStreamIds.clear()
     setGroupChatStreams({})
     return
   }
@@ -110,6 +136,11 @@ export function clearGroupChatStreams(threadId?: string): void {
     if (key.startsWith(prefix)) {
       clearTimeout(timer)
       streamExpiryTimers.delete(key)
+    }
+  }
+  for (const key of completedExplicitStreamIds) {
+    if (key.startsWith(prefix)) {
+      completedExplicitStreamIds.delete(key)
     }
   }
   setGroupChatStreams((prev) => {
@@ -129,31 +160,31 @@ function appendMessageToCache(
   })
   for (const [queryKey, existing] of matches) {
     if (!existing || !Array.isArray(existing.items)) continue
-    const idx = existing.items.findIndex(
-      (item) =>
-        item.id === msg.id ||
-        (!!msg.clientMessageId && item.clientMessageId === msg.clientMessageId)
-    )
-    if (idx >= 0) {
-      const nextItems = existing.items.slice()
-      nextItems[idx] = msg
-      queryClient.setQueryData(queryKey, { ...existing, items: nextItems })
-    } else {
-      const nextItems = [...existing.items, msg].sort((a, b) => {
-        const aTime = Date.parse(a.createdAt)
-        const bTime = Date.parse(b.createdAt)
-        if (Number.isNaN(aTime)) {
-          return Number.isNaN(bTime) ? a.id.localeCompare(b.id) : -1
-        }
-        if (Number.isNaN(bTime)) return 1
-        const diff = aTime - bTime
-        return diff !== 0 ? diff : a.id.localeCompare(b.id)
-      })
-      queryClient.setQueryData(queryKey, {
-        ...existing,
-        items: nextItems,
-      })
-    }
+    // TLA+ invMessagesSortedOldestFirst / invNoDuplicateMessageIdsOrClientIds:
+    // optimisticUserSend -> wsMessageOtherAt2 (or serverHydratesRealUserMsg) ->
+    // wsMessageConfirmUserAt1 left messages unsorted or duplicated when
+    // replacing only the first match in place.
+    const nextItems = [
+      ...existing.items.filter(
+        (item) =>
+          item.id !== msg.id &&
+          (!msg.clientMessageId || item.clientMessageId !== msg.clientMessageId)
+      ),
+      msg,
+    ].sort((a, b) => {
+      const aTime = Date.parse(a.createdAt)
+      const bTime = Date.parse(b.createdAt)
+      if (Number.isNaN(aTime)) {
+        return Number.isNaN(bTime) ? a.id.localeCompare(b.id) : -1
+      }
+      if (Number.isNaN(bTime)) return 1
+      const diff = aTime - bTime
+      return diff !== 0 ? diff : a.id.localeCompare(b.id)
+    })
+    queryClient.setQueryData(queryKey, {
+      ...existing,
+      items: nextItems,
+    })
   }
 }
 
@@ -171,6 +202,19 @@ function updateGroupChatPreviewInCache(
     if (idx < 0) continue
     foundInAnyList = true
     const target = existing.items[idx]
+    // TLA+ invPreviewNeverRegressesToOlderMessage: wsMessageOtherAt2 ->
+    // wsMessageConfirmUserAt1 overwrote a newer preview with an older message.
+    const currentTimestamp = Date.parse(
+      target.lastMessage?.createdAt || target.updatedAt || ""
+    )
+    const incomingTimestamp = Date.parse(msg.createdAt || "")
+    if (
+      !Number.isNaN(currentTimestamp) &&
+      !Number.isNaN(incomingTimestamp) &&
+      incomingTimestamp < currentTimestamp
+    ) {
+      continue
+    }
     const updated = {
       ...target,
       updatedAt: msg.createdAt || target.updatedAt,
@@ -254,6 +298,9 @@ export function applyGroupChatRealtimeEvent(
       // from the updater's state: a replay can deliver a stream and its
       // message in one drain, before the stream's writes are committed.
       if (msg.authorType === "agent") {
+        if (event.streamID) {
+          markExplicitStreamCompleted(msg.threadId, event.streamID)
+        }
         setGroupChatStreams((prev) => {
           const streamId = streamReplacedBy(
             prev[msg.threadId],
@@ -290,6 +337,11 @@ export function applyGroupChatRealtimeEvent(
   if (event.type === "group.stream.start") {
     const streamId = event.streamID || event.chatAgentID || ""
     if (!threadId || !streamId) return true
+    // TLA+ invFinishedStreamNotResurrectedByLateDelta: wsAgentMessageWithStream1
+    // (or wsStream1Done) -> wsStream1Start resurrected a completed explicit stream.
+    if (event.streamID && isExplicitStreamCompleted(threadId, event.streamID)) {
+      return true
+    }
     const now = Date.now()
     scheduleStreamExpiry(threadId, streamId)
     setGroupChatStreams((prev) => ({
@@ -313,6 +365,11 @@ export function applyGroupChatRealtimeEvent(
     const streamId = event.streamID || event.chatAgentID || ""
     const delta = event.content || ""
     if (!threadId || !streamId || !delta) return true
+    // TLA+ invFinishedStreamNotResurrectedByLateDelta: ignore late chunks for
+    // an explicit streamID already finished by group.stream.done/group.message.
+    if (event.streamID && isExplicitStreamCompleted(threadId, event.streamID)) {
+      return true
+    }
     const now = Date.now()
     scheduleStreamExpiry(threadId, streamId)
     setGroupChatStreams((prev) => {
@@ -343,6 +400,9 @@ export function applyGroupChatRealtimeEvent(
   if (event.type === "group.stream.done") {
     const streamId = event.streamID || event.chatAgentID || ""
     if (!threadId || !streamId) return true
+    if (event.streamID) {
+      markExplicitStreamCompleted(threadId, event.streamID)
+    }
     removeGroupChatStream(threadId, streamId)
     void queryClient.invalidateQueries({
       queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, threadId],
