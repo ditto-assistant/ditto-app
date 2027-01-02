@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your to-do board in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to all projects when a project has no to-dos",
+          "description": "After you delete a project's last to-do, the board now returns to All projects instead of keeping the project filter active. Choosing New project also starts with an empty project key."
+        }
+      ]
+    }
+  ]
+}
