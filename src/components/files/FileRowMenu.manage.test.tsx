@@ -25,19 +25,23 @@ const mocks = vi.hoisted(() => ({
   trash: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  info: vi.fn(),
+  copy: vi.fn(),
 }))
 
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
   renameAgentArtifact: mocks.rename,
   deleteAgentArtifact: mocks.remove,
+  copySpaceFile: mocks.copy,
+  listAgentArtifactsPage: async () => ({ items: [] }),
 }))
 vi.mock("@/api/spaceRetention", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/spaceRetention")>()),
   changeRetainedFile: mocks.trash,
 }))
 vi.mock("@/lib/toast", () => ({
-  toast: { success: mocks.success, error: mocks.error },
+  toast: { success: mocks.success, error: mocks.error, info: mocks.info },
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
@@ -46,6 +50,19 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.graph,
   useActiveGraphKgID: () => () => mocks.graph.kgID,
 }))
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => {
+  const spaces = ["", "app_2_owner"].map((kgID) => ({
+    isMain: !kgID,
+    kgID,
+    alias: kgID && "team",
+    canRead: true,
+    canWrite: true,
+  }))
+  return {
+    useAccessibleKnowledgeGraphs: () => ({ isPending: false, isError: false }),
+    useCachedAccessibleKnowledgeGraphs: () => () => spaces,
+  }
+})
 vi.mock("@/hooks/useFeatures", () => ({ useCachedFeature: () => () => false }))
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
   useArtifactFileDownload: () => ({
@@ -177,6 +194,8 @@ describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
       mocks.trash,
       mocks.success,
       mocks.error,
+      mocks.info,
+      mocks.copy,
     ])
       mock.mockReset()
     vi.spyOn(console, "error").mockImplementation(() => {})
@@ -392,6 +411,95 @@ describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
     await fireEvent.input(field, { target: { value } })
     await fireEvent.click(await inDialog("button", "Move file"))
   }
+
+  describe("for a file that was deleted elsewhere (DITTO-5435)", () => {
+    const GONE = "This file was deleted, or you no longer have access to it."
+    const gone = () =>
+      new DittoHTTPError(404, "gone", {
+        cause: { code: "artifact_not_found" },
+      })
+    /** Three files, of which the server no longer has b. */
+    const rowsWithoutB = (over: Partial<AgentArtifact> = {}) =>
+      renderRows(["a", "b", "c"].map((id) => file(id, over))).drop("b")
+    const expectRowGone = async () => {
+      await waitFor(() => expect(rowMenu("b.txt")).toBeNull())
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull()
+      await waitFor(() => expect(rowMenu("c.txt")).toHaveFocus())
+    }
+
+    it("deletes it without an error", async () => {
+      rowsWithoutB()
+      mocks.remove.mockRejectedValue(gone())
+      await choose("b.txt", "Delete")
+      await fireEvent.click(await inDialog("button", "Delete"))
+      await waitFor(() =>
+        expect(mocks.success).toHaveBeenCalledExactlyOnceWith("File deleted")
+      )
+      expect(mocks.error).not.toHaveBeenCalled()
+      await expectRowGone()
+    })
+
+    it("doesn't claim that a Space file went to the Trash", async () => {
+      mocks.graph.kgID = "app_1_owner"
+      rowsWithoutB({ kgId: "app_1_owner" })
+      mocks.trash.mockRejectedValue(gone())
+      await choose("b.txt", "Delete")
+      await fireEvent.click(await inDialog("button", "Move to trash"))
+      await waitFor(() =>
+        expect(mocks.info).toHaveBeenCalledExactlyOnceWith(GONE)
+      )
+      expect(mocks.success).not.toHaveBeenCalled()
+      expect(mocks.error).not.toHaveBeenCalled()
+      await expectRowGone()
+    })
+
+    it("says so when renaming it, and its row goes", async () => {
+      rowsWithoutB()
+      mocks.rename.mockRejectedValue(gone())
+      await choose("b.txt", "Rename")
+      const field = await inDialog("textbox", "File name")
+      await fireEvent.input(field, { target: { value: "ideas.txt" } })
+      await fireEvent.click(await inDialog("button", "Rename"))
+      await expectRowGone()
+      expect(mocks.error).toHaveBeenCalledExactlyOnceWith(GONE)
+    })
+
+    it("says so when moving it, and its row goes", async () => {
+      rowsWithoutB()
+      mocks.rename.mockRejectedValue(gone())
+      await move("b.txt", "Other/b.txt")
+      await expectRowGone()
+      expect(mocks.error).toHaveBeenCalledExactlyOnceWith(GONE)
+    })
+
+    it.each([
+      ["", GONE],
+      [
+        "app_2_owner",
+        "This file was deleted, or you no longer have access to it or to the chosen Space.",
+      ],
+    ])("says so when copying it to %j, and its row goes", async (to, text) => {
+      rowsWithoutB({ sizeBytes: 10 })
+      mocks.copy.mockRejectedValue(gone())
+      await choose("b.txt", "Make a copy…")
+      const space = await screen.findByRole("combobox", { hidden: true })
+      await fireEvent.change(space, { target: { value: to } })
+      await fireEvent.click(await inDialog("button", "Create copy"))
+      await expectRowGone()
+      expect(mocks.error).toHaveBeenCalledExactlyOnceWith(text)
+    })
+
+    it("still reports a 404 that isn't about the file", async () => {
+      renderRows([file("a"), file("b")])
+      mocks.remove.mockRejectedValue(new DittoHTTPError(404, "no route"))
+      await choose("b.txt", "Delete")
+      await fireEvent.click(await inDialog("button", "Delete"))
+      await waitFor(() =>
+        expect(mocks.error).toHaveBeenCalledWith("Failed to delete file")
+      )
+      await waitFor(() => expect(rowMenu("b.txt")).toBeInTheDocument())
+    })
+  })
 
   it("lists a moved file under its new name and keeps focus on its row", async () => {
     const rows = renderRows([file("a"), file("b")])

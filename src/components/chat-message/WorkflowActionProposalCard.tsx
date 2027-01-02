@@ -27,6 +27,7 @@ import {
 } from "@/hooks/useAutomations"
 import { useDeleteRecipe, useRecipesList } from "@/hooks/useRecipes"
 import { notifyError } from "@/lib/errors"
+import { hasErrorStatus } from "@/types/errors"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
 import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
@@ -118,7 +119,8 @@ export const WorkflowActionProposalCard: Component<{
         // at a deleted workflow. Quietly: the workflow toast says it all.
         if (p.automationId && !scheduleGone) {
           const r = await deleteAutomation(user()!.uid, p.automationId)
-          if (r.err) {
+          // Already gone is as good as deleted: carry on to the workflow.
+          if (r.err && !hasErrorStatus(r.err, 404)) {
             notifyError(r.err, t, {
               operation: t(msg("Couldn't delete the workflow")),
               where: "Chat › workflow card",

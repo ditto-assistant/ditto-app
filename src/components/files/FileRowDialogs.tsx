@@ -30,6 +30,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { clearFileDraft } from "@/lib/fileDrafts"
+import { isFileGone } from "@/lib/goneFile"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 
 type FileRowDialogProps = {
@@ -82,9 +83,14 @@ export function FileRenameDialog(props: FileRowDialogProps) {
         ...renamed,
         baseRevision: file.revision,
       })
-    } catch {
-      // The mutation reports the failure. Keep the typed name to try again.
-      if (!disposed) setBusy(false)
+    } catch (failure) {
+      if (disposed) return
+      // The mutation reports the failure. Keep the typed name to try again,
+      // unless the file is gone: its row leaves, and this dialog with it.
+      if (isFileGone(failure)) {
+        followRow(target)
+        props.onClose()
+      } else setBusy(false)
       return
     }
     track("files", { action: "rename", entry: "file_row_menu" })

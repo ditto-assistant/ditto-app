@@ -2,6 +2,7 @@ import { onCleanup } from "solid-js"
 import { getRecipeCallers, type RecipeCaller } from "@/api/recipes"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
+import { hasErrorStatus } from "@/types/errors"
 
 /** How long Delete waits for the answer before it asks without it. */
 const CHECK_TIMEOUT_MS = 4000
@@ -69,6 +70,8 @@ export function useWorkflowCallersWarning() {
         }),
       ])
       if (gone || current !== check) return null
+      // Deleted somewhere else, so deleting it now breaks nothing more.
+      if (hasErrorStatus(res?.err, 404)) return ""
       return res?.ok
         ? callersWarning(t, res.ok.callers)
         : t(msg("Ditto couldn't check whether other workflows run it."))

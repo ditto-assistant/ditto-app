@@ -32,11 +32,13 @@ import {
   useCachedAccessibleKnowledgeGraphs,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { rereadArtifactLists } from "@/hooks/useAgentArtifacts"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { isConnectionError } from "@/lib/errors"
 import { fileFolder } from "@/lib/filePreferences"
+import { FILE_GONE, isFileGone } from "@/lib/goneFile"
 import { toast } from "@/lib/toast"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import { focusRowOrBeside, followRow } from "./fileRowFocus"
@@ -287,6 +289,24 @@ export default function SpaceFileDialog(props: {
         props.onClose()
       }
     } catch (e) {
+      if (isFileGone(e)) {
+        rereadArtifactLists(client)
+        if (!current()) return
+        // The row leaves the list and takes this dialog with it, so the
+        // message is a toast.
+        toast.error(
+          dest === source
+            ? t(FILE_GONE)
+            : t(
+                msg(
+                  "This file was deleted, or you no longer have access to it or to the chosen Space."
+                )
+              )
+        )
+        followRow(focusRowOrBeside(props.trigger?.()))
+        props.onClose()
+        return
+      }
       if (current()) setError(failureText(e))
     } finally {
       if (!disposed) setBusy(false)

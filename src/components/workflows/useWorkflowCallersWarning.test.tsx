@@ -15,6 +15,7 @@ vi.mock("@/i18n", () => ({
       text.replace(/{{(\w+)}}/g, (_, key: string) => String(vars[key])),
 }))
 
+import { DittoHTTPError } from "@/types/errors"
 import { useWorkflowCallersWarning } from "./useWorkflowCallersWarning"
 
 const named = (...names: string[]) => ({
@@ -58,6 +59,12 @@ describe("useWorkflowCallersWarning", () => {
     const slow = check("r")
     await vi.advanceTimersByTimeAsync(4000)
     expect(await slow).toBe(unchecked)
+  })
+
+  it("has nothing to warn about when it was deleted elsewhere (DITTO-5435)", async () => {
+    const { result: check } = renderHook(() => useWorkflowCallersWarning())
+    mocks.callers.mockResolvedValueOnce({ err: new DittoHTTPError(404, "no") })
+    expect(await check("r")).toBe("")
   })
 
   it("asks about the workflow pressed last when two are checked at once", async () => {

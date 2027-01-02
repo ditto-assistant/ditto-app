@@ -49,7 +49,7 @@ import { msg, useT } from "@/i18n"
 import { onceShown } from "@/lib/onceShown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { retryUnlessGone } from "@/lib/retryUnlessGone"
-import { isTerminalPollError } from "@/types/errors"
+import { hasErrorStatus, isTerminalPollError } from "@/types/errors"
 
 const RUNNING_RUN_STATUSES = new Set([
   "pending",
@@ -381,7 +381,11 @@ export function useDeleteAutomation(
   const queryClient = useQueryClient()
   const t = useT()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
-    mutationFn: async (id) => unwrap(await deleteAutomation(user()!.uid, id)),
+    mutationFn: async (id) => {
+      const res = await deleteAutomation(user()!.uid, id)
+      // Already removed somewhere else, which is what was asked for.
+      return hasErrorStatus(res.err, 404) ? { deleted: true } : unwrap(res)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status"] })

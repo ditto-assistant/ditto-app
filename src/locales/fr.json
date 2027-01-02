@@ -21885,6 +21885,8 @@
   "This file is empty.": "Ce fichier est vide.",
   "This file type is not editable": "Ce type de fichier n'est pas modifiable",
   "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT.": "Ce type de fichier n'est pas pris en charge. Choisissez un autre type, par exemple PNG, PDF ou TXT.",
+  "This file was deleted, or you no longer have access to it.": "Ce fichier a été supprimé ou vous n’y avez plus accès.",
+  "This file was deleted, or you no longer have access to it or to the chosen Space.": "Ce fichier a été supprimé, ou vous n’avez plus accès au fichier ou à l’espace choisi.",
   "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it.": "Ce fichier a été supprimé ou vous n’y avez plus accès. Enregistrez votre texte dans un nouveau fichier pour le conserver.",
   "This file's content isn't available": "Le contenu de ce fichier n’est pas disponible",
   "This folder is empty": "Ce dossier est vide",

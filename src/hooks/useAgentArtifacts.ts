@@ -1,5 +1,6 @@
 import { changeRetainedFile } from "@/api/spaceRetention"
 import { countLines } from "@/lib/countLines"
+import { FILE_GONE, isFileGone } from "@/lib/goneFile"
 import { onceShown } from "@/lib/onceShown"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import {
@@ -442,6 +443,12 @@ const removeArtifactFromListCaches = (
     }
   })
 }
+
+/** Loads the lists again after one offered a file that is gone. */
+export const rereadArtifactLists = (queryClient: QueryClient): void =>
+  onceShown(() => {
+    void queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+  })
 
 export type AgentArtifactListFilters = Pick<
   ListAgentArtifactsOptions,
@@ -1335,6 +1342,8 @@ export function useUpdateAgentArtifactContent(
 /**
  * A caller with its own dialog up passes `onFailure`; see the delete below.
  * `failOffline` works as it does for saving the content.
+ * A file that is gone is always a toast: its row is about to leave the list,
+ * so the caller closes its dialog.
  */
 export function useRenameAgentArtifact(
   options: {
@@ -1387,6 +1396,11 @@ export function useRenameAgentArtifact(
     onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
       if (input.silent) return
+      if (isFileGone(error)) {
+        rereadArtifactLists(queryClient)
+        toast.error(t(FILE_GONE))
+        return
+      }
       const failure = isConnectionError(error)
         ? t(
             msg(
@@ -1464,6 +1478,11 @@ export function useSmartNameAgentArtifact() {
       )
     },
     onError: (error) => {
+      if (isFileGone(error)) {
+        rereadArtifactLists(queryClient)
+        toast.error(t(FILE_GONE))
+        return
+      }
       toast.error(
         hasErrorStatus(error, 409)
           ? t(msg("This file changed. Try Smart name again."))
@@ -1476,6 +1495,7 @@ export function useSmartNameAgentArtifact() {
 /**
  * Toasts stay hidden while a dialog is open. A caller that keeps its own dialog
  * up during the delete passes `onFailure` to show the message there instead.
+ * A file that is already gone counts as deleted.
  */
 export function useDeleteAgentArtifact(
   options: { onFailure?: (message: string) => void } = {}
@@ -1500,25 +1520,30 @@ export function useDeleteAgentArtifact(
     // connection would look done.
     networkMode: "always" as const,
     mutationFn: async (input: Removal) => {
-      if (input.retention) {
-        await changeRetainedFile(
-          { kg: input.kg ?? "", uid: input.retention.uid },
-          {
-            agentId: input.agentId,
-            id: input.artifactId,
-            revision: input.retention.revision,
-          },
-          "trash"
-        )
-        return
+      try {
+        if (input.retention)
+          await changeRetainedFile(
+            { kg: input.kg ?? "", uid: input.retention.uid },
+            {
+              agentId: input.agentId,
+              id: input.artifactId,
+              revision: input.retention.revision,
+            },
+            "trash"
+          )
+        else
+          await deleteAgentArtifact(
+            input.agentId,
+            input.artifactId,
+            resolvedArtifactMutationKG(input.kg, activeKgID())
+          )
+      } catch (error) {
+        if (!isFileGone(error)) throw error
+        return { alreadyGone: true }
       }
-      await deleteAgentArtifact(
-        input.agentId,
-        input.artifactId,
-        resolvedArtifactMutationKG(input.kg, activeKgID())
-      )
+      return { alreadyGone: false }
     },
-    onSuccess: (_, input) => {
+    onSuccess: ({ alreadyGone }, input) => {
       const agentId = normalizedAgentId(input.agentId)
       removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
       if (input.openedBy) {
@@ -1539,6 +1564,12 @@ export function useDeleteAgentArtifact(
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
       })
+      // In a Space it may be their access that went. Nothing was moved to Trash,
+      // and the file is back in the list if they can still read it.
+      if (alreadyGone && input.retention) {
+        toast.info(t(FILE_GONE))
+        return
+      }
       toast.success(
         input.retention
           ? t(msg("Moved to Space Trash"))
