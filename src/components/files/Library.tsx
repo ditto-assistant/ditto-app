@@ -119,11 +119,17 @@ export default function Library(props: {
       )
     )
   }
-  const returnToFolders = (id: FileCategory) => {
+  const openOwnFolder = (path: string) => {
+    directory.openOwnFolder(path)
+    scheduleRestoreFocusIfDropped(() =>
+      library?.querySelector<HTMLButtonElement>(".library-breadcrumb button")
+    )
+  }
+  const returnToFolders = (card: string) => {
     directory.selectCategory("folders")
     scheduleRestoreFocusIfDropped(
       () =>
-        library?.querySelector<HTMLButtonElement>(`.library-folder.is-${id}`) ??
+        library?.querySelector<HTMLButtonElement>(card) ??
         library?.querySelector<HTMLButtonElement>(
           '[data-library-tab-id="folders"][aria-selected="true"]'
         )
@@ -139,6 +145,26 @@ export default function Library(props: {
       ? category
       : null
   }
+  /** The open folder: one of Ditto's, or one of the person's own. */
+  const openedFolder = createMemo(
+    (): { label: string; card: string } | null => {
+      const own = directory.ownFolder()
+      if (own !== null)
+        return {
+          label: own,
+          card: `[data-own-folder="${CSS.escape(own)}"]`,
+        }
+      const category = folderCategory()
+      if (!category) return null
+      return {
+        label: t(
+          FILE_CATEGORIES.find((item) => item.id === category)?.label ??
+            msg("Files")
+        ),
+        card: `.library-folder.is-${category}`,
+      }
+    }
+  )
 
   return (
     <section
@@ -178,16 +204,22 @@ export default function Library(props: {
         aria-labelledby={`v2-library-tab-${directory.libraryTab()}`}
       >
         <Switch fallback={<LibraryEntries searchField={searchField} />}>
-          <Match when={directory.category() === "folders"}>
+          <Match
+            when={
+              directory.category() === "folders" &&
+              directory.ownFolder() === null
+            }
+          >
             <LibraryFolders
               openFolder={openFolder}
+              openOwnFolder={openOwnFolder}
               openDriveFolder={openDriveFolder}
               onOpenMemories={props.onOpenMemories}
               searchField={searchField}
             />
           </Match>
-          <Match when={folderCategory()}>
-            {(category) => (
+          <Match when={openedFolder()}>
+            {(folder) => (
               <div class="library-folder-view">
                 <nav
                   class="library-breadcrumb"
@@ -196,17 +228,12 @@ export default function Library(props: {
                   <button
                     type="button"
                     onKeyDown={preventEnterRepeat}
-                    onClick={() => returnToFolders(category())}
+                    onClick={() => returnToFolders(folder().card)}
                   >
                     {t(msg("Folders"))}
                   </button>
                   <BrandIcon name="forward" />
-                  <span aria-current="page">
-                    {t(
-                      FILE_CATEGORIES.find((item) => item.id === category())
-                        ?.label ?? msg("Files")
-                    )}
-                  </span>
+                  <span aria-current="page">{folder().label}</span>
                 </nav>
                 <div class="library-folder-tools">
                   <FileLibraryToolbar searchField={searchField} />
@@ -656,9 +683,13 @@ function LibrarySettings() {
   )
 }
 
-/** The Folders tab: Ditto's folders, Memories and Tasks, plus Google Drive. */
+/**
+ * The Folders tab: Ditto's folders, Memories and Tasks, plus Google Drive, then
+ * the folders people made themselves.
+ */
 function LibraryFolders(props: {
   openFolder: (id: FileCategory) => void
+  openOwnFolder: (path: string) => void
   openDriveFolder: () => void
   onOpenMemories: () => void
   searchField: SearchField
@@ -747,25 +778,33 @@ function LibraryFolders(props: {
       matchesSearchWords(`${t(folder.label)} ${t(folder.detail)}`, query)
     )
   })
+  const visibleOwnFolders = createMemo(() => {
+    const query = directory.query()
+    return directory
+      .ownFolders()
+      .filter((folder) => matchesSearchWords(folder.path, query))
+  })
+  const visibleCount = () =>
+    visibleFolders().length + visibleOwnFolders().length
+  const ownFolderDetail = (count: number): string => {
+    if (directory.hasMoreFiles()) return t(msg("{{count}}+ files"), { count })
+    return count === 1 ? t(msg("1 file")) : t(msg("{{count}} files"), { count })
+  }
   return (
     <>
       {/* Stays mounted so a changed count is announced. */}
       <p class="sr-only" role="status" data-testid="library-folder-count">
         <Show when={directory.query().trim()}>
           <Show
-            when={visibleFolders().length > 0}
+            when={visibleCount() > 0}
             fallback={t(msg("No matching folders"))}
           >
-            <Plural
-              n={visibleFolders().length}
-              one="1 result"
-              other="{n} results"
-            />
+            <Plural n={visibleCount()} one="1 result" other="{n} results" />
           </Show>
         </Show>
       </p>
       <Show
-        when={visibleFolders().length > 0}
+        when={visibleCount() > 0}
         fallback={
           <div class="library-empty">
             <h2>{t(msg("No matching folders"))}</h2>
@@ -782,44 +821,109 @@ function LibraryFolders(props: {
           </div>
         }
       >
-        <div
-          class="library-folders"
-          role="group"
-          aria-label={t(msg("File folders"))}
-        >
-          <For each={visibleFolders()}>
-            {(folder) => (
-              <button
-                type="button"
-                class={`library-folder is-${folder.id}`}
-                aria-label={t(msg("Open {{folder}} folder"), {
-                  folder: t(folder.label),
-                })}
-                // The label names the action; the visible detail ("17 graphs",
-                // "Agent runs") stays available to screen readers as the
-                // button's description instead of being masked by the label.
-                aria-describedby={`${detailIdPrefix}-${folder.id}`}
-                onKeyDown={preventEnterRepeat}
-                onClick={folder.open}
-              >
-                <span class="library-folder-art" aria-hidden="true">
-                  <Show
-                    when={folder.logo}
-                    fallback={<BrandIcon name={folder.icon} />}
+        <Show when={visibleFolders().length > 0}>
+          <div
+            class="library-folders"
+            role="group"
+            aria-label={t(msg("File folders"))}
+          >
+            <For each={visibleFolders()}>
+              {(folder) => (
+                <button
+                  type="button"
+                  class={`library-folder is-${folder.id}`}
+                  aria-label={t(msg("Open {{folder}} folder"), {
+                    folder: t(folder.label),
+                  })}
+                  // The label names the action; the visible detail ("17 graphs",
+                  // "Agent runs") stays available to screen readers as the
+                  // button's description instead of being masked by the label.
+                  aria-describedby={`${detailIdPrefix}-${folder.id}`}
+                  onKeyDown={preventEnterRepeat}
+                  onClick={folder.open}
+                >
+                  <span class="library-folder-art" aria-hidden="true">
+                    <Show
+                      when={folder.logo}
+                      fallback={<BrandIcon name={folder.icon} />}
+                    >
+                      <DriveLogo size={34} aria-hidden="true" />
+                    </Show>
+                  </span>
+                  <span class="library-folder-copy">
+                    <strong>{t(folder.label)}</strong>
+                    <small id={`${detailIdPrefix}-${folder.id}`}>
+                      {t(folder.detail)}
+                    </small>
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={visibleOwnFolders().length > 0}>
+          <section
+            class="library-own-folders"
+            aria-labelledby={`${detailIdPrefix}-own`}
+          >
+            <h2 id={`${detailIdPrefix}-own`}>{t(msg("Your folders"))}</h2>
+            <div class="library-folders">
+              <For each={visibleOwnFolders()} keyed={(folder) => folder.path}>
+                {(folder, index) => (
+                  <button
+                    type="button"
+                    class="library-folder"
+                    data-own-folder={folder().path}
+                    aria-label={t(msg("Open {{folder}} folder"), {
+                      folder: folder().path,
+                    })}
+                    aria-describedby={`${detailIdPrefix}-own-${index()}`}
+                    onKeyDown={preventEnterRepeat}
+                    onClick={() => props.openOwnFolder(folder().path)}
                   >
-                    <DriveLogo size={34} aria-hidden="true" />
-                  </Show>
-                </span>
-                <span class="library-folder-copy">
-                  <strong>{t(folder.label)}</strong>
-                  <small id={`${detailIdPrefix}-${folder.id}`}>
-                    {t(folder.detail)}
-                  </small>
-                </span>
-              </button>
-            )}
-          </For>
+                    <span class="library-folder-art" aria-hidden="true">
+                      <BrandIcon name="folder" />
+                    </span>
+                    <span class="library-folder-copy">
+                      <strong>{folder().path}</strong>
+                      <small id={`${detailIdPrefix}-own-${index()}`}>
+                        {ownFolderDetail(folder().count)}
+                      </small>
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
+      </Show>
+      <Show when={directory.categoryError()}>
+        <div class="library-refresh-error" role="alert">
+          <span>
+            {directory.ownFolders().length > 0
+              ? t(msg("Could not refresh. Showing your saved files."))
+              : t(msg("Your folders could not be loaded"))}
+          </span>
+          <button type="button" onClick={directory.retryListing}>
+            {t(msg("Try again"))}
+          </button>
         </div>
+      </Show>
+      {/* An older file can be the only one in its folder. */}
+      <Show when={directory.hasMoreFiles()}>
+        <InfiniteListSentinel
+          class="file-load-more-sentinel"
+          hasMore={directory.hasMoreFiles}
+          isFetching={directory.loadingMoreFiles}
+          fetchNext={directory.loadMoreFiles}
+          label={t(msg("folders"))}
+          loadLabel={t(msg("Load more folders"))}
+          loadAriaLabel={t(msg("Load more folders"))}
+          hideButtonWhileAuto
+          maxAutoPages={Infinity}
+          maxAutoPagesPerScroll={5}
+          resetKey={directory.listKey}
+        />
       </Show>
     </>
   )

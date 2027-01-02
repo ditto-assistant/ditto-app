@@ -75,6 +75,7 @@ import {
   artifactMatchesCategory,
   artifactMatchesSource,
   buildAgentFilterOptions,
+  countOwnFolders,
   FILE_CATEGORIES,
   FILE_SOURCE_FILTERS,
   type FileAgentOption,
@@ -85,10 +86,13 @@ import {
   FOLDER_CATEGORIES,
   groupCodeRuns,
   isLegacyAppArtifact,
+  isLooseFile,
+  isOwnFolderFile,
   libraryTabForCategory,
   loadProjectEntrypoint,
   MAIN_AGENT_ID,
   normalizeAgentId,
+  type OwnFolder,
   type ProjectRow,
   type ProjectSummary,
   sortArtifacts,
@@ -166,6 +170,11 @@ interface FilesDirectory {
   /** Folders of every loose file loaded so far, whatever the tab or filters. */
   knownFolders: Accessor<string[]>
   selectFolderFilter: (folder: string | null) => void
+  /** The Folders tab's "Your folders": each with how many files it holds. */
+  ownFolders: Accessor<OwnFolder[]>
+  /** The one of them that is open, or null. */
+  ownFolder: Accessor<string | null>
+  openOwnFolder: (path: string) => void
   filtersActive: Accessor<boolean>
   clearFilters: () => void
   selectedArtifact: Accessor<AgentArtifact | null>
@@ -400,6 +409,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   )
   const [starredOnly, setStarredOnly] = createSignal(false)
   const [folderFilter, updateFolderFilter] = createSignal<string | null>(null)
+  /** On the Folders tab the folder is the place, not a filter on a list. */
+  const ownFolder = (): string | null =>
+    category() === "folders" ? folderFilter() : null
+  /** The Folders tab's cards, with none of the person's folders open. */
+  const onFolderCards = (): boolean =>
+    category() === "folders" && folderFilter() === null
   // Track folder round trips for uploads without cancelling project or document opens.
   let folderRevision = 0
   const setFolderFilter = (folder: string | null): void => {
@@ -437,7 +452,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
   createEffect(
     () => [user()?.uid, activeGraphKgID()] as const,
-    ([uid, kgID]) => {
+    ([uid, kgID], previous) => {
+      // An open folder belongs to the Space it was opened in.
+      if (
+        previous?.[0] &&
+        previous[1] !== undefined &&
+        filesRouteState().folder
+      )
+        setFilesRouteState((route) => ({ ...route, folder: null }))
       setPreferences(
         uid && kgID !== undefined
           ? readFilePreferences(uid, kgID)
@@ -475,14 +497,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     agentFilter() !== null ||
     sourceFilter() !== "all" ||
     starredOnly() ||
-    folderFilter() !== null ||
+    (folderFilter() !== null && ownFolder() === null) ||
     typeFilter().size > 0
   const clearFilters = (): void => {
     setQuery("")
     setAgentFilter(null)
     setSourceFilter("all")
     setStarredOnly(false)
-    setFolderFilter(null)
+    if (ownFolder() === null) setFolderFilter(null)
     setTypeFilter(new Set<LibraryTypeFilter>())
   }
   const directoryActive = () => mainSurface() === "files"
@@ -490,14 +512,22 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const publishRoute = (
     artifactId: string | null = null,
     ownerAgentId: string | null = null,
-    nextCategory: FileCategory = category()
+    nextCategory: FileCategory = category(),
+    nextFolder: string | null = ownFolder()
   ): void => {
-    const next = { category: nextCategory, artifactId, ownerAgentId }
+    const folder = nextCategory === "folders" ? nextFolder : null
+    const next = {
+      category: nextCategory,
+      artifactId,
+      ownerAgentId,
+      ...(folder === null ? {} : { folder }),
+    }
     const current = filesRouteState()
     if (
       current.category !== next.category ||
       current.artifactId !== artifactId ||
-      current.ownerAgentId !== ownerAgentId
+      current.ownerAgentId !== ownerAgentId ||
+      (current.folder ?? null) !== folder
     )
       setFilesRouteState(next)
   }
@@ -544,7 +574,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   // are all text would see an empty Images tab despite owning hundreds.
   // Keep local matches responsive without sending every prefix to the server.
   const [settledSearch, setSettledSearch] = createSignal("")
-  const searchTerm = () => (category() === "projects" ? "" : query().trim())
+  // On the folder cards a search looks through folder names, not files.
+  const searchTerm = () =>
+    category() === "projects" || onFolderCards() ? "" : query().trim()
   const settling = () => !!searchTerm() && searchTerm() !== settledSearch()
   createEffect(searchTerm, (term) => {
     if (!term) {
@@ -985,6 +1017,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         (artifact) =>
           folderFilter() === null || fileFolder(artifact) === folderFilter()
       )
+      .filter((artifact) => ownFolder() === null || isOwnFolderFile(artifact))
       .filter(
         (artifact) => !recentKeys || recentKeys.has(recentFileKey(artifact))
       )
@@ -1005,6 +1038,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       ? sortRecentArtifacts(matchingArtifacts, entries)
       : sortArtifacts(matchingArtifacts, sort())
   }
+
+  const ownFolders = createMemo((): OwnFolder[] =>
+    category() === "folders" ? countOwnFolders(fetchedArtifacts()) : []
+  )
 
   const isLibraryListing = (): boolean =>
     !FOLDER_CATEGORIES.has(category()) && category() !== "folders"
@@ -1290,11 +1327,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return "DittoStorage connected"
   }
 
-  const showList = (nextCategory: FileCategory = category()): void => {
-    if (deferSurfaceLeave(() => showList(nextCategory))) return
+  const showList = (
+    nextCategory: FileCategory = category(),
+    nextFolder: string | null = ownFolder()
+  ): void => {
+    if (deferSurfaceLeave(() => showList(nextCategory, nextFolder))) return
     invalidateProjectOpen()
     persistSelection(null)
-    publishRoute(null, null, nextCategory)
+    publishRoute(null, null, nextCategory, nextFolder)
     const closePreview = () => {
       setRightSidebarOpen(false)
       setPreviewTarget(null)
@@ -1328,7 +1368,17 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     setCategory(nextCategory)
     setFolderFilter(null)
     leaveDriveFolder()
-    showList(nextCategory)
+    showList(nextCategory, null)
+  }
+
+  const openOwnFolder = (path: string): void => {
+    if (deferSurfaceLeave(() => openOwnFolder(path))) return
+    setCategory("folders")
+    setFolderFilter(path)
+    // The search found the folder by its name; its files needn't match it.
+    setQuery("")
+    leaveDriveFolder()
+    showList("folders", path)
   }
 
   const openDriveFolder = (): void => {
@@ -1344,7 +1394,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       if (!request) return
       const applyRequest = () => {
         clearRequestedFilesNavigation()
-        showList()
+        showList(category(), null)
         if (request.view === "projects" || request.view === "recents") {
           setCategory(request.view)
           publishRoute(null, null, request.view)
@@ -1542,8 +1592,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       if (filePreviewRequest() || requestedFilesNavigation()) return
       const target = previewTarget()
       const owner = route.ownerAgentId || ALL_AGENT_ARTIFACTS_ID
+      const folder =
+        route.category === "folders" ? (route.folder ?? null) : null
       if (
         category() === route.category &&
+        ownFolder() === folder &&
         (route.artifactId
           ? target?.artifactId === route.artifactId &&
             target?.agentId === owner &&
@@ -1554,6 +1607,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       const applyRoute = () => {
         invalidateProjectOpen()
         if (route.category !== category()) leaveDriveFolder()
+        if (route.category === "folders" || ownFolder() !== null)
+          setFolderFilter(folder)
         setCategory(route.category)
         setSelectedArtifact(null)
         setPreviewTarget(
@@ -1950,15 +2005,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               folderArtifacts()
                 // A project's folders belong to its code, and bookmarks
                 // aren't files.
-                .filter(
-                  (artifact) =>
-                    !artifact.metadata?.projectDir &&
-                    artifactMatchesCategory(artifact, "all")
-                )
+                .filter(isLooseFile)
                 .map(fileFolder)
             ),
           ].sort((left, right) => left.localeCompare(right)),
         selectFolderFilter: setFolderFilter,
+        ownFolders,
+        ownFolder,
+        openOwnFolder,
         filtersActive,
         clearFilters,
         selectedArtifact,

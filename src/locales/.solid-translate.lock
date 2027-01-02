@@ -370,6 +370,26 @@
       "hash": "3f75927ebeed226c",
       "source": "To-do lists"
     },
+    "Your folders": {
+      "hash": "b1d778f9289fa40a",
+      "source": "Your folders"
+    },
+    "{{count}}+ files": {
+      "hash": "cd3d5af518aa022d",
+      "source": "{{count}}+ files"
+    },
+    "folders": {
+      "hash": "63b8533061410c19",
+      "source": "folders"
+    },
+    "Load more folders": {
+      "hash": "fcde700060e74e71",
+      "source": "Load more folders"
+    },
+    "Your folders could not be loaded": {
+      "hash": "4681a6eae1ade5b4",
+      "source": "Your folders could not be loaded"
+    },
     "Top level": {
       "hash": "f61dd2542ac99ed5",
       "source": "Top level"
