@@ -101529,6 +101529,18 @@
     "Keep working when someone deletes a message": {
       "hash": "8ad7fcdaebfe699a",
       "source": "Keep working when someone deletes a message"
+    },
+    "If someone deletes a chat while it’s open, your unsent message stays available to copy or dismiss. A notice explains what happened.": {
+      "hash": "4ef7ec15bcaccabc",
+      "source": "If someone deletes a chat while it’s open, your unsent message stays available to copy or dismiss. A notice explains what happened."
+    },
+    "Keep your message when someone deletes a chat": {
+      "hash": "1dddb49d6ae5e036",
+      "source": "Keep your message when someone deletes a chat"
+    },
+    "Recover unsent text from a deleted chat": {
+      "hash": "2a35b8df7a2d0bd0",
+      "source": "Recover unsent text from a deleted chat"
     }
   }
 }
