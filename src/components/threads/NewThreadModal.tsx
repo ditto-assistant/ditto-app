@@ -180,6 +180,12 @@ const isWriting = () => {
 const NAME_CLEARANCE_PX = 12
 const NAME_REVEAL_ENDS = ["pointerdown", "keydown", "wheel"] as const
 
+// Retry, chip removal and dialog dismissal can move focus while Enter is held.
+const preventRepeatedToggle = (event: KeyboardEvent) => {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 /** Edit agent before the agent has loaded (DITTO-5379). */
 function EditingLoadView(props: { load: EditingLoad }) {
   const t = useT()
@@ -229,6 +235,7 @@ function EditingLoadView(props: { load: EditingLoad }) {
             ref={(button) => {
               cancelButton = button
             }}
+            onKeyDown={preventRepeatedToggle}
             onClick={close}
           >
             <T>Cancel</T>
@@ -1662,12 +1669,6 @@ function ThreadEditor() {
         )
       }
     }
-  }
-
-  // Removing a chip or closing a dialog can return focus while Enter is held.
-  const preventRepeatedToggle = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && event.repeat && !isComposingKey(event))
-      event.preventDefault()
   }
 
   // A chip's Remove button leaves with its chip, so hand focus to the matching

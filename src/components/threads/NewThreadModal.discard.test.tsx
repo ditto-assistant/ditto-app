@@ -281,8 +281,17 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     )
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(retry).toHaveBeenCalledOnce()
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus()
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    const cancelButton = screen.getByRole("button", { name: "Cancel" })
+    expect(cancelButton).toHaveFocus()
+    const held = { key: "Enter", repeat: true, cancelable: true }
+    expect(fireEvent.keyDown(cancelButton, held)).toBe(false)
+    expect(
+      fireEvent.keyDown(cancelButton, { ...held, isComposing: true })
+    ).toBe(true)
+    expect(fireEvent.keyDown(cancelButton, { ...held, repeat: false })).toBe(
+      true
+    )
+    fireEvent.click(cancelButton)
     expect(cancel).toHaveBeenCalledOnce()
 
     setEditingLoad(null)
