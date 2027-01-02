@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A clearer Files experience",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid duplicate files on double-click",
+          "description": "Double-clicking to create a file now creates it only once."
+        },
+        {
+          "type": "improved",
+          "title": "See when folders are loading",
+          "description": "The Files view now shows a loading state while it loads folders, so you can tell when the list is still on its way."
+        }
+      ]
+    }
+  ]
+}

@@ -100937,6 +100937,38 @@
     "When you open the archived workflows list, Ditto now waits for the latest results and shows loading or error feedback instead of relying on an outdated list. Newly archived workflows also appear when your browser has an older copy of the list.": {
       "hash": "f798635f82f74526",
       "source": "When you open the archived workflows list, Ditto now waits for the latest results and shows loading or error feedback instead of relying on an outdated list. Newly archived workflows also appear when your browser has an older copy of the list."
+    },
+    "Accessible chat history search": {
+      "source": "Accessible chat history search",
+      "hash": "f878bcc3098b1764"
+    },
+    "Hear when search results are ready": {
+      "source": "Hear when search results are ready",
+      "hash": "1f18b74fca3c2eae"
+    },
+    "Screen readers now announce the number of chat history search results after the results finish loading, so you know when the count is up to date.": {
+      "source": "Screen readers now announce the number of chat history search results after the results finish loading, so you know when the count is up to date.",
+      "hash": "3a0723ebba6a8dfb"
+    },
+    "A clearer Files experience": {
+      "hash": "1870a72125560e9b",
+      "source": "A clearer Files experience"
+    },
+    "Avoid duplicate files on double-click": {
+      "hash": "61fdcb63ff5734e2",
+      "source": "Avoid duplicate files on double-click"
+    },
+    "Double-clicking to create a file now creates it only once.": {
+      "hash": "b9cc1c8aa6534edd",
+      "source": "Double-clicking to create a file now creates it only once."
+    },
+    "See when folders are loading": {
+      "hash": "e9fe609772e56e69",
+      "source": "See when folders are loading"
+    },
+    "The Files view now shows a loading state while it loads folders, so you can tell when the list is still on its way.": {
+      "hash": "c1719f0fb17f2bd8",
+      "source": "The Files view now shows a loading state while it loads folders, so you can tell when the list is still on its way."
     }
   }
 }

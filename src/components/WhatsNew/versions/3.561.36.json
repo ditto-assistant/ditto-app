@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Accessible chat history search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear when search results are ready",
+          "description": "Screen readers now announce the number of chat history search results after the results finish loading, so you know when the count is up to date."
+        }
+      ]
+    }
+  ]
+}
