@@ -2120,7 +2120,7 @@ button.connector-attachment-state {
 
 @media (max-width: 1023px) {
   .connector-composer {
-    padding: 6px 14px 0;
+    padding: 6px 13px 0;
     border-top: 1px solid var(--app-line);
     border-radius: 20px 20px 0 0;
     background: var(--app-surface);
@@ -2134,13 +2134,15 @@ button.connector-attachment-state {
 
   .connector-composer-attach,
   .connector-composer-send {
-    margin-bottom: 1px;
+    margin-bottom: 2px;
   }
 
+  /* As tall as Ditto's own message box, which takes this place when you
+     switch to asking Ditto privately. */
   .connector-composer-fieldwrap {
-    min-height: 50px;
+    min-height: 52px;
     border: 1px solid var(--app-line);
-    border-radius: 25px;
+    border-radius: 26px;
   }
 
   .connector-composer-fieldwrap:has(.connector-composer-field:focus-visible) {
@@ -2169,13 +2171,16 @@ button.connector-attachment-state {
   }
 
   .connector-composer-field {
-    min-height: 48px;
-    padding: 14px 16px 14px 10px;
+    min-height: 50px;
+    padding: 15px 16px 15px 10px;
     background: transparent;
   }
 
   .connector-composer-row {
     gap: 8px;
+    width: 100%;
+    max-width: var(--app-message-rail-max, 740px);
+    margin-inline: auto;
   }
 }
 

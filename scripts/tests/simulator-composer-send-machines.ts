@@ -17,8 +17,8 @@ import type { CDPSession, Page } from "playwright"
  * 2. Text came back after a clear. Gboard had a word open as a composition
  *    when Send cleared the field; it kept that word in its own buffer and
  *    committed it again seconds later. Two oracles:
- *    - mechanism: no script write to the textarea's value while the page has
- *      seen compositionstart without compositionend;
+ *    - mechanism: the app does not empty the field while the page has seen
+ *      compositionstart without compositionend;
  *    - symptom: the cleared field never regains text afterwards.
  *
  * The symptom oracle needs an IME on the other end, and CDP has none of its
@@ -91,8 +91,12 @@ const installProbe = (page: Page) =>
         },
       }
       window.__composerSendProbe = probe
+      // The composer is a rich text field (a contenteditable that also exposes
+      // `value`), so an app write shows up as a change to its contents.
       const isComposer = (node: unknown) =>
-        node instanceof HTMLTextAreaElement && node.matches(textareaSelector)
+        node instanceof HTMLElement && node.matches(textareaSelector)
+      const textOf = (node: HTMLElement) =>
+        (node as HTMLElement & { value: string }).value
       document.addEventListener(
         "compositionstart",
         (event) => {
@@ -119,40 +123,36 @@ const installProbe = (page: Page) =>
         },
         true
       )
-      // Every script write to a composer's value, with whether a composition
-      // was open from the page's point of view at that moment.
-      const descriptor = Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        "value"
-      )!
-      Object.defineProperty(HTMLTextAreaElement.prototype, "value", {
-        configurable: true,
-        enumerable: descriptor.enumerable,
-        get() {
-          return descriptor.get!.call(this)
-        },
-        set(value: string) {
-          if (isComposer(this)) {
-            probe.writes.push({
-              t: performance.now(),
-              value: String(value),
-              composing: probe.composing,
-            })
-          }
-          descriptor.set!.call(this, value)
-        },
+      // Every time the composer is emptied, with whether a composition was open
+      // from the page's point of view at that moment. The IME cases below never
+      // delete text themselves, so only the app empties the field.
+      let lastText = ""
+      new MutationObserver(() => {
+        const field = document.querySelector<HTMLElement>(textareaSelector)
+        if (!field) return
+        const value = textOf(field)
+        if (value === "" && lastText !== "")
+          probe.writes.push({
+            t: performance.now(),
+            value,
+            composing: probe.composing,
+          })
+        lastText = value
+      }).observe(document.body, {
+        characterData: true,
+        childList: true,
+        subtree: true,
       })
       const channel = new MessageChannel()
       channel.port1.onmessage = () => {
         const slot = document.querySelector<HTMLElement>(slotSelector)
-        const textarea =
-          document.querySelector<HTMLTextAreaElement>(textareaSelector)
+        const field = document.querySelector<HTMLElement>(textareaSelector)
         probe.frames.push({
           t: performance.now(),
           mode: slot?.getAttribute("data-composer-mode") ?? null,
           draft: slot?.getAttribute("data-composer-draft") ?? null,
           turn: slot?.getAttribute("data-composer-turn") ?? null,
-          value: textarea ? descriptor.get!.call(textarea) : null,
+          value: field ? textOf(field) : null,
         })
       }
       const tick = () => {
@@ -424,7 +424,7 @@ export async function runComposerSendMachines(
     )
   if (writesDuringComposition.length > 0)
     failures.push(
-      `${writesDuringComposition.length} script write(s) to the field while a composition was open: ${JSON.stringify(writesDuringComposition.map((write) => write.value))}`
+      `the app emptied the field ${writesDuringComposition.length} time(s) while a composition was open`
     )
   if (!imeField.cleared)
     failures.push("send with an open composition never cleared the field")
