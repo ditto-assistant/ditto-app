@@ -22531,7 +22531,7 @@
   "Tuning…": "调整中…",
   "turn {0}": "轮到 {0}",
   "Turn @{0} into a company": "将 @{0} 变成一家公司",
-  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.": "将 Markdown 技能转换为已保存的步骤，或转换为可在聊天中遵循的指南。若要将其保留为可重复使用的代理指令，请改为打开该 Ditto 的“技能”菜单。",
+  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead.": "将 Markdown 技能转换为已保存的步骤，或转换为可在聊天中遵循的指南。若要将其保留为可重复使用的代理指令，请改为打开该代理的“技能”菜单。",
   "Turn a pasted list into separate to-dos": "将粘贴的列表转换为单独的待办事项",
   "Turn a service off to take its tools away from Ditto.": "关闭服务即可从 Ditto 中移除其工具。",
   "Turn it back on in Settings → General → Appearance.": "请前往“设置”→“通用”→“外观”重新开启。",

@@ -22531,7 +22531,7 @@
   "Tuning…": "조정 중…",
   "turn {0}": "{0} 켜기",
   "Turn @{0} into a company": "@{0}을 회사로 전환",
-  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.": "Markdown 스킬을 저장된 단계 또는 채팅에서 따라 할 수 있는 가이드로 변환하세요. 재사용 가능한 에이전트 지침으로 유지하려면 대신 해당 Ditto의 Skills 메뉴를 여세요.",
+  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead.": "Markdown 스킬을 저장된 단계 또는 채팅에서 따라 할 수 있는 가이드로 변환하세요. 재사용 가능한 에이전트 지침으로 유지하려면 대신 해당 에이전트의 Skills 메뉴를 여세요.",
   "Turn a pasted list into separate to-dos": "붙여넣은 목록을 개별 할 일로 변환",
   "Turn a service off to take its tools away from Ditto.": "서비스를 끄면 해당 도구가 Ditto에서 제거됩니다.",
   "Turn it back on in Settings → General → Appearance.": "설정 → 일반 → 모양에서 다시 켜세요.",

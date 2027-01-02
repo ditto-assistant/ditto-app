@@ -22531,7 +22531,7 @@
   "Tuning…": "調整中…",
   "turn {0}": "{0}を回す",
   "Turn @{0} into a company": "@{0}を会社にする",
-  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.": "Markdownスキルを保存済みの手順や、チャットで従うガイドに変換できます。再利用可能なエージェント向けの指示として保持するには、代わりにそのDittoの「スキル」メニューを開いてください。",
+  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead.": "Markdownスキルを保存済みの手順や、チャットで従うガイドに変換できます。再利用可能なエージェント向けの指示として保持するには、代わりにそのエージェントの「スキル」メニューを開いてください。",
   "Turn a pasted list into separate to-dos": "貼り付けたリストを個別のToDoに変換する",
   "Turn a service off to take its tools away from Ditto.": "サービスをオフにすると、Ditto からそのツールが削除されます。",
   "Turn it back on in Settings → General → Appearance.": "設定 → 一般 → 外観で再びオンにしてください。",

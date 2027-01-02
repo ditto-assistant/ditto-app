@@ -243,6 +243,76 @@ describe("importing a skill", () => {
     expect(onOpen.mock.calls[1][0].runsInChat).toBe(true)
   })
 
+  // A press from the keyboard: the button has focus and the click has no
+  // pointer count (`detail` 0).
+  const pressKey = (name: string) => {
+    const button = screen.getByRole("button", { name })
+    button.focus()
+    expect(document.activeElement === button).toBe(true)
+    fireEvent.click(button, { detail: 0 })
+    flush()
+  }
+  const hasFocus = (element: HTMLElement) => document.activeElement === element
+
+  it("moves keyboard focus into the field on opening, and back on Cancel", () => {
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    pressKey("Import a skill")
+    expect(hasFocus(screen.getByLabelText("The skill"))).toBe(true)
+    pressKey("Cancel")
+    expect(
+      hasFocus(screen.getByRole("button", { name: "Import a skill" }))
+    ).toBe(true)
+  })
+
+  it("does not focus the field after a tap, which would open the keyboard", () => {
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Import a skill" }), {
+      detail: 1,
+    })
+    flush()
+    expect(hasFocus(screen.getByLabelText("The skill"))).toBe(false)
+  })
+
+  it("moves focus to Review it after an import, also a second one", async () => {
+    mocks.importSkill.mockResolvedValue({ ok: asWorkflow })
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    pressKey("Import a skill")
+    fireEvent.input(screen.getByLabelText("The skill"), {
+      target: { value: "# Weekly review" },
+    })
+    flush()
+    for (let i = 0; i < 2; i++) {
+      pressKey("Import")
+      await waitFor(() =>
+        expect(
+          hasFocus(screen.getByRole("button", { name: "Review it" }))
+        ).toBe(true)
+      )
+    }
+    expect(mocks.importSkill).toHaveBeenCalledTimes(2)
+  })
+
+  it("leaves focus alone when the person has moved on during an import", async () => {
+    let finish: (value: unknown) => void = () => {}
+    mocks.importSkill.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    pressKey("Import a skill")
+    fireEvent.input(screen.getByLabelText("The skill"), {
+      target: { value: "# Weekly review" },
+    })
+    flush()
+    pressKey("Import")
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    cancel.focus()
+    finish({ ok: asWorkflow })
+    await screen.findByRole("button", { name: "Review it" })
+    expect(hasFocus(cancel)).toBe(true)
+  })
+
   it("says why a skill became a guide, with no gains claimed", async () => {
     mocks.importSkill.mockResolvedValue({ ok: asGuide })
     render(() => <SkillImportPanel onOpen={() => {}} />)
