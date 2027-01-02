@@ -35338,9 +35338,9 @@
       "hash": "819d1063818d0651",
       "source": "Try another name or clear your search."
     },
-    "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.": {
-      "hash": "81630e302d012026",
-      "source": "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead."
+    "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead.": {
+      "hash": "691eac9de51ae7ce",
+      "source": "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead."
     },
     "Unable to change the subscription": {
       "hash": "c4baa965a143f3cc",

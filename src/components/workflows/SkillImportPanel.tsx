@@ -1,9 +1,21 @@
-import { type Component, createSignal, For, onCleanup, Show } from "solid-js"
+import {
+  type Component,
+  createSignal,
+  flush,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { importSkill, MAX_SKILL_BYTES, type SkillImport } from "@/api/recipes"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import {
+  ignoreHeldEnter,
+  isFocusDropped,
+  moveFocusFromPressed,
+} from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
 import { type GainLine, gainLines, skillImportSeed } from "./skillImport"
 import type { SkillImportSeed } from "./skillImport"
@@ -42,6 +54,10 @@ export const SkillImportPanel: Component<{
   const [tooBig, setTooBig] = createSignal(false)
   const [result, setResult] = createSignal<SkillImport | null>(null)
   let fileInput: HTMLInputElement | undefined
+  let openButton: HTMLButtonElement | undefined
+  let skillField: HTMLTextAreaElement | undefined
+  let importButton: HTMLButtonElement | undefined
+  let reviewButton: HTMLButtonElement | undefined
 
   // Which import is the current one. Cancelling, or starting another, moves
   // it on, so an answer that arrives late for an earlier one is dropped.
@@ -105,7 +121,13 @@ export const SkillImportPanel: Component<{
       })
       return
     }
+    // The result replaces the Import button that was pressed, and its next
+    // step can be below the visible part of the page. Someone who has moved on
+    // to another control meanwhile stays there.
+    const waiting = document.activeElement === importButton || isFocusDropped()
     setResult(res.ok)
+    flush()
+    if (waiting) reviewButton?.focus()
   }
 
   const asASkill = () =>
@@ -161,7 +183,11 @@ export const SkillImportPanel: Component<{
   }
 
   return (
-    <section class={cn(cardBox, "flex flex-col gap-3")} data-skill-import>
+    <section
+      class={cn(cardBox, "flex flex-col gap-3")}
+      data-skill-import
+      onKeyDown={ignoreHeldEnter}
+    >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <h4 class={sectionHeading}>
@@ -170,13 +196,20 @@ export const SkillImportPanel: Component<{
           <p class={cn("mt-1", helperText)}>
             <T>
               Turn a Markdown skill into saved steps, or a guide followed in
-              chat. To keep it as reusable agent instructions, open that Ditto’s
-              Skills menu instead.
+              chat. To keep it as reusable instructions for an agent, open that
+              agent’s Skills menu instead.
             </T>
           </p>
         </div>
         <Show when={!open()}>
-          <SecondaryAction onClick={() => setOpen(true)}>
+          <SecondaryAction
+            ref={(el: HTMLButtonElement) => (openButton = el)}
+            onClick={(event) => {
+              setOpen(true)
+              flush()
+              moveFocusFromPressed(event, { field: skillField })
+            }}
+          >
             <T>Import a skill</T>
           </SecondaryAction>
         </Show>
@@ -188,6 +221,7 @@ export const SkillImportPanel: Component<{
             <T>The skill</T>
           </span>
           <textarea
+            ref={(el) => (skillField = el)}
             class="min-h-32 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
             placeholder={t(
               msg("Paste the contents of the skill's SKILL.md here")
@@ -218,6 +252,7 @@ export const SkillImportPanel: Component<{
               it" is the next step and importing again is the quiet one. */}
           <Dynamic
             component={result() ? SecondaryAction : PrimaryAction}
+            ref={(el: HTMLButtonElement) => (importButton = el)}
             onClick={run}
             disabled={busy() || !text().trim() || tooBig()}
           >
@@ -229,12 +264,14 @@ export const SkillImportPanel: Component<{
             <T>Choose a file</T>
           </SecondaryAction>
           <TextAction
-            onClick={() => {
+            onClick={(event) => {
               // Also gives up an import still on its way.
               supersede()
               setBusy(false)
               setOpen(false)
               setResult(null)
+              flush()
+              moveFocusFromPressed(event, { control: openButton })
             }}
           >
             <T>Cancel</T>
@@ -294,6 +331,7 @@ export const SkillImportPanel: Component<{
               </Show>
               <ActionRow>
                 <PrimaryAction
+                  ref={(el: HTMLButtonElement) => (reviewButton = el)}
                   onClick={() => props.onOpen(skillImportSeed(res(), res().as))}
                 >
                   <T>Review it</T>

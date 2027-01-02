@@ -22557,7 +22557,7 @@
   "Tuning…": "Ottimizzazione…",
   "turn {0}": "turno {0}",
   "Turn @{0} into a company": "Trasforma @{0} in un'azienda",
-  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.": "Trasforma una skill Markdown in passaggi salvati o in una guida da seguire nella chat. Per mantenerla come istruzioni riutilizzabili per l'agente, apri invece il menu Skill di quel Ditto.",
+  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead.": "Trasforma una skill Markdown in passaggi salvati o in una guida da seguire nella chat. Per mantenerla come istruzioni riutilizzabili per l'agente, apri invece il menu Skill di quell'agente.",
   "Turn a pasted list into separate to-dos": "Trasforma un elenco incollato in attività separate",
   "Turn a service off to take its tools away from Ditto.": "Disattiva un servizio per rimuovere i relativi strumenti da Ditto.",
   "Turn it back on in Settings → General → Appearance.": "Riattivalo in Impostazioni → Generali → Aspetto.",

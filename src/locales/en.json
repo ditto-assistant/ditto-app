@@ -22557,7 +22557,7 @@
   "Tuning…": "Tuning…",
   "turn {0}": "turn {0}",
   "Turn @{0} into a company": "Turn @{0} into a company",
-  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.": "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.",
+  "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead.": "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable instructions for an agent, open that agent’s Skills menu instead.",
   "Turn a pasted list into separate to-dos": "Turn a pasted list into separate to-dos",
   "Turn a service off to take its tools away from Ditto.": "Turn a service off to take its tools away from Ditto.",
   "Turn it back on in Settings → General → Appearance.": "Turn it back on in Settings → General → Appearance.",
