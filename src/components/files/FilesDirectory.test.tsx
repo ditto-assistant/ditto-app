@@ -190,6 +190,7 @@ vi.mock("@/i18n", async (importOriginal) => ({
 // The Library Folders tab reads the graph list for its Memories card.
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
+    activeWorkspace: () => undefined,
     workspaces: () => [],
     isPending: () => false,
   }),

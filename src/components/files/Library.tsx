@@ -71,7 +71,10 @@ import {
   requestSettings,
   requestThread,
 } from "@/hooks/useHomeScreen"
-import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
+import {
+  useWorkspaceDirectory,
+  workspaceLabel,
+} from "@/hooks/useWorkspaceDirectory"
 import { msg, Plural, useT } from "@/i18n"
 import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -182,7 +185,10 @@ export default function Library(props: {
     >
       {props.returnToTasks}
       <header class="library-header">
-        <PageHeading id="v2-library-title">{t(msg("Library"))}</PageHeading>
+        <div class="library-title">
+          <PageHeading id="v2-library-title">{t(msg("Library"))}</PageHeading>
+          <LibrarySpaceName />
+        </div>
         <div class="library-toolbar">
           <LibrarySearch
             inputRef={(element) => {
@@ -264,6 +270,32 @@ export default function Library(props: {
         </Switch>
       </div>
     </section>
+  )
+}
+
+/**
+ * Whose files these are, for when the sidebar that names the Space is folded
+ * or off screen, as on a phone (DITTO-3242). With a single Space there is
+ * nothing to mix up, so nothing is shown.
+ */
+export function LibrarySpaceName() {
+  const t = useT()
+  const workspaces = useWorkspaceDirectory()
+  const name = () => {
+    const space = workspaces.activeWorkspace()
+    if (!space || workspaces.workspaces().length < 2) return undefined
+    return space.isMain ? t(msg("Personal Space")) : workspaceLabel(space)
+  }
+  return (
+    <Show when={name()}>
+      {(label) => (
+        <p class="library-space" title={label()}>
+          <BrandIcon name="memory-dropdown" />
+          <span class="sr-only">{t(msg("Space"))}: </span>
+          <span class="library-space-name">{label()}</span>
+        </p>
+      )}
+    </Show>
   )
 }
 

@@ -38,6 +38,36 @@
   letter-spacing: -0.01em;
   line-height: 1.15;
 }
+.library-title {
+  min-width: 0;
+}
+.library-space {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 4px 0 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.library-space > svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+.library-space-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The open desktop sidebar already names the Space. */
+@media (min-width: 1024px) {
+  .product-shell:not(.is-desktop-rail-only) .library-space {
+    display: none;
+  }
+}
 .library-toolbar {
   display: flex;
   align-items: center;
@@ -1040,8 +1070,27 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  .library-title,
   .library-toolbar {
     display: contents;
+  }
+  /* A line of its own above the search row. */
+  .library-space {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .library-header:has(.library-space) {
+    grid-template-areas:
+      "space space space space"
+      "search search search search"
+      "new filter view settings";
+  }
+  .library-header:has(.library-space):has(.library-trash-trigger) {
+    grid-template-areas:
+      "space space space space"
+      "search search search trash"
+      "new filter view settings";
   }
   .library-search {
     grid-area: search;
