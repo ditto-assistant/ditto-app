@@ -100761,6 +100761,30 @@
     "Keep to-do cards steady": {
       "hash": "545adeda2f0962d5",
       "source": "Keep to-do cards steady"
+    },
+    "Open chat menus with your keyboard": {
+      "source": "Open chat menus with your keyboard",
+      "hash": "63a21362f683af1b"
+    },
+    "Open Recent and All chats menus with Shift+F10": {
+      "source": "Open Recent and All chats menus with Shift+F10",
+      "hash": "748e7e68ef8cad38"
+    },
+    "You can now press Shift+F10 to open the menus for Recent and All chats, making these sidebar actions available from the keyboard.": {
+      "source": "You can now press Shift+F10 to open the menus for Recent and All chats, making these sidebar actions available from the keyboard.",
+      "hash": "ab233556784dfe0d"
+    },
+    "Renamed files update instantly": {
+      "hash": "3288fbfcdcaec996",
+      "source": "Renamed files update instantly"
+    },
+    "See file renames right away": {
+      "hash": "6a730679fbcbb7bb",
+      "source": "See file renames right away"
+    },
+    "The Library now shows a file's new name as soon as you rename it, including when you use Smart name. Focus also moves to the renamed file if its new sort position changes while the dialog closes.": {
+      "hash": "1eea82373adaaa91",
+      "source": "The Library now shows a file's new name as soon as you rename it, including when you use Smart name. Focus also moves to the renamed file if its new sort position changes while the dialog closes."
     }
   }
 }

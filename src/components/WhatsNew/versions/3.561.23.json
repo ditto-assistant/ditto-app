@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open chat menus with your keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open Recent and All chats menus with Shift+F10",
+          "description": "You can now press Shift+F10 to open the menus for Recent and All chats, making these sidebar actions available from the keyboard."
+        }
+      ]
+    }
+  ]
+}
