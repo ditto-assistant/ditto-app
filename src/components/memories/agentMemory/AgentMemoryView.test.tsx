@@ -88,6 +88,7 @@ const mountView = (name = "Planner") =>
       agentId="agent 1"
       name={name}
       color="#5CE1E6"
+      onToggleExpanded={() => {}}
       onBack={onBack}
       onClose={() => {}}
     />
@@ -164,6 +165,23 @@ describe("AgentMemoryView", () => {
       expect(urls).toEqual([])
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it("ignores held Enter on expand, topic and memory toggles", async () => {
+    mountView()
+    fireEvent.click(await screen.findByRole("button", { name: /^Solar, 61/ }))
+    const summary = (await screen.findByText("Panel count")).closest("summary")!
+    const topic = screen.getByRole("button", { name: "Tariffs, 3 memories" })
+    const expand = screen.getByRole("button", { name: "Expand" })
+    const held = { key: "Enter", repeat: true }
+    for (const toggle of [expand, topic, summary]) {
+      expect.soft(fireEvent.keyDown(toggle, held)).toBe(false)
+      expect(fireEvent.keyDown(toggle, { ...held, isComposing: true })).toBe(
+        true
+      )
+      expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(toggle, { key: " " })).toBe(true)
     }
   })
 
