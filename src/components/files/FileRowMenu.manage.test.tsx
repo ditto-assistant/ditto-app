@@ -266,6 +266,25 @@ describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
     expect(mocks.error).not.toHaveBeenCalled()
   })
 
+  it("says only that the name is taken (DITTO-5345)", async () => {
+    mocks.rename.mockRejectedValue(
+      new DittoHTTPError(409, "taken", {
+        cause: { code: "artifact_path_taken" },
+      })
+    )
+    renderRows([file("notes")])
+    await choose("notes.txt", "Rename")
+    const field = await inDialog("textbox", "File name")
+    await fireEvent.input(field, { target: { value: "ideas.txt" } })
+    await fireEvent.click(await inDialog("button", "Rename"))
+
+    expect(
+      (await screen.findByRole("alert", { hidden: true })).textContent
+    ).toBe(
+      "A file with this name already exists. Choose another name and try again."
+    )
+  })
+
   describe("without a connection (DITTO-5306)", () => {
     // Offline, a mutation waits for the connection unless told otherwise.
     beforeEach(() => onlineManager.setOnline(false))

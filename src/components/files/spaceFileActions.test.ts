@@ -5,6 +5,7 @@ import {
   copyFieldValue,
   copyPath,
   filePathProblem,
+  freeCopyNumber,
   movedFile,
   moveFieldValue,
   nameExtension,
@@ -61,16 +62,34 @@ describe("Library file actions", () => {
     ],
   ])("suggests a copy of %s by its shown name", (path, title, shown, saved) => {
     const file = stored(path, title)
-    expect(copyFieldValue(file, true)).toBe(shown)
+    expect(copyFieldValue(file, 1)).toBe(shown)
     expect(copiedFile(file, shown)).toEqual({
       path: saved,
       title: shown.split("/").pop(),
     })
     // Into another Space it keeps both its name and its path.
-    expect(copiedFile(file, copyFieldValue(file, false))).toEqual({
+    expect(copiedFile(file, copyFieldValue(file, 0), 0)).toEqual({
       path,
       title,
     })
+  })
+  it("numbers a copy when its name is taken (DITTO-5345)", async () => {
+    const file = stored("Docs/notes.txt.md", "notes.txt")
+    const taken = new Set([file.path, "Docs/notes copy.txt.md"])
+    const isTaken = async (path: string) => taken.has(path)
+    expect(await freeCopyNumber(file, 1, isTaken)).toBe(2)
+    expect(copyFieldValue(file, 2)).toBe("Docs/notes copy 2.txt")
+    expect(copiedFile(file, "Docs/notes copy 2.txt", 2)).toEqual({
+      path: "Docs/notes copy 2.txt.md",
+      title: "notes copy 2.txt",
+    })
+    taken.add("Docs/notes copy 2.txt.md")
+    expect(await freeCopyNumber(file, 1, isTaken)).toBe(3)
+    // Another Space keeps the name itself when it is free there.
+    expect(await freeCopyNumber(file, 0, async () => false)).toBe(0)
+    expect(await freeCopyNumber(file, 0, isTaken)).toBe(3)
+    // With every name taken, the first one stays for the person to change.
+    expect(await freeCopyNumber(file, 1, async () => true)).toBe(1)
   })
   it("saves a typed copy name as the title and keeps the stored type", () => {
     const text = stored("Docs/notes.txt.md", "notes.txt")
@@ -119,9 +138,9 @@ describe("Library file actions", () => {
   })
   it("keeps a title with a slash when copying to another Space", () => {
     const file = stored("Docs/Notes 12-31.md", "Notes 12/31")
-    const value = copyFieldValue(file, false)
+    const value = copyFieldValue(file, 0)
     expect(value).toBe("Docs/Notes 12-31.md")
-    expect(copiedFile(file, value)).toEqual({
+    expect(copiedFile(file, value, 0)).toEqual({
       path: "Docs/Notes 12-31.md",
       title: "Notes 12/31",
     })
