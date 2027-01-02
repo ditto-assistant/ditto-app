@@ -3,8 +3,8 @@ import { Component, createMemo, For, Show } from "solid-js"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
-import { isWorkflowOwnedByAgent } from "./agentOwnedWorkflows"
 import { openWorkflowTarget } from "./workflowNavigation"
+import { isWorkflowOwnedByAgent } from "./workflowOwner"
 
 /**
  * Compact "Owned workflows" list rendered inside an agent's drill-in panel in

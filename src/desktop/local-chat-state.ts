@@ -18,7 +18,7 @@ import {
   type LocalStatus,
 } from "./local-chat-model"
 import { observeDiscordHealth } from "./discord-health"
-import { touchLocalChatForSync } from "./chat-sync"
+import { touchLocalChatForSync } from "./chat-sync-touch"
 export { isLocalSessionID, localServiceName, localServices }
 export const bridge = () =>
   window.dittoDesktop?.channels as DesktopChannelBridge
