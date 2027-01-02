@@ -211,10 +211,10 @@ export default function WebPushNotificationsController() {
  * which leaves the first screen to it.
  */
 export function WebPushLaunchTap() {
-  const { handleNotificationTap } = useNotificationTapRouter()
+  const { openNotificationById } = useNotificationTapRouter()
   onSettled(() => {
-    const tap = takeWebPushLaunchTap()
-    if (tap) handleNotificationTap(tap)
+    const id = takeWebPushLaunchTap()
+    if (id) openNotificationById(id)
   })
   return null
 }

@@ -465,15 +465,11 @@ describe("Settings is one history entry", () => {
 })
 
 it("lets a tapped web push route a cold launch and keeps the tap out of the URL", async () => {
-  const tap = { id: "n-1", data: { type: "friend_request" } }
   // In the app the tap routes on mount, before auth settles and the startup
   // path is hydrated; that hydration must not put the launch surface back.
   authLoading.set(true)
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  mount(
-    `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`,
-    true
-  )
+  mount(`/?${WEB_PUSH_CLICK_PARAM}=n-1`, true)
   expect(window.location.search).toBe("")
   expect(mainSurface()).toBe("friends")
   authLoading.set(false)

@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { safeNotificationHref } from "@/lib/nativeNotificationNavigation"
 
 /**
  * Internal notifications. The realtime
@@ -147,7 +148,7 @@ export function normalizeInboxRow(row: InboxRow): FileNotification {
     actorName: str("actorName"),
     title: row.title,
     body: row.body,
-    href: str("href"),
+    href: safeNotificationHref(meta.href),
     severity:
       severity === "warning" || severity === "critical" ? severity : "info",
     // A file-share row carries the artifact in resourceId; keeping artifactId

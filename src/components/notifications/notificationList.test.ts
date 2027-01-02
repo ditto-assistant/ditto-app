@@ -1015,6 +1015,18 @@ describe("notificationList — parked workflow runs", () => {
     )
   })
 
+  it.each([
+    "javascript:void(0)",
+    "data:text/html,x",
+    "https://example.com/",
+    "//example.com/",
+  ])("keeps the alert but not its link to %s", (href) => {
+    setNotificationScope("user-1")
+    ingestSocketNotification(parked({ href }))
+    expect(notificationList()).toHaveLength(1)
+    expect(notificationList()[0].href).toBeUndefined()
+  })
+
   // The server sends refId; the ingest previously read only refID, so every
   // server notification fell through to keying on its TITLE.
   it("keys on the server refId so repeated alerts about one run replace each other", () => {
