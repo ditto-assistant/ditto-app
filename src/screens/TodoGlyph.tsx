@@ -60,6 +60,8 @@ export function TodoAction(props: {
   onClick: () => void
   expanded?: boolean
   disabled?: boolean
+  /** Under way: looks disabled but keeps focus. The caller ignores presses. */
+  busy?: boolean
   ref?: (el: HTMLElement) => void
 }) {
   return (
@@ -76,11 +78,12 @@ export function TodoAction(props: {
               : "false"
         }
         disabled={props.disabled}
+        aria-disabled={props.busy ? "true" : undefined}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault()
         }}
         onClick={props.onClick}
-        class="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:opacity-50 sm:size-9"
+        class="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-50 sm:size-9"
       >
         <TodoGlyph name={props.icon} />
       </TooltipTrigger>

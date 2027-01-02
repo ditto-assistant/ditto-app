@@ -4,6 +4,7 @@ import {
   createContext,
   createMemo,
   createSignal,
+  flush,
   onCleanup,
   Show,
   useContext,
@@ -102,6 +103,11 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     opener: HTMLElement | null
     resolve?: (confirmed: boolean) => void
     presented?: boolean
+    /**
+     * Its answer is being carried out. A plain field, because a second click
+     * can land before `pendingAction` is readable.
+     */
+    settling?: boolean
   }
   const requests: Request[] = []
   let activeRequest: Request | undefined
@@ -139,7 +145,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
       if (
         activeRequest &&
         !activeRequest.presented &&
-        !pending() &&
+        !activeRequest.settling &&
         closeTimer === undefined
       ) {
         if (pendingOpenFrame !== undefined) {
@@ -187,18 +193,23 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
 
   const settle = async (confirmed: boolean) => {
     const request = activeRequest
-    if (!request || pending() || closeTimer !== undefined) return
+    if (!request || request.settling || closeTimer !== undefined) return
+    request.settling = true
     // Keep keyboard focus inside the decision while its controls are disabled
     // and the unavailable close action is removed.
     dialogContent?.focus({ preventScroll: true })
     setPendingAction(confirmed ? "confirm" : "cancel")
     setError("")
+    // Show it now: what is written along with a mutation's start stays off the
+    // page until the mutation ends (DITTO-5396).
+    flush()
     try {
       await (confirmed
         ? request.config.onConfirm?.()
         : request.config.onCancel?.())
       finish(request, confirmed)
     } catch (failure) {
+      request.settling = false
       if (disposed || activeRequest !== request) return
       setPendingAction(null)
       setError(

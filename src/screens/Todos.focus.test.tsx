@@ -24,11 +24,13 @@ type Row = {
   position: number
   key?: string
   projectKey?: string
+  links?: { id: string; url: string; provider: string }[]
 }
 const server = vi.hoisted(() => ({
   rows: [] as Row[],
   fail: false,
   patches: [] as (string | undefined)[],
+  deletes: [] as string[],
   // Holds writes until released, to look at the page while one is pending.
   gate: undefined as Promise<void> | undefined,
 }))
@@ -42,6 +44,7 @@ vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
   ) => {
     const method = init?.method ?? "GET"
     const id = /todos\/([^/?]+)/.exec(url)?.[1]
+    if (method === "DELETE") server.deletes.push(url)
     if (method !== "GET") {
       await server.gate
       if (server.fail) throw new Error("refused")
@@ -50,6 +53,14 @@ vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
     if (method === "GET" && id)
       return schema.parse(server.rows.find((row) => row.key === id))
     if (method === "GET") return schema.parse({ items: server.rows })
+    const linkId = /links\/([^/?]+)/.exec(url)?.[1]
+    if (method === "DELETE" && linkId) {
+      server.rows = server.rows.map((row) => ({
+        ...row,
+        links: row.links?.filter((link) => link.id !== linkId),
+      }))
+      return schema.parse({})
+    }
     if (method === "DELETE") {
       server.rows = server.rows.filter((row) => row.id !== id)
       return schema.parse({})
@@ -156,6 +167,7 @@ beforeEach(async () => {
   flush()
   server.fail = false
   server.patches = []
+  server.deletes = []
   server.gate = undefined
   server.rows = [
     { id: "a", title: "Alpha", status: "open", position: 0 },
@@ -565,6 +577,69 @@ it("finds a to-do by its words in any order", async () => {
   expect(screen.queryByText("Bravo")).toBeNull()
   type(search, "alpha 0102")
   expect(screen.queryByText("QA test 0101 alpha")).toBeNull()
+})
+
+it("deletes once when Delete is double-clicked, and shows it is working (DITTO-5396)", async () => {
+  press("button", "Details for Alpha")
+  press("button", "Delete Alpha")
+  const confirm = await screen.findByRole("button", { name: "Delete" })
+  const release = holdWrites()
+  // Both clicks land before the page has had a turn to update.
+  fireEvent.click(confirm)
+  fireEvent.click(confirm)
+  const dialog = screen.getByRole("dialog")
+  expect(
+    within(dialog).getByRole("button", { name: "Deleting…" })
+  ).toBeDisabled()
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled()
+  release()
+  await waitFor(() => expect(screen.queryByText("Alpha")).toBeNull())
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(server.deletes).toEqual(["/api/v5/todos/a"])
+  expect(notifyError).not.toHaveBeenCalled()
+})
+
+const removeLink = { name: "Remove link example.com" }
+const openLinkedCard = async () => {
+  cleanup()
+  server.rows[0].links = [
+    { id: "l1", url: "https://example.com", provider: "web" },
+  ]
+  await show()
+  press("button", "Details for Alpha")
+  const remove = screen.getByRole("button", removeLink)
+  remove.focus()
+  return remove
+}
+
+it("removes a link once when its X is double-clicked, and fades it at once (DITTO-5397)", async () => {
+  const remove = await openLinkedCard()
+  const release = holdWrites()
+  fireEvent.click(remove)
+  fireEvent.click(remove)
+  expect(remove).toHaveAttribute("aria-disabled", "true")
+  expect(remove).toHaveFocus()
+  release()
+  await waitFor(() =>
+    expect(screen.queryByRole("button", removeLink)).toBeNull()
+  )
+  await waitFor(() => expect(focusedName()).toBe("Add link to Alpha"))
+  expect(server.deletes).toEqual(["/api/v5/todos/a/links/l1"])
+  expect(notifyError).not.toHaveBeenCalled()
+})
+
+it("can remove a link again after a failure", async () => {
+  const remove = await openLinkedCard()
+  server.fail = true
+  fireEvent.click(remove)
+  await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(remove).not.toHaveAttribute("aria-disabled"))
+  expect(remove).toHaveFocus()
+  server.fail = false
+  fireEvent.click(remove)
+  await waitFor(() =>
+    expect(screen.queryByRole("button", removeLink)).toBeNull()
+  )
 })
 
 it("shortens a long title on its card and in the delete dialog", async () => {
