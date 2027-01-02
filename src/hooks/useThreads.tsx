@@ -252,6 +252,11 @@ interface ThreadContextType {
     kgID: string,
     uid: string
   ) => Promise<void>
+  /**
+   * The agent without the unread replies of the chat open in this tab. Returns
+   * `agent` itself when its open chat adds nothing, or when that isn't known.
+   */
+  withoutOpenChatUnread: (agent: ChatAgent) => ChatAgent
   /** Whether message activity landed after this device last viewed the chat. */
   isThreadUnread: (session: Session) => boolean
   /** Legacy compatibility; selected-content-success ack is preferred. */
@@ -1980,6 +1985,53 @@ export function ThreadProvider(props: {
     !isSearchCardSession(session) &&
     (!!session.unread || (session.unreadMessages ?? 0) > 0)
 
+  // A reply in the open chat is on screen, but the server counts it as unread
+  // until this tab has acknowledged it, and the agent's refreshed row can land
+  // first: an unread "1" then flashed on the chat being read (DITTO-5378).
+  // Count only the agent's other chats instead. The unread lane names them, so
+  // this needs no guess about which refresh arrived first. Without the whole
+  // lane the agent's own count stands.
+  const withoutOpenChatUnread = (agent: ChatAgent): ChatAgent => {
+    if (!agent.unreadMessages && !agent.unreadChats) return agent
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    void sidebarCacheVersion()
+    void unreadQuery.dataUpdatedAt
+    if (!uid || kgID === undefined || !documentVisible()) return agent
+    const sessionId = selectedSessionId()
+    // The open main chat can go by "main" as well as by its thread's id.
+    const ownMain = (id: string) =>
+      id === agent.mainThreadId ||
+      (agent.kind === "main" && id === MAIN_SESSION_ID)
+    const mainIsOpen = ownMain(sessionId)
+    const open = cachedSessionById(sessionId)
+    if (!mainIsOpen && (!open || sessionAgentId(open) !== agent.id))
+      return agent
+    const lane = unreadLane(kgID, uid)
+    if (!lane || lane.pages.at(-1)?.nextCursor) return agent
+    const others = dedupeSessions(
+      lane.pages.flatMap((page) => page.items)
+    ).filter(
+      (session) =>
+        session.id !== sessionId &&
+        (ownMain(session.id)
+          ? !mainIsOpen
+          : sessionAgentId(session) === agent.id)
+    )
+    const unreadChats = Math.min(agent.unreadChats ?? 0, others.length)
+    const unreadMessages = Math.min(
+      agent.unreadMessages ?? 0,
+      others.reduce(
+        (total, session) => total + Math.max(1, session.unreadMessages ?? 0),
+        0
+      )
+    )
+    return unreadChats === (agent.unreadChats ?? 0) &&
+      unreadMessages === (agent.unreadMessages ?? 0)
+      ? agent
+      : { ...agent, unreadChats, unreadMessages }
+  }
+
   // Reconcile a cached open row whose read state is stale — either because a
   // background event landed while viewing another chat, or because the agent
   // directory refreshed with unread activity ahead of a 5-minute lane/selected
@@ -2658,6 +2710,7 @@ export function ThreadProvider(props: {
         selectedReadState,
         acknowledgeSelectedThreadRead,
         refreshSelectedThreadMetadata,
+        withoutOpenChatUnread,
         isThreadUnread,
         markThreadRead,
         markSidebarThreadRead,

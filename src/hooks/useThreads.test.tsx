@@ -21,6 +21,7 @@ import {
   SharedAgentSummarySchema,
 } from "@/api/agentShares"
 import { DittoBackendError, DittoHTTPError } from "@/types/errors"
+import type { ChatAgent } from "@/api/chatAgents"
 import RemoteSessions from "@/components/shell/RemoteSessions"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import {
@@ -2575,6 +2576,122 @@ describe("ThreadProvider", () => {
       expect(session?.unread).toBe(false)
       flush()
       expect(session?.unreadMessages).toBe(0)
+    })
+  })
+
+  describe("unread replies of the open chat (DITTO-5378)", () => {
+    const agent = {
+      id: "agent-1",
+      kind: "chat",
+      name: "Scout",
+      mainThreadId: "thread-1",
+      unreadChats: 1,
+      unreadMessages: 1,
+    } as ChatAgent
+    const mainAgent = {
+      ...agent,
+      id: "main",
+      kind: "main",
+      mainThreadId: "main-row",
+    } as ChatAgent
+    const unreadRow = (
+      id: string,
+      agentId: string,
+      unreadMessages = 1
+    ): Session => ({
+      ...makeSession(id),
+      agentId,
+      unread: true,
+      unreadMessages,
+    })
+    const open = (
+      threadId: string | null,
+      unread: Session[] | null,
+      nextCursor = ""
+    ) => {
+      queryClient.setQueryData(recentKey(), {
+        pages: [
+          sidebarListResponse([
+            { ...makeSession("thread-1"), agentId: "agent-1" },
+            { ...makeSession("side-1"), agentId: "agent-1" },
+            { ...makeSession("thread-2"), agentId: "agent-2" },
+          ]),
+        ],
+        pageParams: [""],
+      })
+      if (unread) {
+        queryClient.setQueryData(unreadKey(), {
+          pages: [sidebarUnreadResponse(unread, nextCursor)],
+          pageParams: [""],
+        })
+      } else {
+        threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+          () => new Promise(() => {})
+        )
+      }
+      const threads = renderThreadProvider()
+      if (threadId) threads().setActiveThreadId(threadId)
+      flush()
+      return (row: ChatAgent = agent) => {
+        const shown = threads().withoutOpenChatUnread(row)
+        return [shown.unreadChats, shown.unreadMessages]
+      }
+    }
+
+    it("leaves out a reply in the open chat before any refresh names it", () => {
+      // The agent's row landed first: the unread lane is still empty.
+      expect(open("thread-1", [])()).toEqual([0, 0])
+    })
+
+    it("leaves out a reply in the open chat once the unread lane names it", () => {
+      expect(open("thread-1", [unreadRow("thread-1", "agent-1")])()).toEqual([
+        0, 0,
+      ])
+    })
+
+    it("keeps the agent's unread replies in its other chats", () => {
+      const shown = open("thread-1", [
+        unreadRow("thread-1", "agent-1"),
+        unreadRow("side-1", "agent-1", 2),
+        unreadRow("thread-2", "agent-2", 5),
+      ])
+      expect(
+        shown({ ...agent, unreadChats: 2, unreadMessages: 3 } as ChatAgent)
+      ).toEqual([1, 2])
+    })
+
+    it("counts the agent's main chat while one of its other chats is open", () => {
+      const shown = open("side-1", [unreadRow("thread-1", "agent-1")])
+      expect(shown()).toEqual([1, 1])
+    })
+
+    it("keeps the unread replies of an agent whose chat isn't open", () => {
+      expect(open("thread-2", [])()).toEqual([1, 1])
+      cleanup()
+      expect(open(null, [])()).toEqual([1, 1])
+    })
+
+    it("knows Ditto's open chat by either of its names", () => {
+      const shown = open(null, [unreadRow("main-row", "main")])
+      expect(shown(mainAgent)).toEqual([0, 0])
+    })
+
+    it("keeps the count while the tab is hidden", () => {
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden")
+      try {
+        expect(open("thread-1", [])()).toEqual([1, 1])
+      } finally {
+        visibility.mockRestore()
+      }
+    })
+
+    it("keeps the count when the unread chats aren't all known", () => {
+      expect(open("thread-1", null)()).toEqual([1, 1])
+      cleanup()
+      queryClient.clear()
+      expect(open("thread-1", [], "more")()).toEqual([1, 1])
     })
   })
 

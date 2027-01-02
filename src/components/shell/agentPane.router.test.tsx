@@ -2,6 +2,10 @@ import { cleanup, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
+import { showCards, showChat } from "@/components/files/cardSurfaceState"
+import { setMainSurface } from "@/hooks/useHomeScreen"
+import { setMobileHomeOpen } from "@/lib/mobileHomeHistory"
+import { flush } from "solid-js"
 import { useAgentPaneDirectory } from "./agentPane"
 
 const mocks = vi.hoisted(() => ({
@@ -43,6 +47,8 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     sessions: () => mocks.sessions,
     activeThreadId: () => null,
+    withoutOpenChatUnread: (row: ChatAgent) =>
+      row.id === "open" ? { ...row, unreadMessages: 0 } : row,
     sidebarCounts: () => ({
       total: 0,
       pinnedTotal: 0,
@@ -80,6 +86,12 @@ function Harness() {
           .map((a) => a.id)
           .join(",")}
       </div>
+      <div data-testid="unread">
+        {pane
+          .others()
+          .map((a) => `${a.id}:${a.unreadMessages}`)
+          .join(",")}
+      </div>
       <div data-testid="routers">
         {pane
           .routers()
@@ -105,6 +117,40 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  setMainSurface("chat")
+  setMobileHomeOpen(false)
+  showChat()
+  flush()
+})
+
+describe("useAgentPaneDirectory unread counts (DITTO-5378)", () => {
+  beforeEach(() => {
+    mocks.agents = [
+      agent("open", { unreadMessages: 1 }),
+      agent("other", { unreadMessages: 2 }),
+    ]
+  })
+  const unread = () => screen.getByTestId("unread").textContent
+
+  it("leaves out the open chat's unread replies only while it is on screen", () => {
+    render(() => <Harness />)
+    expect(unread()).toBe("open:0,other:2")
+
+    setMainSurface("files")
+    flush()
+    expect(unread()).toBe("open:1,other:2")
+    setMainSurface("chat")
+    flush()
+    expect(unread()).toBe("open:0,other:2")
+
+    setMobileHomeOpen(true)
+    flush()
+    expect(unread()).toBe("open:1,other:2")
+    setMobileHomeOpen(false)
+    showCards()
+    flush()
+    expect(unread()).toBe("open:1,other:2")
+  })
 })
 
 describe("useAgentPaneDirectory Router placement", () => {
