@@ -15,6 +15,7 @@ import {
   bothInferenceEndpoints,
   mergeCandidates,
 } from "@/components/agents/agentMoveMerge"
+import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { Button } from "@/components/ui/button"
 import {
   createDialogFailure,
@@ -31,7 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
-import { useThreadSearch } from "@/hooks/useThreads"
+import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -63,6 +64,7 @@ export const MergeAgentsDialog: Component<{
   const failure = createDialogFailure(() => props.open && props.agent.id)
   const [searchText, setSearchText] = createSignal("")
   const search = useThreadSearch(() => (props.open ? searchText() : ""))
+  const threads = useThreads()
   const [selectedTarget, setSelectedTarget] = createSignal<ChatAgent>()
   const term = () => searchText().trim().slice(0, 128)
   // Search is off until the account and Space resolve, and a query that is off
@@ -72,7 +74,13 @@ export const MergeAgentsDialog: Component<{
     searchable() && (term() !== search.settledQuery() || search.isPending())
   const matches = createMemo(() => {
     if (!searchable()) return props.candidates
-    return searching() ? [] : mergeCandidates(search.agents(), props.agent.id)
+    return searching()
+      ? []
+      : mergeCandidates(
+          search.agents(),
+          props.agent.id,
+          dittoCodeAgentIds([...threads.sessions(), ...search.sessions()])
+        )
   })
   const candidates = createMemo(() => {
     const results = matches()

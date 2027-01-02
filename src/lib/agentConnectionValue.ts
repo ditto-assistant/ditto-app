@@ -1,12 +1,17 @@
 import type { ConnectionDuration, SessionCooldown } from "./connectionDuration"
 import type { ChatAgent } from "@/api/chatAgents"
+import { isRouterEndpointAgentId } from "./routerEndpointAgentId"
 
-/** Agent kinds that can receive an external connection. */
+/**
+ * Agents that can receive an external connection. A Router endpoint's own
+ * agent only records that endpoint's calls, so it is not one of them.
+ */
 export function isAttachableAgent(
-  agent: Pick<ChatAgent, "status" | "kind">
+  agent: Pick<ChatAgent, "id" | "status" | "kind">
 ): boolean {
   return (
     agent.status === "active" &&
+    !isRouterEndpointAgentId(agent.id) &&
     (agent.kind === "chat" || agent.kind === "mcp" || agent.kind === "main")
   )
 }

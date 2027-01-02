@@ -10,6 +10,7 @@ import {
   useAddGroupChatParticipant,
   useRemoveGroupChatParticipant,
 } from "@/hooks/useGroupChats"
+import { isMentionableDittoAgent } from "@/lib/chat/mentionSearch"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 
@@ -59,6 +60,7 @@ export default function GroupChatParticipantsPanel(props: {
   const removeParticipant = useRemoveGroupChatParticipant(threadId)
   const agentsQuery = useChatAgents({
     enabled: () => props.groupChat.canManageParticipants,
+    dittoAgentsOnly: true,
   })
 
   const [humanInput, setHumanInput] = createSignal("")
@@ -78,7 +80,7 @@ export default function GroupChatParticipantsPanel(props: {
     return raw.filter(
       (agent) =>
         agent.kind === "chat" &&
-        agent.status === "active" &&
+        isMentionableDittoAgent(agent) &&
         !existingIds.has(agent.id)
     )
   })

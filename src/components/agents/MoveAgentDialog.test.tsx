@@ -48,7 +48,8 @@ vi.mock("@/hooks/useChatAgents", () => ({
   }),
 }))
 
-vi.mock("@/hooks/activeGraphParam", () => ({
+vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/activeGraphParam")>()),
   setActiveGraphAlias: mocks.setActiveGraphAlias,
 }))
 

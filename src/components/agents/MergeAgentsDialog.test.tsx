@@ -59,7 +59,9 @@ vi.mock("@/hooks/useChatAgents", () => ({
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ sessions: () => [] }),
   useThreadSearch: (query: () => string) => ({
+    sessions: () => [],
     agents: () => {
       mocks.searchQuery(query())
       return mocks.searchAgents()
@@ -407,6 +409,24 @@ describe("MergeAgentsDialog", () => {
     expect(screen.getByText(/jobs join/)).toHaveTextContent(labels[1]!)
     await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
     expect(mocks.merge.mock.calls[0][0].targetAgentId).toBe(second.id)
+  })
+
+  it("never offers a Router endpoint or an app's inbox in search results", async () => {
+    mocks.searchAgents.mockReturnValue([
+      agent("external:inference-abcdef012345", {
+        name: "inference:ditto-code",
+      }),
+      agent("inbox", {
+        name: "Other apps",
+        metadata: { mcpAutoCreated: true, mcpInbox: true },
+      }),
+      work,
+    ])
+    renderDialog()
+    await fireEvent.input(screen.getByLabelText("Search agents"), {
+      target: { value: "o" },
+    })
+    expect(names()).toEqual(["Work"])
   })
 
   it("explains the endpoint merge when both agents front an endpoint", async () => {
