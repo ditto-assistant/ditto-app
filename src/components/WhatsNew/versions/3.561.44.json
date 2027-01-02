@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place when referrals reload",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return focus after retrying referrals",
+          "description": "If your referral details fail to load, retrying now restores keyboard focus to the retry button or your invite link when it becomes available, so you can continue without losing your place."
+        }
+      ]
+    }
+  ]
+}
