@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import {
   canScrollFor,
+  installIOSViewportPanGuard,
   isNativeDragControl,
   touchCanScroll,
 } from "./iosViewportPanGuard"
@@ -104,5 +105,82 @@ describe("isNativeDragControl", () => {
     document.body.appendChild(textarea)
     expect(isNativeDragControl(textarea)).toBe(false)
     expect(isNativeDragControl(null)).toBe(false)
+  })
+})
+
+describe("installIOSViewportPanGuard", () => {
+  const originalVisualViewport = Object.getOwnPropertyDescriptor(
+    window,
+    "visualViewport"
+  )
+  const originalInnerHeight = Object.getOwnPropertyDescriptor(
+    window,
+    "innerHeight"
+  )
+
+  afterEach(() => {
+    if (originalVisualViewport) {
+      Object.defineProperty(window, "visualViewport", originalVisualViewport)
+    } else {
+      Reflect.deleteProperty(window, "visualViewport")
+    }
+    if (originalInnerHeight) {
+      Object.defineProperty(window, "innerHeight", originalInnerHeight)
+    }
+  })
+
+  function openKeyboardAndTarget(): HTMLTextAreaElement {
+    Object.defineProperty(window, "innerHeight", {
+      value: 844,
+      configurable: true,
+    })
+    Object.defineProperty(window, "visualViewport", {
+      value: { height: 500 },
+      configurable: true,
+    })
+    const textarea = document.createElement("textarea")
+    document.body.appendChild(textarea)
+    textarea.focus()
+    return textarea
+  }
+
+  function dispatchTouch(
+    target: EventTarget,
+    type: "touchstart" | "touchmove" | "touchend",
+    ys: number[]
+  ): Event {
+    const event = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "touches", {
+      value: ys.map((clientY) => ({ clientY })),
+    })
+    target.dispatchEvent(event)
+    return event
+  }
+
+  it("blocks accumulated sub-pixel touchmoves (120Hz ProMotion) once total drag reaches 1px", () => {
+    const target = openKeyboardAndTarget()
+    const cleanup = installIOSViewportPanGuard()
+    try {
+      dispatchTouch(target, "touchstart", [100])
+      const move1 = dispatchTouch(target, "touchmove", [100.5])
+      const move2 = dispatchTouch(target, "touchmove", [101.0])
+      expect(move1.defaultPrevented).toBe(false)
+      expect(move2.defaultPrevented).toBe(true)
+    } finally {
+      cleanup()
+    }
+  })
+
+  it("seeds lastY on the first touchmove when installed mid-touch", () => {
+    const target = openKeyboardAndTarget()
+    const cleanup = installIOSViewportPanGuard()
+    try {
+      const move1 = dispatchTouch(target, "touchmove", [100])
+      const move2 = dispatchTouch(target, "touchmove", [105])
+      expect(move1.defaultPrevented).toBe(false)
+      expect(move2.defaultPrevented).toBe(true)
+    } finally {
+      cleanup()
+    }
   })
 })

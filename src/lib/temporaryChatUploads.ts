@@ -123,18 +123,33 @@ function pruneDeadTabs(uid: string, now = Date.now()): void {
   }
 }
 
+const activeHeartbeats = new Map<string, number>()
+
 /**
  * Say this tab is using its temporary sessions until the returned stop is
- * called (the surface closing). Stopping forgets the tab at once.
+ * called (the surface closing). Ref-counted per user so stopping one handle
+ * does not erase the tab's live marker while a sibling handle is still active
+ * (TLA+ counterexample: Init -> startHeartbeatA -> startHeartbeatB ->
+ * stopHeartbeatA).
  */
 export function startTemporaryChatHeartbeat(uid: string): () => void {
   if (!uid) return () => {}
+  activeHeartbeats.set(uid, (activeHeartbeats.get(uid) ?? 0) + 1)
   pruneDeadTabs(uid)
   markTabLive(uid)
   const timer = setInterval(() => markTabLive(uid), HEARTBEAT_MS)
+  let stopped = false
   return () => {
+    if (stopped) return
+    stopped = true
     clearInterval(timer)
-    forgetTab(uid, temporaryChatTabID())
+    const remaining = (activeHeartbeats.get(uid) ?? 1) - 1
+    if (remaining <= 0) {
+      activeHeartbeats.delete(uid)
+      forgetTab(uid, temporaryChatTabID())
+    } else {
+      activeHeartbeats.set(uid, remaining)
+    }
   }
 }
 
@@ -295,6 +310,7 @@ setTemporaryChatUploadsDroppedHandler((uploads) => {
 /** Test hooks. */
 export function resetTemporaryChatTabForTests(id: string | null = null): void {
   tabID = id
+  activeHeartbeats.clear()
 }
 
 export function markTemporaryChatTabLiveForTests(

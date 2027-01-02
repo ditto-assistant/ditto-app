@@ -1953,4 +1953,116 @@ describe("updateService silent auto-apply on safe resume", () => {
     expect(updateApplyError()).toBeUndefined()
     expect(getUpdateState().status).toBe("update-ready")
   })
+
+  it("resumes abandoned fetches when the waiting worker becomes redundant with no replacement", async () => {
+    const outgoing = Object.assign(new EventTarget(), {
+      state: "activated",
+      postMessage: vi.fn(),
+    })
+    const incoming = Object.assign(new EventTarget(), {
+      state: "installed",
+      postMessage: vi.fn(),
+    })
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: { controller: outgoing },
+      configurable: true,
+    })
+    const registration = {
+      active: outgoing,
+      waiting: incoming as unknown as ServiceWorker | null,
+      installing: null,
+      update: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ServiceWorkerRegistration
+    const {
+      initUpdateService,
+      markAppBooted,
+      applyUpdate,
+      updateApplying,
+      getUpdateState,
+    } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    applyUpdate()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(outgoing.postMessage).toHaveBeenCalledWith({
+      type: "DITTO_ABANDON_FETCHES",
+    })
+
+    // Worker becomes redundant and no replacement worker exists.
+    ;(registration as { waiting: ServiceWorker | null }).waiting = null
+    incoming.state = "redundant"
+    incoming.dispatchEvent(new Event("statechange"))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(updateApplying()).toBe(false)
+    expect(getUpdateState().status).toBe("idle")
+    expect(outgoing.postMessage).toHaveBeenLastCalledWith({
+      type: "DITTO_RESUME_FETCHES",
+    })
+  })
+
+  it("prevents a timed-out consent attempt from clearing a newer retry attempt", async () => {
+    const outgoing = Object.assign(new EventTarget(), {
+      state: "activated",
+      postMessage: vi.fn(),
+    })
+    const firstWorker = Object.assign(new EventTarget(), {
+      state: "installed",
+      postMessage: vi.fn(),
+    })
+    const retryWorker = Object.assign(new EventTarget(), {
+      state: "installed",
+      postMessage: vi.fn(),
+    })
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: { controller: outgoing },
+      configurable: true,
+    })
+    const registration = {
+      active: outgoing,
+      waiting: firstWorker as unknown as ServiceWorker | null,
+      installing: null,
+      update: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ServiceWorkerRegistration
+    const {
+      initUpdateService,
+      markAppBooted,
+      applyUpdate,
+      updateApplying,
+      updateApplyError,
+      getUpdateState,
+    } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    // First attempt starts and times out after 30s while firstWorker is still pending.
+    applyUpdate()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(updateApplying()).toBe(false)
+    expect(updateApplyError()).toBeTruthy()
+
+    // User clicks Retry against a fresh worker; firstWorker then goes redundant with no waiting worker.
+    ;(registration as { waiting: ServiceWorker | null }).waiting =
+      retryWorker as unknown as ServiceWorker
+    applyUpdate()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updateApplying()).toBe(true)
+
+    ;(registration as { waiting: ServiceWorker | null }).waiting = null
+    firstWorker.state = "redundant"
+    firstWorker.dispatchEvent(new Event("statechange"))
+    await vi.advanceTimersByTimeAsync(0)
+
+    // The stale attempt must not clear the active retry's state or timeout.
+    expect(updateApplying()).toBe(true)
+    expect(getUpdateState().needsRefresh).toBe(true)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(updateApplying()).toBe(false)
+    expect(updateApplyError()).toBeTruthy()
+  })
 })

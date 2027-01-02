@@ -373,19 +373,36 @@ type Outcome = Parameters<typeof actionResult>[1]
  */
 async function resolveAgentFresh(
   driver: LiveActionDriver,
-  agentId: string | null
+  agentId: string | null,
+  signal?: AbortSignal
 ): Promise<LiveAgentRef | null> {
+  if (signal?.aborted) return null
   const scope = driver.agentScope?.()
   const known = driver.resolveAgent(agentId)
   if (known || agentId === null) return known
   let timer: ReturnType<typeof setTimeout> | undefined
-  await Promise.race([
-    driver.refreshAgents().catch(() => {}),
-    new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, AGENT_REFRESH_TIMEOUT_MS)
-    }),
-  ])
-  clearTimeout(timer)
+  let onAbort: (() => void) | undefined
+  try {
+    await Promise.race([
+      driver.refreshAgents().catch(() => {}),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, AGENT_REFRESH_TIMEOUT_MS)
+      }),
+      ...(signal
+        ? [
+            new Promise<void>((resolve) => {
+              if (signal.aborted) return resolve()
+              onAbort = () => resolve()
+              signal.addEventListener("abort", onAbort, { once: true })
+            }),
+          ]
+        : []),
+    ])
+  } finally {
+    clearTimeout(timer)
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort)
+  }
+  if (signal?.aborted) return null
   if (driver.agentScope?.() !== scope) return null
   return driver.resolveAgent(agentId)
 }
@@ -401,6 +418,7 @@ export async function executeLiveAction(
   const driver = env.driver()
   if (!driver)
     return failure("unsupported", "The app isn't ready to be controlled yet.")
+  if (signal.aborted) return sessionEnded()
 
   switch (action.kind) {
     case "navigate": {
@@ -438,7 +456,10 @@ export async function executeLiveAction(
     }
     case "open_agent":
     case "new_chat": {
-      const agent = await resolveAgentFresh(driver, action.agentId)
+      const agent = await resolveAgentFresh(driver, action.agentId, signal)
+      // Do not navigate after sessionEnded aborts refresh (TLA+ counterexample:
+      // Init -> receiveOpenAgent -> endSession -> finishOpenAgentRefresh).
+      if (signal.aborted) return sessionEnded()
       if (!agent) return failure("unknown_agent", "I couldn't find that agent.")
       const newChat = action.kind === "new_chat" || action.newChat
       const opened = await driver.openAgent(agent, { newChat })
@@ -465,7 +486,10 @@ export async function executeLiveAction(
       state.promptInFlight = true
       let watcher: LiveReplyWatcher | null = null
       try {
-        const agent = await resolveAgentFresh(driver, action.agentId)
+        const agent = await resolveAgentFresh(driver, action.agentId, signal)
+        // Guard focusAgent against abort during refresh (TLA+ counterexample:
+        // Init -> receivePromptP1 -> endSession -> finishPromptRefresh).
+        if (signal.aborted) return sessionEnded()
         if (!agent)
           return failure("unknown_agent", "I couldn't find that agent.")
         const target = await driver.focusAgent(agent)
@@ -640,6 +664,10 @@ export function createLiveClientActions(
   if (typeof window !== "undefined")
     window.addEventListener("popstate", onPopState)
   onCleanup(() => {
+    // Abort in-flight actions when the provider unmounts (TLA+ counterexample:
+    // Init -> receivePromptP1 -> disposeProvider -> finishPromptRefresh ->
+    // finishPromptFocus -> finishPromptSubmit).
+    sessionSignal.abort()
     if (contextTimer) clearTimeout(contextTimer)
     if (popstateTimer) clearTimeout(popstateTimer)
     if (typeof window !== "undefined")
@@ -865,14 +893,17 @@ export function createReplyWatcher(
   options: ReplyWatcherOptions
 ): LiveReplyWatcher {
   const buffered: LiveReplyFrame[] = []
+  let cancelled = false
   let onFrame: ((frame: LiveReplyFrame) => void) | null = null
   let unsubscribe: (() => void) | null = options.subscribe((frame) => {
     if (onFrame) onFrame(frame)
-    else buffered.push(frame)
+    else if (!cancelled) buffered.push(frame)
   })
   let cleanup: (() => void) | null = null
 
   const cancel = (): void => {
+    cancelled = true
+    buffered.length = 0
     unsubscribe?.()
     unsubscribe = null
     cleanup?.()
@@ -885,6 +916,12 @@ export function createReplyWatcher(
     capMs: number
   ): Promise<LiveReplyOutcome> =>
     new Promise<LiveReplyOutcome>((resolve) => {
+      // Do not arm cap/poll timers if cancel() already ran (TLA+ counterexample:
+      // Init -> createWatcher -> cancelWatcher -> startWatcherWait).
+      if (cancelled) {
+        resolve({ text: "", status: "partial" })
+        return
+      }
       let turnID = receipt.turnID
       let started = false
       let text = ""

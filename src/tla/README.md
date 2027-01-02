@@ -9,6 +9,7 @@ Committed formal specifications checked with [`tla-ts`](https://tla-ts.com/docs)
   - `network.ts`: bounded out-of-order / droppable / abortable request bag and online/offline state.
   - `dom.ts`: abstract mount/unmount, focus, IME composition, and scroll anchor surface.
   - `solid.ts`: Solid 2 / Solid Query v6 transition, `flush()`, and `<Suspense>` detach semantics.
+  - `serviceWorker.ts`: bounded Service Worker registration slots (`installing`, `waiting`, `active`), redundancy transitions, and outgoing fetch abandonment.
 - **Co-located module specs (`src/**/\*.tla.ts`)**: live next to the module they verify (for example, `src/lib/onboardingQueue.tla.ts`next to`src/lib/onboardingQueue.ts`).
 
 ## Conventions

@@ -1365,3 +1365,146 @@ describe("simulator hooks", () => {
     expect(window.__dittoLiveActions?.providers).toBe(2)
   })
 })
+
+describe("session abort and lifecycle guards (TLA-ts)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("does not open or focus an agent after sessionEnded aborts an in-flight refresh", async () => {
+    let finishRefresh!: () => void
+    let refreshed = false
+    const { driver } = fakeDriver()
+    driver.resolveAgent.mockImplementation((id) =>
+      refreshed && id === RESEARCH.agentId ? RESEARCH : null
+    )
+    driver.refreshAgents.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRefresh = () => {
+            refreshed = true
+            resolve()
+          }
+        })
+    )
+
+    let actions!: ReturnType<typeof createLiveClientActions>
+    let dispose!: () => void
+    createRoot((d) => {
+      dispose = d
+      actions = createLiveClientActions({
+        driver: () => driver,
+        sessionReady: () => true,
+        sendContext: () => {},
+      })
+    })
+    try {
+      const replies: LiveClientActionResult[] = []
+      actions.handle(
+        {
+          id: "open-after-end",
+          action: {
+            kind: "open_agent",
+            agentId: RESEARCH.agentId,
+            newChat: false,
+          },
+        },
+        (r) => replies.push(r)
+      )
+      actions.handle(
+        {
+          id: "prompt-after-end",
+          action: {
+            kind: "prompt_agent",
+            agentId: RESEARCH.agentId,
+            text: "hello",
+            awaitReply: false,
+          },
+        },
+        (r) => replies.push(r)
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      actions.sessionEnded()
+      finishRefresh()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(driver.openAgent).not.toHaveBeenCalled()
+      expect(driver.focusAgent).not.toHaveBeenCalled()
+      expect(driver.submit).not.toHaveBeenCalled()
+      expect(replies).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "open-after-end",
+            ok: false,
+            error: "timeout",
+          }),
+          expect.objectContaining({
+            id: "prompt-after-end",
+            ok: false,
+            error: "timeout",
+          }),
+        ])
+      )
+    } finally {
+      dispose()
+    }
+  })
+
+  it("aborts in-flight prompt submission when the provider disposes", async () => {
+    let finishFocus!: (res: { ok: boolean; threadId: string }) => void
+    const { driver } = fakeDriver()
+    driver.focusAgent.mockImplementation(
+      () =>
+        new Promise<{ ok: boolean; threadId: string }>((resolve) => {
+          finishFocus = resolve
+        })
+    )
+
+    let actions!: ReturnType<typeof createLiveClientActions>
+    let dispose!: () => void
+    createRoot((d) => {
+      dispose = d
+      actions = createLiveClientActions({
+        driver: () => driver,
+        sessionReady: () => true,
+        sendContext: () => {},
+      })
+    })
+    actions.handle(
+      {
+        id: "prompt-dispose",
+        action: {
+          kind: "prompt_agent",
+          agentId: null,
+          text: "do not submit after unmount",
+          awaitReply: false,
+        },
+      },
+      () => {}
+    )
+    await vi.advanceTimersByTimeAsync(0)
+
+    dispose()
+    finishFocus({ ok: true, threadId: "thread-1" })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(driver.submit).not.toHaveBeenCalled()
+  })
+
+  it("does not arm timers when wait() is called on an already-cancelled reply watcher", async () => {
+    const watcher = createReplyWatcher({
+      subscribe: () => () => {},
+      isStreaming: () => true,
+    })
+    watcher.cancel()
+    const outcome = await watcher.wait({ status: "queued", turnID: "t1" }, 5000)
+
+    expect(outcome).toEqual({ text: "", status: "partial" })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
