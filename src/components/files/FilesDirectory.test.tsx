@@ -3231,6 +3231,35 @@ describe("FilesDirectory", () => {
     )
   })
 
+  it.each([
+    { state: "empty", detail: 0 },
+    { state: "partial", detail: 0 },
+    { state: "partial", detail: 1 },
+  ])(
+    "returns focus to folder search only on keyboard retry ($state, detail $detail)",
+    async ({ state, detail }) => {
+      mocks.projectsError = true
+      mocks.feed.loaded = [{ items: state === "partial" ? [legacyTaxApp] : [] }]
+      let search!: HTMLInputElement
+      render(() => (
+        <FilesDirectoryProvider>
+          <DirectoryHarness />
+          <input ref={search} aria-label="Search library" />
+          <FileDirectoryList variant="main" searchField={() => search} />
+        </FilesDirectoryProvider>
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Show projects" })
+      )
+      const retry = screen.getByRole("button", { name: "Try again" })
+      retry.focus()
+      await fireEvent.click(retry, { detail })
+      expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+      if (detail === 0) expect(search).toHaveFocus()
+      else expect(search).not.toHaveFocus()
+    }
+  )
+
   it.each(["projects", "artifacts"] as const)(
     "shows a Projects load error when only the %s source fails and no results are available",
     async (source) => {

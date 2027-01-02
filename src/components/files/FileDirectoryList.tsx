@@ -141,7 +141,7 @@ type FileDirectoryListProps = {
   variant: "main" | "sidebar"
   limit?: number
   onNavigate?: () => void
-  /** Takes focus when "Clear filters" is pressed, which removes that button. */
+  /** Takes focus when keyboard retry or clearing filters removes the pressed button. */
   searchField?: () => HTMLInputElement | undefined
 }
 
@@ -202,6 +202,11 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
     return createListMotion(() => listRef)
   })
   const directory = useFilesDirectory()
+  const retryListing = (event: MouseEvent) => {
+    if (event.currentTarget === document.activeElement)
+      moveFocusFromPressed(event, { field: props.searchField?.() })
+    directory.retryListing()
+  }
   const isSidebar = () => props.variant === "sidebar"
   const artifacts = () =>
     props.limit == null
@@ -449,7 +454,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
             <button
               type="button"
               class="file-empty-clear"
-              onClick={directory.retryListing}
+              onClick={retryListing}
             >
               {t(msg("Try again"))}
             </button>
@@ -578,11 +583,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
           <span>
             Some projects could not be loaded. Showing available items.
           </span>
-          <button
-            type="button"
-            class="file-empty-clear"
-            onClick={directory.retryListing}
-          >
+          <button type="button" class="file-empty-clear" onClick={retryListing}>
             {t(msg("Try again"))}
           </button>
         </div>
