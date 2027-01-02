@@ -53,6 +53,9 @@
   padding: 4px 12px 24px;
   scrollbar-gutter: stable;
 }
+.context-overview > .context-note {
+  margin-top: 12px;
+}
 .conversation-context {
   color: var(--app-ink);
   font-size: 14px;

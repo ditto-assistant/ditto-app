@@ -59,6 +59,8 @@ export default function AgentMemoryView(props: {
   /** The open group, by its biggest topic. */
   const [groupId, setGroupId] = createSignal<string>()
   const [topicId, setTopicId] = createSignal<string>()
+  /** The topic opened from the search, which Back returns to. */
+  let foundTopicId: string | undefined
   const [query, setQuery] = createSignal("")
   const [settledQuery, setSettledQuery] = createSignal("")
   let searchInput: HTMLInputElement | undefined
@@ -131,7 +133,7 @@ export default function AgentMemoryView(props: {
     if (!home) return
     setGroupId(home.topicIds[0])
     setTopicId(next.id)
-    setQuery("")
+    foundTopicId = next.id
     focusBack()
   }
   const goBack = () => {
@@ -142,12 +144,14 @@ export default function AgentMemoryView(props: {
     }
     setGroupId(undefined)
     setTopicId(undefined)
+    const opener =
+      searching() && foundTopicId
+        ? `[data-topic-id="${CSS.escape(foundTopicId)}"]`
+        : `[data-group-id="${CSS.escape(id)}"]`
     queueMicrotask(() =>
-      (
-        root()?.querySelector<HTMLElement>(
-          `[data-group-id="${CSS.escape(id)}"]`
-        ) ?? backButton
-      )?.focus({ preventScroll: true })
+      (root()?.querySelector<HTMLElement>(opener) ?? backButton)?.focus({
+        preventScroll: true,
+      })
     )
   }
   const count = (total: number) =>
@@ -159,7 +163,12 @@ export default function AgentMemoryView(props: {
     <div class="agent-memory__chips">
       <For each={chips.topics}>
         {(item) => (
-          <button type="button" onClick={() => openTopic(item)}>
+          <button
+            type="button"
+            data-topic-id={item.id}
+            onKeyDown={preventRepeatedEnter}
+            onClick={() => openTopic(item)}
+          >
             {item.name}
           </button>
         )}

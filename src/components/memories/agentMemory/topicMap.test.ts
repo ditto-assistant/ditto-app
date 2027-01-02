@@ -13,10 +13,18 @@ describe("placeGroups", () => {
   it.each([
     [300, 380],
     [360, 560],
+    [432, 550],
     [760, 420],
     [1040, 640],
   ])("fits every bubble and its name in %ix%i", (width, height) => {
-    for (const counts of [[9], [9, 2], [9, 8, 7, 6, 5], [5, 40, 4, 1, 1]]) {
+    for (const counts of [
+      [9],
+      [9, 2],
+      [9, 8, 7],
+      [9, 8, 7, 6],
+      [9, 8, 7, 6, 5],
+      [5, 40, 4, 1, 1],
+    ]) {
       const bubbles = placeGroups(counts, width, height)
       expect(bubbles).toHaveLength(counts.length)
       bubbles.forEach((a, index) => {
@@ -26,8 +34,22 @@ describe("placeGroups", () => {
         expect(a.y + a.r + NAME_HEIGHT).toBeLessThanOrEqual(height)
         for (const b of bubbles.slice(index + 1))
           expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r)
+        for (const b of bubbles) {
+          if (b === a) continue
+          // The nearest spot of a's name, under its bubble, to b's centre.
+          const top = a.y + a.r
+          const x = Math.max(a.x - a.r, Math.min(b.x, a.x + a.r))
+          const y = Math.max(top, Math.min(b.y, top + NAME_HEIGHT))
+          expect(Math.hypot(x - b.x, y - b.y)).toBeGreaterThan(b.r)
+        }
       })
     }
+  })
+
+  it("keeps two groups at full size in the narrow panel", () => {
+    const [big, small] = placeGroups([9, 9], 432, 550)
+    expect(big.r).toBeCloseTo(432 * 0.22)
+    expect(small.r).toBeCloseTo(550 * 0.145)
   })
 
   it("draws nothing without groups or room", () => {
