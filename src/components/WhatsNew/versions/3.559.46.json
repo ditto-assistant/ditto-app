@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat history steady while browsing agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay in place as more agents load",
+          "description": "Loading more agents in chat history no longer jumps the list back to the selected chat. Your place stays put as additional results appear."
+        }
+      ]
+    }
+  ]
+}

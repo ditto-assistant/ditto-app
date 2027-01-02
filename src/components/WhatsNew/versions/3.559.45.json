@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer focus in the app shell",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show one focus frame around controls",
+          "description": "Focused controls in the app shell and drawers now show a single focus frame instead of overlapping outlines, making keyboard focus easier to see."
+        }
+      ]
+    }
+  ]
+}

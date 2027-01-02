@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find agents in chat history",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse agents with older chats",
+          "description": "Chat history now includes agents even when their chats aren’t on the currently loaded page. Choose Load more agents to look through additional pages and find older conversations."
+        }
+      ]
+    }
+  ]
+}
