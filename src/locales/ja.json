@@ -1682,6 +1682,7 @@
   "agent": "エージェント",
   "Agent": "エージェント",
   "Agent {{id}}": "エージェント {{id}}",
+  "Agent {{id}} lost and regained its access, so something it wrote may be missing. Remove it to keep this space in sync.": "エージェント {{id}} は一度アクセス権を失い、再び取得しました。そのため、書き込んだ内容の一部が欠けている可能性があります。このスペースの同期を続けるには、このエージェントを削除してください。",
   "Agent {{name}} created": "エージェント{{name}}が作成されました",
   "Agent access": "エージェントへのアクセス",
   "Agent access is paused. Your chat connection is managed separately.": "エージェントへのアクセスは一時停止中です。チャット接続は別途管理されます。",

@@ -1682,6 +1682,7 @@
   "agent": "代理",
   "Agent": "代理",
   "Agent {{id}}": "代理 {{id}}",
+  "Agent {{id}} lost and regained its access, so something it wrote may be missing. Remove it to keep this space in sync.": "智能体 {{id}} 曾失去访问权限后又重新获得，因此它写入的部分内容可能缺失。请移除它，以保持此空间同步。",
   "Agent {{name}} created": "代理 {{name}} 已创建",
   "Agent access": "代理访问权限",
   "Agent access is paused. Your chat connection is managed separately.": "代理访问已暂停。您的聊天连接由单独的设置管理。",

@@ -97518,6 +97518,10 @@
       "hash": "ca9119c4b65db13c",
       "source": "Agent {{id}}"
     },
+    "Agent {{id}} lost and regained its access, so something it wrote may be missing. Remove it to keep this space in sync.": {
+      "hash": "b6b130482082af55",
+      "source": "Agent {{id}} lost and regained its access, so something it wrote may be missing. Remove it to keep this space in sync."
+    },
     "Agents with access": {
       "hash": "4b51fefff8965bd9",
       "source": "Agents with access"

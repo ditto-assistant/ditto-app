@@ -1682,6 +1682,7 @@
   "agent": "agent",
   "Agent": "Agent",
   "Agent {{id}}": "Agent {{id}}",
+  "Agent {{id}} lost and regained its access, so something it wrote may be missing. Remove it to keep this space in sync.": "L’agent {{id}} a perdu puis retrouvé son accès : il manque peut-être quelque chose qu’il a écrit. Retirez-le pour que cet espace reste synchronisé.",
   "Agent {{name}} created": "Agent {{name}} créé",
   "Agent access": "Accès aux agents",
   "Agent access is paused. Your chat connection is managed separately.": "L’accès à l’agent est suspendu. Votre connexion au chat est gérée séparément.",

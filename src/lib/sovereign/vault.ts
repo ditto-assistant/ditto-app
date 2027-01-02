@@ -61,6 +61,7 @@ import {
   verifiedSpaceInfo,
   withAgents,
 } from "./agents"
+import { countAgentEnvelope, findStopped, loadAgentChains } from "./agentChains"
 import { signMpcEnroll } from "./deviceProof"
 import {
   namespaceId as deriveNamespaceId,
@@ -861,6 +862,9 @@ export async function pushMemories(input: {
   const state = await input.store.loadState(input.uid)
   const ns = state.namespaces[input.kgId]
   if (!ns || !state.senders[ns]) throw new VaultError("no_epoch_key")
+  // What was written since may be newer than what this device read.
+  if (state.agentChains?.[ns]?.stopped)
+    throw new SyncError("ERR_SYNC_AGENT_RETURNED")
   await flushDelta(input, state)
   if (state.pendingSnapshots.includes(ns))
     await pushSnapshot({ ...input, device, state, namespaceId: ns })
@@ -943,51 +947,62 @@ async function adoptSpaceInfo(
   }
 }
 
+const decodeRow = (raw: string): Dse1Envelope | null => {
+  try {
+    return decodeEnvelope(wireBytes(raw))
+  } catch {
+    return null // opening it says what is wrong
+  }
+}
+
+/** The agent of this space that signed an envelope, if one did. */
+async function signingAgent(
+  envelope: Dse1Envelope,
+  uid: string,
+  ns: string,
+  agents: ReadonlyMap<string, SpaceAgent>
+): Promise<SpaceAgent | undefined> {
+  const agent = agents.get(envelope.deviceId)
+  if (!agent || envelope.userId !== uid || envelope.namespaceId !== ns) return
+  const signed = await verifyEnvelopeSignature(
+    envelope,
+    fromB64(agent.signPub)
+  ).catch(() => false)
+  return signed ? agent : undefined
+}
+
 /**
  * Whether an envelope that failed to open may be skipped instead of stopping
  * the pull. The relay is not trusted, so this reads the envelope's own signed
  * header and never the relay's columns beside it (`row.deviceId`, `row.epoch`).
  */
-async function maySkip(
+function maySkip(
   error: unknown,
-  raw: string,
-  context: {
-    uid: string
-    ns: string
-    newest: number
-    agents: ReadonlyMap<string, SpaceAgent>
-  }
-): Promise<boolean> {
+  envelope: Dse1Envelope,
+  newest: number,
+  /** The agent that signed the envelope, if one did. */
+  agent: SpaceAgent | null | undefined,
+  /** The agent that the envelope names. */
+  named: SpaceAgent | undefined
+): boolean {
   if (!(error instanceof SyncError)) return false
   // A revoked device's envelopes past its watermark. Nothing from it is merged,
   // and hiding another device's envelope this way still breaks that one's chain.
-  if (error.code === "ERR_SYNC_REVOKED_DEVICE") return true
-  let envelope: Dse1Envelope
-  try {
-    envelope = decodeEnvelope(wireBytes(raw))
-  } catch {
-    return false
-  }
-  if (
-    envelope.userId !== context.uid ||
-    envelope.namespaceId !== context.ns ||
-    error.code === "ERR_SYNC_BAD_SIGNATURE"
-  )
-    return false
+  // The relay takes an agent's envelope only after its approval for that epoch,
+  // and keeps every approval, so a missing one means that the relay hides it.
+  if (error.code === "ERR_SYNC_REVOKED_DEVICE")
+    return (
+      !named ||
+      // Not what the agent signed, so the relay changed it or hides its keys.
+      ((!!agent || !!named.conflicted) && envelope.epoch <= named.epoch)
+    )
   // History from before this device's oldest key: rotation deleted those
   // keybags. `openEnvelope` checks the signature before it looks for a key.
   // A newer epoch without a key means that the relay held the keybag back.
-  if (error.code === "ERR_SYNC_NO_EPOCH_KEY")
-    return envelope.epoch < context.newest
+  if (error.code === "ERR_SYNC_NO_EPOCH_KEY") return envelope.epoch < newest
   // An agent that sends something broken must not stop the space for everyone.
-  // Its own chain ends there, so a gap in it is skipped too. Only its signature proves that it sent this.
-  const agent = context.agents.get(envelope.deviceId)
-  return (
-    !!agent &&
-    (await verifyEnvelopeSignature(envelope, fromB64(agent.signPub)).catch(
-      () => false
-    ))
-  )
+  // Its own chain ends there. What the relay left out was noticed before.
+  return !!agent
 }
 
 export interface PullResult {
@@ -1006,6 +1021,11 @@ export async function pullAndMerge(input: {
   transport: SovereignTransport
   store: SovereignDeviceStore
   keybag?: Keybag
+  /**
+   * Spaces to read although an agent came back after the relay hid something of
+   * it: they are about to get a new key, and that agent loses its access.
+   */
+  readStopped?: (namespaceId: string, state: VaultState) => boolean
   /** Extra epoch keys (history unlocked by the root key on restore). */
   epochKeys?: Map<string, Map<number, Bytes>>
 }): Promise<PullResult> {
@@ -1030,17 +1050,30 @@ export async function pullAndMerge(input: {
   const self = roster.devices.get(device.deviceId)
   if (!self) throw new VaultError("not_enrolled_here")
   if (self.status !== "active") throw new VaultError("device_revoked")
+  // The relay reads the roster before the keys. Keys from a later roster can
+  // come with approvals of a device that is not in this one. The next pull works.
+  if (keybag.epochKeybags.some((row) => row.rosterEntrySeq >= roster.nextSeq))
+    throw new VaultError("keybag_mismatch")
   confirmDevice(state, device.deviceId)
   recordRevocationWatermarks(state, roster)
 
   const keys = new Map<string, Map<number, Bytes>>()
   const add = (ns: string, epoch: number, key: Bytes) => {
     const perNs = keys.get(ns) ?? new Map<number, Bytes>()
-    if (!perNs.has(epoch)) perNs.set(epoch, key)
-    else zeroize(key)
+    const known = perNs.get(epoch)
+    if (!known) perNs.set(epoch, key)
     keys.set(ns, perNs)
+    if (!known) return
+    const same = equalBytes(known, key)
+    zeroize(key)
+    if (!same) throw new VaultError("keybag_mismatch")
   }
   try {
+    // What this device holds comes first. Anyone can seal a keybag to it, so one
+    // for the same epoch has to agree.
+    for (const [ns, entry] of Object.entries(state.epochs))
+      for (const held of [entry, ...(state.replacedEpochs?.[ns] ?? [])])
+        add(ns, held.epoch, fromB64u(held.key))
     for (const [ns, epochs] of input.epochKeys ?? [])
       for (const [epoch, key] of epochs) add(ns, epoch, copyBytes(key))
     for (const row of keybag.epochKeybags)
@@ -1050,8 +1083,28 @@ export async function pullAndMerge(input: {
           row.epoch,
           await openEpochKeybag(row, input.uid, device)
         )
-    for (const [ns, entry] of Object.entries(state.epochs))
-      add(ns, entry.epoch, fromB64u(entry.key))
+
+    // Begin counting before a newer epoch is adopted and saved below.
+    const spaceAgents = new Map<string, SpaceAgent[]>()
+    for (const [ns, perNs] of keys) {
+      const newest = Math.max(...perNs.keys())
+      const agents = await verifiedAgents(
+        input.uid,
+        roster,
+        keybag.agents ?? [],
+        ns,
+        newest
+      )
+      spaceAgents.set(ns, agents)
+      const epoch = state.epochs[ns]?.epoch ?? 0
+      // The early page may have been read before the rotation, and miss what
+      // came in between. Its keys are gone after this pull, so ask again.
+      if (newest > epoch) early.delete(ns)
+      state.agentChains = {
+        ...state.agentChains,
+        [ns]: loadAgentChains(state, ns, epoch, agents),
+      }
+    }
 
     // Another device rotated: adopt the newest epoch sealed to this one.
     for (const [ns, perNs] of keys) {
@@ -1096,13 +1149,24 @@ export async function pullAndMerge(input: {
     for (const [ns, perNs] of keys) {
       const incoming: LocalMemory[] = []
       const newest = Math.max(...perNs.keys())
-      const agents = await verifiedAgents(
-        input.uid,
-        roster,
-        keybag.agents ?? [],
-        ns,
-        newest
-      )
+      let agents = spaceAgents.get(ns) ?? []
+      const chains = loadAgentChains(state, ns, newest, agents)
+      const stopped = findStopped(chains, newest, agents)
+      if (stopped) {
+        // Only this space stops, until its owner removes the agent.
+        if (!input.readStopped?.(ns, state)) {
+          state.agentChains = {
+            ...state.agentChains,
+            [ns]: { ...chains, stopped },
+          }
+          continue
+        }
+        agents = agents.map((agent) =>
+          chains.ended.includes(agent.agentId)
+            ? { ...agent, active: false }
+            : agent
+        )
+      }
       recordAgentWatermarks(state, ns, agents)
       const agentsById = new Map(agents.map((agent) => [agent.agentId, agent]))
       const writers = withAgents(roster, agents)
@@ -1114,6 +1178,17 @@ export async function pullAndMerge(input: {
         if (page.nextCursor <= after)
           throw new SyncError("ERR_SYNC_CURSOR_STALLED")
         for (const row of page.envelopes) {
+          const sent = decodeRow(row.envelope)
+          const agent =
+            sent && (await signingAgent(sent, input.uid, ns, agentsById))
+          // One from an agent without access is skipped below, and noted.
+          if (
+            sent &&
+            sent.epoch < chains.finishedEpoch &&
+            (!agent || agent.active)
+          )
+            throw new SyncError("ERR_SYNC_REPLAY")
+          if (sent && agent) countAgentEnvelope(chains, sent)
           try {
             const { envelope, payload } = await openEnvelope(
               wireBytes(row.envelope),
@@ -1144,13 +1219,15 @@ export async function pullAndMerge(input: {
               )
             )
           } catch (error) {
-            const skip = await maySkip(error, row.envelope, {
-              uid: input.uid,
-              ns,
-              newest,
-              agents: agentsById,
-            })
-            if (!skip) throw error
+            const named = sent ? agentsById.get(sent.deviceId) : undefined
+            if (!sent || !maySkip(error, sent, newest, agent, named))
+              throw error
+            if (
+              named &&
+              error instanceof SyncError &&
+              error.code === "ERR_SYNC_REVOKED_DEVICE"
+            )
+              chains.ended.push(named.agentId)
             skipped += 1
           }
         }
@@ -1168,6 +1245,20 @@ export async function pullAndMerge(input: {
           await input.store.writeMemories(input.uid, next)
       }
       state.cursors[ns] = after
+      if (state.replacedEpochs?.[ns]) {
+        const { [ns]: _read, ...others } = state.replacedEpochs
+        state.replacedEpochs = others
+      }
+      state.agentChains = {
+        ...state.agentChains,
+        [ns]: {
+          ...chains,
+          ended: [...new Set(chains.ended)],
+          cursor: after,
+          finishedEpoch: newest,
+          stopped,
+        },
+      }
       state.receivers = Object.fromEntries(receivers)
       await input.store.saveState(input.uid, state)
       merged += incoming.length
@@ -1349,6 +1440,7 @@ export async function restoreWithFactor(
       ...state,
       cursors: {},
       receivers: {},
+      agentChains: {},
     })
     await input.store.writeMemories(input.uid, mergeMemories(local, memories))
     await input.store.saveState(input.uid, state)
@@ -1461,6 +1553,8 @@ export async function rotateNamespace(input: {
       if (
         agent.active &&
         agent.agentId !== input.dropAgentId &&
+        // The relay hid something of it, so it can't go on.
+        !state.agentChains?.[ns]?.ended.includes(agent.agentId) &&
         trusted.has(agent.grantorDeviceId)
       )
         agents.push(
@@ -1521,6 +1615,8 @@ export async function rotateNamespace(input: {
     )
     input.committed?.()
     if (!state.pendingSnapshots.includes(ns)) state.pendingSnapshots.push(ns)
+    // No agent that the relay hid something of has this key.
+    delete state.agentChains?.[ns]?.stopped
     await input.store.saveState(uid, state)
     // Optional follow-ups: the rotation is already durable here.
     let mpcError: unknown
@@ -1573,8 +1669,8 @@ export async function revokeDeviceAndRotate(input: {
 
   // Catch up first: the snapshot published after rotation should hold
   // everything this device can read, and the epoch numbers must be current.
-  await pullAndMerge(input)
   const keybag = await input.transport.keybag()
+  await pullAndMerge({ ...input, keybag, readStopped: () => true })
   const roster = await verifyRoster(
     keybag.roster,
     fromB64(device.identityPub),
@@ -1675,6 +1771,8 @@ export async function shredNamespace(input: {
     epochs: keep(state.epochs, (key) => key === ns),
     senders: keep(state.senders, (key) => key === ns),
     cursors: keep(state.cursors, (key) => key === ns),
+    agentChains: keep(state.agentChains ?? {}, (key) => key === ns),
+    replacedEpochs: keep(state.replacedEpochs ?? {}, (key) => key === ns),
     receivers: keep(state.receivers, (key) => key.startsWith(`${ns}:`)),
     revokedCutoffs: keep(state.revokedCutoffs, (key) =>
       key.startsWith(`${ns}:`)

@@ -61,6 +61,24 @@ export interface DeviceRecord {
   createdAt: string
 }
 
+export interface AgentChains {
+  /** The namespace's cursor when this was saved. */
+  cursor: number
+  /** Agents whose chains up to an epoch may have begun before the count. */
+  uncounted: { epoch: number; agents: string[] }
+  /** The next sequence number, keyed `${epoch}:${agentId}`. */
+  next: Record<string, number>
+  /** Agents that had an envelope skipped because they had no access. */
+  ended: string[]
+  /** The epoch of the last finished pull: older ones are complete. */
+  finishedEpoch: number
+  /**
+   * These of `ended` had access again in this epoch. The space is not read or
+   * written until it has a newer one, which they are not part of.
+   */
+  stopped?: { epoch: number; agents: string[] }
+}
+
 export interface VaultState {
   pendingRecallTurns?: string[]
   /** Server time of the last copy of cloud memories to this device's vault. */
@@ -94,10 +112,14 @@ export interface VaultState {
   }
   /** Epoch keys this device holds, per namespace (b64u, sealed at rest). */
   epochs: Record<string, { epoch: number; key: string }>
+  /** Replaced keys, until a pull has read all that was written with them. */
+  replacedEpochs?: Record<string, { epoch: number; key: string }[]>
   senders: Record<string, SenderState>
   /** Per sending device, keyed `${namespaceId}:${epoch}:${deviceId}`. */
   receivers: Record<string, ReceiverState>
   cursors: Record<string, number>
+  /** What the agents of each namespace sent so far. See `agentChains.ts`. */
+  agentChains?: Record<string, AgentChains>
   /** kgId → opaque namespace id, so a device without the root key can map them. */
   namespaces: Record<string, string>
   /**
@@ -592,4 +614,13 @@ export const storeEpochKey = (
 ): VaultState => ({
   ...state,
   epochs: { ...state.epochs, [namespaceId]: { epoch, key: toB64u(key) } },
+  ...(state.epochs[namespaceId] && {
+    replacedEpochs: {
+      ...state.replacedEpochs,
+      [namespaceId]: [
+        ...(state.replacedEpochs?.[namespaceId] ?? []),
+        state.epochs[namespaceId],
+      ],
+    },
+  }),
 })

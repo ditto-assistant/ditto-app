@@ -181,6 +181,10 @@ export interface SpaceAgent extends AgentKeys {
   /** Approved for the space's current epoch by a device that is trusted now. */
   active: boolean
   grantorDeviceId: string
+  /** The latest epoch it was approved for. */
+  epoch: number
+  /** Trusted devices disagree about its keys, so it never has access. */
+  conflicted?: boolean
 }
 
 /**
@@ -194,7 +198,7 @@ export async function verifiedAgents(
   namespaceId: string,
   currentEpoch: number
 ): Promise<SpaceAgent[]> {
-  const agents = new Map<string, SpaceAgent & { epoch: number }>()
+  const agents = new Map<string, SpaceAgent>()
   // The sealed key isn't here to check against `keyHash`: the relay returns it
   // to the agent alone, and the agent checks it.
   const signed = async (grant: AgentGrantWire, grantor: RosterDevice) => {
@@ -213,7 +217,14 @@ export async function verifiedAgents(
     }
   }
   const conflicted = new Set<string>()
-  for (const grant of grants) {
+  // Trusted devices first: a revoked one's word must not undo theirs.
+  const isTrusted = (grant: AgentGrantWire) =>
+    roster.devices.get(grant.grantorDeviceId)?.status === "active"
+  const ordered = [
+    ...grants.filter(isTrusted),
+    ...grants.filter((grant) => !isTrusted(grant)),
+  ]
+  for (const grant of ordered) {
     const grantor = roster.devices.get(grant.grantorDeviceId)
     if (
       !grantor ||
@@ -224,27 +235,29 @@ export async function verifiedAgents(
     )
       continue
     const known = agents.get(grant.agentId)
+    // One key has several spellings in base64, which are no disagreement.
+    const signPub = toB64(fromB64(grant.signPub))
+    const kemPub = toB64(fromB64(grant.kemPub))
     // The keys of an agent never change. Two different ones mean a forgery, and
     // the relay picks the order, so neither counts. The agent stays listed
     // without access: its records are skipped instead of stopping the pull.
-    if (
-      known &&
-      (known.signPub !== grant.signPub || known.kemPub !== grant.kemPub)
-    )
+    if (known && (known.signPub !== signPub || known.kemPub !== kemPub)) {
+      if (grantor.status !== "active") continue
       conflicted.add(grant.agentId)
+    }
     if (known && known.epoch >= grant.epoch) continue
     agents.set(grant.agentId, {
       agentId: grant.agentId,
-      signPub: grant.signPub,
-      kemPub: grant.kemPub,
+      signPub,
+      kemPub,
       grantorDeviceId: grant.grantorDeviceId,
       epoch: grant.epoch,
       active: grant.epoch === currentEpoch && grantor.status === "active",
     })
   }
-  return [...agents.values()].map(({ epoch: _epoch, ...agent }) => ({
+  return [...agents.values()].map((agent) => ({
     ...agent,
-    active: agent.active && !conflicted.has(agent.agentId),
+    ...(conflicted.has(agent.agentId) && { active: false, conflicted: true }),
   }))
 }
 
