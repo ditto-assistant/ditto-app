@@ -20,6 +20,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   onCleanup,
   onSettled,
@@ -56,6 +57,7 @@ import type { Capability } from "@/capabilities/schema"
 import { parseCapabilityDeepLink } from "@/capabilities/deepLink"
 import { useCachedFeatureLookup } from "@/hooks/useFeatures"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
@@ -73,7 +75,11 @@ import {
 } from "@/components/chat-message/memoryProvenance"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
-import { withoutDittoCode } from "@/components/shell/dittoCodeFilter"
+import { isPaneAgent } from "@/components/shell/agentPane"
+import {
+  isRouterEndpointAgent,
+  withoutDittoCode,
+} from "@/components/shell/dittoCodeFilter"
 import {
   ExternalChatAvatar,
   externalChatAvatarSource,
@@ -266,19 +272,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     sessions,
     sidebarAgents,
     registerThreadMetadata,
+    hasNextPage: hasMoreSessions,
+    fetchNextPage: fetchMoreSessions,
+    isError: sessionsFailed,
+    refetchThreads,
   } = useThreads()
   const activeKgID = useActiveGraphKgID()
-  const mainIdentity = createMemo(() =>
-    resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
-  )
-  // The main agent's row has no id; its stored thread is "main", or a Space's
-  // own id.
-  const isMainThreadId = (id: string | null) =>
-    id === null || id === "main" || id === mainIdentity().mainThreadId
-  const isActiveThread = (thread: QuickSearchThreadResult) =>
-    thread.id === null
-      ? isMainThreadId(activeThreadId())
-      : activeThreadId() === thread.id
 
   const [inputValue, setInputValue] = createSignal(props.initialQuery ?? "")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
@@ -392,6 +391,40 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   )
   const normalizedThreadTerm = () =>
     inputValue().trim().slice(0, 128).toLowerCase()
+  // The chat picker before any typing. The loaded chats are one page, and Ditto
+  // Code and Router tasks can fill most of it, so the agents come from the
+  // sidebar's directory.
+  const browsingAgents = () =>
+    hasSection("agents") &&
+    !!props.showAgentsWhenEmpty &&
+    !normalizedThreadTerm()
+  const agentDirectory = useChatAgentDirectory(
+    () => presentedOpen() && browsingAgents(),
+    () => ""
+  )
+  const directoryAgents = createMemo(() =>
+    props.showAgentsWhenEmpty
+      ? [...agentDirectory.agents(), ...agentDirectory.firstPartyApps()].filter(
+          (agent) => isPaneAgent(agent) && !isRouterEndpointAgent(agent)
+        )
+      : []
+  )
+  const mainIdentity = createMemo(() =>
+    resolveMainAgentIdentity(
+      activeKgID(),
+      [...sidebarAgents(), ...directoryAgents()],
+      sessions()
+    )
+  )
+  // The main agent's row has no id; its stored thread is "main", or a Space's
+  // own id.
+  const isMainThreadId = (id: string | null) =>
+    id === null || id === "main" || id === mainIdentity().mainThreadId
+  const isActiveThread = (thread: QuickSearchThreadResult) =>
+    thread.id === null
+      ? isMainThreadId(activeThreadId())
+      : activeThreadId() === thread.id
+
   const serverThreadsCurrent = () => {
     const term = normalizedThreadTerm()
     if (!term) return true
@@ -451,7 +484,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       : sessions()
     const chats = withoutDittoCode(
       [...matchedSessions, ...sessions()],
-      term && serverThreadsCurrent() ? serverThreadSearch.agents() : []
+      !term
+        ? directoryAgents()
+        : serverThreadsCurrent()
+          ? serverThreadSearch.agents()
+          : []
     )
     const chatIds = new Set(chats.sessions.map((session) => session.id))
     const sourceSessions = matchedSessions.filter(
@@ -470,7 +507,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     )
     const standaloneAgentThreads = standaloneAgentSessions(
       sourceSessions,
-      sourceAgents
+      sourceAgents,
+      // The picker lists an agent even when only its side chats are loaded.
+      { claimByChat: !!term }
     ).map<QuickSearchThreadResult>((session) => ({
       id: session.id,
       title: session.title,
@@ -497,7 +536,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         ...matches.filter((thread) => !isMainRow(thread)),
       ])
     }
-    const childThreads = sessionThreads.filter((thread) => !isMainRow(thread))
+    const childThreads = dedupeThreadResults([
+      ...sessionThreads,
+      ...standaloneAgentThreads,
+    ]).filter((thread) => !isMainRow(thread))
     const pinnedThreads = childThreads.filter((t) => t.pinned).sort(byRecency)
     const recentThreads = childThreads.filter((t) => !t.pinned).sort(byRecency)
 
@@ -514,10 +556,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const searchAgentsById = createMemo(
     () =>
       new Map(
-        [...sidebarAgents(), ...serverThreadSearch.agents()].map((agent) => [
-          agent.id,
-          agent,
-        ])
+        [
+          ...directoryAgents(),
+          ...sidebarAgents(),
+          ...serverThreadSearch.agents(),
+        ].map((agent) => [agent.id, agent])
       )
   )
   const externalAvatar = (thread: QuickSearchThreadResult) => {
@@ -532,6 +575,41 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   // Show every agent — the results container scrolls (max-h-[60vh]).
   const visibleThreadResults = createMemo(() => threadResults())
+  const [loadingMore, setLoadingMore] = createSignal(false)
+  const loadMoreFailed = () =>
+    !loadingMore() && (agentDirectory.isError() || sessionsFailed())
+  const canLoadMoreAgents = () =>
+    browsingAgents() &&
+    (agentDirectory.hasNextPage() || hasMoreSessions() || loadMoreFailed())
+  const loadMoreAgents = async () => {
+    const shown = threadResults().length
+    setLoadingMore(true)
+    try {
+      // A page can hold only Ditto Code tasks, which the list leaves out. Read
+      // on, up to a limit, so a press shows something new when there is any.
+      for (let page = 0; page < 5; page += 1) {
+        const reads: Promise<unknown>[] = []
+        if (agentDirectory.isError())
+          reads.push(Promise.resolve(agentDirectory.retry()))
+        else if (agentDirectory.hasNextPage())
+          reads.push(agentDirectory.fetchNextPage())
+        if (hasMoreSessions()) reads.push(fetchMoreSessions())
+        else if (sessionsFailed()) reads.push(refetchThreads())
+        if (reads.length === 0) return
+        await Promise.all(reads)
+        flush()
+        if (
+          !browsingAgents() ||
+          threadResults().length > shown ||
+          agentDirectory.isError() ||
+          sessionsFailed()
+        )
+          return
+      }
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   // Workflows by name (DITTO-1984), from the two lists the Workflows page
   // merges. Both load only once a term is typed; the names are matched here.
@@ -701,6 +779,14 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     })),
   ])
 
+  // The picker starts on the open chat, so only one row is highlighted.
+  const openChatIndex = (results: readonly QuickSearchNavigationResult[]) =>
+    browsingAgents()
+      ? results.findIndex(
+          (result) => result.type === "thread" && isActiveThread(result.thread)
+        )
+      : -1
+
   const selectedResultIndex = createMemo(() => {
     const results = navigationResults()
     if (results.length === 0) return -1
@@ -709,7 +795,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       const index = results.findIndex((result) => result.key === key)
       if (index >= 0) return index
     }
-    return 0
+    return Math.max(openChatIndex(results), 0)
   })
 
   const finishHeaderExit = () => {
@@ -830,8 +916,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   // Pin selection by result key rather than array index so late-arriving async
   // sections cannot jump the highlight or hijack Enter off the active item.
   createEffect(
-    () => navigationResults(),
-    (results) => {
+    () => ({ results: navigationResults(), browsing: browsingAgents() }),
+    ({ results, browsing }) => {
       setSelectedResultKey((currentKey) => {
         if (results.length === 0) return null
         if (
@@ -840,7 +926,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         ) {
           return currentKey
         }
-        return results[0].key
+        // Until someone moves it, the picker's selection follows the open chat,
+        // which may load after the first rows.
+        return browsing ? null : results[0].key
       })
     }
   )
@@ -1533,9 +1621,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                     {(thread, i) => {
                       const resultKey = getThreadResultKey(thread)
                       const selected = () => isSelectedResult(resultKey)
-                      const highlighted = () =>
-                        selected() ||
-                        (!inputValue().trim() && isActiveThread(thread))
                       // Section label ("Pinned"/"Recent") shown at the boundary
                       // where a thread's group differs from the one before it.
                       // Main Agent (id === null) is the implicit top, unlabeled.
@@ -1584,7 +1669,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             onMouseMove={() => selectResultByKey(resultKey)}
                             class={cn(
                               ROW_BASE,
-                              highlighted()
+                              selected()
                                 ? ACCENTS.blue.rowSelected
                                 : ACCENTS.blue.rowHover
                             )}
@@ -1614,7 +1699,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                               <div
                                 class={cn(
                                   "text-sm truncate",
-                                  highlighted()
+                                  selected()
                                     ? ACCENTS.blue.titleSelected
                                     : "text-foreground"
                                 )}
@@ -1657,6 +1742,33 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                     }}
                   </For>
                 </div>
+                <Show when={browsingAgents() && loadMoreFailed()}>
+                  <p
+                    class="px-4 pt-2 text-center text-xs text-muted-foreground"
+                    role="alert"
+                  >
+                    <T>Couldn't load your agents.</T>
+                  </p>
+                </Show>
+                <Show when={canLoadMoreAgents()}>
+                  <button
+                    type="button"
+                    class={LOAD_MORE_BUTTON}
+                    {...busyControlAttrs(loadingMore())}
+                    onClick={(event) => {
+                      if (loadingMore()) return
+                      if (document.activeElement === event.currentTarget)
+                        moveFocusFromPressed(event, { field: inputRef() })
+                      void loadMoreAgents()
+                    }}
+                  >
+                    {loadingMore() ? (
+                      <T>Loading more agents...</T>
+                    ) : (
+                      <T>Load more agents</T>
+                    )}
+                  </button>
+                </Show>
                 <Show
                   when={
                     threadSearchEnabled() &&
@@ -1666,7 +1778,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 >
                   <button
                     type="button"
-                    class="mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted aria-disabled:opacity-60"
+                    class={LOAD_MORE_BUTTON}
                     {...busyControlAttrs(serverThreadSearch.isFetching())}
                     onClick={(event) => {
                       if (serverThreadSearch.isFetching()) return
@@ -2219,6 +2331,9 @@ function resultListId(type: QuickSearchNavigationResult["type"]) {
   return `quick-search-list-${type}`
 }
 
+const LOAD_MORE_BUTTON =
+  "mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted aria-disabled:opacity-60"
+
 function resultHeadingId(type: QuickSearchNavigationResult["type"]) {
   return `quick-search-heading-${type}`
 }
@@ -2317,7 +2432,8 @@ function dedupeThreadResults(results: QuickSearchThreadResult[]) {
 
 function standaloneAgentSessions(
   sessions: readonly Session[],
-  agents: readonly ChatAgent[]
+  agents: readonly ChatAgent[],
+  { claimByChat = true }: { claimByChat?: boolean } = {}
 ) {
   // v2 hides archived/deleted agents; main (#2743) also treats an inference
   // session's parent thread as claimed so its endpoint agent is not duplicated.
@@ -2325,7 +2441,7 @@ function standaloneAgentSessions(
   const claimedMainThreadIds = new Set<string>()
   for (const session of sessions) {
     claimedMainThreadIds.add(session.id)
-    if (session.agentId) claimedAgentIds.add(session.agentId)
+    if (claimByChat && session.agentId) claimedAgentIds.add(session.agentId)
     const parentThreadId = session.metadata?.inference?.parentThreadId
     if (parentThreadId) claimedMainThreadIds.add(parentThreadId)
   }
