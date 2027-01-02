@@ -359,6 +359,13 @@ export function changeSimulatorRecipeElsewhere(
   })
 }
 
+/** Deleted in another tab: nothing on this page hears about it. */
+export function deleteSimulatorRecipeElsewhere(id: string) {
+  hydrate()
+  recipes.delete(id)
+  persist()
+}
+
 /**
  * The workflows an account starts with, written the first time anything asks
  * for its recipes.

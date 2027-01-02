@@ -2068,6 +2068,22 @@ describe("focus after the pressed button goes away", () => {
     await focusLandsOn("Back to workflows")
   })
 
+  // DITTO-5446: Run now or Archive found it deleted, and the page went away.
+  it("moves to Dismiss when the open page turns out to be deleted", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    params.reset({ r: "recipe-edit" })
+    renderSurface(qc)
+    flush()
+    await press("Sort oldest first")
+
+    nothingHeld()
+    void qc.invalidateQueries({ queryKey: ["recipe"] })
+    await focusLandsOn("Dismiss")
+    expect(screen.queryByTestId("recipe-page")).toBeNull()
+  })
+
   // DITTO-5130: the page opened at its top, sorted newest first again.
   it.each(["Open run", "Open scheduled run"])(
     "Back from a run returns to where the page was left (%s)",

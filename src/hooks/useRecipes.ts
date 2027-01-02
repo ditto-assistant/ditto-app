@@ -60,6 +60,11 @@ import { useAuth } from "@/hooks/useAuth"
 import { userQueryKey } from "@/hooks/useUser"
 import { clearRecipeDeleted, markRecipeDeleted } from "@/lib/deletedRecipes"
 import {
+  forgetDeletedWorkflow,
+  isWorkflowGone,
+  WORKFLOW_GONE,
+} from "@/lib/goneWorkflow"
+import {
   DittoHTTPError,
   hasErrorStatus,
   isTerminalPollError,
@@ -456,6 +461,8 @@ export interface RecipeSaveOptions {
   quietSuccess?: boolean
   /** The caller shows every failure itself (with its reference and a retry). */
   quietError?: boolean
+  /** The space to create in, when it isn't the one that is open. */
+  kgId?: () => string | undefined
 }
 
 export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
@@ -466,16 +473,14 @@ export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
   return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
     mutationFn: async (spec) => {
       const graph = activeGraph()
-      if (!spec.source?.sessionId && !graph.ready) {
+      const chosen = opts.kgId?.()
+      if (chosen === undefined && !spec.source?.sessionId && !graph.ready) {
         throw new Error(t(msg("This space is still loading. Try again.")))
       }
       const uid = user()!.uid
+      const kgId = chosen ?? graph.kgID
       const created = unwrap(
-        await createRecipe(
-          uid,
-          spec,
-          graph.kgID ? { kgId: graph.kgID } : undefined
-        )
+        await createRecipe(uid, spec, kgId ? { kgId } : undefined)
       )
       clearRecipeDeleted(uid, created.id)
       return created
@@ -698,10 +703,29 @@ export function useDeleteScheduledWorkflow() {
   }))
 }
 
-export function useSetRecipeArchived() {
+/**
+ * Handles a failed action on a workflow that was deleted elsewhere: everything
+ * that shows the workflow is read again, and it says so. True when it did.
+ * `quietGone` is for the workflow's own page, which says it in place.
+ */
+function useWorkflowGone(opts: { quietGone?: boolean }) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  return async (error: Error, recipeId: string): Promise<boolean> => {
+    const uid = user()?.uid
+    if (!uid || !(await isWorkflowGone(uid, recipeId, error))) return false
+    forgetDeletedWorkflow(queryClient, uid, recipeId)
+    if (!opts.quietGone) toast.error(t(WORKFLOW_GONE))
+    return true
+  }
+}
+
+export function useSetRecipeArchived(opts: { quietGone?: boolean } = {}) {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const workflowGone = useWorkflowGone(opts)
   return useMutation<Recipe, Error, { id: string; archived: boolean }>(() => ({
     mutationFn: async ({ id, archived }) =>
       unwrap(await setRecipeArchived(user()!.uid, id, archived)),
@@ -771,13 +795,15 @@ export function useSetRecipeArchived() {
           : t(msg("Workflow restored"))
       )
     },
-    onError: (e, vars) =>
+    onError: async (e, vars) => {
+      if (await workflowGone(e, vars.id)) return
       notifyError(e, t, {
         operation: vars.archived
           ? t(msg("Couldn't archive the workflow"))
           : t(msg("Couldn't restore the workflow")),
         where: vars.archived ? "Workflows › archive" : "Workflows › restore",
-      }),
+      })
+    },
   }))
 }
 
@@ -786,10 +812,13 @@ export function useSetRecipeArchived() {
  * view. `quiet` skips the success toast for surfaces that confirm the start
  * themselves (the in-chat run card shows its own "Open run" line).
  */
-export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
+export function useRunRecipeNow(
+  opts: { quiet?: boolean; quietGone?: boolean } = {}
+) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const workflowGone = useWorkflowGone(opts)
   return useMutation<
     RecipeRun,
     Error,
@@ -824,11 +853,13 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
       track("recipes", { action: "run_now" })
       if (!opts.quiet) toast.success(t(msg("Run started")))
     },
-    onError: (e) =>
+    onError: async (e, vars) => {
+      if (await workflowGone(e, vars.id)) return
       notifyError(e, t, {
         operation: t(msg("Couldn't start the run")),
         where: "Workflows › run now",
-      }),
+      })
+    },
   }))
 }
 

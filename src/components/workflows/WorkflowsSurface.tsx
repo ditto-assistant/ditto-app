@@ -81,6 +81,7 @@ import {
   completionSummaryText,
   isCompletedByLimit,
   isOneTimeDone,
+  isSchedulePaused,
   runsLeftLabel,
 } from "./runBudget"
 import {
@@ -645,6 +646,7 @@ const WorkflowsSurface: Component = () => {
       recipeId?: string
       kgId?: string
       keepAutomation?: AutomationWriteSpec
+      schedulePaused?: boolean
       openedFrom?: Recipe
     }
     n: number
@@ -699,6 +701,7 @@ const WorkflowsSurface: Component = () => {
     userId: string | undefined
     automationId?: string
     keepAutomation?: AutomationWriteSpec
+    schedulePaused?: boolean
     recipeId: string
     name: string
     schedule: EditorSchedule
@@ -771,6 +774,7 @@ const WorkflowsSurface: Component = () => {
             recipeId: el.recipeId,
             kgId: r.kgId,
             keepAutomation: el.keepAutomation,
+            schedulePaused: el.schedulePaused,
             draft: r.status === "draft",
             openedFrom: r,
           },
@@ -797,6 +801,7 @@ const WorkflowsSurface: Component = () => {
           recipeId: el.recipeId,
           kgId: r.kgId,
           keepAutomation: el.keepAutomation,
+          schedulePaused: el.schedulePaused,
           draft: r.status === "draft",
           openedFrom: r,
         },
@@ -926,6 +931,7 @@ const WorkflowsSurface: Component = () => {
           userId: authUser()?.uid,
           automationId: a.id,
           keepAutomation: automationToSpec(a),
+          schedulePaused: isSchedulePaused(a),
           recipeId: a.recipeId,
           name: a.name,
           schedule: automationSchedule(a),
@@ -1409,6 +1415,14 @@ const WorkflowsSurface: Component = () => {
   )
   const recipeUnavailable = () =>
     !!openRecipeId() && openRecipeQ.isError && !selectedRecipe()
+  // Its page was open when it turned out to be gone: the button that was
+  // pressed went with the page.
+  createEffect(
+    () => ({ shown: !!selectedRecipe(), gone: recipeRefused() }),
+    ({ shown, gone }, previous) => {
+      if (previous?.shown && !shown && gone) holdFocus(viewFocusTarget)
+    }
+  )
   // A list that still holds the refused workflow is out of date.
   createEffect(
     () => recipeRefused() && !!listedRecipe(),
@@ -1599,6 +1613,9 @@ const WorkflowsSurface: Component = () => {
                                 })
                               }
                               onDeleted={() => openRecipe(null)}
+                              onSavedAsNew={(recipeId) =>
+                                afterSave({ recipeId, open: true })
+                              }
                               writable={isWritable()}
                             />
                           </Show>

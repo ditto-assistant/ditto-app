@@ -189,6 +189,9 @@ export const RecipeDetail: Component<{
   // The editor opened over this page, or closed back to it.
   onPageChange?: () => void
   onArchived?: () => void
+  // The workflow was deleted elsewhere, and the edits made here were kept as
+  // this new one.
+  onSavedAsNew?: (recipeId: string) => void
   // Opened by Run now elsewhere: the page starts with its inputs form open.
   askInputs?: boolean
   onInputsClosed?: () => void
@@ -250,10 +253,11 @@ export const RecipeDetail: Component<{
       : ""
   const runs = useRecipeRuns(() => row().id, { watch: true })
   const activeGraph = useActiveGraphState()
-  const runNow = useRunRecipeNow()
+  // Deleted elsewhere: the page says so itself.
+  const runNow = useRunRecipeNow({ quietGone: true })
   const del = useDeleteRecipe()
   const callersWarning = useWorkflowCallersWarning()
-  const setArchived = useSetRecipeArchived()
+  const setArchived = useSetRecipeArchived({ quietGone: true })
   const preauthorize = usePreauthorizeRecipeStep()
   // It runs in the name of someone who isn't active: the server lets nobody
   // else change or start it.
@@ -520,6 +524,9 @@ export const RecipeDetail: Component<{
                 seedOwner={seed.owner}
                 seedOutputRouting={seed.outputRouting}
                 existing={seed.existing}
+                onSaved={(saved) => {
+                  if (saved.open) props.onSavedAsNew?.(saved.recipeId)
+                }}
                 onDone={stopEdit}
               />
             )

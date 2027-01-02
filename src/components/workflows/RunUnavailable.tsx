@@ -7,6 +7,7 @@ import {
   toUserFacingError,
 } from "@/lib/errors"
 import { msg, T, useT } from "@/i18n"
+import { WORKFLOW_GONE } from "@/lib/goneWorkflow"
 import { DittoHTTPError } from "@/types/errors"
 import { SecondaryAction } from "./WorkflowActions"
 
@@ -45,7 +46,7 @@ export function RunUnavailable(props: {
     if (gone())
       return props.subject === "run"
         ? t(msg("This run was deleted, or it isn't in this account."))
-        : t(msg("This workflow was deleted, or it isn't in this account."))
+        : t(WORKFLOW_GONE)
     if (denied())
       return props.subject === "run"
         ? t(msg("You don't have access to this run."))
