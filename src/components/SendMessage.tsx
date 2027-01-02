@@ -423,7 +423,12 @@ import {
   restoreAsideText,
   runAside,
 } from "@/lib/composerAside"
-import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
+import {
+  isConnectionError,
+  notifyError,
+  onErrorFeedbackRequest,
+} from "@/lib/errors"
+import { isMessageGone } from "@/lib/goneMessage"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { onRetryReplyRequest } from "@/lib/retryReply"
 import { activeBotFor, distinctBotLabel } from "@/components/shell/activeBot"
@@ -771,9 +776,11 @@ type UploadFailure = {
 
 class MessageEditDeletionError extends Error {
   constructor(
-    message = "Couldn't update that message. The original is unchanged."
+    cause: unknown,
+    /** The original was already deleted, in another tab or on another device. */
+    readonly originalGone: boolean
   ) {
-    super(message)
+    super("The original message could not be replaced", { cause })
     this.name = "MessageEditDeletionError"
   }
 }
@@ -4232,6 +4239,40 @@ export default function SendMessage(props: SendMessageProps) {
     const retainedId = retainFailedSubmission(revision, data, mentions)
     onRetained?.(retainedId)
     return false
+  }
+  // The message being edited was deleted elsewhere. The edited text becomes an
+  // ordinary draft, after any draft set aside for the edit. Returns what to say.
+  const releaseGoneEdit = (edit: MessageEditDraft): string => {
+    flush()
+    const stillOpen = editingMessage() === edit
+    if (stillOpen) {
+      const restoreDraftBehind = finishMessageEdit(edit, {
+        message: "",
+        images: [],
+        documents: [],
+        audios: [],
+      })
+      flush()
+      // With no draft behind it, the text in the box is saved as the draft.
+      if (restoreDraftBehind) restoreDraftBehind()
+      else setMessage(message())
+    }
+    dispatchMemoryUpdated({
+      memoryId: edit.pairID,
+      action: "deleted",
+      ...(edit.kgID !== undefined ? { kgID: edit.kgID } : {}),
+    })
+    return stillOpen
+      ? t(
+          msg(
+            "The original message was deleted. Your text is still in the box, and you can send it as a new message."
+          )
+        )
+      : t(
+          msg(
+            "The original message was deleted. Your edited text is kept in its chat."
+          )
+        )
   }
   type ActiveSubmission = {
     revision: ComposerRevision
@@ -7808,21 +7849,22 @@ export default function SendMessage(props: SendMessageProps) {
         }
 
         if (messageEdit) {
-          let result
+          let result: Awaited<ReturnType<typeof deleteConversation>>
           try {
             result =
               messageEdit.kgID !== undefined
                 ? await deleteConversation(messageEdit.pairID, messageEdit.kgID)
                 : await deleteConversation(messageEdit.pairID)
-          } catch {
-            throw new MessageEditDeletionError()
+          } catch (error) {
+            throw new MessageEditDeletionError(error, false)
           }
           if (result instanceof Error || !result.success) {
-            throw new MessageEditDeletionError(
-              result instanceof Error && result.message
-                ? `Couldn't update that message: ${result.message}. The original is unchanged.`
-                : undefined
+            const originalGone = await isMessageGone(
+              result,
+              messageEdit.pairID,
+              { kgID: messageEdit.kgID, sessionID: messageEdit.agentID }
             )
+            throw new MessageEditDeletionError(result, originalGone)
           }
 
           // The destructive half happens only after consent and uploads have
@@ -8595,10 +8637,23 @@ export default function SendMessage(props: SendMessageProps) {
           restoreInputAfterError()
           finishSubmissionWaiting()
         } else if (error instanceof MessageEditDeletionError) {
-          toast.error(error.message)
           restoreInputAfterError()
+          const reason = error.originalGone
+            ? releaseGoneEdit(messageEdit!)
+            : isConnectionError(error.cause)
+              ? t(
+                  msg(
+                    "Couldn't update that message. Check your connection and try again."
+                  )
+                )
+              : t(
+                  msg(
+                    "Couldn't update that message. The original is unchanged."
+                  )
+                )
+          toast.error(reason)
           finishSubmissionWaiting()
-          receipt = { status: "failed", reason: error.message }
+          receipt = { status: "failed", reason }
         } else if (isModerationBlockedError(error)) {
           const moderationPayload =
             error instanceof Error && "payload" in error

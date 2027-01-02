@@ -12,8 +12,14 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { isConnectionError } from "@/lib/errors"
+import {
+  isMessageGone,
+  MESSAGE_GONE,
+  type MessageScope,
+} from "@/lib/goneMessage"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { loadedPages } from "@/lib/queryData"
 import { parsePathToView } from "@/lib/viewRoutes"
 import type { JSX } from "@solidjs/web"
@@ -22,7 +28,7 @@ interface BookmarkContextType {
   /** Check if a conversation pair is bookmarked (reactive, guarded by isLoading) */
   isBookmarked: (pairId: string) => boolean
   /** Toggle bookmark on/off for a conversation pair */
-  toggleBookmark: (pairId: string) => Promise<void>
+  toggleBookmark: (pairId: string, scope?: MessageScope) => Promise<void>
 }
 
 const BookmarkContext = createContext<BookmarkContextType | null>(null)
@@ -85,7 +91,7 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
     )
   const isBookmarked = (pairId: string): boolean => !!bookmarkOf(pairId)
 
-  const toggleBookmark = async (pairId: string) => {
+  const toggleBookmark = async (pairId: string, scope: MessageScope = {}) => {
     triggerHaptic(HapticPattern.Light)
     track("conversation", {
       action: isBookmarked(pairId) ? "unbookmark" : "bookmark",
@@ -135,6 +141,15 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
         })
       } catch (error) {
         console.error("Failed to bookmark:", error)
+        if (await isMessageGone(error, pairId, scope)) {
+          toast.error(t(MESSAGE_GONE))
+          dispatchMemoryUpdated({
+            memoryId: pairId,
+            action: "deleted",
+            ...(scope.kgID !== undefined ? { kgID: scope.kgID } : {}),
+          })
+          return
+        }
         toast.error(
           isConnectionError(error)
             ? t(

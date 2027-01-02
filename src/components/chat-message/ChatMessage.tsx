@@ -2,6 +2,7 @@ import type { ReportHandler } from "@/hooks/usePairFeedback"
 import type { MessageContext } from "@/types/messageContext"
 import type { MentionChain, RespondingAgent } from "@/api/LLM"
 import { agentSaveSourceLabel, isDittoNotice } from "@/lib/memory-utils"
+import { openChatScope } from "@/lib/pendingMessageDeletes"
 import { Bot, ChevronRight, Pencil } from "@/components/shell/AppIcons"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
@@ -311,12 +312,20 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     : () => true
   const { openMessageContextMenu } = useMessageContextMenu()
 
+  // A turn that finished just now has no feed address yet: it is in the open
+  // chat.
+  const chatID = () =>
+    props.isMemoryView
+      ? undefined
+      : (props.feed?.session ?? openChatScope().agentID)
+
   const deletionOptions = () => ({
     kgID: props.kgID,
     kind:
       props.isMemoryView || props.isAgentSaved
         ? ("memory" as const)
         : ("message" as const),
+    sessionID: chatID(),
   })
 
   const onDelete = () => {
@@ -1099,6 +1108,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               }
               onMenuOpen={readWholeTextForActions}
               pairID={props.menuProps.id}
+              sessionID={chatID()}
               tracksEngagement={isModelReply()}
               kgID={props.kgID}
               hideActions={props.hideActions}
@@ -1193,6 +1203,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             if (props.source === "onboarding" || isOnboardingMessage()) return
             openMessageContextMenu(event, {
               pairID: props.menuProps.id,
+              sessionID: chatID(),
               kgID: props.kgID,
               isUser: props.isUser,
               isOptimistic: props.isOptimistic,

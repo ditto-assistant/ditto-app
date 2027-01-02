@@ -210,10 +210,12 @@ const graphParams = (
   const params = new URLSearchParams(extra)
   // An unknown revision is no revision: `revision=` is a 400.
   if (!params.get("revision")) params.delete("revision")
+  const session = address.session === "main" ? "" : address.session
+  // A private chat in a Space is stored apart, so the server needs its name.
+  if (session) params.set("session_id", session)
   if (address.graph) {
     params.set("graph", address.graph)
-  } else if (address.session && address.session !== "main") {
-    params.set("session_id", address.session)
+  } else if (session) {
     const sharedOwner = getSharedAgentForThread(address.session)?.ownerUid
     if (sharedOwner) {
       params.set("agentOwner", sharedOwner)

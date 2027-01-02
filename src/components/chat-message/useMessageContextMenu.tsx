@@ -32,6 +32,8 @@ import { markdownSourceToPlainText } from "./MessageActions"
 
 export type MessageContextMenuInput = {
   pairID: string
+  /** The chat it is shown in; left out for one opened on its own. */
+  sessionID?: string
   kgID?: string
   isUser: boolean
   isOptimistic?: boolean
@@ -224,7 +226,10 @@ export function useMessageContextMenu() {
         disabled: input.isOptimistic,
         onSelect: () => {
           triggerHaptic(HapticPattern.Light)
-          bookmarks.toggleBookmark(input.pairID)
+          void bookmarks.toggleBookmark(input.pairID, {
+            kgID: input.kgID,
+            sessionID: input.sessionID,
+          })
         },
       })
     }
