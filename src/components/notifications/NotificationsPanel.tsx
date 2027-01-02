@@ -6,6 +6,7 @@ import {
 import { Dynamic, type JSX } from "@solidjs/web"
 import {
   requestApprovalCard,
+  requestChatMessage,
   requestWorkflowQuestion,
 } from "@/components/workflows/workflowQuestionNavigation"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
@@ -53,7 +54,6 @@ import {
   canDismissNotification,
   dismissNotificationPeek,
   getNotification,
-  getNotificationContent,
   getNotificationScopeRevision,
   hasClearableNotifications,
   isNotificationActionPending,
@@ -130,6 +130,9 @@ import {
 } from "@/hooks/toolApprovalDecisions"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import {
+  closedWorkflowRequest,
+  notificationContent,
+  notificationPreview,
   notificationTitle,
   replyNotificationText,
 } from "@/components/notifications/replyNotificationText"
@@ -305,29 +308,6 @@ const WorkflowQuestionActions: Component<{
         </Show>
       </div>
     </div>
-  )
-}
-
-function closedWorkflowRequest(entry: Notification): boolean {
-  return (
-    entry.serverKind === "workflow_needs_you" &&
-    !entry.workflowFailed &&
-    (entry.done === true || entry.actionable === false)
-  )
-}
-
-// The inbox has no separate name field. Keep only the quoted workflow
-// name from known question/approval templates. Never replay unknown demands.
-function historicalWorkflowName({ title, body }: Notification): string {
-  // Pending decisions use the workflow name as their title. An answer
-  // accepted in this drawer still has that shape until the inbox refreshes.
-  if (
-    body === "Waiting for your answer" ||
-    body === "Waiting for your approval"
-  )
-    return title
-  return (
-    /^"(.+)" (?:has a question for you |paused at step )/u.exec(body)?.[1] ?? ""
   )
 }
 
@@ -1252,6 +1232,14 @@ export const NotificationList: Component<{
       openWhatsNewVersion(entry.releaseNotesVersion)
       return
     }
+    if (entry.cardUI && entry.thread) {
+      const { cardUI, cardPairId } = entry
+      openThreadInItsSpace(workspaceDirectory, entry.thread, t, (target) => {
+        if (!cardPairId || !requestChatMessage(target, cardPairId, cardUI))
+          requestThread(target)
+      })
+      return
+    }
     if (entry.cardUI) {
       // Resolve uiId → the card's CURRENT deck id at tap time. Message ids
       // churn (optimistic → streamed → persisted), so a deck id captured at
@@ -1518,14 +1506,6 @@ export const NotificationList: Component<{
     const revision = getNotificationScopeRevision()
     const detailId = createUniqueId()
     const previewId = createUniqueId()
-    const title = () =>
-      closedWorkflowRequest(entry())
-        ? t(msg("Workflow run"))
-        : notificationTitle(entry(), t)
-    const content = () =>
-      closedWorkflowRequest(entry())
-        ? undefined
-        : getNotificationContent(entry().id)
     const expanded = () => !!entry().error && expandedErrorId() === entry().id
     return (
       <li
@@ -1583,19 +1563,16 @@ export const NotificationList: Component<{
             />
           </span>
           <span class="notification-copy">
-            <strong>{content()?.title ?? title()}</strong>
+            <strong>
+              {notificationContent(entry())?.title ??
+                notificationTitle(entry(), t)}
+            </strong>
             <Show when={!expanded()}>
               <span id={previewId}>
                 <NotificationPreview
                   text={
-                    closedWorkflowRequest(entry())
-                      ? historicalWorkflowName(entry())
-                      : (content()?.description ??
-                        replyNotificationText(
-                          entry(),
-                          notificationPreviewText(entry()),
-                          t
-                        ))
+                    notificationContent(entry())?.description ??
+                    notificationPreview(entry(), t)
                   }
                 />
               </span>
@@ -1712,7 +1689,7 @@ export const NotificationList: Component<{
             class="notification-dismiss"
             disabled={isNotificationPending(entry().id)}
             aria-label={t(msg("Dismiss: {{title}}"), {
-              title: title(),
+              title: notificationTitle(entry(), t),
             })}
             aria-describedby={expanded() ? undefined : previewId}
             onClick={(event) => {

@@ -391,6 +391,24 @@ export function handleMockChatAgents(
   const threadIdInPath = match[3] ? decodeURIComponent(match[3]) : ""
   const threadAction = match[4] ?? ""
   if (!id) {
+    if (method === "GET" && url.searchParams.get("status") === "deleted") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          agents: kg
+            ? []
+            : [
+                {
+                  id: "sim-deleted-agent",
+                  kind: "chat",
+                  name: "Offsite planner",
+                  status: "deleted",
+                },
+              ],
+        },
+      }
+    }
     if (method === "GET") {
       const dittoOnlyParam = (
         url.searchParams.get("ditto_agents_only") ?? ""

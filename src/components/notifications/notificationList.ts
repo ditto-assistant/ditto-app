@@ -132,6 +132,8 @@ export type Notification = {
   timestamp: number
   /** Open this Gen UI card (modal, resolved by uiId at tap time). */
   cardUI?: string
+  /** The message that holds the card, in the chat named by `thread`. */
+  cardPairId?: string
   /** Navigate here when tapped (kinds without a card). */
   href?: string
   /**
@@ -994,6 +996,17 @@ export function removeNotification(
       persistSeen()
     }
   })
+}
+
+/** A chat that is gone can't be answered: drop the cards it was asking with. */
+export function removeChatCards(graphId: string, sessionId: string): void {
+  const cards = untrack(() =>
+    [...latestEntries().values()].filter(
+      ({ cardUI, thread }) =>
+        cardUI && thread?.graphId === graphId && thread.sessionId === sessionId
+    )
+  )
+  for (const { id } of cards) removeNotification(id)
 }
 
 function removeNotificationImpl(id: string): void {

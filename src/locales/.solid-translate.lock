@@ -100393,6 +100393,138 @@
     "The Folders tab now includes a Your folders group with a card for each folder that contains a file and its file count. Open a folder to browse all its files, and return to it with Back or after reloading.": {
       "hash": "1c5442519eeb50df",
       "source": "The Folders tab now includes a Your folders group with a card for each folder that contains a file and its file count. Open a folder to browse all its files, and return to it with Back or after reloading."
+    },
+    "Browse bookmarks from every chat": {
+      "source": "Browse bookmarks from every chat",
+      "hash": "ae445ee1c12431bf"
+    },
+    "Find your bookmarked messages": {
+      "source": "Find your bookmarked messages",
+      "hash": "59e6561b9db30eb4"
+    },
+    "Focused outlined buttons now show one focus frame, without an extra line competing with the button border.": {
+      "source": "Focused outlined buttons now show one focus frame, without an extra line competing with the button border.",
+      "hash": "14d3e28e1cf63279"
+    },
+    "Folders containing your own files no longer disappear just because a filename resembles one of Ditto’s generated files.": {
+      "source": "Folders containing your own files no longer disappear just because a filename resembles one of Ditto’s generated files.",
+      "hash": "ab17e3c4578002dc"
+    },
+    "Identify spreadsheets in Library": {
+      "source": "Identify spreadsheets in Library",
+      "hash": "3df1eb3a61cb2602"
+    },
+    "Keep button focus outlines clear": {
+      "source": "Keep button focus outlines clear",
+      "hash": "8dbb7516ba09a12a"
+    },
+    "Keep files in the right folders": {
+      "source": "Keep files in the right folders",
+      "hash": "119bfac50b82197b"
+    },
+    "Keep long topics and descriptions visible": {
+      "source": "Keep long topics and descriptions visible",
+      "hash": "599f618035f1ca09"
+    },
+    "Keep your folders visible": {
+      "source": "Keep your folders visible",
+      "hash": "dbd081786892f14d"
+    },
+    "Know which agent replied": {
+      "source": "Know which agent replied",
+      "hash": "4e22a642b7624790"
+    },
+    "Long memory topics and descriptions now wrap in the details pane, making the full text easier to read.": {
+      "source": "Long memory topics and descriptions now wrap in the details pane, making the full text easier to read.",
+      "hash": "90505c643dbe30da"
+    },
+    "New documents, spreadsheets, and uploads now go into the folder you’re viewing, and uploaded files stay there. Ditto’s internal storage folders no longer appear in folder lists.": {
+      "source": "New documents, spreadsheets, and uploads now go into the folder you’re viewing, and uploaded files stay there. Ditto’s internal storage folders no longer appear in folder lists.",
+      "hash": "bfff6bcb91fd1e7d"
+    },
+    "Open spreadsheets from your Space": {
+      "source": "Open spreadsheets from your Space",
+      "hash": "54a455d09ddd518f"
+    },
+    "Open spreadsheets saved by Space members": {
+      "source": "Open spreadsheets saved by Space members",
+      "hash": "99cdb709a80e0789"
+    },
+    "Read memory details more easily": {
+      "source": "Read memory details more easily",
+      "hash": "dd3f56d6d0000c9d"
+    },
+    "Reopen workflows reliably": {
+      "source": "Reopen workflows reliably",
+      "hash": "d314bec63a402f50"
+    },
+    "Reopening a workflow after it has run now shows its history reliably, even when the previous selection is no longer available.": {
+      "source": "Reopening a workflow after it has run now shows its history reliably, even when the previous selection is no longer available.",
+      "hash": "f440529c0772c3ff"
+    },
+    "Reply notifications now name the agent that responded, making it easier to tell which agent sent the reply.": {
+      "source": "Reply notifications now name the agent that responded, making it easier to tell which agent sent the reply.",
+      "hash": "dda53092e3576c4b"
+    },
+    "Reveal complete connection account details": {
+      "source": "Reveal complete connection account details",
+      "hash": "115d64c18b206f53"
+    },
+    "Save new files in the folder you opened": {
+      "source": "Save new files in the folder you opened",
+      "hash": "e4117ed432681103"
+    },
+    "See the agent name in reply notifications": {
+      "source": "See the agent name in reply notifications",
+      "hash": "8c2ec7d22517e293"
+    },
+    "See the full account email": {
+      "source": "See the full account email",
+      "hash": "666593198fb1a7bd"
+    },
+    "Show folders with similarly named files": {
+      "source": "Show folders with similarly named files",
+      "hash": "807265417edac50e"
+    },
+    "Show one focus frame on outlined buttons": {
+      "source": "Show one focus frame on outlined buttons",
+      "hash": "79c157aed5396655"
+    },
+    "Show spreadsheets as XLSX files": {
+      "source": "Show spreadsheets as XLSX files",
+      "hash": "faf59c21b14f62d6"
+    },
+    "Spreadsheets in the Library are now labeled XLSX instead of Markdown, so their file type is clear at a glance.": {
+      "source": "Spreadsheets in the Library are now labeled XLSX instead of Markdown, so their file type is clear at a glance.",
+      "hash": "d03b4322ea3c49b4"
+    },
+    "The Library now has a Bookmarks page alongside Favorites, where you can find messages you bookmarked across your chats. Open it from “View bookmarks” or Search.": {
+      "source": "The Library now has a Bookmarks page alongside Favorites, where you can find messages you bookmarked across your chats. Open it from “View bookmarks” or Search.",
+      "hash": "f6edeac3d722ecd0"
+    },
+    "View run history without a crash": {
+      "source": "View run history without a crash",
+      "hash": "5c98992a9fdeb00d"
+    },
+    "When you reveal a connected account’s email, the full address is now shown instead of a shortened version.": {
+      "source": "When you reveal a connected account’s email, the full address is now shown instead of a shortened version.",
+      "hash": "3892ec23a93a4a87"
+    },
+    "You can now open a spreadsheet saved by another member of your Space.": {
+      "source": "You can now open a spreadsheet saved by another member of your Space.",
+      "hash": "1545d4c54897383c"
+    },
+    "Keep bookmark times and controls in place": {
+      "hash": "3c37253ee70da08d",
+      "source": "Keep bookmark times and controls in place"
+    },
+    "Keep Bookmarks easy to scan": {
+      "hash": "98640e7eadc3cd4b",
+      "source": "Keep Bookmarks easy to scan"
+    },
+    "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs.": {
+      "hash": "5e8334b1ea414a54",
+      "source": "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs."
     }
   }
 }

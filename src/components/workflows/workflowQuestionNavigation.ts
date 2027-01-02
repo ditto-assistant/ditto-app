@@ -66,17 +66,21 @@ export function requestApprovalCard(
   })
 }
 
-/** Open the chat at one of its messages. False when it couldn't be asked for. */
+/**
+ * Open the chat at one of its messages, and the question card in it if one is
+ * named. False when it couldn't be asked for.
+ */
 export function requestChatMessage(
   target: RequestedThread,
-  pairId: string
+  pairId: string,
+  cardUI?: string
 ): boolean {
   const uid = notificationScopeUserId()
   if (!uid || !pairId) return false
   requestThread({
     graphId: target.graphId,
     sessionId: target.sessionId,
-    message: { uid, pairId },
+    message: { uid, pairId, ...(cardUI ? { cardUI } : {}) },
   })
   return true
 }
@@ -138,6 +142,7 @@ export function deferQuestionJump(target: RequestedThread, from: string) {
   return {
     question,
     pairId: at.pairId,
+    cardUI: question ? undefined : target.message?.cardUI,
     action(scope: string, ready: boolean) {
       if (scope !== destination)
         return !arrived && scope === from ? "wait" : "cancel"

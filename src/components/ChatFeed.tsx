@@ -752,8 +752,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     showComposer() || (mainSurface() === "new-chat" && !isDesktop())
   const attentionCardCache = new Map<
     string,
-    { fingerprint: string; card: AttentionCard }
+    { fingerprint: string; card: AttentionCard; chat: string }
   >()
+  /** The message each question card was last seen in, by uiId. */
+  const cardPairs = new Map<string, string>()
   // The feed's single scroll owner (src/lib/chat/scrollController.ts).
   let feedScroll: ChatScrollController | null = null
   // Whether that owner exists yet: the scroller hands it over when it
@@ -2077,6 +2079,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     // threw REACTIVE_WRITE_IN_OWNED_SCOPE and the feed's error boundary took
     // the whole conversation down the first time an unanswered card loaded.
     const notices: AttentionNotice[] = []
+    const graphId = activeKgID()
+    const sessionId = activeAgentID()
+    const chat = `${graphId}:${sessionId}`
     const collect = (
       messageID: string,
       parts: readonly ContentV2[],
@@ -2093,15 +2098,17 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         const toolCallID = part.toolCallResponse?.id
         const id = `${messageID}:${toolCallID || part.id || index}:${match.kind}`
         const fingerprint = `${match.kind}:${output ?? ""}`
-        const cached = attentionCardCache.get(id)
-        if (cached?.fingerprint === fingerprint) {
+        const uiId = (match.record as { uiId?: unknown }).uiId
+        if (typeof uiId === "string") cardPairs.set(uiId, messageID)
+        const known = attentionCardCache.get(id)
+        const cached = known?.fingerprint === fingerprint ? known : undefined
+        if (cached?.chat === chat) {
           cards.push(cached.card)
           return
         }
 
         // Chat chips and the sent bubble's provenance chip address cards by
         // uiId; only this collector knows the deck id they map to.
-        const uiId = (match.record as { uiId?: unknown }).uiId
         if (typeof uiId === "string") {
           registerGenUIDeckCard(uiId, id, metadata.title)
         }
@@ -2121,11 +2128,22 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   title: metadata.title,
                   status: metadata.status,
                   uiId: typeof uiId === "string" ? uiId : undefined,
+                  chat:
+                    graphId === undefined
+                      ? undefined
+                      : { graphId, sessionId, pairId: messageID },
                   arrivedAt,
                   fresh,
                 }),
               }
         )
+
+        // The same card under its chat's new id: only its row changes.
+        if (cached) {
+          attentionCardCache.set(id, { ...cached, chat })
+          cards.push(cached.card)
+          return
+        }
 
         const card: AttentionCard = {
           id,
@@ -2149,7 +2167,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               },
             }),
         }
-        attentionCardCache.set(id, { fingerprint, card })
+        attentionCardCache.set(id, { fingerprint, card, chat })
         cards.push(card)
         if (
           fresh &&
@@ -2413,14 +2431,21 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (action === "wait") return
       setQuestionJump(null)
       if (action === "cancel") return
-      const question = target.question
-      void waitForPaintFrame().then(() => {
-        if (scope === feedKey() && transcriptShown())
-          void jumpToReplyTarget({
-            pairID: target.pairId,
-            role: question ? "assistant" : "user",
-            question,
-          })
+      const { question, cardUI } = target
+      const shown = () => scope === feedKey() && transcriptShown()
+      void waitForPaintFrame().then(async () => {
+        if (!shown()) return
+        await jumpToReplyTarget({
+          // A live answer's message gets a new id once it is saved.
+          pairID: (cardUI && cardPairs.get(cardUI)) || target.pairId,
+          role: question || cardUI ? "assistant" : "user",
+          question,
+        })
+        // Opened last, so that closing the card leads back to its message.
+        // One answered in the meantime is only shown in the chat.
+        if (!cardUI || !shown() || !getNotification(`genui:${cardUI}`)) return
+        const card = attentionCards().find(({ uiId }) => uiId === cardUI)
+        if (card) openCardModal(card.id)
       })
     }
   )

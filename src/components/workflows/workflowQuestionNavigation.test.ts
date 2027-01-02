@@ -54,6 +54,18 @@ describe("opening a workflow question", () => {
     expect(consumeChatThreadRequest("space", "someone-else")).toBeNull()
   })
 
+  it("names the question card to open in the message", () => {
+    requestChatMessage(thread, "pair", "card")
+    flush()
+    const request = consumeChatThreadRequest("space", "me")
+    expect(request?.message).toEqual({
+      uid: "me",
+      pairId: "pair",
+      cardUI: "card",
+    })
+    expect(deferQuestionJump(request!, "")?.cardUI).toBe("card")
+  })
+
   it("discards a request for the previous account", () => {
     requestWorkflowQuestion(thread, "run", "step", "pair")
     flush()

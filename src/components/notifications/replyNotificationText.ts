@@ -1,5 +1,9 @@
 import { msg, type TranslateFn } from "@/i18n"
-import type { Notification } from "@/components/notifications/notificationList"
+import {
+  getNotificationContent,
+  type Notification,
+  notificationPreviewText,
+} from "@/components/notifications/notificationList"
 import { chatAgentNames } from "@/components/notifications/notificationSenders"
 
 /**
@@ -34,11 +38,51 @@ export function replyNotificationText(
     : text
 }
 
-/** A title that says which agent replied, once this app has listed its chat. */
-export function notificationTitle(
-  entry: Pick<Notification, "serverKind" | "thread" | "title">,
+/** The line under a row's title. A question card's says who is asking. */
+export function notificationPreview(
+  entry: Notification,
   t: TranslateFn
 ): string {
+  const agent =
+    entry.cardUI && chatAgentNames().get(entry.thread?.sessionId ?? "")
+  return agent
+    ? t(msg("From {{name}}"), { name: agent })
+    : replyNotificationText(entry, notificationPreviewText(entry), t)
+}
+
+export function closedWorkflowRequest(entry: Notification): boolean {
+  return (
+    entry.serverKind === "workflow_needs_you" &&
+    !entry.workflowFailed &&
+    (entry.done === true || entry.actionable === false)
+  )
+}
+
+// The inbox has no separate name field. Keep only the quoted workflow
+// name from known question/approval templates. Never replay unknown demands.
+function historicalWorkflowName({ title, body }: Notification): string {
+  // Pending decisions use the workflow name as their title. An answer
+  // accepted in this drawer still has that shape until the inbox refreshes.
+  if (
+    body === "Waiting for your answer" ||
+    body === "Waiting for your approval"
+  )
+    return title
+  return (
+    /^"(.+)" (?:has a question for you |paused at step )/u.exec(body)?.[1] ?? ""
+  )
+}
+
+/** A resolved request must not replay a saved prompt in the drawer or list. */
+export function notificationContent(entry: Notification) {
+  return closedWorkflowRequest(entry)
+    ? { description: historicalWorkflowName(entry), title: undefined }
+    : getNotificationContent(entry.id)
+}
+
+/** A title that says which agent replied, once this app has listed its chat. */
+export function notificationTitle(entry: Notification, t: TranslateFn): string {
+  if (closedWorkflowRequest(entry)) return t(msg("Workflow run"))
   const agent = chatAgentNames().get(entry.thread?.sessionId ?? "")
   return agent && entry.title === "Ditto replied"
     ? t(msg("{{name}} replied"), { name: agent })
