@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See what went wrong in workflow runs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review failed steps in completed runs",
+          "description": "When a workflow continues after a step fails, the run now shows how many steps failed, and each failed step includes the reason. Check the run details or history to understand what happened."
+        }
+      ]
+    }
+  ]
+}
