@@ -52,7 +52,7 @@ import {
   ThreadMetadataSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
-import { onAgentsGone } from "@/lib/agentGoneEvents"
+import { emitAgentRestored, onAgentsGone } from "@/lib/agentGoneEvents"
 import { toast } from "@/lib/toast"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
@@ -1217,6 +1217,7 @@ export function ThreadProvider(props: {
       )
       if (!res.ok) throw new Error("Failed to update thread")
       succeeded = true
+      if (params.status === "active") emitAgentRestored(sessionId)
       if (!inScope()) return
       await queryClient.cancelQueries({
         queryKey: selectedSessionKey(kgID, uid, sessionId),
