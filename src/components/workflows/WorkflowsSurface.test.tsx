@@ -2763,23 +2763,39 @@ describe("pressing a row's button twice", () => {
 
 // DITTO-5393: a slow or failed list looked like nothing was archived.
 describe("Show archived while its list is on the way", () => {
+  const archivedKey = ["recipes", "", "workflow-user", "archived"]
   const retired = {
     ...recipe,
     id: "recipe-archived",
     name: "Retired digest",
     archivedAt: "2026-12-10T10:00:00Z",
   }
-  const showArchived = async (answers: Promise<unknown>[]) => {
+  const showArchived = async (
+    answers: Promise<unknown>[],
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  ) => {
     const other = state.fetch.getMockImplementation()!
     state.fetch.mockImplementation((url) =>
       url.endsWith("include_archived=true") ? answers.shift()! : other(url)
     )
-    renderSurface(
-      new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    )
+    renderSurface(client)
     await screen.findByRole("button", { name: /^Daily project brief/ })
     fireEvent.click(screen.getByRole("checkbox", { name: "Show archived" }))
     flush()
+    return client
+  }
+  // What an earlier visit left behind, read before "Retired digest" was
+  // archived.
+  const withOldList = () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(
+      archivedKey,
+      { recipes: [recipe] },
+      { updatedAt: Date.now() - 60_000 }
+    )
+    return client
   }
 
   it("says it is loading, until the list is here", async () => {
@@ -2813,6 +2829,47 @@ describe("Show archived while its list is on the way", () => {
     again.resolve({ recipes: [retired] })
     await screen.findByRole("button", { name: /^Retired digest/ })
     expect(screen.queryByText("Couldn't load archived workflows.")).toBeNull()
+  })
+
+  it("says it is loading while an older copy is read again", async () => {
+    const answer = deferred<unknown>()
+    await showArchived([answer.promise], withOldList())
+    expect(await screen.findByTestId("archived-loading")).toBeTruthy()
+    expect(screen.getByText("Loading archived workflows…")).toBeTruthy()
+    answer.resolve({ recipes: [recipe, retired] })
+    await screen.findByRole("button", { name: /^Retired digest/ })
+    expect(screen.queryByTestId("archived-loading")).toBeNull()
+  })
+
+  it("says when an older copy can't be read again, and tries again", async () => {
+    await showArchived(
+      [
+        Promise.reject(new Error("offline")),
+        Promise.resolve({ recipes: [recipe, retired] }),
+      ],
+      withOldList()
+    )
+    expect(
+      await screen.findByText("Couldn't load archived workflows.")
+    ).toBeTruthy()
+    expect(screen.queryByTestId("archived-loading")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await screen.findByRole("button", { name: /^Retired digest/ })
+    expect(screen.queryByText("Couldn't load archived workflows.")).toBeNull()
+  })
+
+  it("stays quiet when a later read fails", async () => {
+    const client = await showArchived([
+      Promise.resolve({ recipes: [recipe, retired] }),
+      Promise.reject(new Error("offline")),
+    ])
+    await screen.findByRole("button", { name: /^Retired digest/ })
+    await client.refetchQueries({ queryKey: archivedKey })
+    flush()
+    expect(client.getQueryState(archivedKey)?.status).toBe("error")
+    expect(screen.queryByText("Couldn't load archived workflows.")).toBeNull()
+    expect(screen.getByRole("button", { name: /^Retired digest/ })).toBeTruthy()
   })
 
   it("restores once and shows the press", async () => {

@@ -163,3 +163,27 @@ it("shows a restored workflow as restored before the lists are read again", asyn
     expect(client.getQueryState(list)?.isInvalidated).toBe(true)
   )
 })
+
+// DITTO-5393: "Show archived" left out the workflow archived a moment ago.
+it("adds an archived workflow to an older list that doesn't have it", async () => {
+  const { client, result } = setup(() => useSetRecipeArchived())
+  const archivedAt = "2027-01-02T10:00:00Z"
+  const otherSpace = ["recipes", "app_x_u2", "u1", "archived"]
+  client.setQueryData(["recipes", "", "u1"], { recipes: [recipe("new")] })
+  client.setQueryData(["recipes", "", "u1", "archived"], {
+    recipes: [recipe("old")],
+  })
+  client.setQueryData(otherSpace, { recipes: [recipe("other")] })
+  mocks.setRecipeArchived.mockResolvedValue({
+    ok: recipe("new", { archivedAt }),
+  })
+
+  await result.mutate({ id: "new", archived: true })
+
+  expect(client.getQueryData(["recipes", "", "u1", "archived"])).toMatchObject({
+    recipes: [{ id: "old" }, { id: "new", archivedAt }],
+  })
+  expect(client.getQueryData(otherSpace)).toMatchObject({
+    recipes: [{ id: "other" }],
+  })
+})
