@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate custom chat sections reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated chat activation from a held key",
+          "description": "Holding Enter on a chat in a custom sidebar section no longer triggers repeated activations."
+        }
+      ]
+    }
+  ]
+}
