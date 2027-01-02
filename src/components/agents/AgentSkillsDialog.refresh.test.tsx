@@ -90,8 +90,14 @@ it("offers Retry instead of an old list when loading fails", async () => {
   show()
   const retry = await screen.findByRole("button", { name: "Retry" })
   expect(screen.queryByRole("button", { name: "skill-f" })).toBeNull()
+  expect(
+    screen.queryByRole("button", { name: "Reload saved skills" })
+  ).toBeNull()
   await fireEvent.click(retry)
   expect(await screen.findByRole("button", { name: "skill-e" })).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: "Reload saved skills" })
+  ).toBeVisible()
   expect(screen.queryByText("Couldn't load skills.")).toBeNull()
 })
 

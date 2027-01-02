@@ -650,7 +650,10 @@ export function AgentSkillsDialog(props: {
           <p role="alert">
             <T>Couldn't load skills.</T>
           </p>
-          <Button onClick={() => void query.refetch()}>
+          <Button
+            class="justify-self-start"
+            onClick={() => void query.refetch()}
+          >
             <T>Retry</T>
           </Button>
         </Show>
@@ -851,46 +854,48 @@ export function AgentSkillsDialog(props: {
                   />
                   <T>Available to this agent</T>
                 </label>
-                <Button
-                  variant="outline"
-                  onClick={(event) => {
-                    const index = selected()
-                    const focused =
-                      document.activeElement === event.currentTarget
-                    setDraft((draft) => {
-                      draft.view!.skills.splice(index, 1)
-                    })
-                    setSelected(-1)
-                    setProblem(null)
-                    setDirty(true)
-                    setMessage("")
-                    // Prefer the next skill, then the previous, or New skill if empty.
-                    if (focused)
-                      scheduleRestoreFocusIfDropped(() => {
-                        const buttons = skillList?.querySelectorAll("button")
-                        if (!buttons) return
-                        return buttons[
-                          Math.max(0, Math.min(index, buttons.length - 2))
-                        ]
+                <div class="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={(event) => {
+                      const index = selected()
+                      const focused =
+                        document.activeElement === event.currentTarget
+                      setDraft((draft) => {
+                        draft.view!.skills.splice(index, 1)
                       })
-                  }}
-                >
-                  <T>Remove skill</T>
-                </Button>
-                <Button
-                  variant="outline"
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && event.repeat)
-                      event.preventDefault()
-                  }}
-                  onClick={() => {
-                    const skill = current()
-                    if (!skill || !sameScope()) return
-                    void download(snapshot(skill), selected())
-                  }}
-                >
-                  <T>Download SKILL.md</T>
-                </Button>
+                      setSelected(-1)
+                      setProblem(null)
+                      setDirty(true)
+                      setMessage("")
+                      // Prefer the next skill, then the previous, or New skill if empty.
+                      if (focused)
+                        scheduleRestoreFocusIfDropped(() => {
+                          const buttons = skillList?.querySelectorAll("button")
+                          if (!buttons) return
+                          return buttons[
+                            Math.max(0, Math.min(index, buttons.length - 2))
+                          ]
+                        })
+                    }}
+                  >
+                    <T>Remove skill</T>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && event.repeat)
+                        event.preventDefault()
+                    }}
+                    onClick={() => {
+                      const skill = current()
+                      if (!skill || !sameScope()) return
+                      void download(snapshot(skill), selected())
+                    }}
+                  >
+                    <T>Download SKILL.md</T>
+                  </Button>
+                </div>
               </div>
             </Show>
             <details class="rounded-md border p-3">
@@ -946,6 +951,7 @@ export function AgentSkillsDialog(props: {
                   />
                 </label>
                 <Button
+                  class="justify-self-start"
                   variant="outline"
                   disabled={
                     readingFile() ||
@@ -972,13 +978,16 @@ export function AgentSkillsDialog(props: {
           </p>
         </Show>
         <DialogFooter class="gap-2">
-          <Button
-            variant="outline"
-            disabled={busy()}
-            onClick={() => void reload()}
-          >
-            <T>Reload saved skills</T>
-          </Button>
+          {/* Until skills have loaded, Retry above does this. */}
+          <Show when={draft.view}>
+            <Button
+              variant="outline"
+              disabled={busy()}
+              onClick={() => void reload()}
+            >
+              <T>Reload saved skills</T>
+            </Button>
+          </Show>
           <Button
             variant="outline"
             disabled={save.isPending}

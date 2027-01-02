@@ -176,7 +176,12 @@ export function AgentProjectsDialog(props: {
             <p class="code-repo-note" role="status">
               <T>Couldn't load this agent's projects.</T>
             </p>
-            <Button type="button" variant="outline" onClick={retry}>
+            <Button
+              type="button"
+              class="justify-self-start"
+              variant="outline"
+              onClick={retry}
+            >
               <T>Try again</T>
             </Button>
           </Match>
