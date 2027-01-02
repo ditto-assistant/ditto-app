@@ -1,5 +1,5 @@
 import { movesWhatIsUnderPointer } from "@/lib/doubleClick"
-import { Show, untrack } from "solid-js"
+import { flush, Show, untrack } from "solid-js"
 import type { TodoEvent } from "@/api/todos"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -10,6 +10,7 @@ import { pressedControl, useFocusHold } from "./todoFocus"
 import { TodoAction } from "./TodoGlyph"
 import { parseScreenshot, ScreenshotPreview } from "./TodoScreenshot"
 import { ImportedEvent, LinkedText } from "./TodoSource"
+import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { isComposingKey } from "@/lib/isComposingKey"
 import { todoDraft, typedTodoDraft, updateCommentEdit } from "@/lib/todoDrafts"
 
@@ -58,6 +59,10 @@ export function TodoActivityEntry(props: {
     if (!id) return
     const text = props.event.to ?? ""
     updateCommentEdit(uid, props.todoId, id, () => ({ text, original: text }))
+    // Now, not in the next frame: the second press of a double-click ends
+    // the hold before it has moved focus.
+    flush()
+    field?.focus()
     holdFocus(() => field, {})
   }
   const deleteAction = () => (
@@ -149,7 +154,11 @@ export function TodoActivityEntry(props: {
                   ref={(el) => {
                     field = el
                   }}
-                  onClose={() => holdFocus(() => editAction)}
+                  onClose={() => {
+                    flush()
+                    restoreFocusIfDropped(editAction, { preventScroll: true })
+                    holdFocus(() => editAction)
+                  }}
                 />
               )}
             </Show>

@@ -2124,8 +2124,10 @@ function IssueEditor(props: { item: Todo }) {
     titleField?.focus()
   }
   const close = () => {
+    // Edit stays on the page, so focus isn't dropped: move it. A double-click
+    // would end a hold before it has moved focus.
+    editAction?.focus({ preventScroll: true })
     setEdit(() => undefined)
-    holdFocus(() => editAction)
   }
   // While saving, the refreshed issue is this edit, not someone else's.
   const conflict = () =>
