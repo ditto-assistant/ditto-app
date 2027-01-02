@@ -312,26 +312,48 @@ export function trustedLinkAPIBaseURL(
 }
 
 /**
+ * Whether the page's own origin is a web server of ours, which may be sent
+ * credentials. A packaged app's is not: capacitor://, ditto-desktop://,
+ * chrome-extension:// and Android's https://localhost only hold the app's own
+ * files, and their origins can be opaque, which makes unrelated addresses look
+ * the same. A release build doesn't trust plain http or this computer either.
+ */
+function isOwnWebOrigin(here: URL, productionOnly: boolean) {
+  if (here.protocol === "https:")
+    return !productionOnly || !isLoopbackHostname(here.hostname)
+  return here.protocol === "http:" && !productionOnly
+}
+
+/**
  * Whether a request to `url` may carry the signed-in user's Ditto credentials:
- * this app's own origin, its configured API, or another Ditto-operated API
- * host (or loopback) where this build may use one. A URL from anywhere else gets no
- * Authorization header, whoever built it.
+ * this app's own web origin, its configured API, or another Ditto-operated API
+ * host (or loopback) where this build may use one. A URL from anywhere else gets
+ * no Authorization header, whoever built it.
  */
 export function mayCarryDittoCredentials(
   url: string,
   mode = MODE,
-  buildBackendAlias = BUILD_BACKEND_ALIAS
+  buildBackendAlias = BUILD_BACKEND_ALIAS,
+  here = typeof window === "undefined" ? undefined : window.location.href
 ): boolean {
-  const here = typeof window === "undefined" ? undefined : window.location.href
   let target: URL
   try {
     target = new URL(url, here)
   } catch {
     return false
   }
-  if (here && target.origin === new URL(here).origin) return true
+  if (target.protocol !== "https:" && target.protocol !== "http:") return false
+  if (here) {
+    const page = new URL(here)
+    if (
+      target.origin === page.origin &&
+      isOwnWebOrigin(page, isProductionAPIOnly(mode, buildBackendAlias))
+    )
+      return true
+  }
   try {
-    if (target.origin === new URL(getAPIBaseURL()).origin) return true
+    const configured = getAPIBaseURL(currentHostname(), buildBackendAlias)
+    if (target.origin === new URL(configured).origin) return true
   } catch {
     // An unparsable configured base cannot vouch for anything.
   }

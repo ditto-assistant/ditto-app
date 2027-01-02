@@ -105,7 +105,7 @@ describe("notificationList", () => {
     note("private")
     expect(stored("reader")).toContain("private")
 
-    forgetAccountStorage("reader")
+    forgetAccountStorage("reader", "forget")
     note("late")
     markAllNotificationsSeen()
     flush()

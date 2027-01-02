@@ -103,12 +103,13 @@ const PersonalityAssessmentsResponseSchema = z.object({
   results: z.array(PersonalityAssessmentAPISchema),
 })
 
-export async function fetchAssessmentsFromAPI(): Promise<
-  PersonalityAssessment[]
-> {
+export async function fetchAssessmentsFromAPI(
+  expectedUserID?: string
+): Promise<PersonalityAssessment[]> {
   const data = await fetchDittoAPIOrThrow(
     (userId) => `/api/v4/users/${userId}/personality/assessments`,
-    PersonalityAssessmentsResponseSchema
+    PersonalityAssessmentsResponseSchema,
+    { expectedUserID }
   )
   return data.results.map((r) => r.data)
 }

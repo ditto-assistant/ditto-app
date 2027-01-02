@@ -1,3 +1,4 @@
+import type { User } from "firebase/auth"
 import { QueryClient } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatSocketEvent, ChatSocketEventSchema } from "@/api/chatSocket"
@@ -38,7 +39,7 @@ function retry(event: ChatSocketEvent, queryClient = new QueryClient()) {
       queryClient,
       conversation: { restartCommandMessage },
       topic: "thread:user\x00agent-1",
-      uid: "user",
+      user: { uid: "user" } as User,
       agentID: "agent-1",
       sessionID: "agent-1",
       graphID: "",

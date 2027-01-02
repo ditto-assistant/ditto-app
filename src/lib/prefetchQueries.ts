@@ -272,7 +272,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     void queryClient.prefetchQuery({
       queryKey: ["user", uid],
       queryFn: async () => {
-        const result = await getUser()
+        const result = await getUser(uid)
         if (result.err) throw result.err
         return result.ok
       },
@@ -320,14 +320,14 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     // useMemoryCount - PersonalityAssessment
     void queryClient.prefetchQuery({
       queryKey: memoryCountQueryKey("", uid),
-      queryFn: getConversationCount,
+      queryFn: () => getConversationCount(uid),
       staleTime: 5 * 1000,
     })
 
     // usePersonalityAssessments - PersonalityAssessmentModal
     void queryClient.prefetchQuery({
       queryKey: personalityKeys.assessments(uid),
-      queryFn: fetchAssessmentsFromAPI,
+      queryFn: () => fetchAssessmentsFromAPI(uid),
       staleTime: TWENTY_FOUR_HOURS_MS,
       gcTime: TWENTY_FOUR_HOURS_MS,
     })
@@ -390,7 +390,8 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
         })
         return fetchDittoAPIOrThrow(
           `/api/v5/models/openrouter?${query.toString()}`,
-          OpenRouterModelsResponseSchema
+          OpenRouterModelsResponseSchema,
+          { expectedUserID: uid }
         )
       },
       initialPageParam: 1,

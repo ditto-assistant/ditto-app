@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { type Memory, MemorySchema } from "@/api/memories"
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 
 // Command turns are driven by the websocket rather than the local SSE prompt
 // lifecycle. Keep their confirmed outgoing rows outside ConversationProvider so
@@ -88,3 +89,10 @@ export const pendingCommandScopeKey = (
   graphID: string,
   sessionID: string
 ): string => `${uid}\x00${graphID}\x00${sessionID}`
+
+// Its stored rows are gone; a later change to one in memory would store the
+// rest again.
+onAccountStorageForgotten((uid) => {
+  for (const scope of [...pendingCommandMessages.keys()])
+    if (scope.startsWith(`${uid}\x00`)) pendingCommandMessages.delete(scope)
+})

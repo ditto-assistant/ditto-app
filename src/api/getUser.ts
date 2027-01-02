@@ -233,6 +233,10 @@ export function normalizeUserHandle(user: User): User {
   }
 }
 
-export function getUser(): Promise<Result<User>> {
-  return fetchDittoAPI((userId) => `/api/v2/users/${userId}`, UserSchema)
+/** `expectedUserID` refuses an answer for anyone else. */
+export function getUser(expectedUserID?: string): Promise<Result<User>> {
+  const url = (userId: string) => `/api/v2/users/${userId}`
+  return expectedUserID
+    ? fetchDittoAPI(url, UserSchema, { expectedUserID })
+    : fetchDittoAPI(url, UserSchema)
 }

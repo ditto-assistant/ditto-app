@@ -44,7 +44,10 @@ import { getActiveAuth } from "@/lib/firebase"
 import { AccountTransitionPendingError } from "@/lib/principalGate"
 import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import { LAST_EVENTS_STORAGE_PREFIX } from "@/lib/accountStorage"
+import {
+  LAST_EVENTS_STORAGE_PREFIX,
+  onAccountStorageForgotten,
+} from "@/lib/accountStorage"
 import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -534,11 +537,13 @@ export function clearChatSocketLastEventIDs(userID: string) {
  * fetches a fresh Firebase ID token per call — so re-minting on every
  * reconnect also refreshes auth.
  */
-export async function mintChatSocketTicket(): Promise<ChatSocketTicket> {
+export async function mintChatSocketTicket(
+  userID?: string
+): Promise<ChatSocketTicket> {
   const session = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/ws-session",
     ChatSocketTicketSchema,
-    { method: "POST", body: {} }
+    { method: "POST", body: {}, expectedUserID: userID }
   )
   setChatSocketRoutesAvailable(true)
   return session
@@ -771,7 +776,7 @@ export function createChatSocketClient(
   const {
     userID,
     replayActiveStreams = false,
-    mintTicket = mintChatSocketTicket,
+    mintTicket = () => mintChatSocketTicket(userID),
     webSocketFactory = (url, protocols) =>
       new WebSocket(url, protocols) as unknown as ChatWebSocketLike,
     minReconnectDelayMs = 1_000,
@@ -1132,8 +1137,17 @@ export function createChatSocketClient(
     return event
   }
 
+  // The account left this device: closing must not store its record again.
+  let forgotten = false
+  const stopWatchingAccount = onAccountStorageForgotten((uid) => {
+    if (uid !== userID) return
+    forgotten = true
+    if (persistTimer !== null) clearTimeout(persistTimer)
+    persistTimer = null
+  })
+
   function schedulePersist() {
-    if (persistTimer !== null) return
+    if (forgotten || persistTimer !== null) return
     persistTimer = setTimeout(() => {
       persistTimer = null
       writeChatSocketLastEventIDs(userID, lastEventIDs)
@@ -1145,7 +1159,7 @@ export function createChatSocketClient(
       clearTimeout(persistTimer)
       persistTimer = null
     }
-    writeChatSocketLastEventIDs(userID, lastEventIDs)
+    if (!forgotten) writeChatSocketLastEventIDs(userID, lastEventIDs)
   }
 
   function clearReconnectTimer() {
@@ -1615,6 +1629,7 @@ export function createChatSocketClient(
       activeStreams.clear()
       backgrounded = false
       flushPersist()
+      stopWatchingAccount()
       setCapabilities([])
       setStatus("idle")
     },

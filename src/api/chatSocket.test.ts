@@ -1,3 +1,7 @@
+import {
+  forgetAccountStorage,
+  LAST_EVENTS_STORAGE_PREFIX,
+} from "@/lib/accountStorage"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import {
@@ -184,17 +188,43 @@ describe("topics", () => {
 
 describe("mintChatSocketTicket", () => {
   it("POSTs to the ws-session endpoint", async () => {
-    await mintChatSocketTicket()
+    await mintChatSocketTicket("u1")
 
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
       "/api/v5/agents/chat/ws-session",
       expect.anything(),
-      { method: "POST", body: {} }
+      { method: "POST", body: {}, expectedUserID: "u1" }
     )
   })
 })
 
 describe("createChatSocketClient", () => {
+  it("mints its tickets as its own account only", async () => {
+    const { client } = makeClient({ mintTicket: undefined })
+    client.connect()
+    await flush()
+    client.close()
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/agents/chat/ws-session",
+      expect.anything(),
+      expect.objectContaining({ expectedUserID: "u1" })
+    )
+  })
+
+  it("does not store a forgotten account's record again when it closes", async () => {
+    const key = (uid: string) => LAST_EVENTS_STORAGE_PREFIX + uid
+    for (const uid of ["u1", "u10"])
+      writeChatSocketLastEventIDs(uid, { "agent:main": "evt-1" })
+    const leaving = makeClient().client
+    const staying = makeClient({ userID: "u10" }).client
+    for (const client of [leaving, staying]) client.connect()
+    await flush()
+    forgetAccountStorage("u1", "forget")
+    for (const client of [leaving, staying]) client.close()
+    expect(localStorage.getItem(key("u1"))).toBeNull()
+    expect(localStorage.getItem(key("u10"))).toContain("evt-1")
+  })
+
   it("mints a ticket and dials the ws URL with the ditto-agent-chat subprotocol", async () => {
     const { client, sockets, mintTicket } = makeClient()
 

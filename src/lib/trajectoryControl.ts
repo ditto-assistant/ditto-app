@@ -1,3 +1,5 @@
+import { accountKeyPart } from "@/lib/accountStorage"
+
 export interface TrajectoryControl {
   version: 1
   mode: "mercury" | "mercury_jev" | "main_only"
@@ -17,7 +19,7 @@ export const DEFAULT_TRAJECTORY_CONTROL: TrajectoryControl = {
 }
 
 const key = (uid: string, kgID = "") =>
-  `ditto:trajectory:v1:${uid}:${kgID || "main"}`
+  `ditto:trajectory:v1:${accountKeyPart(uid)}:${kgID || "main"}`
 
 export function readTrajectoryControl(
   uid: string,

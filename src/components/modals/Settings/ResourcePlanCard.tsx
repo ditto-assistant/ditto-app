@@ -1,3 +1,4 @@
+import { accountKeyPart } from "@/lib/accountStorage"
 import { includedUsage } from "./includedUsage"
 import { deepData, queryData } from "@/lib/queryData"
 import { useLocation } from "@solidjs/router"
@@ -163,7 +164,7 @@ const WebResourcePlanCard: Component<{
   let revealRestoredReview = false
   createEffect(
     () => ({
-      next: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+      next: `${accountKeyPart(user()?.uid ?? "")}:${props.companyId ?? "personal"}`,
       companyId: props.companyId,
     }),
     ({ next, companyId }) => {

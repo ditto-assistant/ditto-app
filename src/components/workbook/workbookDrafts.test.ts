@@ -95,7 +95,7 @@ describe("forgetStoredWorkbook", () => {
     expect(await readStoredWorkbook(key)).toBeUndefined()
 
     // Restored from Trash and opened again, the file keeps its edits as before.
-    await writeStoredWorkbook(key, record, openWorkbookSession() + 1)
+    await writeStoredWorkbook(key, record, openWorkbookSession())
     expect(await readStoredWorkbook(key)).toMatchObject({ dirty: true })
   })
 })
@@ -126,6 +126,50 @@ describe("forgetAccountWorkbooks", () => {
       expect(await readStoredWorkbook(key)).toBeUndefined()
     for (const key of others)
       expect(await readStoredWorkbook(key)).toMatchObject({ dirty: true })
+  })
+
+  it("does not depend on the clock", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 9_000 })
+    const session = openWorkbookSession()
+    const record = { name: "QA.xlsx", dirty: true }
+    await writeStoredWorkbook(of("user-a"), record, session)
+
+    // Set back while the editor is open.
+    vi.setSystemTime(1_000)
+    await forgetAccountWorkbooks("user-a")
+    await expect(
+      writeStoredWorkbook(of("user-a"), record, session)
+    ).rejects.toThrow()
+    expect(await readStoredWorkbook(of("user-a"))).toBeUndefined()
+
+    // And again before the account is added back.
+    vi.setSystemTime(500)
+    await writeStoredWorkbook(of("user-a"), record, openWorkbookSession())
+    expect(await readStoredWorkbook(of("user-a"))).toMatchObject(record)
+  })
+
+  it("does not depend on the clock for one deleted file either", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 9_000 })
+    const session = openWorkbookSession()
+    const record = { name: "QA.xlsx", dirty: true }
+    await writeStoredWorkbook(of("user-a"), record, session)
+    vi.setSystemTime(1_000)
+    await forgetStoredWorkbook("user-a", "", "sheet-1")
+    await expect(
+      writeStoredWorkbook(of("user-a"), record, session)
+    ).rejects.toThrow()
+  })
+
+  it.each([
+    ["user:1", ["user", "user:1:2", "user%3A1"]],
+    ["user", ["user:1"]],
+    ["user%2F1", ["user/1", "user"]],
+  ])("keeps %s apart from ids that look like it", async (uid, others) => {
+    for (const id of [uid, ...others]) await save(of(id))
+    await forgetAccountWorkbooks(uid)
+    expect(await readStoredWorkbook(of(uid))).toBeUndefined()
+    for (const id of others)
+      expect(await readStoredWorkbook(of(id))).toMatchObject({ dirty: true })
   })
 
   it("refuses a late write of an open editor, but not of a later one", async () => {

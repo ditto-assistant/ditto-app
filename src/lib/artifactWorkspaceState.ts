@@ -1,3 +1,5 @@
+import { accountKeyPart, onAccountStorageForgotten } from "@/lib/accountStorage"
+
 export type ArtifactWorkspaceFilter =
   | "markdown"
   | "image_generation"
@@ -92,7 +94,7 @@ export const artifactWorkspaceStateKey = (
   kgID: string | null | undefined,
   agentId: string | null | undefined
 ) =>
-  `${normalizeUserScope(userId)}::${normalizeKnowledgeGraphScope(kgID)}::${normalizeAgentId(agentId)}`
+  `${accountKeyPart(normalizeUserScope(userId))}::${normalizeKnowledgeGraphScope(kgID)}::${normalizeAgentId(agentId)}`
 
 export const normalizeArtifactWorkspaceState = (
   value: Partial<ArtifactWorkspaceState> | unknown
@@ -184,3 +186,12 @@ export function writeArtifactWorkspaceStates(
     console.warn("Failed to write artifact workspace state:", error)
   }
 }
+
+// One key holds every account's places, so the one that left is taken out.
+onAccountStorageForgotten((uid) => {
+  const states = readArtifactWorkspaceStates()
+  const own = `${accountKeyPart(uid)}::`
+  const kept = Object.entries(states).filter(([key]) => !key.startsWith(own))
+  if (kept.length !== Object.keys(states).length)
+    writeArtifactWorkspaceStates(Object.fromEntries(kept))
+})

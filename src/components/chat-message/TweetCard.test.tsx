@@ -647,8 +647,8 @@ describe("TweetCard", () => {
     const draftKey = (id: string, uid = api.user()?.uid) =>
       `ditto:tweet-draft:v2:${JSON.stringify([uid, id])}`
     sessionStorage.setItem(draftKey("draft-a", "someone-else"), "Not yours")
-    // An earlier version kept this one without its account.
-    sessionStorage.setItem("ditto:tweet-draft:draft-a", "Saved edit for A")
+    sessionStorage.setItem(draftKey("draft-a"), "Saved edit for A")
+    sessionStorage.setItem("ditto:tweet-draft:draft-a", "Nobody's")
     sessionStorage.setItem(draftKey("draft-b"), "Saved edit for B")
 
     const makeDraft = (

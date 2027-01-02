@@ -4,157 +4,224 @@
  * entries, and removing one from the device must take all of its own, so both
  * ask here. A new per-account key belongs in this list.
  *
- * An owner is read out of the key and compared whole. Never match on a prefix:
- * one account's id can begin with another's.
+ * Each format says how it writes an account's id, and a key is compared with
+ * exactly that. Never match on a bare prefix: one account's id can begin with
+ * another's, and an id may itself hold a colon or a percent sign. A key that
+ * puts more after the id must encode it, so that the separator can't be part of
+ * one (see accountKeyPart).
  */
 export const LAST_EVENTS_STORAGE_PREFIX = "ditto:chat-socket:last-events:"
 export const PENDING_DELETES_STORAGE_PREFIX = "ditto:pending-message-deletes:"
 
-/** How the uid sits in the part of a key after its prefix. */
-const owners = {
-  /** All of it. */
-  whole: (rest: string): unknown => decodeURIComponent(rest),
-  /** Before the first colon. */
-  first: (rest: string): unknown =>
-    rest.includes(":") ? decodeURIComponent(rest.split(":")[0]) : null,
-  /** Before the first colon, with the whole part encoded. */
-  encodedFirst: (rest: string): unknown =>
-    decodeURIComponent(rest).split(":")[0],
-  /** Before the first NUL. */
-  nul: (rest: string): unknown => rest.split("\0")[0],
+/** An account's id as part of a key. Usual ids come out as they are. */
+export const accountKeyPart = (uid: string): string => encodeURIComponent(uid)
+
+/** Whether the part of a key after its prefix is this account's. */
+const formats = {
+  /** The id as it is, and nothing else. */
+  raw: (rest: string, uid: string) => rest === uid,
+  /** The encoded id, and nothing else. */
+  encoded: (rest: string, uid: string) => rest === accountKeyPart(uid),
+  /** The encoded id, a colon, and more. */
+  encodedFirst: (rest: string, uid: string) =>
+    rest.startsWith(accountKeyPart(uid) + ":"),
+  /** As encodedFirst, with the whole of it encoded once more. */
+  encodedTwice: (rest: string, uid: string) =>
+    rest.startsWith(encodeURIComponent(accountKeyPart(uid) + ":")),
+  /** The id as it is, a NUL, and more. */
+  nul: (rest: string, uid: string) => rest.startsWith(uid + "\0"),
   /** First in a JSON array. */
-  json: (rest: string): unknown => JSON.parse(rest)[0],
+  json: (rest: string, uid: string) => JSON.parse(rest)[0] === uid,
   /** Second in a JSON array. */
-  jsonSecond: (rest: string): unknown => JSON.parse(rest)[1],
+  jsonSecond: (rest: string, uid: string) => JSON.parse(rest)[1] === uid,
   /** Second in a JSON array that is the whole key; the prefix ends before it. */
-  jsonKey: (rest: string): unknown => JSON.parse("[" + rest)[0],
+  jsonKey: (rest: string, uid: string) => JSON.parse("[" + rest)[0] === uid,
 }
 
 /**
  * - `data`: forgotten whenever the account leaves.
- * - `work`: something the person wrote and may not have saved. Forgotten when
- *   they remove the account from this device, kept when the session ended
- *   without them asking.
- * - `keep`: never forgotten here. Money and "may already have been sent" guards
- *   hold no private text, and losing one could pay or post twice.
+ * - `work`: something the person wrote and may not have saved; see UnsavedWork.
+ * - `keep`: outlives even signing out. Money and "may already have been sent"
+ *   guards hold no private text, and losing one could pay or post twice.
+ * - `drafts`: composer drafts, which forgetAccountDrafts decides about.
  */
-type Kind = "data" | "work" | "keep"
+type Kind = "data" | "work" | "keep" | "drafts"
+
+/**
+ * What happens to unsaved work when an account leaves:
+ * - `forget`: all of it goes. The person removed the account from this device.
+ * - `forget-stored`: what is in localStorage goes, and this tab keeps its own.
+ *   The person signed out.
+ * - `keep`: it waits for them. The session ended without them asking.
+ */
+export type UnsavedWork = "forget" | "forget-stored" | "keep"
 
 // The first match wins, so a longer prefix goes before a shorter one.
-const ENTRIES: ReadonlyArray<readonly [string, keyof typeof owners, Kind]> = [
-  [LAST_EVENTS_STORAGE_PREFIX, "whole", "data"],
-  [PENDING_DELETES_STORAGE_PREFIX, "whole", "data"],
+const ENTRIES: ReadonlyArray<readonly [string, keyof typeof formats, Kind]> = [
+  [LAST_EVENTS_STORAGE_PREFIX, "raw", "data"],
+  [PENDING_DELETES_STORAGE_PREFIX, "raw", "data"],
 
-  ["ditto:v2-temporary-chats:active:", "whole", "work"],
-  ["ditto:v2-temporary-chats:", "whole", "work"],
+  ["ditto:v2-temporary-chats:active:", "encoded", "work"],
+  ["ditto:v2-temporary-chats:", "encoded", "work"],
   ["ditto:v2:file-draft:", "json", "work"],
   ["ditto:studio:project-draft:v1:", "json", "work"],
-  ["ditto:instruction-draft:", "first", "work"],
+  ["ditto:instruction-draft:", "encodedFirst", "work"],
   ["ditto:tweet-draft:v2:", "json", "work"],
-  ["ditto.pendingComposerPrefill:", "first", "work"],
-  ["ditto.crossToolBriefDraft.v1.", "whole", "work"],
-  ["ditto.landingNote.v1.", "whole", "work"],
-  ["ditto.crew.v3.", "whole", "work"],
-  ["onboarding-selections:v1:", "first", "work"],
+  ["ditto.pendingComposerPrefill:", "encodedFirst", "work"],
+  ["ditto.crossToolBriefDraft.v1.", "raw", "work"],
+  ["ditto.landingNote.v1.", "raw", "work"],
+  ["ditto.crew.v3.", "raw", "work"],
+  ["onboarding-selections:v1:", "encodedFirst", "work"],
 
-  ["ditto:temporary-uploads:pending:", "first", "data"],
-  ["ditto:temporary-uploads:tab-live:", "first", "data"],
+  ["ditto:temporary-uploads:pending:", "encodedFirst", "data"],
+  ["ditto:temporary-uploads:tab-live:", "encodedFirst", "data"],
   ["ditto:confirmed-command:", "nul", "data"],
-  ["ditto:v2-notifications-history:", "whole", "data"],
-  ["ditto:v2-notifications-seen:", "whole", "data"],
+  ["ditto:v2-notifications-history:", "encoded", "data"],
+  ["ditto:v2-notifications-seen:", "encoded", "data"],
   ["ditto:v2:file-selection:", "json", "data"],
-  ["ditto.v2.file-recents.v1:", "first", "data"],
-  ["ditto.v2.file-preferences.v1:", "first", "data"],
-  ["ditto:v2-card-surface:", "encodedFirst", "data"],
-  ["ditto:recent-spaces:", "whole", "data"],
+  ["ditto.v2.file-recents.v1:", "encodedFirst", "data"],
+  ["ditto.v2.file-preferences.v1:", "encodedFirst", "data"],
+  ["ditto:v2-card-surface:", "encodedTwice", "data"],
+  ["ditto:recent-repos:", "encodedFirst", "data"],
+  ["ditto.accountExport.link.v2:", "encodedFirst", "data"],
+  ["ditto:tos-accepted:", "encodedFirst", "data"],
+  ["ditto.billingSelection:", "encodedFirst", "data"],
+  ["ditto.autoTopUpSetupHandoff:", "encodedFirst", "data"],
+  ["ditto.cardAskHandoff:", "raw", "data"],
+  ["ditto:recent-spaces:", "encoded", "data"],
   ["ditto:connector-threads-seen:", "json", "data"],
-  ["ditto:trajectory:v1:", "first", "data"],
+  ["ditto:trajectory:v1:", "encodedFirst", "data"],
   ["ditto:router-shortcuts:", "json", "data"],
-  ["ditto:code-task-prefs:", "whole", "data"],
-  ["ditto:code-workspace:", "whole", "data"],
-  ["ditto:code-last-repo:", "whole", "data"],
-  ["ditto:code-runtime:", "whole", "data"],
-  ["code:selected:", "first", "data"],
-  ["tasks:selected:", "first", "data"],
-  ["ditto.v2.chatsSidebar.manualOrder:", "first", "data"],
-  ["ditto.v2.chatAppsPrefs:", "whole", "data"],
-  ["ditto.desktop.discord.serverOrder:v1:", "whole", "data"],
-  ["ditto.desktop.discord.pinnedChannels:v1:", "whole", "data"],
-  ["ditto-launcher-chat-apps:", "whole", "data"],
-  ["ditto-inline-completion:", "whole", "data"],
-  ["ditto.workflowRecommendations.seen.", "whole", "data"],
-  ["ditto.crossToolIntent.v1.", "whole", "data"],
-  ["ditto.onboarding.v3.", "whole", "data"],
-  ["ditto:onboarding-stage:", "whole", "data"],
-  ["ditto.autoTopUpOfferDismissed:", "whole", "data"],
-  ["apps:pending-composio:", "whole", "data"],
-  ["apps:saved-composio:", "whole", "data"],
-  ["apps:scan-offers:", "whole", "data"],
+  ["ditto:code-task-prefs:", "encoded", "data"],
+  ["ditto:code-workspace:", "encoded", "data"],
+  ["ditto:code-last-repo:", "encoded", "data"],
+  ["ditto:code-runtime:", "encoded", "data"],
+  ["code:selected:", "encodedFirst", "data"],
+  ["tasks:selected:", "encodedFirst", "data"],
+  ["ditto.v2.chatsSidebar.manualOrder:", "encodedFirst", "data"],
+  ["ditto.v2.chatAppsPrefs:", "raw", "data"],
+  ["ditto.desktop.discord.serverOrder:v1:", "raw", "data"],
+  ["ditto.desktop.discord.pinnedChannels:v1:", "raw", "data"],
+  ["ditto-launcher-chat-apps:", "raw", "data"],
+  ["ditto-inline-completion:", "raw", "data"],
+  ["ditto.workflowRecommendations.seen.", "raw", "data"],
+  ["ditto.crossToolIntent.v1.", "raw", "data"],
+  ["ditto.onboarding.v3.", "raw", "data"],
+  ["ditto:onboarding-stage:", "raw", "data"],
+  ["ditto.autoTopUpOfferDismissed:", "raw", "data"],
+  ["apps:pending-composio:", "raw", "data"],
+  ["apps:saved-composio:", "raw", "data"],
+  ["apps:scan-offers:", "raw", "data"],
   ['["space-reader",', "jsonKey", "data"],
   ['["home-pins",', "jsonKey", "data"],
 
-  // forgetAccountDrafts decides when a composer draft goes.
-  ["ditto:composer-draft:v1:", "jsonSecond", "keep"],
+  ["ditto:composer-draft:v1:", "jsonSecond", "drafts"],
   ["ditto:composer-confirmed:v1:", "json", "keep"],
-  ["ditto:tao-pending:", "whole", "keep"],
-  ["ditto.chainGammaFinalizedSpend:", "whole", "keep"],
+  ["ditto:tao-pending:", "raw", "keep"],
+  ["ditto.chainGammaFinalizedSpend:", "raw", "keep"],
 ]
 
-function entryOf(key: string): { uid: string; kind: Kind } | null {
-  const entry = ENTRIES.find(([prefix]) => key.startsWith(prefix))
+/** A preview build puts its generation before some keys. */
+const withoutPreview = (key: string) => key.replace(/^preview:[^:]*:/, "")
+const entryOf = (key: string) =>
+  ENTRIES.find(([prefix]) => key.startsWith(prefix))
+
+/** What kind of entry of this account `key` holds, or null for anyone else's. */
+function kindFor(key: string, uid: string): Kind | null {
+  key = withoutPreview(key)
+  const entry = uid ? entryOf(key) : null
   if (!entry) return null
-  const [prefix, shape, kind] = entry
+  const [prefix, format, kind] = entry
   try {
-    const uid = owners[shape](key.slice(prefix.length))
-    return typeof uid === "string" && uid ? { uid, kind } : null
+    return formats[format](key.slice(prefix.length), uid) ? kind : null
   } catch {
     // An unreadable key does not establish ownership.
     return null
   }
 }
 
-/** Whether `key` holds an entry of one of these accounts. */
-export function isStoredForAccount(key: string, uids: string[]): boolean {
-  const entry = entryOf(key)
-  return !!entry && uids.includes(entry.uid)
-}
+/** Whether `key` outlives even signing out, whoever's it is. */
+export const isAlwaysKept = (key: string): boolean =>
+  entryOf(withoutPreview(key))?.[2] === "keep"
 
-const listeners = new Set<(uid: string) => void>()
+/** What the keys of per-account entries begin with. */
+export const ACCOUNT_KEY_PREFIXES = ENTRIES.map(([prefix]) => prefix)
+
+type ForgottenListener = (uid: string, unsavedWork: UnsavedWork) => void
+const listeners = new Set<ForgottenListener>()
 
 /**
- * For a store that holds an account's entries in memory too: let go of them, or
- * its next write would put them back. Called once the entries are gone.
+ * For a store that keeps an account's data in memory too, or for many accounts
+ * under one key: let go of it, or its next write would put it back. Called once
+ * the entries are gone, in every open tab. Work that is being kept and is not
+ * stored yet has to be stored here.
  */
 export function onAccountStorageForgotten(
-  listener: (uid: string) => void
+  listener: ForgottenListener
 ): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-/**
- * Delete what this browser keeps for an account that left it. `keepUnsavedWork`
- * is for a session that ended without a request to remove the account.
- */
-export function forgetAccountStorage(
-  uid: string,
-  { keepUnsavedWork = false }: { keepUnsavedWork?: boolean } = {}
-): void {
-  if (!uid) return
-  for (const read of [() => localStorage, () => sessionStorage]) {
+function forgetInThisTab(uid: string, unsavedWork: UnsavedWork): void {
+  for (const [read, goes] of [
+    [() => localStorage, unsavedWork !== "keep"],
+    [() => sessionStorage, unsavedWork === "forget"],
+  ] as const) {
     try {
       const storage = read()
       for (let index = storage.length - 1; index >= 0; index--) {
         const key = storage.key(index)
-        const entry = key === null ? null : entryOf(key)
-        if (key === null || entry?.uid !== uid || entry.kind === "keep")
-          continue
-        if (entry.kind === "work" && keepUnsavedWork) continue
-        storage.removeItem(key)
+        if (key === null) continue
+        const kind = kindFor(key, uid)
+        if (kind === "data" || (kind === "work" && goes))
+          storage.removeItem(key)
       }
     } catch {
       // Storage may be blocked; then nothing was stored either.
     }
   }
-  for (const listener of listeners) listener(uid)
+  for (const listener of [...listeners]) {
+    try {
+      listener(uid, unsavedWork)
+    } catch (error) {
+      // One store must not stop the others from letting go.
+      console.error(
+        "Could not forget an account's data",
+        error instanceof Error ? error.name : ""
+      )
+    }
+  }
+}
+
+// Other tabs hold their own copies, in memory and in sessionStorage. A storage
+// event reaches them, and the message is taken back at once.
+const ANNOUNCEMENT = "ditto:account-forgotten"
+const isUnsavedWork = (value: unknown): value is UnsavedWork =>
+  value === "forget" || value === "forget-stored" || value === "keep"
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => {
+    if (event.key !== ANNOUNCEMENT || !event.newValue) return
+    try {
+      const [uid, unsavedWork]: unknown[] = JSON.parse(event.newValue)
+      if (typeof uid === "string" && uid && isUnsavedWork(unsavedWork))
+        forgetInThisTab(uid, unsavedWork)
+    } catch {
+      // Not ours.
+    }
+  })
+
+/** Delete what this browser keeps for an account that left it. */
+export function forgetAccountStorage(
+  uid: string,
+  unsavedWork: UnsavedWork
+): void {
+  if (!uid) return
+  forgetInThisTab(uid, unsavedWork)
+  try {
+    localStorage.setItem(ANNOUNCEMENT, JSON.stringify([uid, unsavedWork]))
+    localStorage.removeItem(ANNOUNCEMENT)
+  } catch {
+    // Storage may be blocked; then other tabs share nothing with this one.
+  }
 }

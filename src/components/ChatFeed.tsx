@@ -1,3 +1,4 @@
+import { accountKeyPart } from "@/lib/accountStorage"
 import { PageHeading } from "@/components/shell/PageHeading"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
@@ -15,6 +16,7 @@ import { createPRHandoff } from "./code/prHandoff"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { CardUnavailable } from "@/components/chat-message/feedCards"
 import { chatQueueOptions } from "@/lib/chatQueueOptions"
+import { dismissFailedTurn } from "@/lib/dismissFailedTurn"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -118,7 +120,6 @@ import {
 import type { Memory } from "@/api/memories"
 import { notificationEventData, NotificationSchema } from "@/api/notifications"
 import {
-  cancelChatMessageREST,
   CHAT_FAILED_TURN_RETRY_CAPABILITY,
   chatSocketConnected,
   type ChatSocketEvent,
@@ -323,9 +324,7 @@ import {
 } from "@/lib/chat/scrollController"
 import {
   activeThreadChatTopicForGraph,
-  applyQueueMessageEvent,
   chatQueueKey,
-  type ChatQueueState,
   MAIN_SESSION_ID,
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
@@ -1182,50 +1181,21 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // turn to `canceled`.
   const dismissFailedPrompt = async (row: ChatSocketEvent) => {
     const owner = authUser()
-    const uid = owner?.uid ?? ""
     const graph = activeGraph()
     const agentID = activeAgentID()
     const messageID = row.messageID || row.id
     if (!messageID) {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
-    const event = await cancelChatMessageREST(
+    await dismissFailedTurn({
+      user: owner,
+      threadID: activeThreadId() ?? null,
+      graphID: graph.kgID,
       agentID,
       messageID,
-      graph.kgID,
-      undefined,
-      owner ?? undefined
-    )
-    // Dismissed, but another account is on screen now: its chat is not touched,
-    // and the first account reads its own queue again when it returns.
-    if ((authUser()?.uid ?? "") !== uid) {
-      queryClient.removeQueries({
-        queryKey: chatQueueKey(uid, graph.kgID, agentID),
-        exact: true,
-      })
-      return
-    }
-    // The timeline hides this turn's live row only while it is failed; once
-    // dismissed, that row (ending in the error text) must not reappear.
-    conversationHistory.discardCommandMessage(
-      activeThreadId() ?? null,
-      graph.kgID,
-      messageID
-    )
-    queryClient.setQueryData<ChatQueueState>(
-      chatQueueKey(uid, graph.kgID, agentID),
-      (state) =>
-        event
-          ? applyQueueMessageEvent(state, agentID, event)
-          : state
-            ? {
-                ...state,
-                items: state.items.filter(
-                  (item) => (item.messageID || item.id) !== messageID
-                ),
-              }
-            : state
-    )
+      queryClient,
+      conversation: conversationHistory,
+    })
   }
 
   const retryFailedPrompt = async (
@@ -1233,7 +1203,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   ): Promise<void | false> => {
     const thread = activeThreadId()
     const space = activeGraph().alias
-    const uid = authUser()?.uid ?? ""
+    const user = authUser()
+    const uid = user?.uid ?? ""
     if (!(await sharedAgentNoteWasShown(thread, activeKgID, t))) return false
     // Another chat is open now; the failed message keeps its Retry.
     if (
@@ -1255,7 +1226,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       queryClient,
       conversation: conversationHistory,
       topic,
-      uid,
+      user,
       agentID,
       sessionID: activeThreadId() ?? null,
       graphID: graph.kgID,
@@ -1268,7 +1239,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   createEffect(
     () => [authUser()?.uid, activeKgID()] as const,
     ([uid, kgID]) => {
-      setCardSurfaceScope(uid && kgID !== undefined ? `${uid}:${kgID}` : "")
+      setCardSurfaceScope(
+        uid && kgID !== undefined ? `${accountKeyPart(uid)}:${kgID}` : ""
+      )
       // Notification read-state follows the account, not the graph: seeing an
       // agent finish is seen regardless of which workspace is active.
       setNotificationScope(uid ?? "")

@@ -5338,7 +5338,8 @@ export default function SendMessage(props: SendMessageProps) {
     turnID: string,
     scope: PendingDeleteScope
   ) => {
-    const uid = authUser()?.uid
+    const owner = authUser()
+    const uid = owner?.uid
     const version = accountScopedStateVersion()
     const agentID = scope.agentID || activeAgentId()
     const graphID = scope.graphID ?? activeKgID()
@@ -5374,6 +5375,7 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       result = await cancelChatQueueMessage({
         client: chatSocket.client(),
+        user: owner,
         topic,
         agentID,
         graphID,
@@ -5511,7 +5513,8 @@ export default function SendMessage(props: SendMessageProps) {
     if (isArtifactAssistantStreamActive() || stoppingHere()) return
     const scope = composerScopeKey()
     const stopRevision = observeComposerRevision()
-    const uid = authUser()?.uid
+    const owner = authUser()
+    const uid = owner?.uid
     const version = accountScopedStateVersion()
     const sameAccount = () =>
       uid === authUser()?.uid && version === accountScopedStateVersion()
@@ -5651,6 +5654,7 @@ export default function SendMessage(props: SendMessageProps) {
         try {
           result = await cancelChatQueueMessage({
             client: chatSocket.client(),
+            user: owner,
             topic,
             agentID,
             graphID,
@@ -8348,6 +8352,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
+            user: submittedUser,
             topic: targetTopic,
             agentID: targetAgentID,
             graphID: target.kgID,

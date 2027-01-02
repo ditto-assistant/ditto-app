@@ -1,3 +1,4 @@
+import type { User } from "firebase/auth"
 import type { QueryClient } from "@tanstack/solid-query"
 import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
 import type { useConversationHistory } from "@/hooks/useConversationHistory"
@@ -64,14 +65,15 @@ export async function retryFailedTurn(options: {
   >
   topic: string
   /** The signed-in account, whose queue this is. */
-  uid: string
+  user: User | null
   /** The queue's id for the thread ("main" for Main Ditto). */
   agentID: string
   /** The conversation's id for the thread (null for Main Ditto). */
   sessionID: string | null
   graphID: string
 }): Promise<void> {
-  const { event, uid, agentID, graphID } = options
+  const { event, user, agentID, graphID } = options
+  const uid = user?.uid ?? ""
   const messageID = turnID(event)
   // Reset the turn's live row (keeping the prompt) so the new attempt streams
   // into it, not after the previous attempt's error text. Done before sending:
@@ -92,6 +94,7 @@ export async function retryFailedTurn(options: {
     graphID,
     messageID,
     allowRestFallback: true,
+    user,
   })
   const queued = result.event
   if (queued) {

@@ -17,6 +17,10 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import {
+  pendingCommandMessages,
+  pendingCommandScopeKey,
+} from "@/lib/pendingCommandMessages"
 import { buildChatTimeline } from "@/lib/chatTimeline"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { publishChatSocketConnected } from "@/api/chatSocket"
@@ -3949,6 +3953,31 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
     get().clearRemoteStream("main")
     flush()
+  })
+
+  // A dismiss answered after an account switch.
+  it("discards a turn from the account it belongs to, not the one on screen", () => {
+    const original = authMocks.user
+    const get = renderProvider()
+    const row = [{ type: "text" as const, content: "Question" }]
+    const rows = (uid: string) =>
+      (
+        pendingCommandMessages.get(pendingCommandScopeKey(uid, "", "main")) ??
+        []
+      ).length
+    try {
+      for (const uid of ["user-1", "user-2"]) {
+        authMocks.user = () => ({ uid })
+        get().addCommandMessage(row, "main", "turn-shared")
+        expect(rows(uid)).toBe(1)
+      }
+      get().discardCommandMessage("main", "", "turn-shared", "user-1")
+      expect(rows("user-1")).toBe(0)
+      expect(rows("user-2")).toBe(1)
+    } finally {
+      authMocks.user = original
+      pendingCommandMessages.clear()
+    }
   })
 
   describe("a message sent while Ditto is replying", () => {

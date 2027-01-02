@@ -445,12 +445,11 @@ describe("link-supplied API bases", () => {
   })
 
   it("lets credentials reach this origin and production API host only in production", () => {
-    expect(mayCarryDittoCredentials("/api/v2/users/me", "production")).toBe(
-      true
-    )
-    expect(
-      mayCarryDittoCredentials(`${window.location.origin}/x`, "production")
-    ).toBe(true)
+    const page = "https://app.heyditto.ai/chat"
+    for (const url of ["/api/v2/users/me", "https://app.heyditto.ai/x"])
+      expect(mayCarryDittoCredentials(url, "production", undefined, page)).toBe(
+        true
+      )
     expect(
       mayCarryDittoCredentials("https://api.heyditto.ai/x", "production")
     ).toBe(true)
@@ -464,7 +463,7 @@ describe("link-supplied API bases", () => {
       mayCarryDittoCredentials("https://attacker.example/x", "production")
     ).toBe(false)
     expect(mayCarryDittoCredentials("http://localhost:9/x", "production")).toBe(
-      window.location.origin === "http://localhost:9"
+      false
     )
     expect(
       mayCarryDittoCredentials("http://localhost:9/x", "development")
@@ -494,10 +493,7 @@ describe("apiBase in a build pinned to production", () => {
     for (const alias of ["production", "prod", "https://api.heyditto.ai"]) {
       for (const base of elsewhere) {
         expect(trustedLinkAPIBaseURL(base, mode, alias)).toBeNull()
-        expect(mayCarryDittoCredentials(`${base}/x`, mode, alias)).toBe(
-          // Only the page's own origin, which is where the app itself is.
-          base === window.location.origin
-        )
+        expect(mayCarryDittoCredentials(`${base}/x`, mode, alias)).toBe(false)
       }
       expect(
         trustedLinkAPIBaseURL("https://api.heyditto.ai/", mode, alias)
@@ -507,6 +503,56 @@ describe("apiBase in a build pinned to production", () => {
       ).toBe(true)
     }
   })
+
+  // Where each release runs, and whether its own origin is a web server.
+  it.each([
+    ["web", "production", undefined, "https://app.heyditto.ai/chat", true],
+    [
+      "staging web",
+      "production",
+      undefined,
+      "https://staging-app.heyditto.ai/",
+      true,
+    ],
+    [
+      "preview",
+      "staging",
+      "prod",
+      "https://ditto-app-dev--pr1-x.web.app/",
+      true,
+    ],
+    ["Desktop", "production", "production", "ditto-desktop://app/chat", false],
+    ["Android", "capacitor", "production", "https://localhost/chat", false],
+    ["iOS", "capacitor", "production", "capacitor://localhost/chat", false],
+    [
+      "extension",
+      "chrome-extension",
+      "production",
+      "chrome-extension://abc/index.html",
+      false,
+    ],
+    ["plain http", "production", "production", "http://localhost:3000/", false],
+    ["dev server", "development", undefined, "http://localhost:3000/", true],
+  ] as const)(
+    "%s: sends credentials to the API, and to its own origin only if that is ours",
+    (_name, mode, alias, here, own) => {
+      const carries = (url: string) =>
+        mayCarryDittoCredentials(url, mode, alias, here)
+      expect(carries("https://api.heyditto.ai/x")).toBe(true)
+      expect(carries("/relative")).toBe(own)
+      expect(carries(new URL("/x", here).href)).toBe(own)
+      // Opaque origins all read "null", whoever they belong to.
+      for (const url of [
+        "custom://attacker.example/x",
+        "capacitor://attacker.example/x",
+        "ditto-desktop://attacker/x",
+        "file:///etc/hosts",
+        "data:text/plain,x",
+        "https://attacker.example/x",
+      ])
+        expect(carries(url)).toBe(false)
+    }
+  )
 
   it("stays on production whatever host serves it", () => {
     for (const host of ["pr-12-app.heyditto.ai", STAGING, "localhost"])

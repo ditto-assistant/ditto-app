@@ -1,3 +1,4 @@
+import { accountKeyPart } from "@/lib/accountStorage"
 import { queryData } from "@/lib/queryData"
 import {
   Check,
@@ -122,7 +123,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   let identity = ""
   let root = undefined as HTMLDivElement | undefined
   createEffect(
-    () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+    () =>
+      `${accountKeyPart(user()?.uid ?? "")}:${props.companyId ?? "personal"}`,
     (next) => {
       if (identity !== next) {
         identity = next
@@ -169,7 +171,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
     () => ({
       error: query.error,
       data: deep(queryData(query) ?? null) ?? undefined,
-      scope: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+      scope: `${accountKeyPart(user()?.uid ?? "")}:${props.companyId ?? "personal"}`,
       dirty: dirty(),
     }),
     ({ error, data, dirty }) => {
@@ -200,7 +202,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   // after the return, never on cached data from before the trip, and keep the
   // marker if that read fails.
   createEffect(
-    () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+    () =>
+      `${accountKeyPart(user()?.uid ?? "")}:${props.companyId ?? "personal"}`,
     (scope) => {
       if (scope.startsWith(":") || !peekAutoTopUpSetupHandoff(scope)) return
       void query.refetch().then((result) => {

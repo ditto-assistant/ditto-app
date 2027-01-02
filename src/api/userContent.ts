@@ -360,9 +360,11 @@ export async function deleteUserAccount(
 /**
  * Get conversation count for a user
  */
-export function getConversationCount() {
+/** `expectedUserID` refuses an answer for anyone else. */
+export function getConversationCount(expectedUserID?: string) {
   return fetchDittoAPIOrThrow(
     (userId) => `/api/v2/users/${userId}/conversation-count`,
-    ConversationCountResponseSchema
+    ConversationCountResponseSchema,
+    { expectedUserID }
   )
 }

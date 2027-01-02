@@ -1,3 +1,4 @@
+import { readTweetDraft, writeTweetDraft } from "@/lib/tweetDrafts"
 import {
   Check,
   Copy,
@@ -1174,26 +1175,10 @@ export const TweetDraftCard: Component<{
   const t = useT()
   const { user } = useAuth()
   const uid = () => user()?.uid ?? ""
-  const draftKeyFor = (id: string) =>
-    `ditto:tweet-draft:v2:${JSON.stringify([uid(), id])}`
-  // Where an earlier version kept the text, without its account.
-  const unownedDraftKeyFor = (id: string) => `ditto:tweet-draft:${id}`
   // No account on purpose: it only says "check before posting again".
   const uncertainKeyFor = (id: string) =>
     `ditto:tweet-draft:${id}:attempt-uncertain`
-  const readStoredDraft = (id: string): string | undefined => {
-    try {
-      if (typeof sessionStorage === "undefined") return undefined
-      const unowned = sessionStorage.getItem(unownedDraftKeyFor(id))
-      if (unowned !== null && uid()) {
-        sessionStorage.setItem(draftKeyFor(id), unowned)
-        sessionStorage.removeItem(unownedDraftKeyFor(id))
-      }
-      return sessionStorage.getItem(draftKeyFor(id)) ?? undefined
-    } catch {
-      return undefined
-    }
-  }
+  const readStoredDraft = (id: string) => readTweetDraft(uid(), id)
   const readStoredAttemptUncertain = (id: string): boolean => {
     try {
       return (
@@ -1204,15 +1189,8 @@ export const TweetDraftCard: Component<{
       return false
     }
   }
-  const writeStoredDraft = (id: string, value: string | undefined) => {
-    try {
-      if (typeof sessionStorage === "undefined") return
-      if (value === undefined) sessionStorage.removeItem(draftKeyFor(id))
-      else sessionStorage.setItem(draftKeyFor(id), value)
-    } catch {
-      // Keep editing available when session storage is unavailable.
-    }
-  }
+  const writeStoredDraft = (id: string, value: string | undefined) =>
+    writeTweetDraft(uid(), id, value)
   const writeStoredAttemptUncertain = (id: string, uncertain: boolean) => {
     try {
       if (typeof sessionStorage === "undefined") return

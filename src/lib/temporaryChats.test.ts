@@ -183,14 +183,51 @@ describe("temporary chats store", () => {
     expect(formatTemporaryChatTimeLeft(2 * 3_600_000, now)).toBe("2h")
   })
 
+  const streamSoon = () => {
+    const chat = createTemporaryChat()
+    const turn = beginTemporaryChatTurn(chat.id, [
+      { type: "text", content: "Question" },
+    ])
+    updateTemporaryChatOutput(chat.id, turn, (output) => {
+      output.push({ type: "text", content: "latest words" })
+    })
+    // Still waiting for its throttled write.
+    expect(localStorage.getItem(KEY)).not.toContain("latest words")
+  }
+
+  it("stores a reply still streaming when its account leaves and its work is kept", () => {
+    hydrateTemporaryChats(UID)
+    streamSoon()
+    forgetAccountStorage(UID, "keep")
+    expect(temporaryChats()).toHaveLength(0)
+    hydrateTemporaryChats(UID)
+    expect(JSON.stringify(temporaryChats())).toContain("latest words")
+  })
+
+  it("stores it under its own account when another one comes on screen", () => {
+    hydrateTemporaryChats(UID)
+    streamSoon()
+    hydrateTemporaryChats("user-b")
+    expect(localStorage.getItem(KEY)).toContain("latest words")
+    expect(localStorage.getItem(`ditto:v2-temporary-chats:user-b`)).toBeNull()
+  })
+
+  it("drops a waiting write when the account is removed", () => {
+    hydrateTemporaryChats(UID)
+    streamSoon()
+    forgetAccountStorage(UID, "forget")
+    vi.advanceTimersByTime(60_000)
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
   it("never writes a forgotten account's chats back", () => {
     hydrateTemporaryChats(UID)
     const chat = createTemporaryChat()
     beginTemporaryChatTurn(chat.id, [{ type: "text", content: "private" }])
-    forgetAccountStorage("user-a2")
+    forgetAccountStorage("user-a2", "forget")
     expect(temporaryChats()).toHaveLength(1)
 
-    forgetAccountStorage(UID)
+    forgetAccountStorage(UID, "forget")
     vi.advanceTimersByTime(2 * 60_000)
 
     expect(temporaryChats()).toHaveLength(0)

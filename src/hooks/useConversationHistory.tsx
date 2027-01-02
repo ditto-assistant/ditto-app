@@ -750,11 +750,14 @@ interface ConversationContextType {
   /**
    * Forget a command turn's `remote-<turnID>` row, e.g. when its failed turn
    * is dismissed: the timeline hides that row only while the turn is failed.
+   * `ownerUid` is whose conversation it is, when that account may have left the
+   * screen since.
    */
   discardCommandMessage: (
     sessionId: string | null,
     graphID: string,
-    turnID: string
+    turnID: string,
+    ownerUid?: string
   ) => void
   /**
    * Put a message sent mid-reply into the reply it joined, and stop drawing it
@@ -3767,10 +3770,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     sessionId: string | null,
     graphID: string,
     turnID: string,
-    ownerKey?: readonly string[]
+    owner?: string | readonly string[]
   ): void => {
     if (!turnID) return
-    discardCommandRow(sessionId, graphID, `remote-${turnID}`, ownerKey)
+    discardCommandRow(
+      sessionId,
+      graphID,
+      `remote-${turnID}`,
+      typeof owner === "string"
+        ? conversationKeys.list(
+            owner,
+            graphID,
+            getConversationSessionId(sessionId)
+          )
+        : owner
+    )
   }
 
   function discardCommandRow(

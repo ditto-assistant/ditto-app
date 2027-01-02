@@ -26,6 +26,7 @@ import {
   rememberPersonalPRThread,
 } from "@/lib/codeThreads"
 import { fileDraftKey } from "@/lib/fileDrafts"
+import { mirrorRemove } from "@/lib/sharedSession"
 import { AuthProvider, useAuth } from "./useAuth"
 
 const firebaseMocks = vi.hoisted(() => {
@@ -676,6 +677,9 @@ function AuthActionButtons() {
       <button onClick={() => void auth.removeAccount("default")}>
         Remove account
       </button>
+      <button onClick={() => void auth.removeAccount("account-2")}>
+        Remove other
+      </button>
     </>
   )
 }
@@ -1172,6 +1176,7 @@ describe("AuthProvider signOut", () => {
       workbookSlot({ uid, kgID: "", artifactId: "sheet-1" })
     // The second account's id begins with the first's.
     const [LEAVING, STAYING] = ["user-a", "user-a2"]
+    const SHARED = ["ditto:appearance", "ditto-device-id", `new-key:${STAYING}`]
 
     beforeEach(async () => {
       sessionStorage.clear()
@@ -1184,6 +1189,7 @@ describe("AuthProvider signOut", () => {
       firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
         firebaseMocks.state.sessions = firebaseMocks.state.sessions.slice(1)
       })
+      for (const key of SHARED) localStorage.setItem(key, "x")
       for (const uid of [LEAVING, STAYING]) {
         for (const key of [draftKey(uid), chatsKey(uid), payKey(uid)])
           localStorage.setItem(key, "x")
@@ -1202,6 +1208,7 @@ describe("AuthProvider signOut", () => {
         <AuthProvider>
           <CurrentAccount />
           <SignOutButton />
+          <SignOutAllButton />
           <AuthActionButtons />
         </AuthProvider>
       ))
@@ -1219,6 +1226,8 @@ describe("AuthProvider signOut", () => {
     const expectStayingUntouched = async () => {
       for (const key of [draftKey, chatsKey, payKey])
         expect(localStorage.getItem(key(STAYING))).toBe("x")
+      // The device's settings, and a key of theirs nobody registered.
+      for (const key of SHARED) expect(localStorage.getItem(key)).toBe("x")
       expect(personalPRThreadSummary(STAYING, "thread")).toBeDefined()
       expect(await readStoredWorkbook(slot(STAYING))).toBeDefined()
     }
@@ -1246,10 +1255,65 @@ describe("AuthProvider signOut", () => {
       await left()
       flush()
       expect(localStorage.getItem(draftKey(LEAVING))).toBeNull()
+      expect(localStorage.getItem(payKey(LEAVING))).toBe("x")
       expect(personalPRThreadSummary(LEAVING, "thread")).toBeUndefined()
       expect(await readStoredWorkbook(slot(LEAVING))).toBeDefined()
       await expectStayingUntouched()
     })
+
+    it("removing one that is not active leaves the active one alone", async () => {
+      firebaseMocks.removeAccountSession.mockReset().mockResolvedValue()
+      fireEvent.click(screen.getByRole("button", { name: "Remove other" }))
+      await waitFor(() =>
+        expect(queryClientMocks.forgetAccountQueries).toHaveBeenCalledWith(
+          STAYING
+        )
+      )
+      await vi.waitFor(async () =>
+        expect(await readStoredWorkbook(slot(STAYING))).toBeUndefined()
+      )
+      flush()
+      for (const key of [draftKey, chatsKey]) {
+        expect(localStorage.getItem(key(STAYING))).toBeNull()
+        expect(localStorage.getItem(key(LEAVING))).toBe("x")
+      }
+      expect(personalPRThreadSummary(STAYING, "thread")).toBeUndefined()
+      expect(personalPRThreadSummary(LEAVING, "thread")).toBeDefined()
+      expect(await readStoredWorkbook(slot(LEAVING))).toBeDefined()
+      expect(screen.getByTestId("current-account")).toHaveTextContent(LEAVING)
+    })
+
+    it("waits for the spreadsheets, but not for storage that hangs", async () => {
+      vi.mocked(mirrorRemove).mockClear()
+      vi.spyOn(indexedDB, "open").mockReturnValue({} as IDBOpenDBRequest)
+      fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
+      await left()
+      expect(mirrorRemove).not.toHaveBeenCalled()
+      await waitFor(() => expect(mirrorRemove).toHaveBeenCalledWith(LEAVING), {
+        timeout: 4_500,
+      })
+    })
+
+    it.each(["Sign out", "Sign out of all"])(
+      "%s with nobody left clears drafts and settings, but not the guards",
+      async (action) => {
+        firebaseMocks.removeAccountSession.mockReset()
+        const nobody = async () => {
+          firebaseMocks.state.sessions = []
+        }
+        firebaseMocks.removeAccountSession.mockImplementationOnce(nobody)
+        firebaseMocks.removeAllAccountSessions.mockImplementationOnce(nobody)
+        const receipt = `ditto:composer-confirmed:v1:${JSON.stringify([LEAVING, "main", "", false, "x"])}`
+        localStorage.setItem(receipt, "x")
+        fireEvent.click(screen.getByRole("button", { name: action }))
+        await waitFor(() =>
+          expect(localStorage.getItem("ditto:appearance")).toBeNull()
+        )
+        expect(localStorage.getItem(draftKey(LEAVING))).toBeNull()
+        expect(localStorage.getItem(payKey(LEAVING))).toBe("x")
+        expect(localStorage.getItem(receipt)).toBe("x")
+      }
+    )
 
     it("keeps unsaved work when the session was ended elsewhere", async () => {
       await revalidateCredential(revokedUser(LEAVING))

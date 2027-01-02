@@ -1,3 +1,6 @@
+import type { User } from "firebase/auth"
+import { getActiveAuth } from "@/lib/firebase"
+import { AccountTransitionPendingError } from "@/lib/principalGate"
 import {
   getSharedAgentForThread,
   isSharedOwnerPending,
@@ -34,6 +37,8 @@ interface ChatQueueTransportBase {
   agentID: string
   allowRestFallback: boolean
   graphID: string
+  /** Who this is for, from when it was started. It never runs as another. */
+  user: User | null
 }
 
 interface EnqueueChatQueueMessageOptions extends ChatQueueTransportBase {
@@ -73,6 +78,9 @@ async function executeQueueCommand(
   const threadID = options.agentID || "main"
   if (!options.graphID && isSharedOwnerPending(threadID)) {
     await waitForSharedOwner(threadID)
+    // The shared list now answers for whoever is signed in.
+    if (getActiveAuth().currentUser?.uid !== options.user?.uid)
+      throw new AccountTransitionPendingError()
   }
   const sharedOwner = !options.graphID
     ? getSharedAgentForThread(threadID)?.ownerUid
@@ -132,7 +140,13 @@ export async function enqueueChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await enqueueChatMessageREST(agentID, input, options.graphID)
+  const event = await enqueueChatMessageREST(
+    agentID,
+    input,
+    options.graphID,
+    undefined,
+    options.user ?? undefined
+  )
   return { event, command: null, transport: "rest" }
 }
 
@@ -153,7 +167,13 @@ export async function cancelChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await cancelChatMessageREST(agentID, messageID, options.graphID)
+  const event = await cancelChatMessageREST(
+    agentID,
+    messageID,
+    options.graphID,
+    undefined,
+    options.user ?? undefined
+  )
   return { event, command: null, transport: "rest" }
 }
 

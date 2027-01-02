@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 
 /**
  * Which chat threads are Ditto Code tasks.
@@ -24,6 +25,14 @@ interface CodeThreadEntry {
   jobId: string
   /** The run's creation time (epoch ms); a newer run replaces an older one. */
   at: number
+  /** The account that was signed in when it was recorded. */
+  uid?: string
+}
+
+let account = ""
+/** The auth provider names the signed-in account, for what is recorded next. */
+export function setCodeThreadAccount(uid: string): void {
+  account = uid
 }
 
 function load(): Map<string, CodeThreadEntry> {
@@ -74,7 +83,7 @@ export function rememberCodeThreads(
     if (existing && (existing.jobId === jobId || existing.at > at)) continue
     next ??= new Map(entries)
     next.delete(threadId)
-    next.set(threadId, { jobId, at })
+    next.set(threadId, { jobId, at, uid: account })
     while (next.size > MAX_REMEMBERED) {
       const oldest = next.keys().next().value
       if (oldest === undefined) break
@@ -210,20 +219,33 @@ export function forgetPersonalPRThread(uid: string, threadId: string): void {
   }
 }
 
-/** Forget every pull request thread of an account that left this device. */
-export function forgetAccountPRThreads(uid: string): void {
-  if (!uid) return
-  const owned = prThreadKey(uid, "")
-  const next = new Map([...prEntries].filter(([key]) => !key.startsWith(owned)))
-  if (next.size === prEntries.size) return
-  prEntries = next
-  setKnownPRThreads(next)
+onAccountStorageForgotten((uid, unsavedWork) => {
+  const kept = [...prEntries].filter(
+    ([key]) => !key.startsWith(prThreadKey(uid, ""))
+  )
+  if (kept.length !== prEntries.size) {
+    prEntries = new Map(kept)
+    setKnownPRThreads(prEntries)
+    store(PR_THREADS_STORAGE_KEY, kept)
+  }
+  // An entry without an account is from an earlier version. It is only a
+  // shortcut that loading the task finds again, so it goes on a removal.
+  const threads = [...entries].filter(
+    ([, entry]) => entry.uid !== uid && (entry.uid || unsavedWork !== "forget")
+  )
+  if (threads.length !== entries.size) {
+    entries = new Map(threads)
+    setKnown(entries)
+    store(STORAGE_KEY, threads)
+  }
+})
+
+function store(key: string, rows: readonly unknown[]): void {
   try {
-    if (next.size)
-      sessionStorage.setItem(PR_THREADS_STORAGE_KEY, JSON.stringify([...next]))
-    else sessionStorage.removeItem(PR_THREADS_STORAGE_KEY)
+    if (rows.length) sessionStorage.setItem(key, JSON.stringify(rows))
+    else sessionStorage.removeItem(key)
   } catch {
-    // Ignore storage errors.
+    // In-memory registries still work without storage.
   }
 }
 

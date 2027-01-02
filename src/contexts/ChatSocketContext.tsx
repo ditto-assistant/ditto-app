@@ -795,7 +795,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         queryClient,
         conversation,
         topic: activeThreadChatTopic(graphID, uid, sessionID),
-        uid,
+        user: auth.user(),
         agentID,
         sessionID,
         graphID,

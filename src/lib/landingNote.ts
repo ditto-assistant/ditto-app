@@ -1,3 +1,4 @@
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 import { acquisitionForSetup } from "./acquisitionPrivacy"
 import { stageCrew } from "./crewPlan"
 import type { Acquisition } from "@/api/onboarding"
@@ -78,3 +79,7 @@ export function forgetLanding(uid: string) {
     // Nothing to forget.
   }
 }
+
+onAccountStorageForgotten((uid, unsavedWork) => {
+  if (unsavedWork !== "keep") pending.delete(uid)
+})
