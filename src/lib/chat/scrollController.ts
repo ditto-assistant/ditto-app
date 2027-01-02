@@ -54,6 +54,9 @@ const LATEST_TURN_SELECTOR = ".message-pair[data-latest-turn]"
  * the reservation leaves above it (ChatFeed.css, `.message-pair[data-latest-turn]`).
  */
 export const LIFT_TOP_INSET_PX = 12
+/** A message inside a turn (ChatMessage), and the list that holds the turns. */
+const MESSAGE_SELECTOR = ".chat-message-row"
+const LIST_SELECTOR = ".messages-list"
 /** The bubble the reader sent, inside its turn (ChatMessage). */
 const PROMPT_SELECTOR = ".chat-message-row.is-user"
 /**
@@ -628,6 +631,48 @@ export function createChatScrollController(
     (typeof window !== "undefined" &&
       window.innerWidth < DESKTOP_VIEWPORT_MIN_PX)
 
+  /* The message box growing (a reply quote, a longer draft) covers the end of
+     the chat: on desktop it shrinks the feed, on phones it rises over it and
+     the list's bottom padding grows instead. A reader at the origin moves up
+     with the box, but one resting just above it, as after a long prompt, is
+     anchored by the browser and the box slides over the answer. While the end
+     of the newest message was on screen, keep the reader at the same distance
+     from the latest instead (DITTO-5330). Further up, the text being read
+     stays where it is. */
+  const keepEndInView = (clearanceGrowth = 0) => {
+    if (lastScrollTop >= 0) return false
+    const rows = content.querySelectorAll<HTMLElement>(MESSAGE_SELECTOR)
+    const last = rows[rows.length - 1]
+    if (!last) return false
+    const belowLast =
+      content.getBoundingClientRect().bottom -
+      last.getBoundingClientRect().bottom -
+      clearanceGrowth
+    if (-lastScrollTop > belowLast + 1) return false
+    // Past the tolerance, anchoring holds the reader as the reply grows, and a
+    // lift would only pull the turn back down behind the box.
+    if (lifted && !pinnedToLatest) endLift()
+    const target = nativeTopFor(element, -lastScrollTop)
+    if (Math.abs(target - element.scrollTop) > 0.5) write(target, "latest")
+    syncPinnedToLatest()
+    rememberScrollAnchor()
+    return true
+  }
+  /** The list's bottom padding: the room a phone's message box rises over. */
+  const readClearance = () => {
+    const list = content.querySelector<HTMLElement>(LIST_SELECTOR)
+    return list
+      ? Number.parseFloat(getComputedStyle(list).paddingBottom) || 0
+      : 0
+  }
+  let lastClearance = readClearance()
+  const handleClearanceGrowth = () => {
+    const clearance = readClearance()
+    const growth = clearance - lastClearance
+    lastClearance = clearance
+    return growth > 0.5 && keepEndInView(growth)
+  }
+
   const handleViewportResize = () => {
     const nextHeight = element.clientHeight
     const shrinkPx =
@@ -660,8 +705,9 @@ export function createChatScrollController(
         pinnedToLatest = true
         return true
       }
-      return false
+      return keepEndInView()
     }
+    if (shrinkPx > 0 && keepEndInView()) return true
     syncPinnedToLatest()
     return false
   }
@@ -675,6 +721,9 @@ export function createChatScrollController(
     ) {
       return
     }
+    // A forced layout can deliver this scroll before the observer runs.
+    if (element.scrollHeight > lastScrollHeight && handleClearanceGrowth())
+      return
     const nextMaxScroll = columnReverseMaxScroll(
       element.scrollHeight,
       element.clientHeight
@@ -723,7 +772,7 @@ export function createChatScrollController(
         nextClientHeight > 0 &&
         nextClientHeight < lastClientHeight
       const contentShrank = nextScrollHeight < lastScrollHeight
-      if (!handleViewportResize()) {
+      if (!handleViewportResize() && !handleClearanceGrowth()) {
         if (lifted) {
           // Shrinking the viewport (e.g. opening the mobile keyboard) must not
           // trigger lift to pull the reader away from the bottom.

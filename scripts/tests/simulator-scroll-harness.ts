@@ -7833,6 +7833,75 @@ async function main() {
         },
       },
       {
+        // DITTO-5330: after a long prompt the feed rests just above the
+        // latest. Pressing Reply grows the message box, and the answer must
+        // move up with it instead of ending behind it.
+        id: "reply-box-keeps-answer-in-view",
+        prepare: async () => {
+          await page.addInitScript(() => {
+            localStorage.setItem("ditto-simulator-real-ws", "1")
+            window.__dittoSimReplyMarkdown = Array.from(
+              { length: 5 },
+              (_, index) => `Answer line ${index + 1}.`
+            ).join("\n\n")
+          })
+        },
+        run: async () => {
+          const notes = Array.from(
+            { length: 60 },
+            (_, index) => `line ${index + 1} of my notes`
+          ).join("\n")
+          await sendMessage(page, notes)
+          const answer = page.locator(
+            ".message-pair[data-latest-turn] .chat-message-row:not(.is-user)"
+          )
+          await answer.getByText("Answer line 5.").waitFor({ timeout: 15_000 })
+          await page
+            .locator('[data-streaming="true"]')
+            .waitFor({ state: "hidden", timeout: 15_000 })
+          await page.waitForTimeout(600)
+          const measure = () =>
+            page.evaluate(() => {
+              const view = document.querySelector<HTMLElement>(
+                ".messages-scroll-view"
+              )
+              const lines = view?.querySelectorAll(
+                ".message-pair[data-latest-turn] .chat-message-row:not(.is-user) p"
+              )
+              const last = lines?.[lines.length - 1]
+              const box = document.querySelector(".composer-form-body")
+              if (!view || !last || !box)
+                throw new Error("no feed, answer or message box")
+              return {
+                fromLatest: -view.scrollTop,
+                boxTop: box.getBoundingClientRect().top,
+                answerEnd: last.getBoundingClientRect().bottom,
+              }
+            })
+          const before = await measure()
+          if (before.answerEnd > before.boxTop)
+            throw new Error("the answer was covered before pressing Reply")
+          if (before.fromLatest <= 24)
+            throw new Error(
+              "the feed rests at the latest, so nothing is tested"
+            )
+          // A DOM click: Playwright's own would scroll the feed first.
+          await answer
+            .getByRole("button", { name: /^Reply/ })
+            .first()
+            .evaluate((button) => (button as HTMLElement).click())
+          await page.waitForTimeout(800)
+          const after = await measure()
+          if (before.boxTop - after.boxTop < 40)
+            throw new Error("the message box did not grow")
+          if (after.answerEnd > after.boxTop)
+            throw new Error(
+              `the box covers ${(after.answerEnd - after.boxTop).toFixed(1)}px of the answer`
+            )
+          return { before, after }
+        },
+      },
+      {
         // DITTO-5196: the recalled-memories card shrinks or goes away in the
         // same frame as the composer's Stop button becomes Send. A reader who
         // scrolled up into their own message must not move with it.
