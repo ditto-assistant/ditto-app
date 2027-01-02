@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Recognize agents in notifications",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep an agent’s name on replies",
+          "description": "Needs you keeps showing an agent’s name on its replies, even after you delete the agent, so those messages are easier to recognize."
+        }
+      ]
+    },
+    {
+      "title": "Choose which tools a workflow can use",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep tool access limited until you choose tools",
+          "description": "When you select Only specific tools, leaving the list empty now keeps the step from using any tools. You can search tool names in any word order, and the result count stays in place while you browse."
+        }
+      ]
+    }
+  ]
+}

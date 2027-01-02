@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Projects open while retrying",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Retry loading Projects without closing the dialog",
+          "description": "Holding Enter on Try again no longer closes the Projects dialog after the first retry, so you can keep working there while the list reloads."
+        }
+      ]
+    }
+  ]
+}

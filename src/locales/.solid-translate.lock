@@ -100529,6 +100529,62 @@
     "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs.": {
       "hash": "5e8334b1ea414a54",
       "source": "Long agent names no longer push bookmark times out of alignment, and hiding file controls no longer shifts the search box or tabs."
+    },
+    "Go to the right chat from Needs you": {
+      "source": "Go to the right chat from Needs you",
+      "hash": "75ffa78bd6a51922"
+    },
+    "Holding Enter on Try again no longer closes the Projects dialog after the first retry, so you can keep working there while the list reloads.": {
+      "source": "Holding Enter on Try again no longer closes the Projects dialog after the first retry, so you can keep working there while the list reloads.",
+      "hash": "141568202e762233"
+    },
+    "Keep Projects open while retrying": {
+      "source": "Keep Projects open while retrying",
+      "hash": "794baadfba03ea29"
+    },
+    "Open the chat behind a question": {
+      "source": "Open the chat behind a question",
+      "hash": "c14813a15e43e8d4"
+    },
+    "Question cards in Needs you now identify the agent asking and open the chat where the question appears. If someone deletes that chat, its row leaves the list.": {
+      "source": "Question cards in Needs you now identify the agent asking and open the chat where the question appears. If someone deletes that chat, its row leaves the list.",
+      "hash": "e6d4ac235adf7557"
+    },
+    "Recognize deleted agents by name": {
+      "source": "Recognize deleted agents by name",
+      "hash": "fee30d0a70387ae6"
+    },
+    "Retry loading Projects without closing the dialog": {
+      "source": "Retry loading Projects without closing the dialog",
+      "hash": "ee4734ab21cb5f7e"
+    },
+    "See an agent’s name after it’s deleted": {
+      "source": "See an agent’s name after it’s deleted",
+      "hash": "82464237c42a6b93"
+    },
+    "The Library now shows a deleted agent’s former name instead of its ID, making it easier to recognize files and references connected to that agent.": {
+      "source": "The Library now shows a deleted agent’s former name instead of its ID, making it easier to recognize files and references connected to that agent.",
+      "hash": "91586fac200266aa"
+    },
+    "Keep an agent’s name on replies": {
+      "hash": "4e42004aba42b08b",
+      "source": "Keep an agent’s name on replies"
+    },
+    "Keep tool access limited until you choose tools": {
+      "hash": "d264a536928d17d4",
+      "source": "Keep tool access limited until you choose tools"
+    },
+    "Needs you keeps showing an agent’s name on its replies, even after you delete the agent, so those messages are easier to recognize.": {
+      "hash": "30f39d7e1b69d0eb",
+      "source": "Needs you keeps showing an agent’s name on its replies, even after you delete the agent, so those messages are easier to recognize."
+    },
+    "Recognize agents in notifications": {
+      "hash": "f9e1f66f4d09b2b6",
+      "source": "Recognize agents in notifications"
+    },
+    "When you select Only specific tools, leaving the list empty now keeps the step from using any tools. You can search tool names in any word order, and the result count stays in place while you browse.": {
+      "hash": "848e445f1c63462c",
+      "source": "When you select Only specific tools, leaving the list empty now keeps the step from using any tools. You can search tool names in any word order, and the result count stays in place while you browse."
     }
   }
 }
