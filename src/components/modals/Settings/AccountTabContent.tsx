@@ -1,4 +1,5 @@
 import { isComposingKey } from "@/lib/isComposingKey"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
 import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
@@ -27,6 +28,7 @@ import {
   deep,
   flush,
   For,
+  onCleanup,
   onSettled,
   Show,
   snapshot,
@@ -1039,6 +1041,26 @@ export const AccountProfileEditor: Component<{
   )
   const avatar = usePersistentAvatarSrc(avatarSource)
 
+  // Retrying replaces the focused button with progress, then either a new
+  // retry button or the form. A tap should never open the software keyboard.
+  let profileGroup: HTMLDivElement | undefined
+  let restoreRetry = false
+  let cancelRestore: (() => void) | undefined
+  onCleanup(() => cancelRestore?.())
+  createEffect(
+    () => editingProfile() ?? userQuery.isError,
+    (ready) => {
+      if (!ready || !restoreRetry) return
+      restoreRetry = false
+      cancelRestore = scheduleRestoreFocusIfDropped(() => {
+        if (profileGroup?.closest("[hidden], [inert]")) return
+        return profileGroup?.querySelector<HTMLElement>(
+          '[role="alert"] button, input[autocomplete="given-name"]'
+        )
+      })
+    }
+  )
+
   // Take one edit snapshot. Background profile refetches must not replace a
   // draft or unmount its focused input while the user is making changes.
   createEffect(
@@ -1068,7 +1090,7 @@ export const AccountProfileEditor: Component<{
       >
         <SettingsPage>
           <SettingsGroup title={<T>Public profile</T>}>
-            <div class="p-4">
+            <div class="p-4" ref={profileGroup}>
               <Show
                 when={editingProfile()}
                 keyed
@@ -1087,7 +1109,14 @@ export const AccountProfileEditor: Component<{
                       </p>
                       <Button
                         variant="outline"
-                        onClick={() => void userQuery.refetch()}
+                        onClick={(event) => {
+                          cancelRestore?.()
+                          restoreRetry =
+                            !!props.embedded &&
+                            event.detail === 0 &&
+                            event.currentTarget === document.activeElement
+                          void userQuery.refetch()
+                        }}
                       >
                         <T>Try again</T>
                       </Button>
