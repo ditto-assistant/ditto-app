@@ -539,10 +539,7 @@ export default function DeviceAuth() {
                   <Show
                     when={inboxRecovery()}
                     fallback={
-                      <T>
-                        Could not check this code. Make sure it matches the one
-                        you were given, then try again.
-                      </T>
+                      <T>The code may have expired. Please try again.</T>
                     }
                   >
                     <T>

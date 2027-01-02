@@ -800,7 +800,7 @@ describe("DeviceAuth", () => {
     mocks.context.isError = true
     renderPage()
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Could not check this code"
+      "The code may have expired"
     )
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.context.refetch).toHaveBeenCalledOnce()
