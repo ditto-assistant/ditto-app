@@ -100353,6 +100353,54 @@
     "The Folders tab now includes a Your folders group with a card for each folder that contains a file and its file count. Open a folder to browse all its files, and return to it with Back or after reloading.": {
       "hash": "1c5442519eeb50df",
       "source": "The Folders tab now includes a Your folders group with a card for each folder that contains a file and its file count. Open a folder to browse all its files, and return to it with Back or after reloading."
+    },
+    "Focused outlined buttons now show one focus frame, without an extra line competing with the button border.": {
+      "source": "Focused outlined buttons now show one focus frame, without an extra line competing with the button border.",
+      "hash": "14d3e28e1cf63279"
+    },
+    "Keep button focus outlines clear": {
+      "source": "Keep button focus outlines clear",
+      "hash": "8dbb7516ba09a12a"
+    },
+    "Show one focus frame on outlined buttons": {
+      "source": "Show one focus frame on outlined buttons",
+      "hash": "79c157aed5396655"
+    },
+    "Keep files in the right folders": {
+      "hash": "119bfac50b82197b",
+      "source": "Keep files in the right folders"
+    },
+    "Keep long topics and descriptions visible": {
+      "hash": "599f618035f1ca09",
+      "source": "Keep long topics and descriptions visible"
+    },
+    "Long memory topics and descriptions now wrap in the details pane, making the full text easier to read.": {
+      "hash": "90505c643dbe30da",
+      "source": "Long memory topics and descriptions now wrap in the details pane, making the full text easier to read."
+    },
+    "New documents, spreadsheets, and uploads now go into the folder you’re viewing, and uploaded files stay there. Ditto’s internal storage folders no longer appear in folder lists.": {
+      "hash": "bfff6bcb91fd1e7d",
+      "source": "New documents, spreadsheets, and uploads now go into the folder you’re viewing, and uploaded files stay there. Ditto’s internal storage folders no longer appear in folder lists."
+    },
+    "Open spreadsheets from your Space": {
+      "hash": "54a455d09ddd518f",
+      "source": "Open spreadsheets from your Space"
+    },
+    "Open spreadsheets saved by Space members": {
+      "hash": "99cdb709a80e0789",
+      "source": "Open spreadsheets saved by Space members"
+    },
+    "Read memory details more easily": {
+      "hash": "dd3f56d6d0000c9d",
+      "source": "Read memory details more easily"
+    },
+    "Save new files in the folder you opened": {
+      "hash": "e4117ed432681103",
+      "source": "Save new files in the folder you opened"
+    },
+    "You can now open a spreadsheet saved by another member of your Space.": {
+      "hash": "1545d4c54897383c",
+      "source": "You can now open a spreadsheet saved by another member of your Space."
     }
   }
 }
