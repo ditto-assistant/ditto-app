@@ -224,7 +224,20 @@ function removeStaleTaskDirs(dataDir) {
     if (error.code !== "ENOENT") throw error;
   }
   for (const name of names)
-    if (name.startsWith(TASK_DIR)) removeTaskDir(path.join(dataDir, name));
+    if (name.startsWith(TASK_DIR) && !belongsToOtherProcess(name))
+      removeTaskDir(path.join(dataDir, name));
+}
+
+// The name holds the process that made the folder.
+function belongsToOtherProcess(name) {
+  const pid = Number(/^pi-task-(\d+)-/.exec(name)?.[1]);
+  if (!pid || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
 }
 
 function removeTaskDir(folder) {
@@ -288,7 +301,7 @@ function spawnSandboxedPi(
 ) {
   requireSandbox();
   fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-  const tempDir = fs.mkdtempSync(path.join(dataDir, TASK_DIR));
+  const tempDir = fs.mkdtempSync(path.join(dataDir, `${TASK_DIR}${process.pid}-`));
   const removeTempDir = () => removeTaskDir(tempDir);
   // Each secret goes through its own pipe, read once at startup. Tool shells
   // inherit the environment, and other processes can list it.

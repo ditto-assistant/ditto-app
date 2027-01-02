@@ -2090,6 +2090,8 @@ const PROTECTED_PAGES = [
   "chrome://password-manager/passwords",
   "chrome-extension://abcdefghijklmnop/popup.html",
   "file:///Users/someone/taxes.html",
+  "opera://settings",
+  "blob:https://blocked.example.org/1f0c",
   ...BLOCKED_SITES,
 ];
 
@@ -2116,6 +2118,9 @@ test("LocalBrowserDriver hides protected tabs from the agent and never switches 
     );
   });
   assert.equal(listed.at(-1).url, "https://ask.example.org/", "a site that needs approval can be named");
+  runtime.state.tabs.push({ targetId: "blank", type: "page", url: "about:blank", title: "New Tab" });
+  assert.equal((await tabs({ tab_action: "list" })).structuredContent.tabs.at(-1).title, "New Tab");
+  runtime.state.tabs.pop();
   assert.doesNotMatch(JSON.stringify(list), /password-manager|bank\.example|Private 0/);
 
   await tabs({ tab_action: "switch", tab_index: 0 });
@@ -2125,7 +2130,7 @@ test("LocalBrowserDriver hides protected tabs from the agent and never switches 
       const res = await tabs({ tab_action, tab_index: index });
       assert.equal(res.structuredContent.decision, "refused_locally", `${tab_action} ${open[index - 1]}`);
       // Only the site that needs approval is named, so the agent can ask for it.
-      const named = /password-manager|example\.(?:com|org)|chrome|file:/.test(JSON.stringify(res));
+      const named = /password-manager|example\.(?:com|org)|chrome|opera|file:/.test(JSON.stringify(res));
       assert.equal(named, index === open.length, `${tab_action} ${open[index - 1]}`);
     }
   }

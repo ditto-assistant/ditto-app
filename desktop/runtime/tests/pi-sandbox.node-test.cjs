@@ -5,7 +5,12 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
-const { sandboxProfile, spawnPiAuth, spawnSandboxedPi } = require("../src/pi-sandbox.cjs");
+const {
+  removeStaleTaskDirs,
+  sandboxProfile,
+  spawnPiAuth,
+  spawnSandboxedPi,
+} = require("../src/pi-sandbox.cjs");
 const { startPiTask } = require("../pi-runner.cjs");
 
 const needsSandbox = {
@@ -205,6 +210,18 @@ test("a task cannot reach macOS services that act outside the sandbox", needsSan
     });`,
   );
   assert.deepEqual(result, { apps: "", keychains: "", user: os.userInfo().username });
+});
+
+test("folders of ended tasks are removed, not those of a running process", (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-pi-stale-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+  const running = `pi-task-${process.ppid}-a`;
+  for (const name of ["pi-task-abcdef", `pi-task-${ended}-a`, `pi-task-${process.pid}-a`, running, "workspaces"])
+    fs.mkdirSync(path.join(dataDir, name));
+  removeStaleTaskDirs(dataDir);
+  assert.deepEqual(fs.readdirSync(dataDir).sort(), [running, "workspaces"]);
+  removeStaleTaskDirs(path.join(dataDir, "missing"));
 });
 
 test("names Ditto uses again for the next task keep their place", needsSandbox, async (t) => {

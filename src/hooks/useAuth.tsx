@@ -81,7 +81,7 @@ import {
   forgetAccountQueries,
   queryClient,
 } from "../lib/queryClient"
-import { forgetAccountStorage } from "@/lib/accountStorage"
+import { forgetAccountStorage, isStoredForAccount } from "@/lib/accountStorage"
 import {
   clearAgentsHomeSnapshot,
   clearAllAgentsHomeSnapshots,
@@ -146,8 +146,9 @@ const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
   WAKE_WORD_STORAGE_KEY,
 ]
 
-function shouldPreserveLogoutStorageKey(key: string) {
+function shouldPreserveLogoutStorageKey(key: string, signedInUIDs: string[]) {
   return (
+    isStoredForAccount(key, signedInUIDs) ||
     LOGOUT_STORAGE_KEYS_TO_PRESERVE.includes(key) ||
     (key === DEV_API_BASE_LOCAL_STORAGE_KEY &&
       isDevAPIBaseSelectionEnabled()) ||
@@ -157,6 +158,8 @@ function shouldPreserveLogoutStorageKey(key: string) {
 }
 
 function clearLogoutStorage() {
+  // The account that leaves is no longer in this list.
+  const signedInUIDs = listAccountSessions().map((account) => account.uid)
   const keys: string[] = []
   for (let index = 0; index < localStorage.length; index += 1) {
     const key = localStorage.key(index)
@@ -164,7 +167,7 @@ function clearLogoutStorage() {
   }
 
   for (const key of keys) {
-    if (!shouldPreserveLogoutStorageKey(key)) {
+    if (!shouldPreserveLogoutStorageKey(key, signedInUIDs)) {
       localStorage.removeItem(key)
     }
   }

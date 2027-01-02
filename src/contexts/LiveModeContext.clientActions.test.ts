@@ -621,6 +621,35 @@ describe("LiveModeProvider account changes", () => {
     expect(sockets).toHaveLength(1)
   })
 
+  it.each([true, false])(
+    "ends a call that was being taken up again (socket opens: %s)",
+    async (opens) => {
+      vi.useFakeTimers()
+      const live = await startCall()
+      sockets[0].readyState = MockWebSocket.CLOSED
+      sockets[0].onclose?.({ code: 1006 } as CloseEvent)
+      flush()
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+      const again = sockets[1]
+      expect(again.readyState).toBe(MockWebSocket.CONNECTING)
+
+      signInAs("")
+      expect(live().isActive()).toBe(false)
+      expect(again.close).not.toHaveBeenCalled()
+
+      if (opens) {
+        again.readyState = MockWebSocket.OPEN
+        again.onopen?.()
+      } else await vi.advanceTimersByTimeAsync(60_000)
+      expect(again.send.mock.calls.map(([raw]) => raw)).toEqual(
+        opens ? ['{"type":"stop_session"}'] : []
+      )
+      expect(again.close).toHaveBeenCalledOnce()
+      expect(sockets).toHaveLength(2)
+    }
+  )
+
   it("drops what an ended call left behind", async () => {
     const live = await startCall()
     live().stopLiveMode()

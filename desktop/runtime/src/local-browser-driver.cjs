@@ -691,7 +691,8 @@ class LocalBrowserDriver {
    * `verified` also refuses pages whose origin cannot be established.
    */
   _pageRefusal(toolName, url, { verified = false } = {}) {
-    const origin = normalizeWebOrigin(url);
+    // A blob: page belongs to the site that made it.
+    const origin = normalizeWebOrigin(String(url || "").replace(/^blob:/i, ""));
     const decision = this.localPolicy?.evaluateBrowser?.(
       toolName,
       {},
@@ -699,6 +700,12 @@ class LocalBrowserDriver {
       { requireVerifiedOrigin: verified },
     );
     if (decision && !decision.allowed) return { code: decision.code, reason: decision.reason };
+    // Browser pages that no rule lists, but not a blank or just opened tab.
+    if (!origin && url && url !== "about:blank")
+      return {
+        code: "denied_locally",
+        reason: "Refused locally: this page does not belong to a website.",
+      };
     if (!origin || typeof this.browserSettings?.checkPermission !== "function") return null;
     const browsing = this.browserSettings.checkPermission(origin, "browsing");
     if (browsing === "allow") return null;

@@ -23,7 +23,9 @@ export function WakeWordSettings() {
   const pref = () => wakeWordPreference(auth.user()?.uid)
   const choose = (next: Partial<WakeWordPreference>) =>
     setWakeWordPreference(auth.user()?.uid, { ...pref(), ...next })
+  const signedOut = () => !auth.user()
   const statusText = () => {
+    if (signedOut()) return t(msg("Please sign in to use live mode"))
     const status = wakeWordStatus()
     switch (status.kind) {
       case "off":
@@ -81,6 +83,7 @@ export function WakeWordSettings() {
         action={
           <Switch
             checked={pref().enabled}
+            disabled={signedOut()}
             onChange={(enabled) => choose({ enabled })}
             aria-label={t(msg("Listen for Hey Ditto"))}
           />

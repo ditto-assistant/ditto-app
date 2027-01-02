@@ -2824,9 +2824,22 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       ws.onerror = null
       ws.onclose = null
       // Say so, or the server holds the call open for a reconnect.
+      const endForGood = JSON.stringify({ type: "stop_session" })
       if (options.accountChanged && ws.readyState === WebSocket.OPEN)
-        ws.send(JSON.stringify({ type: "stop_session" }))
-      if (
+        ws.send(endForGood)
+      if (options.accountChanged && ws.readyState === WebSocket.CONNECTING) {
+        // This socket is taking the call up again. It can only be told once open.
+        const socket = ws
+        const timer = setTimeout(
+          () => socket.close(),
+          LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS
+        )
+        socket.onopen = () => {
+          socket.send(endForGood)
+          socket.close()
+        }
+        socket.onclose = () => clearTimeout(timer)
+      } else if (
         ws.readyState === WebSocket.OPEN ||
         ws.readyState === WebSocket.CONNECTING
       ) {

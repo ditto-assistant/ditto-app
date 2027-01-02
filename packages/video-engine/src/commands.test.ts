@@ -260,6 +260,13 @@ describe("manifest-patch", () => {
       expect(
         confinementErrors(at, { output: "x.mp4", scenes: [{ name: "a/b" }] })
       ).toHaveLength(1)
+      // Two scenes of one name would record over each other.
+      expect(
+        confinementErrors(at, {
+          output: "x.mp4",
+          scenes: [{ name: "a" }, { name: "a" }],
+        })
+      ).toHaveLength(1)
       expect(
         confinementErrors(at, {
           output: "x.mp4",

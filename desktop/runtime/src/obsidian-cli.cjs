@@ -916,8 +916,11 @@ class LocalObsidian {
         cliArgs.push(await cliNoteArg(vault, String(args.file)))
       }
     }
-    const version = String(args.version || 1)
-    if (!/^[1-9]\d{0,8}$/.test(version)) throw new Error("Invalid history version.")
+    const historyVersion = () => {
+      const version = String(args.version || 1)
+      if (!/^[1-9]\d{0,8}$/.test(version)) throw new Error("Invalid history version.")
+      return version
+    }
     if (name === "history") {
       const action = String(args.action || "status")
       if (action === "status") cliArgs.push("sync:status")
@@ -928,15 +931,15 @@ class LocalObsidian {
       } else if (action === "diff") {
         cliArgs.push("diff")
         await appendHistoryTarget()
-        if (args.version) cliArgs.push(`from=${version}`)
+        if (args.version) cliArgs.push(`from=${historyVersion()}`)
       } else if (action === "read") {
         cliArgs.push("sync:read")
         await appendHistoryTarget()
-        cliArgs.push(`version=${version}`)
+        cliArgs.push(`version=${historyVersion()}`)
       } else if (action === "restore") {
         cliArgs.push("sync:restore")
         await appendHistoryTarget()
-        cliArgs.push(`version=${version}`)
+        cliArgs.push(`version=${historyVersion()}`)
       } else return null
     } else {
       return null

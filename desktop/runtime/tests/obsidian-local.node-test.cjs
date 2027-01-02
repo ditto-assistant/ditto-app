@@ -266,6 +266,12 @@ test("Obsidian CLI paths cannot leave the vault", async (t) => {
   }
   assert.deepEqual(runs, [])
 
+  // Only the actions that use a version check it.
+  await obs.callTool("history", { action: "status", version: "latest" })
+  const note = await obs.callTool("read_note", { path: "Beta.md", version: "latest" }, { mode: "cli" })
+  assert.equal(note.path, "Beta.md")
+  assert.deepEqual(runs.splice(0), [["vault=v1", "sync:status"]])
+
   await obs.callTool("history", { action: "read", path: "Beta.md", version: 3 })
   await obs.callTool("history", { action: "restore", path: "Beta.md" })
   await obs.callTool("history", { action: "diff", path: "Projects/Deleted.md", version: "2" })

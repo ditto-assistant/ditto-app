@@ -1146,7 +1146,7 @@ describe("AuthProvider signOut", () => {
         ).toHaveBeenCalledExactlyOnceWith("user-a")
       )
       expect(stored("user-a")).toEqual([])
-      if (action === "Remove account") expect(stored("user-b")).toHaveLength(2)
+      expect(stored("user-b")).toHaveLength(2)
       expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
     }
   )

@@ -70,6 +70,38 @@ describe("wake word preference", () => {
     expect(left.wakeWordPreference("b")).toEqual(OFF)
   })
 
+  it("keeps what another tab wrote before its event arrived", async () => {
+    const { forgetWakeWordPreference, setWakeWordPreference } = await load()
+    setWakeWordPreference("a", ON)
+    // Another tab signs "a" out and turns "c" on.
+    localStorage.setItem(KEY, JSON.stringify({ accounts: { c: ON } }))
+    setWakeWordPreference("b", ON)
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({
+      accounts: { b: ON, c: ON },
+    })
+    forgetWakeWordPreference("b")
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({
+      accounts: { c: ON },
+    })
+  })
+
+  it("still honours a choice while storage is blocked", async () => {
+    const { setWakeWordPreference, wakeWordPreference } = await load()
+    const blocked = () => {
+      throw new DOMException("blocked", "SecurityError")
+    }
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked })
+    try {
+      setWakeWordPreference("a", ON)
+      setWakeWordPreference("b", ON)
+      flush()
+      expect(wakeWordPreference("a")).toEqual(ON)
+      expect(wakeWordPreference("b")).toEqual(ON)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("follows a change made in another tab", async () => {
     const { wakeWordPreference } = await load()
     localStorage.setItem(KEY, JSON.stringify({ accounts: { a: ON } }))

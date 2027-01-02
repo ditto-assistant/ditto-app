@@ -847,7 +847,7 @@ export function confinementErrors(
   // become the files every stage writes and reads.
   for (const e of validateManifest(m))
     if (
-      /^\/(simRoute |chrome\b|outroVo |scenes\/\d+\/(route |chrome |vo |name must)|vo\/[^]*: line keys)/.test(
+      /^\/(simRoute |chrome\b|outroVo |scenes\/\d+\/(route |chrome |vo |name )|vo\/[^]*: line keys)/.test(
         e
       )
     )

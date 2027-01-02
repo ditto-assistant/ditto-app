@@ -21,11 +21,16 @@ const DEFAULT_PREFERENCE: WakeWordPreference = {
   sensitivity: "default",
 }
 
-function readStored(): Record<string, unknown> {
+/** What is stored now, or null when storage is blocked. */
+function readStored(): Record<string, unknown> | null {
+  let raw: string | null
   try {
-    const value: unknown = JSON.parse(
-      localStorage.getItem(WAKE_WORD_STORAGE_KEY) ?? "null"
-    )
+    raw = localStorage.getItem(WAKE_WORD_STORAGE_KEY)
+  } catch {
+    return null
+  }
+  try {
+    const value: unknown = JSON.parse(raw ?? "null")
     return value && typeof value === "object"
       ? (value as Record<string, unknown>)
       : {}
@@ -45,19 +50,27 @@ function toPreference(value: unknown): WakeWordPreference {
   }
 }
 
-const readChoices = (): WakeWordChoices =>
-  Object.fromEntries(
-    Object.entries(readStored().accounts ?? {}).map(([uid, value]) => [
-      uid,
-      toPreference(value),
-    ])
-  )
+// What this page holds while storage is blocked. The signal cannot serve: it
+// publishes a write on the next flush.
+let latest: WakeWordChoices = {}
 
-// The signal publishes a write on the next flush; this is current at once.
-let latest = readChoices()
-const [choices, setChoices] = createSignal(latest)
+function readChoices(): WakeWordChoices {
+  const stored = readStored()
+  if (stored)
+    latest = Object.fromEntries(
+      Object.entries(stored.accounts ?? {}).map(([uid, value]) => [
+        uid,
+        toPreference(value),
+      ])
+    )
+  return latest
+}
 
-function save(next: WakeWordChoices): void {
+const [choices, setChoices] = createSignal(readChoices())
+
+/** Changes what is stored now, which another tab may have changed since. */
+function save(change: (saved: WakeWordChoices) => WakeWordChoices): void {
+  const next = change(readChoices())
   latest = next
   setChoices(next)
   try {
@@ -81,13 +94,12 @@ export function setWakeWordPreference(
   uid: string | undefined,
   next: WakeWordPreference
 ): void {
-  if (uid) save({ ...latest, [uid]: next })
+  if (uid) save((saved) => ({ ...saved, [uid]: next }))
 }
 
 /** For an account that leaves this device. */
 export function forgetWakeWordPreference(uid: string): void {
-  const { [uid]: _left, ...rest } = latest
-  save(rest)
+  save(({ [uid]: _left, ...rest }) => rest)
 }
 
 /**
@@ -97,15 +109,15 @@ export function forgetWakeWordPreference(uid: string): void {
  */
 export function adoptWakeWordPreference(uid: string): void {
   const stored = readStored()
-  if ("accounts" in stored || typeof stored.enabled !== "boolean") return
-  save({ ...latest, [uid]: toPreference(stored) })
+  if (!stored || "accounts" in stored) return
+  if (typeof stored.enabled !== "boolean") return
+  save((saved) => ({ ...saved, [uid]: toPreference(stored) }))
 }
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key === WAKE_WORD_STORAGE_KEY || event.key === null) {
-      latest = readChoices()
-      setChoices(latest)
+      setChoices(readChoices())
     }
   })
 }
