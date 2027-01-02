@@ -2097,6 +2097,28 @@ describe("Workbook editor persistence and permissions", () => {
         "Couldn't download the spreadsheet. Try again."
       )
     })
+    it("keeps the reason when saving would spoil a formula's result", async () => {
+      const book = newWorkbook()
+      book.worksheets[0].getCell("A1").value = {
+        formula: "NOSUCHFUNCTION(1)",
+        result: 7,
+      }
+      const refused = await workbookEngine.writeWorkbook(book).catch((e) => e)
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      const write = vi
+        .spyOn(workbookEngine, "writeWorkbook")
+        .mockRejectedValue(refused)
+      const words = /^Cannot safely export Sheet1!A1: /
+      await fireEvent.click(save)
+      expect(await alert()).toHaveTextContent(words)
+      expect(mocks.upload).not.toHaveBeenCalled()
+      await fireEvent.click(
+        previewBar().getByRole("button", { name: "Download Excel workbook" })
+      )
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+      expect(await alert()).toHaveTextContent(words)
+    })
   })
   it("uses the acknowledged revision for the next save", async () => {
     const save = mount()

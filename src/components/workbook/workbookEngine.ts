@@ -434,7 +434,7 @@ export async function writeWorkbook(
             "error" in cell.result
           )
         )
-          throw new Error(
+          throw new WorkbookError(
             `Cannot safely export ${sheet.name}!${cell.address}: formula calculation returned ${result}. The imported result has been preserved.`
           )
       })
