@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Restore archived agents right away",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show unarchived agents in the sidebar",
+          "description": "When you unarchive an agent, its chat now returns to the sidebar immediately without needing to reload."
+        }
+      ]
+    }
+  ]
+}
