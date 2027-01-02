@@ -45,6 +45,11 @@ export interface ConfirmationDialogConfig {
   cancelLabel?: string
   onConfirm?: () => unknown
   onCancel?: () => unknown
+  /**
+   * What the open dialog says when `onConfirm` fails. Without it, the dialog
+   * only says that the action didn't complete.
+   */
+  failureMessage?: (error: unknown) => string
   variant?: "default" | "destructive"
   /**
    * Asked when it is this dialog's turn. True confirms it without showing it, because
@@ -193,10 +198,13 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
         ? request.config.onConfirm?.()
         : request.config.onCancel?.())
       finish(request, confirmed)
-    } catch {
+    } catch (failure) {
       if (disposed || activeRequest !== request) return
       setPendingAction(null)
-      setError(t(msg("Couldn't complete this action. Please try again.")))
+      setError(
+        (confirmed && request.config.failureMessage?.(failure)) ||
+          t(msg("Couldn't complete this action. Please try again."))
+      )
       queueMicrotask(() => {
         const action = confirmed ? confirmButton : cancelButton
         if (

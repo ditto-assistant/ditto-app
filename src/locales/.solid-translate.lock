@@ -14954,10 +14954,6 @@
       "hash": "fb79c2d35cd91fb4",
       "source": "Failed to cancel workflow"
     },
-    "Failed to delete agent": {
-      "hash": "1d6a76e6d67c2f5a",
-      "source": "Failed to delete agent"
-    },
     "Failed to remove bucket": {
       "hash": "f90cfe9f3cafbc32",
       "source": "Failed to remove bucket"
@@ -98861,6 +98857,14 @@
     "Couldn't rename the file. Check your connection and try again.": {
       "hash": "2d6282edf4714001",
       "source": "Couldn't rename the file. Check your connection and try again."
+    },
+    "Couldn't delete the agent. Check your connection and try again.": {
+      "hash": "0fb998d7c6d59bc7",
+      "source": "Couldn't delete the agent. Check your connection and try again."
+    },
+    "Couldn't delete the agent. Try again.": {
+      "hash": "8dbd8dcab5da6cb4",
+      "source": "Couldn't delete the agent. Try again."
     },
     "Couldn't delete the file. Check your connection and try again.": {
       "hash": "ef0c935b9a2469c7",

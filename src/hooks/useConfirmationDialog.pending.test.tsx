@@ -60,3 +60,34 @@ it("can still be read after its answer, when a pending page change updates it la
   void ask("Delete this file?")
   await screen.findByRole("dialog", { name: "Delete this file?" })
 })
+
+it("says what a failed action's own message says, and can be retried (DITTO-5313)", async () => {
+  let api!: ReturnType<typeof useConfirmationDialog>
+  const Capture = () => {
+    api = useConfirmationDialog()
+    return null
+  }
+  render(() => (
+    <ConfirmationDialogProvider>
+      <Capture />
+    </ConfirmationDialogProvider>
+  ))
+  const onConfirm = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(undefined)
+  api.showConfirmationDialog({
+    title: "Delete this agent?",
+    content: "This can't be undone.",
+    confirmLabel: "Delete forever",
+    onConfirm,
+    failureMessage: (error) => `Not deleted: ${(error as Error).message}`,
+  })
+  fireEvent.click(await screen.findByRole("button", { name: "Delete forever" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Not deleted: offline"
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Delete forever" }))
+  await vi.waitFor(() => expect(api.config()).toBeNull())
+  expect(onConfirm).toHaveBeenCalledTimes(2)
+})

@@ -3833,6 +3833,7 @@ describe("BotSidebar", () => {
       title: string
       content: string
       onConfirm: () => Promise<void>
+      failureMessage: (error: unknown) => string
     }
     const ask = (name: string): Dialog => {
       fireEvent.click(screen.getByRole("button", { name: `Delete ${name}` }))
@@ -3925,8 +3926,16 @@ describe("BotSidebar", () => {
       mocks.agents = () => [agent("one", { name: "One" })]
       mocks.deleteThread.mockRejectedValueOnce(new Error("offline"))
       render(() => <BotSidebar />)
-      await expect(ask("One").onConfirm()).rejects.toThrow("offline")
+      const dialog = ask("One")
+      await expect(dialog.onConfirm()).rejects.toThrow("offline")
       flush()
+      // DITTO-5313: says what failed, and blames the connection only when due.
+      expect(dialog.failureMessage(new TypeError("Failed to fetch"))).toBe(
+        "Couldn't delete the agent. Check your connection and try again."
+      )
+      expect(dialog.failureMessage(new Error("Failed to delete thread"))).toBe(
+        "Couldn't delete the agent. Try again."
+      )
       expect(screen.getByRole("button", { name: "Delete One" })).toBeVisible()
       expect(mocks.toastSuccess).not.toHaveBeenCalled()
     })
