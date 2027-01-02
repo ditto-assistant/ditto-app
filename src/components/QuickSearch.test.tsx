@@ -394,6 +394,41 @@ vi.mock("@/components/modals/Settings/settingsNav", async (importOriginal) => ({
 }))
 
 const activeGraph = vi.hoisted(() => ({ kgID: "" }))
+const directoryMocks = await vi.hoisted(async () => {
+  const { createSignal } = await import("solid-js")
+  const [version, setVersion] = createSignal(0)
+  return {
+    version,
+    bump: () => setVersion((value) => value + 1),
+    agents: [] as unknown[],
+    hasNextPage: false,
+    isError: false,
+    fetchNextPage: vi.fn(async () => {}),
+    retry: vi.fn(async () => {}),
+    hasMoreSessions: false,
+    fetchMoreSessions: vi.fn(async () => {}),
+  }
+})
+vi.mock("@/hooks/useChatAgentDirectory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgentDirectory")>()),
+  useChatAgentDirectory: () => ({
+    agents: () => {
+      directoryMocks.version()
+      return directoryMocks.agents
+    },
+    firstPartyApps: () => [],
+    isError: () => {
+      directoryMocks.version()
+      return directoryMocks.isError
+    },
+    hasNextPage: () => {
+      directoryMocks.version()
+      return directoryMocks.hasNextPage
+    },
+    fetchNextPage: directoryMocks.fetchNextPage,
+    retry: directoryMocks.retry,
+  }),
+}))
 vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
   useActiveGraphKgID: () => () => activeGraph.kgID,
@@ -403,7 +438,17 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: threadSearchSignals.activeThreadId,
     setActiveThreadId: mockSetActiveThreadId,
-    sessions: () => [...mockSessions, ...mockLoadedThreads.sessions],
+    sessions: () => {
+      directoryMocks.version()
+      return [...mockSessions, ...mockLoadedThreads.sessions]
+    },
+    hasNextPage: () => {
+      directoryMocks.version()
+      return directoryMocks.hasMoreSessions
+    },
+    fetchNextPage: directoryMocks.fetchMoreSessions,
+    isError: () => false,
+    refetchThreads: vi.fn(async () => {}),
     sidebarAgents: () => mockLoadedThreads.agents,
     registerThreadMetadata: mockRegisterThreadMetadata,
   }),
@@ -623,6 +668,13 @@ describe("QuickSearch keyboard navigation", () => {
     mockLoadedThreads.sessions = []
     mockLoadedThreads.agents = []
     activeGraph.kgID = ""
+    directoryMocks.agents = []
+    directoryMocks.hasNextPage = false
+    directoryMocks.isError = false
+    directoryMocks.hasMoreSessions = false
+    directoryMocks.fetchNextPage.mockReset()
+    directoryMocks.retry.mockReset()
+    directoryMocks.fetchMoreSessions.mockReset()
     mockThreadSearchState.hasNextPage = false
     mockThreadSearchState.isFetching = false
     mockThreadSearchState.queryAccessor = undefined
@@ -825,6 +877,126 @@ describe("QuickSearch keyboard navigation", () => {
 
       expect(agentOptions()).toHaveLength(1)
       expect(agentOptions()[0]).toHaveTextContent("Invoice questions")
+    })
+  })
+
+  describe("the chat picker before any typing", () => {
+    const agent = (id: string, name: string, extra = {}) => ({
+      id,
+      kind: "chat",
+      name,
+      mainThreadId: `${id}-main`,
+      kgId: "",
+      status: "active",
+      pinned: false,
+      lastActivityAt: "2026-04-01T12:00:00.000Z",
+      createdAt: "2026-04-01T12:00:00.000Z",
+      updatedAt: "2026-04-01T12:00:00.000Z",
+      metadata: {},
+      ...extra,
+    })
+    const options = () => screen.getAllByRole("option")
+    const highlighted = () =>
+      options().filter((row) => row.classList.contains("is-highlighted"))
+    const openPicker = async () => {
+      render(() => (
+        <QuickSearch
+          isOpen
+          onClose={mockOnClose}
+          sections={["agents"]}
+          showAgentsWhenEmpty
+        />
+      ))
+      await Promise.resolve()
+      flush()
+    }
+
+    it("lists agents whose chats are not loaded, without Router endpoints", async () => {
+      mockLoadedThreads.sessions = [
+        {
+          id: "operator-side-chat",
+          agentId: "operator",
+          title: "Operator side chat",
+          type: "chat",
+          updatedAt: "2026-05-02T12:00:00.000Z",
+        },
+      ] as never
+      directoryMocks.agents = [
+        agent("main", "Main Agent", { kind: "main", mainThreadId: "main" }),
+        agent("computer", "Computer"),
+        agent("operator", "Operator"),
+        agent("thread-owner", "Loaded twice", { mainThreadId: "thread-1" }),
+        agent("old", "Archived one", { status: "archived" }),
+        agent("inference:work", "Work endpoint"),
+      ]
+      await openPicker()
+
+      expect(options()).toHaveLength(mockSessions.length + 4)
+      expect(screen.getByRole("option", { name: /^Computer/ })).toBeVisible()
+      expect(
+        screen.getByRole("option", { name: /^Operator(?! side)/ })
+      ).toBeVisible()
+      for (const hidden of ["Main Agent", "Loaded twice", "Archived one"])
+        expect(screen.queryByText(hidden)).toBeNull()
+      expect(screen.queryByText("Work endpoint")).toBeNull()
+      fireEvent.click(screen.getByRole("option", { name: /^Computer/ }))
+      flush()
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("computer-main")
+    })
+
+    it("highlights only the open chat, and then the row the arrows reach", async () => {
+      threadSearchSignals.setActiveThreadId("thread-2")
+      await openPicker()
+      const open = document.getElementById("quick-search-thread-thread-2")!
+      expect(highlighted()).toEqual([open])
+      expect(open).toHaveAttribute("aria-current", "true")
+
+      fireEvent.keyDown(searchInput(), { key: "ArrowDown" })
+      flush()
+      expect(highlighted()).toHaveLength(1)
+      expect(highlighted()[0]).not.toBe(open)
+      expect(open).toHaveAttribute("aria-current", "true")
+    })
+
+    it("reads on past pages that add nothing to the list", async () => {
+      directoryMocks.hasMoreSessions = true
+      directoryMocks.fetchMoreSessions.mockImplementation(async () => {
+        if (directoryMocks.fetchMoreSessions.mock.calls.length < 3) return
+        directoryMocks.hasMoreSessions = false
+        mockLoadedThreads.sessions = [
+          {
+            id: "older-chat",
+            title: "Older chat",
+            type: "chat",
+            updatedAt: "2026-01-02T12:00:00.000Z",
+          },
+        ] as never
+        directoryMocks.bump()
+      })
+      await openPicker()
+
+      fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
+      expect(await screen.findByText("Older chat")).toBeVisible()
+      expect(directoryMocks.fetchMoreSessions).toHaveBeenCalledTimes(3)
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: /more agents/ })).toBeNull()
+      )
+    })
+
+    it("says when the agents could not be loaded, and retries", async () => {
+      directoryMocks.isError = true
+      directoryMocks.retry.mockImplementation(async () => {
+        directoryMocks.isError = false
+        directoryMocks.agents = [agent("computer", "Computer")]
+        directoryMocks.bump()
+      })
+      await openPicker()
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't load more agents. Try again."
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
+      expect(await screen.findByText("Computer")).toBeVisible()
+      expect(screen.queryByRole("alert")).toBeNull()
     })
   })
 
