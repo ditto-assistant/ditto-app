@@ -536,7 +536,12 @@ export interface RequestedThread {
     | { approvalId: string; runId?: undefined; stepRunId?: undefined }
   )
   /** The message to show, when it isn't a question. */
-  message?: { uid: string; pairId: string }
+  message?: {
+    uid: string
+    pairId: string
+    /** A question card in that message, to open once it is found. */
+    cardUI?: string
+  }
   graphId: string
   sessionId: string
 }
