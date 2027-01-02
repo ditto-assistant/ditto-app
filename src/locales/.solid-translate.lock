@@ -99873,6 +99873,18 @@
     "The Skills window now translates its skill list and disabled status, making it easier to browse skills in your selected language.": {
       "hash": "fd9e09d557128ad9",
       "source": "The Skills window now translates its skill list and disabled status, making it easier to browse skills in your selected language."
+    },
+    "Clearer profile settings": {
+      "hash": "1e9c5a3c3da134c7",
+      "source": "Clearer profile settings"
+    },
+    "Hear Ditto handle requirements": {
+      "hash": "1b210f6406ccb9d7",
+      "source": "Hear Ditto handle requirements"
+    },
+    "Screen readers can now announce the Ditto handle requirements in your profile settings, making the allowed format easier to understand while editing.": {
+      "hash": "d1149999d215be2b",
+      "source": "Screen readers can now announce the Ditto handle requirements in your profile settings, making the allowed format easier to understand while editing."
     }
   }
 }
