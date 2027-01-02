@@ -183,3 +183,94 @@ test("LocalObsidian discovers vaults from obsidian.json and executes core MCP ac
     /invalid frontmatter property name/i
   )
 })
+
+function makeCliObsidian(t) {
+  const vaultDir = makeTempVault(t)
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  // A junction needs no extra rights on Windows; elsewhere this is a symlink.
+  fs.symlinkSync(outsideDir, path.join(vaultDir, "escape-link"), "junction")
+  const configPath = path.join(outsideDir, "obsidian.json")
+  fs.writeFileSync(configPath, JSON.stringify({ vaults: { v1: { path: vaultDir, open: true } } }))
+  const runs = []
+  const obs = new LocalObsidian({
+    configPath,
+    runBinaryImpl: async (_binary, args) => {
+      runs.push(args)
+      return { stdout: "ok", stderr: "", truncated: false }
+    },
+  })
+  obs.detect = () => ({ cliInstalled: true, cliPath: "obsidian" })
+  return { obs, runs, cli: (args) => obs.callTool("obsidian_cli", args) }
+}
+
+test("obsidian_cli passes documented parameters and flags to the selected vault", async (t) => {
+  const { runs, cli } = makeCliObsidian(t)
+  await cli({ command: "version" })
+  await cli({ command: "search", vault: "v1", params: { query: "a-b = --c", limit: 5 }, flags: ["total"] })
+  await cli({ command: "read", params: { path: "Projects/Alpha.md" } })
+  await cli({ command: "backlinks", params: { file: "Alpha", format: "json" }, flags: ["counts"] })
+  await cli({ command: "tasks", params: { status: "-" }, flags: ["daily"] })
+  assert.deepEqual(runs, [
+    ["version"],
+    ["vault=v1", "search", "query=a-b = --c", "limit=5", "total"],
+    ["vault=v1", "read", "path=Projects/Alpha.md"],
+    ["vault=v1", "backlinks", "file=Alpha", "format=json", "counts"],
+    ["tasks", "status=-", "daily"],
+  ])
+})
+
+test("obsidian_cli refuses anything outside a command's documented parameters", async (t) => {
+  const { runs, cli } = makeCliObsidian(t)
+  const refused = [
+    { command: "version", params: { "--example": "1" } },
+    { command: "version", params: { "-e": "1" } },
+    { command: "version", flags: ["--example"] },
+    { command: "version", flags: ["-e"] },
+    { command: "version", flags: ["total"] },
+    { command: "read", params: { query: "x" } },
+    { command: "read", params: { constructor: "x" } },
+    // The vault is chosen by args.vault, which is checked against known vaults.
+    { command: "files", params: { vault: "Other" } },
+    { command: "search", params: { query: "a\nb" } },
+    { command: "search", params: { query: "a\0b" } },
+    { command: "search", params: { query: "x".repeat(2001) } },
+    { command: "search", params: { query: "a", limit: "ten" } },
+    { command: "search", params: { query: "a", format: "exe" } },
+  ]
+  for (const args of refused) {
+    await assert.rejects(() => cli(args), /not allowed|invalid/i, JSON.stringify(args).slice(0, 120))
+  }
+  assert.deepEqual(runs, [])
+})
+
+test("the Obsidian binary never receives a switch or control character", async () => {
+  const { runBinary } = new LocalObsidian({ configPath: "unused" })
+  for (const args of [["--version"], ["version", "-v"], ["version", "/v"], ["a\nb"], ["a\0b"], [""], [1]]) {
+    await assert.rejects(() => runBinary(process.execPath, args), /Invalid Obsidian CLI argument/)
+  }
+})
+
+test("Obsidian CLI paths cannot leave the vault", async (t) => {
+  const { obs, runs, cli } = makeCliObsidian(t)
+  for (const target of ["escape-link", "escape-link/note.md", "escape-link/new/note.md", "../secret.md", ".obsidian/app.json"]) {
+    const escape = /escapes|traversal|not allowed/i
+    await assert.rejects(() => cli({ command: "read", params: { path: target } }), escape, target)
+    await assert.rejects(() => cli({ command: "read", vault: "v1", params: { file: target } }), escape, target)
+    await assert.rejects(() => obs.callTool("history", { action: "read", path: target }), escape, target)
+    await assert.rejects(() => obs.callTool("history", { action: "list", file: target }), escape, target)
+  }
+  for (const version of ["1 --x", "-1", "0", "latest"]) {
+    await assert.rejects(() => obs.callTool("history", { action: "read", path: "Beta.md", version }), /invalid history version/i)
+  }
+  assert.deepEqual(runs, [])
+
+  await obs.callTool("history", { action: "read", path: "Beta.md", version: 3 })
+  await obs.callTool("history", { action: "restore", path: "Beta.md" })
+  await obs.callTool("history", { action: "diff", path: "Projects/Deleted.md", version: "2" })
+  assert.deepEqual(runs, [
+    ["vault=v1", "sync:read", "path=Beta.md", "version=3"],
+    ["vault=v1", "sync:restore", "path=Beta.md", "version=1"],
+    ["vault=v1", "diff", "path=Projects/Deleted.md", "from=2"],
+  ])
+})

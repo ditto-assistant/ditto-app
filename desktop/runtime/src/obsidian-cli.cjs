@@ -12,52 +12,100 @@ const MAX_CONTEXT_SEARCH_BYTES = 96 * 1024
 const MAX_SEARCH_FILES = 10000
 const CLI_PATH_PARAM_KEYS = new Set(["path", "file", "folder", "to", "from", "template"])
 
-// Safe allowlist for the raw `obsidian_cli` tool. Never allows arbitrary JS
-// execution (`eval`, `dev:cdp`, `dev:debug`, `plugin:install`, etc.).
-const ALLOWED_RAW_CLI_COMMANDS = new Set([
-  "version",
-  "vault",
-  "vaults",
-  "open",
-  "commands",
-  "plugins",
-  "plugins:enabled",
-  "themes",
-  "theme",
-  "snippets",
-  "snippets:enabled",
-  "workspaces",
-  "workspace",
-  "tabs",
-  "recents",
-  "sync:status",
-  "sync:deleted",
-  "bookmarks",
-  "bases",
-  "base:views",
-  "base:query",
-  "templates",
-  "tags",
-  "properties",
-  "aliases",
-  "orphans",
-  "deadends",
-  "unresolved",
-  "backlinks",
-  "links",
-  "outline",
-  "wordcount",
-  "tasks",
-  "daily:path",
-  "daily:read",
-  "search",
-  "search:context",
-  "files",
-  "folders",
-  "file",
-  "folder",
-  "read",
-])
+const MAX_CLI_VALUE_LEN = 2000
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/
+const ANY_TEXT = /^[^]+$/
+const TABLE_FORMAT = /^(json|tsv|csv)$/
+const FILE_TARGET = { file: ANY_TEXT, path: ANY_TEXT }
+const SEARCH_PARAMS = {
+  query: ANY_TEXT,
+  path: ANY_TEXT,
+  limit: /^[1-9]\d{0,5}$/,
+  format: /^(text|json)$/,
+}
+const PLUGIN_PARAMS = { filter: /^(core|community)$/, format: TABLE_FORMAT }
+
+// Safe allowlist for the raw `obsidian_cli` tool: each command with the only
+// parameters and flags it may receive (https://obsidian.md/help/cli). Never
+// allows arbitrary JS execution (`eval`, `dev:cdp`, `dev:debug`,
+// `plugin:install`, etc.).
+const ALLOWED_RAW_CLI_COMMANDS = new Map(
+  Object.entries({
+    version: {},
+    vault: { params: { info: /^(name|path|files|folders|size)$/ } },
+    vaults: { flags: ["total", "verbose"] },
+    open: { params: FILE_TARGET, flags: ["newtab"] },
+    commands: { params: { filter: ANY_TEXT } },
+    plugins: { params: PLUGIN_PARAMS, flags: ["versions"] },
+    "plugins:enabled": { params: PLUGIN_PARAMS, flags: ["versions"] },
+    themes: { flags: ["versions"] },
+    theme: { params: { name: ANY_TEXT } },
+    snippets: {},
+    "snippets:enabled": {},
+    workspaces: { flags: ["total"] },
+    workspace: { flags: ["ids"] },
+    tabs: { flags: ["ids"] },
+    recents: { flags: ["total"] },
+    "sync:status": {},
+    "sync:deleted": { flags: ["total"] },
+    bookmarks: { params: { format: TABLE_FORMAT }, flags: ["total", "verbose"] },
+    bases: {},
+    "base:views": {},
+    "base:query": {
+      params: { ...FILE_TARGET, view: ANY_TEXT, format: /^(json|csv|tsv|md|paths)$/ },
+    },
+    templates: { flags: ["total"] },
+    tags: {
+      params: { ...FILE_TARGET, sort: /^(count|name)$/, format: TABLE_FORMAT },
+      flags: ["total", "counts", "active"],
+    },
+    properties: {
+      params: {
+        ...FILE_TARGET,
+        name: ANY_TEXT,
+        sort: /^(count|name)$/,
+        format: /^(yaml|json|tsv)$/,
+      },
+      flags: ["total", "counts", "active"],
+    },
+    aliases: { params: FILE_TARGET, flags: ["total", "verbose", "active"] },
+    orphans: { flags: ["total"] },
+    deadends: { flags: ["total"] },
+    unresolved: { params: { format: TABLE_FORMAT }, flags: ["total", "counts", "verbose"] },
+    backlinks: { params: { ...FILE_TARGET, format: TABLE_FORMAT }, flags: ["counts", "total"] },
+    links: { params: FILE_TARGET, flags: ["total"] },
+    outline: { params: { ...FILE_TARGET, format: /^(tree|md|json)$/ }, flags: ["total"] },
+    wordcount: { params: FILE_TARGET, flags: ["words", "characters"] },
+    tasks: {
+      params: { ...FILE_TARGET, status: /^[^]$/u, format: TABLE_FORMAT },
+      flags: ["total", "done", "todo", "verbose", "active", "daily"],
+    },
+    "daily:path": {},
+    "daily:read": {},
+    search: { params: SEARCH_PARAMS, flags: ["total", "case"] },
+    "search:context": { params: SEARCH_PARAMS, flags: ["case"] },
+    files: { params: { folder: ANY_TEXT, ext: /^[a-zA-Z0-9]{1,16}$/ }, flags: ["total"] },
+    folders: { params: { folder: ANY_TEXT }, flags: ["total"] },
+    file: { params: FILE_TARGET },
+    folder: { params: { path: ANY_TEXT, info: /^(files|folders|size)$/ } },
+    read: { params: FILE_TARGET },
+  }).map(([command, { params = {}, flags = [] }]) => [
+    command,
+    { params: new Map(Object.entries(params)), flags: new Set(flags) },
+  ])
+)
+
+// Obsidian's CLI is its Electron binary on Windows and Linux. Chromium reads
+// switches from any position, even after `--`, and on Windows a switch may also
+// start with "/", so none may ever reach it.
+function assertSafeCliArgs(args) {
+  for (const arg of args) {
+    if (typeof arg !== "string" || !arg || /^[-/]/.test(arg) || CONTROL_CHARS.test(arg)) {
+      throw new Error("Invalid Obsidian CLI argument.")
+    }
+  }
+}
 
 function isExecutable(filePath) {
   try {
@@ -166,6 +214,7 @@ function detectObsidianInstallation() {
 
 function runBinary(binary, args, { cwd, timeoutMs = CLI_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
+    assertSafeCliArgs(args)
     const child = spawn(binary, args, {
       cwd,
       shell: false,
@@ -221,6 +270,13 @@ function runBinary(binary, args, { cwd, timeoutMs = CLI_TIMEOUT_MS } = {}) {
       resolve({ stdout: stdout.trim(), stderr: stderr.trim(), truncated })
     })
   })
+}
+
+// Returns a vault-relative path for the CLI, refusing links that leave the vault.
+function cliVaultPath(vault, relPath) {
+  // The CLI also accepts a note's name without its extension.
+  resolveInsideVault(vault.path, `${relPath}.md`)
+  return resolveInsideVault(vault.path, relPath).clean
 }
 
 async function installObsidianCli() {
@@ -330,6 +386,10 @@ function sanitizeRelPath(raw) {
   }
   let cleaned = path.posix.normalize(normalized)
   if (process.platform === "win32") {
+    // Windows drops trailing dots and spaces, which would turn ".." into "".
+    if (cleaned.split("/").some((segment) => /^[. ]+$/.test(segment))) {
+      throw new Error("Path traversal is not allowed.")
+    }
     cleaned = cleaned
       .split("/")
       .map((segment) => segment.replace(/[. ]+$/, ""))
@@ -767,38 +827,38 @@ class LocalObsidian {
 
   async runAllowlistedCli(args, customVaults) {
     const cmd = String(args.command || "").trim()
-    if (!ALLOWED_RAW_CLI_COMMANDS.has(cmd)) {
+    const schema = ALLOWED_RAW_CLI_COMMANDS.get(cmd)
+    if (!schema) {
       throw new Error(`Obsidian CLI command "${cmd}" is not allowlisted for agent execution.`)
     }
     const detected = this.detect()
     if (!detected.cliInstalled) {
       throw new Error("Obsidian CLI is not installed. Enable Command line interface in Obsidian 1.12.7+ or click Install CLI in Ditto Desktop.")
     }
-    const cliArgs = []
-    if (args.vault) {
-      const vault = this.selectVault(customVaults, args.vault)
-      cliArgs.push(this.cliVaultArg(vault, customVaults))
-    }
-    cliArgs.push(cmd)
-    if (args.params && typeof args.params === "object" && !Array.isArray(args.params)) {
-      for (const [k, v] of Object.entries(args.params)) {
-        if (!/^[a-zA-Z0-9_-]+$/.test(k)) throw new Error(`Invalid CLI parameter name: ${k}`)
-        let val = String(v)
-        if (CLI_PATH_PARAM_KEYS.has(k.toLowerCase()) && val.trim() !== "") {
-          val = sanitizeRelPath(val)
-          if (isProtectedVaultPath(val)) {
-            throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
-          }
-        }
-        cliArgs.push(`${k}=${val}`)
+    const params =
+      args.params && typeof args.params === "object" && !Array.isArray(args.params)
+        ? Object.entries(args.params)
+        : []
+    // A path is checked against one vault, so the CLI must be told to use it.
+    const needsVault = params.some(([k]) => CLI_PATH_PARAM_KEYS.has(k))
+    const vault = args.vault || needsVault ? this.selectVault(customVaults, args.vault) : null
+    const cliArgs = vault ? [this.cliVaultArg(vault, customVaults), cmd] : [cmd]
+    for (const [k, v] of params) {
+      const allowed = schema.params.get(k)
+      if (!allowed) throw new Error(`Parameter "${k}" is not allowed for Obsidian CLI command "${cmd}".`)
+      let val = String(v)
+      if (val.length > MAX_CLI_VALUE_LEN || CONTROL_CHARS.test(val) || !allowed.test(val)) {
+        throw new Error(`Invalid value for Obsidian CLI parameter "${k}".`)
       }
+      if (CLI_PATH_PARAM_KEYS.has(k)) val = cliVaultPath(vault, val)
+      cliArgs.push(`${k}=${val}`)
     }
-    if (Array.isArray(args.flags)) {
-      for (const flag of args.flags) {
-        const clean = String(flag).trim()
-        if (!/^[a-zA-Z0-9_-]+$/.test(clean)) throw new Error(`Invalid CLI flag: ${clean}`)
-        cliArgs.push(clean)
+    for (const flag of Array.isArray(args.flags) ? args.flags : []) {
+      const clean = String(flag).trim()
+      if (!schema.flags.has(clean)) {
+        throw new Error(`Flag "${clean}" is not allowed for Obsidian CLI command "${cmd}".`)
       }
+      cliArgs.push(clean)
     }
     const res = await this.runBinary(detected.cliPath, cliArgs)
     return { command: cmd, output: res.stdout, truncated: res.truncated }
@@ -810,19 +870,13 @@ class LocalObsidian {
     const cliArgs = [this.cliVaultArg(vault, customVaults)]
     const appendHistoryTarget = () => {
       if (args.path) {
-        const clean = sanitizeRelPath(String(args.path))
-        if (isProtectedVaultPath(clean)) {
-          throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
-        }
-        cliArgs.push(`path=${clean}`)
+        cliArgs.push(`path=${cliVaultPath(vault, String(args.path))}`)
       } else if (args.file) {
-        const clean = sanitizeRelPath(String(args.file))
-        if (isProtectedVaultPath(clean)) {
-          throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
-        }
-        cliArgs.push(`file=${clean}`)
+        cliArgs.push(`file=${cliVaultPath(vault, String(args.file))}`)
       }
     }
+    const version = String(args.version || 1)
+    if (!/^[1-9]\d{0,8}$/.test(version)) throw new Error("Invalid history version.")
     if (name === "history") {
       const action = String(args.action || "status")
       if (action === "status") cliArgs.push("sync:status")
@@ -833,15 +887,15 @@ class LocalObsidian {
       } else if (action === "diff") {
         cliArgs.push("diff")
         appendHistoryTarget()
-        if (args.version) cliArgs.push(`from=${args.version}`)
+        if (args.version) cliArgs.push(`from=${version}`)
       } else if (action === "read") {
         cliArgs.push("sync:read")
         appendHistoryTarget()
-        cliArgs.push(`version=${args.version || 1}`)
+        cliArgs.push(`version=${version}`)
       } else if (action === "restore") {
         cliArgs.push("sync:restore")
         appendHistoryTarget()
-        cliArgs.push(`version=${args.version || 1}`)
+        cliArgs.push(`version=${version}`)
       } else return null
     } else {
       return null
