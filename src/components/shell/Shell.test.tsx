@@ -69,6 +69,7 @@ vi.mock("@/hooks/useAgentShares", () => ({
   }),
 }))
 import {
+  createEvent,
   fireEvent,
   render,
   screen,
@@ -2627,6 +2628,28 @@ describe("Shell desktop sidebar", () => {
       expect(header).toHaveAttribute("data-header-drawer-layout", "context")
       expect(screen.getByRole("main")).toBe(main)
       expect(main.hasAttribute("inert") || main.inert).toBeFalsy()
+    }
+  )
+
+  it.each([true, false])(
+    "keeps chat details open after a double-click on the name on desktop=%s",
+    async (desktop) => {
+      setIsDesktop(desktop)
+      flush()
+      mocks.mainSurface = "chat"
+      render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+      const trigger = screen.getByRole("button", { name: /, chat details$/ })
+      await fireEvent.click(trigger, { detail: 1 })
+      await fireEvent.click(trigger, { detail: 2 })
+      expect(rightSidebarOpen()).toBe(true)
+
+      // A later, separate click still closes them.
+      const later = createEvent.click(trigger, { detail: 1 })
+      Object.defineProperty(later, "timeStamp", {
+        value: later.timeStamp + 600,
+      })
+      await fireEvent(trigger, later)
+      expect(rightSidebarOpen()).toBe(false)
     }
   )
 
