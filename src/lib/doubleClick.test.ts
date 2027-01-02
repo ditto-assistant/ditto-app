@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   DOUBLE_CLICK_MS,
+  guardDoubleClicks,
   guardSharedButtonPlace,
   isSecondClick,
   movesWhatIsUnderPointer,
@@ -171,5 +172,85 @@ describe("movesWhatIsUnderPointer", () => {
     button.dispatchEvent(clickAt(900_000, 1))
     expect(pressField(900_100, 2)).toBe(false)
     expect(pressField(900_700, 1)).toBe(true)
+  })
+})
+
+describe("guardDoubleClicks", () => {
+  // Times are later than in the tests above: their listeners are still there.
+  let remove: () => void
+  beforeEach(() => {
+    remove = guardDoubleClicks()
+  })
+  afterEach(() => {
+    remove()
+    document.body.replaceChildren()
+  })
+
+  const button = (name: string) => {
+    const el = document.createElement("button")
+    el.textContent = name
+    const pressed = vi.fn()
+    el.addEventListener("click", pressed)
+    document.body.append(el)
+    return { el, pressed }
+  }
+
+  it("drops the second click on another button, and lets a later one through", () => {
+    const edit = button("Edit")
+    const ship = button("Ship")
+    edit.el.dispatchEvent(clickAt(2_001_000, 1))
+    ship.el.dispatchEvent(clickAt(2_001_100, 2))
+    expect(ship.pressed).not.toHaveBeenCalled()
+    ship.el.dispatchEvent(clickAt(2_001_700, 3))
+    expect(ship.pressed).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the second press from taking focus", () => {
+    const edit = button("Edit")
+    const field = document.createElement("input")
+    document.body.append(field)
+    const press = (at: number, detail: number) => {
+      const event = new MouseEvent("mousedown", {
+        bubbles: true,
+        cancelable: true,
+        detail,
+      })
+      Object.defineProperty(event, "timeStamp", { value: at })
+      return field.dispatchEvent(event)
+    }
+    edit.el.dispatchEvent(clickAt(2_001_000, 1))
+    expect(press(2_001_100, 2)).toBe(false)
+    expect(press(2_001_700, 1)).toBe(true)
+  })
+
+  it("lets both clicks through on the same button, and on one drawn again", () => {
+    const next = button("Next")
+    next.el.dispatchEvent(clickAt(2_001_000, 1))
+    next.el.dispatchEvent(clickAt(2_001_100, 2))
+    expect(next.pressed).toHaveBeenCalledTimes(2)
+    next.el.remove()
+    const again = button("Next")
+    again.el.dispatchEvent(clickAt(2_001_200, 3))
+    expect(again.pressed).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["quick clicks in two places", 1, 1],
+    ["key presses", 0, 0],
+  ])("lets %s through", (_name, firstDetail, secondDetail) => {
+    const one = button("One")
+    const two = button("Two")
+    one.el.dispatchEvent(clickAt(2_001_000, firstDetail))
+    two.el.dispatchEvent(clickAt(2_001_100, secondDetail))
+    expect(two.pressed).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves double-clicks that start on text or a field alone", () => {
+    const text = document.createElement("p")
+    document.body.append(text)
+    const two = button("Two")
+    text.dispatchEvent(clickAt(2_001_000, 1))
+    two.el.dispatchEvent(clickAt(2_001_100, 2))
+    expect(two.pressed).toHaveBeenCalledTimes(1)
   })
 })
