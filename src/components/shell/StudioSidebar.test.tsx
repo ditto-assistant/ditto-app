@@ -1461,6 +1461,8 @@ describe("mobile pane omits deprecated Home row", () => {
 
       setDesktopComputerEnabled(true)
       flush()
+      // A closing menu takes no presses, so let it finish before reopening it.
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
       await openMenu(
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )

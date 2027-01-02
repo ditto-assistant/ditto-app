@@ -361,3 +361,17 @@ it("forgets a cancelled edit", async () => {
   expect(screen.queryByLabelText("Comment")).toBeNull()
   expect(sessionStorage.getItem("ditto:todo-drafts:v1")).toBeNull()
 })
+
+// The second press used to end the focus hold first (DITTO-5409).
+it("puts the cursor in the field on a fast double-click on Edit, and back on Cancel", async () => {
+  await open()
+  press(row("Mine"), "Edit comment")
+  const field = screen.getByRole("textbox", { name: "Edit comment" })
+  fireEvent.pointerDown(document.body)
+  expect(document.activeElement).toBe(field)
+  press(field.closest("li")!, "Cancel")
+  fireEvent.pointerDown(document.body)
+  expect(document.activeElement).toBe(
+    within(row("Mine")).getByRole("button", { name: "Edit comment" })
+  )
+})

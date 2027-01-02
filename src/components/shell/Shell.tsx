@@ -17,7 +17,6 @@ import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStabi
 import { activeBotFor, distinctBotLabel, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
-import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
 import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
 import { agentActionTarget } from "@/components/agents/agentActionModalState"
 import { MoveAgentModalHost } from "@/components/agents/MoveAgentDialog"
@@ -200,6 +199,10 @@ const sidebarOpenGestureIntent = (
 const QuickSearch = lazy(() => import("@/components/QuickSearch"))
 const SpaceSwitcherDialog = lazy(
   () => import("@/components/spaces/SpaceSwitcherDialog")
+)
+const CustomizeAgentModal = lazy(
+  () => import("@/components/agents/CustomizeAgentModal"),
+  { export: "CustomizeAgentModal" }
 )
 const AgentActionModalHost = lazy(
   () => import("@/components/agents/AgentActionModalHost")
@@ -1655,7 +1658,11 @@ export default function Shell(props: ShellProps) {
         </OptionalLazyBoundary>
       </Show>
       <Show when={customizeAgentTarget()}>
-        <CustomizeAgentModal />
+        <OptionalLazyBoundary name="CustomizeAgentModal">
+          <Loading fallback={null}>
+            <CustomizeAgentModal />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
       <Show when={moveAgentTarget()}>
         <MoveAgentModalHost />

@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
@@ -361,6 +362,10 @@ describe("ModelFamilyRow", () => {
     expect(onSelectPill).not.toHaveBeenCalled()
     setFull(true)
     flush()
+    // A closing menu takes no presses, so let it finish before reopening it.
+    await waitFor(() =>
+      expect(button).toHaveAttribute("aria-expanded", "false")
+    )
     openMenu()
     expect(
       screen.getByRole("menuitem", { name: "GPT-5.6 Luna" })
