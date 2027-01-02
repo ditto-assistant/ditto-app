@@ -2178,7 +2178,10 @@ export default function BotSidebar(props: {
                                 onPointerUp={threadPress.onPointerUp}
                                 onPointerCancel={threadPress.onPointerCancel}
                                 onContextMenu={threadPress.onContextMenu}
-                                onKeyDown={threadPress.onKeyDown}
+                                onKeyDown={(event) => {
+                                  preventRepeatedEnter(event)
+                                  threadPress.onKeyDown(event)
+                                }}
                                 onClick={(event) => {
                                   if (longPress.consumeSuppressedClick(event))
                                     return

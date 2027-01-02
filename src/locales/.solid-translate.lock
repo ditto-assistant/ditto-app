@@ -66154,6 +66154,14 @@
       "source": "Couldn't start live view.",
       "hash": "6639e3faec7d372a"
     },
+    "This page is only shown on your computer": {
+      "source": "This page is only shown on your computer",
+      "hash": "9a5269eb1f140aad"
+    },
+    "It's a private browser page, or it includes a site you blocked. Live view continues when you open another page.": {
+      "source": "It's a private browser page, or it includes a site you blocked. Live view continues when you open another page.",
+      "hash": "42d9a97899043683"
+    },
     "Couldn't start the unlock session. Check your device clock and try again.": {
       "source": "Couldn't start the unlock session. Check your device clock and try again.",
       "hash": "830530506cbcbf93"
@@ -99946,13 +99954,41 @@
       "hash": "e016ba4d3ed8d366",
       "source": "Reuse names for deleted agents"
     },
-    "This page is only shown on your computer": {
-      "source": "This page is only shown on your computer",
-      "hash": "9a5269eb1f140aad"
+    "Edit instructions more reliably": {
+      "source": "Edit instructions more reliably",
+      "hash": "fc7cb70cf7c0ea0b"
     },
-    "It's a private browser page, or it includes a site you blocked. Live view continues when you open another page.": {
-      "source": "It's a private browser page, or it includes a site you blocked. Live view continues when you open another page.",
-      "hash": "42d9a97899043683"
+    "Keep instruction details from toggling repeatedly": {
+      "source": "Keep instruction details from toggling repeatedly",
+      "hash": "5b599b844c860ec3"
+    },
+    "Long workflow names now display in full beside their icon, making them easier to identify.": {
+      "source": "Long workflow names now display in full beside their icon, making them easier to identify.",
+      "hash": "dc4b39113a951666"
+    },
+    "Read workflow names at a glance": {
+      "source": "Read workflow names at a glance",
+      "hash": "5bda88eb12505fe2"
+    },
+    "See the full name of long workflows": {
+      "source": "See the full name of long workflows",
+      "hash": "7a5d19fee7954f61"
+    },
+    "When you hold Enter on an instruction’s details, it now opens or closes just once; repeated key presses no longer keep toggling it.": {
+      "source": "When you hold Enter on an instruction’s details, it now opens or closes just once; repeated key presses no longer keep toggling it.",
+      "hash": "f86371e191bd8142"
+    },
+    "Archived, moved, merged, and deleted agents no longer appear as namesakes, keeping agent name suggestions focused on agents that are still active.": {
+      "hash": "5d84f614497499a8",
+      "source": "Archived, moved, merged, and deleted agents no longer appear as namesakes, keeping agent name suggestions focused on agents that are still active."
+    },
+    "Exclude inactive agents from namesake labels": {
+      "hash": "12d1c791b80dfe50",
+      "source": "Exclude inactive agents from namesake labels"
+    },
+    "Keep agent name suggestions current": {
+      "hash": "b0069d39208814a6",
+      "source": "Keep agent name suggestions current"
     }
   }
 }

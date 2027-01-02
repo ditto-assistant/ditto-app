@@ -856,8 +856,15 @@ describe("BotSidebar", () => {
     const section = screen.getByRole("list", { name: "Work" })
     expect(section.textContent).toContain("Ops agent")
     expect(section.textContent).toContain("Existing chat")
+    const chat = screen.getByRole("button", { name: "Existing chat" })
+    checkReturnedEnter(chat)
+    const agent = section.querySelector<HTMLButtonElement>(
+      "button[data-agent-thread]"
+    )!
+    expect(fireEvent.keyDown(agent, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(agent, { key: "Enter" })).toBe(true)
     expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Existing chat" }))
+    fireEvent.click(chat)
     expect(mocks.openThread).toHaveBeenCalledWith("old-chat")
   })
 

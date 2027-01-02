@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read workflow names at a glance",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the full name of long workflows",
+          "description": "Long workflow names now display in full beside their icon, making them easier to identify."
+        }
+      ]
+    }
+  ]
+}
