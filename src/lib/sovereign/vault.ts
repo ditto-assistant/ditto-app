@@ -61,7 +61,7 @@ import {
   verifiedSpaceInfo,
   withAgents,
 } from "./agents"
-import { countAgentEnvelope, isStopped, loadAgentChains } from "./agentChains"
+import { countAgentEnvelope, findStopped, loadAgentChains } from "./agentChains"
 import { signMpcEnroll } from "./deviceProof"
 import {
   namespaceId as deriveNamespaceId,
@@ -1151,13 +1151,13 @@ export async function pullAndMerge(input: {
       const newest = Math.max(...perNs.keys())
       let agents = spaceAgents.get(ns) ?? []
       const chains = loadAgentChains(state, ns, newest, agents)
-      const stopped = isStopped(chains, newest, agents)
+      const stopped = findStopped(chains, newest, agents)
       if (stopped) {
         // Only this space stops, until its owner removes the agent.
         if (!input.readStopped?.(ns, state)) {
           state.agentChains = {
             ...state.agentChains,
-            [ns]: { ...chains, stopped: newest },
+            [ns]: { ...chains, stopped },
           }
           continue
         }
@@ -1256,7 +1256,7 @@ export async function pullAndMerge(input: {
           ended: [...new Set(chains.ended)],
           cursor: after,
           finishedEpoch: newest,
-          stopped: stopped ? newest : undefined,
+          stopped,
         },
       }
       state.receivers = Object.fromEntries(receivers)

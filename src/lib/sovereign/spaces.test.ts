@@ -33,6 +33,7 @@ import {
   verifyRoster,
 } from "./dse1"
 import {
+  agentsWithAccess,
   approveSpaceAgent,
   listSpaceAgents,
   openSpace,
@@ -1305,9 +1306,9 @@ describe("what the relay says beside an envelope", () => {
     await pushMemories({ ...here, ops: [{ id: "mine", value: { n: 2 } }] })
     // Looking at either space passes nothing over in the one that stopped.
     expect(await cursor()).toBe(before)
-    expect(
-      (await openSpace({ ...here, kgId }))!.returned.map((a) => a.agentId)
-    ).toEqual([setup.agent.keys.agentId])
+    expect((await openSpace({ ...here, kgId }))!.returned).toEqual([
+      setup.agent.keys.agentId,
+    ])
     // A lost device can still be revoked. That gives every space a new key, and
     // the agent loses its access, so this one goes on.
     const lost = (await setup.store.loadDevice(uid))!.deviceId
@@ -1338,7 +1339,7 @@ describe("what the relay says beside an envelope", () => {
     const here = { ...space, store: reader }
     await startSovereignSpace(here, factor)
     const { agentId } = setup.agent.keys
-    expect((await openSpace(here))!.returned).toMatchObject([{ agentId }])
+    expect((await openSpace(here))!.returned).toEqual([agentId])
     await removeSpaceAgent(here, agentId)
     expect((await openSpace(here))!.returned).toEqual([])
   })
@@ -1377,7 +1378,13 @@ describe("what the relay says beside an envelope", () => {
     const { relay, pull, transport, reader, space } = setup
     const seal = await chainOf(setup)
     await relay.agentPush(await seal("hidden"))
-    await rotate(setup)
+    // Another one wrote something and was then removed for good.
+    const left = await approved(setup)
+    const last = [{ id: "last", value: {} }]
+    await relay.agentPush(
+      await left.agent.seal(left.grant(), setup.namespaceId, last)
+    )
+    await removeSpaceAgent(space, left.agent.keys.agentId)
     await pull({ ...transport, keybag: withoutGrant(setup, 2) })
     await pull()
     expect(await stopped(setup)).toBe(true)
@@ -1388,9 +1395,13 @@ describe("what the relay says beside an envelope", () => {
   it("cannot make a stopped space look healthy, or its agent removed", async () => {
     const setup = await withStopped()
     const { here, transport, agentId, grant } = setup
-    // The agent's approval comes and goes between two answers.
+    // The agent's approvals come and go between two answers.
     let answers = 0
-    const hide = withoutGrant(setup, 2)
+    const hide = async () => {
+      const bag = await transport.keybag()
+      const agents = bag.agents!.filter((row) => row.agentId !== agentId)
+      return { ...bag, agents }
+    }
     const twoFaced = (first: number) => ({
       ...here,
       transport: {
@@ -1401,7 +1412,10 @@ describe("what the relay says beside an envelope", () => {
     for (const first of [0, 1]) {
       const ctx = twoFaced(first)
       answers = 0
-      expect((await openSpace(ctx))!.returned).toMatchObject([{ agentId }])
+      expect((await openSpace(ctx))!.returned).toEqual([agentId])
+      answers = 0
+      // Not the agent that left earlier, which has not come back.
+      expect(agentsWithAccess((await openSpace(ctx))!)).toEqual([agentId])
       answers = 0
       const other = await encodeConnectCode((await newAgent()).keys)
       await expect(approveSpaceAgent(ctx, other)).rejects.toMatchObject({
@@ -1462,6 +1476,6 @@ describe("what the relay says beside an envelope", () => {
     })
     await reader.writeMemories(uid, [])
     await startSovereignSpace(here, factor)
-    expect((await openSpace(here))!.returned).toMatchObject([{ agentId }])
+    expect((await openSpace(here))!.returned).toEqual([agentId])
   })
 })

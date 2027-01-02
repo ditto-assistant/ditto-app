@@ -176,7 +176,8 @@ export async function startSovereignSpace(
 
 /**
  * The space as it is now, after a pull. Null until it has keys. `returned` are
- * the agents that stop this space from syncing until the owner removes them.
+ * the ids of the agents that stop this space from syncing until the owner
+ * removes them. The relay may leave them out of `agents`.
  */
 export async function openSpace(
   ctx: SpaceContext,
@@ -204,10 +205,7 @@ export async function openSpace(
     namespaceId,
     held.epoch
   )
-  const chains = state.agentChains?.[namespaceId]
-  const returned = chains?.stopped
-    ? agents.filter((agent) => chains.ended.includes(agent.agentId))
-    : []
+  const returned = state.agentChains?.[namespaceId]?.stopped?.agents ?? []
   return { ...trusted, state, namespaceId, held, agents, returned }
 }
 
@@ -223,12 +221,22 @@ async function currentSpace(
   return space
 }
 
+/** The ids of the agents with access to the space, and of those that stop it. */
+export const agentsWithAccess = ({
+  agents,
+  returned,
+}: NonNullable<Awaited<ReturnType<typeof openSpace>>>) => [
+  ...new Set([
+    ...returned,
+    ...agents.filter((agent) => agent.active).map((agent) => agent.agentId),
+  ]),
+]
+
 /** The agents with access to the space, by approvals that this device checked. */
 export async function listSpaceAgents(
   ctx: SpaceContext
 ): Promise<SpaceAgent[]> {
-  const { agents, returned } = await currentSpace(ctx)
-  return agents.filter((agent) => agent.active || returned.includes(agent))
+  return (await currentSpace(ctx)).agents.filter((agent) => agent.active)
 }
 
 export interface AgentApproval {
@@ -294,12 +302,7 @@ export async function removeSpaceAgent(
   agentId: string
 ): Promise<{ epoch: number }> {
   const space = await currentSpace(ctx, { removingAgent: true })
-  // The relay may say that one it hid something of has no access any more.
-  if (
-    ![...space.agents.filter((agent) => agent.active), ...space.returned].some(
-      (agent) => agent.agentId === agentId
-    )
-  )
+  if (!agentsWithAccess(space).includes(agentId))
     return { epoch: space.held.epoch }
   // Saved before the relay is asked: if its answer is lost, the next write still
   // sends what a device restored later needs.

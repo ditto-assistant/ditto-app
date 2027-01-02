@@ -16,6 +16,7 @@ import { zeroize } from "@/lib/sovereign/bytes"
 import { withDeviceLock } from "@/lib/sovereign/deviceLock"
 import {
   type AgentApproval,
+  agentsWithAccess,
   approveSpaceAgent,
   openSpace,
   removeSpaceAgent,
@@ -85,7 +86,7 @@ export function useSovereignSpace(appID: Accessor<string>) {
       return withDeviceLock(uid, async () => {
         const opened = await openSpace(space)
         if (!opened) return { ready: false, memories: [], agents: [] }
-        const { namespaceId, agents, returned } = opened
+        const { namespaceId, returned } = opened
         const { devices } = opened.roster
         const memories = (await space.store.readMemories(uid)).flatMap(
           (memory): SpaceMemory[] => {
@@ -110,12 +111,10 @@ export function useSovereignSpace(appID: Accessor<string>) {
         return {
           ready: true,
           memories: memories.sort((a, b) => b.updatedAt - a.updatedAt),
-          agents: agents
-            .filter((agent) => agent.active || returned.includes(agent))
-            .map((agent) => ({
-              agentId: agent.agentId,
-              returned: returned.includes(agent),
-            })),
+          agents: agentsWithAccess(opened).map((agentId) => ({
+            agentId,
+            returned: returned.includes(agentId),
+          })),
         }
       })
     },

@@ -73,10 +73,10 @@ export interface AgentChains {
   /** The epoch of the last finished pull: older ones are complete. */
   finishedEpoch: number
   /**
-   * The epoch in which one of `ended` had access again. The space is not read or
-   * written until it has a newer one, which that agent is not part of.
+   * These of `ended` had access again in this epoch. The space is not read or
+   * written until it has a newer one, which they are not part of.
    */
-  stopped?: number
+  stopped?: { epoch: number; agents: string[] }
 }
 
 export interface VaultState {
