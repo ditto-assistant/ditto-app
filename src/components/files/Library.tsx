@@ -269,6 +269,22 @@ export default function Library(props: {
 /** Where focus goes when a pressed "clear" button removes itself. */
 type SearchField = () => HTMLInputElement | undefined
 
+function LibraryRetry(props: { searchField: SearchField }) {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const retry = (event: MouseEvent) => {
+    // Retrying can remove this button as soon as loading resumes.
+    if (event.currentTarget === document.activeElement)
+      moveFocusFromPressed(event, { field: props.searchField() })
+    directory.retryListing()
+  }
+  return (
+    <button type="button" onClick={retry}>
+      {t(msg("Try again"))}
+    </button>
+  )
+}
+
 function LibrarySearch(props: {
   inputRef: (element: HTMLInputElement) => void
 }) {
@@ -926,9 +942,7 @@ function LibraryFolders(props: {
               ? t(msg("Could not refresh. Showing your saved files."))
               : t(msg("Your folders could not be loaded"))}
           </span>
-          <button type="button" onClick={directory.retryListing}>
-            {t(msg("Try again"))}
-          </button>
+          <LibraryRetry searchField={props.searchField} />
         </div>
       </Show>
       {/* An older file can be the only one in its folder. */}
@@ -1018,9 +1032,7 @@ function LibraryEntries(props: { searchField: SearchField }) {
           <div class="library-empty" role="alert">
             <h2>{t(msg("Your Library could not be loaded"))}</h2>
             <p>{t(msg("Check your connection and try again."))}</p>
-            <button type="button" onClick={directory.retryListing}>
-              {t(msg("Try again"))}
-            </button>
+            <LibraryRetry searchField={props.searchField} />
           </div>
         </Match>
         <Match when={directory.filterDraining() && entries().length === 0}>
@@ -1094,9 +1106,7 @@ function LibraryEntries(props: { searchField: SearchField }) {
       <Show when={directory.categoryError() && entries().length > 0}>
         <div class="library-refresh-error" role="status">
           <span>{t(msg("Could not refresh. Showing your saved files."))}</span>
-          <button type="button" onClick={directory.retryListing}>
-            {t(msg("Try again"))}
-          </button>
+          <LibraryRetry searchField={props.searchField} />
         </div>
       </Show>
       <Show when={pagesMore()}>

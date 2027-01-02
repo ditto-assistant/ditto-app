@@ -517,6 +517,8 @@ vi.mock("../files/FilesDirectory", () => ({
     setQuery: mocks.setFileQuery,
     artifacts: () => mocks.fileArtifacts,
     folderArtifacts: () => [],
+    ownFolder: () => null,
+    ownFolders: () => [],
     projects: () => [],
     projectRows: () => [],
     folderTotal: () => ({ count: mocks.fileArtifacts.length, more: false }),
@@ -614,6 +616,26 @@ describe("V2 desktop content ownership", () => {
     vi.clearAllMocks()
   })
 
+  it.each(["empty", "saved", "folders"])(
+    "returns keyboard focus to Library search on retry (%s)",
+    async (state) => {
+      mocks.fileCategory = state === "folders" ? "folders" : "all"
+      mocks.categoryError = true
+      if (state === "saved")
+        mocks.fileArtifacts = [
+          { id: "file", title: "Project brief", path: "brief.md" },
+        ]
+      render(() => <FilesSurface />)
+      const retry = screen.getByRole("button", { name: "Try again" })
+      retry.focus()
+      await fireEvent.click(retry, { detail: 0 })
+      expect(mocks.retryListing).toHaveBeenCalledOnce()
+      expect(
+        screen.getByRole("searchbox", { name: "Search library" })
+      ).toHaveFocus()
+    }
+  )
+
   it("shows retry before searching when a filtered Library page fails", async () => {
     mocks.fileCategory = "all"
     mocks.categoryError = true
@@ -623,7 +645,12 @@ describe("V2 desktop content ownership", () => {
       "Your Library could not be loaded"
     )
     expect(screen.queryByText("Searching your Library…")).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    const retry = screen.getByRole("button", { name: "Try again" })
+    retry.focus()
+    await fireEvent.click(retry, { detail: 1 })
+    expect(
+      screen.getByRole("searchbox", { name: "Search library" })
+    ).not.toHaveFocus()
     expect(mocks.retryListing).toHaveBeenCalledOnce()
   })
 
