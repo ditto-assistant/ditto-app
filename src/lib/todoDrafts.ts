@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createOptimistic, createRoot, createSignal } from "solid-js"
 import type { createTodo } from "@/api/todos"
 
 export type NotAdded = { id: string; todo: Parameters<typeof createTodo>[0] }
@@ -92,8 +92,23 @@ function write(drafts: Drafts) {
   }
 }
 
+// While the page reloads its data, Solid holds back signal writes that meet
+// that data, until the new data is in. Words typed meanwhile would be missing
+// from what is sent (DITTO-5374), so `newest` always has them, and the
+// optimistic copy shows them at once.
+let newest = read()
 // Written while a card goes away, too.
-const [drafts, setDrafts] = createSignal<Drafts>(read(), { ownedWrite: true })
+const [settled, setSettled] = createSignal<Drafts>(newest, { ownedWrite: true })
+const [drafts, showDrafts] = createRoot(() =>
+  createOptimistic<Drafts>(() => settled(), { ownedWrite: true })
+)
+function setDrafts(change: (current: Drafts) => Drafts) {
+  const next = change(newest)
+  if (next === newest) return
+  newest = next
+  setSettled(() => next)
+  showDrafts(() => next)
+}
 
 const draftKey = (uid: string | undefined, id: string) => `${uid ?? ""}/${id}`
 
@@ -112,9 +127,15 @@ function compact(draft: TodoDraft): TodoDraft | undefined {
   return Object.keys(next).length ? next : undefined
 }
 
-/** Reactive. `id` is a to-do's ID, or names a board's own box. */
+/** Reactive, to show. `id` is a to-do's ID, or names a board's own box. */
 export const todoDraft = (uid: string | undefined, id: string): TodoDraft =>
   drafts()[draftKey(uid, id)] ?? NONE
+
+/** Not reactive: everything typed so far. Send this, never what is shown. */
+export const typedTodoDraft = (
+  uid: string | undefined,
+  id: string
+): TodoDraft => newest[draftKey(uid, id)] ?? NONE
 
 export function updateTodoDraft(
   uid: string | undefined,
