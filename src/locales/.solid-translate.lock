@@ -100993,6 +100993,18 @@
     "Prevent accidental actions on double-click": {
       "hash": "640815aa6e649ea4",
       "source": "Prevent accidental actions on double-click"
+    },
+    "If your public profile fails to load, retrying now returns keyboard focus to the retry button or the profile form when it becomes available, so you can continue without losing your place.": {
+      "hash": "e144b2d76e1823ee",
+      "source": "If your public profile fails to load, retrying now returns keyboard focus to the retry button or the profile form when it becomes available, so you can continue without losing your place."
+    },
+    "Keep your place in public profile settings": {
+      "hash": "0cde6cfe22cf02fe",
+      "source": "Keep your place in public profile settings"
+    },
+    "Return keyboard focus after retrying": {
+      "hash": "ee683e63daa4067b",
+      "source": "Return keyboard focus after retrying"
     }
   }
 }
