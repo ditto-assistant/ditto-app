@@ -237,6 +237,7 @@ const AgentConnectionsCard: Component = () => {
     !hasLoadError()
   const empty = () =>
     keysQuery.isSuccess && grantsQuery.isSuccess && rows.length === 0
+  let connectionsTitle: HTMLDivElement | undefined
   const [retrying, setRetrying] = createSignal(false)
   const retryFailedConnections = async () => {
     if (retrying()) return
@@ -388,7 +389,12 @@ const AgentConnectionsCard: Component = () => {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>
+        <CardTitle
+          ref={(el) => {
+            connectionsTitle = el
+          }}
+          tabindex={-1}
+        >
           <T>Apps connected to your memory</T>
         </CardTitle>
         <p class="mt-1 text-sm text-muted-foreground">
@@ -428,7 +434,15 @@ const AgentConnectionsCard: Component = () => {
               class="min-h-11 max-sm:w-full"
               disabled={retrying()}
               aria-busy={retrying() ? "true" : "false"}
-              onClick={() => void retryFailedConnections()}
+              onClick={(event) => {
+                // Retry is disabled during loading and disappears on success.
+                if (
+                  event.detail === 0 &&
+                  document.activeElement === event.currentTarget
+                )
+                  connectionsTitle?.focus()
+                void retryFailedConnections()
+              }}
             >
               <Show when={!retrying()} fallback={<T>Retrying…</T>}>
                 <T>Retry connections</T>
