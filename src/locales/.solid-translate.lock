@@ -101169,6 +101169,30 @@
     "Retrying an agent's memory list or memory topics now keeps keyboard focus in place, so you can continue without losing your place.": {
       "hash": "678d0e0d85e0cd80",
       "source": "Retrying an agent's memory list or memory topics now keeps keyboard focus in place, so you can continue without losing your place."
+    },
+    "Follow the skill import flow": {
+      "hash": "881a3089d98fcdc0",
+      "source": "Follow the skill import flow"
+    },
+    "Import skills with keyboard focus in place": {
+      "hash": "da6f49cb21f14a74",
+      "source": "Import skills with keyboard focus in place"
+    },
+    "Keep your place while editing skills": {
+      "hash": "c77e28af2081a52d",
+      "source": "Keep your place while editing skills"
+    },
+    "Opening the import panel moves focus to its input. Cancel returns focus to “Import a skill,” and after importing, focus moves to “Review it.” The introduction now refers to your agent.": {
+      "hash": "bf1a31a0d27fa46b",
+      "source": "Opening the import panel moves focus to its input. Cancel returns focus to “Import a skill,” and after importing, focus moves to “Review it.” The introduction now refers to your agent."
+    },
+    "Stay focused in the skill folder": {
+      "hash": "bfc9da9e1ccfa9e0",
+      "source": "Stay focused in the skill folder"
+    },
+    "When you edit a skill file, keyboard focus now stays in its folder so you can continue working without losing your place.": {
+      "hash": "f0c7e99b726380d3",
+      "source": "When you edit a skill file, keyboard focus now stays in its folder so you can continue working without losing your place."
     }
   }
 }

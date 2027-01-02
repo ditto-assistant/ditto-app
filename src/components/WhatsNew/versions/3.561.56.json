@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Import skills with keyboard focus in place",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Follow the skill import flow",
+          "description": "Opening the import panel moves focus to its input. Cancel returns focus to “Import a skill,” and after importing, focus moves to “Review it.” The introduction now refers to your agent."
+        }
+      ]
+    }
+  ]
+}
