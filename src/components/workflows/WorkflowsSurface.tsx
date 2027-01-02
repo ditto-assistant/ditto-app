@@ -10,7 +10,7 @@ import { SkillImportPanel } from "./SkillImportPanel"
 import type { SkillImportSeed } from "./skillImport"
 import { useStartGuide } from "./startGuide"
 import { toolActionTitle } from "@/components/recipes/stepDescription"
-import { AlertTriangle, CalendarClock } from "lucide-solid"
+import { AlertTriangle, CalendarClock, Loader2 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
@@ -136,6 +136,7 @@ import {
 } from "@/lib/scroll-place"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
+import { createPressGuard } from "@/lib/pressGuard"
 import { hasErrorStatus } from "@/types/errors"
 import "./workflows-surface.css"
 
@@ -235,6 +236,31 @@ const WorkflowsSurface: Component = () => {
       : activeRecipesData()
   )
   const approvalsData = retainedSpace(approvalsInbox.query)
+  // "Show archived" is ticked and its list isn't here. The rows below are then
+  // only the active ones, which looks like nothing is archived.
+  const archivedMissing = () =>
+    showArchived() && archivedRecipesData() === undefined
+  // Kept while it is asked for again, so the message and its Retry stay put.
+  const [archivedFailed, setArchivedFailed] = createSignal(false)
+  let archivedToggle: HTMLInputElement | undefined
+  let retriedArchived = false
+  createEffect(
+    () => ({ missing: archivedMissing(), error: archivedRecipesQ.isError }),
+    ({ missing, error }) => {
+      if (missing) {
+        if (error) setArchivedFailed(true)
+        return
+      }
+      setArchivedFailed(false)
+      // The message goes, and the Retry that was pressed with it.
+      if (retriedArchived) holdFocus(() => archivedToggle)
+      retriedArchived = false
+    }
+  )
+  const retryArchived = () => {
+    retriedArchived = true
+    void archivedRecipesQ.refetch()
+  }
 
   const setEnabled = useSetAutomationEnabled()
   const runAutomation = useRunAutomationNow()
@@ -462,6 +488,15 @@ const WorkflowsSurface: Component = () => {
   // Run now lands on the live run rather than leaving the person on the list
   // with only a toast: watching it work is the point of pressing it.
   const startGuide = useStartGuide()
+  // A run can cost credits: one press, one run. A row stays held until its run
+  // is on screen, which is a moment after the answer.
+  const runStarts = createPressGuard()
+  let startedRows: string[] = []
+  createEffect(selectedRunId, (runId) => {
+    if (!runId) return
+    startedRows.forEach(runStarts.release)
+    startedRows = []
+  })
   const startRecipeRun = (id: string) => {
     const listed = (recipesData()?.recipes ?? []).find((r) => r.id === id)
     // A guide runs as a conversation: starting it opens the chat on it.
@@ -475,22 +510,29 @@ const WorkflowsSurface: Component = () => {
       toast.info(t(msg("This space is still loading. Try again.")))
       return
     }
+    if (!runStarts.take(id)) return
     void runRecipe
       .mutate({ id, kgId: kgId ?? graph.kgID })
-      .then((run) => openRecipeRun(id, run.id))
-      .catch(() => {})
+      .then((run) => {
+        startedRows.push(id)
+        openRecipeRun(id, run.id)
+      })
+      .catch(() => runStarts.release(id))
   }
-  const startAutomationRun = (a: Automation) =>
-    runAutomation
+  const startAutomationRun = (a: Automation) => {
+    if (!runStarts.take(a.id)) return
+    void runAutomation
       .mutate(a.id)
       .then((run: AutomationRun) => {
+        startedRows.push(a.id)
         // A multi-step workflow's trigger may already name the run it started;
         // open that directly. Otherwise the trigger's run view follows it.
         if (run.recipeRunId && a.recipeId)
           openRecipeRun(a.recipeId, run.recipeRunId)
         else openAutomationRun(a.id, run.id)
       })
-      .catch(() => {})
+      .catch(() => runStarts.release(a.id))
+  }
 
   // A surface outside this page (an in-chat workflow card) asked to open a
   // workflow or one of its runs, or ("Save as workflow") a drafted one.
@@ -1103,12 +1145,16 @@ const WorkflowsSurface: Component = () => {
       run
     )
   }
+  const restores = createPressGuard()
   const restoreRow = async (row: WorkflowRow, recipeId: string) => {
+    if (!restores.take(recipeId)) return
     const index = rows().indexOf(row)
     try {
       await setRecipeArchived.mutate({ id: recipeId, archived: false })
     } catch {
       return
+    } finally {
+      restores.release(recipeId)
     }
     holdFocusOnRow(index)
   }
@@ -1620,8 +1666,23 @@ const WorkflowsSurface: Component = () => {
                             </Show>
                           </div>
                           <div class="flex max-w-full shrink-0 flex-wrap items-center gap-3">
-                            <label class="flex min-h-11 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground md:min-h-8">
+                            <label class="relative flex min-h-11 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground md:min-h-8">
+                              {/* Beside the box, in space of its own: nothing
+                                  moves as it comes and goes. */}
+                              <Show
+                                when={archivedMissing() && !archivedFailed()}
+                              >
+                                <Loader2
+                                  size={12}
+                                  aria-hidden="true"
+                                  data-testid="archived-loading"
+                                  class="absolute right-full mr-1 animate-spin motion-reduce:animate-none"
+                                />
+                              </Show>
                               <input
+                                ref={(el: HTMLInputElement) => {
+                                  archivedToggle = el
+                                }}
                                 type="checkbox"
                                 checked={showArchived()}
                                 onChange={(e) =>
@@ -1630,6 +1691,15 @@ const WorkflowsSurface: Component = () => {
                               />
                               <T>Show archived</T>
                             </label>
+                            <Show when={showArchived()}>
+                              <span role="status" class="sr-only">
+                                <Show
+                                  when={archivedMissing() && !archivedFailed()}
+                                >
+                                  <T>Loading archived workflows…</T>
+                                </Show>
+                              </span>
+                            </Show>
                             <Show
                               when={
                                 showTodos() && activeTodoRoute(activeGraph())
@@ -1758,6 +1828,25 @@ const WorkflowsSurface: Component = () => {
                           onFocused={() => setFocusRecommendation(null)}
                         />
 
+                        <Show when={archivedFailed() && !listError()}>
+                          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+                            <span role="alert" class="text-destructive">
+                              <T>Couldn't load archived workflows.</T>
+                            </span>
+                            <SecondaryAction
+                              disabled={archivedRecipesQ.isFetching}
+                              onClick={retryArchived}
+                            >
+                              <Show
+                                when={archivedRecipesQ.isFetching}
+                                fallback={<T>Retry</T>}
+                              >
+                                <T>Retrying…</T>
+                              </Show>
+                            </SecondaryAction>
+                          </div>
+                        </Show>
+
                         <Show
                           when={!listError()}
                           fallback={
@@ -1838,6 +1927,8 @@ const WorkflowsSurface: Component = () => {
                                             }
                                             onCollectInputs={collectInputs}
                                             onRun={startRecipeRun}
+                                            starting={runStarts.held(row.id)}
+                                            restoring={restores.held(row.id)}
                                             writable={isWritable()}
                                             onRestore={(id) =>
                                               void restoreRow(row, id)
@@ -1897,6 +1988,11 @@ const WorkflowsSurface: Component = () => {
                                               ).automation
                                             )
                                           }
+                                          starting={runStarts.held(row.id)}
+                                          restoring={restores.held(
+                                            (row as { automation: Automation })
+                                              .automation.recipeId
+                                          )}
                                           onToggle={(id, enabled) =>
                                             setEnabled.mutate({ id, enabled })
                                           }
@@ -2021,6 +2117,11 @@ const WorkflowsSurface: Component = () => {
 }
 
 // --- row components (kept local; each mirrors its source surface's row) ---
+
+// A button that goes busy under the first click of a double-click. The second
+// still lands on it, rather than on the page behind, which would take focus
+// and select the label.
+const takesBothClicks = "select-none aria-disabled:pointer-events-auto"
 
 // How much the workflow does, in steps. The list omits a scheduled workflow's
 // steps until its recipe loads, so an unknown count shows nothing rather than a
@@ -2155,6 +2256,9 @@ const AutomationRow: Component<{
   onOpenFinalRun?: () => void
   onConfigure: () => void
   onRun: (id: string) => void
+  /** Run now or Restore was pressed and has not been answered yet. */
+  starting: boolean
+  restoring: boolean
   onToggle: (id: string, enabled: boolean) => void
   onRestore: (recipeId: string) => void
   onDelete: () => void
@@ -2285,9 +2389,13 @@ const AutomationRow: Component<{
                   <SecondaryAction
                     title={t(msg("Restore {{title}}"), { title: name() })}
                     aria-label={t(msg("Restore {{title}}"), { title: name() })}
+                    class={takesBothClicks}
+                    disabled={props.restoring}
                     onClick={() => props.onRestore(archivedRecipe().id)}
                   >
-                    <T>Restore</T>
+                    <Show when={props.restoring} fallback={<T>Restore</T>}>
+                      <T>Restoring…</T>
+                    </Show>
                   </SecondaryAction>
                 )}
               </Show>
@@ -2311,8 +2419,12 @@ const AutomationRow: Component<{
                 title={t(msg("Run now: {{name}}"), { name: name() })}
                 aria-label={t(msg("Run now: {{name}}"), { name: name() })}
                 onClick={() => props.onRun(a().id)}
+                class={takesBothClicks}
+                disabled={props.starting}
               >
-                <T>Run now</T>
+                <Show when={props.starting} fallback={<T>Run now</T>}>
+                  <T>Starting…</T>
+                </Show>
               </SecondaryAction>
               {/* One-time and completed-by-limit workflows have no active recurring schedule to pause/resume. */}
               <Show when={a().triggerType !== "once" && !completedByLimit()}>
@@ -2357,6 +2469,9 @@ const RecipeRow: Component<{
   onConfigure: () => void
   onCollectInputs: (id: string) => void
   onRun: (id: string) => void
+  /** Run now or Restore was pressed and has not been answered yet. */
+  starting: boolean
+  restoring: boolean
   onRestore: (id: string) => void
   onDelete: (id: string) => void | Promise<void>
 }> = (props) => {
@@ -2425,9 +2540,13 @@ const RecipeRow: Component<{
               <SecondaryAction
                 title={t(msg("Restore {{title}}"), { title: name() })}
                 aria-label={t(msg("Restore {{title}}"), { title: name() })}
+                class={takesBothClicks}
+                disabled={props.restoring}
                 onClick={() => props.onRestore(r().id)}
               >
-                <T>Restore</T>
+                <Show when={props.restoring} fallback={<T>Restore</T>}>
+                  <T>Restoring…</T>
+                </Show>
               </SecondaryAction>
             </Show>
           }
@@ -2442,8 +2561,12 @@ const RecipeRow: Component<{
                   collectInputs: props.onCollectInputs,
                 })
               }
+              class={takesBothClicks}
+              disabled={props.starting}
             >
-              <T>Run now</T>
+              <Show when={props.starting} fallback={<T>Run now</T>}>
+                <T>Starting…</T>
+              </Show>
             </SecondaryAction>
           </Show>
           <ConfigureButton name={name()} onClick={props.onConfigure} />

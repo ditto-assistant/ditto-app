@@ -9,9 +9,9 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WorkflowStatus } from "@/api/recipes"
+import type { RecipeRun, WorkflowStatus } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
-import { WorkflowStatusCard } from "./WorkflowStatusCard"
+import { newestLastRun, WorkflowStatusCard } from "./WorkflowStatusCard"
 
 const mocks = vi.hoisted(() => ({
   requestThread: vi.fn(),
@@ -319,5 +319,54 @@ describe("WorkflowStatusCard", () => {
     ))
     expect(await screen.findByText("Completed")).toBeTruthy()
     expect(screen.queryByText("Runs on demand")).toBeNull()
+  })
+})
+
+// DITTO-5394: Status said "Not run yet" above a Run history with the run in it.
+describe("the last run, next to the page's run history", () => {
+  const listed = (over: Partial<RecipeRun> = {}) =>
+    ({
+      id: "run-100",
+      status: "completed",
+      createdAt: "2026-12-05T08:00:00Z",
+      finishedAt: "2026-12-05T08:00:10Z",
+      ...over,
+    }) as RecipeRun
+
+  it("names the run the history already has", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      lastRun: null,
+    })
+    const onSelectRun = vi.fn()
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard
+          recipeId="rec-1"
+          latestRun={listed()}
+          onSelectRun={onSelectRun}
+        />
+      </QueryClientProvider>
+    ))
+    fireEvent.click(await screen.findByTestId("workflow-status-last-run-btn"))
+    expect(onSelectRun).toHaveBeenCalledWith("run-100")
+    expect(screen.queryByText("Not run yet")).toBeNull()
+  })
+
+  it("keeps its own answer unless the history is newer", () => {
+    const own = sampleStatus.lastRun!
+    expect(newestLastRun(own, undefined)).toBe(own)
+    expect(newestLastRun(null, undefined)).toBeUndefined()
+    expect(newestLastRun(own, listed())?.runId).toBe("run-100")
+    expect(
+      newestLastRun(own, listed({ createdAt: "2026-12-04T07:00:00Z" }))
+    ).toBe(own)
+    // The same run, which the history has seen end.
+    const ended = newestLastRun(own, listed({ id: "run-99" }))
+    expect(ended).toMatchObject({ status: "completed", wokeAgent: true })
+    const ownEnded = { ...own, finishedAt: "2026-12-05T07:01:00Z" }
+    expect(
+      newestLastRun(ownEnded, listed({ id: "run-99", finishedAt: null }))
+    ).toBe(ownEnded)
   })
 })

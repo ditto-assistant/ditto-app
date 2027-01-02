@@ -57,6 +57,7 @@ const state = vi.hoisted(() => ({
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
   setParams: vi.fn(),
   runAutomation: vi.fn(),
+  runRecipe: vi.fn(),
   setRecipeArchived: vi.fn(),
   deleteAutomation: vi.fn(),
   deleteWorkflow: vi.fn(),
@@ -113,6 +114,7 @@ const recipe = {
   createdAt: "2026-09-19",
   updatedAt: "2026-09-19",
   steps: [],
+  inputSchema: [],
 }
 const actions = {
   actions: [
@@ -151,6 +153,7 @@ vi.mock("lucide-solid", () => {
     Settings2: Icon,
     Trash2: Icon,
     Info: Icon,
+    Loader2: Icon,
     TriangleAlert: Icon,
     XIcon: Icon,
   }
@@ -305,7 +308,7 @@ vi.mock("@/hooks/useRecipes", async (importOriginal) => {
       mutate: state.deleteWorkflow,
       isPending: false,
     }),
-    useRunRecipeNow: mutation,
+    useRunRecipeNow: () => ({ mutate: state.runRecipe, isPending: false }),
     useSetRecipeArchived: () => ({
       mutate: state.setRecipeArchived,
       isPending: false,
@@ -553,6 +556,7 @@ beforeEach(() => {
   activeGraphMock.set({ alias: "main", kgID: "", ready: true })
   state.recommendations = []
   state.events = []
+  state.runRecipe.mockReset()
   state.setRecipeArchived.mockReset().mockResolvedValue(recipe)
   state.draftRecommendation.mockReset()
   state.answerRecommendation.mockReset().mockResolvedValue({ ok: undefined })
@@ -2131,7 +2135,7 @@ describe("focus after the pressed button goes away", () => {
       inputSchema: [{ name: "city", type: "string", required: true }],
     })
     onTestFinished(() => {
-      Reflect.deleteProperty(recipe, "inputSchema")
+      recipe.inputSchema = []
     })
     renderSurface(new QueryClient())
     flush()
@@ -2696,5 +2700,134 @@ describe("archived workflows toggle", () => {
         screen.queryByRole("button", { name: /^Scheduled retired brief/ })
       ).toBeNull()
     )
+  })
+})
+
+// DITTO-5392: the list had no guard, so a double-click started two runs.
+describe("pressing a row's button twice", () => {
+  const surface = () =>
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
+  }
+
+  it.each([
+    ["Daily project brief", () => state.runAutomation],
+    ["Research workflow", () => state.runRecipe],
+  ])("starts one run of %s and shows the press", async (name, start) => {
+    state.showRecipes = true
+    const answer = deferred<unknown>()
+    start().mockReset().mockReturnValue(answer.promise)
+    surface()
+    const button = await screen.findByRole("button", {
+      name: `Run now: ${name}`,
+    })
+    expect(button).toHaveTextContent("Run now")
+
+    // Both clicks land before anything re-renders, then a late third.
+    button.click()
+    button.click()
+    flush()
+    expect(button).toHaveTextContent("Starting…")
+    expect(button).toBeDisabled()
+    button.click()
+    expect(start()).toHaveBeenCalledTimes(1)
+
+    answer.resolve({ id: "run-1", recipeRunId: "" })
+    await waitFor(() =>
+      expect(state.setParams).toHaveBeenCalledWith(
+        expect.objectContaining({ run: "run-1" }),
+        { replace: true }
+      )
+    )
+  })
+
+  it("can be pressed again after a start that failed", async () => {
+    state.runAutomation.mockReset().mockRejectedValue(new Error("offline"))
+    surface()
+    const button = await screen.findByRole("button", {
+      name: "Run now: Daily project brief",
+    })
+    button.click()
+    flush()
+    await settle()
+    expect(button).toHaveTextContent("Run now")
+    button.click()
+    expect(state.runAutomation).toHaveBeenCalledTimes(2)
+    await settle()
+  })
+})
+
+// DITTO-5393: a slow or failed list looked like nothing was archived.
+describe("Show archived while its list is on the way", () => {
+  const retired = {
+    ...recipe,
+    id: "recipe-archived",
+    name: "Retired digest",
+    archivedAt: "2026-12-10T10:00:00Z",
+  }
+  const showArchived = async (answers: Promise<unknown>[]) => {
+    const other = state.fetch.getMockImplementation()!
+    state.fetch.mockImplementation((url) =>
+      url.endsWith("include_archived=true") ? answers.shift()! : other(url)
+    )
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    await screen.findByRole("button", { name: /^Daily project brief/ })
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show archived" }))
+    flush()
+  }
+
+  it("says it is loading, until the list is here", async () => {
+    const answer = deferred<unknown>()
+    await showArchived([answer.promise])
+    expect(screen.getByText("Loading archived workflows…")).toHaveAttribute(
+      "role",
+      "status"
+    )
+    expect(screen.getByTestId("archived-loading")).toBeTruthy()
+    answer.resolve({ recipes: [retired] })
+    await screen.findByRole("button", { name: /^Retired digest/ })
+    expect(screen.queryByText("Loading archived workflows…")).toBeNull()
+    expect(screen.queryByTestId("archived-loading")).toBeNull()
+  })
+
+  it("says when it failed, and tries again", async () => {
+    const again = deferred<unknown>()
+    await showArchived([Promise.reject(new Error("offline")), again.promise])
+    expect(
+      await screen.findByText("Couldn't load archived workflows.")
+    ).toHaveAttribute("role", "alert")
+    expect(screen.queryByTestId("archived-loading")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
+    // The message stays while it is asked for again.
+    expect(await screen.findByText("Retrying…")).toBeTruthy()
+    expect(screen.getByText("Couldn't load archived workflows.")).toBeTruthy()
+
+    again.resolve({ recipes: [retired] })
+    await screen.findByRole("button", { name: /^Retired digest/ })
+    expect(screen.queryByText("Couldn't load archived workflows.")).toBeNull()
+  })
+
+  it("restores once and shows the press", async () => {
+    await showArchived([Promise.resolve({ recipes: [retired] })])
+    const restored = deferred<unknown>()
+    state.setRecipeArchived.mockReturnValue(restored.promise)
+    const button = await screen.findByRole("button", {
+      name: "Restore Retired digest",
+    })
+    button.click()
+    button.click()
+    flush()
+    expect(button).toHaveTextContent("Restoring…")
+    expect(state.setRecipeArchived).toHaveBeenCalledTimes(1)
+    restored.reject(new Error("offline"))
+    await waitFor(() => expect(button).toHaveTextContent(/^Restore$/))
   })
 })

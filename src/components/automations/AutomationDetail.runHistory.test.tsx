@@ -9,7 +9,10 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 // default, then oldest first or by status, and every row opens its run
 // (DITTO-1983).
 
-const mocks = vi.hoisted(() => ({ runs: [] as unknown[] }))
+const mocks = vi.hoisted(() => ({
+  runs: [] as unknown[],
+  runNow: vi.fn(),
+}))
 
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
@@ -28,7 +31,7 @@ vi.mock("@/hooks/useAutomations", () => ({
       return { runs: mocks.runs }
     },
   }),
-  useRunAutomationNow: () => ({ isPending: false, mutate: vi.fn() }),
+  useRunAutomationNow: () => ({ isPending: false, mutate: mocks.runNow }),
   useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("./AutomationForm", () => ({ AutomationForm: () => null }))
@@ -88,6 +91,17 @@ const sortBy = (value: string) => {
   // Solid 2 defers signal writes to the next flush.
   flush()
 }
+
+it("starts one run when Run now is double-clicked", async () => {
+  mocks.runNow.mockResolvedValue({ id: "run-1" })
+  const opened = Promise.withResolvers<string>()
+  show(vi.fn((id: string) => opened.resolve(id)))
+  const button = screen.getByRole("button", { name: "Run now" })
+  button.click()
+  button.click()
+  expect(mocks.runNow).toHaveBeenCalledTimes(1)
+  expect(await opened.promise).toBe("run-1")
+})
 
 it.each([true, false])(
   "ignores held Enter on the workflow toggle (enabled %s)",

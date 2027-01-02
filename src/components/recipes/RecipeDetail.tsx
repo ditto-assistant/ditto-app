@@ -805,6 +805,7 @@ export const RecipeDetail: Component<{
             recipeId={row().id}
             onSelectRun={props.onSelectRun}
             basis={statusBasis()}
+            latestRun={runsList()[0]}
             inputsFor={(runId) =>
               inputSummary(runsList().find((run) => run.id === runId))
             }
