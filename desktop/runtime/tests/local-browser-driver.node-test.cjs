@@ -24,10 +24,17 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
   let screencastAcks = [];
   let automationStopped = false;
   const tabs = [{ targetId: "tab-1", type: "page", url: currentUrl, title: currentTitle }];
-  const frames = []; // URLs embedded in the first tab
+  const frames = []; // embedded in the first tab: a URL, or { url, securityOrigin, name }
+  const blank = { securityOrigin: "://" }; // who wrote a blank first tab
+  const aimedFrame = { id: "", hasFocus: false }; // the frame under the pointer, or with the keyboard focus
+  const frameTrees = new Map(); // session -> frame tree of a frame in its own process
+  const asFrame = (frame, i) => ({ id: `child-${i}`, ...(typeof frame === "string" ? { url: frame } : frame) });
 
   return {
     frames,
+    blank,
+    aimedFrame,
+    frameTrees,
     get state() {
       return { currentUrl, currentTitle, screencastStarted, screencastStopped, screencastAcks, automationStopped, tabs };
     },
@@ -62,7 +69,7 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
     async stopAutomation() {
       automationStopped = true;
     },
-    async sendCdp(method, params = {}) {
+    async sendCdp(method, params = {}, { sessionId = "" } = {}) {
       switch (method) {
         case "Target.getTargets":
           return { targetInfos: tabs.map((t) => ({ ...t })) };
@@ -71,10 +78,15 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
         case "Target.attachToTarget":
           return { sessionId: `sess-${params.targetId}` };
         case "Page.getFrameTree":
+          if (frameTrees.has(sessionId)) return { frameTree: frameTrees.get(sessionId) };
           return {
             frameTree: {
-              frame: { id: "tab-1", url: currentUrl, securityOrigin: new URL(currentUrl).origin },
-              childFrames: frames.map((url, i) => ({ frame: { id: `child-${i}`, url } })),
+              frame: {
+                id: "tab-1",
+                url: currentUrl,
+                securityOrigin: currentUrl === "about:blank" ? blank.securityOrigin : new URL(currentUrl).origin,
+              },
+              childFrames: frames.map((frame, i) => ({ frame: asFrame(frame, i) })),
             },
           };
         case "Target.createTarget": {
@@ -94,6 +106,8 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
         case "Runtime.evaluate": {
           const expr = String(params.expression || "");
           if (expr === "document.readyState") return { result: { value: "complete" } };
+          if (expr === "document.hasFocus()") return { result: { value: Boolean(params.contextId) && aimedFrame.hasFocus } };
+          if (params.returnByValue === false) return { result: aimedFrame.id ? { objectId: "hit" } : {} };
           if (expr.includes("sensitivePageKind")) {
             return {
               result: {
@@ -131,6 +145,14 @@ function createStubBrowserRuntime({ initialUrl = "https://docs.example.com/guide
         }
         case "Accessibility.getFullAXTree":
           return { nodes: [{ role: { value: "button" }, name: { value: "Continue" } }] };
+        case "DOM.describeNode":
+          return { node: aimedFrame.id ? { nodeName: "IFRAME", frameId: aimedFrame.id } : { nodeName: "BUTTON" } };
+        case "DOM.getNodeForLocation":
+          return { backendNodeId: 1, frameId: "tab-1" };
+        case "Page.createIsolatedWorld":
+          return { executionContextId: params.frameId === "tab-1" ? 0 : 7 };
+        case "Page.getLayoutMetrics":
+          return { cssVisualViewport: { pageX: 0, pageY: 0, scale: 1 } };
         case "Page.startScreencast":
           screencastStarted = true;
           return {};
@@ -292,6 +314,8 @@ test("LocalBrowserDriver retries a failed dialog answer, never leaves a page fro
     };
   };
   const driver = new LocalBrowserDriver({ runtime, logError: () => {} });
+  await driver._listPageTargets();
+  const withoutTabs = listeners;
   await driver.inspectTarget("computer_browser", { action: "snapshot" });
 
   runtime.emitEvent("Page.javascriptDialogOpening", { type: "alert", message: "Saved" });
@@ -312,9 +336,9 @@ test("LocalBrowserDriver retries a failed dialog answer, never leaves a page fro
   await driver.inspectTarget("computer_browser", { action: "snapshot" });
   assert.deepEqual(answers, [true, false]);
 
-  assert.ok(listeners > 0);
+  assert.ok(listeners > withoutTabs);
   runtime.emitEvent("Target.targetDestroyed", { targetId: "tab-1" }, "");
-  assert.equal(listeners, 0);
+  assert.equal(listeners, withoutTabs);
   assert.equal(driver.sessions.has("tab-1"), false);
 });
 
@@ -537,6 +561,10 @@ test("LocalBrowserDriver aligns tab_index between policy and dispatch, enforces 
         case "Input.insertText":
           dispatched.push({ method, params, sessionId: sid });
           return {};
+        case "Page.getFrameTree": {
+          const tab = tabs.find((x) => `sess-${x.targetId}` === sid) || tabs[0];
+          return { frameTree: { frame: { id: tab.targetId, url: tab.url } } };
+        }
         case "Page.captureScreenshot":
           if (oversizedMode) {
             return { data: Buffer.alloc(6 * 1024 * 1024, 65).toString("base64") };
@@ -2222,9 +2250,15 @@ test("Live View never captures a protected page or a page that embeds a blocked 
   runtime.state.tabs.length = 1;
 
   // The Electron browser reports such frames itself.
-  runtime.listSubframeUrls = () => ["https://bank.example.com/login"];
-  await assertBlocked("Electron subframe");
-  delete runtime.listSubframeUrls;
+  const top = { url: "https://docs.example.com/guide", securityOrigin: "https://docs.example.com", name: "" };
+  for (const inner of [
+    { url: "https://bank.example.com/login", securityOrigin: "https://bank.example.com", name: "" },
+    { url: "about:blank", securityOrigin: "https://bank.example.com", name: "" },
+  ]) {
+    runtime.listFrames = () => [top, inner];
+    await assertBlocked(`Electron subframe ${inner.url}`);
+  }
+  delete runtime.listFrames;
 
   // What cannot be checked is not shown, and is not called protected either.
   const sendCdp = runtime.sendCdp;
@@ -2327,4 +2361,575 @@ test("Live View drops the picture when the page changes while it is being taken"
   const resumed = await source.capture();
   assert.ok(resumed.data);
   assert.notEqual(resumed.data, "denied-page");
+});
+
+const BANK = "https://portal.bank.example.com";
+/** Each puts a protected site in the first tab, although its address may not say so. */
+const OWNED_PAGES = [
+  ["a blob page", (runtime) => runtime.setCurrentUrl(`blob:${BANK}/1f0c`, "Private title")],
+  [
+    "a blank page a site filled in",
+    (runtime) => {
+      runtime.setCurrentUrl("about:blank", "Private title");
+      runtime.blank.securityOrigin = BANK;
+    },
+  ],
+  [
+    "a blank page nobody can be found for",
+    (runtime) => {
+      runtime.setCurrentUrl("about:blank", "Private title");
+      runtime.blank.securityOrigin = "null";
+      runtime.state.tabs[0].openerId = "gone";
+    },
+  ],
+];
+const EMBEDDED_BANK = [
+  ["by address", `${BANK}/pay`],
+  ["sandboxed", { url: `${BANK}/pay`, securityOrigin: "://" }],
+  ["blank", { url: "about:blank", securityOrigin: BANK }],
+  ["srcdoc", { url: "about:srcdoc", securityOrigin: BANK }],
+  ["blob", { url: `blob:${BANK}/1f0c`, securityOrigin: BANK }],
+];
+const HARMLESS_FRAMES = [
+  "https://ads.example.net/",
+  { url: "https://ads.example.net/box", securityOrigin: "://" },
+  { url: "about:blank", securityOrigin: "://" },
+  { url: "about:srcdoc", securityOrigin: "null" },
+  { url: "about:srcdoc", securityOrigin: "https://docs.example.com" },
+  { url: "data:text/html,x", securityOrigin: "://" },
+  "chrome-extension://abc/inline.html",
+  "",
+];
+const hasImage = (res) => res.content.some((part) => part.type === "image");
+
+test("Site permissions follow a page whose address does not name its site", async (t) => {
+  for (const [label, show] of OWNED_PAGES) {
+    const { driver, runtime, sent } = createProtectedPagesFixture(t);
+    show(runtime);
+    for (const args of [
+      { action: "snapshot" },
+      { action: "screenshot" },
+      { action: "snapshot", screenshot: true },
+      { action: "click", x: 1, y: 1 },
+    ]) {
+      const res = await driver.call("computer_browser", args);
+      assert.equal(res.structuredContent.decision, "refused_locally", `${args.action} on ${label}`);
+      assert.equal(hasImage(res), false);
+      assert.doesNotMatch(JSON.stringify(res), /bank|Private title|Hello docs/, `${args.action} on ${label}`);
+    }
+    assert.equal(sent.some(({ method }) => method === "Page.captureScreenshot"), false, label);
+    const list = await driver.call("computer_browser", { action: "tabs" });
+    assert.equal(list.structuredContent.tabs[0].title, "[Protected tab]", label);
+    assert.doesNotMatch(JSON.stringify(list), /bank|Private title/, label);
+    assert.deepEqual(await driver.createLiveViewSource().capture(), { protected: true }, label);
+  }
+});
+
+test("Blank tabs and pages a site made still work", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  const source = driver.createLiveViewSource();
+  for (const [url, securityOrigin] of [
+    ["about:blank", "://"],
+    ["about:blank", "https://docs.example.com"],
+    ["blob:https://docs.example.com/1f0c", ""],
+  ]) {
+    runtime.setCurrentUrl(url, "Receipt");
+    runtime.blank.securityOrigin = securityOrigin;
+    const shot = await driver.call("computer_browser", { action: "screenshot" });
+    assert.equal(hasImage(shot), true, url);
+    assert.equal(shot.structuredContent.origin, "", "the backend judges these by address");
+    const snapshot = await driver.call("computer_browser", { action: "snapshot" });
+    assert.equal(snapshot.structuredContent.text, "Hello docs page");
+    assert.equal(snapshot.structuredContent.tabs[0].title, "Receipt");
+    assert.ok((await source.capture()).data, url);
+  }
+});
+
+test("A screenshot leaves out pages that embed a blocked site", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t);
+  const source = driver.createLiveViewSource();
+  for (const [label, frame] of EMBEDDED_BANK) {
+    runtime.frames.length = 0;
+    runtime.frames.push(...HARMLESS_FRAMES, frame);
+    sent.length = 0;
+    const shot = await driver.call("computer_browser", { action: "screenshot" });
+    assert.equal(shot.structuredContent.decision, "refused_locally", label);
+    assert.doesNotMatch(JSON.stringify(shot), /bank/, label);
+    // The page's own text has nothing of the frame in it.
+    for (const args of [{ action: "snapshot" }, { action: "click", x: 1, y: 1 }]) {
+      const res = await driver.call("computer_browser", { ...args, screenshot: true });
+      assert.equal(res.isError, false, label);
+      assert.equal(hasImage(res), false, label);
+      assert.match(res.content[0].text, /No screenshot/);
+    }
+    assert.equal(sent.some(({ method }) => method === "Page.captureScreenshot"), false, label);
+    assert.deepEqual(await source.capture(), { protected: true }, label);
+  }
+  runtime.frames.length = 0;
+  runtime.frames.push(...HARMLESS_FRAMES);
+  assert.equal(hasImage(await driver.call("computer_browser", { action: "screenshot" })), true);
+  assert.equal(hasImage(await driver.call("computer_browser", { action: "snapshot", screenshot: true })), true);
+  await source.capture();
+  assert.ok((await source.capture()).data);
+});
+
+test("A blocked site nested in another site's process is found", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  runtime.state.tabs.push({
+    targetId: "oopif",
+    type: "iframe",
+    url: "https://www.example.com/",
+    parentFrameId: "tab-1",
+  });
+  const inner = { id: "inner", url: "about:blank", securityOrigin: "https://docs.example.com" };
+  runtime.frameTrees.set("sess-oopif", {
+    frame: { id: "oopif", url: "https://www.example.com/", securityOrigin: "https://www.example.com" },
+    childFrames: [{ frame: inner }],
+  });
+  const shot = () => driver.call("computer_browser", { action: "screenshot" });
+  assert.equal(hasImage(await shot()), true);
+  inner.securityOrigin = BANK;
+  assert.equal((await shot()).structuredContent.decision, "refused_locally");
+
+  // A frame that crashed shows nothing. One that does not answer might.
+  const sendCdp = runtime.sendCdp;
+  let failure = "Target crashed";
+  runtime.sendCdp = async (method, params, opts) => {
+    if (method === "Page.getFrameTree" && opts?.sessionId === "sess-oopif") throw new Error(failure);
+    return sendCdp(method, params, opts);
+  };
+  assert.equal(hasImage(await shot()), true);
+  failure = "The page did not respond in time.";
+  assert.equal((await shot()).isError, true);
+});
+
+test("Nothing is returned when the tab changes while it is being read", async (t) => {
+  const bankPage = { frame: { id: "tab-1", url: `${BANK}/`, securityOrigin: BANK } };
+  const bankFrame = { frame: { id: "ad", parentId: "tab-1", url: "about:blank", securityOrigin: BANK } };
+  const docs = "https://docs.example.com/guide";
+  for (const [label, during, onlyPictures] of [
+    ["the tab moves on", (runtime) => runtime.setCurrentUrl(`${BANK}/`)],
+    ["the tab goes there and back", (runtime) => runtime.emitEvent("Page.frameNavigated", bankPage)],
+    ["a frame goes there and back", (runtime) => runtime.emitEvent("Page.frameNavigated", bankFrame), true],
+    [
+      "a frame in another process goes there and back",
+      (runtime) =>
+        runtime.emitEvent("Target.targetInfoChanged", {
+          targetInfo: { targetId: "x", type: "iframe", url: `${BANK}/`, parentFrameId: "tab-1" },
+        }, ""),
+      true,
+    ],
+    [
+      "a frame in the Electron browser goes there and back",
+      (runtime) =>
+        runtime.emitEvent("Ditto.frameNavigated", { targetId: "tab-1", frame: bankFrame.frame }, ""),
+      true,
+    ],
+  ]) {
+    const { driver, runtime } = createProtectedPagesFixture(t);
+    const sendCdp = runtime.sendCdp;
+    runtime.sendCdp = async (method, ...rest) => {
+      const result = await sendCdp(method, ...rest);
+      if (/captureScreenshot|getFullAXTree/.test(method)) during(runtime);
+      return result;
+    };
+    const shot = await driver.call("computer_browser", { action: "screenshot" });
+    assert.equal(shot.structuredContent.decision, "refused_locally", label);
+    assert.doesNotMatch(JSON.stringify(shot), /bank/);
+    runtime.setCurrentUrl(docs);
+    const snapshot = await driver.call("computer_browser", { action: "snapshot" });
+    assert.equal(snapshot.isError, !onlyPictures, label);
+    assert.equal(/bank/.test(JSON.stringify(snapshot)), false, label);
+  }
+
+  // One change is not held against the page: the picture is taken again.
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  const sendCdp = runtime.sendCdp;
+  let shots = 0;
+  runtime.sendCdp = async (method, ...rest) => {
+    const result = await sendCdp(method, ...rest);
+    if (method === "Page.captureScreenshot" && ++shots === 1) runtime.emitEvent("Page.frameNavigated", bankFrame);
+    return result;
+  };
+  assert.equal(hasImage(await driver.call("computer_browser", { action: "screenshot" })), true);
+  assert.equal(shots, 2);
+});
+
+test("Back and Forward do not name a protected page", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t, {
+    permissions: { "blocked.example.org": "deny", "ask.example.org": "ask" },
+  });
+  const navigated = () => sent.some(({ method }) => method === "Page.navigateToHistoryEntry");
+  const sendCdp = runtime.sendCdp;
+  let history = [];
+  runtime.sendCdp = async (method, ...rest) =>
+    method === "Page.getNavigationHistory"
+      ? { currentIndex: 1, entries: history.map((url, id) => ({ id, url })) }
+      : sendCdp(method, ...rest);
+  for (const url of [...BLOCKED_SITES, `blob:${BANK}/1f0c`, "chrome://password-manager/"]) {
+    history = [url, "https://docs.example.com/guide", url];
+    for (const tool of ["browser_back", "browser_forward"]) {
+      const res = await driver.call(tool, {});
+      assert.equal(res.structuredContent.decision, "refused_locally", url);
+      assert.doesNotMatch(JSON.stringify(res), /bank|blocked\.example|password-manager/, url);
+    }
+  }
+  for (const [site, code] of [
+    ["https://blocked.example.org/", "site_permission_denied"],
+    ["https://ask.example.org/", "site_permission_approval_required"],
+  ]) {
+    history = [site, "https://docs.example.com/guide", site];
+    for (const tool of ["browser_back", "browser_forward"])
+      assert.equal((await driver.call(tool, {})).structuredContent.code, code, `${tool} ${site}`);
+  }
+  assert.equal(navigated(), false);
+  history = ["https://docs.example.com/first", "https://docs.example.com/guide"];
+  assert.equal((await driver.call("browser_back", {})).isError, false);
+  assert.equal(navigated(), true);
+});
+
+test("Live View drops pictures taken while a blocked site was embedded", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t, { livePaintHoldMs: 80 });
+  const source = driver.createLiveViewSource();
+  const waited = () => new Promise((resolve) => setTimeout(resolve, 100));
+  const screencast = (data) => runtime.emitEvent("Page.screencastFrame", { data, sessionId: 1, metadata: {} });
+  assert.ok((await source.capture()).data);
+
+  const frame = { id: "pay", parentId: "tab-1", url: `${BANK}/pay`, securityOrigin: BANK };
+  const target = { targetId: "pay", type: "iframe", url: `${BANK}/pay`, parentFrameId: "tab-1" };
+  for (const [label, appear] of [
+    ["same process", () => runtime.emitEvent("Page.frameNavigated", { frame })],
+    ["other process", () => runtime.emitEvent("Target.targetInfoChanged", { targetInfo: target }, "")],
+    ["Electron", () => runtime.emitEvent("Ditto.frameNavigated", { targetId: "tab-1", frame }, "")],
+  ]) {
+    // It came and went between two pictures, and only the screencast saw it.
+    appear();
+    screencast("with-bank");
+    sent.length = 0;
+    assert.equal(await source.capture(), null, label);
+    assert.equal(sent.some(({ method }) => method === "Page.captureScreenshot"), false, label);
+    await waited();
+    const next = await source.capture();
+    assert.ok(next.data, label);
+    assert.notEqual(next.data, "with-bank", label);
+  }
+
+  // It was there for a check, then only the frame went away.
+  runtime.frames.push(frame);
+  assert.deepEqual(await source.capture(), { protected: true });
+  await waited();
+  runtime.frames.length = 0;
+  screencast("with-bank");
+  assert.equal(await source.capture(), null, "the wait starts when the frame is gone");
+  await waited();
+  const back = await source.capture();
+  assert.ok(back.data);
+  assert.notEqual(back.data, "with-bank");
+
+  // Other tabs, and frames nobody blocked, do not interrupt the view.
+  screencast("ordinary");
+  runtime.emitEvent("Target.targetInfoChanged", { targetInfo: { ...target, url: "https://ads.example.net/" } }, "");
+  runtime.emitEvent("Ditto.frameNavigated", { targetId: "tab-9", frame }, "");
+  assert.equal((await source.capture()).data, "ordinary");
+  await source.stop();
+});
+
+test("The agent cannot use an embedded site the person blocked", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t);
+  const acts = [
+    { action: "click", x: 5, y: 5 },
+    { action: "type", text: "hello" },
+    { action: "press", key: "Enter" },
+  ];
+  const inputs = () => sent.filter(({ method }) => method.startsWith("Input."));
+  const assertRefused = async (label) => {
+    for (const args of acts) {
+      sent.length = 0;
+      const res = await driver.call("computer_browser", args);
+      assert.equal(res.structuredContent.decision, "refused_locally", `${args.action} ${label}`);
+      assert.doesNotMatch(JSON.stringify(res), /bank/);
+      assert.deepEqual(inputs(), [], `${args.action} ${label}`);
+    }
+  };
+  // child-0 is an ad, child-1 a shop that embeds the bank.
+  runtime.frames.push(
+    "https://ads.example.net/",
+    "https://shop.example.net/",
+    { id: "inner", parentId: "child-1", url: `${BANK}/pay` },
+  );
+  for (const id of ["inner", "child-1", "nobody-knows"]) {
+    runtime.aimedFrame.id = id;
+    await assertRefused(id);
+  }
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, ...rest) => {
+    if (method === "DOM.describeNode") throw new Error("The page did not respond in time.");
+    return sendCdp(method, ...rest);
+  };
+  await assertRefused("no answer");
+  runtime.sendCdp = sendCdp;
+
+  for (const id of ["child-0", ""]) {
+    runtime.aimedFrame.id = id;
+    for (const args of acts)
+      assert.equal((await driver.call("computer_browser", args)).isError, false, `${args.action} ${id}`);
+  }
+
+  // The page has a focused element of its own, but the keyboard is in the blocked frame.
+  runtime.aimedFrame.hasFocus = true;
+  sent.length = 0;
+  const press = await driver.call("computer_browser", { action: "press", key: "a" });
+  assert.equal(press.structuredContent.decision, "refused_locally");
+  assert.deepEqual(inputs(), []);
+
+  // A person in control is not the agent.
+  runtime.aimedFrame.id = "inner";
+  driver.setHumanControl(true);
+  const person = await driver.call(
+    "computer_browser_human_input",
+    { action: "click", x: 5, y: 5 },
+    { verifiedHumanInput: true, controlState: "human" },
+  );
+  assert.equal(person.isError, false, person.content?.[0]?.text);
+});
+
+test("A page the browser does not confirm is never treated as the last known one", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-upload-")), "a.txt");
+  fs.writeFileSync(file, "x");
+  let attached = false;
+  let failing = false;
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, ...rest) => {
+    if (method === "DOM.setFileInputFiles") attached = true;
+    if (failing && method === "Target.getTargetInfo") throw new Error("The page did not respond in time.");
+    const result = await sendCdp(method, ...rest);
+    if (/getFullAXTree|captureScreenshot/.test(method)) failing = true;
+    return result;
+  };
+  driver.onApproveUpload = async () => (failing = true);
+  for (const args of [
+    { action: "snapshot" },
+    { action: "screenshot" },
+    { action: "upload_files", files: [file], x: 5, y: 5 },
+  ]) {
+    failing = false;
+    const res = await driver.call("computer_browser", args);
+    assert.equal(res.isError, true, args.action);
+    assert.equal(hasImage(res), false);
+    assert.doesNotMatch(JSON.stringify(res), /Hello docs/);
+  }
+  assert.equal(attached, false);
+  failing = true;
+  await assert.rejects(driver.inspectTarget("computer_browser", { action: "click", x: 1, y: 1 }));
+  // The agent can still leave a tab that does not answer.
+  const away = await driver.inspectTarget("computer_browser", { action: "open", url: "https://docs.example.com/" });
+  assert.equal(away.url, "about:protected");
+});
+
+test("The backend is told a page's address and nothing about a protected page", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t, { permissions: { "ask.example.org": "ask" } });
+  const told = async (args = { action: "click", x: 1, y: 1 }) => {
+    const { url, origin, title, elementLabel } = await driver.inspectTarget("computer_browser", args);
+    return [url, origin, title, elementLabel];
+  };
+  const show = (url, securityOrigin = "") => {
+    runtime.setCurrentUrl(url, "Title");
+    runtime.blank.securityOrigin = securityOrigin;
+  };
+  show("https://docs.example.com/guide");
+  assert.deepEqual(await told(), ["https://docs.example.com/guide", "https://docs.example.com", "Title", "Continue"]);
+  show("https://ask.example.org/");
+  assert.deepEqual(await told(), ["https://ask.example.org/", "https://ask.example.org", "Title", "Continue"]);
+  // The owner is only used on this Mac: it must not make a page look like an ordinary site.
+  show("blob:https://docs.example.com/1f0c");
+  assert.deepEqual(await told(), ["blob:https://docs.example.com/1f0c", "", "Title", ""]);
+  show("about:blank", "https://docs.example.com");
+  assert.deepEqual(await told(), ["about:blank", "", "Title", ""]);
+
+  const nothing = ["about:protected", "", "", ""];
+  for (const [url, owner] of [[`${BANK}/accounts`], [`blob:${BANK}/1f0c`], ["about:blank", BANK]]) {
+    show(url, owner);
+    for (const args of [undefined, { action: "open", url: "https://docs.example.com/" }, { action: "tabs" }]) {
+      sent.length = 0;
+      assert.deepEqual(await told(args), nothing, url);
+      assert.equal(sent.some(({ method }) => method === "Runtime.evaluate"), false, "none of its code runs");
+    }
+  }
+
+  // An approval for a site does not carry over to a blob page it made.
+  show("blob:https://docs.example.com/1f0c");
+  const moved = await driver.call(
+    "computer_browser",
+    { action: "snapshot" },
+    { expectedOrigin: "https://docs.example.com" },
+  );
+  assert.equal(moved.structuredContent.code, "origin_changed");
+});
+
+test("A tab without an address yet is checked like a blank one", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  runtime.setCurrentUrl("about:blank", "Private title");
+  runtime.blank.securityOrigin = BANK;
+  runtime.state.tabs[0].url = "";
+  const list = await driver.call("computer_browser", { action: "tabs" });
+  assert.equal(list.structuredContent.tabs[0].title, "[Protected tab]");
+  assert.equal((await driver.call("computer_browser", { action: "screenshot" })).isError, true);
+});
+
+test("Dialogs of a protected tab are left for the person, and nothing waits for them", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t);
+  const answers = () => sent.filter(({ method }) => method === "Page.handleJavaScriptDialog").length;
+  const opens = (type, sessionId = "sess-tab-1") =>
+    runtime.emitEvent("Page.javascriptDialogOpening", { type, message: "Private", url: BANK }, sessionId);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
+
+  // Open before the call.
+  runtime.setCurrentUrl(`${BANK}/accounts`);
+  opens("confirm");
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
+  const snapshot = await driver.call("computer_browser", { action: "snapshot" });
+  assert.equal(snapshot.structuredContent.decision, "refused_locally");
+  const away = await driver.call("computer_browser", { action: "open", url: "https://docs.example.com/" });
+  assert.match(away.content[0].text, /waiting for the person/);
+  assert.equal(sent.some(({ method }) => method === "Page.navigate"), false);
+
+  // On a protected tab in the background, while another one is in use.
+  runtime.state.tabs.push({ targetId: "tab-2", type: "page", url: "https://docs.example.com/", title: "Docs" });
+  const other = await driver.call("computer_browser", { action: "tabs", tab_action: "switch", tab_index: 1 });
+  assert.equal(other.isError, false, other.content[0].text);
+  driver._activeDriveCount = 1;
+  opens("alert");
+  await settle();
+  driver._activeDriveCount = 0;
+  assert.equal(answers(), 0);
+  const list = await driver.call("computer_browser", { action: "tabs" });
+  assert.doesNotMatch(JSON.stringify([snapshot, away, other, list]), /Private|"dialogs"|bank/);
+
+  // The agent's own navigation ends there, and the page then asks something.
+  runtime.emitEvent("Page.javascriptDialogClosed", {});
+  driver.activeTargetId = "tab-1";
+  runtime.setCurrentUrl("https://docs.example.com/guide");
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, ...rest) => {
+    if (method === "Runtime.evaluate" && runtime.state.currentUrl.startsWith(BANK)) return new Promise(() => {});
+    const result = await sendCdp(method, ...rest);
+    if (method === "Page.navigate") {
+      runtime.setCurrentUrl(`${BANK}/accounts`);
+      setTimeout(() => opens("alert"), 20);
+    }
+    return result;
+  };
+  const landed = await driver.call("computer_browser", { action: "open", url: "https://docs.example.com/next" });
+  assert.equal(landed.structuredContent.protected, true);
+  assert.equal(answers(), 0);
+});
+
+test("A blank tab is hidden when a page that is not a website wrote it", async (t) => {
+  for (const [label, prepare, isHidden] of [
+    ["file", (runtime) => (runtime.blank.securityOrigin = "file://"), true],
+    ["opener seen only as the tab appeared", (runtime) => {
+      const targetInfo = { targetId: "tab-1", type: "page", url: "about:blank", openerId: "gone" };
+      runtime.emitEvent("Target.targetCreated", { targetInfo }, "");
+    }, true],
+    ["ordinary", () => {}, false],
+  ]) {
+    const { driver, runtime } = createProtectedPagesFixture(t);
+    await driver._listPageTargets();
+    runtime.setCurrentUrl("about:blank", "Private title");
+    prepare(runtime);
+    const shot = await driver.call("computer_browser", { action: "screenshot" });
+    assert.equal(shot.isError, isHidden, label);
+    const { tabs } = (await driver.call("computer_browser", { action: "tabs" })).structuredContent;
+    assert.equal(tabs[0].protected === true, isHidden, label);
+  }
+});
+
+test("Openers are watched once per connection, and calls that start together all know the earlier tabs", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  const sendCdp = runtime.sendCdp;
+  let lists = 0;
+  runtime.sendCdp = async (method, ...rest) => {
+    if (method === "Target.setDiscoverTargets") {
+      lists += 1;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return sendCdp(method, ...rest);
+  };
+  await Promise.all(
+    [1, 2].map(async () => {
+      await driver._watchOpeners();
+      assert.equal(driver.earlierTabs.has("tab-1"), true);
+    }),
+  );
+  // Chrome was started again.
+  runtime.cdp = {};
+  await driver._listPageTargets();
+  const { targetId } = await runtime.sendCdp("Target.createTarget", { url: "about:blank" });
+  await driver._listPageTargets();
+  assert.equal(driver.earlierTabs.has(targetId), false, "a tab opened since then is not an earlier one");
+  assert.equal(lists, 2);
+
+  // A failed start is tried again.
+  runtime.cdp = {};
+  const working = runtime.sendCdp;
+  runtime.sendCdp = async () => {
+    throw new Error("The page did not respond in time.");
+  };
+  await assert.rejects(driver._listPageTargets());
+  runtime.sendCdp = working;
+  assert.equal((await driver._listPageTargets()).length, 2);
+});
+
+test("A passing error does not leave a frame attached twice", async (t) => {
+  const { driver, runtime, sent } = createProtectedPagesFixture(t);
+  runtime.state.tabs.push({ targetId: "oopif", type: "iframe", url: "https://shop.example.com/", parentFrameId: "tab-1" });
+  runtime.frameTrees.set("sess-oopif", { frame: { id: "oopif", url: "https://shop.example.com/" } });
+  const sendCdp = runtime.sendCdp;
+  let failing = true;
+  runtime.sendCdp = async (method, params, opts) => {
+    if (failing && method === "Page.getFrameTree" && opts?.sessionId === "sess-oopif")
+      throw new Error("The page did not respond in time.");
+    return sendCdp(method, params, opts);
+  };
+  const attached = () => sent.filter(({ method, params }) => method === "Target.attachToTarget" && params.targetId === "oopif").length;
+  assert.equal((await driver.call("computer_browser", { action: "screenshot" })).isError, true);
+  failing = false;
+  assert.equal(hasImage(await driver.call("computer_browser", { action: "screenshot" })), true);
+  assert.equal(attached(), 1);
+});
+
+test("A frame element that has not loaded yet gets no input beside a blocked site", async (t) => {
+  for (const nodeName of ["IFRAME", "OBJECT", "EMBED"]) {
+    const { driver, runtime } = createProtectedPagesFixture(t);
+    runtime.frames.push(`${BANK}/pay`);
+    const sendCdp = runtime.sendCdp;
+    runtime.sendCdp = async (method, ...rest) =>
+      method === "DOM.describeNode" ? { node: { nodeName } } : sendCdp(method, ...rest);
+    const res = await driver.call("computer_browser", { action: "click", x: 5, y: 5 });
+    assert.equal(res.structuredContent.decision, "refused_locally", nodeName);
+  }
+});
+
+test("A blank tab with a dialog open does not hold up the tab list", async (t) => {
+  const { driver, runtime } = createProtectedPagesFixture(t);
+  await driver._ensureSession("tab-1");
+  runtime.setCurrentUrl("about:blank", "Private title");
+  const sendCdp = runtime.sendCdp;
+  let limit = 0;
+  runtime.sendCdp = async (method, params, opts) => {
+    if (method !== "Page.getFrameTree") return sendCdp(method, params, opts);
+    limit = opts.timeoutMs || Infinity;
+    return new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), 20));
+  };
+  // Open since before Ditto attached, so no event told of it.
+  const before = await driver.call("computer_browser", { action: "tabs" });
+  assert.equal(before.structuredContent.tabs[0].title, "");
+  assert.ok(limit <= 2_000);
+  limit = 0;
+  runtime.emitEvent("Page.javascriptDialogOpening", { type: "alert", message: "Private", url: "about:blank" });
+  const list = await driver.call("computer_browser", { action: "tabs" });
+  assert.equal(list.structuredContent.tabs[0].title, "[Protected tab]");
+  assert.equal(limit, 0, "the page was not asked");
 });

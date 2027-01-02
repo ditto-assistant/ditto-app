@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { withoutBlobPrefix } = require("./browser-page-site.cjs");
 
 const POLICY_FILENAME = "computer-local-policy.json";
 const LOG_FILENAME = "computer-actions.jsonl";
@@ -182,7 +183,7 @@ function extractUrlScheme(raw) {
 function extractHostname(raw) {
   if (typeof raw !== "string" || !raw.trim()) return "";
   try {
-    const trimmed = raw.trim();
+    const trimmed = withoutBlobPrefix(raw);
     const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
       ? trimmed
       : `https://${trimmed}`;
@@ -548,6 +549,7 @@ class ComputerLocalPolicy {
    * - Built-in denied browser schemes (`chrome://`, `chrome-extension://`, `file://`, `javascript:`, etc.)
    * - User-configured denied origins (exact host or subdomain match)
    * - Verified real CDP origin on non-navigation act calls
+   * `target.owner` is the site a page belongs to when its address names none.
    */
   evaluateBrowser(toolName, args = {}, target = {}, options = {}) {
     if (this.state.localStopped) {
@@ -564,7 +566,7 @@ class ComputerLocalPolicy {
       ? [target?.destinationUrl]
       : isTabMeta
         ? [target?.destinationUrl]
-        : [target?.url, target?.origin, target?.destinationUrl];
+        : [target?.url, target?.origin, target?.owner, target?.destinationUrl];
     const urlsToCheck = rawCandidates.filter(
       (v) => typeof v === "string" && v.trim().length > 0,
     );

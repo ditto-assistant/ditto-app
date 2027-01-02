@@ -17,6 +17,7 @@ const {
   validateAppModeUrl,
 } = require("./browser-runtime.cjs");
 const { BrowserExtensionManager } = require("./browser-extension-manager.cjs");
+const { FRAME_NAVIGATED_EVENT, pageSite } = require("./browser-page-site.cjs");
 const {
   attachChromeExtensionsToSession,
   attachChromeWebStoreToSession,
@@ -37,6 +38,8 @@ const INITIAL_LOAD_TIMEOUT_MS = 15_000;
  * or gone would otherwise hold the browser driver's queue forever.
  */
 const DEFAULT_CDP_TIMEOUT_MS = 30_000;
+/** For questions to single frames. One that hangs must not hold up the page around it. */
+const FRAME_TIMEOUT_MS = 2_000;
 const CDP_TIMEOUT_MS_BY_METHOD = Object.freeze({
   "Page.captureScreenshot": 10_000,
   "Page.navigate": 60_000,
@@ -99,11 +102,13 @@ const DEFAULT_ALLOWED_CDP_METHODS = Object.freeze(
     "DOM.focus",
     "DOM.getBoxModel",
     "DOM.getDocument",
+    "DOM.getNodeForLocation",
     "DOM.querySelector",
     "DOM.querySelectorAll",
     "DOM.resolveNode",
     "DOM.setFileInputFiles",
     "Emulation.setDeviceMetricsOverride",
+    "Emulation.setFocusEmulationEnabled",
     "Emulation.setUserAgentOverride",
     "Input.dispatchKeyEvent",
     "Input.dispatchMouseEvent",
@@ -812,13 +817,14 @@ class ElectronBrowserRuntime {
           return;
         }
         let needsConfirm = false;
+        let ruleUrl = downloadUrl;
         if (
           this.browserSettings &&
           typeof this.browserSettings.checkPermission === "function"
         ) {
-          const decision = downloadUrl
-            ? this.browserSettings.checkPermission(downloadUrl, "downloads")
-            : "deny";
+          const rule = this._downloadRule(downloadUrl, sourceContents);
+          const { decision } = rule;
+          ruleUrl = rule.url;
           if (decision === "deny") {
             try {
               item.cancel?.();
@@ -884,7 +890,7 @@ class ElectronBrowserRuntime {
           void Promise.resolve()
             .then(() =>
               this.confirmDownload({
-                url: downloadUrl,
+                url: ruleUrl,
                 filename: rawFilename,
               }),
             )
@@ -1429,6 +1435,16 @@ class ElectronBrowserRuntime {
           event.preventDefault?.();
         }
       });
+      // CDP reports nothing here about frames in other processes.
+      wc.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame, processId, routingId) => {
+        if (isMainFrame || !this.targets.has(targetId)) return;
+        const frame = this._listFrames(wc).find(
+          (item) => item.processId === processId && item.routingId === routingId,
+        );
+        // A frame that is already gone still counts by its address.
+        const securityOrigin = frame?.securityOrigin || "";
+        this._emitCdpEvent(FRAME_NAVIGATED_EVENT, { targetId, frame: { url, securityOrigin } }, "");
+      });
       wc.on("did-navigate", notifyTabChange);
       wc.on("did-navigate-in-page", notifyTabChange);
       wc.on("page-title-updated", notifyTabChange);
@@ -1534,7 +1550,12 @@ class ElectronBrowserRuntime {
   }
 
   /** Sends one debugger command that always settles: result, timeout, crash or closed tab. */
-  async _sendDebuggerCommand(entry, method, params, timeoutMs) {
+  _sendDebuggerCommand(entry, method, params, timeoutMs) {
+    return this._withTimeout(entry, [method, params], timeoutMs);
+  }
+
+  async _withTimeout(entry, command, timeoutMs) {
+    const [method] = command;
     let timer;
     let rejectPending;
     const interrupted = new Promise((_, reject) => {
@@ -1547,7 +1568,7 @@ class ElectronBrowserRuntime {
     entry.pendingRejects.add(rejectPending);
     try {
       return await Promise.race([
-        entry.webContents.debugger.sendCommand(method, params),
+        entry.webContents.debugger.sendCommand(...command),
         interrupted,
       ]);
     } finally {
@@ -1584,7 +1605,11 @@ class ElectronBrowserRuntime {
     }
     entry.debuggerAttached = true;
 
-    entry.messageHandler = (_event, method, params) => {
+    entry.followsFrames = false;
+    entry.followingFrames = new Set();
+    entry.frameTargets = new Map(); // sessionId of a frame in its own process -> ID of the frame around it
+    entry.messageHandler = (_event, method, params, frameSessionId) => {
+      if (this._handleFrameMessage(entry, method, params, frameSessionId)) return;
       // Relay events to every session attached to this target (plus empty sessionId fallback).
       let matched = false;
       for (const [sessionId, mappedTargetId] of this.sessions.entries()) {
@@ -1780,10 +1805,147 @@ class ElectronBrowserRuntime {
     return this.launch({ ...this.lastLaunchOptions, ...options });
   }
 
-  /** URLs of every frame inside a tab, including frames in other processes. */
-  listSubframeUrls(targetId) {
-    const main = this.targets.get(targetId)?.webContents?.mainFrame;
-    return (main?.framesInSubtree || []).filter((frame) => frame !== main).map((frame) => frame.url);
+  /**
+   * The page in a tab, then every frame inside it, including frames in other
+   * processes. CDP reports an opaque origin for some frames that Electron
+   * itself can attribute, so this is the better source.
+   */
+  listFrames(targetId) {
+    return this._listFrames(this.targets.get(targetId)?.webContents);
+  }
+
+  _listFrames(webContents) {
+    const listed = [];
+    const add = (frame) => {
+      listed.push({
+        url: String(frame.url || ""),
+        name: String(frame.name || ""),
+        securityOrigin: String(frame.origin || ""),
+        processId: frame.processId,
+        routingId: frame.routingId,
+      });
+      for (const inner of frame.frames || []) add(inner);
+    };
+    if (webContents?.mainFrame) add(webContents.mainFrame);
+    return listed;
+  }
+
+  /**
+   * The frame tree of each process that draws part of a tab, with the IDs that
+   * CDP uses for frames. `listFrames` knows better which site a frame belongs
+   * to, but not its ID.
+   */
+  async readFrameTrees(targetId) {
+    const entry = this.targets.get(targetId);
+    if (!entry) throw new Error("This browser tab was closed.");
+    await this._ensureDebuggerAttached(entry);
+    if (!entry.followsFrames) {
+      entry.followsFrames = true;
+      this._followFrames(entry);
+    }
+    // A frame can bring frames of its own.
+    while (entry.followingFrames.size > 0) await Promise.all(entry.followingFrames);
+    const read = async (sessionId, parentId) => {
+      try {
+        const { frameTree } = await this._sendToFrame(entry, sessionId, "Page.getFrameTree");
+        return { frameTree, parentId, sessionId };
+      } catch (err) {
+        if (!sessionId || !/session with given id not found/i.test(err.message)) throw err;
+        entry.frameTargets.delete(sessionId); // It went away with the frame around it.
+        return null;
+      }
+    };
+    const trees = await Promise.all([
+      read("", ""),
+      ...[...entry.frameTargets].map(([sessionId, parentId]) => read(sessionId, parentId)),
+    ]);
+    return trees.filter(Boolean);
+  }
+
+  /** Makes a frame's process answer as if its window were in front. */
+  async emulateFocusInFrame(targetId, { sessionId }, enabled) {
+    const entry = this.targets.get(targetId);
+    if (!entry) throw new Error("This browser tab was closed.");
+    await this._sendToFrame(entry, sessionId, "Emulation.setFocusEmulationEnabled", { enabled });
+  }
+
+  /** Runs a script in a frame from `readFrameTrees`, apart from the page's own scripts. */
+  async evaluateInFrame(targetId, { id, sessionId }, expression) {
+    const entry = this.targets.get(targetId);
+    if (!entry) throw new Error("This browser tab was closed.");
+    const world = await this._sendToFrame(entry, sessionId, "Page.createIsolatedWorld", {
+      frameId: id,
+      worldName: "ditto-policy-probe",
+    });
+    const { result } = await this._sendToFrame(entry, sessionId, "Runtime.evaluate", {
+      expression,
+      contextId: world.executionContextId,
+      returnByValue: true,
+    });
+    return result.value;
+  }
+
+  _sendToFrame(entry, sessionId, method, params = {}) {
+    const command = [method, params, ...(sessionId ? [sessionId] : [])];
+    return this._withTimeout(entry, command, this.cdpTimeoutMs || FRAME_TIMEOUT_MS);
+  }
+
+  _followFrames(entry, sessionId = "") {
+    const filter = [{ type: "iframe", exclude: false }];
+    const params = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter };
+    const following = this._sendToFrame(entry, sessionId, "Target.setAutoAttach", params)
+      .catch(() => {
+        // Ask again next time. Until then the frames may not all be known.
+        if (!sessionId) entry.followsFrames = false;
+      })
+      .then(() => entry.followingFrames.delete(following));
+    entry.followingFrames.add(following);
+  }
+
+  /** True for messages about, or from, a frame in its own process. They are not the tab's. */
+  _handleFrameMessage(entry, method, params, frameSessionId) {
+    if (method === "Target.attachedToTarget") {
+      if (params.targetInfo?.type === "iframe") {
+        entry.frameTargets.set(params.sessionId, params.targetInfo.parentFrameId || "");
+        this._followFrames(entry, params.sessionId);
+      }
+      return true;
+    }
+    if (method === "Target.detachedFromTarget") return entry.frameTargets.delete(params.sessionId) || true;
+    return Boolean(frameSessionId);
+  }
+
+  /**
+   * Which download rule applies, and the address to name when asking. A data:
+   * file names no site, and Electron reports the tab it came from but not the
+   * frame. The page's site counts then, unless a frame in it has a stricter rule
+   * of its own. When not even the page is known, such as a popup that closed
+   * right away, no site's stricter rule may be passed over: the person decides.
+   */
+  _downloadRule(url, sourceContents) {
+    if (!url) return { decision: "deny", url };
+    const settings = this.browserSettings;
+    const check = (address) => settings.checkPermission(address, "downloads");
+    if (pageSite({ url })) return { decision: check(url), url };
+    const strictness = { allow: 0, ask: 1, deny: 2 };
+    let sites = [];
+    try {
+      sites = this._listFrames(sourceContents).map(pageSite);
+    } catch {
+      // The tab is already gone.
+    }
+    const [page = "", ...embedded] = sites;
+    const strictestOf = (addresses, first) =>
+      addresses.reduce((found, next) => (strictness[check(next)] > strictness[check(found)] ? next : found), first);
+    const ruled = embedded.filter(
+      (site) => site && settings.resolveSitePermissions?.(site).matchedPattern !== "default",
+    );
+    const strictest = strictestOf(ruled, page || url);
+    const decision = check(strictest);
+    const passesOver = (rule) => strictness[rule.downloads] > strictness[decision];
+    if (!page && decision === "allow" && (settings.getSettings?.().sitePermissions || []).some(passesOver))
+      return { decision: "ask", url };
+    return { decision, url: strictest };
   }
 
   _targetInfo(entry) {
@@ -1797,6 +1959,7 @@ class ElectronBrowserRuntime {
       url: url || "about:blank",
       attached: entry.debuggerAttached,
       canAccessOpener: false,
+      ...(entry.openerTargetId ? { openerId: entry.openerTargetId } : {}),
       browserContextId: this.partition,
     };
   }

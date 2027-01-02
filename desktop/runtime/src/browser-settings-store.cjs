@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { withoutBlobPrefix } = require("./browser-page-site.cjs");
 
 const SETTINGS_FILENAME = "browser-settings.json";
 const MAX_SITE_RULES = 100;
@@ -108,12 +109,12 @@ function normalizeDownloadLocation(raw) {
 
 function extractHostname(urlOrOrigin) {
   if (typeof urlOrOrigin !== "string") return "";
-  const trimmed = urlOrOrigin.trim();
+  const trimmed = withoutBlobPrefix(urlOrOrigin);
   if (!trimmed) return "";
   try {
     const parsed = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
-    return parsed.hostname.toLowerCase();
+    return parsed.hostname.toLowerCase().replace(/\.$/, "");
   } catch {
     return "";
   }

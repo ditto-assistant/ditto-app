@@ -580,7 +580,8 @@ export function registerLocalBrowser(
             let originLabel = "this website"
             if (typeof req?.url === "string" && req.url.trim()) {
               try {
-                originLabel = new URL(req.url.trim()).origin
+                const { origin } = new URL(req.url.trim())
+                if (origin !== "null") originLabel = origin
               } catch {
                 originLabel = "this website"
               }
