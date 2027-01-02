@@ -21870,6 +21870,8 @@
   "This file is empty.": "이 파일은 비어 있습니다.",
   "This file type is not editable": "이 파일 형식은 편집할 수 없습니다.",
   "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT.": "지원되지 않는 파일 형식입니다. PNG, PDF, TXT 등 다른 형식을 선택하세요.",
+  "This file was deleted, or you no longer have access to it.": "이 파일이 삭제되었거나 더 이상 접근할 수 없습니다.",
+  "This file was deleted, or you no longer have access to it or to the chosen Space.": "이 파일이 삭제되었거나, 파일 또는 선택한 스페이스에 더 이상 접근할 수 없습니다.",
   "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it.": "이 파일이 삭제되었거나 더 이상 접근할 수 없습니다. 텍스트를 보관하려면 새 파일로 저장하세요.",
   "This file's content isn't available": "이 파일의 콘텐츠를 사용할 수 없습니다",
   "This folder is empty": "이 폴더는 비어 있습니다.",

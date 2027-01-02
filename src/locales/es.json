@@ -21870,6 +21870,8 @@
   "This file is empty.": "Este archivo está vacío.",
   "This file type is not editable": "Este tipo de archivo no es editable",
   "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT.": "Este tipo de archivo no es compatible. Elige otro tipo, como PNG, PDF o TXT.",
+  "This file was deleted, or you no longer have access to it.": "Este archivo se ha eliminado o ya no tienes acceso a él.",
+  "This file was deleted, or you no longer have access to it or to the chosen Space.": "Este archivo se ha eliminado o ya no tienes acceso a él o al Espacio elegido.",
   "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it.": "Este archivo se ha eliminado o ya no tienes acceso a él. Guarda tu texto como un archivo nuevo para conservarlo.",
   "This file's content isn't available": "El contenido de este archivo no está disponible",
   "This folder is empty": "Esta carpeta está vacía",

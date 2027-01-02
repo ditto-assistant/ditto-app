@@ -26,7 +26,8 @@ vi.mock("@/api/automations", async (importOriginal) => ({
   deleteAutomation: mocks.deleteAutomation,
 }))
 
-import { useDeleteScheduledWorkflow } from "./useRecipes"
+import { useDeleteAutomation } from "./useAutomations"
+import { useDeleteRecipe, useDeleteScheduledWorkflow } from "./useRecipes"
 
 const failed = (status: number) => ({
   err: new DittoBackendError({ status, message: "no", code: "x" }),
@@ -42,12 +43,14 @@ afterEach(() => {
   __resetDeletedRecipes()
 })
 
-function setup() {
+function setup<T = ReturnType<typeof useDeleteScheduledWorkflow>>(
+  hook: () => T = useDeleteScheduledWorkflow as () => T
+) {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   })
   const invalidate = vi.spyOn(client, "invalidateQueries")
-  const { result } = renderHook(() => useDeleteScheduledWorkflow(), {
+  const { result } = renderHook(() => hook(), {
     wrapper: (props) => (
       <QueryClientProvider client={client}>
         {props.children}
@@ -93,6 +96,44 @@ describe("deleting a scheduled workflow", () => {
     expect(mocks.deleteAutomation).not.toHaveBeenCalled()
     expect(mocks.success).not.toHaveBeenCalled()
     expect(mocks.notifyError).toHaveBeenCalledOnce()
+  })
+
+  // DITTO-5435: the question stayed open and asked to try again.
+  it("counts one deleted elsewhere, with its schedule, as deleted", async () => {
+    mocks.deleteRecipe.mockResolvedValue(failed(404))
+    mocks.deleteAutomation.mockResolvedValue(failed(404))
+    const { result, invalidated } = setup()
+    await result.mutate({ automationId: "a1", recipeId: "r1" })
+
+    expect(mocks.success).toHaveBeenCalledWith("Workflow deleted")
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    expect(isRecipeDeleted("workflow-user", "r1")).toBe(true)
+    expect(invalidated()).toContain("recipes")
+  })
+
+  it("counts an unscheduled one deleted elsewhere as deleted", async () => {
+    mocks.deleteRecipe.mockResolvedValue(failed(404))
+    const { result, invalidated } = setup(() => useDeleteRecipe())
+    await result.mutate("r1")
+
+    expect(mocks.success).toHaveBeenCalledWith("Workflow deleted")
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    expect(isRecipeDeleted("workflow-user", "r1")).toBe(true)
+    expect(invalidated()).toContain("recipes")
+
+    mocks.deleteRecipe.mockResolvedValue(failed(403))
+    await expect(result.mutate("r2")).rejects.toBeInstanceOf(DittoBackendError)
+    expect(mocks.notifyError).toHaveBeenCalledOnce()
+  })
+
+  it("counts a schedule removed elsewhere as removed", async () => {
+    mocks.deleteAutomation.mockResolvedValue(failed(404))
+    const { result, invalidated } = setup(() => useDeleteAutomation())
+    await result.mutate("a1")
+
+    expect(mocks.success).toHaveBeenCalledWith("Schedule removed")
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    expect(invalidated()).toContain("automations")
   })
 
   it("deletes a workflow with no recipe by its own id", async () => {

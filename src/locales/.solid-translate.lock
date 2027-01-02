@@ -9306,6 +9306,14 @@
       "hash": "45f02a59e9def7d2",
       "source": "This file type is not editable"
     },
+    "This file was deleted, or you no longer have access to it.": {
+      "hash": "289f2a2385c40da9",
+      "source": "This file was deleted, or you no longer have access to it."
+    },
+    "This file was deleted, or you no longer have access to it or to the chosen Space.": {
+      "hash": "a452fb1d97634506",
+      "source": "This file was deleted, or you no longer have access to it or to the chosen Space."
+    },
     "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it.": {
       "hash": "797797f271dbf78e",
       "source": "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it."

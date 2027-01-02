@@ -617,7 +617,11 @@ export function useDeleteRecipe() {
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
     mutationFn: async (id) => {
       const uid = user()!.uid
-      const res = unwrap(await deleteRecipe(uid, id))
+      const answer = await deleteRecipe(uid, id)
+      // Already deleted somewhere else, which is what was asked for.
+      const res = hasErrorStatus(answer.err, 404)
+        ? { deleted: true }
+        : unwrap(answer)
       // Record the authoritative deletion outside useMutation's post-yield
       // transition so mounted WorkflowCards flip to deleted immediately even
       // while the invalidated ["recipes"] refetch is still in flight.
@@ -661,14 +665,19 @@ export function useDeleteScheduledWorkflow() {
       const uid = user()!.uid
       if (recipeId) {
         const res = await deleteRecipe(uid, recipeId)
-        // Its recipe is already gone: what is left is the schedule.
-        if (!res.err || !hasErrorStatus(res.err, 404)) {
+        if (!hasErrorStatus(res.err, 404)) {
           const deleted = unwrap(res)
           markRecipeDeleted(uid, recipeId)
           return deleted
         }
+        // Its recipe is already gone: what may be left is the schedule.
+        markRecipeDeleted(uid, recipeId)
       }
-      return unwrap(await deleteAutomation(uid, automationId))
+      const schedule = await deleteAutomation(uid, automationId)
+      // Already deleted somewhere else, which is what was asked for.
+      return hasErrorStatus(schedule.err, 404)
+        ? { deleted: true }
+        : unwrap(schedule)
     },
     onSuccess: (_res, { recipeId }) => {
       if (recipeId)

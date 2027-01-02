@@ -21870,6 +21870,8 @@
   "This file is empty.": "此文件为空。",
   "This file type is not editable": "此文件类型不可编辑",
   "This file type isn't supported. Choose a different type, such as PNG, PDF or TXT.": "不支持此文件类型。请选择其他类型，例如 PNG、PDF 或 TXT。",
+  "This file was deleted, or you no longer have access to it.": "此文件已被删除，或者你已无权访问。",
+  "This file was deleted, or you no longer have access to it or to the chosen Space.": "此文件已被删除，或者你已无权访问该文件或所选的 Space。",
   "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it.": "此文件已被删除，或者你已无权访问。请将你的文本另存为新文件以保留。",
   "This file's content isn't available": "此文件的内容不可用",
   "This folder is empty": "此文件夹为空",
