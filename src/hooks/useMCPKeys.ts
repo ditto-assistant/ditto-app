@@ -132,9 +132,7 @@ export function useDeviceCodeContext(userCode: Accessor<string>) {
 export function useVerifyDeviceCode() {
   const t = useT()
   return useMutation(() => ({
-    mutationFn: async (input: string | VerifyDeviceCodeVars) => {
-      const vars: VerifyDeviceCodeVars =
-        typeof input === "string" ? { userCode: input } : input
+    mutationFn: async (vars: VerifyDeviceCodeVars) => {
       const result = await verifyDeviceCode(vars.userCode, {
         endpointId: vars.endpointId,
         setDefault: vars.setDefault,

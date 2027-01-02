@@ -733,6 +733,7 @@ describe("API functions", () => {
         ok: { success: true, message: "ok" },
       })
       await verifyDeviceCode("ABCD-1234", {
+        confirmedIntent: "mcp_inbox_recovery",
         inboxRecovery: {
           previousAddress: "oauth_old",
           currentAddress: "oauth_new",
@@ -741,6 +742,7 @@ describe("API functions", () => {
       const [, , options] = mockFetchDittoAPI.mock.calls[0]
       expect(options.body).toEqual({
         user_code: "ABCD-1234",
+        confirmed_intent: "mcp_inbox_recovery",
         inbox_recovery: {
           previous_address: "oauth_old",
           current_address: "oauth_new",
@@ -752,7 +754,7 @@ describe("API functions", () => {
         ok: { success: true, message: "Verified" },
       })
 
-      await verifyDeviceCode("ABC-123")
+      await verifyDeviceCode("ABC-123", { confirmedIntent: "login" })
 
       expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
       const [url, schema, options] = mockFetchDittoAPI.mock.calls[0]
@@ -760,7 +762,7 @@ describe("API functions", () => {
       expect(schema).toBe(DeviceVerifyResponseSchema)
       expect(options).toEqual({
         method: "POST",
-        body: { user_code: "ABC-123" },
+        body: { user_code: "ABC-123", confirmed_intent: "login" },
       })
     })
 
@@ -783,10 +785,13 @@ describe("API functions", () => {
         ok: { success: true, message: "ok" },
       })
 
-      await verifyDeviceCode("XYZ-789")
+      await verifyDeviceCode("XYZ-789", { confirmedIntent: "login" })
 
       const [, , options] = mockFetchDittoAPI.mock.calls[0]
-      expect(options.body).toEqual({ user_code: "XYZ-789" })
+      expect(options.body).toEqual({
+        user_code: "XYZ-789",
+        confirmed_intent: "login",
+      })
     })
 
     it("returns success result", async () => {
@@ -795,7 +800,9 @@ describe("API functions", () => {
       }
       mockFetchDittoAPI.mockResolvedValue(response)
 
-      const result = await verifyDeviceCode("CODE-1")
+      const result = await verifyDeviceCode("CODE-1", {
+        confirmedIntent: "login",
+      })
       expect(result).toEqual(response)
     })
 
@@ -805,14 +812,18 @@ describe("API functions", () => {
       }
       mockFetchDittoAPI.mockResolvedValue(response)
 
-      const result = await verifyDeviceCode("BAD-CODE")
+      const result = await verifyDeviceCode("BAD-CODE", {
+        confirmedIntent: "login",
+      })
       expect(result).toEqual(response)
     })
 
     it("returns error result on network failure", async () => {
       mockFetchDittoAPI.mockResolvedValue({ err: "Network error" })
 
-      const result = await verifyDeviceCode("CODE-1")
+      const result = await verifyDeviceCode("CODE-1", {
+        confirmedIntent: "login",
+      })
       expect(result).toEqual({ err: "Network error" })
     })
 
@@ -821,10 +832,10 @@ describe("API functions", () => {
         ok: { success: false, message: "Empty code" },
       })
 
-      await verifyDeviceCode("")
+      await verifyDeviceCode("", { confirmedIntent: "login" })
 
       const [, , options] = mockFetchDittoAPI.mock.calls[0]
-      expect(options.body).toEqual({ user_code: "" })
+      expect(options.body).toEqual({ user_code: "", confirmed_intent: "login" })
     })
   })
 })
