@@ -612,4 +612,97 @@ describe("chatProgress store", () => {
     flush()
     expect(isChatProgressSuppressed("main", "")).toBe(true)
   })
+
+  it("does not let a missed-start turn evict a freshly started or freshly content-paused active turn before STALE_PROGRESS_LOCK_MS", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-12-29T12:00:00Z"))
+
+      // Case 1: freshly started turn with no progress frame yet
+      beginChatProgressTurn("thread-fresh", "kg-1", "turn-a")
+      applyChatProgressEvent(
+        "thread-fresh",
+        "kg-1",
+        { summary: "Foreign turn frame", icons: ["gmail"], seq: 1 },
+        "turn-b"
+      )
+      flush()
+      expect(activeChatProgress("thread-fresh", "kg-1")).toBeUndefined()
+
+      // Turn A must still be active (not terminated) when its own first frame arrives.
+      applyChatProgressEvent(
+        "thread-fresh",
+        "kg-1",
+        { summary: "Turn A started", icons: ["gmail"], seq: 1 },
+        "turn-a"
+      )
+      flush()
+      expect(activeChatProgress("thread-fresh", "kg-1")?.summary).toBe(
+        "Turn A started"
+      )
+
+      // Case 2: freshly content-paused active turn must not be evicted before STALE_PROGRESS_LOCK_MS.
+      pauseChatProgressForContent("thread-fresh", "kg-1", "turn-a")
+      vi.advanceTimersByTime(STALE_PROGRESS_LOCK_MS - 1_000)
+      applyChatProgressEvent(
+        "thread-fresh",
+        "kg-1",
+        { summary: "Foreign turn during text", icons: ["slack"], seq: 1 },
+        "turn-c"
+      )
+      flush()
+      expect(activeChatProgress("thread-fresh", "kg-1")).toBeUndefined()
+
+      // Once STALE_PROGRESS_LOCK_MS elapses after the pause, a newer turn can recover the scope.
+      vi.advanceTimersByTime(1_001)
+      applyChatProgressEvent(
+        "thread-fresh",
+        "kg-1",
+        { summary: "Turn C after stale pause", icons: ["slack"], seq: 1 },
+        "turn-c"
+      )
+      flush()
+      expect(activeChatProgress("thread-fresh", "kg-1")?.summary).toBe(
+        "Turn C after stale pause"
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("protects a turn that claimed a scope after an older turnless frame for STALE_PROGRESS_LOCK_MS", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-12-29T12:00:00Z"))
+      applyChatProgressEvent("thread-turnless-claim", "kg-1", {
+        summary: "Turnless frame",
+        icons: [],
+        seq: 1,
+      })
+
+      vi.advanceTimersByTime(STALE_PROGRESS_LOCK_MS / 2)
+      applyChatProgressEvent(
+        "thread-turnless-claim",
+        "kg-1",
+        { summary: "Turn A claims scope", icons: ["gmail"], seq: 1 },
+        "turn-a"
+      )
+
+      // Even after the old turnless frame's timestamp ages past STALE_PROGRESS_LOCK_MS,
+      // Turn A itself claimed the scope recently and must not be evicted yet.
+      vi.advanceTimersByTime(STALE_PROGRESS_LOCK_MS / 2 + 100)
+      applyChatProgressEvent(
+        "thread-turnless-claim",
+        "kg-1",
+        { summary: "Turn B premature takeover", icons: ["slack"], seq: 2 },
+        "turn-b"
+      )
+      flush()
+      expect(activeChatProgress("thread-turnless-claim", "kg-1")?.summary).toBe(
+        "Turnless frame"
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

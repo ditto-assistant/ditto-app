@@ -300,4 +300,110 @@ describe("RecordingSafekeeper", () => {
     await vi.waitFor(() => expect(calls.deletedLocal).toBe(1))
     expect(deps.store.deleteRecording).toHaveBeenCalledWith("old-1")
   })
+
+  it("marks a recording released when discard() runs before createRecording resolves", async () => {
+    const createDeferred = Promise.withResolvers<string | null>()
+    const deletedLocal = Promise.withResolvers<string>()
+    const { deps } = fakeDeps()
+    deps.store.createRecording = vi.fn(() => createDeferred.promise)
+    deps.store.deleteRecording = vi.fn(async (id: string) => {
+      deletedLocal.resolve(id)
+    })
+
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: false, deps })
+    keeper.discard()
+    createDeferred.resolve("local-late")
+
+    expect(await deletedLocal.promise).toBe("local-late")
+    expect(deps.store.markReleased).toHaveBeenCalledWith("local-late")
+  })
+
+  it("never returns a discarded session from uploadedSession() and deletes the server session at most once", async () => {
+    let deleteCount = 0
+    const firstDelete = Promise.withResolvers<string>()
+    const { deps } = fakeDeps({
+      deleteSession: vi.fn(async (id: string) => {
+        deleteCount += 1
+        firstDelete.resolve(id)
+      }),
+    })
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: true, deps })
+    keeper.push(new Int16Array(N))
+    await keeper.finish()
+
+    keeper.discard()
+    keeper.releaseServerCopy()
+
+    expect(await keeper.uploadedSession(1000)).toBeNull()
+    expect(await firstDelete.promise).toBe("sess-1")
+    // Flush microtasks to verify no second deleteSession call is queued.
+    await Promise.resolve()
+    expect(deleteCount).toBe(1)
+  })
+
+  it("does not start another uploadChunk retry after releaseServerCopy() runs during backoff sleep", async () => {
+    const sleepEntered = Promise.withResolvers<void>()
+    const sleepDeferred = Promise.withResolvers<void>()
+    const deletedSession = Promise.withResolvers<string>()
+    let uploadCalls = 0
+    const { deps } = fakeDeps({
+      uploadChunk: vi.fn(async () => {
+        uploadCalls += 1
+        return { err: new Error("flaky") }
+      }),
+      sleep: vi.fn(() => {
+        sleepEntered.resolve()
+        return sleepDeferred.promise
+      }),
+      deleteSession: vi.fn(async (id: string) => {
+        deletedSession.resolve(id)
+      }),
+    })
+
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: true, deps })
+    keeper.push(new Int16Array(N))
+    await sleepEntered.promise
+
+    keeper.releaseServerCopy()
+    sleepDeferred.resolve()
+
+    expect(await deletedSession.promise).toBe("sess-1")
+    expect(uploadCalls).toBe(1)
+  })
+
+  it("serializes finish() markStopped ahead of discard() deleteRecording on localChain", async () => {
+    const events: string[] = []
+    const stopEntered = Promise.withResolvers<void>()
+    const stopDeferred = Promise.withResolvers<void>()
+    const deletedLocal = Promise.withResolvers<void>()
+    const { deps } = fakeDeps()
+    deps.store.markStopped = vi.fn(async () => {
+      events.push("markStopped:start")
+      stopEntered.resolve()
+      await stopDeferred.promise
+      events.push("markStopped:end")
+    })
+    deps.store.deleteRecording = vi.fn(async () => {
+      events.push("deleteRecording")
+      deletedLocal.resolve()
+    })
+
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: false, deps })
+    const finishPromise = keeper.finish()
+    await stopEntered.promise
+
+    keeper.discard()
+    await Promise.resolve()
+    // deleteRecording must not run before markStopped completes.
+    expect(events).toEqual(["markStopped:start"])
+
+    stopDeferred.resolve()
+    await finishPromise
+    await deletedLocal.promise
+    expect(events).toEqual([
+      "markStopped:start",
+      "markStopped:end",
+      "deleteRecording",
+    ])
+  })
 })

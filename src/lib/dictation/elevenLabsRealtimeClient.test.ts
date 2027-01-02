@@ -412,4 +412,136 @@ describe("ElevenLabsRealtimeClient", () => {
     })
     expect(socket.closedWith?.code).toBe(1000)
   })
+
+  it("flushes pre-session buffered audio before onSessionStarted so reentrant sends preserve FIFO and previous_text", () => {
+    let socket!: MockRealtimeSocket
+    const client = new ElevenLabsRealtimeClient(
+      {
+        token: "sutkn_fifo",
+        createSocket: (url) => {
+          socket = new MockRealtimeSocket(url)
+          return socket
+        },
+      },
+      {
+        onSessionStarted: () => {
+          client.sendAudioChunk("chunk-2")
+        },
+      }
+    )
+
+    client.connect()
+    client.sendAudioChunk("chunk-1", { previousText: "Prior draft" })
+    socket.open()
+    socket.emitServerMessage({
+      message_type: "session_started",
+      session_id: "sess_fifo",
+    })
+
+    expect(socket.sent).toHaveLength(2)
+    expect(JSON.parse(socket.sent[0]!)).toMatchObject({
+      audio_base_64: "chunk-1",
+      previous_text: "Prior draft",
+    })
+    expect(JSON.parse(socket.sent[1]!)).toMatchObject({
+      audio_base_64: "chunk-2",
+    })
+    expect(JSON.parse(socket.sent[1]!).previous_text).toBeUndefined()
+  })
+
+  it("deduplicates concurrent commitAndClose calls so both resolve without leaking timers", async () => {
+    let socket!: MockRealtimeSocket
+    const client = new ElevenLabsRealtimeClient(
+      {
+        token: "sutkn_reentrant_commit",
+        createSocket: (url) => {
+          socket = new MockRealtimeSocket(url)
+          return socket
+        },
+      },
+      {}
+    )
+
+    client.connect()
+    socket.open()
+    socket.emitServerMessage({
+      message_type: "session_started",
+      session_id: "sess_reentrant",
+    })
+
+    const first = client.commitAndClose(800)
+    const second = client.commitAndClose(800)
+
+    // Only one final commit frame should be sent.
+    expect(socket.sent).toHaveLength(1)
+
+    socket.emitServerMessage({
+      message_type: "committed_transcript",
+      text: "Done.",
+    })
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true])
+  })
+
+  it("ignores sendAudioChunk calls once commitAndClose has sent the final commit frame", async () => {
+    let socket!: MockRealtimeSocket
+    const client = new ElevenLabsRealtimeClient(
+      {
+        token: "sutkn_post_commit",
+        createSocket: (url) => {
+          socket = new MockRealtimeSocket(url)
+          return socket
+        },
+      },
+      {}
+    )
+
+    client.connect()
+    socket.open()
+    socket.emitServerMessage({
+      message_type: "session_started",
+      session_id: "sess_post_commit",
+    })
+
+    const done = client.commitAndClose(800)
+    client.sendAudioChunk("late-audio-after-commit")
+    expect(socket.sent).toHaveLength(1)
+
+    socket.emitServerMessage({
+      message_type: "committed_transcript",
+      text: "Final.",
+    })
+    expect(await done).toBe(true)
+  })
+
+  it("resolves commitAndClose as true even if onCommittedTranscript synchronously calls close()", async () => {
+    let socket!: MockRealtimeSocket
+    const client = new ElevenLabsRealtimeClient(
+      {
+        token: "sutkn_close_in_cb",
+        createSocket: (url) => {
+          socket = new MockRealtimeSocket(url)
+          return socket
+        },
+      },
+      {
+        onCommittedTranscript: () => {
+          client.close()
+        },
+      }
+    )
+
+    client.connect()
+    socket.open()
+    socket.emitServerMessage({
+      message_type: "session_started",
+      session_id: "sess_close_in_cb",
+    })
+
+    const done = client.commitAndClose(800)
+    socket.emitServerMessage({
+      message_type: "committed_transcript",
+      text: "Captured.",
+    })
+    expect(await done).toBe(true)
+  })
 })

@@ -147,6 +147,10 @@ function update(watch: Watch, entries: IntersectionObserverEntry[]) {
   const far: { row: HTMLElement; height: number }[] = []
   for (const entry of entries) {
     const row = entry.target as HTMLElement
+    // TLA+ counterexample (farRows.tla.ts):
+    // Init -> enqueueRowFar0 -> unmountRow0 -> deliverIntersectionObserver
+    // Ignore queued observer entries for rows that have already been cleaned up.
+    if (!watch.rows.has(row)) continue
     if (entry.isIntersecting || row.matches(LIVE_ROW_SELECTOR)) {
       release(watch, row)
       wake(watch, row)
@@ -164,7 +168,7 @@ function update(watch: Watch, entries: IntersectionObserverEntry[]) {
     row.style.setProperty("content-visibility", "auto")
     const content = new MutationObserver(() => {
       release(watch, row)
-      measureAgain(watch, row)
+      if (watch.rows.has(row)) measureAgain(watch, row)
     })
     content.observe(row, {
       childList: true,
@@ -283,7 +287,9 @@ export function skipRowWhenFar(
     watch.near.unobserve(row)
     release(watch, row)
     watch.rows.delete(row)
-    watch.parked.delete(row)
+    if (watch.parked.delete(row)) {
+      row.style.removeProperty("height")
+    }
     if (watch.rows.size === 0) watch.stop()
   }
 }
