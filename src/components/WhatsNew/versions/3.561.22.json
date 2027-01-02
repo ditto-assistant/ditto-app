@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep to-do cards steady",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep a to-do open when its status changes",
+          "description": "Changing a to-do’s status no longer closes its card or moves keyboard focus. Long links also stay on one line on narrower screens."
+        }
+      ]
+    }
+  ]
+}

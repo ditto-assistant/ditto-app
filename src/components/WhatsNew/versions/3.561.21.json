@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in Library search",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to search after retrying a file listing",
+          "description": "If loading Library files fails, retrying the listing with the keyboard now returns focus to search so you can continue browsing or refine your query."
+        }
+      ]
+    }
+  ]
+}
