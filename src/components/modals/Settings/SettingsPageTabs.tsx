@@ -1,8 +1,9 @@
 import { hasShortcutModifier } from "./settingsKeyboard"
 import { PageHeading } from "@/components/shell/PageHeading"
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useT } from "@/i18n"
+import { watchSideEdges } from "@/lib/scrollEdges"
 import { type SettingsNavItem, settingsTabLabel } from "./settingsNav"
 import "./SettingsPageTabs.css"
 
@@ -24,6 +25,22 @@ export function settingsStripTab(
   if (ids.includes(activeTab)) return activeTab
   const under = page?.quietUnder?.[activeTab]
   return under && ids.includes(under) ? under : ids[0]
+}
+
+/** Clears the strip's 28px edge fade (SettingsPageTabs.css) with a bit over. */
+const TAB_REVEAL_INSET = 32
+
+/**
+ * Scroll `strip` just enough to show all of `tab`. Only the strip moves:
+ * `scrollIntoView` would scroll every ancestor too, hidden ones included.
+ */
+function revealTab(strip: HTMLElement, tab: HTMLElement) {
+  const view = strip.getBoundingClientRect()
+  const box = tab.getBoundingClientRect()
+  const before = box.left - (view.left + TAB_REVEAL_INSET)
+  const after = box.right - (view.right - TAB_REVEAL_INSET)
+  if (before < 0) strip.scrollLeft += before
+  else if (after > 0) strip.scrollLeft += Math.min(after, before)
 }
 
 /**
@@ -63,6 +80,27 @@ export default function SettingsPageTabs(props: {
     const under = parent()
     return under && ids.includes(under) ? under : ids[0]
   }
+  const [strip, setStrip] = createSignal<HTMLDivElement>()
+  createEffect(strip, (row) => (row ? watchSideEdges(row) : undefined))
+  // Opening a page by its link, or switching tabs, can leave the current tab
+  // past the edge of a phone.
+  createEffect(
+    () => ({ row: strip(), tab: currentTab() }),
+    ({ row, tab }) => {
+      const current = row?.querySelector<HTMLElement>(
+        `#settings-page-tab-${tab}`
+      )
+      if (!row || !current) return
+      const reveal = () => revealTab(row, current)
+      reveal()
+      if (typeof ResizeObserver === "undefined") return
+      // Turning the phone, or the web font arriving, moves the tab.
+      const sizes = new ResizeObserver(reveal)
+      sizes.observe(row)
+      sizes.observe(current)
+      return () => sizes.disconnect()
+    }
+  )
   const onKeyDown = (event: KeyboardEvent) => {
     if (hasShortcutModifier(event)) return
     const ids = tabs()
@@ -101,6 +139,7 @@ export default function SettingsPageTabs(props: {
         </Show>
         <Show when={tabs().length > 1}>
           <div
+            ref={setStrip}
             class="settings-page-tabs"
             role="tablist"
             aria-label={t(page()?.label ?? "")}

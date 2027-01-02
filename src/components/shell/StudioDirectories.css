@@ -565,7 +565,8 @@
   font-weight: 600;
 }
 .studio-shell .studio-catalog .connection-row .settings-row-description {
-  max-width: 46em;
+  /* One cut-off line, so it takes the row's free width before the "…". */
+  max-width: none;
   font-size: 12px;
   line-height: 1.55;
 }

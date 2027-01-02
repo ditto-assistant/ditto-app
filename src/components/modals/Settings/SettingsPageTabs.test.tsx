@@ -202,4 +202,41 @@ describe("SettingsPageTabs", () => {
     )
     expect(screen.getByRole("tablist", { name: "Billing" })).toBeInTheDocument()
   })
+
+  describe("on a strip wider than the phone", () => {
+    /** A 360px strip at x 0; each tab is 150px wide, 160px apart. */
+    function layOut() {
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        if (this.getAttribute("role") !== "tab")
+          return new DOMRect(0, 0, 360, 40)
+        const strip = this.parentElement!
+        const index = [...strip.children].indexOf(this)
+        return new DOMRect(index * 160 - strip.scrollLeft, 0, 150, 40)
+      })
+    }
+    afterEach(() => vi.restoreAllMocks())
+
+    it("opens with the current tab clear of the edge fade", () => {
+      layOut()
+      setup("teleport")
+      // The third tab ends at 470; 32px of room past it ends at 502.
+      expect(screen.getByRole("tablist").scrollLeft).toBe(142)
+    })
+
+    it("follows the current tab to either side without moving the page", () => {
+      layOut()
+      const scrollIntoView = vi.fn()
+      Element.prototype.scrollIntoView = scrollIntoView
+      const { setActive } = setup("teleport")
+      const strip = screen.getByRole("tablist")
+      setActive("import")
+      flush()
+      // The second tab spans 160 to 310, so from 142 it needs 14px more room.
+      expect(strip.scrollLeft).toBe(128)
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+  })
 })
