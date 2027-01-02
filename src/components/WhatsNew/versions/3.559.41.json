@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find the main chat in history search",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show the main chat only once",
+          "description": "Chat history search no longer lists Ditto's main chat twice. Searching for its stored name finds the same chat, and in a Space, its result opens that Space's main chat."
+        }
+      ]
+    }
+  ]
+}

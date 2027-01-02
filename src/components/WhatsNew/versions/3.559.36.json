@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Make file actions easier",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get a suggested name when copying a file",
+          "description": "When you make a copy, Ditto now suggests the first available name. If a name is already taken, the message explains that for copies, moves, and renames."
+        }
+      ]
+    },
+    {
+      "title": "Keep memory controls steady",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use Enter without toggling memory controls repeatedly",
+          "description": "Holding Enter on an agent memory control no longer causes it to toggle repeatedly."
+        }
+      ]
+    }
+  ]
+}
