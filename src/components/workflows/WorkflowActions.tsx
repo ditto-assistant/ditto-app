@@ -246,4 +246,4 @@ export const fieldStack = "flex min-w-0 flex-col gap-1"
 export const fieldLabel = "text-sm font-semibold!"
 /** A native control (a select) sized and drawn like `Input`. */
 export const fieldControl =
-  "min-h-11 w-full rounded-md border border-input bg-background px-3 text-base md:min-h-9 md:text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:border-ring aria-invalid:border-destructive"
+  "min-h-11 w-full rounded-md border border-input bg-background px-3 text-base md:min-h-9 md:text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 touch:focus-visible:border-ring aria-invalid:border-destructive"
