@@ -99853,6 +99853,26 @@
     "Screen readers now announce message action groups in your selected language, making the available actions easier to understand.": {
       "hash": "dfc04324bd0e4343",
       "source": "Screen readers now announce message action groups in your selected language, making the available actions easier to understand."
+    },
+    "Browse skills and recent files": {
+      "hash": "09e031afcbd53d81",
+      "source": "Browse skills and recent files"
+    },
+    "Keep recent files in Suggested while sorting": {
+      "hash": "fee56e787173597d",
+      "source": "Keep recent files in Suggested while sorting"
+    },
+    "Read skill list statuses in your language": {
+      "hash": "fb0befb2edaf87fd",
+      "source": "Read skill list statuses in your language"
+    },
+    "Recent files now remain in Suggested when you sort the Library by name or size.": {
+      "hash": "a543c496663df8cf",
+      "source": "Recent files now remain in Suggested when you sort the Library by name or size."
+    },
+    "The Skills window now translates its skill list and disabled status, making it easier to browse skills in your selected language.": {
+      "hash": "fd9e09d557128ad9",
+      "source": "The Skills window now translates its skill list and disabled status, making it easier to browse skills in your selected language."
     }
   }
 }
