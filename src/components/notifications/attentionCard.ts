@@ -57,6 +57,8 @@ export function genUICardNotification(input: {
   title: string
   status: string
   uiId?: string
+  /** The chat the card is in, and the message that holds it. */
+  chat?: { graphId: string; sessionId: string; pairId: string }
   /** When the card's message arrived (ms), if known. */
   arrivedAt?: number
   fresh: boolean
@@ -74,6 +76,13 @@ export function genUICardNotification(input: {
     body: input.status,
     timestamp: arrivedAt,
     cardUI: input.uiId,
+    ...(input.chat && {
+      thread: {
+        graphId: input.chat.graphId,
+        sessionId: input.chat.sessionId,
+      },
+      cardPairId: input.chat.pairId,
+    }),
     presentation: input.fresh ? undefined : "inbox",
   }
 }

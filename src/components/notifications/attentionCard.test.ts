@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import {
   notificationList as notificationListSignal,
   notificationPeekQueue as notificationPeekQueueSignal,
+  removeChatCards,
   resetNotificationsForTest,
   setNotificationScope,
   upsertNotification,
@@ -57,5 +58,22 @@ describe("genUICardNotification", () => {
     upsertNotification(card({ arrivedAt: 9_000, fresh: true }))
 
     expect(notificationPeekQueue()).toEqual(["genui:ui-1"])
+  })
+
+  it("leaves the list with the chat it was asked in", () => {
+    setNotificationScope("user-1")
+    const chat = { graphId: "", sessionId: "gone", pairId: "pair" }
+    upsertNotification(card({ chat }))
+    upsertNotification(
+      card({
+        id: "genui:ui-2",
+        uiId: "ui-2",
+        chat: { ...chat, sessionId: "kept" },
+      })
+    )
+    removeChatCards("space", "gone")
+    expect(notificationList()).toHaveLength(2)
+    removeChatCards("", "gone")
+    expect(notificationList().map(({ id }) => id)).toEqual(["genui:ui-2"])
   })
 })

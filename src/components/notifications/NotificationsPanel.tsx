@@ -6,6 +6,7 @@ import {
 import { Dynamic, type JSX } from "@solidjs/web"
 import {
   requestApprovalCard,
+  requestChatMessage,
   requestWorkflowQuestion,
 } from "@/components/workflows/workflowQuestionNavigation"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
@@ -130,6 +131,7 @@ import {
 } from "@/hooks/toolApprovalDecisions"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import {
+  notificationPreview,
   notificationTitle,
   replyNotificationText,
 } from "@/components/notifications/replyNotificationText"
@@ -1252,6 +1254,14 @@ export const NotificationList: Component<{
       openWhatsNewVersion(entry.releaseNotesVersion)
       return
     }
+    if (entry.cardUI && entry.thread) {
+      const { cardUI, cardPairId } = entry
+      openThreadInItsSpace(workspaceDirectory, entry.thread, t, (target) => {
+        if (!cardPairId || !requestChatMessage(target, cardPairId, cardUI))
+          requestThread(target)
+      })
+      return
+    }
     if (entry.cardUI) {
       // Resolve uiId → the card's CURRENT deck id at tap time. Message ids
       // churn (optimistic → streamed → persisted), so a deck id captured at
@@ -1588,11 +1598,7 @@ export const NotificationList: Component<{
                     closedWorkflowRequest(entry())
                       ? historicalWorkflowName(entry())
                       : (getNotificationContent(entry().id)?.description ??
-                        replyNotificationText(
-                          entry(),
-                          notificationPreviewText(entry()),
-                          t
-                        ))
+                        notificationPreview(entry(), t))
                   }
                 />
               </span>

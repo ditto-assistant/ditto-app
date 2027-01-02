@@ -1,5 +1,8 @@
 import { msg, type TranslateFn } from "@/i18n"
-import type { Notification } from "@/components/notifications/notificationList"
+import {
+  type Notification,
+  notificationPreviewText,
+} from "@/components/notifications/notificationList"
 import { chatAgentNames } from "@/components/notifications/notificationSenders"
 
 /**
@@ -32,6 +35,18 @@ export function replyNotificationText(
   return entry.serverKind === "turn_completed" && SERVER_COPY.has(text)
     ? t(text)
     : text
+}
+
+/** The line under a row's title. A question card's says who is asking. */
+export function notificationPreview(
+  entry: Notification,
+  t: TranslateFn
+): string {
+  const agent =
+    entry.cardUI && chatAgentNames().get(entry.thread?.sessionId ?? "")
+  return agent
+    ? t(msg("From {{name}}"), { name: agent })
+    : replyNotificationText(entry, notificationPreviewText(entry), t)
 }
 
 /** A title that says which agent replied, once this app has listed its chat. */

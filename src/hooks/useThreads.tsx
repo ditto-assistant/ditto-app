@@ -55,6 +55,7 @@ import {
 import { emitAgentRestored, onAgentsGone } from "@/lib/agentGoneEvents"
 import { toast } from "@/lib/toast"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { removeChatCards } from "@/components/notifications/notificationList"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getActiveAuth } from "@/lib/firebase"
 import { optimisticMutate } from "@/lib/optimisticMutate"
@@ -2477,6 +2478,7 @@ export function ThreadProvider(props: {
     // Agent pickers list agents from here; a deleted main thread is its agent.
     queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
     refreshArchivedSessions(kgID, uid, { removedId: sessionId })
+    removeChatCards(kgID, sessionId)
     // Drop only the deleted thread's feed; every other thread's cache is still
     // valid and refetching all of them made the next few switches cold.
     queryClient.removeQueries({
@@ -2489,6 +2491,7 @@ export function ThreadProvider(props: {
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return
     pruneRegisteredSession(sessionId, kgID, uid)
+    removeChatCards(kgID, sessionId)
     // The lanes are read from the cache, and invalidating only marks them
     // stale: the retired row would stay on screen until a refetch succeeded,
     // and for good while offline. Take it out of the loaded lanes now.

@@ -18,6 +18,8 @@ import {
   showChat,
 } from "@/components/files/cardSurfaceState"
 import { consumeWorkflowTarget } from "@/components/workflows/workflowNavigation"
+import { genUICardNotification } from "./attentionCard"
+import { publishChatAgentNames } from "./notificationSenders"
 import { NotificationList } from "./NotificationsPanel"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
 import {
@@ -167,6 +169,39 @@ describe("V2 notification navigation", () => {
     flush()
     expect(mocks.requestThread).toHaveBeenCalledWith(thread)
     expect(notificationsPopoverOpen()).toBe(false)
+  })
+
+  it("opens a question card in its own chat and says who is asking", () => {
+    const thread = { graphId: "", sessionId: "setup-chat" }
+    publishChatAgentNames(new Map([["setup-chat", "Trip planner"]]))
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace])
+    setNotificationScope("simulator")
+    upsertNotification(
+      genUICardNotification({
+        id: "genui:ui-1",
+        title: "Shape your new agent",
+        status: "Needs you",
+        uiId: "ui-1",
+        chat: { ...thread, pairId: "pair-1" },
+        fresh: false,
+      })
+    )
+    toggleNotificationsPopover(true)
+    flush()
+    render(() => <NotificationList compact />)
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Shape your new agent\s*From Trip planner/,
+      })
+    )
+    flush()
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      ...thread,
+      message: { uid: "simulator", pairId: "pair-1", cardUI: "ui-1" },
+    })
+    expect(notificationsPopoverOpen()).toBe(false)
+    publishChatAgentNames(new Map())
   })
 
   it("opens a live friend request in the app and leaves history intact", () => {
