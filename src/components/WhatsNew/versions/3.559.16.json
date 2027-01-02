@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find the right chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell apart agents with similar names",
+          "description": "In All chats, agents whose names share a long beginning now keep distinct labels, making it easier to find the conversation you want."
+        }
+      ]
+    }
+  ]
+}
