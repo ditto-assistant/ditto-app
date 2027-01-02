@@ -100993,6 +100993,30 @@
     "Prevent accidental actions on double-click": {
       "hash": "640815aa6e649ea4",
       "source": "Prevent accidental actions on double-click"
+    },
+    "If your public profile fails to load, retrying now returns keyboard focus to the retry button or the profile form when it becomes available, so you can continue without losing your place.": {
+      "source": "If your public profile fails to load, retrying now returns keyboard focus to the retry button or the profile form when it becomes available, so you can continue without losing your place.",
+      "hash": "e144b2d76e1823ee"
+    },
+    "Keep your place in public profile settings": {
+      "source": "Keep your place in public profile settings",
+      "hash": "0cde6cfe22cf02fe"
+    },
+    "Return keyboard focus after retrying": {
+      "source": "Return keyboard focus after retrying",
+      "hash": "ee683e63daa4067b"
+    },
+    "Prevent accidental removals": {
+      "hash": "d623f2a4990e3db6",
+      "source": "Prevent accidental removals"
+    },
+    "Remove only the item you selected": {
+      "hash": "2fa9e3c318051122",
+      "source": "Remove only the item you selected"
+    },
+    "When you double-click a remove button in a list, Ditto now ignores the second click so it won't remove the next item that moves into its place.": {
+      "hash": "1cae18490ebf1fca",
+      "source": "When you double-click a remove button in a list, Ditto now ignores the second click so it won't remove the next item that moves into its place."
     }
   }
 }

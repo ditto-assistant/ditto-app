@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Prevent accidental removals",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Remove only the item you selected",
+          "description": "When you double-click a remove button in a list, Ditto now ignores the second click so it won't remove the next item that moves into its place."
+        }
+      ]
+    }
+  ]
+}
