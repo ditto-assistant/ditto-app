@@ -1,4 +1,7 @@
-import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
+import {
+  mainAgentVisibleName,
+  resolveMainAgentIdentity,
+} from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
 import { useNavigate } from "@solidjs/router"
 import { FileText, Loader2 } from "lucide-solid"
@@ -52,6 +55,7 @@ import {
 import type { Capability } from "@/capabilities/schema"
 import { parseCapabilityDeepLink } from "@/capabilities/deepLink"
 import { useCachedFeatureLookup } from "@/hooks/useFeatures"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
@@ -263,6 +267,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     sidebarAgents,
     registerThreadMetadata,
   } = useThreads()
+  const activeKgID = useActiveGraphKgID()
+  const mainIdentity = createMemo(() =>
+    resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
+  )
+  // The main agent's row has no id; its stored thread is "main", or a Space's
+  // own id.
+  const isMainThreadId = (id: string | null) =>
+    id === null || id === "main" || id === mainIdentity().mainThreadId
+  const isActiveThread = (thread: QuickSearchThreadResult) =>
+    thread.id === null
+      ? isMainThreadId(activeThreadId())
+      : activeThreadId() === thread.id
 
   const [inputValue, setInputValue] = createSignal(props.initialQuery ?? "")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
@@ -408,10 +424,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     const mainThread: QuickSearchThreadResult = {
       id: null,
-      title: mainAgentVisibleName(
-        sidebarAgents().find((agent) => isMainAgentID(agent.id))?.name,
-        t(msg("Ditto"))
-      ),
+      title: mainAgentVisibleName(mainIdentity().name, t(msg("Ditto"))),
       type: "chat",
       updatedAt: "",
       description: t(msg("All conversations")),
@@ -467,20 +480,26 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       session,
       description: t(msg("Agent")),
     }))
+    // The main agent's own thread comes back under its stored title ("Main
+    // Agent"). It is the chat `mainThread` opens, so a match on it shows that
+    // row instead of a second one.
+    const isMainRow = (thread: QuickSearchThreadResult) =>
+      isMainThreadId(thread.id)
     if (term) {
-      const mainMatches = searchableThreadText(mainThread).includes(term)
-        ? [mainThread]
-        : []
+      const matches = [...sessionThreads, ...standaloneAgentThreads]
+      const mainMatches =
+        searchableThreadText(mainThread).includes(term) ||
+        matches.some(isMainRow)
+          ? [mainThread]
+          : []
       return dedupeThreadResults([
         ...mainMatches,
-        ...sessionThreads,
-        ...standaloneAgentThreads,
+        ...matches.filter((thread) => !isMainRow(thread)),
       ])
     }
-    const pinnedThreads = sessionThreads.filter((t) => t.pinned).sort(byRecency)
-    const recentThreads = sessionThreads
-      .filter((t) => !t.pinned)
-      .sort(byRecency)
+    const childThreads = sessionThreads.filter((thread) => !isMainRow(thread))
+    const pinnedThreads = childThreads.filter((t) => t.pinned).sort(byRecency)
+    const recentThreads = childThreads.filter((t) => !t.pinned).sort(byRecency)
 
     return [mainThread, ...pinnedThreads, ...recentThreads].filter((thread) =>
       searchableThreadText(thread).includes(term)
@@ -913,7 +932,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       return
     }
     requestThreadView()
-    setActiveThreadId(thread.id)
+    const main = mainIdentity()
+    if (thread.id === null && !main.virtual && main.mainThreadId !== "main")
+      setActiveThreadId(main.mainThreadId, { resolvedIn: activeKgID() })
+    else setActiveThreadId(thread.id)
     focusMainInput({ allowStealFromEditable: true })
   }
 
@@ -1513,7 +1535,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       const selected = () => isSelectedResult(resultKey)
                       const highlighted = () =>
                         selected() ||
-                        (!inputValue().trim() && activeThreadId() === thread.id)
+                        (!inputValue().trim() && isActiveThread(thread))
                       // Section label ("Pinned"/"Recent") shown at the boundary
                       // where a thread's group differs from the one before it.
                       // Main Agent (id === null) is the implicit top, unlabeled.
@@ -1567,9 +1589,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                 : ACCENTS.blue.rowHover
                             )}
                             aria-current={
-                              activeThreadId() === thread.id
-                                ? "true"
-                                : undefined
+                              isActiveThread(thread) ? "true" : undefined
                             }
                           >
                             <Show
