@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Sovereign Spaces safe during sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Identify and remove an agent that stops a space",
+          "description": "When Sovereign Memory detects an unexpected agent change during sync, it pauses only the affected space and identifies the agent so you can remove it. The space stays paused until you create a new key, while your other spaces and device actions can continue."
+        }
+      ]
+    }
+  ]
+}
