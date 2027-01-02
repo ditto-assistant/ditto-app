@@ -6,6 +6,7 @@ import {
   type BoardSpot,
   boardSpot,
   isInView,
+  isPartlyInView,
   pressedControl,
   returnToSpot,
   useFocusHold,
@@ -475,8 +476,9 @@ function Board(props: {
   const { showConfirmationDialog } = useConfirmationDialog()
   let left = false
   let page: HTMLDivElement | undefined
+  // A card is drawn again in its new column when its status changes, and stays
+  // open there (DITTO-5383).
   const expanded = new Set(place?.expanded)
-  // Cards drawn again later, such as in a new column, start folded as before.
   let returning = !!place
   onCleanup(() => {
     left = true
@@ -692,7 +694,11 @@ function Board(props: {
       () => {
         if (saved === "dropped" && !props.issue) return near
         const moved = cardCheckbox(id)
-        return moved && isInView(moved) ? [id] : [...beside, id, ...near]
+        const card = document.getElementById(cardId(id))
+        // An open card can be taller than the screen, with only its top hidden.
+        return (moved && isInView(moved)) || (card && isPartlyInView(card))
+          ? [id]
+          : [...beside, id, ...near]
       },
       { preventScroll: !byKeyboard }
     )
@@ -758,7 +764,7 @@ function Board(props: {
       alias={props.alias}
       detail={!!props.issue}
       hidden={!matches().has(item().id)}
-      startExpanded={returning && expanded.has(item().id)}
+      startExpanded={expanded.has(item().id)}
       onExpandedChange={(id, open) => {
         if (open) expanded.add(id)
         else expanded.delete(id)
@@ -1286,7 +1292,7 @@ function LinkChip(props: {
 }) {
   const t = useT()
   return (
-    <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs has-[button]:pr-0">
+    <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs @max-[10rem]:gap-0 @max-[10rem]:pl-1 has-[button]:pr-0">
       <TodoGlyph name="link" class="size-4 shrink-0" />
       <Tooltip>
         <TooltipTrigger
@@ -1364,7 +1370,7 @@ function preventRepeatedEnter(event: KeyboardEvent) {
 
 function TodoCard(props: {
   hidden: boolean
-  /** Its details were open when the board was left. */
+  /** Its details were open when it was last drawn. */
   startExpanded: boolean
   onExpandedChange: (id: string, expanded: boolean) => void
   onDraftChange: (id: string, active: boolean) => void
@@ -1670,7 +1676,8 @@ function TodoCard(props: {
             </Show>
             <Show when={(props.item.links ?? []).length > 0}>
               {/* On a narrow card, links also use the space under the status
-                circle, so a site name fits on one line. */}
+                circle and sit closer together, so a site name fits on one
+                line. */}
               <div class="@container">
                 <div class="mt-1 flex flex-wrap gap-1 @max-[10rem]:-ml-8">
                   <For each={props.item.links ?? []} keyed={(link) => link.id}>

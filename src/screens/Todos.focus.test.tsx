@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
@@ -371,6 +372,42 @@ it("follows a card moved back from won't do", async () => {
   expect(screen.queryByRole("button", { name: /^Won’t do/ })).toBeNull()
 })
 
+it("keeps a card open or closed when its status changes (DITTO-5383)", async () => {
+  const isOpen = (title: string) =>
+    screen
+      .getByRole("button", { name: `Details for ${title}` })
+      .getAttribute("aria-expanded")
+  const column = (status: string, title: string) =>
+    waitFor(() =>
+      within(screen.getByTestId(`todos-section-${status}`)).getByText(title)
+    )
+  press("button", "Details for Alpha")
+  press("button", "Start Alpha")
+  await column("doing", "Alpha")
+  expect(isOpen("Alpha")).toBe("true")
+  press("button", "Move Alpha back to To do")
+  await column("open", "Alpha")
+  expect(isOpen("Alpha")).toBe("true")
+  press("checkbox", "Mark Alpha as done")
+  await column("done", "Alpha")
+  expect(isOpen("Alpha")).toBe("true")
+  press("checkbox", "Mark Alpha as not done")
+  await column("open", "Alpha")
+  press("button", "Mark Alpha won't do")
+  await screen.findByRole("button", { name: "Won’t do (1)" })
+  press("button", "Won’t do (1)")
+  expect(isOpen("Alpha")).toBe("true")
+
+  // One that was closed again, or never opened, stays closed.
+  press("button", "Details for Alpha")
+  press("button", "Move Alpha back to To do")
+  await column("open", "Alpha")
+  expect(isOpen("Alpha")).toBe("false")
+  press("checkbox", "Mark Bravo as done")
+  await column("done", "Bravo")
+  expect(isOpen("Bravo")).toBe("false")
+})
+
 it("ignores held Enter on Details but allows fresh Enter and Space", () => {
   const details = screen.getByRole("button", { name: "Details for Alpha" })
   expect(fireEvent.keyDown(details, { key: "Enter" })).toBe(true)
@@ -685,6 +722,23 @@ it("stays in the list when the ticked card goes out of view (DITTO-5257)", async
   try {
     press("checkbox", "Mark Alpha as done")
     await waitFor(() => expect(focusedName()).toBe("Mark Bravo as done"))
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+it("stays on an open card when only its top goes out of view (DITTO-5383)", async () => {
+  press("button", "Details for Alpha")
+  const spy = placeAt("Alpha", -600)
+  const placed = spy.getMockImplementation()!
+  spy.mockImplementation(function (this: HTMLElement) {
+    return this.dataset.testid === "todo-row"
+      ? new DOMRect(0, -610, 200, 900)
+      : placed.call(this)
+  })
+  try {
+    press("button", "Start Alpha")
+    await waitFor(() => expect(focusedName()).toBe("Mark Alpha as done"))
   } finally {
     spy.mockRestore()
   }

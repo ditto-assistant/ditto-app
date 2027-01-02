@@ -38,6 +38,13 @@ export function isInView(el: HTMLElement) {
   )
 }
 
+/** Whether any of `el` shows in the page's scrolling area. */
+export function isPartlyInView(el: HTMLElement) {
+  const { top, bottom } = el.getBoundingClientRect()
+  const area = surfaceOf(el)?.getBoundingClientRect()
+  return bottom > (area?.top ?? 0) && top < (area?.bottom ?? window.innerHeight)
+}
+
 const ROWS = '[data-testid="todo-row"]'
 const LINKS = ["todo-key", "todo-parent"] as const
 
