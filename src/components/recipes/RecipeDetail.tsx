@@ -216,12 +216,23 @@ export const RecipeDetail: Component<{
   // The recipe whose last fresh read still found several schedules. The cached
   // count alone may be stale, so the message waits for this when a read exists.
   const [ambiguousFor, setAmbiguousFor] = createSignal<string>()
+  // The workflow this page is for. Opened from cached data, the page is made
+  // while the selection behind `props.recipe` is still being applied, and a
+  // memo that also reads a query with `latest()` then gets the selection from
+  // before it: none. That crashed the page (DITTO-5361), so fall back to the
+  // workflow it was opened with.
+  const openedWith = untrack(() => props.recipe)
+  const row = (): Recipe =>
+    (props.recipe as Recipe | null | undefined) ?? openedWith
+  // For work that waited on a request: the page closed, or shows another one.
+  const leftPageOf = (id: string) =>
+    (props.recipe as Recipe | null | undefined)?.id !== id
   // The list omits steps/edges, so fetch the full recipe for the flow graph and
   // step bodies — falling back to the list row for read-only display only
   // (never for editing). InputSchema is present on list rows so the list-level
   // run affordance can route parameterized workflows here first.
-  const detail = useRecipe(() => props.recipe.id)
-  const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
+  const detail = useRecipe(() => row().id)
+  const recipe = () => (detail.isSuccess ? detail.data : row())
   const startGuide = useStartGuide()
   // A guide is a workflow that runs as a conversation. That is what decides
   // how this page reads, not whether its instructions are in hand: the list
@@ -237,7 +248,7 @@ export const RecipeDetail: Component<{
           .find((s) => s.kind === "agentic")
           ?.goal?.trim() ?? "")
       : ""
-  const runs = useRecipeRuns(() => props.recipe.id, { watch: true })
+  const runs = useRecipeRuns(() => row().id, { watch: true })
   const activeGraph = useActiveGraphState()
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
@@ -307,12 +318,12 @@ export const RecipeDetail: Component<{
   }>()
   const runOrder = (): RunSortOrder => {
     const picked = pickedOrder()
-    return picked?.id === props.recipe.id
+    return picked?.id === row().id
       ? picked.order
       : (props.initialRunOrder ?? "newest")
   }
   const pickRunOrder = (order: RunSortOrder) => {
-    setPickedOrder({ id: props.recipe.id, order })
+    setPickedOrder({ id: row().id, order })
     props.onRunOrderChange?.(order)
   }
   const sortedRuns = createMemo(() => sortRuns(runsList(), runOrder()))
@@ -377,7 +388,7 @@ export const RecipeDetail: Component<{
       if (!props.schedules || !full) return
       // Taken before the reads below, which are async: the selection may move
       // while they are in flight.
-      const recipeId = props.recipe.id
+      const recipeId = row().id
       // The cached list can predate a schedule made elsewhere, so its count and
       // its emptiness both prove nothing. Decide from a fresh read. Likewise
       // the workflow: the copy at hand can be older than the name on this page,
@@ -386,7 +397,7 @@ export const RecipeDetail: Component<{
         detail.refetch(),
         props.onRefreshSchedules ? props.onRefreshSchedules() : props.schedules,
       ])
-      if (props.recipe.id !== recipeId) return
+      if (leftPageOf(recipeId)) return
       if (read.isError) {
         // Deleted elsewhere: the page says so itself.
         if (!hasErrorStatus(read.error, 404))
@@ -446,7 +457,7 @@ export const RecipeDetail: Component<{
   const startRun = (inputs?: Record<string, unknown>) => {
     if (runStarting) return
     const graph = activeGraph()
-    const kgId = recipe().kgId ?? props.recipe.kgId
+    const kgId = recipe().kgId ?? row().kgId
     if (kgId === undefined && !graph.ready) {
       toast.info(t(msg("This space is still loading. Try again.")))
       return
@@ -454,7 +465,7 @@ export const RecipeDetail: Component<{
     runStarting = true
     runNow
       .mutate({
-        id: props.recipe.id,
+        id: row().id,
         kgId: kgId ?? graph.kgID,
         inputs,
       })
@@ -532,7 +543,7 @@ export const RecipeDetail: Component<{
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <h3 class={cn(viewTitle, "min-w-0 [overflow-wrap:anywhere]")}>
-                {props.recipe.name}
+                {row().name}
               </h3>
               <Show when={isArchived()}>
                 <span
@@ -543,9 +554,9 @@ export const RecipeDetail: Component<{
                 </span>
               </Show>
             </div>
-            <Show when={props.recipe.description}>
+            <Show when={row().description}>
               <p class="mt-1 text-sm text-muted-foreground">
-                {props.recipe.description}
+                {row().description}
               </p>
             </Show>
             <p class={cn("mt-1", helperText)}>
@@ -567,7 +578,7 @@ export const RecipeDetail: Component<{
                   <PrimaryAction
                     disabled={setArchived.isPending}
                     onClick={() => {
-                      const id = props.recipe.id
+                      const id = row().id
                       void setArchived
                         .mutate({ id, archived: false })
                         .catch(() => undefined)
@@ -641,7 +652,7 @@ export const RecipeDetail: Component<{
                   when={
                     props.schedules &&
                     (props.onRefreshSchedules
-                      ? ambiguousFor() === props.recipe.id
+                      ? ambiguousFor() === row().id
                       : props.schedules.length > 1)
                   }
                 >
@@ -696,7 +707,7 @@ export const RecipeDetail: Component<{
               <SecondaryAction
                 disabled={setArchived.isPending}
                 onClick={() => {
-                  const id = props.recipe.id
+                  const id = row().id
                   setShowInputs(false)
                   void setArchived
                     .mutate({ id, archived: true })
@@ -714,14 +725,14 @@ export const RecipeDetail: Component<{
                 title={t(msg("Delete"))}
                 aria-label={t(msg("Delete workflow"))}
                 onClick={async () => {
-                  const id = props.recipe.id
+                  const id = row().id
                   const warning = await callersWarning(id)
-                  if (warning === null || props.recipe.id !== id) return
+                  if (warning === null || leftPageOf(id)) return
                   showConfirmationDialog({
                     title: t(msg("Delete workflow")),
                     content: deleteWorkflowText(
                       t,
-                      props.recipe.name,
+                      row().name,
                       props.schedules?.length ?? 0,
                       warning
                     ),
@@ -779,7 +790,7 @@ export const RecipeDetail: Component<{
           pending={preauthorize.isPending}
           onAllow={(issue) =>
             preauthorize.mutate({
-              recipeId: props.recipe.id,
+              recipeId: row().id,
               stepId: issue.stepId,
               tools: issue.tools,
             })
@@ -791,7 +802,7 @@ export const RecipeDetail: Component<{
         {/* Single aggregated status view: owner, delivery/wake, schedule, last run & waiting approvals */}
         <Show when={!isGuide()}>
           <WorkflowStatusCard
-            recipeId={props.recipe.id}
+            recipeId={row().id}
             onSelectRun={props.onSelectRun}
             basis={statusBasis()}
             inputsFor={(runId) =>

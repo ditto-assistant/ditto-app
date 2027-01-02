@@ -397,6 +397,10 @@ export default function HomeScreen() {
                       </Show>
                       <div class="min-h-0 flex-1">
                         <ChatFeedErrorBoundary
+                          outsideChat={
+                            mainSurface() !== "chat" &&
+                            mainSurface() !== "new-chat"
+                          }
                           personalPR={
                             mainSurface() === "chat" &&
                             isKnownPersonalPRThread(

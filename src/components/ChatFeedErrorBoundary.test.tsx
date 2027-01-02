@@ -55,6 +55,25 @@ describe("ChatFeedErrorBoundary", () => {
     vi.restoreAllMocks()
   })
 
+  it("doesn't talk about a conversation outside chat", async () => {
+    let broken = true
+    function Page() {
+      if (broken) throw new Error("Cannot read properties of null")
+      return <div>Workflow page</div>
+    }
+    render(() => (
+      <ChatFeedErrorBoundary resetKey="settings" outsideChat>
+        <Page />
+      </ChatFeedErrorBoundary>
+    ))
+    expect(await screen.findByText("Something went wrong")).toBeVisible()
+    expect(screen.queryByText(/conversation|messages/)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reload chat" })).toBeNull()
+    broken = false
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByText("Workflow page")).toBeVisible()
+  })
+
   it("retries PR hydration once without requiring a manual chat reload", async () => {
     let renders = 0
     function Hydrating() {

@@ -14,6 +14,7 @@ import {
   For,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
@@ -70,8 +71,13 @@ export const AutomationDetail: Component<{
 }> = (props) => {
   const t = useT()
   const fmtCost = useCreditCost()
-  const a = () => props.automation
-  const runs = useAutomationRuns(() => props.automation.id)
+  // Falls back to the workflow the page was opened with, for a memo that runs
+  // before the selection behind `props.automation` is applied (DITTO-5361; see
+  // RecipeDetail).
+  const openedWith = untrack(() => props.automation)
+  const a = (): Automation =>
+    (props.automation as Automation | null | undefined) ?? openedWith
+  const runs = useAutomationRuns(() => a().id)
   // Newest first unless the person picks another order. The list shows when
   // each run was queued, so that is what it sorts by.
   // The pick belongs to one workflow: this page can stay for the next one.
@@ -81,12 +87,12 @@ export const AutomationDetail: Component<{
   }>()
   const runOrder = (): RunSortOrder => {
     const picked = pickedOrder()
-    return picked?.id === props.automation.id
+    return picked?.id === a().id
       ? picked.order
       : (props.initialRunOrder ?? "newest")
   }
   const pickRunOrder = (order: RunSortOrder) => {
-    setPickedOrder({ id: props.automation.id, order })
+    setPickedOrder({ id: a().id, order })
     props.onRunOrderChange?.(order)
   }
   // Check isPending before reading data: a cold or re-keyed query read here

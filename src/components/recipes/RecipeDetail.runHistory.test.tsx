@@ -413,3 +413,22 @@ describe("opened by Run now on its row", () => {
     expect(onInputsClosed).toHaveBeenCalled()
   })
 })
+
+// Solid can hand this page's memos the selection from before the page opened,
+// which is none. It showed up when a workflow that had run was opened again
+// from cached data, and took the whole page down (DITTO-5361).
+it("keeps showing its workflow when the selection reads as none", () => {
+  mocks.runs = [run("first", "completed", "2026-10-06T10:00:00Z")]
+  const [selected, setSelected] = createSignal<Recipe | null>(recipe)
+  show(vi.fn(), {
+    get recipe() {
+      return selected() as Recipe
+    },
+  })
+
+  setSelected(null)
+  flush()
+
+  expect(screen.getByRole("heading", { name: "Weekly digest" })).toBeVisible()
+  expect(rowIds()).toEqual(["first"])
+})
