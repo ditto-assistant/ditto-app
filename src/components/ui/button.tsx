@@ -15,7 +15,9 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
         outline:
-          "border border-foreground/50 bg-secondary text-secondary-foreground shadow-xs hover:border-foreground hover:bg-accent hover:text-accent-foreground",
+          // Its border is strong enough to read as a second line inside the focus
+          // frame, so it clears while focused (DITTO-5356).
+          "border border-foreground/50 bg-secondary text-secondary-foreground shadow-xs hover:border-foreground hover:bg-accent hover:text-accent-foreground focus-visible:border-transparent",
         secondary:
           "bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80",
         ghost:

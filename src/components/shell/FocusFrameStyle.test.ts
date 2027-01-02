@@ -68,4 +68,10 @@ describe("one focus frame per control", () => {
       )
     }
   })
+
+  it("clears an outlined button's own border inside the frame", () => {
+    expect(read("src/components/ui/button.tsx")).toMatch(
+      /"border border-foreground\/50 [^"]* focus-visible:border-transparent"/
+    )
+  })
 })
