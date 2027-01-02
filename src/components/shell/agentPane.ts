@@ -7,6 +7,7 @@ import {
   MAIN_AGENT_ID,
   sessionAgentId,
 } from "@/components/threads/agentFolders"
+import { cardSurfaceView } from "@/components/files/cardSurfaceState"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import {
   type ActiveGraphState,
@@ -18,6 +19,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
 import { activeChatEmote } from "@/lib/chatEmote"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
+import { mobileHomeOpen } from "@/lib/mobileHomeHistory"
 import { withStoppedMessage } from "@/lib/stoppedSidebarMessage"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
@@ -479,6 +481,16 @@ export function useAgentPaneDirectory() {
       mainThreadIdOf(agent, kgID)
     )
   }
+  // A reply is read only where it shows: not while another page, the inbox or
+  // the phone's agent list covers the chat.
+  const chatOnScreen = createMemo(
+    () =>
+      mainSurface() === "chat" &&
+      cardSurfaceView() !== "cards" &&
+      !mobileHomeOpen()
+  )
+  const withoutRead = (agent: ChatAgent) =>
+    chatOnScreen() ? (threads.withoutOpenChatUnread?.(agent) ?? agent) : agent
   const agents = createMemo(() => {
     const kgID = activeGraph().kgID
     return listed()
@@ -494,6 +506,7 @@ export function useAgentPaneDirectory() {
           : agent
       )
       .map(withStopped)
+      .map(withoutRead)
   })
   // Ditto leads the pane from the first load (DITTO-2145). A new account or
   // newly created Space has no Main row until its first message or customize
@@ -523,7 +536,7 @@ export function useAgentPaneDirectory() {
         continue
       if (!isFirstPartySidebarApp(agent) && !isCodingClient(agent)) continue
       seen.add(agent.id)
-      merged.push(agent)
+      merged.push(withoutRead(agent))
     }
     return merged
   })
