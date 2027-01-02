@@ -151,7 +151,26 @@ diff --git a/dist/menu-sub-trigger/BX4woq38.js b/dist/menu-sub-trigger/BX4woq38.
  import { createHideOutside } from "@solid-primitives/interaction";
  import { createPreventScroll } from "@solid-primitives/scroll";
  //#region src/menubar/menubar-context.tsx
-@@ -619,23 +619,59 @@
+@@ -315,12 +315,17 @@
+ 	const selectionManager = () => menuContext.listState().selectionManager();
+ 	const key = () => others.id;
+ 	const isHighlighted = () => selectionManager().focusedKey() === key();
++	let closing = false;
+ 	const onSelect = () => {
++		if (closing || !menuContext.isOpen()) return;
+ 		mergedProps.onSelect?.();
+-		if (mergedProps.closeOnSelect) setTimeout(() => {
++		if (!mergedProps.closeOnSelect) return;
++		closing = true;
++		setTimeout(() => {
++			closing = false;
+ 			menuContext.close(true);
+ 		}, 1);
+ 	};
+ 	createDomCollectionItem({ getItem: () => ({
+ 		ref,
+ 		type: "item",
+@@ -619,23 +624,59 @@
  	const isRootModalContent = () => {
  		return context.parentMenuContext() == null && optionalMenubarContext === void 0 && rootContext.isModal();
  	};
@@ -225,7 +244,26 @@ diff --git a/dist/menu-sub-trigger/AffBpP9S.jsx b/dist/menu-sub-trigger/AffBpP9S
  import { createHideOutside } from "@solid-primitives/interaction";
  import { createPreventScroll } from "@solid-primitives/scroll";
  //#region src/menubar/menubar-context.tsx
-@@ -522,23 +522,59 @@
+@@ -302,12 +302,17 @@
+ 	const selectionManager = () => menuContext.listState().selectionManager();
+ 	const key = () => others.id;
+ 	const isHighlighted = () => selectionManager().focusedKey() === key();
++	let closing = false;
+ 	const onSelect = () => {
++		if (closing || !menuContext.isOpen()) return;
+ 		mergedProps.onSelect?.();
+-		if (mergedProps.closeOnSelect) setTimeout(() => {
++		if (!mergedProps.closeOnSelect) return;
++		closing = true;
++		setTimeout(() => {
++			closing = false;
+ 			menuContext.close(true);
+ 		}, 1);
+ 	};
+ 	createDomCollectionItem({ getItem: () => ({
+ 		ref,
+ 		type: "item",
+@@ -522,23 +527,59 @@
  	const isRootModalContent = () => {
  		return context.parentMenuContext() == null && optionalMenubarContext === void 0 && rootContext.isModal();
  	};
