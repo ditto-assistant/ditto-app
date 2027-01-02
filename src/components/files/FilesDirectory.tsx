@@ -882,9 +882,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     // fallback only: it is paginated by recent conversations and cannot
     // define which agents own Files.
     const byId = new Map(baseAgentRoster().map((agent) => [agent.id, agent]))
-    for (const agent of artifactOwnerAgentsQuery.isSuccess
-      ? (queryData(artifactOwnerAgentsQuery) ?? [])
-      : []) {
+    // Old owners' names only label files and projects, so never wait for them:
+    // a `queryData` read here could stay pending after the names had landed,
+    // and every later update in Files, such as opening a file, waited with it.
+    for (const agent of latestQueryData(artifactOwnerAgentsQuery) ?? []) {
       if (!byId.has(agent.id)) byId.set(agent.id, agent)
     }
     return [...byId.values()]
