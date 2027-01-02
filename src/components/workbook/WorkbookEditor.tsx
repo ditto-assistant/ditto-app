@@ -44,8 +44,8 @@ import {
   DocumentAssistantValidationError,
   documentAssistantValidationMessage,
 } from "@/lib/documentAssistant"
-import { notifyError } from "@/lib/errors"
-import { getErrorCode } from "@/types/errors"
+import { isConnectionError, notifyError, toUserFacingError } from "@/lib/errors"
+import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { XLSX_CONTENT_TYPE } from "@/lib/workbookArtifact"
@@ -92,6 +92,7 @@ import {
   parseRangeAddress,
   summarizeRange,
 } from "./workbookOperations"
+import { WorkbookError } from "./workbookError"
 import { renameSheet, sheetNameTaken } from "./workbookSheets"
 import {
   formatNumber,
@@ -161,7 +162,7 @@ export default function WorkbookEditor(props: {
     graph().canWrite &&
     props.canSave !== false &&
     !recoveryWarning()
-  const createArtifact = useCreateAgentArtifact()
+  const createArtifact = useCreateAgentArtifact({ failOffline: true })
   const updateArtifact = useUpdateAgentArtifactContent({ failOffline: true })
   const [cloudSaving, setCloudSaving] = createSignal(false)
   const [book, setBook] = createSignal(newWorkbook())
@@ -807,7 +808,13 @@ export default function WorkbookEditor(props: {
       if (key === scope()) await replace(workbook, file.name)
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Could not open this workbook."
+        cause instanceof WorkbookError
+          ? cause.message
+          : t(
+              msg(
+                "Couldn't open this file. Make sure it's an Excel workbook (.xlsx) and try again."
+              )
+            )
       )
     } finally {
       setLoading(false)
@@ -827,8 +834,23 @@ export default function WorkbookEditor(props: {
         name().replace(/\.xlsx$/i, "") + ".xlsx"
       )
     } catch (cause) {
-      setError(String(cause))
+      console.error("Workbook download failure", cause)
+      setError(
+        cause instanceof WorkbookError
+          ? cause.message
+          : t(msg("Couldn't download the spreadsheet. Try again."))
+      )
     }
+  }
+  const saveFailure = (cause: unknown): string => {
+    if (cause instanceof WorkbookError) return cause.message
+    if (isConnectionError(cause))
+      return t(
+        msg(
+          "Couldn't save the spreadsheet to your Library. Check your connection and try again."
+        )
+      )
+    return `${t(msg("Couldn't save the spreadsheet to your Library."))} ${toUserFacingError(cause, t).message}`
   }
   const saveToLibrary = async () => {
     commit()
@@ -863,7 +885,7 @@ export default function WorkbookEditor(props: {
       const capturedName = name()
       const bytes = new Uint8Array(await writeWorkbook(copy))
       if (key !== scope())
-        throw new Error(
+        throw new WorkbookError(
           "The account or memory changed. Save again in the current memory."
         )
       const filename = capturedName.replace(/\.xlsx$/i, "") + ".xlsx"
@@ -876,11 +898,11 @@ export default function WorkbookEditor(props: {
       )
       if (uploaded instanceof Error) throw uploaded
       if (key !== scope())
-        throw new Error(
+        throw new WorkbookError(
           "The account or memory changed before the Library entry could be saved."
         )
       if (!canWrite())
-        throw new Error(
+        throw new WorkbookError(
           "Your write access changed before the Library entry could be saved. Your workbook is still available locally."
         )
       const content = `# ${filename}\n\n[workbook-source]: ${uploaded.fileURL}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${context}\n\`\`\``
@@ -905,6 +927,7 @@ export default function WorkbookEditor(props: {
           agentId,
           kg: target.kgID,
           title: filename,
+          suppressErrorToast: true,
           path: `workbooks/${crypto.randomUUID()}.md`,
           artifactType: "markdown",
           fileType: "md",
@@ -934,10 +957,12 @@ export default function WorkbookEditor(props: {
         )
       }
     } catch (cause) {
-      if (key === scope())
-        setError(
-          cause instanceof Error ? cause.message : "Could not save to Library."
-        )
+      console.error("Workbook save failure", cause)
+      if (key !== scope()) return
+      if (artifactId && hasErrorStatus(cause, 409)) {
+        setSaveConflict(true)
+        setError(conflictMessage)
+      } else setError(saveFailure(cause))
     } finally {
       setCloudSaving(false)
     }
@@ -1306,7 +1331,19 @@ export default function WorkbookEditor(props: {
         cause instanceof Error ? String(cause.cause ?? "") : ""
       )
       setError(
-        cause instanceof Error ? cause.message : "Could not open the workbook."
+        cause instanceof WorkbookError
+          ? cause.message
+          : isConnectionError(cause)
+            ? t(
+                msg(
+                  "Couldn't open the spreadsheet. Check your connection, then close the file and open it again."
+                )
+              )
+            : t(
+                msg(
+                  "Couldn't open the spreadsheet. Close the file and open it again."
+                )
+              )
       )
     } finally {
       if (key === scope() && requestVersion === restoreVersion)

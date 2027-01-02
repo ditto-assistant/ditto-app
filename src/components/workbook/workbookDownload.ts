@@ -1,4 +1,5 @@
 import { WORKBOOK_LIMITS } from "./workbookEngine"
+import { WorkbookError } from "./workbookError"
 
 /** Enforce the advertised cap even when a signed response has no size header. */
 export async function readWorkbookResponse(
@@ -12,10 +13,10 @@ export async function readWorkbookResponse(
   const declared = Number(response.headers.get("Content-Length"))
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel()
-    throw new Error(`Choose a workbook under ${sizeLimit}.`)
+    throw new WorkbookError(`Choose a workbook under ${sizeLimit}.`)
   }
   const reader = response.body?.getReader()
-  if (!reader) throw new Error("Could not download the workbook.")
+  if (!reader) throw new WorkbookError("Could not download the workbook.")
   const chunks: Uint8Array[] = []
   let total = 0
   try {
@@ -25,7 +26,7 @@ export async function readWorkbookResponse(
       total += value.byteLength
       if (total > maxBytes) {
         await reader.cancel()
-        throw new Error(`Choose a workbook under ${sizeLimit}.`)
+        throw new WorkbookError(`Choose a workbook under ${sizeLimit}.`)
       }
       chunks.push(value)
     }
