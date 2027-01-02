@@ -305,7 +305,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  padding: 0 24px;
+  padding: 0 32px;
   border-bottom: 1px solid var(--border);
 }
 .model-browser-collections [role="group"] > button {
@@ -363,9 +363,13 @@
 .model-comparison-table td {
   font-variant-numeric: tabular-nums;
 }
+@media (max-width: 700px) {
+  .model-browser-collections {
+    padding-inline: 16px;
+  }
+}
 @media (max-width: 640px) {
   .model-browser-collections {
-    padding: 0 12px;
     gap: 0;
   }
   .model-browser-collections [role="group"] {

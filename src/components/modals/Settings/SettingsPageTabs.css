@@ -120,6 +120,15 @@
     margin: -2px 0 20px;
   }
 }
+/* Below that the content box has the page's whole gutter, so the strip adds
+   none of its own. */
+@media (max-width: 1023px) {
+  .studio-shell
+    .studio-settings-layout[data-space="settings"]
+    .settings-page-head {
+    margin-inline: 0;
+  }
+}
 .studio-shell .studio-settings-layout .settings-page-tab {
   min-height: 32px;
   padding: 6px 12px;

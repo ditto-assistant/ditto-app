@@ -330,7 +330,7 @@ export const ModelList = (props: ModelListProps) => {
         <div
           ref={(el) => (scrollRef = el)}
           onScroll={handleScroll}
-          class="min-h-0 flex-1 overflow-y-auto px-4 py-3 md:px-6"
+          class="min-h-0 flex-1 overflow-y-auto px-4 py-3 min-[701px]:px-8"
           data-model-list-scroll="true"
           data-scroll-reset-guard
           data-scroll-reset-key="model-list"
