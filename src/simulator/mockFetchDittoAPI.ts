@@ -460,13 +460,15 @@ const defaultSimulatorArtifacts: SimulatorArtifact[] = [
       },
     }
   ),
-  // Its message was deleted: the saved words stay, and it opens nothing.
+  // Its agent and message were deleted: the saved words stay, and it opens
+  // nothing.
   makeArtifact(
     "sim-bookmark-3",
     "bookmarks/sim-pair-3-offsite.bookmark",
     "Where did we land on the offsite?",
     "",
     {
+      agentId: "sim-deleted-agent",
       sourcePairID: "",
       artifactType: "bookmark",
       fileType: "bookmark",

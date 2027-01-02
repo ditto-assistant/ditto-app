@@ -316,10 +316,12 @@ describe("buildAgentFilterOptions", () => {
   it("names the Ditto Code endpoint, listed or known only by its thread", () => {
     const listed = buildAgentFilterOptions({
       mainLabel: "Ditto",
+      unknownLabel: "Unknown agent",
       agents: [chatAgent({ id: "code", name: "inference:ditto-code" })],
     })
     const byThread = buildAgentFilterOptions({
       mainLabel: "Ditto",
+      unknownLabel: "Unknown agent",
       agents: [],
       artifactAgentIds: ["code"],
       sessionTitles: new Map([["code", "inference:ditto-code"]]),
@@ -334,6 +336,7 @@ describe("buildAgentFilterOptions", () => {
   it("lists an agent the server knows even when it owns no loaded file", () => {
     const options = buildAgentFilterOptions({
       mainLabel: "Ditto",
+      unknownLabel: "Unknown agent",
       agents: [
         chatAgent({
           id: "external:slack-1",
@@ -353,6 +356,7 @@ describe("buildAgentFilterOptions", () => {
   it("folds a chat app's per-thread agents into one selectable row", () => {
     const options = buildAgentFilterOptions({
       mainLabel: "Ditto",
+      unknownLabel: "Unknown agent",
       agents: [
         chatAgent({
           id: "external:telegram-1",
@@ -381,6 +385,7 @@ describe("buildAgentFilterOptions", () => {
     // so folding on the provider merged cursor, mcp and ditto-code into one.
     const options = buildAgentFilterOptions({
       mainLabel: "Ditto",
+      unknownLabel: "Unknown agent",
       agents: ["cursor", "mcp", "ditto-code"].map((name) =>
         chatAgent({
           id: `external:${name}`,
@@ -402,6 +407,7 @@ describe("buildAgentFilterOptions", () => {
   it("keeps a row for an agent that owns files but has left the roster", () => {
     const options = buildAgentFilterOptions({
       mainLabel: "Ditto",
+      unknownLabel: "Unknown agent",
       agents: [],
       artifactAgentIds: ["retired-agent"],
       sessionTitles: new Map([["retired-agent", "Launch"]]),
@@ -414,9 +420,32 @@ describe("buildAgentFilterOptions", () => {
     expect(options[1].label).toBe("Launch")
   })
 
+  it("gathers agents without a known name in one row, never showing an id", () => {
+    const build = (namesPending: boolean, selectedId?: string) =>
+      buildAgentFilterOptions({
+        mainLabel: "Ditto",
+        unknownLabel: "Unknown agent",
+        agents: [],
+        artifactAgentIds: ["aaaa-147f7b", "bbbb-25c001"],
+        namesPending,
+        selectedId,
+      }).slice(1)
+
+    expect(build(false)).toMatchObject([
+      { label: "Unknown agent", agentIds: ["aaaa-147f7b", "bbbb-25c001"] },
+    ])
+    // A name may still arrive.
+    expect(build(true)).toEqual([])
+    // A filter opened on one agent keeps selecting only that agent.
+    expect(
+      build(false, "aaaa-147f7b").map(({ id, agentIds }) => [id, agentIds])
+    ).toContainEqual(["aaaa-147f7b", ["aaaa-147f7b"]])
+  })
+
   it("skips archived and deleted agents", () => {
     const options = buildAgentFilterOptions({
       mainLabel: "Ditto",
+      unknownLabel: "Unknown agent",
       agents: [
         chatAgent({ id: "gone", name: "Gone", status: "deleted" }),
         chatAgent({ id: "old", name: "Old", status: "archived" }),

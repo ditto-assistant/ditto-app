@@ -150,3 +150,38 @@ it("rebuilds the owner query only when the owners change (DITTO-4174)", async ()
   await screen.findByText("3 owners")
   client.clear()
 })
+
+it("returns deleted owners with their old name only when asked", async () => {
+  mocks.fetch.mockReset().mockImplementation(async (url: () => string) => {
+    if (!url().includes("status=deleted"))
+      throw new DittoHTTPError(404, "Not found")
+    return {
+      agents: [
+        { id: "gone", name: "Old name", status: "deleted" },
+        { id: "other", name: "Not asked for", status: "deleted" },
+      ],
+    }
+  })
+  const client = new QueryClient()
+  function Names(props: { includeDeleted?: boolean }) {
+    const query = useArtifactOwnerAgents(() => ["gone"], {
+      includeDeleted: props.includeDeleted,
+    })
+    return (
+      <p>
+        {query.isSuccess && !query.isFetching
+          ? `Found: ${query.data.map((agent) => agent.name).join()}.`
+          : "Loading"}
+      </p>
+    )
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Names />
+      <Names includeDeleted />
+    </QueryClientProvider>
+  ))
+  await screen.findByText("Found: Old name.")
+  await screen.findByText("Found: .")
+  client.clear()
+})
