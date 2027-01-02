@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Settings on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find the selected Settings tab",
+          "description": "On phones, the Settings tab strip now scrolls to show the selected tab without moving the rest of the page. Edge fades indicate when more tabs are available."
+        },
+        {
+          "type": "improved",
+          "title": "Read more app details in Connectors",
+          "description": "App descriptions in Connectors can now use more of the available row width before they are cut off."
+        }
+      ]
+    }
+  ]
+}

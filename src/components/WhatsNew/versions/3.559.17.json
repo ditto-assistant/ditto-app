@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer workflow updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read workflow failure details and step summaries",
+          "description": "Recent workflow failures now wrap their reason instead of cutting it off. Step summaries also separate their values, making run details easier to scan."
+        }
+      ]
+    }
+  ]
+}

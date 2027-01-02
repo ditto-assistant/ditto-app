@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More consistent Settings layouts",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Line up page content with its title",
+          "description": "Settings pages now align their content with the page title, making it easier to scan from one page to another. Model preferences and workflows also follow the same layout."
+        }
+      ]
+    }
+  ]
+}

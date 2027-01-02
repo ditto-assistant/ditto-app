@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Consistent Settings on phones",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the same title size on every Settings page",
+          "description": "Settings page titles now use a consistent size on phones, so switching between pages feels more predictable."
+        }
+      ]
+    }
+  ]
+}
