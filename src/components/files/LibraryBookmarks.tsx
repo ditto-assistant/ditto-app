@@ -104,6 +104,13 @@ export default function LibraryBookmarks(props: {
     })
   )
 
+  const retry = (event: MouseEvent) => {
+    // The retry button disappears as loading resumes.
+    if (event.currentTarget === document.activeElement)
+      moveFocusFromPressed(event, { field: props.searchField() })
+    void query.refetch()
+  }
+
   const remove = (
     event: MouseEvent & { currentTarget: HTMLElement },
     artifact: AgentArtifact
@@ -152,7 +159,7 @@ export default function LibraryBookmarks(props: {
           <div class="library-empty" role="alert">
             <h2>{t(msg("Your bookmarks could not be loaded"))}</h2>
             <p>{t(msg("Check your connection and try again."))}</p>
-            <button type="button" onClick={() => void query.refetch()}>
+            <button type="button" onClick={retry}>
               {t(msg("Try again"))}
             </button>
           </div>
@@ -253,7 +260,7 @@ export default function LibraryBookmarks(props: {
           <span>
             {t(msg("Could not refresh. Showing the bookmarks already loaded."))}
           </span>
-          <button type="button" onClick={() => void query.refetch()}>
+          <button type="button" onClick={retry}>
             {t(msg("Try again"))}
           </button>
         </div>

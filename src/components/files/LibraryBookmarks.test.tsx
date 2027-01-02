@@ -68,6 +68,7 @@ describe("LibraryBookmarks", () => {
   let setSearch: (value: string) => void
 
   const show = () => {
+    let field: HTMLInputElement | undefined
     const [search, set] = createSignal("")
     setSearch = (value) => {
       set(value)
@@ -83,7 +84,13 @@ describe("LibraryBookmarks", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <LibraryBookmarks searchField={() => undefined} />
+        <input
+          type="search"
+          ref={(input) => {
+            field = input
+          }}
+        />
+        <LibraryBookmarks searchField={() => field} />
       </QueryClientProvider>
     ))
   }
@@ -184,8 +191,21 @@ describe("LibraryBookmarks", () => {
       "Your bookmarks could not be loaded"
     )
     mocks.list.mockResolvedValue(page([row("1", "Trip", "")]))
+    retry.focus()
     fireEvent.click(retry)
     await waitFor(() => expect(screen.getByText("Trip")).toBeInTheDocument())
+    expect(screen.getByRole("searchbox")).toHaveFocus()
+  })
+
+  it("does not focus the search field on a pointer retry", async () => {
+    mocks.list.mockRejectedValueOnce(new Error("down"))
+    show()
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    mocks.list.mockResolvedValue(page([row("1", "Trip", "")]))
+    retry.focus()
+    fireEvent.click(retry, { detail: 1 })
+    await screen.findByText("Trip")
+    expect(screen.getByRole("searchbox")).not.toHaveFocus()
   })
 
   it("keeps the loaded bookmarks when a later page fails", async () => {
@@ -194,7 +214,14 @@ describe("LibraryBookmarks", () => {
       return page([row("1", "Trip", "")], "next")
     })
     show()
-    await screen.findByRole("button", { name: "Try again" })
+    const retry = await screen.findByRole("button", { name: "Try again" })
     expect(screen.getByText("Trip")).toBeInTheDocument()
+    mocks.list.mockResolvedValue(
+      page([row("1", "Trip", ""), row("2", "Plan", "")])
+    )
+    retry.focus()
+    fireEvent.click(retry)
+    await screen.findByText("Plan")
+    expect(screen.getByRole("searchbox")).toHaveFocus()
   })
 })
