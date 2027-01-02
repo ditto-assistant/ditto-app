@@ -22,12 +22,19 @@ const SLOTS = [
 
 export const MAX_GROUPS = SLOTS.length
 
+/** With no groups below it, the middle one sits lower, clear of the names above. */
+const MIDDLE_ALONE_BELOW = 0.62
+
 /** Room for a group's name under its bubble. */
 export const NAME_HEIGHT = 28
 
+/** Space kept between a name and another group's bubble. */
+const NAME_GAP = 4
+
 /**
- * Where each group's bubble goes. `counts` start with the biggest group; no two
- * bubbles overlap, and there is room for a name under each.
+ * Where each group's bubble goes. `counts` start with the biggest group. No two
+ * bubbles overlap, and no name lies on another bubble: they shrink until every
+ * name has its own room.
  */
 export function placeGroups(
   counts: readonly number[],
@@ -35,24 +42,54 @@ export function placeGroups(
   height: number
 ): Bubble[] {
   if (!counts.length || width <= 0 || height <= 0) return []
-  const middle = Math.min(width * 0.22, height * 0.215)
-  const around = Math.min(width * 0.2, height * 0.145)
   if (counts.length === 1) {
     const r = Math.min(width * 0.4, height * 0.36)
     return [{ x: width / 2, y: (height - NAME_HEIGHT) / 2, r }]
   }
+  let bubbles = placeAtScale(counts, width, height, 1)
+  for (let scale = 0.98; scale > 0.5 && namesCollide(bubbles); scale -= 0.02)
+    bubbles = placeAtScale(counts, width, height, scale)
+  return bubbles
+}
+
+function placeAtScale(
+  counts: readonly number[],
+  width: number,
+  height: number,
+  scale: number
+): Bubble[] {
+  const middle = Math.min(width * 0.22, height * 0.215) * scale
+  const around = Math.min(width * 0.2, height * 0.145) * scale
   const second = Math.max(1, counts[1])
   return counts.slice(0, MAX_GROUPS).map((count, index) => {
     const r =
       index === 0
         ? middle
         : around * (0.8 + 0.2 * Math.sqrt(Math.min(1, count / second)))
-    const [x, y] = SLOTS[index]
+    const [x, slotY] = SLOTS[index]
+    const y = index === 0 && counts.length <= 3 ? MIDDLE_ALONE_BELOW : slotY
     return {
       x: width * x,
       y: Math.min(height - NAME_HEIGHT - r, Math.max(r + 4, height * y)),
       r,
     }
+  })
+}
+
+/** Whether a name, as wide as its bubble, touches another bubble or name. */
+function namesCollide(bubbles: readonly Bubble[]): boolean {
+  return bubbles.some((named) => {
+    const top = named.y + named.r
+    return bubbles.some((other) => {
+      if (other === named) return false
+      const x = clamp(other.x, named.x - named.r, named.x + named.r)
+      const y = clamp(other.y, top, top + NAME_HEIGHT)
+      return (
+        Math.hypot(x - other.x, y - other.y) < other.r + NAME_GAP ||
+        (Math.abs(named.x - other.x) < named.r + other.r &&
+          Math.abs(top - other.y - other.r) < NAME_HEIGHT)
+      )
+    })
   })
 }
 

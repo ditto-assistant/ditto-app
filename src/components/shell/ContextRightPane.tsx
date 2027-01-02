@@ -423,7 +423,7 @@ export default function ContextRightPane(
         <CloudComputerRow onOpen={closePane} />
         <Loading
           fallback={
-            <p role="status">
+            <p class="context-note" role="status">
               <T>Loading chat details…</T>
             </p>
           }
@@ -444,7 +444,7 @@ export default function ContextRightPane(
         {(agent) => (
           <Loading
             fallback={
-              <p role="status">
+              <p class="header-context-loading" role="status">
                 <T>Loading chat details…</T>
               </p>
             }

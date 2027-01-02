@@ -272,6 +272,32 @@ describe("AgentMemoryView", () => {
     expect(screen.getByRole("heading", { name: "Warranty" })).toBeTruthy()
   })
 
+  it("keeps the search when coming back from a topic it found", async () => {
+    mountView()
+    const field = () => screen.findByRole<HTMLInputElement>("searchbox")
+    fireEvent.input(await field(), { target: { value: "panel" } })
+    await screen.findByText("Panel count")
+    fireEvent.input(await field(), { target: { value: "ar" } })
+    fireEvent.click(await screen.findByRole("button", { name: "Warranty" }))
+    await screen.findByRole("heading", { name: "Warranty" })
+    expect(screen.queryByRole("searchbox")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    expect((await field()).value).toBe("ar")
+    const chip = screen.getByRole("button", { name: "Warranty" })
+    expect(screen.getByRole("button", { name: "Solar" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Solar, 61/ })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(chip))
+
+    // Emptying the field brings the groups back, and they open as before.
+    fireEvent.input(await field(), { target: { value: "" } })
+    fireEvent.click(await screen.findByRole("button", { name: /^Solar, 61/ }))
+    await screen.findByRole("heading", { level: 2, name: "Solar" })
+    fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    const bubble = await screen.findByRole("button", { name: /^Solar, 61/ })
+    await waitFor(() => expect(document.activeElement).toBe(bubble))
+  })
+
   it.each([0, 1])(
     "restores search only for keyboard retry (detail %i)",
     async (detail) => {
