@@ -933,13 +933,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     }
   )
 
+  // A memo, so rows loaded below the selection don't count as a move: the list
+  // would jump back to the selected row on every "Load more agents" press.
+  const scrollTarget = createMemo(() => {
+    const key = props.isOpen
+      ? navigationResults()[selectedResultIndex()]?.key
+      : undefined
+    return key && `${inputValue()}\n${key}`
+  })
   createEffect(
-    () =>
-      props.isOpen && selectedResultIndex() >= 0
-        ? navigationResults()[selectedResultIndex()]?.key
-        : undefined,
-    (selectedKey) => {
-      if (!selectedKey) return
+    () => scrollTarget(),
+    (target) => {
+      if (!target) return
 
       requestAnimationFrame(() => {
         const selectedElement = panelRef()?.querySelector<HTMLElement>(

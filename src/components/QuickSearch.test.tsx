@@ -983,6 +983,36 @@ describe("QuickSearch keyboard navigation", () => {
       )
     })
 
+    it("keeps the list where it is when more rows load", async () => {
+      const scrolled = vi.mocked(HTMLElement.prototype.scrollIntoView)
+      const nextFrame = () =>
+        new Promise((resolve) => requestAnimationFrame(resolve))
+      directoryMocks.hasNextPage = true
+      directoryMocks.fetchNextPage.mockImplementation(async () => {
+        directoryMocks.hasNextPage = false
+        directoryMocks.agents = [agent("computer", "Computer")]
+        directoryMocks.bump()
+      })
+      await openPicker()
+      await nextFrame()
+      scrolled.mockClear()
+
+      fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
+      expect(await screen.findByText("Computer")).toBeVisible()
+      await nextFrame()
+      expect(scrolled).not.toHaveBeenCalled()
+
+      // Moving the selection, or typing, still brings its row into view.
+      fireEvent.keyDown(searchInput(), { key: "ArrowDown" })
+      flush()
+      await nextFrame()
+      expect(scrolled).toHaveBeenCalledTimes(1)
+      fireEvent.input(searchInput(), { target: { value: "ditto" } })
+      flush()
+      await nextFrame()
+      expect(scrolled.mock.calls.length).toBeGreaterThan(1)
+    })
+
     it("says when the agents could not be loaded, and retries", async () => {
       directoryMocks.isError = true
       directoryMocks.retry.mockImplementation(async () => {
