@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url"
 
 import { UnsafeTargetError } from "./atomic-write"
 import { chromiumInstalled } from "./chromium"
+import { confined, linkOutOfWork } from "./confine"
 import {
   dittoRegistry,
   FLAG_SOURCES,
@@ -42,9 +43,11 @@ import {
 } from "./flag-registry"
 import { builtMp4, inspect, InspectError } from "./inspect"
 import {
+  filmErrors,
   mediaPaths,
   patchManifestFile,
   relativeFile,
+  STILLS,
   validateManifest,
 } from "./manifest-patch"
 import {
@@ -312,10 +315,7 @@ export function parseArgs(argv: string[]): Args {
   ) {
     throw new EngineError("usage", "--at must be a number of seconds", 2)
   }
-  if (
-    values["--stills"] !== undefined &&
-    !/^\d+(\.\d+)?(,\d+(\.\d+)?)*$/.test(values["--stills"])
-  ) {
+  if (values["--stills"] !== undefined && !STILLS.test(values["--stills"])) {
     throw new EngineError("usage", "--stills must be seconds, like 0.5,3.2", 2)
   }
   if (flags.includes("--no-cache") && flags.includes("--cache-only")) {
@@ -833,7 +833,7 @@ export function confinementErrors(
   a: Pick<Args, "manifest" | "work">,
   m: unknown
 ): string[] {
-  if (process.env.VIDEO_ENGINE_CONFINE !== "1") return []
+  if (!confined()) return []
   const errors = validateManifest(m).filter(
     (e) =>
       e.startsWith("/output") ||
@@ -882,6 +882,13 @@ export function confinementErrors(
 
 function confineManifest(a: Args, m: Manifest) {
   const errors = confinementErrors(a, m)
+  // Only `film` reads the film block: other stages still run without its files.
+  if (confined()) {
+    if (a.command === "film") errors.push(...filmErrors(m))
+    const link = linkOutOfWork(a.work, [dirname(a.manifest), a.work])
+    if (link)
+      throw new EngineError("usage", `${link} leads outside the project`, 2)
+  }
   if (errors.length)
     throw new EngineError("usage", `video.json: ${errors.join("; ")}`, 2)
 }
@@ -910,7 +917,13 @@ async function execute(a: Args): Promise<unknown> {
     // Desktop operation before it is written, so a patch cannot point
     // music, sfx, intro/outro, stems or output outside the project.
     return patchManifestFile(a.manifest, resolve(a.values["--patch"]), {
-      confine: (m) => confinementErrors(a, m),
+      confine: (m, before) => {
+        const errors = confinementErrors(a, m)
+        if (!confined()) return errors
+        // A film block that was already there does not stop other edits.
+        const known = filmErrors(before)
+        return [...errors, ...filmErrors(m).filter((e) => !known.includes(e))]
+      },
     })
   }
   if (!existsSync(a.manifest)) {

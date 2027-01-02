@@ -17,6 +17,7 @@ import {
 } from "playwright"
 
 import { writeFileAtomic } from "./atomic-write"
+import { fence } from "./confine"
 import {
   applySimJournal,
   runSimOp,
@@ -104,18 +105,12 @@ export async function open(origin: string): Promise<Session> {
       deviceScaleFactor: 1,
     })
     // The simulator's origin only, plus inline data.
-    await ctx.route("**/*", (r) => {
-      const url = r.request().url()
-      if (url.startsWith("data:") || url.startsWith("blob:"))
-        return r.continue()
-      let ok = false
-      try {
-        ok = new URL(url).origin === origin
-      } catch {
-        ok = false
-      }
-      return ok ? r.continue() : r.abort()
-    })
+    await fence(
+      ctx,
+      (url) =>
+        /^(data|blob):$/.test(url.protocol) ||
+        url.origin.replace(/^ws/, "http") === origin
+    )
     const page = await ctx.newPage()
     const inflight: Session["inflight"] = new Map()
     page.on("request", (q) =>

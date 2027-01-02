@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs"
 
 import { UnsafeTargetError, writeFileAtomic } from "./atomic-write"
-import { FLAG_KEY, flagsErrors } from "./flag-registry"
+import { DRIVE, FLAG_KEY, flagsErrors } from "./flag-registry"
 
 export type PatchOp =
   | { op: "add" | "replace" | "test"; path: string; value: unknown }
@@ -301,11 +301,37 @@ export function mediaPaths(
   return out
 }
 
+/** `film --stills`: seconds, which also name the pictures. */
+export const STILLS = /^\d+(\.\d+)?(,\d+(\.\d+)?)*$/
+
+/**
+ * `film`'s page and folders, when confined: paths that stay in the project.
+ * Where they really lead is checked as the page loads them (film.ts).
+ */
+export function filmErrors(m: unknown): string[] {
+  const film = isObject(m) ? m.film : undefined
+  if (film === undefined) return []
+  if (!isObject(film)) return ["/film must be an object"]
+  const errors: string[] = []
+  if (film.html !== undefined && !relativeFile(film.html))
+    errors.push("/film/html must be a relative path inside the project")
+  const mounts = film.mounts ?? {}
+  if (!isObject(mounts)) errors.push("/film/mounts must be an object")
+  else
+    for (const [name, folder] of Object.entries(mounts))
+      if (!relativeFile(folder))
+        errors.push(
+          `/film/mounts/${name} must be a relative path inside the project`
+        )
+  return errors
+}
+
 export function relativeFile(v: unknown): boolean {
   return (
     typeof v === "string" &&
     v.length > 0 &&
     !v.startsWith("/") &&
+    !DRIVE.test(v) &&
     !v.includes("\\") &&
     !v.split("/").includes("..")
   )
@@ -328,7 +354,7 @@ export function validateManifest(
   if (!isContainer(m) || Array.isArray(m))
     return ["the manifest must be a JSON object"]
   const o = m as Record<string, unknown>
-  if (typeof o.output !== "string" || !/^[^/\\]+\.mp4$/.test(o.output)) {
+  if (typeof o.output !== "string" || !/^[^/\\:]+\.mp4$/.test(o.output)) {
     errors.push("/output must be a file name ending in .mp4")
   }
   for (const { at, value } of mediaPaths(o)) {
@@ -505,7 +531,7 @@ export function patchManifestFile(
     confine,
   }: {
     /** Extra checks on the patched manifest (the CLI's confinement). */
-    confine?: (after: unknown) => string[]
+    confine?: (after: unknown, before: unknown) => string[]
   } = {}
 ): PatchResult {
   let ops: unknown
@@ -542,7 +568,8 @@ export function patchManifestFile(
     confined: process.env.VIDEO_ENGINE_CONFINE === "1",
   })
   if (!errors.length && confine)
-    for (const e of confine(after)) if (!errors.includes(e)) errors.push(e)
+    for (const e of confine(after, before))
+      if (!errors.includes(e)) errors.push(e)
   if (errors.length) return { ok: false, errors }
   try {
     writeFileAtomic(manifest, `${JSON.stringify(after, null, 2)}\n`)

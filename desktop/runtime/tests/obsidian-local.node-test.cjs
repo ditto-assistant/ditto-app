@@ -217,7 +217,8 @@ test("obsidian_cli passes documented parameters and flags to the selected vault"
     ["vault=v1", "search", "query=a-b = --c", "limit=5", "total"],
     ["vault=v1", "read", "path=Projects/Alpha.md"],
     ["vault=v1", "backlinks", "file=Alpha", "format=json", "counts"],
-    ["tasks", "status=-", "daily"],
+    // Its links are checked, so the CLI is told which vault that was.
+    ["vault=v1", "tasks", "status=-", "daily"],
   ])
 })
 
@@ -414,4 +415,203 @@ test("bookmarks are never read or written through a link that leaves the vault",
   await assert.rejects(() => bookmarks({ action: "bookmark_add", path: "Beta.md" }), /escapes/i)
   assert.deepEqual(JSON.parse(fs.readFileSync(outsideFile, "utf8")), { items: [{ private: true }] })
   assert.match((await obs.callTool("daily_note", { action: "path" })).path, /^Shared\//)
+})
+
+/** A vault whose stand-in for Obsidian follows every link, as the real one may. */
+function makeLinkedVault(t) {
+  const made = makeCliObsidian(t)
+  const [{ path: vaultDir }] = made.obs.listVaults()
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  const outsideNote = "---\noutside-key: 1\n---\n#outside-tag\n- [ ] outside task needle\n[[Alpha]]\n"
+  fs.writeFileSync(path.join(outsideDir, "Secret.md"), outsideNote)
+  fs.writeFileSync(path.join(vaultDir, ".obsidian", "Hidden.md"), outsideNote)
+  fs.writeFileSync(path.join(vaultDir, "Projects", "Needle.md"), "first\na needle here\n")
+  const everything = (dir, seen = new Set()) => {
+    const real = fs.realpathSync(dir)
+    if (seen.has(real)) return ""
+    seen.add(real)
+    return fs
+      .readdirSync(dir)
+      .filter((name) => !name.startsWith("."))
+      .map((name) => {
+        const full = path.join(dir, name)
+        const stat = fs.statSync(full, { throwIfNoEntry: false })
+        return stat?.isDirectory() ? everything(full, seen) : stat ? `${name}\n${fs.readFileSync(full, "utf8")}` : ""
+      })
+      .join("\n")
+  }
+  const state = { duringRun: null }
+  made.obs.runBinary = async (_binary, args) => {
+    made.runs.push(args)
+    state.duringRun?.()
+    return { stdout: args.includes("daily:path") ? "Daily/today.md" : everything(vaultDir), stderr: "", truncated: false }
+  }
+  const link = (target, name) => fs.symlinkSync(target, path.join(vaultDir, name), "junction")
+  return { ...made, vaultDir, outsideDir, link, state }
+}
+
+const WIDE_COMMANDS = [
+  { command: "search", params: { query: "needle" } },
+  { command: "search:context", params: { query: "needle" } },
+  { command: "search:context", params: { query: "needle", format: "json" } },
+  { command: "files" },
+  { command: "folders" },
+  { command: "folder", params: { path: "Projects" } },
+  { command: "tags" },
+  { command: "properties" },
+  { command: "aliases" },
+  { command: "tasks" },
+  { command: "orphans" },
+  { command: "deadends" },
+  { command: "unresolved" },
+  { command: "backlinks", params: { file: "Alpha" } },
+  { command: "bases" },
+  { command: "templates" },
+]
+
+for (const [name, addLink] of Object.entries({
+  "a folder outside": ({ link, outsideDir }) => link(outsideDir, "Shared"),
+  "a protected folder": ({ link, vaultDir }) => link(path.join(vaultDir, ".obsidian"), "Projects/settings"),
+  "a chain of links": ({ link, vaultDir, outsideDir }) => {
+    link(outsideDir, "Projects/second")
+    link(path.join(vaultDir, "Projects", "second"), "first")
+  },
+})) {
+  test(`vault-wide answers leave out ${name}`, async (t) => {
+    const vault = makeLinkedVault(t)
+    addLink(vault)
+    for (const args of WIDE_COMMANDS) {
+      const { output, note } = await vault.cli(args)
+      assert.doesNotMatch(output, /Secret|Hidden|outside/, args.command)
+      assert.match(note, /leads outside/)
+    }
+    assert.deepEqual(vault.runs, [], "Obsidian is never asked")
+    const answer = async (args) => (await vault.cli(args)).output
+    assert.equal(await answer({ command: "search", params: { query: "needle" } }), "Projects/Needle.md")
+    assert.equal(await answer({ command: "search", params: { query: "NEEDLE" }, flags: ["case"] }), "")
+    assert.equal(await answer({ command: "search", params: { query: "needle" }, flags: ["total"] }), "1")
+    assert.equal(
+      await answer({ command: "search:context", params: { query: "needle" } }),
+      "Projects/Needle.md:2: a needle here"
+    )
+    assert.equal(await answer({ command: "files", params: { folder: "Projects" } }), "Projects/Alpha.md\nProjects/Needle.md")
+    assert.match(await answer({ command: "tasks", flags: ["todo"] }), /Build adapter/)
+    // The open note or a base may be one of the linked files.
+    for (const args of [
+      { command: "read" },
+      { command: "outline" },
+      { command: "backlinks" },
+      { command: "tags", flags: ["active"] },
+      { command: "tags", params: { path: "Beta.md" }, flags: ["active"] },
+      { command: "base:query", params: { path: "Projects/All.base" } },
+    ])
+      await assert.rejects(() => vault.cli(args), /needs a note's path/, args.command)
+    assert.deepEqual(vault.runs, [])
+  })
+}
+
+test("a note's name never finds a file in a protected folder", { skip: process.platform === "win32" }, async (t) => {
+  for (const links of [
+    { "Projects/cfg.md": "../.obsidian/Hidden.md" },
+    { "Projects/hidden-dir": "../.obsidian" },
+    { "Projects/hidden-dir": "../.obsidian", ".obsidian/escape.md": "../../outside.md" },
+    { "Projects/one.md": "two.md", "Projects/two.md": "../.obsidian/Hidden.md" },
+  ]) {
+    const { obs, runs, cli, vaultDir } = makeLinkedVault(t)
+    for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(vaultDir, name))
+    for (const file of ["cfg", "Hidden", "escape", "one", "two"]) {
+      await assert.rejects(() => cli({ command: "read", params: { file } }), /not found/i, file)
+      await assert.rejects(() => obs.callTool("history", { action: "read", file }), /not found/i, file)
+    }
+    assert.deepEqual(runs, [])
+    await cli({ command: "read", params: { file: "Alpha" } })
+    assert.deepEqual(runs, [["vault=v1", "read", "path=Projects/Alpha.md"]])
+  }
+})
+
+test("links between a vault's own folders leave Obsidian in charge", async (t) => {
+  const { runs, cli, link, vaultDir } = makeLinkedVault(t)
+  link(path.join(vaultDir, "Projects"), "alias")
+  link(path.join(vaultDir, "alias"), "alias-twice")
+  link(vaultDir, "Projects/root")
+  await cli({ command: "read", params: { file: "Alpha" } })
+  await cli({ command: "search", params: { query: "needle", path: "alias" } })
+  assert.deepEqual(runs, [
+    ["vault=v1", "read", "file=Alpha"],
+    ["vault=v1", "search", "query=needle", "path=alias"],
+  ])
+})
+
+test("a folder is searched through a link to it when Obsidian is not asked", async (t) => {
+  const { cli, link, vaultDir, outsideDir } = makeLinkedVault(t)
+  link(path.join(vaultDir, "Projects"), "alias")
+  link(outsideDir, "Shared")
+  const found = await cli({ command: "search", params: { query: "needle", path: "alias" } })
+  assert.equal(found.output, "Projects/Needle.md")
+  await assert.rejects(() => cli({ command: "search", params: { query: "needle", path: "Shared" } }), /escapes/i)
+})
+
+test("settings shared by a link keep search and the daily note working", async (t) => {
+  const { obs, runs, cli, vaultDir, outsideDir, link } = makeLinkedVault(t)
+  fs.rmSync(path.join(vaultDir, ".obsidian"), { recursive: true })
+  fs.writeFileSync(path.join(outsideDir, "daily-notes.json"), JSON.stringify({ folder: "Journal" }))
+  fs.writeFileSync(path.join(outsideDir, "templates.json"), JSON.stringify({ folder: "Projects" }))
+  link(outsideDir, ".obsidian")
+  await cli({ command: "search", params: { query: "needle" } })
+  await cli({ command: "daily:read" })
+  assert.deepEqual(runs.splice(0), [
+    ["vault=v1", "search", "query=needle"],
+    ["vault=v1", "daily:read"],
+  ])
+  assert.match((await obs.callTool("daily_note", { action: "path" })).path, /^Journal\//)
+  assert.deepEqual((await obs.callTool("templates", { action: "list" })).templates, ["Alpha", "Needle"])
+
+  // With a link outside, the daily note is found first and then read by its path.
+  link(outsideDir, "Shared")
+  await cli({ command: "daily:read" })
+  await cli({ command: "tasks", flags: ["daily", "todo"] })
+  assert.deepEqual(runs, [
+    ["vault=v1", "daily:path"],
+    ["vault=v1", "read", "path=Daily/today.md"],
+    ["vault=v1", "daily:path"],
+    ["vault=v1", "tasks", "path=Daily/today.md", "todo"],
+  ])
+  link(outsideDir, "Daily")
+  await assert.rejects(() => cli({ command: "daily:read" }), /escapes/i)
+})
+
+test("a link added while Obsidian answers never shows what it leads to", async (t) => {
+  const { cli, obs, state, link, vaultDir, outsideDir } = makeLinkedVault(t)
+  const addLink = () => link(outsideDir, "Shared")
+  const removeLink = () => fs.rmSync(path.join(vaultDir, "Shared"), { recursive: true })
+  for (const args of WIDE_COMMANDS) {
+    state.duringRun = addLink
+    assert.doesNotMatch((await cli(args)).output, /Secret|outside/, args.command)
+    removeLink()
+  }
+  for (const ask of [
+    () => cli({ command: "read", params: { file: "Alpha" } }),
+    () => obs.callTool("history", { action: "read", file: "Alpha" }),
+  ]) {
+    state.duringRun = addLink
+    await assert.rejects(ask, /changed while/)
+    removeLink()
+  }
+  state.duringRun = () => {
+    fs.rmSync(path.join(vaultDir, "Beta.md"))
+    fs.symlinkSync(path.join(outsideDir, "Secret.md"), path.join(vaultDir, "Beta.md"))
+  }
+  if (process.platform !== "win32")
+    await assert.rejects(() => cli({ command: "read", params: { path: "Beta.md" } }), /escapes/i)
+})
+
+test("another spelling of a protected folder is still protected", async (t) => {
+  const { obs, cli, vaultDir } = makeLinkedVault(t)
+  for (const spelling of [".OBSIDIAN", ".ob\u017fidian"]) {
+    if (!fs.existsSync(path.join(vaultDir, spelling))) continue // The disk knows one spelling.
+    const note = `${spelling}/Hidden.md`
+    await assert.rejects(() => obs.callTool("read_note", { path: note }), /not allowed/, spelling)
+    await assert.rejects(() => cli({ command: "read", params: { path: note } }), /not allowed/, spelling)
+  }
 })

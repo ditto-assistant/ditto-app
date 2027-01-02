@@ -153,10 +153,14 @@ export function flagsErrors(raw: unknown): string[] {
   return errors
 }
 
+/** "C:file" on Windows: a file in whatever folder that drive has open. */
+export const DRIVE = /^[a-z]:/i
+
 export function relativeRepoFile(v: string): boolean {
   return (
     v.length > 0 &&
     !v.startsWith("/") &&
+    !DRIVE.test(v) &&
     !v.includes("\\") &&
     !v.split("/").includes("..")
   )

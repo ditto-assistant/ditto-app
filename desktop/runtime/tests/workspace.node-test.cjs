@@ -3,7 +3,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { projectFolder, defaultWorkspace, resolveWorkspace } = require("../src/workspace.cjs");
+const {
+  projectFolder,
+  defaultWorkspace,
+  isDittoData,
+  resolveWorkspace,
+} = require("../src/workspace.cjs");
 
 test("resolves project folders but rejects the home folder and its symlinks", () => {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-workspace-"));
@@ -49,4 +54,67 @@ test("an explicitly selected project remains selected instead of being replaced 
   } finally {
     fs.rmSync(data, { recursive: true, force: true });
   }
+});
+
+/** A throwaway disk folder with a person's home and Ditto's data in it. */
+function makeHome(t) {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ditto-homes-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, "Users", "person");
+  const privateRoot = path.join(home, "Library", "Application Support", "Ditto");
+  const dataDir = path.join(privateRoot, "accounts", "a");
+  const project = path.join(home, "Code", "app");
+  for (const folder of [dataDir, project]) fs.mkdirSync(folder, { recursive: true });
+  t.mock.method(os, "homedir", () => home);
+  return { root, home, privateRoot, dataDir, project };
+}
+
+test("the home folder, what is above it and a disk's root are never a project", (t) => {
+  const { root, home } = makeHome(t);
+  for (const folder of [home, path.dirname(home), root, path.dirname(root), path.parse(root).root])
+    assert.equal(projectFolder(folder), null, folder);
+  const link = path.join(root, "link");
+  fs.symlinkSync(path.dirname(home), link, "junction");
+  assert.equal(projectFolder(link), null);
+  // Another spelling of the same folder, on a disk that ignores letter case.
+  const spelled = path.join(root, "USERS", "PERSON");
+  if (fs.existsSync(spelled)) {
+    assert.equal(projectFolder(spelled), null);
+    assert.equal(projectFolder(path.dirname(spelled)), null);
+  }
+});
+
+test("macOS's other path to the home folder's disk is refused too", { skip: os.platform() !== "darwin" }, () => {
+  const volume = "/System/Volumes/Data";
+  for (const folder of [volume, path.join(volume, path.dirname(os.homedir())), path.join(volume, os.homedir())])
+    assert.equal(projectFolder(folder), null, folder);
+});
+
+test("folders in the home folder, beside it and on other drives stay projects", (t) => {
+  const { root, home, project, dataDir, privateRoot } = makeHome(t);
+  const drive = path.join(root, "Volumes", "Drive");
+  const sibling = path.join(root, "Users", "person-2");
+  for (const folder of [drive, sibling]) fs.mkdirSync(folder, { recursive: true });
+  for (const folder of [project, path.dirname(project), drive, sibling]) {
+    assert.equal(projectFolder(folder), folder);
+    assert.equal(isDittoData(folder, dataDir, privateRoot), false, folder);
+    assert.equal(resolveWorkspace(dataDir, folder, privateRoot), folder);
+  }
+  // Earlier versions saved the spelling a person typed.
+  const typed = path.join(home, "CODE", "app");
+  if (fs.existsSync(typed)) assert.equal(resolveWorkspace(dataDir, typed, privateRoot), typed);
+});
+
+test("a project cannot hold or be Ditto's data, however it is spelled", (t) => {
+  const { home, dataDir, privateRoot } = makeHome(t);
+  const standard = defaultWorkspace(dataDir);
+  const library = path.join(home, "Library");
+  const other = path.join(home, "library", "application support", "DITTO");
+  for (const folder of [library, path.dirname(privateRoot), privateRoot, dataDir, other]) {
+    if (!fs.existsSync(folder)) continue;
+    assert.equal(isDittoData(folder, dataDir, privateRoot), true, folder);
+    assert.equal(resolveWorkspace(dataDir, folder, privateRoot), standard);
+  }
+  assert.equal(isDittoData(standard, dataDir, privateRoot), false);
+  assert.equal(resolveWorkspace(dataDir, standard, privateRoot), standard);
 });

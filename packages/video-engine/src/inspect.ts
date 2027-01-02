@@ -17,6 +17,8 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
+import { confined, leadsInside } from "./confine"
+
 export const MAX_FRAMES = 24
 const COLS = 4
 
@@ -55,13 +57,15 @@ export function parseAt(at: string): "scenes" | number[] {
 
 /** The built MP4: build/result.json first, else out/<manifest output>. */
 export function builtMp4(work: string, manifest: { output?: string }): string {
+  // Anything in the work dir may have been written by the project.
+  const mayRead = (file: string) => !confined() || leadsInside(file, [work])
   const result = resolve(work, "build/result.json")
   if (existsSync(result)) {
     const r = JSON.parse(readFileSync(result, "utf8")) as { mp4?: string }
-    if (r.mp4 && existsSync(r.mp4)) return r.mp4
+    if (r.mp4 && existsSync(r.mp4) && mayRead(r.mp4)) return r.mp4
   }
   const out = manifest.output ? resolve(work, "out", manifest.output) : ""
-  if (out && existsSync(out)) return out
+  if (out && existsSync(out) && mayRead(out)) return out
   throw new InspectError(
     "result_missing",
     "no built cut; run video-engine build first"

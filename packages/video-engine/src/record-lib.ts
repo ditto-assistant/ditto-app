@@ -14,6 +14,8 @@ import { type Browser, type BrowserContext, chromium, type Locator, type Page } 
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 
+import { fence } from "./confine"
+
 export const VIEWPORT = { width: 1600, height: 900 }
 
 /**
@@ -120,6 +122,13 @@ export async function launch(): Promise<{ browser: Browser; ctx: BrowserContext;
   return { browser, ctx: await newContext(browser), errors: [] }
 }
 
+const RECORD_HOSTS = new Set(["127.0.0.1", "localhost", "fonts.googleapis.com", "fonts.gstatic.com"])
+
+/** Whether a recorded page may load `url`: this computer, a file or Google Fonts. */
+export function mayRecord(url: URL): boolean {
+  return !/^(https?|wss?):$/.test(url.protocol) || RECORD_HOSTS.has(url.hostname)
+}
+
 /**
  * A recording context: local-only network, clipboard, drawn cursor. Pages in
  * one context share storage (and so the app's persisted query cache); a video
@@ -130,7 +139,7 @@ export async function newContext(browser: Browser): Promise<BrowserContext> {
   const timeout = actionTimeout()
   if (timeout) ctx.setDefaultTimeout(timeout)
   // Local only. Fonts are the one exception, for the third-party renders.
-  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost|fonts\.(googleapis|gstatic)\.com)/, (r) => r.abort())
+  await fence(ctx, mayRecord)
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"])
   await ctx.addInitScript(CURSOR_INIT)
   return ctx

@@ -18,6 +18,9 @@ import { dirname, extname, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, type Page } from "playwright"
 
+import { confined, fence, leadsInside, originOf, outputFile } from "./confine"
+import { filmErrors, STILLS } from "./manifest-patch"
+
 const FPS = 30
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -42,10 +45,14 @@ export interface FilmScene {
   events: { t: number; type: string }[]
 }
 
-/** The file a URL path names, or null when it leaves its mount. */
+/**
+ * The file a URL path names, or null when it leaves its mount. Confined, a
+ * link may not lead out of `roots` either.
+ */
 export function resolveMount(
   path: string,
-  mounts: Record<string, string>
+  mounts: Record<string, string>,
+  roots?: string[]
 ): string | null {
   const prefix = Object.keys(mounts)
     .filter((p) => path.startsWith(p))
@@ -53,7 +60,8 @@ export function resolveMount(
   if (!prefix) return null
   const root = resolve(mounts[prefix]!)
   const file = resolve(root, `./${path.slice(prefix.length)}`)
-  return file.startsWith(root + sep) ? file : null
+  if (!file.startsWith(root + sep)) return null
+  return !roots || leadsInside(file, roots) ? file : null
 }
 
 /** Why the page's scenes and the manifest's do not line up. */
@@ -86,27 +94,34 @@ async function main() {
     throw new Error(
       "usage: bun film.ts <video.json> <work-dir> [--stills 0.5,3.2]"
     )
+  if (stillsArg && !STILLS.test(stillsArg))
+    throw new Error("--stills must be seconds, like 0.5,3.2")
   const manifestPath = resolve(manifestArg)
   const work = resolve(workArg)
   const project = dirname(manifestPath)
   const m = JSON.parse(readFileSync(manifestPath, "utf8"))
+  const unsafe = confined() ? filmErrors(m) : []
+  if (unsafe.length) throw new Error(`video.json: ${unsafe.join("; ")}`)
   const cfg = m.film ?? {}
   if (!(cfg.bpm > 0))
     throw new Error("video.json needs film.bpm, the track's tempo")
+  const engine = resolve(dirname(fileURLToPath(import.meta.url)), "film")
   const mounts: Record<string, string> = {
     "/": project,
     "/work/": work,
-    "/engine/": resolve(dirname(fileURLToPath(import.meta.url)), "film"),
+    "/engine/": engine,
   }
+  const roots = confined() ? [project, work, engine] : undefined
   for (const [k, v] of Object.entries(cfg.mounts ?? {}))
     mounts[k] = resolve(project, String(v))
 
   const server = createServer((req, res) => {
-    const file = resolveMount(
-      decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname),
-      mounts
-    )
     try {
+      const file = resolveMount(
+        decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname),
+        mounts,
+        roots
+      )
       if (!file) throw new Error("outside the mounts")
       const body = readFileSync(file)
       res
@@ -123,9 +138,16 @@ async function main() {
   const browser = await chromium.launch()
   try {
     const open = async (): Promise<Stage> => {
-      const page = await browser.newPage({
+      const ctx = await browser.newContext({
         viewport: { width: 1920, height: 1080 },
+        // A worker's own requests would not pass the fence.
+        serviceWorkers: "block",
       })
+      await fence(
+        ctx,
+        (url) => url.protocol === "data:" || originOf(url.href) === origin
+      )
+      const page = await ctx.newPage()
       const errors: string[] = []
       page.on("pageerror", (e) => errors.push(e.message))
       page.on("requestfailed", (r) => errors.push(`could not load ${r.url()}`))
@@ -133,9 +155,6 @@ async function main() {
         if (r.status() >= 400 && !r.url().endsWith("/favicon.ico"))
           errors.push(`${r.status()} for ${r.url()}`)
       })
-      await page.route("**/*", (r) =>
-        r.request().url().startsWith(origin) ? r.continue() : r.abort()
-      )
       await page.goto(`${origin}/${cfg.html ?? "film.html"}`)
       await page.addScriptTag({
         type: "module",
@@ -170,11 +189,9 @@ async function main() {
         throw new Error([`at ${t.toFixed(2)}s:`, ...errors].join("\n"))
     }
 
-    const dir = resolve(work, "film")
-    mkdirSync(dir, { recursive: true })
     if (stillsArg) {
       for (const t of stillsArg.split(",")) {
-        const file = resolve(dir, `still-${t}.jpg`)
+        const file = outputFile(work, "film", `still-${t}.jpg`)
         await shoot(first, Number(t), file)
         console.log(file)
       }
@@ -190,13 +207,12 @@ async function main() {
         throw new Error("the voice lines are not recorded; run tts first")
       }
     } else {
-      mkdirSync(vo, { recursive: true })
-      writeFileSync(resolve(vo, "durations.json"), "{}\n")
+      writeFileSync(outputFile(work, "audio/vo", "durations.json"), "{}\n")
     }
     const problems = planProblems(plan, m.scenes ?? [], voice)
     if (problems.length) throw new Error(problems.join("\n"))
 
-    const frames = resolve(dir, "frames")
+    const frames = outputFile(work, "film", "frames")
     rmSync(frames, { recursive: true, force: true })
     mkdirSync(frames)
     const total = Math.round(duration * FPS)
@@ -216,8 +232,7 @@ async function main() {
       })
     )
 
-    const build = resolve(work, "build")
-    mkdirSync(build, { recursive: true })
+    const picture = outputFile(work, "build", "video.mp4")
     execFileSync(
       "ffmpeg",
       [
@@ -242,7 +257,7 @@ async function main() {
         "bt709",
         "-color_trc",
         "bt709",
-        resolve(build, "video.mp4"),
+        picture,
       ],
       { stdio: "inherit" }
     )
@@ -251,16 +266,17 @@ async function main() {
       (m.scenes ?? []).map((s: { name: string }) => [s.name, s])
     )
     for (const s of plan) {
-      const rec = resolve(work, "rec", s.name)
-      mkdirSync(rec, { recursive: true })
       writeFileSync(
-        resolve(rec, "frames.json"),
+        outputFile(work, "rec", s.name, "frames.json"),
         JSON.stringify({ t0: 0, end: s.dur, frames: [] })
       )
-      writeFileSync(resolve(rec, "events.json"), JSON.stringify(s.events))
+      writeFileSync(
+        outputFile(work, "rec", s.name, "events.json"),
+        JSON.stringify(s.events)
+      )
     }
     writeFileSync(
-      resolve(build, "timeline.json"),
+      outputFile(work, "build", "timeline.json"),
       JSON.stringify(
         plan.map((s) => {
           const row = spec.get(s.name) as { vo?: string; voOffset?: number }
@@ -277,7 +293,7 @@ async function main() {
       )
     )
     console.log(
-      `picture ${duration.toFixed(2)} s, ${total} frames -> ${resolve(build, "video.mp4")}`
+      `picture ${duration.toFixed(2)} s, ${total} frames -> ${picture}`
     )
   } finally {
     await browser.close()

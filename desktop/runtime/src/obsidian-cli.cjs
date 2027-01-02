@@ -4,12 +4,15 @@ const os = require("node:os")
 const path = require("node:path")
 const { spawn } = require("node:child_process")
 const { StringDecoder } = require("node:string_decoder")
+const { realPath } = require("./workspace.cjs")
 
 const CLI_TIMEOUT_MS = 15000
 const MAX_OUTPUT_BYTES = 120 * 1024
 const MAX_READ_FILE_BYTES = 120 * 1024
 const MAX_CONTEXT_SEARCH_BYTES = 96 * 1024
 const MAX_SEARCH_FILES = 10000
+// Where the CLI cannot be asked, a large vault has no other way to be searched.
+const MAX_FALLBACK_FILES = 50000
 const CLI_PATH_PARAM_KEYS = new Set(["path", "file", "folder", "to", "from", "template"])
 
 const MAX_CLI_VALUE_LEN = 2000
@@ -95,6 +98,74 @@ const ALLOWED_RAW_CLI_COMMANDS = new Map(
     { params: new Map(Object.entries(params)), flags: new Set(flags) },
   ])
 )
+
+// Given a note, these read nothing else.
+const NAMED_NOTE_COMMANDS = new Set([
+  "aliases",
+  "file",
+  "links",
+  "outline",
+  "properties",
+  "read",
+  "tags",
+  "tasks",
+  "wordcount",
+])
+
+const jsonOutput = (result) => JSON.stringify(result)
+const fileList = (key) => (result, { format }, flags) => {
+  if (flags.has("total")) return String(result.total)
+  return format === "json" ? JSON.stringify(result[key]) : result[key].join("\n")
+}
+
+const searchArgs = ({ query, path: folder, limit }, flags) => ({
+  query,
+  path: folder,
+  limit: limit || 200,
+  case_sensitive: flags.has("case"),
+})
+/**
+ * How Ditto answers, from the vault's own files, the commands that cover more
+ * than one named note: [tool, its arguments, its result as the CLI prints it].
+ */
+const LOCAL_ANSWERS = {
+  search: (p, flags) => ["search", searchArgs(p, flags), fileList("files")],
+  "search:context": (p, flags) => [
+    "search",
+    { ...searchArgs(p, flags), context: true },
+    ({ matches }) =>
+      p.format === "json"
+        ? JSON.stringify(matches)
+        : matches.map((m) => `${m.path}:${m.line}: ${m.text}`).join("\n"),
+  ],
+  files: ({ folder, ext }) => ["list_files", { folder, ext }, fileList("files")],
+  folders: ({ folder }) => ["list_files", { folder, kind: "folders" }, fileList("folders")],
+  folder: (p) => ["manage_file", { action: "folder_info", path: p.path }, jsonOutput],
+  tags: ({ sort }) => ["tags", { sort }, jsonOutput],
+  properties: () => ["properties", { action: "list" }, jsonOutput],
+  aliases: () => ["properties", { action: "aliases" }, jsonOutput],
+  tasks: ({ status }, flags) => [
+    "tasks",
+    { status, filter: flags.has("done") ? "done" : flags.has("todo") ? "todo" : undefined },
+    jsonOutput,
+  ],
+  orphans: () => ["links", { action: "orphans" }, jsonOutput],
+  deadends: () => ["links", { action: "deadends" }, jsonOutput],
+  unresolved: () => ["links", { action: "unresolved" }, jsonOutput],
+  backlinks: (p) => ["links", { action: "backlinks", path: p.path, file: p.file }, jsonOutput],
+  bases: () => ["bookmarks_and_bases", { action: "bases" }, fileList("bases")],
+  templates: () => ["templates", { action: "list" }, fileList("templates")],
+}
+// These read notes too, but need a note's name, the daily note's or Obsidian itself.
+const VAULT_COMMANDS = new Set([
+  ...Object.keys(LOCAL_ANSWERS),
+  ...NAMED_NOTE_COMMANDS,
+  "base:query",
+  "daily:read",
+])
+
+const LOCAL_ANSWER_NOTE =
+  "This vault has a link that leads outside it or into a protected folder. Ditto answered from the vault's own files instead of asking Obsidian, so linked files are left out and Obsidian's search operators do not apply."
 
 // Obsidian's CLI is its Electron binary on Windows and Linux. Chromium reads
 // switches from any position, even after `--`, and on Windows a switch may also
@@ -279,37 +350,63 @@ function cliVaultPath(vault, relPath) {
   return resolveInsideVault(vault.path, relPath).clean
 }
 
-/** Whether any link in the vault leads out of it. */
-async function hasOutsideLink(vaultRoot) {
-  const realRoot = await fsp.realpath(vaultRoot)
+/**
+ * Whether Obsidian could reach a file through a link that leads out of the
+ * vault or into a protected folder. Links between the vault's own folders are
+ * fine: what they lead to is checked where it really is.
+ */
+async function hasUnsafeLink(vaultRoot) {
+  const realRoot = realPath(vaultRoot)
+  const isUnsafe = async (link) => {
+    let target
+    try {
+      target = await fsp.realpath(link)
+    } catch {
+      try {
+        // The target is missing, and may be created later.
+        target = realPath(followVaultLinks(realRoot, path.relative(realRoot, link)))
+      } catch {
+        return true // Unknown, so names are looked up here and not by Obsidian.
+      }
+    }
+    return (
+      !isContainedPath(realRoot, target) ||
+      path.relative(realRoot, target).split(path.sep).some(isProtectedVaultPath)
+    )
+  }
   const pending = [realRoot]
   while (pending.length) {
-    const dir = pending.pop()
-    const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name)
-      if (entry.isSymbolicLink()) {
-        try {
-          const target = followVaultLinks(realRoot, path.relative(realRoot, full))
-          if (!isContainedPath(realRoot, target)) return true
-        } catch {
-          return true // Unknown, so names are looked up here and not by Obsidian.
+    // Several folders at once, for vaults with thousands of them.
+    const found = await Promise.all(
+      pending.splice(-SCAN_BATCH).map(async (dir) => {
+        const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])
+        const links = []
+        for (const entry of entries) {
+          // Obsidian never lists its settings, trash or Git data. Settings may
+          // be shared between vaults by a link.
+          if (isProtectedVaultPath(entry.name) && (dir === realRoot || !entry.isSymbolicLink())) continue
+          const full = path.join(dir, entry.name)
+          if (entry.isSymbolicLink()) links.push(full)
+          else if (entry.isDirectory()) pending.push(full)
         }
-      } else if (entry.isDirectory() && !isProtectedVaultPath(entry.name)) pending.push(full)
-    }
+        for (const link of links) if (await isUnsafe(link)) return true
+        return false
+      })
+    )
+    if (found.includes(true)) return true
   }
   return false
 }
 
 /**
  * The CLI argument for a note given by name. Obsidian looks a name up in every
- * folder and follows links, so in a vault that has a link leading out, the
- * name is resolved here to a file of the vault.
+ * folder and follows links, so in a vault that has an unsafe link, the name is
+ * resolved here to a file of the vault.
  */
 async function cliNoteArg(vault, name) {
   const clean = cliVaultPath(vault, name)
-  if (!(await hasOutsideLink(vault.path))) return `file=${clean}`
-  const { files } = await walkVault(vault.path)
+  if (!(await hasUnsafeLink(vault.path))) return `file=${clean}`
+  const { files } = await walkVault(vault.path, { maxFiles: MAX_FALLBACK_FILES })
   const notes = files.filter((file) => file.path.toLowerCase().endsWith(".md"))
   let found
   try {
@@ -318,6 +415,34 @@ async function cliNoteArg(vault, name) {
     found = resolveVaultFile(files, "", clean)
   }
   return `path=${found.path}`
+}
+
+/**
+ * Asks Obsidian about one note and drops the answer if a link added meanwhile
+ * may have led it somewhere else.
+ */
+async function runForNote(vault, noteArg, run) {
+  let result
+  let failure
+  try {
+    result = await run()
+  } catch (error) {
+    failure = error // Obsidian's message may quote a file too.
+  }
+  if (noteArg?.startsWith("path=")) cliVaultPath(vault, noteArg.slice("path=".length))
+  else if (noteArg && (await hasUnsafeLink(vault.path))) {
+    throw new Error("A link in this vault changed while Obsidian was answering. Try again.")
+  }
+  if (failure) throw failure
+  return result
+}
+
+/** The start of `text` that fits in one answer. */
+function boundedOutput(text) {
+  const bytes = Buffer.from(text, "utf8")
+  if (bytes.length <= MAX_OUTPUT_BYTES) return { output: text, truncated: false }
+  // A character cut in half at the end is left out.
+  return { output: new StringDecoder("utf8").write(bytes.subarray(0, MAX_OUTPUT_BYTES)), truncated: true }
 }
 
 async function installObsidianCli() {
@@ -453,6 +578,7 @@ function isContainedPath(root, target) {
 }
 
 const MAX_LINKS = 40
+const SCAN_BATCH = 32
 
 /** Where following a link starts, and the parts that are left to walk. */
 function startOfLink(current, target, platformPath = path) {
@@ -513,22 +639,24 @@ function resolveInsideVault(vaultRoot, relPath, { allowConfig = false } = {}) {
   if (!isContainedPath(root, full)) {
     throw new Error("Path escapes vault root.")
   }
+  let real = clean
   // Links must not lead out of the vault, even ones whose target is missing.
   if (fs.existsSync(root)) {
-    const realRoot = fs.realpathSync(root)
-    const realTarget = followVaultLinks(realRoot, clean)
+    const realRoot = realPath(root)
+    // A disk can know one name by several spellings, so compare the one it uses.
+    const realTarget = realPath(followVaultLinks(realRoot, clean))
     if (!isContainedPath(realRoot, realTarget)) {
       throw new Error("Symlink path escapes vault root.")
     }
-    const realRel = path.relative(realRoot, realTarget).replaceAll("\\", "/")
-    if (!allowConfig && isProtectedVaultPath(realRel)) {
+    real = path.relative(realRoot, realTarget).replaceAll("\\", "/")
+    if (!allowConfig && isProtectedVaultPath(real)) {
       throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
     }
   }
-  return { clean, full }
+  return { clean, full, real }
 }
 
-async function walkVault(vaultRoot, { includeHidden = false } = {}) {
+async function walkVault(vaultRoot, { includeHidden = false, maxFiles = MAX_SEARCH_FILES } = {}) {
   const files = []
   const folders = []
   const root = path.resolve(vaultRoot)
@@ -542,7 +670,7 @@ async function walkVault(vaultRoot, { includeHidden = false } = {}) {
     }
     for (const entry of entries) {
       if (entry.isSymbolicLink()) continue
-      if (!includeHidden && (entry.name === ".obsidian" || entry.name === ".trash" || entry.name === ".git")) {
+      if (!includeHidden && isProtectedVaultPath(entry.name)) {
         continue
       }
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name
@@ -551,9 +679,11 @@ async function walkVault(vaultRoot, { includeHidden = false } = {}) {
         folders.push(rel)
         await visit(full, rel)
       } else if (entry.isFile()) {
-        if (files.length >= MAX_SEARCH_FILES) {
+        if (files.length >= maxFiles) {
           throw new Error(
-            `Vault exceeds the ${MAX_SEARCH_FILES}-file local scan limit; use the Obsidian CLI or a smaller vault.`
+            maxFiles > MAX_SEARCH_FILES
+              ? `This vault has more than ${maxFiles} files and a link that leads outside it, so it cannot be searched. Name a note by its path, or remove the link.`
+              : `Vault exceeds the ${maxFiles}-file local scan limit; use the Obsidian CLI or a smaller vault.`
           )
         }
         try {
@@ -914,10 +1044,12 @@ class LocalObsidian {
       args.params && typeof args.params === "object" && !Array.isArray(args.params)
         ? Object.entries(args.params)
         : []
-    // A path is checked against one vault, so the CLI must be told to use it.
-    const needsVault = params.some(([k]) => CLI_PATH_PARAM_KEYS.has(k))
+    // Paths and links are checked in one vault, so the CLI must be told to use it.
+    const needsVault = VAULT_COMMANDS.has(cmd) || params.some(([k]) => CLI_PATH_PARAM_KEYS.has(k))
     const vault = args.vault || needsVault ? this.selectVault(customVaults, args.vault) : null
     const cliArgs = vault ? [this.cliVaultArg(vault, customVaults), cmd] : [cmd]
+    const checked = {}
+    let noteArg = null
     for (const [k, v] of params) {
       const allowed = schema.params.get(k)
       if (!allowed) throw new Error(`Parameter "${k}" is not allowed for Obsidian CLI command "${cmd}".`)
@@ -925,34 +1057,85 @@ class LocalObsidian {
       if (val.length > MAX_CLI_VALUE_LEN || CONTROL_CHARS.test(val) || !allowed.test(val)) {
         throw new Error(`Invalid value for Obsidian CLI parameter "${k}".`)
       }
-      if (k === "file") {
-        cliArgs.push(await cliNoteArg(vault, val))
-        continue
-      }
       if (CLI_PATH_PARAM_KEYS.has(k)) val = cliVaultPath(vault, val)
-      cliArgs.push(`${k}=${val}`)
+      checked[k] = val
     }
+    const flags = new Set()
     for (const flag of Array.isArray(args.flags) ? args.flags : []) {
       const clean = String(flag).trim()
       if (!schema.flags.has(clean)) {
         throw new Error(`Flag "${clean}" is not allowed for Obsidian CLI command "${cmd}".`)
       }
-      cliArgs.push(clean)
+      flags.add(clean)
     }
-    const res = await this.runBinary(detected.cliPath, cliArgs)
+
+    const namesNote = (checked.path || checked.file) && !flags.has("active") && !flags.has("daily")
+    const isWide = VAULT_COMMANDS.has(cmd) && !(NAMED_NOTE_COMMANDS.has(cmd) && namesNote)
+    const answerLocally = () => this.answerFromVault(cmd, checked, flags, vault, customVaults)
+    if (isWide && (await hasUnsafeLink(vault.path))) return answerLocally()
+    for (const [k, val] of Object.entries(checked)) {
+      const arg = k === "file" && !isWide ? await cliNoteArg(vault, val) : `${k}=${val}`
+      if (k === "file" || k === "path") noteArg = arg
+      cliArgs.push(arg)
+    }
+    cliArgs.push(...flags)
+
+    const run = () => this.runBinary(detected.cliPath, cliArgs)
+    let res
+    if (isWide) {
+      let failure
+      try {
+        res = await run()
+      } catch (error) {
+        failure = error
+      }
+      // A link added meanwhile may have led Obsidian outside.
+      if (await hasUnsafeLink(vault.path)) return answerLocally()
+      if (failure) throw failure
+    } else res = await runForNote(vault, noteArg, run)
     return { command: cmd, output: res.stdout, truncated: res.truncated }
+  }
+
+  /** Answers a command in a vault whose links Obsidian must not follow. */
+  async answerFromVault(cmd, params, flags, vault, customVaults) {
+    if (cmd === "daily:read" || flags.has("daily")) {
+      const detected = this.detect()
+      const found = await this.runBinary(detected.cliPath, [this.cliVaultArg(vault, customVaults), "daily:path"])
+      const { file: _file, ...rest } = params
+      return this.runAllowlistedCli(
+        {
+          command: cmd === "daily:read" ? "read" : cmd,
+          vault: vault.id,
+          params: { ...rest, path: found.stdout.trim() },
+          flags: [...flags].filter((flag) => flag !== "daily"),
+        },
+        customVaults
+      )
+    }
+    const answer = LOCAL_ANSWERS[cmd]
+    if (!answer || flags.has("active") || (cmd === "backlinks" && !params.path && !params.file)) {
+      throw new Error(
+        `This vault has a link that leads outside it or into a protected folder, so "${cmd}" needs a note's path and cannot use the open note or a whole base.`
+      )
+    }
+    // Files are listed where they really are, not under links between folders.
+    const real = { ...params }
+    for (const k of ["path", "folder"]) if (real[k]) ({ real: real[k] } = resolveInsideVault(vault.path, real[k]))
+    const [tool, toolArgs, print] = answer(real, flags)
+    const result = await this.executeOnFilesystem(tool, toolArgs, vault, { maxFiles: MAX_FALLBACK_FILES })
+    const { output, truncated } = boundedOutput(print(result, params, flags))
+    return { command: cmd, output, truncated: truncated || Boolean(result.truncated), note: LOCAL_ANSWER_NOTE }
   }
 
   async tryOfficialCli(name, args, vault, customVaults, { strict = false } = {}) {
     const detected = this.detect()
     if (!detected.cliInstalled) return null
     const cliArgs = [this.cliVaultArg(vault, customVaults)]
+    let noteArg = null
     const appendHistoryTarget = async () => {
-      if (args.path) {
-        cliArgs.push(`path=${cliVaultPath(vault, String(args.path))}`)
-      } else if (args.file) {
-        cliArgs.push(await cliNoteArg(vault, String(args.file)))
-      }
+      if (args.path) noteArg = `path=${cliVaultPath(vault, String(args.path))}`
+      else if (args.file) noteArg = await cliNoteArg(vault, String(args.file))
+      if (noteArg) cliArgs.push(noteArg)
     }
     const historyVersion = () => {
       const version = String(args.version || 1)
@@ -983,7 +1166,7 @@ class LocalObsidian {
       return null
     }
     try {
-      const res = await this.runBinary(detected.cliPath, cliArgs)
+      const res = await runForNote(vault, noteArg, () => this.runBinary(detected.cliPath, cliArgs))
       return { source: "obsidian-cli", output: res.stdout, truncated: res.truncated }
     } catch (err) {
       if (strict || name === "history") throw err
@@ -991,7 +1174,7 @@ class LocalObsidian {
     }
   }
 
-  async executeOnFilesystem(name, args, vault) {
+  async executeOnFilesystem(name, args, vault, { maxFiles } = {}) {
     const statExplicitFile = async (exactPath) => {
       const candidates = [String(exactPath || "").trim()]
       if (candidates[0] && !candidates[0].toLowerCase().endsWith(".md")) {
@@ -1121,7 +1304,7 @@ class LocalObsidian {
       throw new Error(`Unsupported daily_note action: ${action}`)
     }
 
-    const { files, folders } = await walkVault(vault.path)
+    const { files, folders } = await walkVault(vault.path, { maxFiles })
     const fileSizes = new Map(files.map((f) => [f.path, f.size]))
     const readText = async (rel) => readBoundedDirect(rel, fileSizes.get(sanitizeRelPath(rel)))
     let skippedFiles = 0

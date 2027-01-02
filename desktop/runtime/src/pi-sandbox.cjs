@@ -1,10 +1,10 @@
 const os = require("node:os");
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { spawnLocalTask } = require("./local-task.cjs");
 const { withoutRefreshTokens } = require("./pi-agent-dir.cjs");
-const { isInside } = require("./workspace.cjs");
+const { isInside, realPath } = require("./workspace.cjs");
 
 const SANDBOX = "/usr/bin/sandbox-exec";
 
@@ -108,16 +108,7 @@ function taskEnvironment(env = process.env) {
   );
 }
 
-// Seatbelt compares real paths, in the case they have on disk, and some of these
-// may not exist yet.
-function realPath(target) {
-  try {
-    return fs.realpathSync.native(target);
-  } catch {
-    const parent = path.dirname(target);
-    return parent === target ? target : path.join(realPath(parent), path.basename(target));
-  }
-}
+// Seatbelt compares real paths, in the case they have on disk, as realPath gives them.
 
 /** Where `name` lives, without following `name` itself: a task may have replaced it. */
 function realLocation(target) {
@@ -131,7 +122,11 @@ const literal = (file) => `(literal ${quoted(file)})`;
 // The folders from `folder` down to, but not including, `target`.
 function foldersAbove(folder, target) {
   const found = [];
-  for (let at = path.dirname(target); isInside(folder, at); at = path.dirname(at)) found.push(at);
+  let at = target;
+  while (path.dirname(at) !== at && isInside(folder, path.dirname(at))) {
+    at = path.dirname(at);
+    found.push(at);
+  }
   return found;
 }
 
@@ -158,7 +153,8 @@ function sandboxProfile(
   const inProject = hidden.filter((folder) => folder !== project && isInside(project, folder));
   // Ditto resolves these names again for the next task. Moving one away and
   // leaving a link in its place would give that task the link's target.
-  const pinned = [project, ...inProject.flatMap((folder) => foldersAbove(project, folder))];
+  // The task's own folder is found and removed by its name.
+  const pinned = [project, temp, ...inProject.flatMap((folder) => foldersAbove(project, folder))];
   const rules = [
     "(version 1)",
     "(deny default)",
@@ -228,22 +224,43 @@ function removeStaleTaskDirs(dataDir) {
       removeTaskDir(path.join(dataDir, name));
 }
 
-// No task runs this long. Past it, a process with the folder's id is another
-// one that was given the same id.
-const TASK_DIR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/**
+ * When a process started, in seconds, and whose it is; null when there is none
+ * with this id, undefined when that cannot be told.
+ */
+function processInfo(pid) {
+  const { status, stdout, stderr, error } = spawnSync("/bin/ps", ["-o", "uid=,lstart=", "-p", String(pid)], {
+    encoding: "utf8",
+    // The same process must give the same answer in every time zone and language.
+    env: { LC_ALL: "C", TZ: "UTC" },
+    timeout: 5_000,
+  });
+  if (error || status === null || stderr) return undefined;
+  const [, uid, date] = /^\s*(\d+)\s+(\S.*\S)\s*$/.exec(stdout) ?? [];
+  if (!uid) return status ? null : undefined;
+  const started = Date.parse(`${date} UTC`) / 1000;
+  return Number.isFinite(started) ? { uid: Number(uid), started } : undefined;
+}
+
+let ownStart;
+
+// "pi-task-<process>-<its start>-". Ids are given out again, a start time with
+// it is not. A task can change its folder's dates, so those say nothing.
+function taskDirPrefix() {
+  ownStart ??= processInfo(process.pid)?.started;
+  return `${TASK_DIR}${process.pid}-${ownStart ? `${ownStart}-` : ""}`;
+}
 
 // The name holds the process that made the folder.
 function belongsToOtherProcess(folder) {
-  const pid = Number(/^pi-task-(\d+)-/.exec(path.basename(folder))?.[1]);
+  const [, id, start] = /^pi-task-(\d+)-(?:(\d+)-)?/.exec(path.basename(folder)) ?? [];
+  const pid = Number(id);
   if (!pid || pid === process.pid) return false;
-  const stat = fs.lstatSync(folder, { throwIfNoEntry: false });
-  if (!stat || Date.now() - stat.mtimeMs > TASK_DIR_MAX_AGE_MS) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
+  if (os.platform() === "win32") return false; // Tasks need the macOS sandbox.
+  const info = processInfo(pid);
+  if (!info) return info === undefined;
+  // Earlier versions did not record the start: any process of this person counts.
+  return start ? info.started === Number(start) : info.uid === process.getuid();
 }
 
 function removeTaskDir(folder) {
@@ -307,7 +324,7 @@ function spawnSandboxedPi(
 ) {
   requireSandbox();
   fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-  const tempDir = fs.mkdtempSync(path.join(dataDir, `${TASK_DIR}${process.pid}-`));
+  const tempDir = fs.mkdtempSync(path.join(dataDir, taskDirPrefix()));
   const removeTempDir = () => removeTaskDir(tempDir);
   // Each secret goes through its own pipe, read once at startup. Tool shells
   // inherit the environment, and other processes can list it.
