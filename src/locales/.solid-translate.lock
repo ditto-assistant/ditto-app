@@ -101301,6 +101301,142 @@
     "Start guides reliably from the workflow list": {
       "hash": "78bc068432aaae20",
       "source": "Start guides reliably from the workflow list"
+    },
+    "Choose the right agent": {
+      "source": "Choose the right agent",
+      "hash": "1ab94a2172bd554e"
+    },
+    "Ditto checks file paths used by Obsidian, video projects, and workspaces to keep actions within the folders you selected. Browser pages used for recordings are also limited to their approved address.": {
+      "source": "Ditto checks file paths used by Obsidian, video projects, and workspaces to keep actions within the folders you selected. Browser pages used for recordings are also limited to their approved address.",
+      "hash": "c6b66a2156d47bf3"
+    },
+    "Identify and remove an agent that stops a space": {
+      "source": "Identify and remove an agent that stops a space",
+      "hash": "1076ff107e0a02a5"
+    },
+    "If someone deletes a to-do elsewhere while you are editing it, its unsent text stays available until you copy or dismiss it. Ditto also refreshes the list when someone has already removed a to-do.": {
+      "source": "If someone deletes a to-do elsewhere while you are editing it, its unsent text stays available until you copy or dismiss it. Ditto also refreshes the list when someone has already removed a to-do.",
+      "hash": "5317eb25babe8fed"
+    },
+    "Keep desktop work in its place": {
+      "source": "Keep desktop work in its place",
+      "hash": "0c7842444970f1e7"
+    },
+    "Keep files within their folders": {
+      "source": "Keep files within their folders",
+      "hash": "04a2be37f52fdab2"
+    },
+    "Keep keyboard focus on retry": {
+      "source": "Keep keyboard focus on retry",
+      "hash": "4956ed7f3e82ea34"
+    },
+    "Keep Sovereign Spaces safe during sync": {
+      "source": "Keep Sovereign Spaces safe during sync",
+      "hash": "48678aecd776ae25"
+    },
+    "Keep unsent text if a to-do disappears": {
+      "source": "Keep unsent text if a to-do disappears",
+      "hash": "5e1d6f46007eff0c"
+    },
+    "Recover text from deleted to-dos": {
+      "source": "Recover text from deleted to-dos",
+      "hash": "0618ecc8c66f74e4"
+    },
+    "Retry the workflow list": {
+      "source": "Retry the workflow list",
+      "hash": "6adb1c6677f7e5b6"
+    },
+    "Retrying the workflow list now keeps keyboard focus on the retry option.": {
+      "source": "Retrying the workflow list now keeps keyboard focus on the retry option.",
+      "hash": "ba0d2f200510e3e5"
+    },
+    "Tell same-name agents apart in Skills and Projects": {
+      "source": "Tell same-name agents apart in Skills and Projects",
+      "hash": "9b1f5814eb090175"
+    },
+    "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent.": {
+      "source": "When agents share a name, Skills and Projects now distinguish them so you can choose the right agent.",
+      "hash": "b05330c0d8131f1c"
+    },
+    "When Sovereign Memory detects an unexpected agent change during sync, it pauses only the affected space and identifies the agent so you can remove it. The space stays paused until you create a new key, while your other spaces and device actions can continue.": {
+      "source": "When Sovereign Memory detects an unexpected agent change during sync, it pauses only the affected space and identifies the agent so you can remove it. The space stays paused until you create a new key, while your other spaces and device actions can continue.",
+      "hash": "e3002efa87f134e4"
+    },
+    "Browser sessions now check live view addresses before using them, helping prevent invalid destinations from appearing in the browser surface.": {
+      "hash": "90c17e760f705fb5",
+      "source": "Browser sessions now check live view addresses before using them, helping prevent invalid destinations from appearing in the browser surface."
+    },
+    "Choose which notifications you receive": {
+      "hash": "7e86e11a2ec78997",
+      "source": "Choose which notifications you receive"
+    },
+    "Choose which types of alerts you want to receive in notification settings. Android offers separate controls for eight categories, and iOS and installed web apps show the available choices in Ditto; your existing notification choices carry over.": {
+      "hash": "c3130d42260464e3",
+      "source": "Choose which types of alerts you want to receive in notification settings. Android offers separate controls for eight categories, and iOS and installed web apps show the available choices in Ditto; your existing notification choices carry over."
+    },
+    "Improve browser session handling": {
+      "hash": "304a1c8053bc4dcb",
+      "source": "Improve browser session handling"
+    },
+    "Keep lists up to date": {
+      "hash": "19f2636212d7f996",
+      "source": "Keep lists up to date"
+    },
+    "Keep profile edits when you leave Settings": {
+      "hash": "23bab2d26ac6d920",
+      "source": "Keep profile edits when you leave Settings"
+    },
+    "Keep your message box steady in private chats": {
+      "hash": "9ed64fccb2d18f72",
+      "source": "Keep your message box steady in private chats"
+    },
+    "Keep your work in progress": {
+      "hash": "146979885b04a4c8",
+      "source": "Keep your work in progress"
+    },
+    "Make Space merges more reliable": {
+      "hash": "8910712cd28aa1b8",
+      "source": "Make Space merges more reliable"
+    },
+    "Recover from brief merge errors": {
+      "hash": "9ea89d5c7568b859",
+      "source": "Recover from brief merge errors"
+    },
+    "Remove files and workflows deleted elsewhere": {
+      "hash": "4f15ee498dee9ef4",
+      "source": "Remove files and workflows deleted elsewhere"
+    },
+    "See whose files you are browsing": {
+      "hash": "955ec462a82d51e5",
+      "source": "See whose files you are browsing"
+    },
+    "Set notification preferences by category": {
+      "hash": "022ff79c7c8f6d63",
+      "source": "Set notification preferences by category"
+    },
+    "Space merges can continue through temporary sign-in or timeout errors. Ditto also gives clearer status when a merge finishes, when it cannot retrieve the status, or when another issue holds it up.": {
+      "hash": "b4c62f09c6063263",
+      "source": "Space merges can continue through temporary sign-in or timeout errors. Ditto also gives clearer status when a merge finishes, when it cannot retrieve the status, or when another issue holds it up."
+    },
+    "The Files library now identifies the person whose files you are viewing, even when you hide the sidebar.": {
+      "hash": "c827feeb9e69ad6d",
+      "source": "The Files library now identifies the person whose files you are viewing, even when you hide the sidebar."
+    },
+    "The message box no longer shifts unexpectedly when you ask Ditto privately, making it easier to continue writing.": {
+      "hash": "106df028d4f4ee25",
+      "source": "The message box no longer shifts unexpectedly when you ask Ditto privately, making it easier to continue writing."
+    },
+    "Unsaved profile changes now stay available when you move to another Settings page, so you can return and finish editing.": {
+      "hash": "afe89d766dde7e25",
+      "source": "Unsaved profile changes now stay available when you move to another Settings page, so you can return and finish editing."
+    },
+    "Validate live browser view addresses": {
+      "hash": "0ebb647eaddd7b08",
+      "source": "Validate live browser view addresses"
+    },
+    "When someone deletes files or workflows elsewhere, their entries now disappear from your lists so you can see what is still available.": {
+      "hash": "d0f8201e521948b8",
+      "source": "When someone deletes files or workflows elsewhere, their entries now disappear from your lists so you can see what is still available."
     }
   }
 }
