@@ -114,9 +114,42 @@ function captureScrollPositions(root: HTMLElement) {
   }
 }
 
+let followedTarget: (() => HTMLElement | null | undefined) | null = null
+
+/**
+ * Call right before closing a dialog that moved its opener elsewhere in a list,
+ * such as a renamed file. Once the target has focus and is out of view, the
+ * list scrolls to it instead of back to where it was when the dialog opened.
+ */
+export function followFocusAfterModalClose(
+  resolveTarget: () => HTMLElement | null | undefined
+): void {
+  followedTarget = resolveTarget
+}
+
+/** Scrolls to the followed target if it has focus outside the visible part. */
+function scrolledToFollowed(
+  scroller: HTMLElement,
+  target: HTMLElement | null | undefined
+): boolean {
+  if (
+    !target ||
+    target !== document.activeElement ||
+    !scroller.contains(target)
+  )
+    return false
+  const view = scroller.getBoundingClientRect()
+  const { top, bottom } = target.getBoundingClientRect()
+  if (top >= view.top && bottom <= view.bottom) return false
+  target.scrollIntoView({ block: "center" })
+  return true
+}
+
 function restoreScrollPositions() {
-  const snapshots = scrollSnapshot
+  let snapshots = scrollSnapshot
   scrollSnapshot = []
+  const follow = followedTarget
+  followedTarget = null
   let attempts = 0
 
   const restore = () => {
@@ -124,6 +157,12 @@ function restoreScrollPositions() {
       if (element.isConnected && element.scrollTop < scrollTop) {
         element.scrollTop = scrollTop
       }
+    }
+    if (follow) {
+      const target = follow()
+      snapshots = snapshots.filter(
+        ({ element }) => !scrolledToFollowed(element, target)
+      )
     }
 
     attempts += 1
@@ -148,6 +187,7 @@ function isolateBackgroundRoot(element: HTMLElement) {
 
 function applyBackgroundIsolation() {
   scrollSnapshot = []
+  followedTarget = null
   for (const element of getBackgroundElements()) {
     isolateBackgroundRoot(element as HTMLElement)
   }
