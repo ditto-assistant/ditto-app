@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the latest reply in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep answers visible as you write",
+          "description": "When the end of the latest message is on screen, the chat now stays anchored to it as you press Reply or your draft grows, keeping the answer from slipping behind the message box."
+        }
+      ]
+    }
+  ]
+}
