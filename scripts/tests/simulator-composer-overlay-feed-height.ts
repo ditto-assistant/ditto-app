@@ -77,7 +77,7 @@ export async function runComposerOverlayFeedHeight(
   const viewport = page.viewportSize()
   const composer = page.getByTestId("chat-composer-textarea")
   const chip = page.locator(".composer-context-panel .composer-model-chip")
-  const drawer = page.getByRole("menu", { name: "Model context options" })
+  const drawer = page.getByRole("menu", { name: "Model options" })
   const picker = page.locator(".composer-model-picker-panel")
   const results: Record<string, Stages> = {}
 
