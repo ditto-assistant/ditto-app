@@ -25,6 +25,7 @@ import {
   type Automation,
   type AutomationTool,
   type AutomationWriteSpec,
+  autoRunWithin,
   completeCodeModeScript,
   createAutomation,
   NO_TOOLS,
@@ -265,7 +266,10 @@ function toSpec(f: FormState): AutomationWriteSpec {
     recipeId: f.executionMode === "recipe" ? f.recipeId : "",
     model: f.model.trim(),
     allowedTools: csv(f.allowedTools),
-    autoApproveTools: csv(f.autoApproveTools),
+    autoApproveTools: autoRunWithin(
+      csv(f.autoApproveTools),
+      csv(f.allowedTools)
+    ),
     timeoutSeconds: Number(f.timeoutSeconds) || 0,
     maxToolCalls: Number(f.maxToolCalls) || 0,
     maxTurns: Number(f.maxTurns) || 0,
@@ -679,7 +683,14 @@ export const AutomationForm: Component<{
   // Advanced (limits + budget) is collapsed by default to cut scrolling.
   const [showAdvanced, setShowAdvanced] = createSignal(false)
   const chooseAllowMode = (mode: "all" | "specific") =>
-    setField("allowedTools", mode === "all" ? "" : f.allowedTools || NO_TOOLS)
+    changeAllowed(mode === "all" ? "" : f.allowedTools || NO_TOOLS)
+  // A tool that is no longer allowed loses its Auto-run, so allowing it again
+  // later doesn't quietly let it run without asking.
+  const changeAllowed = (allowed: string) => {
+    const autoRun = autoRunWithin(csv(f.autoApproveTools), csv(allowed))
+    setField("allowedTools", allowed)
+    setField("autoApproveTools", autoRun.join(", "))
+  }
 
   // Client-side validation mirrors the backend's required-field rules so the
   // user gets immediate feedback instead of a deferred 400.
@@ -1441,7 +1452,7 @@ export const AutomationForm: Component<{
               error={toolsQuery.isError}
               allowed={f.allowedTools}
               autoApprove={f.autoApproveTools}
-              onAllowedChange={(v) => setField("allowedTools", v)}
+              onAllowedChange={changeAllowed}
               onAutoApproveChange={(v) => setField("autoApproveTools", v)}
             />
           </Show>
@@ -1470,7 +1481,7 @@ export const AutomationForm: Component<{
                 allowed={f.allowedTools}
                 autoApprove={f.autoApproveTools}
                 showAllow={false}
-                onAllowedChange={(v) => setField("allowedTools", v)}
+                onAllowedChange={changeAllowed}
                 onAutoApproveChange={(v) => setField("autoApproveTools", v)}
               />
             </Collapsible>

@@ -164,6 +164,7 @@ import {
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
+import { autoRunWithin } from "@/api/automations"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GitHubRepo } from "@/api/github"
@@ -2545,7 +2546,10 @@ const SlackInstallRow: Component<{
             allowed={csv(allowedTools())}
             autoApprove={csv(autoApproveTools())}
             onAllowedChange={(v) =>
-              commitSettings({ allowedTools: fromCsv(v) })
+              commitSettings({
+                allowedTools: fromCsv(v),
+                autoApproveTools: autoRunWithin(autoApproveTools(), fromCsv(v)),
+              })
             }
             onAutoApproveChange={(v) =>
               commitSettings({ autoApproveTools: fromCsv(v) })
