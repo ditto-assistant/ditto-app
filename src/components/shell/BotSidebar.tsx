@@ -2130,8 +2130,9 @@ export default function BotSidebar(props: {
                   >
                     <For each={group().threadIds}>
                       {(threadId) => {
+                        const session = () => sessionById().get(threadId)
                         const threadPress = longPress.rowHandlers((trigger) => {
-                          const loaded = sessionById().get(threadId)
+                          const loaded = session()
                           const open = () => {
                             dropPendingOpen()
                             surfaces.openThread(threadId)
@@ -2188,12 +2189,21 @@ export default function BotSidebar(props: {
                               >
                                 <ThreadTitle
                                   threadId={threadId}
-                                  title={
-                                    sessionById().get(threadId)?.title ||
-                                    t(msg("Chat"))
-                                  }
+                                  title={session()?.title || t(msg("Chat"))}
                                   streaming={isThreadStreaming(threadId)}
                                 />
+                                <Show
+                                  when={
+                                    session() &&
+                                    threads.isThreadUnread(session()!)
+                                  }
+                                >
+                                  <span
+                                    class="bot-row__unread"
+                                    role="img"
+                                    aria-label={t(msg("Unread"))}
+                                  />
+                                </Show>
                               </button>
                             </div>
                           </li>
