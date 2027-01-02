@@ -1,6 +1,7 @@
 "use strict"
 
 const crypto = require("node:crypto")
+const dns = require("node:dns/promises")
 const fs = require("node:fs")
 const fsp = require("node:fs/promises")
 const { BlockList, isIP } = require("node:net")
@@ -55,20 +56,26 @@ for (const [network, prefix] of [
   PRIVATE_ADDRESSES.addSubnet(network, prefix, "ipv6")
 }
 
-/** Whether a URL names this computer or an address on a local network. */
-function isPrivateUrl(url) {
+/**
+ * Whether a URL leads to this computer or to an address on a local network. The
+ * name could resolve differently for the request itself, but that one is HTTPS,
+ * and a local server has no certificate for somebody else's name.
+ */
+async function isPrivateUrl(url, lookup) {
   const host = new URL(url).hostname.replace(/^\[|\]$|\.$/g, "")
-  const version = isIP(host)
-  return version
-    ? PRIVATE_ADDRESSES.check(host, `ipv${version}`)
-    : host === "localhost" || host.endsWith(".localhost")
+  if (host === "localhost" || host.endsWith(".localhost")) return true
+  const addresses = isIP(host)
+    ? [host]
+    : // A name that does not resolve fails in the request, or a proxy knows it.
+      (await lookup(host, { all: true }).catch(() => [])).map(({ address }) => address)
+  return addresses.some((address) => PRIVATE_ADDRESSES.check(address, `ipv${isIP(address)}`))
 }
 
 /**
  * A GET that checks every redirect before following it. A host on the internet
  * may not send the app to plain HTTP, this computer or the local network.
  */
-async function fetchModelUrl(fetchImpl, startUrl, init) {
+async function fetchModelUrl({ fetchImpl, lookupImpl }, startUrl, init) {
   let url = startUrl
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const response = await fetchImpl(url, {
@@ -84,7 +91,7 @@ async function fetchModelUrl(fetchImpl, startUrl, init) {
     if (url.startsWith("https:") && !next.startsWith("https:")) {
       throw new Error("Redirect must stay on https://.")
     }
-    if (!isPrivateUrl(url) && isPrivateUrl(next)) {
+    if ((await isPrivateUrl(next, lookupImpl)) && !(await isPrivateUrl(url, lookupImpl))) {
       throw new Error("Redirect leads to a private address.")
     }
     url = next
@@ -232,6 +239,7 @@ class LocalModelManager {
     modelsRoot,
     catalogUrl = DEFAULT_CATALOG_URL,
     fetchImpl = globalThis.fetch,
+    lookupImpl = dns.lookup,
     createWriteStreamImpl = fs.createWriteStream,
     emit = () => {},
     hardwareProfile = null,
@@ -245,6 +253,7 @@ class LocalModelManager {
     this.modelsRoot = path.resolve(modelsRoot)
     this.catalogUrl = assertSafeCatalogUrl(catalogUrl || DEFAULT_CATALOG_URL)
     this.fetchImpl = fetchImpl
+    this.lookupImpl = lookupImpl
     this.createWriteStreamImpl =
       typeof createWriteStreamImpl === "function"
         ? createWriteStreamImpl
@@ -286,6 +295,7 @@ class LocalModelManager {
           if (saved?.catalogUrl) catalogUrl = assertSafeCatalogUrl(saved.catalogUrl)
         } catch {
           // An address saved before a stricter check must not disable local models.
+          saved.etag = null
         }
         this._state = {
           catalogUrl,
@@ -364,7 +374,7 @@ class LocalModelManager {
     if (state.etag && !force) {
       headers["If-None-Match"] = state.etag
     }
-    const response = await fetchModelUrl(this.fetchImpl, url, {
+    const response = await fetchModelUrl(this, url, {
       headers,
       signal: AbortSignal.timeout(CATALOG_FETCH_TIMEOUT_MS),
     })
@@ -735,7 +745,7 @@ class LocalModelManager {
           headers.Range = `bytes=${existingBytes}-`
         }
 
-        const res = await fetchModelUrl(this.fetchImpl, fileSpec.url, {
+        const res = await fetchModelUrl(this, fileSpec.url, {
           headers,
           signal: controller.signal,
         })
@@ -903,6 +913,8 @@ class LocalModelManager {
       }
 
       // Atomic swap into `<modelsRoot>/<model_id>/<revision>/`.
+      // Checked again: a large download takes long.
+      assertInsideWithoutLinks(this.modelsRoot, stagingDir)
       await fsp.rm(finalDir, { recursive: true, force: true })
       await fsp.rename(stagingDir, finalDir)
 

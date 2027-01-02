@@ -928,6 +928,10 @@ async function makeRedirectManager(t, routes, options = {}) {
   const requests = []
   const manager = new LocalModelManager({
     modelsRoot,
+    lookupImpl: async (host) => [
+      { address: "93.184.216.34", family: 4 },
+      ...(host.startsWith("internal.") ? [{ address: "192.168.1.4", family: 4 }] : []),
+    ],
     ...options,
     fetchImpl: async (url, init) => {
       requests.push(url)
@@ -958,6 +962,7 @@ test("catalog and model downloads check every redirect", async (t) => {
     "https://127.0.0.1:8443/",
     "https://sub.localhost/",
     "https://192.168.1.4/",
+    "https://internal.example.com/",
     "https://[::1]/",
     "https://[::ffff:127.0.0.1]/",
     "https://user:pass@example.com/",
@@ -1065,6 +1070,18 @@ test("a download never writes or deletes through a linked model folder", async (
     await fsp.unlink(path.join(staging, name))
   }
   assert.equal(await fsp.readFile(victim, "utf8"), "keep")
+  // A link that appears while the model downloads.
+  const { fetchImpl } = manager
+  manager.fetchImpl = async (...args) => {
+    await fsp.rename(modelDir, `${modelDir}-moved`)
+    await fsp.symlink(outside, modelDir)
+    await fsp.mkdir(path.join(outside, `.staging-${REV_1}`))
+    return fetchImpl(...args)
+  }
+  await assert.rejects(() => manager.downloadModel(manifest), /must not contain a link/)
+  assert.equal(await fsp.readFile(victim, "utf8"), "keep")
+  manager.fetchImpl = fetchImpl
+  await fsp.unlink(modelDir)
   await manager.downloadModel(manifest)
 })
 
@@ -1072,7 +1089,13 @@ test("an address saved before a stricter check does not disable local models", a
   const { manager, modelsRoot } = await makeRedirectManager(t, {})
   await fsp.writeFile(
     path.join(modelsRoot, "state.json"),
-    JSON.stringify({ catalogUrl: "https://user:pass@example.com/catalog.json" })
+    JSON.stringify({ catalogUrl: "https://user:pass@example.com/catalog.json", etag: "old" })
   )
   assert.equal((await manager.getStatus()).catalogUrl, manager.catalogUrl)
+  // What the old address sent says nothing about the new one.
+  manager.fetchImpl = async (_url, { headers }) => {
+    assert.equal(headers["If-None-Match"], undefined)
+    return new Response("", { status: 503 })
+  }
+  await assert.rejects(() => manager.checkForUpdates(), /503/)
 })

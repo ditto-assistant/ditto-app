@@ -120,6 +120,7 @@ export default function DeviceAuth() {
   // what the link's own query says.
   const [refusedLink, setRefusedLink] = createSignal<Pick<
     DeviceCodeContext,
+    | "user_code"
     | "intent"
     | "hostname"
     | "wants_endpoint"
@@ -162,6 +163,7 @@ export default function DeviceAuth() {
       if (!stored || !linkedCode()) return null
       if (parseDeviceCodeIntent(stored.intent) !== "mcp_link") return null
       return {
+        user_code: stored.user_code,
         intent: stored.intent,
         hostname: stored.hostname,
         wants_endpoint: stored.wants_endpoint,
@@ -178,7 +180,14 @@ export default function DeviceAuth() {
   )
 
   // Query params paint the first frame; the stored context wins once loaded.
-  const details = createMemo(() => queryData(context) ?? refusedLink())
+  // A refused link's stays while its code is typed, not for another code.
+  const details = createMemo(() => {
+    const refused = refusedLink()
+    const typed = userCode()
+    const otherCode =
+      typed.length === 9 && typed !== formatUserCode(refused?.user_code ?? "")
+    return queryData(context) ?? (otherCode ? null : refused)
+  })
   const intent = createMemo<DeviceCodeIntent>(() =>
     parseDeviceCodeIntent(details()?.intent ?? firstString(searchParams.intent))
   )

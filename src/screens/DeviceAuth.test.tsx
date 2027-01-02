@@ -725,6 +725,18 @@ describe("DeviceAuth", () => {
         screen.getByTestId("device-unverified-client-warning")
       ).toBeInTheDocument()
 
+      // Still there while typing, but gone for another code.
+      fireEvent.input(input, { target: { value: "ABCD" } })
+      flush()
+      expect(
+        screen.getByTestId("device-account-link-warning")
+      ).toBeInTheDocument()
+      mocks.context.isSuccess = false
+      fireEvent.input(input, { target: { value: "ZZZZ-9999" } })
+      flush()
+      expect(screen.queryByText(/@mallory/)).not.toBeInTheDocument()
+
+      mocks.context.isSuccess = true
       fireEvent.input(input, { target: { value: "ABCD-1234" } })
       flush()
       fireEvent.click(screen.getByRole("button", { name: "Link account" }))
