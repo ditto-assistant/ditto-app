@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find and recognize memories",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See memory matches as they appear",
+          "description": "Memory search now shows matching results as they’re found. Attached memories use their current names, making them easier to tell apart."
+        }
+      ]
+    }
+  ]
+}

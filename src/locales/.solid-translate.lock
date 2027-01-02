@@ -100821,6 +100821,30 @@
     "When a renamed or moved file changes position in the Library, the list now scrolls to keep that file in view.": {
       "hash": "e5a08e8250774831",
       "source": "When a renamed or moved file changes position in the Library, the list now scrolls to keep that file in view."
+    },
+    "In Customize Agent, selecting an option that’s already checked no longer replaces your agent’s automatically generated avatar.": {
+      "source": "In Customize Agent, selecting an option that’s already checked no longer replaces your agent’s automatically generated avatar.",
+      "hash": "a842324d42ad5986"
+    },
+    "Keep your agent’s automatic avatar": {
+      "source": "Keep your agent’s automatic avatar",
+      "hash": "5ecf3a4462a7a77b"
+    },
+    "Preserve the avatar when reselecting an option": {
+      "source": "Preserve the avatar when reselecting an option",
+      "hash": "644e145374a8f568"
+    },
+    "Find and recognize memories": {
+      "hash": "4241658fd057be12",
+      "source": "Find and recognize memories"
+    },
+    "Memory search now shows matching results as they’re found. Attached memories use their current names, making them easier to tell apart.": {
+      "hash": "6b27f82da1ef938e",
+      "source": "Memory search now shows matching results as they’re found. Attached memories use their current names, making them easier to tell apart."
+    },
+    "See memory matches as they appear": {
+      "hash": "693c010a38fb9378",
+      "source": "See memory matches as they appear"
     }
   }
 }
