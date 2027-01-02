@@ -120,7 +120,7 @@ export const ModelPreferencesModal: Component = () => {
     <Show
       when={!isLoading()}
       fallback={
-        <p class="p-4" role="status">
+        <p class="p-4 min-[701px]:px-8" role="status">
           <T>Loading your account…</T>
         </p>
       }
@@ -128,7 +128,7 @@ export const ModelPreferencesModal: Component = () => {
       <Show
         when={user()}
         fallback={
-          <div class="space-y-3 p-4" role="status">
+          <div class="space-y-3 p-4 min-[701px]:px-8" role="status">
             <p>
               <T>Sign in to view your model options.</T>
             </p>
@@ -141,7 +141,7 @@ export const ModelPreferencesModal: Component = () => {
         <Show
           when={activeGraph().ready && billing.snapshot()}
           fallback={
-            <div class="space-y-3 p-4" role="status">
+            <div class="space-y-3 p-4 min-[701px]:px-8" role="status">
               <Show
                 when={activeGraph().status === "missing"}
                 fallback={
@@ -219,7 +219,10 @@ const AutoOnlyModelPreferences: Component<{
     modelPrefs.updatePreferences({ teeOnly: !teeOnly() })
   }
   return (
-    <section class="space-y-4 p-4" data-model-preferences="true">
+    <section
+      class="space-y-4 p-4 min-[701px]:px-8"
+      data-model-preferences="true"
+    >
       <Show when={!teeOnly()}>
         <TrajectoryControl disabled={!props.canWrite()} />
       </Show>
@@ -678,7 +681,7 @@ const ManualModelPreferences: Component<{
       }}
     >
       <section
-        class="shrink-0 border-b px-4 py-2 md:px-6"
+        class="shrink-0 border-b px-4 py-2 min-[701px]:px-8"
         aria-label={t(msg("Current model setup"))}
       >
         <Show when={props.ownKeysOnly()}>
@@ -857,7 +860,7 @@ const ManualModelPreferences: Component<{
           </p>
         </div>
       </section>
-      <div class="model-browser-toolbar flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
+      <div class="model-browser-toolbar flex shrink-0 flex-col gap-2 border-b px-4 py-2 min-[701px]:px-8 lg:flex-row lg:items-center">
         <div class="model-browser-search-controls flex min-w-0 items-center gap-2 lg:flex-1">
           <DirectorySearch
             value={filters().search || ""}
@@ -1105,7 +1108,7 @@ const ManualModelPreferences: Component<{
       </div>
       <Show when={activeFilterCount() > 0 || collection() !== "all"}>
         <div
-          class="flex shrink-0 flex-wrap items-center gap-x-3 px-4 py-1 text-sm text-muted-foreground md:px-6"
+          class="flex shrink-0 flex-wrap items-center gap-x-3 px-4 py-1 text-sm text-muted-foreground min-[701px]:px-8"
           role="status"
         >
           <span>
@@ -1157,7 +1160,7 @@ const ManualModelPreferences: Component<{
         </div>
       </Show>
       <Show when={region.regionNotice}>
-        <div class="shrink-0 border-b px-4 py-2 md:px-6" role="status">
+        <div class="shrink-0 border-b px-4 py-2 min-[701px]:px-8" role="status">
           <p class="flex items-center gap-2 text-xs text-muted-foreground">
             <Globe class="size-4 shrink-0" aria-hidden="true" />
             {region.regionNotice}

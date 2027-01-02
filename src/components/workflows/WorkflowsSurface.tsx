@@ -1396,9 +1396,9 @@ const WorkflowsSurface: Component = () => {
       <div class="main-surface-body">
         <div
           ref={setScrollRoot}
-          class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6"
+          class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 min-[701px]:px-8"
         >
-          <div class="mx-auto max-w-4xl">
+          <div class="max-w-4xl">
             {/* Single-page creation takes precedence over everything. */}
             <Show
               when={creatingNew()}

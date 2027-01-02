@@ -2129,32 +2129,59 @@ html
   }
 }
 
-/* The three Connectors tabs share one title and tab strip, so their content
-   keeps the strip's gutters: 32px, or 16px where the strip narrows (see
-   SettingsPageTabs.css). The workspace already caps how wide both get. */
+/* Every page outside the form pages keeps the gutters of its title and tab
+   strip: 32px, or 16px where the strip narrows (see SettingsPageTabs.css).
+   Models and Workflows own their scrollers and set the same gutters there. */
 @media (min-width: 560px) {
   .studio-shell
-    .studio-settings-layout[data-space="connections"]
+    .studio-settings-layout:not([data-space="settings"])
+    .studio-settings-content
     .settings-route
-    > .settings-page:is(.settings-apps-content, .settings-mcp-page) {
-    width: 100%;
-    max-width: none;
+    > .settings-page {
     margin-inline: 0;
     padding-inline: 32px;
   }
+  /* These use the full width; the workspace already caps how wide it gets. */
   .studio-shell
-    .studio-settings-layout[data-space="connections"]
-    .settings-mcp-page
+    .studio-settings-layout:not([data-space="settings"])
+    .settings-route
+    > .settings-page:is(
+      .settings-apps-content,
+      .settings-groups-page,
+      .settings-mcp-page
+    ) {
+    width: 100%;
+    max-width: none;
+  }
+  .studio-shell
+    .studio-settings-layout:not([data-space="settings"])
+    :is(.settings-groups-page, .settings-mcp-page)
     :is(.settings-group-heading, .mcp-url-hero-head) {
     padding-inline: 0;
   }
 }
 @media (min-width: 560px) and (max-width: 700px) {
   .studio-shell
-    .studio-settings-layout[data-space="connections"]
+    .studio-settings-layout:not([data-space="settings"])
+    .studio-settings-content
     .settings-route
-    > .settings-page:is(.settings-apps-content, .settings-mcp-page) {
+    > .settings-page {
     padding-inline: 16px;
+  }
+}
+
+/* Account's title sits beside its surface, not inside it, so both take the
+   centred 1160px workspace that every other page sits in. */
+@media (min-width: 1024px) {
+  .studio-shell
+    .studio-settings-layout[data-space="settings"]
+    [data-account-detail="overview"] {
+    & > .settings-page-head {
+      margin-inline-start: max(0px, (100% - 1160px) / 2);
+    }
+    & > .account-surface {
+      width: min(100%, 1160px);
+    }
   }
 }
 
