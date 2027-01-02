@@ -27,11 +27,11 @@ vi.mock("@/hooks/useRecipes", () => ({
   useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeTools: () => ({
     data: {
-      tools: ["search_web", "search_memories"].map((name) => ({
+      tools: ["search_web", "search_memories", "send_email"].map((name) => ({
         name,
         label: name,
         group: "built-in",
-        requiresApproval: false,
+        requiresApproval: name === "send_email",
       })),
       defaultModel: "",
     },
@@ -106,6 +106,83 @@ it("saves no tools for 'Only specific tools' with nothing picked, and every tool
   expect(
     mocks.updateRecipe.mock.calls.at(-1)![2].steps[0].allowedTools
   ).toEqual([])
+})
+
+// DITTO-5371: a tool no longer allowed kept its Auto-run name, out of sight,
+// and the backend refuses to save such a step.
+const renderStep = (tools: {
+  allowedTools: string[]
+  autoApproveTools: string[]
+}) => {
+  mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+  mocks.updateRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <RecipeForm
+        onDone={() => {}}
+        initialSpec={{
+          name: "Audit",
+          steps: [
+            {
+              name: "Sum up",
+              kind: "agentic",
+              goal: "Sum up",
+              outputKey: "o",
+              ...tools,
+            },
+          ],
+        }}
+      />
+    </QueryClientProvider>
+  ))
+}
+const press = (label: string | RegExp) => {
+  fireEvent.click(screen.getByLabelText(label))
+  flush()
+}
+const created = async () => {
+  await waitFor(() => expect(mocks.createRecipe).toHaveBeenCalled(), {
+    timeout: 3000,
+  })
+  return mocks.createRecipe.mock.calls.at(-1)![1].steps[0]
+}
+
+it("drops a tool's Auto-run with the tool, and doesn't bring it back", async () => {
+  renderStep({
+    allowedTools: ["search_web", "send_email"],
+    autoApproveTools: ["send_email"],
+  })
+  const autoRun = () =>
+    screen.getByLabelText<HTMLInputElement>("Auto-run send_email")
+  expect(autoRun().checked).toBe(true)
+  press("Allow send_email")
+  expect(await created()).toMatchObject({
+    allowedTools: ["search_web"],
+    autoApproveTools: [],
+  })
+  press("Allow send_email")
+  expect(autoRun().checked).toBe(false)
+})
+
+it("drops every Auto-run when 'All tools' becomes 'Only specific tools'", async () => {
+  renderStep({ allowedTools: [], autoApproveTools: ["send_email"] })
+  press("Only specific tools")
+  expect(await created()).toMatchObject({
+    allowedTools: ["none"],
+    autoApproveTools: [],
+  })
+})
+
+it("saves a step that already holds an Auto-run name it may not use", async () => {
+  renderStep({
+    allowedTools: ["search_web"],
+    autoApproveTools: ["send_email"],
+  })
+  press("Allow search_memories")
+  expect(await created()).toMatchObject({
+    allowedTools: ["search_web", "search_memories"],
+    autoApproveTools: [],
+  })
 })
 
 // DITTO-1478: Ditto writes ["none"] on a step that needs no tools. Picking a

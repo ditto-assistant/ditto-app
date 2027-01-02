@@ -233,6 +233,17 @@ export type AutomationTool = z.infer<typeof AutomationToolSchema>
 export const NO_TOOLS = "none"
 
 /**
+ * The auto-run tools a run is allowed to use. The backend refuses to save an
+ * auto-run tool that is missing from a list of allowed ones.
+ */
+export const autoRunWithin = (autoRun: string[], allowed: string[]) =>
+  allowed.length === 0
+    ? autoRun
+    : allowed.includes(NO_TOOLS)
+      ? []
+      : autoRun.filter((name) => allowed.includes(name))
+
+/**
  * The section a tool is listed under: a branded connector's tools under its
  * own app, everything else under its group.
  */

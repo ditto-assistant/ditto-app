@@ -57,6 +57,7 @@ import { msg, T, useT } from "@/i18n"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import {
   type AutomationTool,
+  autoRunWithin,
   completeCodeModeScript,
   NO_TOOLS,
 } from "@/api/automations"
@@ -608,7 +609,9 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     script: s.kind === "script" ? s.script : "",
     model: s.model.trim(),
     allowedTools: runsTools(s.kind) ? csv(s.allowedTools) : [],
-    autoApproveTools: runsTools(s.kind) ? csv(s.autoApproveTools) : [],
+    autoApproveTools: runsTools(s.kind)
+      ? autoRunWithin(csv(s.autoApproveTools), csv(s.allowedTools))
+      : [],
     outputKey: resultKey(s),
     outputSchema:
       callsAModel(s.kind) && s.outputSchema ? s.outputSchema : undefined,
@@ -3921,7 +3924,14 @@ const StepTools: Component<{
   // An empty list means every tool, so "Only specific tools" starts from none.
   const allowMode = () => (props.allowed ? "specific" : "all")
   const chooseAllowMode = (mode: "all" | "specific") =>
-    props.onAllowedChange(mode === "all" ? "" : props.allowed || NO_TOOLS)
+    changeAllowed(mode === "all" ? "" : props.allowed || NO_TOOLS)
+  // A tool that is no longer allowed loses its Auto-run, so allowing it again
+  // later doesn't quietly let it run without asking.
+  const changeAllowed = (allowed: string) => {
+    const autoRun = autoRunWithin(csv(props.autoApprove), csv(allowed))
+    props.onAllowedChange(allowed)
+    props.onAutoApproveChange(autoRun.join(", "))
+  }
   const autoRunCount = () => csv(props.autoApprove).length
   return (
     <div class="flex flex-col gap-2">
@@ -3958,7 +3968,7 @@ const StepTools: Component<{
           error={props.error}
           allowed={props.allowed}
           autoApprove={props.autoApprove}
-          onAllowedChange={props.onAllowedChange}
+          onAllowedChange={changeAllowed}
           onAutoApproveChange={props.onAutoApproveChange}
         />
       </Show>
@@ -3981,7 +3991,7 @@ const StepTools: Component<{
             allowed={props.allowed}
             autoApprove={props.autoApprove}
             showAllow={false}
-            onAllowedChange={props.onAllowedChange}
+            onAllowedChange={changeAllowed}
             onAutoApproveChange={props.onAutoApproveChange}
           />
         </Collapsible>
