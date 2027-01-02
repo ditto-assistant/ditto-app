@@ -331,7 +331,8 @@ export function hydrateDevAPIBaseURLFromQuery(hostname = currentHostname()) {
     // An earlier version may have stored an override here. Nothing in the app
     // could clear it.
     try {
-      clearConfiguredDevAPIBaseURL()
+      if (localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY) !== null)
+        clearConfiguredDevAPIBaseURL()
     } catch {
       // localStorage may be blocked; the override is ignored either way.
     }
