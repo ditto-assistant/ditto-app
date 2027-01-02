@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find your bookmarked messages",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse bookmarks from every chat",
+          "description": "The Library now has a Bookmarks page alongside Favorites, where you can find messages you bookmarked across your chats. Open it from “View bookmarks” or Search."
+        }
+      ]
+    }
+  ]
+}
