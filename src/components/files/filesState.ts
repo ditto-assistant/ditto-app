@@ -153,9 +153,8 @@ export function agentTitleLabel(title: string): string {
   return /^ditto-code(-[0-9a-f]{8})?$/.test(match[1]) ? "Ditto Code" : match[1]
 }
 
-function agentGroupLabel(agent: ChatAgent): string {
-  return agentTitleLabel(agent.name) || `Agent ${agent.id.slice(-6)}`
-}
+/** The filter's one row for every agent that has files but no known name. */
+const UNKNOWN_AGENTS_KEY = "unknown-agents"
 
 /**
  * The Agent filter's rows, built from the SERVER's agent roster.
@@ -180,6 +179,10 @@ export function buildAgentFilterOptions(input: {
   sessionTitles?: ReadonlyMap<string, string>
   /** Kept selectable even if nothing else lists it, so a stale pick still reads back. */
   selectedId?: string | null
+  /** What to call an agent whose name isn't known. Never show its id. */
+  unknownLabel: string
+  /** Names are still being looked up: leave out agents that have none yet. */
+  namesPending?: boolean
 }): FileAgentOption[] {
   const byKey = new Map<
     string,
@@ -218,23 +221,27 @@ export function buildAgentFilterOptions(input: {
     if (INACTIVE_AGENT_STATUSES.has(agent.status)) continue
     add(
       agentGroupKey(agent),
-      agentGroupLabel(agent),
+      agentTitleLabel(agent.name) || input.unknownLabel,
       agentId,
       agent.kind === "connector" ? "chat-app" : "agent"
     )
   }
 
+  const selected = input.selectedId
   for (const rawId of input.artifactAgentIds ?? []) {
     const agentId = normalizeAgentId(rawId)
     if (keyForAgentId.has(agentId)) continue
     const title = agentTitleLabel(input.sessionTitles?.get(agentId) ?? "")
-    add(agentId, title || `Agent ${agentId.slice(-6)}`, agentId)
+    if (title) add(agentId, title, agentId)
+    else if (agentId === selected) add(agentId, input.unknownLabel, agentId)
+    // Rows with the same name can't be told apart, so they share one.
+    else if (!input.namesPending)
+      add(UNKNOWN_AGENTS_KEY, input.unknownLabel, agentId)
   }
 
-  const selected = input.selectedId
   if (selected && !byKey.has(selected)) {
     const title = agentTitleLabel(input.sessionTitles?.get(selected) ?? "")
-    add(selected, title || `Agent ${selected.slice(-6)}`, selected)
+    add(selected, title || input.unknownLabel, selected)
   }
 
   // Main first — it is where a Ditto account's files actually are — then

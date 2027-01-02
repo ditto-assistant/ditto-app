@@ -142,6 +142,7 @@ const mocks = vi.hoisted(() => ({
   },
   /** The SERVER's agent roster, as useThreads exposes it. */
   sidebarAgents: [] as unknown[],
+  ownerAgents: [] as unknown[],
   chatAgents: [] as unknown[],
 }))
 
@@ -204,7 +205,12 @@ vi.mock("@/hooks/useChatAgents", () => ({
     },
     isSuccess: true,
   }),
-  useArtifactOwnerAgents: () => ({ data: [], isSuccess: true }),
+  useArtifactOwnerAgents: () => ({
+    get data() {
+      return mocks.ownerAgents
+    },
+    isSuccess: true,
+  }),
 }))
 
 vi.mock("./filesState", async (importOriginal) => ({
@@ -2251,6 +2257,7 @@ describe("FilesDirectory", () => {
     mocks.feed.fetches = 0
     mocks.feed.failAt = 0
     mocks.sidebarAgents = []
+    mocks.ownerAgents = []
     mocks.chatAgents = []
     mocks.feed.bump()
   })
@@ -3040,6 +3047,35 @@ describe("FilesDirectory", () => {
     expect(screen.getByTestId("matches")).toHaveTextContent(
       "Project brief,Meeting notes,Shared roadmap"
     )
+  })
+
+  it("names a deleted agent's files by its old name, and never by an id", () => {
+    mocks.scope = () => ({ uid: "user-1", kgID: "", surface: "files" })
+    mocks.sessionsEmpty = true
+    mocks.ownerAgents = [
+      { ...financialAdviceAgent, id: "gone-147f7b", status: "deleted" },
+    ]
+    mocks.feed.loaded = [
+      {
+        items: [
+          { ...artifact, id: "one", agentId: "gone-147f7b" },
+          { ...artifact, id: "two", agentId: "lost-25c001" },
+        ],
+      },
+    ]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    expect(directory.agentDisplayName("gone-147f7b")).toBe("Financial Advice")
+    expect(directory.agentDisplayName("lost-25c001")).toBe("Unknown agent")
   })
 
   it("rebuilds agent options on return to Files for the current account", async () => {
@@ -3930,7 +3966,7 @@ describe("FilesDirectory", () => {
         </FilesDirectoryProvider>
       ))
       const file = screen.getByRole("button", { name: "Open Project brief" })
-      expect(file).toHaveTextContent(known ? "Research agent" : "Agent")
+      expect(file).toHaveTextContent(known ? "Research agent" : "Unknown agent")
       expect(file).not.toHaveTextContent("Main Agent")
       expect(
         screen.getByRole("button", { name: "Show folder research" })

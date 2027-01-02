@@ -857,6 +857,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return [
       ...new Set(
         [
+          ...folderArtifacts().map((artifact) => artifact.agentId),
           ...fetchedArtifacts().map((artifact) => artifact.agentId),
           ...(queryData(projectsQuery) ?? []).map((project) => project.agentId),
         ]
@@ -867,7 +868,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   })
   const artifactOwnerAgentsQuery = useArtifactOwnerAgents(
     unknownArtifactOwnerIds,
-    { enabled: directoryActive }
+    { enabled: directoryActive, includeDeleted: true }
   )
 
   const completeAgentRoster = createMemo(() => {
@@ -920,6 +921,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       ],
       sessionTitles: sessionTitles(),
       selectedId: agentFilter(),
+      unknownLabel: t(msg("Unknown agent")),
+      namesPending:
+        chatAgentsQuery.isPending || artifactOwnerAgentsQuery.isFetching,
     })
   })
 
@@ -948,27 +952,19 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return agentOptionById().get(selected)?.label ?? "Selected agent"
   }
 
-  const agentIdLabel = (id: string): string => `Agent ${id.slice(-6)}`
-
   /**
    * What a file row or folder badge should call an agent. Reads the roster
    * first: a thread title ("Launch") is not an agent name, and a connector
-   * thread has no title worth showing at all.
+   * thread has no title worth showing at all. Empty while names load.
    */
-  const agentDisplayName = (agentId: string): string =>
-    knownAgentName(agentId) || agentIdLabel(normalizedAgentId(agentId))
-
-  /**
-   * The agent's name, or undefined when all there is to show is an id. The
-   * agent filter labels an agent it can't name by its id, so skip that too.
-   */
-  const knownAgentName = (agentId: string): string | undefined => {
+  const agentDisplayName = (agentId: string): string => {
     const id = normalizedAgentId(agentId)
     // The server names an unnamed main agent "Main Agent" or "Main Ditto".
     if (isMainAgentID(id)) return mainAgentLabel(sessionTitles().get(id))
-    const label = agentOptionByAgentId().get(id)?.label
-    if (label && label !== agentIdLabel(id)) return label
-    return agentTitleLabel(sessionTitles().get(id) ?? "") || undefined
+    return (
+      agentOptionByAgentId().get(id)?.label ??
+      agentTitleLabel(sessionTitles().get(id) ?? "")
+    )
   }
 
   const matchesAgent = (agentId: string): boolean => {
@@ -1496,7 +1492,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
                   artifact: {
                     ...file,
                     kg,
-                    agentName: knownAgentName(file.agentId),
+                    agentName: agentDisplayName(file.agentId),
                   },
                 },
               ]
@@ -1511,7 +1507,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         artifact: {
           ...artifact,
           kg,
-          agentName: knownAgentName(artifact.agentId),
+          agentName: agentDisplayName(artifact.agentId),
         },
         gallery,
       })

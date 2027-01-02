@@ -85,9 +85,14 @@ export const OAUTH_GRANTS_QUERY_KEY = "oauthGrants"
 /** Prefix shared by the outgoing (`[.., agentId]`) and incoming inbox queries. */
 export const AGENT_TRANSFERS_QUERY_KEY = "agentTransfers"
 
-function agentsUrl(kgID: string | undefined, dittoAgentsOnly = false): string {
+function agentsUrl(
+  kgID: string | undefined,
+  dittoAgentsOnly = false,
+  status?: "deleted"
+): string {
   const params = new URLSearchParams()
   if (kgID) params.set("kg", kgID)
+  if (status) params.set("status", status)
   if (dittoAgentsOnly) params.set("ditto_agents_only", "true")
   const qs = params.toString()
   return `/api/v5/chat-agents${qs ? `?${qs}` : ""}`
@@ -151,7 +156,12 @@ function sameOwnerIds(a: readonly string[], b: readonly string[]): boolean {
  */
 export function useArtifactOwnerAgents(
   agentIds: Accessor<readonly string[]>,
-  options: { enabled?: Accessor<boolean>; rejectLookupErrors?: boolean } = {}
+  options: {
+    enabled?: Accessor<boolean>
+    rejectLookupErrors?: boolean
+    /** Also return deleted owners (status "deleted"), to show their old name. */
+    includeDeleted?: boolean
+  } = {}
 ) {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -177,6 +187,7 @@ export function useArtifactOwnerAgents(
         uid,
         ids.join("|"),
         !!options.rejectLookupErrors,
+        !!options.includeDeleted,
       ],
       queryFn: async ({ signal }) => {
         // Preserve roster order, but bound simultaneous single-owner reads.
@@ -218,7 +229,25 @@ export function useArtifactOwnerAgents(
           signal.throwIfAborted()
           resolved.push(...(await Promise.all(ids.slice(i, i + 4).map(lookup))))
         }
-        return resolved.filter((agent): agent is ChatAgent => agent !== null)
+        const found = resolved.filter(
+          (agent): agent is ChatAgent => agent !== null
+        )
+        if (!options.includeDeleted || found.length === ids.length) return found
+        const foundIds = new Set(found.map((agent) => agent.id))
+        try {
+          const deleted = await fetchDittoAPIOrThrow(
+            () => agentsUrl(kgID, false, "deleted"),
+            ChatAgentsResponseSchema
+          )
+          found.push(
+            ...deleted.agents.filter(
+              (agent) => ids.includes(agent.id) && !foundIds.has(agent.id)
+            )
+          )
+        } catch (error) {
+          if (options.rejectLookupErrors) throw error
+        }
+        return found
       },
       enabled:
         !!uid &&
