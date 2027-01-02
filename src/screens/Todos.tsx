@@ -788,7 +788,7 @@ function Board(props: {
           <Show when={props.issue}>
             <button
               type="button"
-              class="-ml-2 inline-flex min-h-11 cursor-pointer items-center gap-2 self-start rounded-xl px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              class="-ml-2 inline-flex min-h-11 cursor-pointer items-center gap-2 justify-self-start rounded-xl px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
               onKeyDown={(event) => {
                 if (event.key === "Enter" && event.repeat)
                   event.preventDefault()
