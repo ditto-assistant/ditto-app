@@ -1,6 +1,10 @@
 import { type Component, For, Match, Show, Switch } from "solid-js"
 import { revealHiddenText } from "@/components/chat-message/toolApprovalNotices"
-import type { ReviewField, ReviewValue } from "./approvalReview"
+import {
+  isLongText,
+  type ReviewField,
+  type ReviewValue,
+} from "./approvalReview"
 import "./ApprovalReview.css"
 
 const FieldValue: Component<{ value: ReviewValue }> = (props) => {
@@ -51,7 +55,10 @@ export const ReviewFields: Component<{
     <dl class={["review-fields", { "is-short": !!props.short }]}>
       <For each={props.fields}>
         {(field) => (
-          <div data-nested={field.value.kind === "group" ? "true" : undefined}>
+          <div
+            data-nested={field.value.kind === "group" ? "true" : undefined}
+            data-long={isLongText(field.value) ? "true" : undefined}
+          >
             <dt>{revealHiddenText(field.label).text}</dt>
             <dd>
               <FieldValue value={field.value} />

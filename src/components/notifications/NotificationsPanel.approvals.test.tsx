@@ -118,6 +118,30 @@ describe("V2 notification tool approvals", () => {
     expect(mocks.reject).not.toHaveBeenCalled()
   })
 
+  it("says that a cut message has more, and shows all of it", async () => {
+    const height = vi
+      .spyOn(Element.prototype, "scrollHeight", "get")
+      .mockReturnValue(400)
+    const body = `Hi Sam,\n\n${"Thank you. ".repeat(40)}Goodbye.`
+    seedApproval({
+      approval: {
+        toolName: "gmail__reply",
+        arguments: { is_html: false, body, to: "sam@example.com" },
+      },
+    })
+    render(() => <NotificationList />)
+    flush()
+    expect(screen.queryByText("Is HTML")).toBeNull()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show full message" })
+    )
+    flush()
+    expect(screen.getByText("Is HTML")).toBeTruthy()
+    expect(screen.getByText(/Goodbye\.$/)).toBeTruthy()
+    expect(mocks.approve).not.toHaveBeenCalled()
+    height.mockRestore()
+  })
+
   it("ignores held Enter only outside composition on a request header", async () => {
     seedApproval()
     render(() => <NotificationList />)

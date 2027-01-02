@@ -29,6 +29,13 @@
   unicode-bidi: isolate;
 }
 
+/* A message reads across the card, under its label. */
+.review-fields > div[data-long] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding-block: 4px;
+}
+
 /* The fields of a field are under its label, a step in. */
 .review-fields > div[data-nested] {
   grid-template-columns: minmax(0, 1fr);
@@ -45,6 +52,11 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
+}
+
+.review-fields.is-short > div[data-long] > dd {
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
 }
 
 .review-list {
@@ -206,6 +218,37 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   padding: 0;
+}
+
+/* An opened message can be longer than the screen. Its answer stays in reach. */
+.approval-card[data-open="true"] > .approval-card-actions.notification-actions {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  margin: 0 -16px -16px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--app-line);
+  border-radius: 0 0 20px 20px;
+  background: color-mix(
+    in oklab,
+    var(--app-ink) 6%,
+    var(--approval-ground, var(--app-surface))
+  );
+}
+
+/* Flush with the list's edge, as in the banner: no text shows under the
+   buttons. */
+.notifications-list
+  .approval-card[data-open="true"]
+  > .approval-card-actions.notification-actions {
+  inset-block-end: -10px;
+}
+
+.top-drawer-peek.is-approval
+  > .approval-card[data-open="true"]
+  > .approval-card-actions.notification-actions {
+  inset-block-end: -12px;
+  background: var(--app-surface);
 }
 
 /* A sentence, a badge and a third choice each take a line. */

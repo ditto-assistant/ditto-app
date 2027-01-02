@@ -58,6 +58,11 @@ const ACRONYMS = new Map(
   ].map((word) => [word.toLowerCase(), word])
 )
 
+/** Text that needs the width of the card: a message, not a name or an address. */
+export const isLongText = (value: ReviewValue): boolean =>
+  value.kind === "text" &&
+  (value.text.length > 120 || value.text.trim().includes("\n"))
+
 /** `askedBy`, `asked_by`, `ASKED-BY` → "Asked by"; `userID` → "User ID". */
 export function readableName(name: string): string {
   const words = name
@@ -175,8 +180,33 @@ export function reviewFields(
     ...text(t(msg("Computer")), review.computerName),
     ...text(t(msg("App")), review.computerTargetApp),
     ...text(t(msg("Website")), review.computerTargetOrigin),
-    ...valueFields(review.arguments ?? {}, t),
+    ...messageFirst(valueFields(review.arguments ?? {}, t)),
   ]
+}
+
+const RECIPIENT = /^(to|cc|bcc)$|\brecipients?\b|\battendees\b/i
+const DESTINATION = /\b(channel|chat)\b/i
+const SUBJECT = /^(subject|title)$/i
+/** How a message is delivered. It says nothing to the person who approves it. */
+const PLUMBING = /^(is HTML|(thread|message) ID)$/i
+
+/**
+ * A call that carries a message reads as one: who gets it, the subject, the
+ * words, and then the rest. Any other call keeps its own order.
+ */
+function messageFirst(fields: ReviewField[]): ReviewField[] {
+  if (!fields.some(({ value }) => isLongText(value))) return fields
+  const rank = ({ label, value }: ReviewField) =>
+    RECIPIENT.test(label) || DESTINATION.test(label)
+      ? 0
+      : SUBJECT.test(label)
+        ? 1
+        : isLongText(value)
+          ? 2
+          : PLUMBING.test(label)
+            ? 4
+            : 3
+  return fields.toSorted((a, b) => rank(a) - rank(b))
 }
 
 function plainBody(
@@ -219,7 +249,14 @@ export function shortFields(
     const line = oneLine(value)
     return line ? [{ label, value: { kind: "text", text: line } }] : []
   })
-  const fields = lines.slice(0, SHORT_ROWS)
+  const long = lines.findIndex(({ value }) => isLongText(value))
+  // With the message and who gets it in view, its ids add nothing.
+  const shown =
+    long >= 0 && lines.some(({ label }) => RECIPIENT.test(label))
+      ? lines.filter(({ label }) => !PLUMBING.test(label))
+      : lines
+  // The message and everything before it, such as each recipient, always show.
+  const fields = shown.slice(0, Math.max(SHORT_ROWS, long + 1))
   return { fields, more: fields.length < all.length }
 }
 
@@ -234,6 +271,9 @@ function oneLine(value: ReviewValue): string | undefined {
     : undefined
 }
 
+/** Servers whose own name is not the one people know. */
+const APP_NAMES = new Map([["googlesuper", "Google"]])
+
 /** What is asked for, and in which app: "Update feature flag" in "Backroom". */
 export function reviewAction(
   review: Pick<ApprovalReview, "toolName" | "toolTitle">
@@ -244,14 +284,19 @@ export function reviewAction(
   // A connected server's tool is titled "server: what it does".
   const named = /^([^:]{1,40}): (\S.*)$/su.exec(title)
   const ownServer =
-    named && (!server || readableName(named[1]) === readableName(server))
+    named &&
+    (!server ||
+      readableName(named[1]) ===
+        readableName(APP_NAMES.get(server.toLowerCase()) ?? server))
   const action = ownServer
     ? named[2]
     : title ||
       readableName(
         separator > 0 ? review.toolName.slice(separator + 2) : review.toolName
       )
-  const app = ownServer ? named[1] : server
+  const app = ownServer
+    ? named[1]
+    : (APP_NAMES.get(server.toLowerCase()) ?? server)
   return {
     action: action.charAt(0).toUpperCase() + action.slice(1),
     app: app ? readableName(app) : undefined,
