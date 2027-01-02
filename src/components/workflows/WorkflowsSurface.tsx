@@ -2497,6 +2497,11 @@ const RecipeRow: Component<{
   // Every row has the same buttons, so each one says which workflow it is for.
   const name = () => r().name || t(msg("Untitled draft"))
   const isArchived = () => Boolean(r().archivedAt)
+  // A guide has no run: starting it opens a chat, so its row says so.
+  const startLabel = () =>
+    r().runsInChat
+      ? t(msg("Start in a chat: {{name}}"), { name: name() })
+      : t(msg("Run now: {{name}}"), { name: name() })
   const { showConfirmationDialog } = useConfirmationDialog()
   // A standalone recipe rendered NO status at all, so one parked on approval
   // looked identical to an idle one.
@@ -2538,7 +2543,14 @@ const RecipeRow: Component<{
             <p class="mt-0.5 text-xs text-muted-foreground">
               <Show
                 when={r().status === "draft"}
-                fallback={<T>Runs when you start it</T>}
+                fallback={
+                  <Show
+                    when={r().runsInChat}
+                    fallback={<T>Runs when you start it</T>}
+                  >
+                    <T>Runs in a chat when you start it</T>
+                  </Show>
+                }
               >
                 <T>Continue editing</T>
               </Show>
@@ -2570,8 +2582,8 @@ const RecipeRow: Component<{
         >
           <Show when={r().status !== "draft"}>
             <SecondaryAction
-              title={t(msg("Run now: {{name}}"), { name: name() })}
-              aria-label={t(msg("Run now: {{name}}"), { name: name() })}
+              title={startLabel()}
+              aria-label={startLabel()}
               onClick={() =>
                 dispatchRecipeRun(r(), {
                   run: props.onRun,
@@ -2581,7 +2593,14 @@ const RecipeRow: Component<{
               class={takesBothClicks}
               disabled={props.starting}
             >
-              <Show when={props.starting} fallback={<T>Run now</T>}>
+              <Show
+                when={props.starting}
+                fallback={
+                  <Show when={r().runsInChat} fallback={<T>Run now</T>}>
+                    <T>Start in a chat</T>
+                  </Show>
+                }
+              >
                 <T>Starting…</T>
               </Show>
             </SecondaryAction>

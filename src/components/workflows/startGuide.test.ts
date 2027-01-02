@@ -1,7 +1,8 @@
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  message: "",
+  message: (() => "") as () => string,
   waiting: false,
   setMessage: vi.fn(),
   handleSubmit: vi.fn(),
@@ -12,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/contexts/ComposeContext", () => ({
   useOptionalComposeContext: () => ({
-    message: () => mocks.message,
+    message: () => mocks.message(),
     setMessage: mocks.setMessage,
     isWaitingForResponse: () => mocks.waiting,
     handleSubmit: mocks.handleSubmit,
@@ -35,7 +36,9 @@ const prompt = startGuidePrompt("Plan a trip")
 describe("starting a guide from outside a chat", () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    mocks.message = ""
+    // A real signal: a write shows only once it is flushed, as in the app.
+    const [message, setMessage] = createSignal("")
+    mocks.message = message
     mocks.waiting = false
     for (const m of [
       mocks.setMessage,
@@ -46,7 +49,7 @@ describe("starting a guide from outside a chat", () => {
     ])
       m.mockReset()
     mocks.setMessage.mockImplementation((next: string) => {
-      mocks.message = next
+      setMessage(next)
     })
   })
   afterEach(() => vi.useRealTimers())
@@ -57,19 +60,33 @@ describe("starting a guide from outside a chat", () => {
       .mockResolvedValueOnce({ status: "started" })
     useStartGuide()("Plan a trip")
     expect(mocks.requestMainAgent).toHaveBeenCalled()
-    expect(mocks.message).toBe(prompt)
+    expect(mocks.message()).toBe(prompt)
     await vi.runAllTimersAsync()
     expect(mocks.handleSubmit).toHaveBeenCalledTimes(2)
+    expect(mocks.focusMainInput).not.toHaveBeenCalled()
   })
 
+  it.each(["blocked", "unavailable"])(
+    "puts the cursor on the waiting request when the send is %s",
+    async (status) => {
+      mocks.handleSubmit.mockResolvedValue({ status })
+      useStartGuide()("Plan a trip")
+      await vi.runAllTimersAsync()
+      expect(mocks.message()).toBe(prompt)
+      expect(mocks.focusMainInput).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it("leaves an unsent message alone and says why the guide did not start", async () => {
-    mocks.message = "half a thought"
+    mocks.setMessage("half a thought")
+    flush()
+    mocks.setMessage.mockClear()
     useStartGuide()("Plan a trip")
     await vi.runAllTimersAsync()
     expect(mocks.requestMainAgent).toHaveBeenCalled()
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.handleSubmit).not.toHaveBeenCalled()
-    expect(mocks.message).toBe("half a thought")
+    expect(mocks.message()).toBe("half a thought")
     expect(mocks.toastInfo).toHaveBeenCalledTimes(1)
   })
 
@@ -77,7 +94,7 @@ describe("starting a guide from outside a chat", () => {
     mocks.waiting = true
     useStartGuide()("Plan a trip")
     await vi.runAllTimersAsync()
-    expect(mocks.message).toBe(prompt)
+    expect(mocks.message()).toBe(prompt)
     expect(mocks.handleSubmit).not.toHaveBeenCalled()
   })
 
@@ -85,7 +102,8 @@ describe("starting a guide from outside a chat", () => {
   // the request while the composer was coming up, it is theirs to send.
   it("stops retrying once the person changes the request", async () => {
     mocks.handleSubmit.mockImplementation(async () => {
-      mocks.message = `${prompt} Actually, wait`
+      mocks.setMessage(`${prompt} Actually, wait`)
+      flush()
       return { status: "unavailable" }
     })
     useStartGuide()("Plan a trip")
