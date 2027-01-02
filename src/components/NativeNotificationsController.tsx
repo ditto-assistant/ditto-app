@@ -2,9 +2,7 @@ import { queryData } from "@/lib/queryData"
 import { App as CapacitorApp } from "@capacitor/app"
 import {
   FirebaseMessaging,
-  Importance,
   type Notification as PushNotification,
-  Visibility,
 } from "@capacitor-firebase/messaging"
 import type { PluginListenerHandle } from "@capacitor/core"
 import { createEffect, createSignal, onCleanup, onSettled } from "solid-js"
@@ -14,10 +12,7 @@ import {
   type AgentJobStatus,
 } from "@/api/agentJobs"
 import { NOT_SHOWN } from "@/api/chatToolApprovals"
-import {
-  registerLiveActivityToken,
-  registerNativeNotificationDevice,
-} from "@/api/nativeNotifications"
+import { registerLiveActivityToken } from "@/api/nativeNotifications"
 import { ingestSocketNotification } from "@/components/notifications/notificationList"
 import {
   allowToolApproval,
@@ -38,6 +33,10 @@ import {
   useNotificationTapRouter,
 } from "@/hooks/useNotificationTapRouter"
 import { handleIncomingNotification } from "@/hooks/useNotifications"
+import {
+  createAndroidNotificationChannels,
+  removeLegacyAndroidChannel,
+} from "@/lib/androidNotificationChannels"
 import { resolveNotificationApprovalAction } from "@/lib/notificationApprovalAction"
 import { setActivityIslandDynamicIslandCapability } from "@/lib/activityIslandDevice"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
@@ -64,6 +63,7 @@ import {
   isNativeIOSPlatform,
   isNativePlatform,
 } from "@/lib/platform"
+import { forgetPushDevice, registerPushDevice } from "@/lib/pushDevice"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const [dittoLiveActivityCapabilities, setDittoLiveActivityCapabilities] =
@@ -103,28 +103,6 @@ const ACTIVE_JOB_STATUSES = new Set<AgentJobStatus>([
   "running",
 ])
 
-async function configureAndroidNotificationChannels(): Promise<void> {
-  if (!isNativeAndroidPlatform()) return
-  await Promise.all([
-    FirebaseMessaging.createChannel({
-      id: "ditto_updates",
-      name: "Ditto updates",
-      description: "Replies, completed work, shares, and account updates.",
-      importance: Importance.Default,
-      vibration: true,
-      visibility: Visibility.Private,
-    }),
-    FirebaseMessaging.createChannel({
-      id: "ditto_attention",
-      name: "Needs your attention",
-      description: "Approvals, failures, and other time-sensitive updates.",
-      importance: Importance.High,
-      vibration: true,
-      visibility: Visibility.Private,
-    }),
-  ])
-}
-
 export default function NativeNotificationsController() {
   // Platform identity cannot change during a running Capacitor session. Avoid
   // creating native plugin listeners in the browser/PWA.
@@ -147,6 +125,24 @@ export default function NativeNotificationsController() {
   let registeredUID = ""
   let registrationVersion = 0
   let disposed = false
+  // Whether the phone has a channel per alert category. The server must not
+  // name one that doesn't exist, so a registration waits for this.
+  let channelsReady: Promise<boolean> | undefined
+  const androidChannelsReady = (): Promise<boolean> => {
+    if (!isNativeAndroidPlatform()) return Promise.resolve(false)
+    channelsReady ??= createAndroidNotificationChannels(t).then(
+      () => true,
+      (error) => {
+        console.warn(
+          "[notifications] Unable to configure Android channels",
+          error
+        )
+        channelsReady = undefined
+        return false
+      }
+    )
+    return channelsReady
+  }
 
   const retainListener = (handle: PluginListenerHandle): void => {
     if (disposed) {
@@ -169,11 +165,27 @@ export default function NativeNotificationsController() {
     const version = registrationVersion + 1
     registrationVersion = version
     try {
-      await registerNativeNotificationDevice(getDeviceID(), {
+      const supportsCategories = await androidChannelsReady()
+      if (
+        disposed ||
+        registrationVersion !== version ||
+        auth.user()?.uid !== uid
+      )
+        return
+      await registerPushDevice(uid, {
         token,
         platform: isNativeAndroidPlatform() ? "android" : "ios",
         appVersion: APP_VERSION,
+        supportsCategories,
       })
+      if (supportsCategories) {
+        void removeLegacyAndroidChannel().catch((error) => {
+          console.warn(
+            "[notifications] Unable to remove the old Android channel",
+            error
+          )
+        })
+      }
       if (registrationVersion !== version || auth.user()?.uid !== uid) return
       registeredUID = uid
       registeredToken = token
@@ -306,12 +318,7 @@ export default function NativeNotificationsController() {
       }))
       setNativeNotificationAppActive(initialState.isActive)
       await refreshNativeNotificationPermission()
-      await configureAndroidNotificationChannels().catch((error) => {
-        console.warn(
-          "[notifications] Unable to configure Android channels",
-          error
-        )
-      })
+      await androidChannelsReady()
       if (isNativeIOSPlatform()) {
         await refreshDittoLiveActivityCapabilities()
       }
@@ -436,6 +443,7 @@ export default function NativeNotificationsController() {
       const previousUID = previous?.[0] ?? ""
       const identityChanged = Boolean(previous && previousUID !== uid)
       if (identityChanged) {
+        forgetPushDevice()
         registrationVersion += 1
         registeredUID = ""
         registeredToken = ""
@@ -471,6 +479,7 @@ export default function NativeNotificationsController() {
         // Forget the successful registration when access is revoked so a
         // later grant reconnects even if FCM returns the same token. Ignore
         // any registration response that was already in flight.
+        forgetPushDevice()
         registrationVersion += 1
         registeredUID = ""
         registeredToken = ""

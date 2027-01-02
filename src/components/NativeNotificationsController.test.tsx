@@ -32,6 +32,9 @@ const mocks = vi.hoisted(() => ({
   allow: vi.fn(),
   refreshInboxNotification: vi.fn(),
   uid: "qa",
+  android: false,
+  createChannels: vi.fn(),
+  removeLegacyChannel: vi.fn(),
   addListener: vi.fn(async (name: string, callback: (event: any) => void) => {
     mocks.listeners.set(name, callback)
     return { remove: vi.fn() }
@@ -50,8 +53,10 @@ vi.mock("@capacitor-firebase/messaging", () => ({
     checkPermissions: mocks.checkPermissions,
     getToken: mocks.getToken,
   },
-  Importance: {},
-  Visibility: {},
+}))
+vi.mock("@/lib/androidNotificationChannels", () => ({
+  createAndroidNotificationChannels: mocks.createChannels,
+  removeLegacyAndroidChannel: mocks.removeLegacyChannel,
 }))
 vi.mock("@/api/nativeNotifications", () => ({
   registerNativeNotificationDevice: mocks.registerDevice,
@@ -60,8 +65,8 @@ vi.mock("@/api/nativeNotifications", () => ({
 vi.mock("@/lib/platform", () => ({
   getPlatformString: () => "ios",
   isNativePlatform: () => true,
-  isNativeIOSPlatform: () => true,
-  isNativeAndroidPlatform: () => false,
+  isNativeIOSPlatform: () => !mocks.android,
+  isNativeAndroidPlatform: () => mocks.android,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
@@ -103,6 +108,9 @@ beforeEach(() => {
   mocks.markRead.mockResolvedValue(undefined)
   mocks.refreshInboxNotification.mockResolvedValue(undefined)
   mocks.uid = "qa"
+  mocks.android = false
+  mocks.createChannels.mockResolvedValue(undefined)
+  mocks.removeLegacyChannel.mockResolvedValue(undefined)
   mocks.listeners.clear()
   resetActivityIslandPresentationForTests(true)
   resetNotificationsForTest()
@@ -111,12 +119,16 @@ beforeEach(() => {
 
 afterEach(() => resetNotificationsForTest())
 
-async function mount() {
+function renderController() {
   render(() => (
     <TranslationProvider translations={{}}>
       <NativeNotificationsController />
     </TranslationProvider>
   ))
+}
+
+async function mount() {
+  renderController()
   await waitFor(() =>
     expect(mocks.listeners.has("notificationReceived")).toBe(true)
   )
@@ -143,6 +155,54 @@ function receive(
     },
   })
 }
+
+describe("Android alert categories", () => {
+  beforeEach(() => {
+    mocks.android = true
+    mocks.checkPermissions.mockResolvedValue({ receive: "granted" })
+  })
+
+  it("tells the server only once the channels exist, then drops the old one", async () => {
+    let created!: () => void
+    mocks.createChannels.mockReturnValue(
+      new Promise<void>((resolve) => (created = resolve))
+    )
+    renderController()
+    await waitFor(() => expect(mocks.createChannels).toHaveBeenCalled())
+    expect(mocks.registerDevice).not.toHaveBeenCalled()
+    created()
+    await waitFor(() => expect(mocks.removeLegacyChannel).toHaveBeenCalled())
+    expect(mocks.registerDevice.mock.lastCall?.[1]).toMatchObject({
+      platform: "android",
+      supportsCategories: true,
+      mutedCategories: [],
+    })
+  })
+
+  it("keeps the old channels when the new ones can't be made", async () => {
+    mocks.createChannels.mockRejectedValue(new Error("unavailable"))
+    await mount()
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalled())
+    expect(mocks.registerDevice.mock.lastCall?.[1].supportsCategories).toBe(
+      false
+    )
+    expect(mocks.removeLegacyChannel).not.toHaveBeenCalled()
+  })
+
+  it("keeps the old channels when the server didn't hear of the new ones", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    mocks.registerDevice.mockRejectedValue(new Error("offline"))
+    await mount()
+    await waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        "[notifications] Unable to register device token",
+        expect.anything()
+      )
+    )
+    expect(mocks.removeLegacyChannel).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+})
 
 describe("tapped notifications", () => {
   it("still refreshes the inbox when marking the tapped alert read fails", async () => {

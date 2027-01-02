@@ -1,9 +1,8 @@
 import { createEffect, onCleanup, onSettled } from "solid-js"
-import { registerNativeNotificationDevice } from "@/api/nativeNotifications"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import { useNotificationTapRouter } from "@/hooks/useNotificationTapRouter"
-import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
+import { APP_VERSION } from "@/lib/deviceId"
 import {
   nativeNotificationPermission,
   refreshNativeNotificationPermission,
@@ -18,6 +17,7 @@ import {
   WEB_PUSH_PROBE_MESSAGE,
 } from "@/lib/webPush"
 import { isNativePlatform } from "@/lib/platform"
+import { forgetPushDevice, registerPushDevice } from "@/lib/pushDevice"
 
 // Automatic retries after a failed registration; coming back online or to the
 // foreground retries again after these run out.
@@ -60,6 +60,7 @@ export default function WebPushNotificationsController() {
   }
 
   const forgetRegistration = (): void => {
+    forgetPushDevice()
     // Ignore any registration response that is already in flight.
     registrationVersion += 1
     registering = false
@@ -100,7 +101,7 @@ export default function WebPushNotificationsController() {
       )
         return
       if (registeredUID === uid && registeredToken === token) return
-      const request = registerNativeNotificationDevice(getDeviceID(), {
+      const request = registerPushDevice(uid, {
         token,
         platform: "web",
         appVersion: APP_VERSION,

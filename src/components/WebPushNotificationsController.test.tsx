@@ -112,6 +112,7 @@ describe("installed web app push", () => {
         token: "web-token",
         platform: "web",
         appVersion: "9.9.9",
+        mutedCategories: [],
       })
     )
     flush()

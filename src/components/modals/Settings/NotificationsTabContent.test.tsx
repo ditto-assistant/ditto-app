@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NotificationPreferencesSchema } from "@/api/notifications"
+import { PUSH_CATEGORIES, storeMutedPushCategories } from "@/lib/pushCategories"
 import { toast } from "@/lib/toast"
 import NotificationsTabContent from "./NotificationsTabContent"
 import {
@@ -20,6 +21,18 @@ const mocks = vi.hoisted(() => ({
   physical: false,
   permission: (): string => "prompt",
   storedPreferences: {} as Record<string, boolean>,
+  setCategory: vi.fn(),
+  openCategories: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "qa" }) }),
+}))
+vi.mock("@/lib/pushDevice", () => ({
+  setPushCategoryEnabled: mocks.setCategory,
+}))
+vi.mock("@/lib/nativeAppSettings", () => ({
+  openAndroidNotificationSettings: mocks.openCategories,
+  openNativeAppSettings: vi.fn(),
 }))
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.platform !== "web",
@@ -366,4 +379,80 @@ it("announces loading preferences as a status", () => {
   expect(screen.getByRole("status")).toHaveTextContent(
     "Loading your preferences…"
   )
+})
+
+const renderTab = () =>
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+
+describe("alert categories", () => {
+  beforeEach(() => {
+    mocks.permission = () => "granted"
+    mocks.setCategory.mockReset().mockResolvedValue(undefined)
+    mocks.openCategories.mockReset()
+    storeMutedPushCategories([])
+    flush()
+  })
+
+  it.each([
+    ["ios", false],
+    ["web", true],
+  ])("has a switch for each one on %s", async (platform, pwa) => {
+    mocks.platform = platform
+    mocks.pwa = pwa
+    renderTab()
+    for (const { id, label } of PUSH_CATEGORIES) {
+      const control = screen.getByRole("switch", {
+        name: `${label} on this device`,
+      })
+      expect(control).toBeChecked()
+      fireEvent.click(control)
+      flush()
+      expect(mocks.setCategory).toHaveBeenLastCalledWith("qa", id, false)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+    }
+    expect(mocks.setCategory).toHaveBeenCalledTimes(PUSH_CATEGORIES.length)
+    storeMutedPushCategories(["ditto_replies"])
+    flush()
+    const replies = screen.getByRole("switch", {
+      name: "Replies on this device",
+    })
+    expect(replies).not.toBeChecked()
+  })
+
+  it("says so when a choice was not saved", async () => {
+    mocks.platform = "ios"
+    mocks.setCategory.mockRejectedValue(new Error("offline"))
+    renderTab()
+    const replies = screen.getByRole("switch", {
+      name: "Replies on this device",
+    })
+    fireEvent.click(replies)
+    expect(
+      await screen.findByText("Couldn't save that notification choice")
+    ).toBeInTheDocument()
+    expect(replies).toBeChecked()
+  })
+
+  it("sends Android to its own settings instead", () => {
+    mocks.platform = "android"
+    renderTab()
+    expect(
+      screen.queryByRole("switch", { name: "Replies on this device" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Open Settings" }))
+    expect(mocks.openCategories).toHaveBeenCalled()
+  })
+
+  it("waits for permission", () => {
+    mocks.platform = "ios"
+    mocks.permission = () => "prompt"
+    renderTab()
+    expect(screen.queryByText("Alerts on this device")).not.toBeInTheDocument()
+  })
 })

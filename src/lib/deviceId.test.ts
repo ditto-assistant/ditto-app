@@ -169,6 +169,14 @@ describe("deviceId", () => {
       expect(mockStorage["ditto_device_id"]).toBe(deviceId)
     })
 
+    it("should keep the alerts switched off on this device", () => {
+      mockStorage["ditto_muted_push_categories"] = '["ditto_replies"]'
+      clearStorage()
+      expect(mockStorage["ditto_muted_push_categories"]).toBe(
+        '["ditto_replies"]'
+      )
+    })
+
     it("should handle clearing when no device ID exists yet", () => {
       // clearStorage will call getDeviceID() which generates a new one,
       // then clear, then re-set it

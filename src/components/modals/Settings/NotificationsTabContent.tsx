@@ -1,6 +1,7 @@
 import {
   type Component,
   createEffect,
+  createSignal,
   For,
   Match,
   onCleanup,
@@ -28,13 +29,23 @@ import {
   SettingsPage,
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
+import { useAuth } from "@/hooks/useAuth"
 import {
   NOTIFICATION_KINDS,
   useNotificationPreferences,
 } from "@/hooks/useNotificationInbox"
 import { msg, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
-import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import {
+  openAndroidNotificationSettings,
+  openNativeAppSettings,
+} from "@/lib/nativeAppSettings"
+import {
+  mutedPushCategories,
+  PUSH_CATEGORIES,
+  type PushCategoryID,
+} from "@/lib/pushCategories"
+import { setPushCategoryEnabled } from "@/lib/pushDevice"
 import {
   isNativeAndroidPlatform,
   isNativeIOSPlatform,
@@ -264,6 +275,26 @@ const NotificationsTabContent: Component = () => {
     update.mutate({ [kind]: next })
   }
 
+  const auth = useAuth()
+  const [savingCategory, setSavingCategory] = createSignal(false)
+  const [categoryFailed, setCategoryFailed] = createSignal(false)
+  const toggleCategory = async (
+    id: PushCategoryID,
+    enabled: boolean
+  ): Promise<void> => {
+    if (savingCategory()) return
+    setSavingCategory(true)
+    setCategoryFailed(false)
+    try {
+      await setPushCategoryEnabled(auth.user()?.uid ?? "", id, enabled)
+    } catch (error) {
+      console.warn("[notifications] Unable to save an alert category", error)
+      setCategoryFailed(true)
+    } finally {
+      setSavingCategory(false)
+    }
+  }
+
   const enableNotifications = async (): Promise<void> => {
     const permission = await requestNativeNotificationPermission()
     if (permission === "denied") void openNativeAppSettings()
@@ -367,6 +398,26 @@ const NotificationsTabContent: Component = () => {
             }
           />
         </Show>
+        <Show when={isNativeAndroidPlatform()}>
+          <SettingsRow
+            icon={<Settings2 aria-hidden="true" />}
+            title={t(msg("Alert categories"))}
+            description={t(
+              msg(
+                "Silence or turn off replies, workflow runs and other alerts one by one in Android settings."
+              )
+            )}
+            action={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void openAndroidNotificationSettings()}
+              >
+                {t(msg("Open Settings"))}
+              </Button>
+            }
+          />
+        </Show>
         <Show when={nativeIOS}>
           <SettingsRow
             icon={<Settings2 aria-hidden="true" />}
@@ -401,6 +452,55 @@ const NotificationsTabContent: Component = () => {
           />
         </Show>
       </SettingsGroup>
+
+      {/* Android has these switches in its own settings. */}
+      <Show
+        when={
+          deviceNotifications &&
+          !isNativeAndroidPlatform() &&
+          nativeNotificationPermission() === "granted"
+        }
+      >
+        <SettingsGroup
+          title={t(msg("Alerts on this device"))}
+          description={t(
+            msg(
+              "Turn off alerts you don't want on this device. They still wait for you in the bell."
+            )
+          )}
+        >
+          <For each={PUSH_CATEGORIES}>
+            {(category) => (
+              <SettingsRow
+                title={t(category.label)}
+                description={t(category.hint)}
+                action={
+                  <SettingsSwitch
+                    checked={!mutedPushCategories().includes(category.id)}
+                    aria-label={t(msg("{{category}} on this device"), {
+                      category: t(category.label),
+                    })}
+                    aria-busy={savingCategory()}
+                    onChange={(next) => void toggleCategory(category.id, next)}
+                  />
+                }
+              />
+            )}
+          </For>
+          <Show when={categoryFailed()}>
+            <SettingsRow
+              tone="warning"
+              role="alert"
+              title={t(msg("Couldn't save that notification choice"))}
+              description={t(
+                msg(
+                  "Your previous preference is still in effect. Try the switch again."
+                )
+              )}
+            />
+          </Show>
+        </SettingsGroup>
+      </Show>
 
       <SettingsGroup title={t(msg("What to notify me about"))}>
         <Switch>

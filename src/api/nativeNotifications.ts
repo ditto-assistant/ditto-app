@@ -9,6 +9,10 @@ export interface NativeNotificationDeviceRegistration {
   token: string
   platform: "ios" | "android" | "web"
   appVersion: string
+  /** Android only: the app has created a channel for every alert category. */
+  supportsCategories?: boolean
+  /** Alert categories switched off on this device. */
+  mutedCategories: string[]
 }
 
 export interface LiveActivityTokenRegistration {
