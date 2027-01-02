@@ -4350,6 +4350,13 @@ describe("SendMessage", () => {
       }
     )
 
+    // The model chip now names the Fusion selection too. Check the original
+    // switch button through billing refreshes and query updates.
+    const modelSwitchButton = (label: string) =>
+      screen.getByLabelText(label, {
+        selector: "button:not(.composer-model-chip)",
+      })
+
     it("preserves the stored Fusion indicator while billing is unresolved", async () => {
       const { QueryClient, useQuery } = await vi.importActual<
         typeof import("@tanstack/solid-query")
@@ -4376,10 +4383,10 @@ describe("SendMessage", () => {
         </ConfirmationDialogProvider>
       ))
       const label = "Fusion mode: 2 models. Switch model"
-      await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
+      await waitFor(() => expect(modelSwitchButton(label)).toBeVisible())
       setBilling(undefined)
       flush()
-      expect(screen.getByLabelText(label)).toBeVisible()
+      expect(modelSwitchButton(label)).toBeVisible()
       setBilling(
         resourcesFixture({
           billingModel: "flexible_credits",
@@ -4398,7 +4405,7 @@ describe("SendMessage", () => {
       expect(client.getQueryData(key)).toEqual(selection)
       setBilling(resourcesFixture({ status: "legacy" }))
       flush()
-      expect(screen.getByLabelText(label)).toBeVisible()
+      expect(modelSwitchButton(label)).toBeVisible()
     })
 
     it.each(["model", "fusion-models"])(
@@ -4445,9 +4452,7 @@ describe("SendMessage", () => {
         ))
         let observer: MutationObserver | undefined
         try {
-          await waitFor(() =>
-            expect(screen.getByLabelText(label(1))).toBeVisible()
-          )
+          await waitFor(() => expect(modelSwitchButton(label(1))).toBeVisible())
           const textarea = screen.getByTestId("chat-composer-textarea")
           textarea.focus()
           flush()
@@ -4466,16 +4471,14 @@ describe("SendMessage", () => {
           for (const number of [2, 3]) {
             client.setQueryData(key(), snapshot(number), { updatedAt: 42 })
             await waitFor(() =>
-              expect(screen.getByLabelText(label(number))).toBeVisible()
+              expect(modelSwitchButton(label(number))).toBeVisible()
             )
           }
           setScope("second")
-          await waitFor(() =>
-            expect(screen.getByLabelText(label(4))).toBeVisible()
-          )
+          await waitFor(() => expect(modelSwitchButton(label(4))).toBeVisible())
           client.setQueryData([source, "first"], snapshot(1), { updatedAt: 42 })
           await Promise.resolve()
-          expect(screen.getByLabelText(label(4))).toBeVisible()
+          expect(modelSwitchButton(label(4))).toBeVisible()
           expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
           expect(removals).toHaveLength(0)
           expect(document.activeElement).toBe(textarea)
@@ -8582,6 +8585,72 @@ describe("SendMessage", () => {
           reasoningEffort: "high",
         })
       })
+
+      it("announces Fusion and its model count on the context chip", async () => {
+        const { QueryClient, useQuery } = await vi.importActual<
+          typeof import("@tanstack/solid-query")
+        >("@tanstack/solid-query")
+        const client = new QueryClient()
+        const key = ["fusion-models", "test-user-123"]
+        const selection = { enabled: true, models: ["one", "two"] }
+        client.setQueryData(key, selection)
+        realComposerQueries.set("fusion-models", () =>
+          useQuery(
+            () => ({ queryKey: key, queryFn: async () => selection }),
+            () => client
+          )
+        )
+        composerBilling.read = () => resourcesFixture({ status: "legacy" })
+        renderSendMessage()
+        screen.getByTestId("chat-composer-textarea").focus()
+        flush()
+        const chip = document.querySelector(".composer-model-chip")
+        expect(chip).toHaveTextContent("Fusion · 2")
+        expect(chip).toHaveAccessibleName("Fusion mode: 2 models. Switch model")
+      })
+
+      it.each(["ArrowDown", "ArrowUp"])(
+        "opens the model menu with %s and navigates without selecting",
+        (key) => {
+          const { trigger, deck } = renderModelDrawer()
+          trigger.focus()
+          for (const modifier of [
+            { ctrlKey: true },
+            { shiftKey: true },
+            { altKey: true },
+            { metaKey: true },
+            { isComposing: true },
+            { keyCode: 229 },
+          ]) {
+            expect(fireEvent.keyDown(trigger, { key, ...modifier })).toBe(true)
+          }
+          expect(trigger).toHaveAttribute("aria-expanded", "false")
+          expect(fireEvent.keyDown(trigger, { key })).toBe(false)
+          flush()
+          const menu = within(deck).getByRole("menu", { name: "Model options" })
+          const items = menu.querySelectorAll("button")
+          const last = items.length - 1
+          expect(items[key === "ArrowDown" ? 0 : last]).toHaveFocus()
+          const move = (key: string, index: number) => {
+            expect(fireEvent.keyDown(document.activeElement!, { key })).toBe(
+              false
+            )
+            expect(items[index]).toHaveFocus()
+          }
+          move("Home", 0)
+          move("ArrowUp", last)
+          move("ArrowRight", 0)
+          move("ArrowDown", 1)
+          move("ArrowLeft", 0)
+          move("End", last)
+          expect(fireEvent.keyDown(items[last]!, { key: "Tab" })).toBe(true)
+          expect(trigger).toHaveAttribute("aria-expanded", "true")
+          fireEvent.keyDown(items[last]!, { key: "Escape" })
+          flush()
+          expect(trigger).toHaveFocus()
+          expect(trigger).toHaveAttribute("aria-expanded", "false")
+        }
+      )
 
       it("toggles the model drawer only once per Enter press", () => {
         const { trigger } = renderModelDrawer()
