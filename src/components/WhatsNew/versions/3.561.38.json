@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mark same-name agents as read",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Mark all read targets the right agent",
+          "description": "When agents share a name, using “Mark all read” now updates the intended agent instead of confusing it with another."
+        }
+      ]
+    }
+  ]
+}
