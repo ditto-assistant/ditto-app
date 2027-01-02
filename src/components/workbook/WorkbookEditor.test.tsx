@@ -19,6 +19,7 @@ import { DocumentAssistantValidationError } from "@/lib/documentAssistant"
 import { DittoHTTPError } from "@/types/errors"
 import WorkbookEditor from "./WorkbookEditor"
 import { newWorkbook } from "./workbookEngine"
+import { WorkbookError } from "./workbookError"
 import * as workbookEngine from "./workbookEngine"
 import { within } from "@solidjs/testing-library"
 
@@ -1237,7 +1238,7 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.click(save)
     flush()
     await waitFor(() =>
-      expect(screen.getByText("QA disconnected")).toBeVisible()
+      expect(screen.getByText(/^Couldn't save the spreadsheet/)).toBeVisible()
     )
     expect(mocks.update).not.toHaveBeenCalled()
     expect(save).toBeEnabled()
@@ -1609,7 +1610,7 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.click(save)
     flush()
     await waitFor(() =>
-      expect(screen.getByText("QA save failed")).toBeVisible()
+      expect(screen.getByText(/^Couldn't save the spreadsheet/)).toBeVisible()
     )
     cleanup()
     const nextSave = mount()
@@ -1993,6 +1994,109 @@ describe("Workbook editor persistence and permissions", () => {
     )
     expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
     expect(mocks.update).not.toHaveBeenCalled()
+  })
+  describe("failures in plain words", () => {
+    const alert = () => screen.findByRole("alert")
+    const offline = () => new TypeError("Failed to fetch")
+    it.each([
+      [
+        "the upload can't reach the server",
+        () => mocks.upload.mockResolvedValueOnce(offline()),
+        "Couldn't save the spreadsheet to your Library. Check your connection and try again.",
+      ],
+      [
+        "the connection drops after the upload",
+        () => mocks.update.mockRejectedValueOnce(offline()),
+        "Couldn't save the spreadsheet to your Library. Check your connection and try again.",
+      ],
+      [
+        "the server fails",
+        () =>
+          mocks.upload.mockResolvedValueOnce(
+            new DittoHTTPError(500, "HTTP 500: raw words")
+          ),
+        /^Couldn't save the spreadsheet to your Library\. (?!.*(raw words|500))\S+/,
+      ],
+    ])("says so when %s, and saves on the next try", async (_, fail, words) => {
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      fail()
+      await fireEvent.click(save)
+      expect(await alert()).toHaveTextContent(words)
+      await waitFor(() => expect(save).toBeEnabled())
+      await fireEvent.click(save)
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+      await waitFor(() =>
+        expect(previewBar().getByText("Saved to Library")).toBeVisible()
+      )
+    })
+    it("calls a newer Library version a conflict, not a failure to repeat", async () => {
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      mocks.update.mockRejectedValueOnce(
+        new DittoHTTPError(409, "HTTP 409: raw words")
+      )
+      await fireEvent.click(save)
+      expect(await alert()).toHaveTextContent(/^The Library version changed\./)
+      expect(save).toBeDisabled()
+    })
+    it.each([
+      [
+        () => Promise.reject(offline()),
+        "Couldn't open the spreadsheet. Check your connection, then close the file and open it again.",
+      ],
+      [
+        () => Promise.resolve(new Response("", { status: 403 })),
+        "Could not download the workbook. Reopen it from Library to refresh its link.",
+      ],
+    ])("explains a spreadsheet that can't be opened", async (answer, words) => {
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      vi.stubGlobal("fetch", vi.fn(answer))
+      render(() => (
+        <WorkbookEditor
+          onBack={() => {}}
+          artifactId="qa-workbook"
+          artifactRevision={3}
+          initialURL="https://example.com/qa.xlsx"
+        />
+      ))
+      expect(await alert()).toHaveTextContent(words)
+    })
+    it.each([
+      [
+        new Error("raw words"),
+        "Couldn't open this file. Make sure it's an Excel workbook (.xlsx) and try again.",
+      ],
+      [
+        new WorkbookError("Choose an .xlsx workbook under 20 MB."),
+        "Choose an .xlsx workbook under 20 MB.",
+      ],
+    ])("explains a file that can't be imported", async (failure, words) => {
+      vi.spyOn(workbookEngine, "readWorkbook").mockRejectedValueOnce(failure)
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      const file = new File(["x"], "QA.xlsx")
+      Object.defineProperty(file, "arrayBuffer", {
+        value: async () => new ArrayBuffer(1),
+      })
+      await fireEvent.change(screen.getByLabelText("Open Excel workbook"), {
+        target: { files: [file] },
+      })
+      expect(await alert()).toHaveTextContent(words)
+    })
+    it("explains a download that fails", async () => {
+      vi.spyOn(workbookEngine, "writeWorkbook").mockRejectedValueOnce(
+        new Error("raw words")
+      )
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      await fireEvent.click(
+        previewBar().getByRole("button", { name: "Download Excel workbook" })
+      )
+      expect(await alert()).toHaveTextContent(
+        "Couldn't download the spreadsheet. Try again."
+      )
+    })
   })
   it("uses the acknowledged revision for the next save", async () => {
     const save = mount()

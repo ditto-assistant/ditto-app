@@ -12,6 +12,7 @@ import {
 } from "./legacyWorkbookSnapshot"
 import { readWorkbookResponse } from "./workbookDownload"
 import { newWorkbook, writeWorkbook } from "./workbookEngine"
+import { WorkbookError } from "./workbookError"
 
 /** The bytes of an uploaded workbook, through a fresh link when it is ours. */
 export async function fetchWorkbookSource(
@@ -28,7 +29,7 @@ export async function fetchWorkbookSource(
       : source
   const response = await fetch(url)
   if (!response.ok)
-    throw new Error(
+    throw new WorkbookError(
       "Could not download the workbook. Reopen it from Library to refresh its link."
     )
   return readWorkbookResponse(response)

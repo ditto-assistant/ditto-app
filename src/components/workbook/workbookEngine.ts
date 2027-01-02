@@ -16,6 +16,7 @@ import {
   parseFormattedNumber,
   setFormattedNumber,
 } from "./workbookNumbers"
+import { WorkbookError } from "./workbookError"
 
 export const WORKBOOK_LIMITS = {
   rows: 5000,
@@ -110,25 +111,27 @@ export function parseCellInput(text: string): CellInput {
 export function assertWorkbookSize(workbook: ExcelJS.Workbook): void {
   let cells = 0
   if (!workbook.worksheets.length)
-    throw new Error("The workbook has no worksheets.")
+    throw new WorkbookError("The workbook has no worksheets.")
   for (const sheet of workbook.worksheets) {
     if (
       sheet.rowCount > WORKBOOK_LIMITS.rows ||
       sheet.columnCount > WORKBOOK_LIMITS.columns
     )
-      throw new Error(
+      throw new WorkbookError(
         "This editor supports up to 5,000 rows and 100 columns per sheet."
       )
     sheet.eachRow((row) => row.eachCell(() => cells++))
   }
   if (cells > WORKBOOK_LIMITS.cells)
-    throw new Error("This workbook exceeds the 100,000 populated-cell limit.")
+    throw new WorkbookError(
+      "This workbook exceeds the 100,000 populated-cell limit."
+    )
 }
 export async function readWorkbook(
   data: ArrayBuffer
 ): Promise<ExcelJS.Workbook> {
   if (data.byteLength > WORKBOOK_LIMITS.bytes)
-    throw new Error("Choose an .xlsx workbook under 20 MB.")
+    throw new WorkbookError("Choose an .xlsx workbook under 20 MB.")
   assertWorkbookArchive(data)
   const workbook = compatibleWorkbook()
   await workbook.xlsx.load(data)

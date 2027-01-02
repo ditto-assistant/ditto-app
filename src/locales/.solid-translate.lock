@@ -98846,6 +98846,30 @@
       "hash": "2ffc32bc30452eb2",
       "source": "{{name}} (not in your version)"
     },
+    "Couldn't download the spreadsheet. Try again.": {
+      "hash": "727addbf23f50664",
+      "source": "Couldn't download the spreadsheet. Try again."
+    },
+    "Couldn't open the spreadsheet. Check your connection, then close the file and open it again.": {
+      "hash": "843aa3b434d0ca57",
+      "source": "Couldn't open the spreadsheet. Check your connection, then close the file and open it again."
+    },
+    "Couldn't open the spreadsheet. Close the file and open it again.": {
+      "hash": "f6c88afd6a9cff2c",
+      "source": "Couldn't open the spreadsheet. Close the file and open it again."
+    },
+    "Couldn't open this file. Make sure it's an Excel workbook (.xlsx) and try again.": {
+      "hash": "af3338939d65af65",
+      "source": "Couldn't open this file. Make sure it's an Excel workbook (.xlsx) and try again."
+    },
+    "Couldn't save the spreadsheet to your Library.": {
+      "hash": "0fda05225bc2e352",
+      "source": "Couldn't save the spreadsheet to your Library."
+    },
+    "Couldn't save the spreadsheet to your Library. Check your connection and try again.": {
+      "hash": "0e2c08b6542a71bd",
+      "source": "Couldn't save the spreadsheet to your Library. Check your connection and try again."
+    },
     "Couldn't copy the file. Check your connection and try again.": {
       "hash": "cc9fb4127b9ec05a",
       "source": "Couldn't copy the file. Check your connection and try again."

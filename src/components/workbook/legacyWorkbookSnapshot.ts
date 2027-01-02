@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs"
+import { WorkbookError } from "./workbookError"
 // Read-only compatibility format for drafts saved by the removed preview engine.
 interface LegacyStyle {
   bd?: Partial<
@@ -326,9 +327,9 @@ export function parseLegacyWorkbook(
     Array.isArray(data.sheets) ||
     !data.styles
   )
-    throw new Error("The saved spreadsheet snapshot is invalid.")
+    throw new WorkbookError("The saved spreadsheet snapshot is invalid.")
   for (const id of data.sheetOrder)
     if (!data.sheets[id] || typeof data.sheets[id].name !== "string")
-      throw new Error("The saved spreadsheet has an invalid sheet.")
+      throw new WorkbookError("The saved spreadsheet has an invalid sheet.")
   return data
 }

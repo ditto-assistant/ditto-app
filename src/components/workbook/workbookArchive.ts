@@ -1,4 +1,5 @@
 import { Inflate } from "fflate"
+import { WorkbookError } from "./workbookError"
 
 // ZIP's original filename encoding is IBM Code Page 437 when bit 11 is clear.
 // TextDecoder does not provide CP437 in browsers, so map its upper half here.
@@ -27,9 +28,10 @@ export function assertWorkbookArchive(
     ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
     : new Uint8Array(data)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const invalid = () => new Error("This workbook has an invalid ZIP archive.")
+  const invalid = () =>
+    new WorkbookError("This workbook has an invalid ZIP archive.")
   const oversized = () =>
-    new Error("This workbook expands beyond the safe import limit.")
+    new WorkbookError("This workbook expands beyond the safe import limit.")
   let end = -1
   for (
     let offset = bytes.length - 22;
