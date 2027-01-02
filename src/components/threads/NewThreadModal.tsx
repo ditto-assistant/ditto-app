@@ -1767,10 +1767,12 @@ function ThreadEditor() {
       return null
     }
     const isMainAlias = rawAgentId === "main" || rawAgentId.startsWith("main:")
+    const name =
+      title().trim() || (isMainAlias ? t(msg("Ditto")) : t(msg("Agent")))
+    const suffix = editAgentSuffix()
     return {
       agentId: isMainAlias ? "main" : rawAgentId,
-      agentName:
-        title().trim() || (isMainAlias ? t(msg("Ditto")) : t(msg("Agent"))),
+      agentName: suffix ? agentNameInSentence(name, suffix) : name,
       isMain: isMainAlias,
       kgId: currentKg,
     }
@@ -1778,20 +1780,19 @@ function ThreadEditor() {
 
   // The input shows the editable name. Keep just the sidebar suffix in the
   // heading so a long name cannot push the distinguishing part off screen.
-  const editAgentHeading = () => {
-    const heading = t(msg("Edit agent"))
+  const editAgentSuffix = createMemo(() => {
     const session = editingSession()
-    if (!session) return heading
+    if (!session) return ""
     const agents = sidebarAgents?.() ?? []
     const kg = activeKgID() ?? ""
     const id = sessionAgentId(session) || session.id
     const agent = agents.find(
       (row) => row.id === id && row.kind === "chat" && (row.kgId || "") === kg
     )
-    if (!agent) return heading
+    if (!agent) return ""
     const label = distinctBotLabel(agent.id, agents, kg, t(msg("Ditto")))
-    return label ? heading + label.slice(agent.name.length) : heading
-  }
+    return label ? label.slice(agent.name.length) : ""
+  })
 
   return (
     <Modal
@@ -1801,7 +1802,7 @@ function ThreadEditor() {
           ? t(msg("Edit chat"))
           : isEditing()
             ? isAgentEditor()
-              ? editAgentHeading()
+              ? t(msg("Edit agent")) + editAgentSuffix()
               : t(msg("Edit Ditto"))
             : t(isAgentEditor() ? msg("New agent") : msg("New Ditto"))
       }

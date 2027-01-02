@@ -238,6 +238,14 @@ vi.mock("@/components/agents/AgentProjectsDialog", () => ({
   ),
 }))
 
+vi.mock("@/components/agents/AgentSkillsDialog", () => ({
+  AgentSkillsDialog: (props: { agentId: string; agentName?: string }) => (
+    <div data-testid="agent-skills-dialog">
+      {props.agentId}|{props.agentName}
+    </div>
+  ),
+}))
+
 const mockSaveModel = vi.fn(async () => {})
 vi.mock("@/components/threads/AgentModelField", () => ({
   AgentModelField: (props: {
@@ -1569,6 +1577,40 @@ describe("NewThreadModal", () => {
       expect(
         screen.getByRole("button", { name: "Save changes" })
       ).toBeDisabled()
+    }
+  )
+
+  it.each(["projects", "skills"])(
+    "keeps the distinguishing suffix in %s without changing the agent or editable name",
+    async (kind) => {
+      mockOpeningContext = "agent"
+      mockEditingSession = editableAgent()
+      const agent = {
+        id: "research-agent",
+        kind: "chat",
+        name: "Research",
+        metadata: {},
+        kgId: "",
+      }
+      mockSidebarAgents = [agent, { ...agent, id: "research-other" }]
+      render(() => <NewThreadModal />)
+      flush()
+      const input = screen.getByRole("textbox", { name: "Agent name" })
+      fireEvent.click(screen.getByTestId(`edit-agent-${kind}-button`))
+      const dialog = () => screen.getByTestId(`agent-${kind}-dialog`)
+      await vi.waitFor(() => {
+        flush()
+        expect(dialog()).toBeInTheDocument()
+      })
+      expect(dialog()).toHaveTextContent("research-agent|Research · -agent")
+      expect(input).toHaveValue("Research")
+      const draft = "a".repeat(80)
+      fireEvent.input(input, { target: { value: draft } })
+      flush()
+      expect(dialog()).toHaveTextContent(
+        "research-agent|" + "a".repeat(50) + "… · -agent"
+      )
+      expect(input).toHaveValue(draft)
     }
   )
 
