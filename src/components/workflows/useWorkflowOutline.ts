@@ -37,6 +37,11 @@ export function useWorkflowOutline(opts: {
    * no longer says what the workflow does.
    */
   fromPlan: Accessor<boolean>
+  /**
+   * There are steps, and their first outline is still on its way: nothing to
+   * show yet, and nothing has said there won't be.
+   */
+  pending: Accessor<boolean>
   /** Take the outline that came with a draft now in the editor. */
   adopt: (blocks: OutlineBlock[]) => void
 } {
@@ -107,6 +112,8 @@ export function useWorkflowOutline(opts: {
 
   return {
     blocks,
+    pending: () =>
+      !!key() && blocks().length === 0 && read() === null && unread() === "",
     fromPlan: () =>
       opts.planned().length === 0 && !!key() && adopted()?.key === key(),
     adopt: (b) => {

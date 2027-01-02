@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   // The workflow and its schedule, read again before a save.
   read: vi.fn(),
   readSchedule: vi.fn(),
+  outline: (): Promise<unknown> => Promise.resolve({ ok: [] }),
   synthesize: vi.fn(),
   brief: vi.fn(),
   check: vi.fn(),
@@ -87,7 +88,7 @@ vi.mock("@tanstack/solid-query", () => ({
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
   // The outline is a reading aid with its own tests (WorkflowOutline.test.tsx).
-  outlineRecipe: () => Promise.resolve({ ok: [] }),
+  outlineRecipe: () => state.outline(),
   createRecipe: (...args: unknown[]) => state.create(...args),
   updateRecipe: (...args: unknown[]) => state.update(...args),
   getRecipe: (...args: unknown[]) => state.read(...args),
@@ -2065,6 +2066,87 @@ describe("the plan comes first", () => {
     ).toHaveAttribute("aria-expanded", "false")
   })
 
+  // DITTO-5380: the steps folded away from under the person typing in them.
+  describe("a saved workflow whose outline is still to be read", () => {
+    const readBlock = {
+      id: "s1",
+      kind: "do",
+      parts: [{ text: "Say hello", slot: "" }],
+      detail: "",
+      step: "",
+      stepNo: 1,
+      field: "",
+      children: [],
+    }
+    const openSaved = () => {
+      let answer: ((reply: unknown) => void) | undefined
+      const usual = state.outline
+      state.outline = () =>
+        new Promise((resolve) => {
+          answer = resolve
+        })
+      const view = render(() => (
+        <WorkflowEditor
+          existing={{ recipeId: "r1" }}
+          seedName="Greeting"
+          seedSteps={[{ type: "agentic", goal: "Greet the city" }]}
+          onDone={() => {}}
+        />
+      ))
+      return {
+        view,
+        // Once the steps have settled, the outline is asked for.
+        answer: async (reply: unknown) => {
+          await waitFor(() => expect(answer).toBeDefined())
+          state.outline = usual
+          answer!(reply)
+          await waitFor(() =>
+            expect(screen.queryByTestId("workflow-outline-pending")).toBeNull()
+          )
+        },
+      }
+    }
+    const body = () => document.getElementById("wf-steps-body")
+
+    it("opens folded, as it stays once the outline is there", async () => {
+      const { answer } = openSaved()
+      expect(body()).toHaveClass("hidden")
+      expect(screen.getByTestId("workflow-outline-pending")).toBeVisible()
+      await answer({ ok: [readBlock] })
+      expect(screen.getByTestId("workflow-outline")).toHaveTextContent(
+        "Say hello"
+      )
+      expect(screen.queryByTestId("workflow-outline-pending")).toBeNull()
+      expect(body()).toHaveClass("hidden")
+    })
+
+    it("keeps the steps open when they were opened before it arrived", async () => {
+      const { answer } = openSaved()
+      fireEvent.click(screen.getByRole("button", { name: "More options" }))
+      flush()
+      await answer({ ok: [readBlock] })
+      expect(body()).not.toHaveClass("hidden")
+    })
+
+    it("shows the steps when it can't be read, and keeps them open in use", async () => {
+      const { answer } = openSaved()
+      await answer({ err: new Error("offline") })
+      expect(body()).not.toHaveClass("hidden")
+      expect(screen.queryByTestId("workflow-outline-pending")).toBeNull()
+
+      // The next reading works, while the person is typing in the step.
+      const field = screen.getByDisplayValue("Greet the city")
+      state.outline = () => Promise.resolve({ ok: [readBlock] })
+      field.focus()
+      fireEvent.input(field, { target: { value: "Greet the town" } })
+      flush()
+      expect(await screen.findByText("Say hello")).toBeVisible()
+      expect(body()).not.toHaveClass("hidden")
+      expect(field).toHaveFocus()
+      state.outline = () => Promise.resolve({ ok: [] })
+    })
+  })
+
   it("goes on to write the steps when the plan asks without a question", async () => {
     state.brief.mockResolvedValueOnce(
       planReply({ outcome: "ask", question: "", cron: "0 8 * * *" })
@@ -2307,6 +2389,9 @@ describe("things that change each time", () => {
         onDone={closed}
       />
     ))
+    // With no inputs yet, the way to add one waits with the steps.
+    fireEvent.click(screen.getByRole("button", { name: "More options" }))
+    flush()
     return closed
   }
   const section = () =>

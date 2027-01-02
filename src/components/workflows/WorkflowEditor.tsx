@@ -189,6 +189,7 @@ import {
   toolActsOutward,
 } from "@/components/recipes/stepDescription"
 import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -1720,7 +1721,15 @@ export const WorkflowEditor: Component<{
   // Nothing but "describe it" (and the way to the steps) until there is a
   // workflow: a name, a schedule and Create are about one that exists.
   const bare = () => blank() && !stepsOpen() && !generating()
-  const stepsFoldable = () => outline.blocks().length > 0 || blank()
+  // While the first outline is on its way the steps are folded already, so the
+  // page opens the way it will stay. They unfold if there is no outline.
+  const stepsFoldable = () =>
+    outline.blocks().length > 0 || outline.pending() || blank()
+  // Steps someone is working in stay open, whatever arrives or is resolved
+  // meanwhile: folding them would take the field away mid-word.
+  const keepStepsOpen = () => {
+    if (!stepsFolded()) setStepsOpen(true)
+  }
   // Things that change each time that are set (or need attention) are always
   // on the page.
   const inputsShown = () =>
@@ -4424,6 +4433,34 @@ export const WorkflowEditor: Component<{
           </section>
         </Show>
 
+        {/* The outline's place while it is read: what is below it, and may be
+          in use already, stays where it is when the outline arrives. */}
+        <Show when={outline.pending() && !generating()}>
+          <section
+            aria-labelledby="wf-outline-pending-heading"
+            aria-busy="true"
+            class={sectionStack}
+            data-testid="workflow-outline-pending"
+          >
+            <h4 id="wf-outline-pending-heading" class={sectionHeading}>
+              <T>What it does</T>
+            </h4>
+            <div aria-hidden="true" class="flex flex-col gap-2">
+              <For each={recipeSpec()?.steps ?? []} keyed={false}>
+                {(step) => (
+                  // An AI step's row also has "What Ditto is told".
+                  <Skeleton
+                    class={cn(
+                      "rounded-lg",
+                      step().kind === "agentic" ? "h-[70px]" : "h-[42px]"
+                    )}
+                  />
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
+
         {/* Describe it, Ditto drafts it. Always available — for a new or
           existing workflow, in the simple list or the graph editor. Rich goals
           ("until X", "at the same time", "if Y then Z") become branches, bounded
@@ -4888,6 +4925,7 @@ export const WorkflowEditor: Component<{
               }}
               // Remove hands focus to Undo and Undo hands it back.
               onKeyDown={ignoreHeldEnter}
+              onFocusIn={keepStepsOpen}
               class={[sectionStack, { hidden: stepsFolded() }]}
             >
               <For each={f.steps}>
