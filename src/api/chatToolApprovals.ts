@@ -2,7 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
-import { StandingApprovalStatusSchema } from "./standingApprovals"
+import { StandingApprovalStatusSchema } from "./standingApprovalStatus"
 
 export type { SendEdits, SendPresentation } from "./sendPresentation"
 
