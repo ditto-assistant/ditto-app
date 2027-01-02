@@ -7,11 +7,19 @@ import { isRouterEndpointAgentId } from "./routerEndpointAgentId"
  * agent only records that endpoint's calls, so it is not one of them.
  */
 export function isAttachableAgent(
-  agent: Pick<ChatAgent, "id" | "status" | "kind">
+  agent: Pick<ChatAgent, "id" | "status" | "kind"> &
+    // The sign-in pages read these rows without a schema's defaults.
+    Partial<Pick<ChatAgent, "mainThreadId" | "metadata">>
 ): boolean {
+  const inference = agent.metadata?.inference as
+    | { endpointId?: unknown }
+    | null
+    | undefined
   return (
     agent.status === "active" &&
     !isRouterEndpointAgentId(agent.id) &&
+    !isRouterEndpointAgentId(agent.mainThreadId ?? "") &&
+    !inference?.endpointId &&
     (agent.kind === "chat" || agent.kind === "mcp" || agent.kind === "main")
   )
 }

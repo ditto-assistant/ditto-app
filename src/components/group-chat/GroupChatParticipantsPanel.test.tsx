@@ -30,6 +30,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
         agents: [
           ["writer", "Writer"],
           ["external:inference-abcdef012345", "inference:ditto-code"],
+          ["legacy-code", "Old code"],
         ].map(([id, name]) => ({
           id,
           name,
@@ -43,6 +44,19 @@ vi.mock("@/hooks/useChatAgents", () => ({
       isRefetchError: false,
     }
   },
+}))
+
+vi.mock("@/hooks/useThreads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useThreads")>()),
+  useThreads: () => ({
+    sessions: () => [
+      {
+        id: "code-1",
+        agentId: "legacy-code",
+        metadata: { codeTask: { jobId: "job-1" } },
+      },
+    ],
+  }),
 }))
 
 vi.mock("@/lib/toast", () => ({

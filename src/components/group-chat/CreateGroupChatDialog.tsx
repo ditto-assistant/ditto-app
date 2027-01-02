@@ -12,8 +12,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useCreateGroupChat } from "@/hooks/useGroupChats"
+import { useThreads } from "@/hooks/useThreads"
 import { isMentionableDittoAgent } from "@/lib/chat/mentionSearch"
 import { queryData } from "@/lib/queryData"
 import { msg, useT } from "@/i18n"
@@ -25,6 +27,7 @@ export default function CreateGroupChatDialog(props: {
 }) {
   const t = useT()
   const failure = createDialogFailure(() => props.open)
+  const threads = useThreads()
   const agentsQuery = useChatAgents({
     enabled: () => props.open,
     dittoAgentsOnly: true,
@@ -55,7 +58,10 @@ export default function CreateGroupChatDialog(props: {
 
   const availableAgents = createMemo(() => {
     const raw = queryData(agentsQuery)?.agents ?? []
-    return raw.filter((a) => a.kind === "chat" && isMentionableDittoAgent(a))
+    const codeAgentIds = dittoCodeAgentIds(threads.sessions())
+    return raw.filter(
+      (a) => a.kind === "chat" && isMentionableDittoAgent(a, codeAgentIds)
+    )
   })
 
   const validSelectedIds = createMemo(() => {
