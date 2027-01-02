@@ -317,6 +317,8 @@ function isLooseFile(artifact: AgentArtifact): boolean {
   )
 }
 
+const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+
 /**
  * Where Ditto files things by itself: chat images and screenshots, chat app
  * attachments, call recordings, and new spreadsheets. Each pattern matches the
@@ -324,12 +326,12 @@ function isLooseFile(artifact: AgentArtifact): boolean {
  * to be called "meetings" still counts as theirs.
  */
 const DITTO_FILED_PATHS = [
-  /^messages\/[^/]+\/[a-z]+-\d+\//i,
-  /^(?:chat-attachments|instagram-media)\/[^/]+\/[^/]+$/,
-  /^canva-carousels\//,
-  /^meetings\/meeting-[^/]+$/,
-  /^browser\/[^/]+-\d{13,}-\d+\.png$/,
-  /^workbooks\/[0-9a-z-]{20,}\.md$/i,
+  /^messages\/[^/]+\/(?:input|output)-\d+\/[^/]+$/,
+  /^(?:chat-attachments|instagram-media)\/[^/]+\/[0-9a-f]{16}-[^/]+$/,
+  /^canva-carousels\/[^/]+\/(?:url-)?[0-9a-f]{16,}\/[^/]+$/,
+  new RegExp(`^meetings/meeting-${UUID}\\.\\w+$`),
+  /^browser\/[^/]+-\d{19}-\d+\.png$/,
+  new RegExp(`^workbooks/(?:${UUID}|[0-9a-f]{32})\\.md$`),
 ]
 
 /** A loose file in a folder that people would recognize, or in none. */
