@@ -315,7 +315,7 @@
     "effect-desktop-rc": "npm:effect@4.0.0-rc.115",
     "electron": "https://github.com/castlabs/electron-releases#v43.8.13+wvcus",
     "electron-builder": "26.18.0",
-    "electron-vite": "5.0.0",
+    "electron-vite": "6.0.0",
     "esbuild": "^0.28.2",
     "faircopy": "1.25.0",
     "fake-indexeddb": "^6.2.9",
