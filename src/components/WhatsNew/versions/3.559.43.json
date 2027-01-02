@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Merge agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find destinations by their full name",
+          "description": "Agent search in the merge picker now matches the full displayed label, including its identifying details, so you can find the right destination when agents have similar names."
+        }
+      ]
+    }
+  ]
+}
