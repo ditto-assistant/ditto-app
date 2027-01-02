@@ -788,3 +788,56 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Boat host load variance**: `bx_sanh3zg3` load average moved from `1.48` during the paired baseline to `2.70` during the AFTER run; both runs stayed well within normal noise and confirmed no measurable win from deferring `lockAppRootForModal()`.
+
+---
+
+## Run 17 (2027-01-02, Android PWA + Desktop Hidden-Views Perf Loop)
+
+- **Commit base**: `1db7fe4b2331` on `main` (simulator build `bun run build:simulator` on Boat `bx_ycdt875q`, `large`, 8 vCPU / 16 GB, AMD EPYC).
+- **Environment**: Headless Chromium via Playwright on Boat `bx_ycdt875q`, Pixel 7 mobile emulation (`412x915`, `isMobile: true`, `hasTouch: true`, `deviceScaleFactor: 2.625`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement via `scripts/tests/android-pwa-perf-probe.ts`, plus desktop `1440x900` via `scripts/tests/simulator-hidden-views-audit.ts` (Flag OFF).
+
+### Baseline Numbers (3-run medians, load avg 2.69 to 2.68)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | -------------------------------------------------: |
+| New-agent button                   | 523.31 (range 478.66 to 709.61) |                   2 | 206 (range 189 to 272) |                    n/a |                                                n/a |
+| Agent switching                    | 616.82 (range 574.81 to 660.58) |                   3 | 346 (range 340 to 383) |                    n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 799.72 (range 718.31 to 896.56) |                   2 | 471 (range 408 to 486) |                    n/a |                                                n/a |
+| Scroll in long thread (6 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                          0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 |   89 (range 81 to 102) | 1.8 (range 1.2 to 3.1) | key-to-paint p50 18.6 ms, p95 62.1 ms, max 98.4 ms |
+
+### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF)
+
+| View             | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | DOM mutations (idle 2.5s) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes |
+| ---------------- | ---------------: | ---------------------------: | -----------------: | ------------------------: | -----------------------------: | ----------------: | --------: |
+| Chat (initial)   |              n/a |                            0 |                  0 |                         9 |                          3 / 0 |              40.4 |      3875 |
+| Code             |              143 |                            0 |                  0 |                         9 |                          3 / 0 |              41.5 |      4487 |
+| Chat (from Code) |              247 |                            1 |                155 |                         9 |                          3 / 0 |              51.8 |      6069 |
+| Settings         |              625 |                            2 |                120 |                         6 |                          2 / 0 |              43.8 |      5335 |
+| Chat (return)    |              116 |                            0 |                  0 |                         6 |                          2 / 0 |              50.2 |      5704 |
+
+### Hotspot Profiled (CDP CPU + Performance.getMetrics, 4x CPU throttle, mobile)
+
+- **`threadOpen`** (`RecalcStyle=31 / 530.1 ms`, `Layout=23 / 137.5 ms`): top frames were `reportDiagnostic <- warnStrictReadUntracked` (`288.8 ms`, dev/simulator only), `publishComposerGrowth` (`124.4 ms`, covered by open PR `#6745`), `readChatScroll` (`77.3 ms + 51.6 ms`, investigated in open PR `#7637`), `remove <- reconcileArrays` (`64.5 ms`), `adoptRich` (`32.9 ms`), `publishViewportHeight` (`30.4 ms`), and `watchScroller <- skipRowWhenFar` (`28.3 ms`, covered by open PR `#7335`).
+- **`newAgentButton`** (`RecalcStyle=24 / 131.3 ms`, `Layout=5 / 14.1 ms`): top non-devtools application frame was `isFocusable <- findFirstFocusableElement` (`83.9 ms`), followed by `getBoundingClientRect <- measure` (`15.4 ms`) and `focus` (`12.6 ms`).
+
+### Experiment (Reverted)
+
+- **Hypothesis**: On mobile `(pointer: coarse)`, `Modal.tsx` sets `startingControl = null` to avoid opening the soft keyboard, which left `initialFocusTarget = null` for `NewThreadModal` and caused `activateModalFocusTrap` in `src/lib/modal-accessibility.ts` to walk descendants with `findFirstFocusableElement` + `window.getComputedStyle` (`83.9 ms` self time in CDP profile). Passing `activeModalRef` as `initialFocusTarget` on coarse pointers and checking `!hidden && !inert && !closest("[aria-hidden='true'], [inert], [hidden]")` without `getComputedStyle`/`getBoundingClientRect` when `initialFocusTarget === modalElement` should avoid the pre-paint style recalculation.
+- **Re-measure (AFTER on same `bx_ycdt875q` sandbox, load avg 1.63 to 1.35)**:
+  - New-agent button: `523.31 ms` -> `559.65 ms` (range `559.38` to `641.63 ms`, `+36.34 ms`), `2` long tasks, max `206 ms` -> `225 ms`.
+  - Agent switching: `616.82 ms` -> `616.46 ms` (range `550.57` to `716.84 ms`), `3` long tasks.
+  - Thread open (`sim-history-long`): `799.72 ms` -> `998.30 ms` (range `881.12` to `998.30 ms`), `2` long tasks.
+  - Scroll in long thread (6 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `18.6 ms` -> `20.7 ms`, p95 `62.1 ms` -> `82.9 ms`, max `98.4 ms` -> `116.3 ms`, `2` long tasks.
+  - Desktop Hidden-Views Audit (1440x900): `Code` `143 ms` -> `143 ms`, `Chat (from Code)` `247 ms` -> `241 ms` (`1` LT, `152 ms`), `Settings` `625 ms` -> `677 ms` (`2` LTs, max `111 ms`), `Chat (return)` `116 ms` -> `149 ms`.
+- **Validation**: `bunx vitest run src/lib/modal-accessibility.test.ts` (`23/23` passed) before revert.
+- **Decision**: **Reverted**. Skipping `findFirstFocusableElement` and `getComputedStyle` on coarse-pointer modal open did not improve `newAgentButton` (`523.31 ms` -> `559.65 ms`). Calling `modalElement.focus()` inside `queueMicrotask` still forces Chromium to resolve styles and layout on the newly mounted `NewThreadModal` subtree before first paint, shifting the style recalculation from `getComputedStyle` into `focus()` rather than removing it.
+- **Next hypotheses**:
+  1. **`adoptRich` (`32.9 ms` during `threadOpen`)**: Profile TipTap / rich composer editor adoption during thread switches when the composer has no rich content or is empty.
+  2. **Desktop `Settings` (`625 ms`, `2` LTs, max `120 ms`) and `Chat (from Code)` (`247 ms`, `1` LT, max `155 ms`)**: Profile Settings mount and Code-to-Chat transition once open perf PRs (`#6745`, `#6929`, `#7122`, `#7335`) land.
+
+### Limitations / Not Measured in Run 17
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
