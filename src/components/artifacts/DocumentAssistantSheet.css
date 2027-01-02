@@ -230,6 +230,13 @@ html .document-assistant-preview.file-preview .doc-page {
   box-shadow: none;
   overflow-wrap: anywhere;
 }
+/* A preview has no table wrappers, so a wide table scrolls by itself. */
+html .document-assistant-preview.file-preview .doc-page table {
+  display: block;
+  /* Over the editor's own inline width for its columns. */
+  min-width: 0 !important;
+  overflow-x: auto;
+}
 .document-assistant-preview .doc-page a {
   pointer-events: none;
 }
