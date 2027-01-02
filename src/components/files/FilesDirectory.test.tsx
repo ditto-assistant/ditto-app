@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, flush } from "solid-js"
+import { createMemo, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type LibraryItem, LibraryItemSchema } from "@/api/library"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -143,7 +143,8 @@ const mocks = vi.hoisted(() => ({
   },
   /** The SERVER's agent roster, as useThreads exposes it. */
   sidebarAgents: [] as unknown[],
-  ownerAgents: [] as unknown[],
+  /** A Promise stands for names that are still being read. */
+  ownerAgents: [] as unknown[] | Promise<unknown[]>,
   chatAgents: [] as unknown[],
 }))
 
@@ -206,12 +207,19 @@ vi.mock("@/hooks/useChatAgents", () => ({
     },
     isSuccess: true,
   }),
-  useArtifactOwnerAgents: () => ({
-    get data() {
+  useArtifactOwnerAgents: () => {
+    // Like the real query, `data` waits for the read that is in flight.
+    const data = createMemo(() => {
+      mocks.feed.revision()
       return mocks.ownerAgents
-    },
-    isSuccess: true,
-  }),
+    })
+    return {
+      get data() {
+        return data()
+      },
+      isSuccess: true,
+    }
+  },
 }))
 
 vi.mock("./filesState", async (importOriginal) => ({
@@ -3157,6 +3165,30 @@ describe("FilesDirectory", () => {
     ))
     expect(directory.agentDisplayName("gone-147f7b")).toBe("Financial Advice")
     expect(directory.agentDisplayName("lost-25c001")).toBe("Unknown agent")
+  })
+
+  it("opens a file while old owners' names are still being read", async () => {
+    mocks.scope = () => ({ uid: "user-1", kgID: "", surface: "files" })
+    mocks.ownerAgents = [
+      { ...financialAdviceAgent, id: "gone-147f7b", status: "deleted" },
+    ]
+    mocks.feed.bump()
+    render(() => (
+      <FilesDirectoryProvider>
+        <DirectoryHarness />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("agent-options")).toHaveTextContent(
+      "Research Agent"
+    )
+
+    let land!: (agents: unknown[]) => void
+    mocks.ownerAgents = new Promise((resolve) => (land = resolve))
+    mocks.feed.bump()
+    await fireEvent.click(screen.getByRole("button", { name: "Open artifact" }))
+    expect(screen.getByTestId("view")).toHaveTextContent("editor")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(artifact.id)
+    land([])
   })
 
   it("rebuilds agent options on return to Files for the current account", async () => {
