@@ -1,4 +1,4 @@
-import { createMemo, Show, untrack } from "solid-js"
+import { Show, untrack } from "solid-js"
 import type { TodoEvent } from "@/api/todos"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -48,10 +48,10 @@ export function TodoActivityEntry(props: {
       ? props.event.commentId
       : undefined
   // Kept outside the row, so leaving the to-do doesn't lose it.
-  const edit = createMemo(() => {
+  const edit = () => {
     const id = ownComment()
     return id ? todoDraft(uid, props.todoId).comments?.[id] : undefined
-  })
+  }
   const open = () => {
     const id = ownComment()
     if (!id) return
