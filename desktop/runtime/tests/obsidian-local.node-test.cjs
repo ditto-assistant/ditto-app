@@ -345,9 +345,28 @@ test("Windows link targets are read as Windows reads them", () => {
   for (const share of ["\\\\server\\share\\x", "\\\\?\\UNC\\server\\share\\x"]) {
     assert.deepEqual(start(share), ["\\\\server\\share\\", "x"])
   }
-  for (const target of ["D:secret.md", "c:", "\\\\?\\D:secret.md"]) {
+  for (const target of [
+    "D:secret.md",
+    "c:",
+    "\\\\?\\D:secret.md",
+    "\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\x",
+    "\\\\?\\GLOBALROOT\\Device\\x",
+    "\\\\.\\C:\\x",
+    "\\??\\C:\\x",
+  ]) {
     assert.throws(() => start(target), /escapes/i, target)
   }
+})
+
+test("a link with a backslash in its name is still followed", { skip: process.platform === "win32" }, async (t) => {
+  const { obs, runs, cli } = makeCliObsidian(t)
+  const [{ path: vaultDir }] = obs.listVaults()
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(outsideDir, "Secret.md"), "private")
+  fs.symlinkSync(outsideDir, path.join(vaultDir, "dir\\escape"))
+  await assert.rejects(() => cli({ command: "read", params: { file: "Secret" } }), /not found/i)
+  assert.deepEqual(runs, [])
 })
 
 test("a link loop does not stop other notes, and names may start with dots", async (t) => {

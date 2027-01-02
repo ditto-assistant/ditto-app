@@ -82,9 +82,7 @@ export const DeviceCodeIntentSchema = z.enum(DEVICE_CODE_INTENTS)
 export type DeviceCodeIntent = z.infer<typeof DeviceCodeIntentSchema>
 
 export function parseDeviceCodeIntent(raw: unknown): DeviceCodeIntent {
-  const parsed = DeviceCodeIntentSchema.safeParse(
-    typeof raw === "string" ? raw.trim().toLowerCase() : raw
-  )
+  const parsed = DeviceCodeIntentSchema.safeParse(raw)
   return parsed.success ? parsed.data : "login"
 }
 

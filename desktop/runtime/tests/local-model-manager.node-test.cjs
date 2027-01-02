@@ -1014,8 +1014,12 @@ test("deleting a revision only removes the model's own folder", async (t) => {
   // The model's folder is a link to somewhere else.
   await fsp.symlink(outside, modelDir, "junction")
   install(path.join(modelDir, REV_1))
-  await assert.rejects(() => manager.deleteModel(modelId, REV_1), /outside/i)
+  await assert.rejects(() => manager.deleteModel(modelId, REV_1), /must not contain a link/)
   assert.ok(fs.existsSync(path.join(outside, REV_1)))
+  fs.symlinkSync(path.join(outside, "missing"), path.join(outside, "dangling"), "junction")
+  install(path.join(modelDir, "dangling"))
+  await assert.rejects(() => manager.deleteModel(modelId, REV_1), /must not contain a link/)
+  assert.ok(fs.lstatSync(path.join(outside, "dangling")).isSymbolicLink())
 
   await fsp.unlink(modelDir)
   await fsp.mkdir(path.join(modelDir, REV_1), { recursive: true })
@@ -1035,15 +1039,33 @@ test("a download never writes or deletes through a linked model folder", async (
   const manifest = { ...SAFETY_MANIFEST, model_id: "linked", sha256: sha256Hex(payload), download_url: url }
   const modelDir = path.join(modelsRoot, "linked")
   await fsp.symlink(outside, modelDir, "junction")
-  await assert.rejects(() => manager.downloadModel(manifest), /must not be a link/)
+  await assert.rejects(() => manager.downloadModel(manifest), /must not contain a link/)
   assert.deepEqual(await fsp.readdir(outside), [REV_1])
   assert.deepEqual(await fsp.readdir(path.join(outside, REV_1)), ["keep.txt"])
 
   await fsp.unlink(modelDir)
   await fsp.mkdir(modelDir)
   await fsp.symlink(outside, path.join(modelDir, `.staging-${REV_1}`), "junction")
-  await assert.rejects(() => manager.downloadModel(manifest), /must not be a link/)
+  await assert.rejects(() => manager.downloadModel(manifest), /must not contain a link/)
   assert.deepEqual(await fsp.readdir(outside), [REV_1])
+
+  const staging = path.join(modelDir, `.staging-${REV_1}`)
+  await fsp.unlink(staging)
+  await fsp.mkdir(staging)
+  await fsp.symlink(outside, path.join(staging, "sub"), "junction")
+  const file = { path: "sub/weights.bin", sha256: sha256Hex(payload), size_bytes: payload.length, url }
+  await assert.rejects(() => manager.downloadModel({ ...manifest, files: [file] }), /must not contain a link/)
+  assert.deepEqual(await fsp.readdir(outside), [REV_1])
+
+  if (process.platform === "win32") return
+  const victim = path.join(outside, REV_1, "keep.txt")
+  for (const name of ["model.gguf.part", "model.gguf"]) {
+    await fsp.symlink(victim, path.join(staging, name))
+    await assert.rejects(() => manager.downloadModel(manifest), /must not contain a link/, name)
+    await fsp.unlink(path.join(staging, name))
+  }
+  assert.equal(await fsp.readFile(victim, "utf8"), "keep")
+  await manager.downloadModel(manifest)
 })
 
 test("an address saved before a stricter check does not disable local models", async (t) => {

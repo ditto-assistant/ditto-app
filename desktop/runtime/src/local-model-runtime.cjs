@@ -101,8 +101,11 @@ function buildEngineLaunchSpec({
   contextWindow = DEFAULT_MAX_CONTEXT_CAP,
   toolCallParser = "qwen3_coder",
 }) {
-  const positive = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback)
-  const safePort = String(positive(port, DEFAULT_PORT))
+  const wholeNumber = (value, max, fallback) => {
+    const number = Math.trunc(Number(value))
+    return number >= 1 && number <= max ? number : fallback
+  }
+  const safePort = String(wholeNumber(port, 65_535, DEFAULT_PORT))
   const safeHost = host === "localhost" || host === "::1" ? host : DEFAULT_HOST
   const chatTemplateArgs = JSON.stringify({ enable_thinking: false })
   if (engine !== "ollama") assertSafeArgument(modelPath, "model path")
@@ -129,7 +132,7 @@ function buildEngineLaunchSpec({
           "--chat-template-args",
           chatTemplateArgs,
           "--max-model-len",
-          String(Math.min(DEFAULT_MAX_CONTEXT_CAP, positive(contextWindow, DEFAULT_MAX_CONTEXT_CAP))),
+          String(wholeNumber(contextWindow, DEFAULT_MAX_CONTEXT_CAP, DEFAULT_MAX_CONTEXT_CAP)),
         ],
         baseUrl: `http://${safeHost}:${safePort}/v1`,
       }
@@ -172,7 +175,7 @@ function buildEngineLaunchSpec({
           "--port",
           safePort,
           "--ctx-size",
-          String(Math.min(DEFAULT_MAX_CONTEXT_CAP, positive(contextWindow, DEFAULT_MAX_CONTEXT_CAP))),
+          String(wholeNumber(contextWindow, DEFAULT_MAX_CONTEXT_CAP, DEFAULT_MAX_CONTEXT_CAP)),
           "--jinja",
           "--chat-template-kwargs",
           chatTemplateArgs,

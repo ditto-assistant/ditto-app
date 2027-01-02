@@ -93,25 +93,23 @@ async function fetchModelUrl(fetchImpl, startUrl, init) {
 }
 
 /**
- * The folder of an installed revision, from saved state that may be wrong or
- * changed. Only a real folder below the model's own one may be deleted.
+ * Files are written and deleted only below the models folder, with no link on
+ * the way that could lead elsewhere. The models folder itself may be one, to
+ * another disk for example.
  */
-function assertInsideModelDir(modelDir, candidate) {
-  const isBelow = (root, target) => {
-    const rel = path.relative(root, target)
-    return Boolean(rel) && rel.split(path.sep)[0] !== ".." && !path.isAbsolute(rel)
-  }
+function assertInsideWithoutLinks(root, candidate) {
   const target = path.resolve(String(candidate))
-  let safe = isBelow(modelDir, target)
-  if (safe && fs.existsSync(target)) {
-    // The models folder itself may be a link, to another disk for example.
-    const realModelDir = path.join(
-      fs.realpathSync(path.dirname(modelDir)),
-      path.basename(modelDir)
-    )
-    safe = isBelow(realModelDir, fs.realpathSync(target))
+  const parts = path.relative(root, target).split(path.sep)
+  if (!parts[0] || parts[0] === ".." || path.isAbsolute(parts.join(path.sep))) {
+    throw new Error("Model folder is outside the local models folder.")
   }
-  if (!safe) throw new Error("Model folder is outside the local models folder.")
+  let current = root
+  for (const part of parts) {
+    current = path.join(current, part)
+    if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error("The local model folder must not contain a link.")
+    }
+  }
   return target
 }
 
@@ -684,12 +682,7 @@ class LocalModelManager {
 
     try {
       emitProgress(true)
-      // Files below are written and replaced, which must not happen elsewhere.
-      for (const dir of [modelBaseDir, stagingDir]) {
-        if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
-          throw new Error("The local model folder must not be a link.")
-        }
-      }
+      assertInsideWithoutLinks(this.modelsRoot, stagingDir)
       await fsp.mkdir(stagingDir, { recursive: true, mode: 0o700 })
       if (isCancelledOrDeleted()) {
         throw new Error("Download cancelled")
@@ -708,6 +701,8 @@ class LocalModelManager {
             : this.maxArtifactBytes
         const destFile = path.join(stagingDir, fileSpec.relPath)
         const partFile = `${destFile}.part`
+        assertInsideWithoutLinks(this.modelsRoot, destFile)
+        assertInsideWithoutLinks(this.modelsRoot, partFile)
         await fsp.mkdir(path.dirname(destFile), { recursive: true, mode: 0o700 })
 
         // If already staged and verified from a previous interrupted multi-file run, skip re-downloading.
@@ -1082,7 +1077,10 @@ class LocalModelManager {
         const targetDir = revision
           ? path.join(this.modelsRoot, safeKey, `.staging-${revision}`)
           : path.join(this.modelsRoot, safeKey)
-        await fsp.rm(targetDir, { recursive: true, force: true })
+        await fsp.rm(assertInsideWithoutLinks(this.modelsRoot, targetDir), {
+          recursive: true,
+          force: true,
+        })
         return { deleted: true, modelId, revision: revision || null }
       }
       return { deleted: false }
@@ -1092,7 +1090,8 @@ class LocalModelManager {
       const entry = rec.revisions?.[revision]
       if (entry?.dir) {
         const modelDir = path.join(this.modelsRoot, sanitizeModelDirKey(modelId))
-        await fsp.rm(assertInsideModelDir(modelDir, entry.dir), {
+        assertInsideWithoutLinks(modelDir, entry.dir)
+        await fsp.rm(assertInsideWithoutLinks(this.modelsRoot, entry.dir), {
           recursive: true,
           force: true,
         })

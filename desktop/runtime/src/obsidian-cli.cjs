@@ -458,10 +458,11 @@ const MAX_LINKS = 40
 function startOfLink(current, target, platformPath = path) {
   const windows = platformPath.sep === "\\"
   const clean = windows
-    ? target.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "")
+    ? target.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\(?=[a-z]:[\\/])/i, "")
     : target
   // "D:name" is relative to that drive's current folder, which is not known here.
-  if (windows && /^[a-z]:(?![\\/])/i.test(clean)) {
+  // The others name a device or a volume by its id.
+  if (windows && /^([a-z]:(?![\\/])|[\\/]{2}[?.][\\/]|\\\?\?\\)/i.test(clean)) {
     throw new Error("Symlink path escapes vault root.")
   }
   const { root } = platformPath.parse(clean)
@@ -479,7 +480,8 @@ function startOfLink(current, target, platformPath = path) {
 function followVaultLinks(realRoot, relPath) {
   let current = realRoot
   let links = 0
-  const pending = relPath.split(/[\\/]/)
+  // Elsewhere than on Windows a name may contain a backslash.
+  const pending = relPath.split(path.sep === "\\" ? /[\\/]/ : "/")
   while (pending.length) {
     const part = pending.shift()
     if (!part || part === ".") continue

@@ -159,7 +159,8 @@ export default function DeviceAuth() {
   createEffect(
     () => {
       const stored = queryData(context)
-      if (stored?.intent !== "mcp_link" || !linkedCode()) return null
+      if (!stored || !linkedCode()) return null
+      if (parseDeviceCodeIntent(stored.intent) !== "mcp_link") return null
       return {
         intent: stored.intent,
         hostname: stored.hostname,

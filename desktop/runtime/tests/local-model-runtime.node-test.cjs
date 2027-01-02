@@ -802,7 +802,12 @@ test("model server arguments are never options", () => {
 
 test("model server numbers and names have safe fallbacks", () => {
   const spec = { engine: "vllm-mlx", modelPath: "/models/a", port: -1, contextWindow: -1 }
-  assert.equal(buildEngineLaunchSpec(spec).args.some((arg) => arg === "-1"), false)
+  for (const number of [-1, 0, Infinity, NaN, 1e9]) {
+    const { args, baseUrl } = buildEngineLaunchSpec({ ...spec, port: number, contextWindow: number })
+    assert.equal(baseUrl, "http://127.0.0.1:8781/v1")
+    assert.equal(args.at(-1), "131072")
+  }
+  assert.equal(buildEngineLaunchSpec({ ...spec, port: 8080.5 }).baseUrl, "http://127.0.0.1:8080/v1")
   assert.throws(() => buildEngineLaunchSpec({ ...spec, modelPath: "/models/--example" }), /served model/)
 })
 

@@ -693,6 +693,7 @@ describe("DeviceAuth", () => {
     ["no intent", {}],
     ["a CLI intent", { intent: "login", host: "MyTrustedMac" }],
     ["a harness intent", { intent: "claude", host: "MyTrustedMac" }],
+    ["its own intent in capitals", { intent: "MCP_LINK" }],
   ])(
     "makes the person type an account link's code when the link claims %s",
     async (_claim, claimed) => {
@@ -756,15 +757,6 @@ describe("DeviceAuth", () => {
     flush()
     expect(input().value).toBe("")
     expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
-  })
-
-  it("reads an intent in any case", () => {
-    mocks.searchParams = { code: "ABCD-1234", intent: " MCP_LINK " }
-    renderPage()
-    flush()
-    expect(
-      screen.getByLabelText<HTMLInputElement>("Device verification code").value
-    ).toBe("")
   })
 
   it("does not let an account link's query name the connection", () => {
