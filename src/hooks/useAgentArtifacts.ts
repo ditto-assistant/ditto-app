@@ -1,5 +1,6 @@
 import { changeRetainedFile } from "@/api/spaceRetention"
 import { countLines } from "@/lib/countLines"
+import { onceShown } from "@/lib/onceShown"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import {
   type InfiniteData,
@@ -1375,15 +1376,13 @@ export function useRenameAgentArtifact(
         return
       }
 
-      queryClient.invalidateQueries({
-        queryKey: ["agent-artifacts"],
+      onceShown(() => {
+        queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        queryClient.invalidateQueries({
+          queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
+        })
       })
-      queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
-      })
-      if (!input.silent) {
-        toast.success(t(msg("File renamed")))
-      }
+      toast.success(t(msg("File renamed")))
     },
     onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
@@ -1454,9 +1453,11 @@ export function useSmartNameAgentArtifact() {
         context?.userId,
         context?.kg ?? ""
       )
-      queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-      queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
+      onceShown(() => {
+        queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        queryClient.invalidateQueries({
+          queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
+        })
       })
       toast.success(
         t(msg("File renamed to {{name}}"), { name: artifact.title })

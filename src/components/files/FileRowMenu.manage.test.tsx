@@ -251,6 +251,21 @@ describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
     expect(mocks.success).toHaveBeenCalledWith("File renamed")
   })
 
+  it("moves focus to the next row when a renamed file leaves the list", async () => {
+    const rows = renderRows([file("a"), file("b"), file("c")])
+    mocks.rename.mockImplementation(async () => {
+      rows.drop("b")
+      return file("b", { title: "ideas.txt", revision: 4 })
+    })
+    await choose("b.txt", "Rename")
+    const field = await inDialog("textbox", "File name")
+    await fireEvent.input(field, { target: { value: "ideas.txt" } })
+    await fireEvent.click(await inDialog("button", "Rename"))
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledOnce())
+    await waitFor(() => expect(rowMenu("ideas.txt")).toBeNull())
+    await waitFor(() => expect(rowMenu("c.txt")).toHaveFocus())
+  })
+
   it("keeps the typed name and says why a rename failed", async () => {
     mocks.rename.mockRejectedValue(new DittoHTTPError(409, "taken"))
     renderRows([file("notes")])
