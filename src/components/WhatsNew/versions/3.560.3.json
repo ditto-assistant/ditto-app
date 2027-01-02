@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep your folders visible",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show folders with similarly named files",
+          "description": "Folders containing your own files no longer disappear just because a filename resembles one of Ditto’s generated files."
+        }
+      ]
+    },
+    {
+      "title": "Reopen workflows reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "View run history without a crash",
+          "description": "Reopening a workflow after it has run now shows its history reliably, even when the previous selection is no longer available."
+        }
+      ]
+    }
+  ]
+}

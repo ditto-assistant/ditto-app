@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep button focus outlines clear",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show one focus frame on outlined buttons",
+          "description": "Focused outlined buttons now show one focus frame, without an extra line competing with the button border."
+        }
+      ]
+    }
+  ]
+}
