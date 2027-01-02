@@ -3300,6 +3300,45 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each(["Recent", "All chats"])(
+    "opens the desktop chat context menu with Shift+F10 in %s",
+    async (view) => {
+      const rows = [
+        thread("Incident 7", { agentId: "ops", pinned: true, unread: true }),
+      ]
+      if (view === "Recent") mocks.sessions = rows
+      else mocks.laneSessions = () => rows
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      if (view === "All chats") {
+        fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+        flush()
+      }
+      const row = screen.getByRole("button", { name: /^Incident 7/ })
+      row.focus()
+      expect(fireEvent.keyDown(row, { key: "F10", shiftKey: true })).toBe(false)
+      flush()
+      const menu = screen.getByRole("menu", {
+        name: "Chat actions for Incident 7",
+      })
+      expect(
+        within(menu).getByRole("menuitem", { name: "Mark as read" })
+      ).toBeInTheDocument()
+      expect(row).toHaveAttribute("aria-keyshortcuts", "Shift+F10")
+      fireEvent.keyDown(menu, { key: "Escape" })
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(row).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
   it.each(["Recent", "All chats"])("names pinned chats in %s", (view) => {
     const lastActivityAt = new Date().toISOString()
     const rows = [
