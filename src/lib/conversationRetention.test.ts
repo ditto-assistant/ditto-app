@@ -255,6 +255,39 @@ describe("retainHeadsOfUnwatchedFeeds", () => {
     await observer.refetch()
     expect(requested.slice(1)).toEqual(["", "1"])
   })
+
+  it("releases pages once a fetch that blocked the trim is cancelled with revert", async () => {
+    const { client, pagesOf } = setup()
+    client.setQueryData(feedKey("a"), feed(6))
+    // Start a fetch that never resolves on its own; cancelQueries reverts fetchStatus to idle.
+    const fetching = client
+      .fetchInfiniteQuery({
+        queryKey: feedKey("a"),
+        queryFn: () => new Promise<Page>(() => {}),
+        initialPageParam: "",
+        getNextPageParam: (last: Page) => last.nextCursor || undefined,
+        staleTime: 0,
+      })
+      .catch(() => undefined)
+    await nextTask()
+    expect(pagesOf("a")).toHaveLength(6)
+    await client.cancelQueries({ queryKey: feedKey("a") })
+    await fetching
+    await nextTask()
+    expect(pagesOf("a")).toHaveLength(1)
+  })
+
+  it("does not mutate a removed query when its pending trim timer fires", async () => {
+    const { client, observe } = setup()
+    client.setQueryData(feedKey("a"), feed(6))
+    const query = client.getQueryCache().find({ queryKey: feedKey("a") })!
+    const setStateSpy = vi.spyOn(query, "setState")
+    const { unsubscribe } = observe("a")
+    unsubscribe()
+    client.removeQueries({ queryKey: feedKey("a") })
+    await nextTask()
+    expect(setStateSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe("retainNewestPages", () => {
@@ -351,5 +384,20 @@ describe("createReleaseScheduler", () => {
     scheduler.unblocked()
     vi.advanceTimersByTime(10_000)
     expect(second).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not restore a stale blocked attempt if attempt calls cancel() reentrantly", () => {
+    vi.useFakeTimers()
+    const scheduler = createReleaseScheduler(100)
+    const attempt = vi.fn(() => {
+      scheduler.cancel()
+      return "busy" as const
+    })
+    scheduler.schedule(attempt)
+    vi.advanceTimersByTime(100)
+    expect(attempt).toHaveBeenCalledTimes(1)
+    scheduler.unblocked()
+    vi.advanceTimersByTime(10_000)
+    expect(attempt).toHaveBeenCalledTimes(1)
   })
 })

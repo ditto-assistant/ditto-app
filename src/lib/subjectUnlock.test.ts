@@ -94,4 +94,41 @@ describe("subject unlock session", () => {
     clearSubjectUnlock()
     expect(shouldPersistQuery(query)).toBe(true)
   })
+
+  it("drops cached subject answers when unlocking directly for a different account", () => {
+    const client = new QueryClient()
+    bindSubjectUnlockQueryClient(client)
+    setSubjectUnlock(token, later(60_000), "u1")
+    client.setQueryData(["top-subjects", "u1", "", false, true], { pages: [] })
+    client.setQueryData(["threads", "u1"], [])
+
+    setSubjectUnlock("dsu_" + "c".repeat(64), later(60_000), "u2")
+    expect(
+      client.getQueryData(["top-subjects", "u1", "", false, true])
+    ).toBeUndefined()
+    expect(client.getQueryData(["threads", "u1"])).toEqual([])
+  })
+
+  it("does not immediately relock a fresh unlock minted after a long hidden period", () => {
+    vi.useFakeTimers()
+    let visibility: DocumentVisibilityState = "visible"
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    })
+
+    // Tab goes hidden while locked and stays hidden past HIDDEN_RELOCK_MS (60s).
+    visibility = "hidden"
+    document.dispatchEvent(new Event("visibilitychange"))
+    vi.advanceTimersByTime(70_000)
+
+    // User completes unlock right before the tab returns to visible.
+    expect(setSubjectUnlock(token, later(300_000), "u1")).toBe(true)
+    expect(subjectsUnlockedNow()).toBe(true)
+
+    visibility = "visible"
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(subjectsUnlockedNow()).toBe(true)
+    expect(subjectUnlockHeaderFor("u1")).toBe(token)
+  })
 })

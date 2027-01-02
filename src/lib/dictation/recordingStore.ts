@@ -67,7 +67,7 @@ export const LIVE_WINDOW_MS = 10_000
 // releases the lock when the tab goes away. Without Web Locks, quiet for
 // LIVE_WINDOW_MS is the fallback test.
 const LOCK_PREFIX = "ditto-dictation-recording:"
-const liveLocks = new Map<string, () => void>()
+const liveLocks = new Map<string, { uid: string; release: () => void }>()
 
 function lockManager(): LockManager | null {
   try {
@@ -79,16 +79,23 @@ function lockManager(): LockManager | null {
   }
 }
 
-function holdLiveLock(id: string): void {
+function holdLiveLock(id: string, uid: string): void {
   const locks = lockManager()
   if (!locks || liveLocks.has(id)) return
+  let releasedLock = false
   let release!: () => void
   const held = new Promise<void>((resolve) => {
-    release = resolve
+    release = () => {
+      releasedLock = true
+      resolve()
+    }
   })
-  liveLocks.set(id, release)
+  liveLocks.set(id, { uid, release })
   void locks
     .request(LOCK_PREFIX + id, { mode: "exclusive" }, () => {
+      // Do not mark locked if releaseLiveLock already ran before grant
+      // (TLA+ counterexample: Init -> createR1Start -> createR1Commit -> markStoppedR1 -> grantR1Lock -> commitR1MarkLocked).
+      if (releasedLock) return held
       void markLocked(id)
       return held
     })
@@ -112,7 +119,7 @@ async function markLocked(id: string): Promise<void> {
 }
 
 function releaseLiveLock(id: string): void {
-  liveLocks.get(id)?.()
+  liveLocks.get(id)?.release()
   liveLocks.delete(id)
 }
 
@@ -301,10 +308,23 @@ export async function createRecording(
     state: "recording",
   }
   try {
-    await run<void>("readwrite", (recordings) => {
+    const saved = await run<boolean>("readwrite", (recordings, _, done) => {
+      // Re-check revocation inside the transaction so sign-out cannot be raced
+      // by an in-flight createRecording
+      // (TLA+ counterexample: Init -> createR1Start -> signOutDeleteU1 -> createR1Commit).
+      if (isRevoked(uid)) {
+        done(false)
+        return
+      }
       recordings.put(record)
+      done(true)
     })
-    holdLiveLock(record.id)
+    if (!saved) return null
+    if (isRevoked(uid)) {
+      void deleteRecording(record.id)
+      return null
+    }
+    holdLiveLock(record.id, uid)
     return record.id
   } catch (err) {
     console.warn("[dictation] local recording copy unavailable", err)
@@ -322,7 +342,7 @@ export async function appendChunk(
   pcm: Int16Array,
   now: number = Date.now()
 ): Promise<boolean> {
-  if (!hasIndexedDB()) return false
+  if (!hasIndexedDB() || released.has(id)) return false
   try {
     // False when the record is gone (released or deleted elsewhere): the
     // chunk was not saved and the caller must not count on it.
@@ -332,8 +352,9 @@ export async function appendChunk(
       get.onsuccess = () => {
         const record = get.result as StoredRecording | undefined
         if (!record) return
-        if (isRevoked(record.uid)) {
-          // Signed out mid-recording: drop the record rather than extend it.
+        // Refuse writes to recordings marked released or revoked on sign-out
+        // (TLA+ counterexample: Init -> createR1Start -> createR1Commit -> markReleasedR1 -> appendChunkR1).
+        if (released.has(id) || isRevoked(record.uid)) {
           recordings.delete(id)
           deleteChunks(chunks, id)
           return
@@ -497,11 +518,15 @@ export async function listRecordings(
           // The lock answers only for a record whose tab marked it as held;
           // otherwise (lock pending, refused, or no Web Locks) a recording
           // counts as live until it has been quiet for LIVE_WINDOW_MS.
+          // Only "recording" records can be live; a stale lock snapshot taken
+          // just before markStopped must not hide an already stopped copy
+          // (TLA+ counterexample: ... -> listU1TakeLockSnapshot -> markStoppedR1 -> listU1ReadIdb).
           const lockKnown = live !== null && record.locked === true
-          const stillLive = lockKnown
-            ? live.has(record.id)
-            : record.state === "recording" &&
-              now - record.updatedAt < LIVE_WINDOW_MS
+          const stillLive =
+            record.state === "recording" &&
+            (lockKnown
+              ? live.has(record.id)
+              : now - record.updatedAt < LIVE_WINDOW_MS)
           if (stillLive) {
             // Being captured in another tab: look again later.
             const at = lockKnown
@@ -528,14 +553,27 @@ export async function listRecordings(
 export async function deleteRecordingsForUser(uid: string): Promise<void> {
   if (!uid) return
   revokedUntil.set(uid, Date.now() + REVOKE_WINDOW_MS)
+  // Release in-tab Web Locks and suppress in-flight recordings for this
+  // account immediately on sign-out
+  // (TLA+ counterexample: Init -> createR1Start -> createR1Commit -> signOutDeleteU1).
+  for (const [id, entry] of liveLocks) {
+    if (entry.uid === uid) {
+      released.add(id)
+      entry.release()
+      liveLocks.delete(id)
+    }
+  }
   if (!hasIndexedDB()) return
   try {
     await run<void>("readwrite", (recordings, chunks) => {
       const req = recordings.index(BY_UID).getAllKeys(uid)
       req.onsuccess = () => {
         for (const key of req.result) {
+          const id = String(key)
+          released.add(id)
+          releaseLiveLock(id)
           recordings.delete(key)
-          deleteChunks(chunks, String(key))
+          deleteChunks(chunks, id)
         }
       }
     })
@@ -549,7 +587,7 @@ export async function deleteRecordingsForUser(uid: string): Promise<void> {
 export function resetRecordingStoreForTests(): void {
   dbPromise = null
   released.clear()
-  for (const release of liveLocks.values()) release()
+  for (const entry of liveLocks.values()) entry.release()
   liveLocks.clear()
   revokedUntil.clear()
 }

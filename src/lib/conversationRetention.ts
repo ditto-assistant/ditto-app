@@ -96,32 +96,61 @@ export function retainNewestPages(query: Query, pageCount: number): boolean {
  * if nothing has started observing the feed again by then.
  */
 export function retainHeadsOfUnwatchedFeeds(cache: QueryCache): () => void {
-  const scheduled = new Set<Query>()
-  const timers = new Set<ReturnType<typeof setTimeout>>()
+  const timers = new Map<Query, ReturnType<typeof setTimeout>>()
+  const clearTimer = (query: Query) => {
+    const existing = timers.get(query)
+    if (existing !== undefined) {
+      clearTimeout(existing)
+      timers.delete(query)
+    }
+  }
   const unsubscribe = cache.subscribe((event) => {
     const query = event.query
     if (!isConversationFeed(query)) return
-    // A fetch in flight blocks the trim, so retry once it ends either way:
-    // a failed fetch returns the query to idle with its pages intact.
+    // Cancel pending trim when a query leaves the cache so removed queries are
+    // never mutated (TLA+ counterexample: Init -> removeObserver -> removeQueryFromCache -> fireTrimTimer).
+    if (event.type === "removed") {
+      clearTimer(query)
+      return
+    }
+    // A fetch in flight blocks the trim, so retry once it ends via success,
+    // error, or cancelQueries({ revert: true }) (which dispatches "setState"
+    // with fetchStatus === "idle")
+    // (TLA+ counterexample: Init -> startFetch -> removeObserver -> fireTrimTimer -> fetchCancelRevert).
     const settled =
       event.type === "observerRemoved" ||
       (event.type === "updated" &&
-        (event.action.type === "success" || event.action.type === "error"))
-    if (!settled || query.getObserversCount() > 0 || scheduled.has(query))
+        (event.action.type === "success" ||
+          event.action.type === "error" ||
+          (event.action.type === "setState" &&
+            query.state.fetchStatus === "idle")))
+    if (!settled || query.getObserversCount() > 0 || timers.has(query)) return
+    const currentData = query.state.data as InfiniteData<object> | undefined
+    if (
+      !currentData ||
+      !Array.isArray(currentData.pages) ||
+      currentData.pages.length <=
+        retainedHeadPages(currentData, query.queryKey[3])
+    ) {
       return
-    scheduled.add(query)
+    }
     const timer = setTimeout(() => {
-      timers.delete(timer)
-      scheduled.delete(query)
-      if (query.getObserversCount() !== 0) return
+      timers.delete(query)
+      if (
+        cache.get(query.queryHash) !== query ||
+        query.getObserversCount() !== 0
+      ) {
+        return
+      }
       const data = query.state.data as InfiniteData<object> | undefined
       retainNewestPages(query, retainedHeadPages(data, query.queryKey[3]))
     }, 0)
-    timers.add(timer)
+    timers.set(query, timer)
   })
   return () => {
     unsubscribe()
-    for (const timer of timers) clearTimeout(timer)
+    for (const timer of timers.values()) clearTimeout(timer)
+    timers.clear()
   }
 }
 
@@ -139,12 +168,16 @@ export type ReleaseAttempt = "done" | "busy"
 export function createReleaseScheduler(delayMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let blocked: (() => ReleaseAttempt) | undefined
+  let generation = 0
   const schedule = (attempt: () => ReleaseAttempt) => {
     clearTimeout(timer)
     blocked = undefined
+    const run = ++generation
     timer = setTimeout(() => {
       timer = undefined
-      if (attempt() === "busy") blocked = attempt
+      // Guard against reentrant cancel()/schedule() inside attempt()
+      // (TLA+ counterexample: Init -> scheduleReleaseA1 -> tickClock -> fireReleaseTimerReentrantCancelThenBusy).
+      if (attempt() === "busy" && run === generation) blocked = attempt
     }, delayMs)
   }
   return {
@@ -153,6 +186,7 @@ export function createReleaseScheduler(delayMs: number) {
       if (blocked && timer === undefined) schedule(blocked)
     },
     cancel: () => {
+      generation++
       clearTimeout(timer)
       timer = undefined
       blocked = undefined
