@@ -118,6 +118,11 @@ export interface VerifyDeviceCodeOptions {
   /** Ask the CLI to remember that endpoint as its default. */
   setDefault?: boolean
   inboxRecovery?: { previousAddress: string; currentAddress: string }
+  /**
+   * What the backend said the code is for, as shown to the person. The backend
+   * refuses the approval when its own record says something else.
+   */
+  confirmedIntent: DeviceCodeIntent
 }
 
 // --- Types ---
@@ -162,9 +167,12 @@ export function revokeMCPKey(
 
 export function verifyDeviceCode(
   userCode: string,
-  options: VerifyDeviceCodeOptions = {}
+  options: VerifyDeviceCodeOptions
 ): Promise<Result<{ success: boolean; message: string }>> {
-  const body: Record<string, unknown> = { user_code: userCode }
+  const body: Record<string, unknown> = {
+    user_code: userCode,
+    confirmed_intent: options.confirmedIntent,
+  }
   if (options.endpointId) {
     body.endpoint_id = options.endpointId
     body.set_default = options.setDefault === true

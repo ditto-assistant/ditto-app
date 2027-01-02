@@ -326,7 +326,12 @@ export function approveAccountLink(
   return fetchDittoAPI(
     consentAPIURL("/api/v2/mcp/device-verify", apiBaseOverride),
     z.object({ success: z.boolean() }),
-    { method: "POST", body: { user_code: userCode }, user: account }
+    {
+      method: "POST",
+      // The person ticked this account to link on the consent page.
+      body: { user_code: userCode, confirmed_intent: "mcp_link" },
+      user: account,
+    }
   )
 }
 

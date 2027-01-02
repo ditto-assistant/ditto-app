@@ -129,7 +129,11 @@ describe("DesktopDevicesPanel", () => {
     state.verify.mockResolvedValue({ ok: { success: true, message: "" } })
     render(() => <DesktopDevicesPanel />)
     fireEvent.click(await enabledButton("Link this computer"))
-    await waitFor(() => expect(state.verify).toHaveBeenCalledWith("WXYZ-2345"))
+    await waitFor(() =>
+      expect(state.verify).toHaveBeenCalledWith("WXYZ-2345", {
+        confirmedIntent: "login",
+      })
+    )
     expect(await screen.findByText("WXYZ-2345")).toBeTruthy()
     await vi.advanceTimersByTimeAsync(5_100)
     await screen.findByTestId("desktop-linked")

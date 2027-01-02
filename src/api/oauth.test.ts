@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import {
+  approveAccountLink,
   classifyRedirectOrigin,
   consentAPIURL,
   ConsentContextSchema,
@@ -771,5 +772,23 @@ describe("classifyRedirectOrigin and ConsentProfileSchema", () => {
     })
     expect(parsed.verified).toBe(true)
     expect(parsed.appTrustTier).toBe("approved")
+  })
+})
+
+describe("approveAccountLink", () => {
+  it("says it approves an account link, as the account to add", async () => {
+    mockFetchDittoAPI.mockReset()
+    mockFetchDittoAPI.mockResolvedValue({ ok: { success: true } })
+    const account = { uid: "work-uid" } as User
+
+    await approveAccountLink("WXYZ-2345", account)
+
+    const [url, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(url).toContain("/api/v2/mcp/device-verify")
+    expect(options).toEqual({
+      method: "POST",
+      body: { user_code: "WXYZ-2345", confirmed_intent: "mcp_link" },
+      user: account,
+    })
   })
 })

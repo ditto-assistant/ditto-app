@@ -180,7 +180,9 @@ export default function DesktopDevicesPanel() {
       if (!next.link) return
       // Approve as the account signed in to this window, which is the account
       // the shell will store the key under.
-      const approved = await verifyDeviceCode(next.link.userCode)
+      const approved = await verifyDeviceCode(next.link.userCode, {
+        confirmedIntent: "login",
+      })
       if (approved.err || !approved.ok) {
         setStatus(await unwrapIdentity(api.cancelLink()))
         throw new Error("approval failed")

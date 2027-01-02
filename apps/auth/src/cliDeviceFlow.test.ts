@@ -268,7 +268,11 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
       {
         method: "POST",
         path: "/api/v2/mcp/device-verify",
-        body: { user_code: "ABCD-1234", permissions: ["files:trash"] },
+        body: {
+          user_code: "ABCD-1234",
+          confirmed_intent: "login",
+          permissions: ["files:trash"],
+        },
       },
     ])
   })
@@ -287,6 +291,7 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
         path: "/api/v2/mcp/device-verify",
         body: {
           user_code: "ABCD-1234",
+          confirmed_intent: "login",
           permissions: ["files:read", "files:trash"],
         },
       },
@@ -308,6 +313,7 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
     expect(page?.device?.outcome).toBe("approved")
     expect(verifyCalls()[0].body).toEqual({
       user_code: "ABCD-1234",
+      confirmed_intent: "login",
       permissions: [],
     })
   })
@@ -315,7 +321,10 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
   it("omits the permissions field when the CLI asked for none", async () => {
     deviceContext.permissions = []
     await post("/auth/device/approve", decision)
-    expect(verifyCalls()[0].body).toEqual({ user_code: "ABCD-1234" })
+    expect(verifyCalls()[0].body).toEqual({
+      user_code: "ABCD-1234",
+      confirmed_intent: "login",
+    })
   })
 
   it("refuses a permission the CLI did not ask for before calling the backend", async () => {
