@@ -100737,6 +100737,18 @@
     "Saved workflows now open with their steps folded, while steps you are using stay open as the outline loads. Saving shows the updated workflow name right away, before the lists refresh.": {
       "hash": "0c6c0fd433321472",
       "source": "Saved workflows now open with their steps folded, while steps you are using stay open as the outline loads. Saving shows the updated workflow name right away, before the lists refresh."
+    },
+    "If loading Library files fails, retrying the listing with the keyboard now returns focus to search so you can continue browsing or refine your query.": {
+      "hash": "d508156d336a304f",
+      "source": "If loading Library files fails, retrying the listing with the keyboard now returns focus to search so you can continue browsing or refine your query."
+    },
+    "Keep your place in Library search": {
+      "hash": "d5857cc360033de0",
+      "source": "Keep your place in Library search"
+    },
+    "Return to search after retrying a file listing": {
+      "hash": "acc73c8647776336",
+      "source": "Return to search after retrying a file listing"
     }
   }
 }
