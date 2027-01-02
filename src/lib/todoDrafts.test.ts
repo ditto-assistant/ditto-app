@@ -53,6 +53,7 @@ it.each([
   '{"alice/a":{"comment":1}}',
   '{"alice/a":{"edit":{"title":"x","notes":"y"}}}',
   '{"alice/a":{"comments":{"c":"x"}}}',
+  '{"alice/a":{"comment":"Half","todo":{"graph":"main","id":"a"}}}',
   '{"alice/a":{"notAdded":[{"id":"1","todo":{}}]}}',
 ])("ignores a stored value it can't use: %s", async (stored) => {
   sessionStorage.setItem(KEY, stored)

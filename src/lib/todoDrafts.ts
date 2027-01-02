@@ -1,5 +1,6 @@
 import { createOptimistic, createRoot, createSignal } from "solid-js"
-import type { createTodo } from "@/api/todos"
+// Types only: this file is part of what the app loads first.
+import type { createTodo, Todo } from "@/api/todos"
 
 export type NotAdded = { id: string; todo: Parameters<typeof createTodo>[0] }
 
@@ -30,7 +31,13 @@ export type TodoDraft = {
   }
   /** Open edits of posted comments, by comment ID. */
   comments?: Record<string, { text: string; original: string }>
+  /** The to-do the text is for, to show it with if that is deleted (DITTO-5432). */
+  todo?: DraftTodo
 }
+export type DraftTodo = Pick<
+  Todo,
+  "id" | "key" | "title" | "status" | "priority" | "position"
+> & { graph: string }
 type Drafts = Readonly<Record<string, TodoDraft>>
 
 const STORAGE_KEY = "ditto:todo-drafts:v1"
@@ -65,7 +72,12 @@ const isDraft = (value: unknown): value is TodoDraft =>
     (isRecord(value.comments) &&
       Object.values(value.comments).every((edit) =>
         hasText(edit, "text", "original")
-      )))
+      ))) &&
+  (value.todo === undefined ||
+    (hasText(value.todo, "graph", "id", "key", "title", "status") &&
+      isRecord(value.todo) &&
+      typeof value.todo.priority === "number" &&
+      typeof value.todo.position === "number"))
 
 function read(): Drafts {
   try {
@@ -124,8 +136,63 @@ function compact(draft: TodoDraft): TodoDraft | undefined {
       ? { comments: draft.comments }
       : {}),
   }
-  return Object.keys(next).length ? next : undefined
+  if (!Object.keys(next).length) return undefined
+  return draft.todo ? { ...next, todo: draft.todo } : next
 }
+
+/** The to-dos on the page, by draft key. */
+let listed: ReadonlyMap<string, DraftTodo> = new Map()
+
+/** Called with each list that loads, so a draft knows which to-do it is for. */
+export function rememberTodos(
+  uid: string | undefined,
+  todos: readonly DraftTodo[]
+) {
+  listed = new Map(todos.map((todo) => [draftKey(uid, todo.id), todo]))
+  // Text typed earlier goes by the to-do's newest title and column.
+  for (const todo of todos) {
+    const kept = newest[draftKey(uid, todo.id)]
+    if (kept && JSON.stringify(kept.todo) !== JSON.stringify(todo))
+      updateTodoDraft(uid, todo.id, (draft) => ({ ...draft }))
+  }
+}
+
+type UnsentText = {
+  kind: "title" | "notes" | "comment" | "commentEdit" | "link"
+  text: string
+}
+
+/** The words that would be lost with this draft. */
+export function unsentTexts(draft: TodoDraft): UnsentText[] {
+  const { edit, comment, comments = {}, link } = draft
+  const texts: UnsentText[] = []
+  const keep = (kind: UnsentText["kind"], text = "") => {
+    if (text.trim()) texts.push({ kind, text })
+  }
+  if (edit && edit.title !== edit.base.title) keep("title", edit.title)
+  if (edit && edit.notes !== edit.base.notes) keep("notes", edit.notes)
+  keep("link", link)
+  for (const { text, original } of Object.values(comments))
+    if (text !== original) keep("commentEdit", text)
+  keep("comment", comment)
+  return texts
+}
+
+/**
+ * Reactive: this Space's to-dos that have unsent text. Settled, not the
+ * optimistic copy: it is read in memos, which that one breaks (DITTO-5374).
+ */
+export const todosWithUnsentText = (
+  uid: string | undefined,
+  graph: string
+): DraftTodo[] =>
+  Object.entries(settled()).flatMap(([key, draft]) =>
+    draft.todo?.graph === graph &&
+    key === draftKey(uid, draft.todo.id) &&
+    unsentTexts(draft).length
+      ? [draft.todo]
+      : []
+  )
 
 /** Reactive, to show. `id` is a to-do's ID, or names a board's own box. */
 export const todoDraft = (uid: string | undefined, id: string): TodoDraft =>
@@ -147,7 +214,7 @@ export function updateTodoDraft(
     const { [key]: before = NONE, ...rest } = current
     const after = change(before)
     if (after === before) return current
-    const kept = compact(after)
+    const kept = compact({ ...after, todo: listed.get(key) ?? before.todo })
     const next = kept ? { ...rest, [key]: kept } : rest
     write(next)
     return next

@@ -22132,6 +22132,7 @@
   "This template isn't available to use right now.": "Ce modèle n’est pas disponible pour le moment.",
   "This time has passed. Pick a later one to run it again.": "Cette heure est passée. Choisissez-en une plus tardive pour le relancer.",
   "This to-do changed. Copy your edits before reopening it.": "Cette tâche a changé. Copiez vos modifications avant de la rouvrir.",
+  "This to-do was deleted. Copy your unsent text before dismissing it.": "Cette tâche a été supprimée. Copiez votre texte non envoyé avant de l’ignorer.",
   "This to-do has as many links as it can hold. Remove one to add another.": "Cette tâche contient déjà le nombre maximal de liens. Supprimez-en un pour en ajouter un autre.",
   "This tool couldn't be checked, so this request is closed. Nothing was run.": "Cet outil n’a pas pu être vérifié, cette demande est donc fermée. Rien n’a été exécuté.",
   "This tool has changed since the card appeared. Nothing was run. Please check it again.": "Cet outil a changé depuis l’apparition de la carte. Rien n’a été exécuté. Vérifiez-le à nouveau.",

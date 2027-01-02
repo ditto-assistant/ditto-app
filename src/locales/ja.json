@@ -22132,6 +22132,7 @@
   "This template isn't available to use right now.": "このテンプレートは現在利用できません。",
   "This time has passed. Pick a later one to run it again.": "この日時は過ぎています。もう一度実行するには、後の日時を選択してください。",
   "This to-do changed. Copy your edits before reopening it.": "このToDoは変更されました。再度開く前に編集内容をコピーしてください。",
+  "This to-do was deleted. Copy your unsent text before dismissing it.": "このToDoは削除されました。閉じる前に、未送信のテキストをコピーしてください。",
   "This to-do has as many links as it can hold. Remove one to add another.": "このToDoのリンク数は上限に達しています。追加するには、1つ削除してください。",
   "This tool couldn't be checked, so this request is closed. Nothing was run.": "このツールを確認できなかったため、このリクエストは終了しました。何も実行されていません。",
   "This tool has changed since the card appeared. Nothing was run. Please check it again.": "カードの表示後に、このツールが変更されました。何も実行されていません。もう一度確認してください。",

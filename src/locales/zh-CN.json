@@ -22132,6 +22132,7 @@
   "This template isn't available to use right now.": "此模板目前无法使用。",
   "This time has passed. Pick a later one to run it again.": "该时间已过。请选择更晚的时间以再次运行。",
   "This to-do changed. Copy your edits before reopening it.": "此待办事项已更改。重新打开前请复制你的编辑内容。",
+  "This to-do was deleted. Copy your unsent text before dismissing it.": "此待办事项已被删除。关闭前请复制未发送的文本。",
   "This to-do has as many links as it can hold. Remove one to add another.": "此待办事项的链接数已达上限。请移除一个再添加。",
   "This tool couldn't be checked, so this request is closed. Nothing was run.": "无法检查此工具，因此该请求已关闭。未执行任何操作。",
   "This tool has changed since the card appeared. Nothing was run. Please check it again.": "自卡片出现以来，此工具已发生变化。未执行任何操作。请重新检查。",
