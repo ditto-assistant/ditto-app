@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -18,6 +18,7 @@ const B = 1_000_000_000
 
 const mocks = vi.hoisted(() => ({
   flag: true,
+  retryState: undefined as undefined | (() => string),
   data: undefined as unknown,
   isError: false,
   refetch: vi.fn(),
@@ -25,18 +26,18 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.flag,
+  useFeature: () => () => mocks.flag && mocks.retryState?.() !== "flag-off",
 }))
 
 vi.mock("@/hooks/useReferrals", () => ({
   useReferrals: () => ({
     query: {
       get isError() {
-        return mocks.isError
+        return mocks.retryState ? mocks.retryState() === "error" : mocks.isError
       },
       refetch: mocks.refetch,
     },
-    data: () => mocks.data,
+    data: () => (mocks.retryState?.() === "pending" ? undefined : mocks.data),
   }),
 }))
 
@@ -106,6 +107,7 @@ const renderTab = () =>
   ))
 
 beforeEach(() => {
+  mocks.retryState = undefined
   mocks.flag = true
   mocks.data = programme()
   mocks.isError = false
@@ -147,6 +149,46 @@ describe("ReferralsTabContent", () => {
     flush()
     expect(mocks.refetch).toHaveBeenCalled()
   })
+
+  it.each(["success", "error", "flag-off", "disabled", "pointer", "moved"])(
+    "handles referral retry focus on %s",
+    async (scenario) => {
+      const [state, setState] = createSignal("error")
+      mocks.retryState = state
+      mocks.data = undefined
+      mocks.refetch.mockImplementationOnce(() => setState("pending"))
+      render(() => (
+        <TranslationProvider translations={{}}>
+          <button>Elsewhere</button>
+          <ReferralsTabContent />
+        </TranslationProvider>
+      ))
+      const retry = screen.getByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(
+        await screen.findByText("Loading your referrals…")
+      ).toBeInTheDocument()
+      const elsewhere = screen.getByRole("button", { name: "Elsewhere" })
+      if (scenario === "moved") elsewhere.focus()
+      if (scenario !== "error" && scenario !== "flag-off")
+        mocks.data = programme({ enabled: scenario !== "disabled" })
+      setState(scenario)
+      flush()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      const target =
+        scenario === "error"
+          ? screen.getByRole("button", { name: "Try again" })
+          : scenario === "disabled" || scenario === "flag-off"
+            ? screen.getByText("Referrals aren't enabled for your account yet")
+            : screen.getByTestId("referral-link")
+      if (scenario === "moved") expect(elsewhere).toHaveFocus()
+      else if (scenario === "pointer") expect(target).not.toHaveFocus()
+      else expect(target).toHaveFocus()
+    }
+  )
 
   it("shows versioned subscriber rewards and keeps historical plan rewards", () => {
     const historical = programme().rewards
