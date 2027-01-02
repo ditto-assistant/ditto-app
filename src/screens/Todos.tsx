@@ -74,6 +74,7 @@ import { todoLinkRefusal } from "@/lib/errors"
 import { typedLinkHref } from "@/components/artifacts/typedLinkHref"
 import { pastedList } from "@/lib/pastedList"
 import { queryData } from "@/lib/queryData"
+import { createPressGuard } from "@/lib/pressGuard"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { shortenText } from "@/lib/shortenText"
 import { toast } from "@/lib/toast"
@@ -1288,6 +1289,7 @@ function LinkChip(props: {
   link: TodoLink
   label: string
   writable: boolean
+  removing: boolean
   onRemove: () => void
 }) {
   const t = useT()
@@ -1300,7 +1302,10 @@ function LinkChip(props: {
           href={safeLinkHref(props.link.url)}
           target="_blank"
           rel="noopener noreferrer"
-          class="min-w-0 wrap-anywhere rounded-md px-1 py-2 hover:bg-muted focus-visible:ring-2"
+          class={cn(
+            "min-w-0 wrap-anywhere rounded-md px-1 py-2 hover:bg-muted focus-visible:ring-2",
+            props.removing && "opacity-50"
+          )}
           data-testid="todo-link"
           data-provider={props.link.provider}
         >
@@ -1316,6 +1321,7 @@ function LinkChip(props: {
           label={t(msg("Remove link {{label}}"), {
             label: props.label,
           })}
+          busy={props.removing}
           onClick={props.onRemove}
         />
       </Show>
@@ -1489,11 +1495,15 @@ function TodoCard(props: {
       holdFocus(() => pressed)
     }
   }
+  const unlinks = createPressGuard()
   const unlink = async (linkId: string) => {
+    if (!unlinks.take(linkId)) return
     try {
       await removeLink.mutate({ id: props.item.id, linkId })
     } catch {
       return // notifyError in the hook shows the reason.
+    } finally {
+      unlinks.release(linkId)
     }
     holdFocus(() => linkAction)
   }
@@ -1686,6 +1696,7 @@ function TodoCard(props: {
                         link={link()}
                         label={labels().get(link().id) ?? link().url}
                         writable={props.writable}
+                        removing={unlinks.held(link().id)}
                         onRemove={() => void unlink(link().id)}
                       />
                     )}
