@@ -735,6 +735,40 @@ describe("AuthProvider signOut", () => {
     })
   })
 
+  it("clears a stored API endpoint on sign out where it may not be selected", async () => {
+    vi.stubGlobal("location", {
+      hostname: "v2.heyditto.ai",
+      host: "v2.heyditto.ai",
+      origin: "https://v2.heyditto.ai",
+      protocol: "https:",
+      href: "https://v2.heyditto.ai/",
+      pathname: "/",
+      search: "",
+      hash: "",
+    })
+    try {
+      localStorage.setItem("hasSeenTOS", "true")
+      localStorage.setItem(
+        DEV_API_BASE_LOCAL_STORAGE_KEY,
+        "https://be-1-api.heyditto.ai"
+      )
+      render(() => (
+        <AuthProvider>
+          <SignOutButton />
+        </AuthProvider>
+      ))
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+
+      await waitFor(() => {
+        expect(localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)).toBeNull()
+      })
+      expect(localStorage.getItem("hasSeenTOS")).toBe("true")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("declares the signed-in account to the desktop shell and clears its link on sign out", async () => {
     const identity = {
       setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),

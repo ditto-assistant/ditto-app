@@ -125,15 +125,22 @@ export function isBuildAPIBasePinned(
   return getBuildAPIBaseURL(mode, buildBackendAlias) !== null
 }
 
-// The hosts customers use. The live build is unpinned so that QA can point
-// staging-app.heyditto.ai at a preview backend with `?apiBase=`, and the same
-// build is served on these hosts. Here the override is off: a link must not
-// be able to send a signed-in customer's requests, and the sign-in token they
-// carry, to another backend, or leave the app stuck on one (DITTO-4371).
-const PRODUCTION_APP_HOSTNAMES: ReadonlySet<string> = new Set([
-  "app.heyditto.ai",
-  "assistant.heyditto.ai",
+// The only hosts where `?apiBase=` works. The live build is unpinned so that QA
+// can point staging-app.heyditto.ai at a preview backend, and the same build is
+// served on every host customers use. A link there must not be able to send a
+// signed-in customer's requests, and the sign-in token they carry, to another
+// backend, or leave the app stuck on one (DITTO-4371). So a host that is not
+// listed here, such as a new alias or the desktop and mobile shells, has the
+// override off.
+const STAGING_APP_HOSTNAMES: ReadonlySet<string> = new Set([
+  "staging-app.heyditto.ai",
+  "staging-assistant.heyditto.ai",
+  "ditto-app-dev.web.app",
+  "ditto-app-dev.firebaseapp.com",
 ])
+// Firebase preview channels: <site>--<channel>.web.app.
+const PREVIEW_CHANNEL_PATTERN =
+  /^(?:ditto-app-dev|ditto-v2)--[a-z0-9-]+\.web\.app$/
 
 function currentHostname() {
   return typeof window === "undefined" ? "" : window.location.hostname
@@ -142,10 +149,16 @@ function currentHostname() {
 export function isDevAPIBaseSelectionEnabled(
   mode = MODE,
   buildBackendAlias = BUILD_BACKEND_ALIAS,
-  hostname = currentHostname()
+  hostname = currentHostname(),
+  isViteDevServer = IS_VITE_DEV_SERVER
 ) {
-  if (PRODUCTION_APP_HOSTNAMES.has(hostname.toLowerCase())) return false
-  return !isBuildAPIBasePinned(mode, buildBackendAlias)
+  if (isBuildAPIBasePinned(mode, buildBackendAlias)) return false
+  const host = hostname.toLowerCase()
+  return (
+    STAGING_APP_HOSTNAMES.has(host) ||
+    PREVIEW_CHANNEL_PATTERN.test(host) ||
+    (mode !== "production" && isViteDevServer && isLocalDevHostname(host))
+  )
 }
 
 // Whether the Dev settings tab (which shows / lets you switch the backend the
@@ -237,6 +250,17 @@ function isLoopbackHostname(hostname: string) {
   )
 }
 
+/** This computer, or its address on the local network, as a phone opens it. */
+function isLocalDevHostname(hostname: string) {
+  return (
+    isLoopbackHostname(hostname) ||
+    hostname.endsWith(".local") ||
+    /^(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2,3}$/.test(
+      hostname
+    )
+  )
+}
+
 /**
  * The API base a link may name for one page (the OAuth consent page's
  * `_api_base`): in production builds only the production API origin
@@ -302,9 +326,17 @@ export function readDevAPIBaseURLFromSearch(search: string) {
 }
 
 export function hydrateDevAPIBaseURLFromQuery(hostname = currentHostname()) {
-  if (!isDevAPIBaseSelectionEnabled(MODE, BUILD_BACKEND_ALIAS, hostname))
-    return null
   if (typeof window === "undefined") return null
+  if (!isDevAPIBaseSelectionEnabled(MODE, BUILD_BACKEND_ALIAS, hostname)) {
+    // An earlier version may have stored an override here. Nothing in the app
+    // could clear it.
+    try {
+      clearConfiguredDevAPIBaseURL()
+    } catch {
+      // localStorage may be blocked; the override is ignored either way.
+    }
+    return null
+  }
 
   const selected = readDevAPIBaseURLFromSearch(window.location.search)
   if (!selected) return null

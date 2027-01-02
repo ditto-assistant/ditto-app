@@ -66,7 +66,10 @@ import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "../lib/authStorageKeys"
-import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
+import {
+  DEV_API_BASE_LOCAL_STORAGE_KEY,
+  isDevAPIBaseSelectionEnabled,
+} from "../lib/apiBase"
 import { unregisterNativeNotificationDevice } from "@/api/nativeNotifications"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches, queryClient } from "../lib/queryClient"
@@ -128,7 +131,6 @@ type AuthContextType = {
 const AuthContext = createContext<AuthContextType | null>(null)
 const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
   "hasSeenTOS",
-  DEV_API_BASE_LOCAL_STORAGE_KEY,
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 ]
@@ -136,6 +138,8 @@ const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
 function shouldPreserveLogoutStorageKey(key: string) {
   return (
     LOGOUT_STORAGE_KEYS_TO_PRESERVE.includes(key) ||
+    (key === DEV_API_BASE_LOCAL_STORAGE_KEY &&
+      isDevAPIBaseSelectionEnabled()) ||
     key.startsWith("firebase:") ||
     key.startsWith("ditto.auth.")
   )

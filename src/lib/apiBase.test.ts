@@ -21,6 +21,8 @@ import {
   trustedLinkAPIBaseURL,
 } from "./apiBase"
 
+const STAGING = "staging-app.heyditto.ai"
+
 describe("apiBase", () => {
   it("enumerates the surviving QA lane followed by production", () => {
     expect(STAGING_LANE_COUNT).toBe(1)
@@ -65,11 +67,15 @@ describe("apiBase", () => {
   it("enables the selector unless the build backend is pinned", () => {
     expect(isDevAPIBaseSelectionEnabled("staging")).toBe(true)
     expect(isDevAPIBaseSelectionEnabled("development")).toBe(true)
-    expect(isDevAPIBaseSelectionEnabled("production")).toBe(true)
+    expect(isDevAPIBaseSelectionEnabled("production", undefined, STAGING)).toBe(
+      true
+    )
     expect(isDevAPIBaseSelectionEnabled("simulator")).toBe(true)
     expect(isDevAPIBaseSelectionEnabled("staging", "staging-1")).toBe(false)
     expect(isDevAPIBaseSelectionEnabled("production", "prod")).toBe(false)
-    expect(isDevAPIBaseSelectionEnabled("production", "staging-1")).toBe(true)
+    expect(
+      isDevAPIBaseSelectionEnabled("production", "staging-1", STAGING)
+    ).toBe(true)
   })
 
   it("shows the Dev settings tab in every non-production context, including pinned staging previews", () => {
@@ -341,9 +347,15 @@ describe("backend-only preview hosts (be-N)", () => {
   it("is honoured by unpinned production and staging builds (staging-app)", () => {
     // staging-app.heyditto.ai serves an unpinned build, so the override wins
     // there; a build pinned with VITE_DITTO_BACKEND_ALIAS would ignore it.
-    expect(isDevAPIBaseSelectionEnabled("production")).toBe(true)
-    expect(isDevAPIBaseSelectionEnabled("staging")).toBe(true)
-    expect(isDevAPIBaseSelectionEnabled("staging", "staging-1")).toBe(false)
+    expect(isDevAPIBaseSelectionEnabled("production", undefined, STAGING)).toBe(
+      true
+    )
+    expect(isDevAPIBaseSelectionEnabled("staging", undefined, STAGING)).toBe(
+      true
+    )
+    expect(isDevAPIBaseSelectionEnabled("staging", "staging-1", STAGING)).toBe(
+      false
+    )
     // A be-N host can only be reached through the override, never compiled in
     // as a production build alias.
     expect(getBuildAPIBaseURL("production", url)).toBeNull()
@@ -467,13 +479,21 @@ describe("link-supplied API bases", () => {
 describe("apiBase on the production app hosts", () => {
   const preview = "https://be-2443-api.heyditto.ai"
   const production = "app.heyditto.ai"
-  const staging = "staging-app.heyditto.ai"
+  const staging = STAGING
 
-  it("turns the backend override off there and nowhere else", () => {
+  it("turns the backend override off on every host that is not for testing", () => {
     for (const host of [
       production,
       "assistant.heyditto.ai",
       "APP.heyditto.ai",
+      "v2.heyditto.ai",
+      "ditto-v2.web.app",
+      "app.heyditto.ai.evil.test",
+      "staging-app.heyditto.ai.evil.test",
+      "ditto-app-dev--pr1.evil.web.app",
+      // ditto-desktop://app
+      "app",
+      "",
     ]) {
       expect(isDevAPIBaseSelectionEnabled("production", undefined, host)).toBe(
         false
@@ -482,12 +502,57 @@ describe("apiBase on the production app hosts", () => {
         false
       )
     }
-    for (const host of [staging, "localhost", "app.heyditto.ai.evil.test"]) {
+    for (const host of [
+      staging,
+      "staging-assistant.heyditto.ai",
+      "ditto-app-dev.web.app",
+      "ditto-app-dev--pr12-fix-a1b2c3.web.app",
+    ]) {
       expect(isDevAPIBaseSelectionEnabled("production", undefined, host)).toBe(
         true
       )
     }
   })
+
+  it("allows this computer only on a dev server, never in a packaged app", () => {
+    for (const host of [
+      "localhost",
+      "127.0.0.1",
+      "[::1]",
+      "192.168.1.20",
+      "10.0.0.5",
+      "172.16.4.9",
+      "studio.local",
+    ]) {
+      const enabled = (mode: string, isViteDevServer: boolean) =>
+        isDevAPIBaseSelectionEnabled(mode, undefined, host, isViteDevServer)
+      expect(enabled("development", true)).toBe(true)
+      // Capacitor serves the released app from localhost.
+      expect(enabled("capacitor", false)).toBe(false)
+      expect(enabled("production", false)).toBe(false)
+      expect(enabled("production", true)).toBe(false)
+    }
+    for (const host of ["8.8.8.8", "172.32.0.1", "10.evil.test", "app"])
+      expect(
+        isDevAPIBaseSelectionEnabled("development", undefined, host, true)
+      ).toBe(false)
+  })
+
+  it.each([production, "v2.heyditto.ai", "app"])(
+    "deletes an override an earlier version stored on %s",
+    (host) => {
+      window.localStorage.setItem(DEV_API_BASE_LOCAL_STORAGE_KEY, preview)
+      try {
+        expect(hydrateDevAPIBaseURLFromQuery(host)).toBeNull()
+        expect(
+          window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+        ).toBeNull()
+        expect(getAPIBaseURL(host)).toBe(getDefaultAPIBaseURL())
+      } finally {
+        window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+      }
+    }
+  )
 
   it("ignores ?apiBase= and stores nothing", () => {
     window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)

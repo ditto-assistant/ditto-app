@@ -261,6 +261,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ inputs.signed && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ inputs.signed && secrets.APPLE_API_ISSUER || '' }}
           VITE_APP_VERSION: ${{ steps.version.outputs.version }}
+          VITE_DITTO_BACKEND_ALIAS: production
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
@@ -639,6 +640,7 @@ jobs:
           WIN_AZURE_SIGNING_CERT_PROFILE: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_CERT_PROFILE || '' }}
           WIN_AZURE_USE_CLI: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' && 'true' || 'false' }}
           VITE_APP_VERSION: ${{ steps.version.outputs.version }}
+          VITE_DITTO_BACKEND_ALIAS: production
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
