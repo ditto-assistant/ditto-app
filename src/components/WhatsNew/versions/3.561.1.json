@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See the full account email",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reveal complete connection account details",
+          "description": "When you reveal a connected account’s email, the full address is now shown instead of a shortened version."
+        }
+      ]
+    }
+  ]
+}
