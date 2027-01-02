@@ -712,6 +712,22 @@ export function useSetRecipeArchived() {
             : updated
         )
       }
+      // A list with archived workflows that was read before this one was made
+      // doesn't have it. The list beside it, for the same space, does.
+      if (archivedAt)
+        for (const [key, list] of queryClient.getQueriesData<{
+          recipes: Recipe[]
+        }>({ queryKey: ["recipes"] })) {
+          const row = list?.recipes.find((item) => item.id === vars.id)
+          if (!row || key[3] === "archived") continue
+          queryClient.setQueryData<{ recipes: Recipe[] }>(
+            [...key, "archived"],
+            (prev) =>
+              prev && !prev.recipes.some((item) => item.id === vars.id)
+                ? { ...prev, recipes: [...prev.recipes, row] }
+                : prev
+          )
+        }
       // `updatedAt` is left for the re-read: it would move the row.
       queryClient.setQueriesData<{ recipes: Recipe[] }>(
         { queryKey: ["recipes"] },

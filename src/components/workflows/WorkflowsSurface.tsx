@@ -236,21 +236,42 @@ const WorkflowsSurface: Component = () => {
       : activeRecipesData()
   )
   const approvalsData = retainedSpace(approvalsInbox.query)
-  // "Show archived" is ticked and its list isn't here. The rows below are then
-  // only the active ones, which looks like nothing is archived.
-  const archivedMissing = () =>
-    showArchived() && archivedRecipesData() === undefined
+  // "Show archived" is ticked and its list hasn't answered since. The rows
+  // below may then leave out archived ones: there is no list yet, or the copy
+  // the browser kept is older than the last workflow archived.
+  const [archivedChecked, setArchivedChecked] = createSignal(false)
   // Kept while it is asked for again, so the message and its Retry stay put.
   const [archivedFailed, setArchivedFailed] = createSignal(false)
+  const archivedLoading = () =>
+    showArchived() &&
+    !archivedChecked() &&
+    !archivedFailed() &&
+    (archivedRecipesData() === undefined || archivedRecipesQ.isFetching)
   let archivedToggle: HTMLInputElement | undefined
   let retriedArchived = false
   createEffect(
-    () => ({ missing: archivedMissing(), error: archivedRecipesQ.isError }),
-    ({ missing, error }) => {
-      if (missing) {
-        if (error) setArchivedFailed(true)
-        return
+    () => ({
+      shown: showArchived(),
+      missing: archivedRecipesData() === undefined,
+      fetching: archivedRecipesQ.isFetching,
+      stale: archivedRecipesQ.isStale,
+      error: archivedRecipesQ.isError,
+      checked: archivedChecked(),
+    }),
+    ({ shown, missing, fetching, stale, error, checked }) => {
+      if (shown && missing) setArchivedChecked(false)
+      // A later poll that fails says nothing: the list was right when opened.
+      const settled = !shown || (checked && !missing)
+      if (!settled) {
+        if (fetching) return
+        if (error) {
+          setArchivedFailed(true)
+          return
+        }
+        // Stale and not fetching yet: the read is about to start.
+        if (missing || stale) return
       }
+      setArchivedChecked(shown)
       setArchivedFailed(false)
       // The message goes, and the Retry that was pressed with it.
       if (retriedArchived) holdFocus(() => archivedToggle)
@@ -1669,9 +1690,7 @@ const WorkflowsSurface: Component = () => {
                             <label class="relative flex min-h-11 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground md:min-h-8">
                               {/* Beside the box, in space of its own: nothing
                                   moves as it comes and goes. */}
-                              <Show
-                                when={archivedMissing() && !archivedFailed()}
-                              >
+                              <Show when={archivedLoading()}>
                                 <Loader2
                                   size={12}
                                   aria-hidden="true"
@@ -1693,9 +1712,7 @@ const WorkflowsSurface: Component = () => {
                             </label>
                             <Show when={showArchived()}>
                               <span role="status" class="sr-only">
-                                <Show
-                                  when={archivedMissing() && !archivedFailed()}
-                                >
+                                <Show when={archivedLoading()}>
                                   <T>Loading archived workflows…</T>
                                 </Show>
                               </span>
