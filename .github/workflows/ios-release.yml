@@ -116,6 +116,7 @@ jobs:
       - name: Install dependencies and build web assets
         env:
           VITE_APP_VERSION: ${{ needs.gate.outputs.version }}
+          VITE_DITTO_BACKEND_ALIAS: production
         run: |
           bun install --frozen-lockfile
           bun run cap:check

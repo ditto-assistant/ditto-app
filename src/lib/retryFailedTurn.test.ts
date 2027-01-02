@@ -38,6 +38,7 @@ function retry(event: ChatSocketEvent, queryClient = new QueryClient()) {
       queryClient,
       conversation: { restartCommandMessage },
       topic: "thread:user\x00agent-1",
+      uid: "user",
       agentID: "agent-1",
       sessionID: "agent-1",
       graphID: "",
@@ -53,12 +54,14 @@ describe("retryFailedTurn", () => {
 
   it("resets the turn's row, retries it, and caches the queued row", async () => {
     const queryClient = new QueryClient()
-    const key = chatQueueKey("", "agent-1")
+    const key = chatQueueKey("user", "", "agent-1")
     queryClient.setQueryData(
       key,
       applyQueueMessageEvent(undefined, "agent-1", row())
     )
-    expect(isTurnStillFailed(queryClient, row(), "", "agent-1")).toBe(true)
+    const stillFailed = (uid: string) =>
+      isTurnStillFailed(queryClient, row(), uid, "", "agent-1")
+    expect(stillFailed("user")).toBe(true)
 
     transport.retry.mockResolvedValue({ event: row({ status: "queued" }) })
     const { restartCommandMessage, done } = retry(row(), queryClient)
@@ -73,13 +76,15 @@ describe("retryFailedTurn", () => {
     expect(transport.retry).toHaveBeenCalledWith(
       expect.objectContaining({ messageID: "msg-1", agentID: "agent-1" })
     )
-    expect(isTurnStillFailed(queryClient, row(), "", "agent-1")).toBe(false)
+    expect(stillFailed("user")).toBe(false)
+    // Another account's queue is unknown, not this one's.
+    expect(stillFailed("someone-else")).toBe(true)
   })
 
   it("treats an uncached queue as still failed", () => {
-    expect(isTurnStillFailed(new QueryClient(), row(), "", "agent-1")).toBe(
-      true
-    )
+    expect(
+      isTurnStillFailed(new QueryClient(), row(), "user", "", "agent-1")
+    ).toBe(true)
   })
 
   it("reports a repeat only for a later failure of the same turn", async () => {

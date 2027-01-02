@@ -223,8 +223,14 @@ describe("ChatSocketProvider composer_single_send_guard stream.start adoption", 
     } as ChatSocketEvent)
 
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["chatQueue", "app_eng_owner", "eng-thread"],
+      queryKey: ["chatQueue", "user-guard-1", "app_eng_owner", "eng-thread"],
       exact: true,
     })
+    expect(
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["chatQueue"] })
+        .map((query) => query.queryKey)
+    ).toEqual([["chatQueue", "user-guard-1", "app_eng_owner", "eng-thread"]])
   })
 })

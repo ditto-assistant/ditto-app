@@ -58,6 +58,22 @@ test("Code Mode browser client routes calls through driver, blocks approval smug
   );
 });
 
+test("Code Mode browser client asks for takeover without using the person's input tool", async () => {
+  const calls = [];
+  const client = createBrowserCodeModeClient({
+    driver: {
+      async call(toolName, args) {
+        calls.push({ toolName, args });
+        return { ok: true };
+      },
+    },
+  });
+  await client.requestTakeover("captcha", { targetId: "t1" });
+  assert.deepEqual(calls, [
+    { toolName: "computer_browser", args: { action: "takeover", reason: "captcha", targetId: "t1" } },
+  ]);
+});
+
 test("Code Mode browser client stops immediately when AbortSignal is aborted", async () => {
   const ac = new AbortController();
   ac.abort();

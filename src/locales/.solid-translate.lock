@@ -66154,6 +66154,14 @@
       "source": "Couldn't start live view.",
       "hash": "6639e3faec7d372a"
     },
+    "This page is only shown on your computer": {
+      "source": "This page is only shown on your computer",
+      "hash": "9a5269eb1f140aad"
+    },
+    "It's a private browser page, or it includes a site you blocked. Live view continues when you open another page.": {
+      "source": "It's a private browser page, or it includes a site you blocked. Live view continues when you open another page.",
+      "hash": "42d9a97899043683"
+    },
     "Couldn't start the unlock session. Check your device clock and try again.": {
       "source": "Couldn't start the unlock session. Check your device clock and try again.",
       "hash": "830530506cbcbf93"

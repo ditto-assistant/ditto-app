@@ -350,3 +350,48 @@ test("physical pulses override synthetic suppression and pause once", () => {
   assert.equal(manager.controlState, "paused")
   assert.equal(frames.filter((f) => f.type === "control.local_input").length, 1)
 })
+
+test("ComputerLiveStreamManager says once that a protected page is open and resumes after it", async () => {
+  const sent = []
+  const blocked = { protected: true }
+  const frame = { data: "aGk=", width: 10, height: 10 }
+  const captures = [blocked, blocked, blocked, blocked, frame, blocked]
+  const mgr = new ComputerLiveStreamManager({ hostId: "host", send: (msg) => sent.push(msg) })
+  mgr.registerSource("browser", {
+    checkPermission: async () => ({ granted: true }),
+    capture: async () => captures.shift(),
+  })
+  await mgr.startStream({ streamId: "stream", source: "browser" })
+  const state = mgr.streams.get("stream")
+  for (let tick = 0; tick < 6; tick++) {
+    clearTimeout(state.timer)
+    await mgr.captureTick(state)
+  }
+  assert.equal(mgr.streams.has("stream"), true, "the stream must survive a protected page")
+  mgr.stopStream("stream")
+  assert.deepEqual(
+    sent.map(({ type, status }) => [type, status]),
+    // "permissions_needed" would end the viewer and report Screen Recording as lost.
+    [
+      ["live.status", "streaming"],
+      ["live.status", "protected"],
+      ["live.frame", undefined],
+      ["live.status", "protected"],
+    ],
+  )
+})
+
+test("turning browser control off stops the browser stream without reporting lost permissions", async () => {
+  const sent = []
+  const mgr = new ComputerLiveStreamManager({ hostId: "host", send: (msg) => sent.push(msg) })
+  mgr.registerSource("browser", {
+    checkPermission: async () => ({ granted: false, code: "browser_control_disabled", message: "Off." }),
+    capture: async () => null,
+  })
+  await mgr.startStream({ streamId: "stream", source: "browser" })
+  assert.deepEqual(
+    sent.map(({ status, code }) => [status, code]),
+    [["stopped", "browser_control_disabled"]],
+  )
+  assert.equal(mgr.streams.has("stream"), false)
+})

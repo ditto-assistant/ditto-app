@@ -1219,7 +1219,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         const isActiveThread =
           sessionID === activeSessionID && graphID === activeGraph().kgID
         const queueState = queryClient?.getQueryData<ChatQueueState>(
-          chatQueueKey(graphID, sessionID)
+          chatQueueKey(user()?.uid ?? "", graphID, sessionID)
         )
         if (!queueState && !isActiveThread) return true
         return (queueState?.items ?? []).some(

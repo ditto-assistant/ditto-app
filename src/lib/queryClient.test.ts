@@ -359,6 +359,43 @@ describe("persistOptions", () => {
     }
   })
 
+  it("never persists chat queues", async () => {
+    const { shouldPersistQuery } = await freshImport()
+    const { QueryClient } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    const queryKey = ["chatQueue", "user-a", "", "main"]
+    client.setQueryData(queryKey, { items: [{ content: "private prompt" }] })
+    expect(shouldPersistQuery(client.getQueryCache().find({ queryKey })!)).toBe(
+      false
+    )
+    client.clear()
+  })
+
+  it("forgets one account's queries and keeps the other's", async () => {
+    const { forgetAccountQueries, persister, queryClient } = await freshImport()
+    const keys = [
+      ["chatQueue", "user-a", "", "main"],
+      ["sessions", "", "user-a"],
+      ["agents", { uid: "user-a" }],
+      ["chatQueue", "user-b", "", "main"],
+      ["models"],
+    ]
+    for (const key of keys) queryClient.setQueryData(key, {})
+    forgetAccountQueries("")
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(5)
+    const saved = vi.spyOn(persister, "removeClient")
+    forgetAccountQueries("user-a")
+    // The app may close before the next throttled save.
+    expect(saved).toHaveBeenCalledOnce()
+    expect(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryKey)
+    ).toEqual(keys.slice(3))
+    queryClient.clear()
+  })
+
   it("persister key includes the active API base", async () => {
     await freshImport()
     expect(capturedKey).toBe("ditto-solid-query:http-localhost-3400")
@@ -378,7 +415,7 @@ describe("persister", () => {
     uninstallFakeIndexedDB()
   })
 
-  it("excludes Sovereign metadata and the shared agents on both startup and save", async () => {
+  it("excludes Sovereign metadata, chat queues and the shared agents on both startup and save", async () => {
     const { persister, persistOptions } = await freshImport()
     const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
     const client = new QueryClient()
@@ -392,6 +429,8 @@ describe("persister", () => {
         "toolApprovals",
         "composio-action-proposal",
         "sharedAgentsWithMe",
+        // Another account on this device may have left these.
+        "chatQueue",
         "personality",
       ]) {
         client.setQueryData([root, "uid"], { synthetic: true })

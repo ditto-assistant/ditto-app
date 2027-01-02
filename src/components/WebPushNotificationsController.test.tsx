@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   deleteToken: vi.fn(),
   registerDevice: vi.fn(),
   handleTap: vi.fn(),
+  openById: vi.fn(),
 }))
 
 vi.mock("@/lib/webPush", async (importActual) => ({
@@ -42,7 +43,10 @@ vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: vi.fn(),
 }))
 vi.mock("@/hooks/useNotificationTapRouter", () => ({
-  useNotificationTapRouter: () => ({ handleNotificationTap: mocks.handleTap }),
+  useNotificationTapRouter: () => ({
+    handleNotificationTap: mocks.handleTap,
+    openNotificationById: mocks.openById,
+  }),
 }))
 vi.mock("@/lib/deviceId", () => ({
   APP_VERSION: "9.9.9",
@@ -135,18 +139,14 @@ describe("installed web app push", () => {
     flush()
     expect(nativeNotificationPermission()).toBe("unavailable")
     const tap = { id: "n-3", title: "Ada", body: "Shared", data: { a: "b" } }
-    window.history.replaceState(
-      null,
-      "",
-      `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`
-    )
-    // The worker may open a browser tab with the tap in the URL.
+    window.history.replaceState(null, "", `/?${WEB_PUSH_CLICK_PARAM}=${tap.id}`)
+    // The worker may open a browser tab with the notification's id in the URL.
     captureWebPushLaunchTap()
     flush()
     expect(window.location.search).toBe("")
     mount()
     render(() => <WebPushLaunchTap />)
-    await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
+    await waitFor(() => expect(mocks.openById).toHaveBeenCalledWith("n-3"))
 
     const reply = await probe()
     flush()
@@ -157,7 +157,9 @@ describe("installed web app push", () => {
       })
     )
     flush()
-    expect(mocks.handleTap).toHaveBeenCalledTimes(2)
+    expect(mocks.handleTap).toHaveBeenCalledTimes(1)
+    flush()
+    expect(mocks.handleTap).toHaveBeenCalledWith(tap)
     flush()
     expect(mocks.getToken).not.toHaveBeenCalled()
     flush()
@@ -373,11 +375,10 @@ describe("installed web app push", () => {
   })
 
   it("routes the tap that opened the app and removes it from the URL", async () => {
-    const tap = { id: "n-2", title: "Ada", body: "Shared", data: { a: "b" } }
     window.history.replaceState(
       null,
       "",
-      `/?keep=1&${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`
+      `/?keep=1&${WEB_PUSH_CLICK_PARAM}=n-2`
     )
     // Startup takes the tap out of the URL before anything renders.
     captureWebPushLaunchTap()
@@ -388,13 +389,14 @@ describe("installed web app push", () => {
     mount()
     await Promise.resolve()
     flush()
-    expect(mocks.handleTap).not.toHaveBeenCalled()
+    expect(mocks.openById).not.toHaveBeenCalled()
     render(() => <WebPushLaunchTap />)
-    await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
+    await waitFor(() => expect(mocks.openById).toHaveBeenCalledWith("n-2"))
     // Handed out once: a later mount of the signed-in shell does not replay it.
     render(() => <WebPushLaunchTap />)
     await Promise.resolve()
     flush()
-    expect(mocks.handleTap).toHaveBeenCalledTimes(1)
+    expect(mocks.openById).toHaveBeenCalledTimes(1)
+    expect(mocks.handleTap).not.toHaveBeenCalled()
   })
 })

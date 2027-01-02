@@ -179,9 +179,11 @@ Cloudflare-proxied CNAME to Firebase (`ditto-app-dev.web.app`, see infra
 origin's localStorage and keeps talking to `be-N` until you open the staging
 frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
 separate origin, so a preview override never leaks into it, and
-`src/lib/apiBase.ts` ignores `?apiBase=` and any stored override on the hosts
-customers use (`app.heyditto.ai`, `assistant.heyditto.ai`): the same unpinned
-build is served there.
+`src/lib/apiBase.ts` honours `?apiBase=` only on the staging hosts it lists, on
+Firebase preview channels and on a dev server on this computer or local network. Everywhere else, including
+the hosts customers use, which serve the same unpinned build, it ignores the
+query and deletes a stored override. Desktop, Android and iOS releases are
+pinned to production.
 
 Provision from this repository (GitHub Actions, same `DITTOBOX_*` SSH
 secrets as the PR preview flow):

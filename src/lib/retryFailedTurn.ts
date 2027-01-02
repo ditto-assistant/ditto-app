@@ -37,11 +37,12 @@ export function resetRetriedTurnsForTest(): void {
 export function isTurnStillFailed(
   queryClient: Pick<QueryClient, "getQueryData">,
   event: ChatSocketEvent,
+  uid: string,
   graphID: string,
   agentID: string
 ): boolean {
   const state = queryClient.getQueryData<ChatQueueState>(
-    chatQueueKey(graphID, agentID)
+    chatQueueKey(uid, graphID, agentID)
   )
   if (!state) return true
   return state.items.some(
@@ -62,13 +63,15 @@ export async function retryFailedTurn(options: {
     "restartCommandMessage"
   >
   topic: string
+  /** The signed-in account, whose queue this is. */
+  uid: string
   /** The queue's id for the thread ("main" for Main Ditto). */
   agentID: string
   /** The conversation's id for the thread (null for Main Ditto). */
   sessionID: string | null
   graphID: string
 }): Promise<void> {
-  const { event, agentID, graphID } = options
+  const { event, uid, agentID, graphID } = options
   const messageID = turnID(event)
   // Reset the turn's live row (keeping the prompt) so the new attempt streams
   // into it, not after the previous attempt's error text. Done before sending:
@@ -93,7 +96,7 @@ export async function retryFailedTurn(options: {
   const queued = result.event
   if (queued) {
     options.queryClient.setQueryData<ChatQueueState>(
-      chatQueueKey(graphID, agentID),
+      chatQueueKey(uid, graphID, agentID),
       (state) => applyQueueMessageEvent(state, agentID, queued)
     )
   }

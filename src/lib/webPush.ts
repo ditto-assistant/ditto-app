@@ -21,7 +21,10 @@ export const WEB_PUSH_CLICK_MESSAGE = "ditto:web-push-click"
  * Every Ditto web page answers on the transferred port with `{ installed }`.
  */
 export const WEB_PUSH_PROBE_MESSAGE = "ditto:web-push-probe"
-/** Query parameter the service worker opens a new window with on a tap. */
+/**
+ * Query parameter the service worker opens a new window with on a tap. It holds
+ * the notification's id and nothing else: anyone can write a link with it.
+ */
 export const WEB_PUSH_CLICK_PARAM = "ditto_push"
 
 export interface WebPushTap {
@@ -123,15 +126,34 @@ export function parseWebPushTap(value: unknown): WebPushTap | null {
   }
 }
 
-let launchTap: WebPushTap | null = null
+/** An inbox id. No "." or "/": it becomes one segment of an API path. */
+const NOTIFICATION_ID = /^[A-Za-z0-9][A-Za-z0-9_:-]{0,127}$/
+
+/**
+ * The id in the launch parameter. A worker from before the parameter became an
+ * id sends the whole tap as JSON; only its id is read.
+ */
+function launchNotificationId(raw: string): string | null {
+  let id = raw
+  if (raw.startsWith("{")) {
+    try {
+      const tap = parseWebPushTap(JSON.parse(raw))
+      id = tap?.id || String(tap?.data.notificationId ?? "")
+    } catch {
+      return null
+    }
+  }
+  return NOTIFICATION_ID.test(id) ? id : null
+}
+
+let launchTap: string | null = null
 let launchSurfacePending = false
 
 /**
  * Takes the tap the service worker opened this window with out of the URL, at
- * startup and before the router or sign-in reads it: the notification text
- * never sits in the address bar while the app boots, and a reload or shared
- * link never replays it. WebPushLaunchTap routes the kept tap once the
- * signed-in shell is up, including after a sign-in this window needed first.
+ * startup and before the router or sign-in reads it, so a reload never replays
+ * it. WebPushLaunchTap opens that notification from the account's inbox once
+ * the signed-in shell is up, including after a sign-in this window needed first.
  */
 export function captureWebPushLaunchTap(): void {
   const url = new URL(window.location.href)
@@ -139,16 +161,12 @@ export function captureWebPushLaunchTap(): void {
   if (raw === null) return
   url.searchParams.delete(WEB_PUSH_CLICK_PARAM)
   window.history.replaceState(window.history.state, "", url)
-  try {
-    launchTap = parseWebPushTap(JSON.parse(raw))
-  } catch {
-    launchTap = null
-  }
+  launchTap = launchNotificationId(raw)
   launchSurfacePending = launchTap !== null
 }
 
-/** The tap that opened this window, handed out once. */
-export function takeWebPushLaunchTap(): WebPushTap | null {
+/** The id of the notification that opened this window, handed out once. */
+export function takeWebPushLaunchTap(): string | null {
   const tap = launchTap
   launchTap = null
   return tap

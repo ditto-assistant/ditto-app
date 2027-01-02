@@ -12,6 +12,10 @@ import { deleteRecordingsForUser } from "@/lib/dictation/recordingStore"
 import { resetChatEmotes } from "@/lib/chatEmote"
 import { resetChatProgress } from "@/lib/chatProgress"
 import { resetBackgroundTaskStatus } from "@/lib/backgroundTaskStatus"
+import {
+  forgetWakeWordPreference,
+  WAKE_WORD_STORAGE_KEY,
+} from "@/lib/wakeWord/preferences"
 import { runAccountTransition } from "@/lib/accountTransition"
 import {
   admitPrincipal,
@@ -66,10 +70,18 @@ import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "../lib/authStorageKeys"
-import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
+import {
+  DEV_API_BASE_LOCAL_STORAGE_KEY,
+  isDevAPIBaseSelectionEnabled,
+} from "../lib/apiBase"
 import { unregisterNativeNotificationDevice } from "@/api/nativeNotifications"
 import { prefetchQueries } from "../lib/prefetchQueries"
-import { clearQueryCaches, queryClient } from "../lib/queryClient"
+import {
+  clearQueryCaches,
+  forgetAccountQueries,
+  queryClient,
+} from "../lib/queryClient"
+import { forgetAccountStorage, isStoredForAccount } from "@/lib/accountStorage"
 import {
   clearAgentsHomeSnapshot,
   clearAllAgentsHomeSnapshots,
@@ -128,20 +140,26 @@ type AuthContextType = {
 const AuthContext = createContext<AuthContextType | null>(null)
 const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
   "hasSeenTOS",
-  DEV_API_BASE_LOCAL_STORAGE_KEY,
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
+  // Kept by account; the one that leaves is forgotten on its own.
+  WAKE_WORD_STORAGE_KEY,
 ]
 
-function shouldPreserveLogoutStorageKey(key: string) {
+function shouldPreserveLogoutStorageKey(key: string, signedInUIDs: string[]) {
   return (
+    isStoredForAccount(key, signedInUIDs) ||
     LOGOUT_STORAGE_KEYS_TO_PRESERVE.includes(key) ||
+    (key === DEV_API_BASE_LOCAL_STORAGE_KEY &&
+      isDevAPIBaseSelectionEnabled()) ||
     key.startsWith("firebase:") ||
     key.startsWith("ditto.auth.")
   )
 }
 
 function clearLogoutStorage() {
+  // The account that leaves is no longer in this list.
+  const signedInUIDs = listAccountSessions().map((account) => account.uid)
   const keys: string[] = []
   for (let index = 0; index < localStorage.length; index += 1) {
     const key = localStorage.key(index)
@@ -149,7 +167,7 @@ function clearLogoutStorage() {
   }
 
   for (const key of keys) {
-    if (!shouldPreserveLogoutStorageKey(key)) {
+    if (!shouldPreserveLogoutStorageKey(key, signedInUIDs)) {
       localStorage.removeItem(key)
     }
   }
@@ -705,12 +723,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
     forgetSurfaceDrafts(removedUID)
     forgetAccountDrafts(removedUID)
     void deleteRecordingsForUser(removedUID)
+    forgetWakeWordPreference(removedUID)
     clearMainFeedSnapshot(removedUID)
     clearAgentsHomeSnapshot(removedUID)
     clearTermsConsentSnapshot(removedUID)
+    forgetAccountStorage(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
+    forgetAccountQueries(removedUID)
     await forgetDesktopAccount(removedUID)
     // Await so a reload cannot hydrate the removed account back.
     await mirrorRemove(removedUID)
@@ -738,12 +759,14 @@ export const AuthProvider = (props: AuthProviderProps) => {
     forgetSurfaceDrafts(signedOutUID)
     forgetAccountDrafts(signedOutUID)
     void deleteRecordingsForUser(signedOutUID)
+    forgetWakeWordPreference(signedOutUID)
     clearMainFeedSnapshot(signedOutUID)
     clearAgentsHomeSnapshot(signedOutUID)
     clearTermsConsentSnapshot(signedOutUID)
     clearLogoutStorage()
     // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
+    forgetAccountQueries(signedOutUID)
     clearQueryCachesIfFullySignedOut()
     await forgetDesktopAccount(signedOutUID)
     if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
@@ -773,9 +796,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
         forgetSurfaceDrafts(uid)
         forgetAccountDrafts(uid)
         void deleteRecordingsForUser(uid)
+        forgetWakeWordPreference(uid)
         clearMainFeedSnapshot(uid)
         clearAgentsHomeSnapshot(uid)
         clearTermsConsentSnapshot(uid)
+        forgetAccountStorage(uid)
+        forgetAccountQueries(uid)
       }
       for (const uid of ended) {
         await forgetDesktopAccount(uid)

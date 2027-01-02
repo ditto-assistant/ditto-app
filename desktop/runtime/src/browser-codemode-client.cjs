@@ -219,7 +219,8 @@ function createBrowserCodeModeClient({
         ...(opts.targetId ? { targetId: String(opts.targetId) } : {}),
       }),
     requestTakeover: (reason, opts = {}) =>
-      invoke("computer_browser_human_input", {
+      invoke("computer_browser", {
+        action: "takeover",
         reason: String(reason || "user_requested"),
         ...(opts.note ? { note: String(opts.note) } : {}),
         ...(opts.targetId ? { targetId: String(opts.targetId) } : {}),

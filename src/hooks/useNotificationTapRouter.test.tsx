@@ -4,6 +4,12 @@ import { render } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  notificationList,
+  notificationsPopoverOpen,
+  resetNotificationsForTest,
+  toggleNotificationsPopover,
+} from "@/components/notifications/notificationList"
+import {
   isRedactedPush,
   parseNotification,
   useNotificationTapRouter,
@@ -236,6 +242,60 @@ it.each(["", "  ", "/chat/main"])(
     expect(mocks.requestThread).not.toHaveBeenCalled()
   }
 )
+
+describe("opening a notification by its id", () => {
+  afterEach(() => {
+    setUid("qa")
+    toggleNotificationsPopover(false)
+    resetNotificationsForTest()
+    flush()
+    vi.clearAllMocks()
+    mocks.markRead.mockReset()
+  })
+
+  it("routes by the inbox row, and only once signed in", async () => {
+    mocks.markRead.mockResolvedValue({
+      id: "n-1",
+      type: "turn_completed",
+      title: "Ditto replied",
+      agentId: "agent-7",
+      kgId: "app_9_owner",
+    })
+    setUid(undefined)
+    flush()
+    mountRouter().openNotificationById("n-1")
+    flush()
+    expect(mocks.markRead).not.toHaveBeenCalled()
+
+    const opened = Promise.withResolvers<unknown>()
+    mocks.requestThread.mockImplementationOnce(opened.resolve)
+    setUid("qa")
+    flush()
+    expect(await opened.promise).toEqual({
+      graphId: "app_9_owner",
+      sessionId: "agent-7",
+    })
+    expect(mocks.markRead).toHaveBeenCalledExactlyOnceWith("n-1")
+    flush()
+    expect(notificationsPopoverOpen()).toBe(false)
+  })
+
+  it.each([
+    ["an unknown id", () => Promise.reject(new Error("404"))],
+    ["another row", () => Promise.resolve({ id: "n-2", type: "system" })],
+    ["a row without a target", () => Promise.resolve({ id: "n-1", type: "x" })],
+  ])("opens the list for %s and adds nothing to it", async (_name, read) => {
+    mocks.markRead.mockImplementation(read)
+    mountRouter().openNotificationById("n-1")
+    flush()
+    await vi.waitFor(() => {
+      flush()
+      expect(notificationsPopoverOpen()).toBe(true)
+    })
+    expect(notificationList()).toEqual([])
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+  })
+})
 
 // A redacted push shows generic copy and its `data` keeps identifiers only.
 describe("parsing a redacted push (#2928)", () => {

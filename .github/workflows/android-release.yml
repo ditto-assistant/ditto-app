@@ -266,6 +266,7 @@ jobs:
           # package.json at the release commit can lag the tag; bake the
           # released version into the bundled web app as the deploy does.
           VITE_APP_VERSION: ${{ needs.gate.outputs.version }}
+          VITE_DITTO_BACKEND_ALIAS: production
           # Optional RevenueCat Google Play Billing configuration. Leaving
           # VITE_REVENUECAT_GOOGLE_API_KEY unset keeps Android Play Billing
           # inert on the existing web-billing fallback until Play products exist.

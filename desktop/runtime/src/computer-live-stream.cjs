@@ -336,6 +336,7 @@ class ComputerLiveStreamManager {
       lastAckedSeq: 0,
       consecutiveDrops: 0,
       consecutiveEmpty: 0,
+      protectedPage: false,
       capturing: false,
       stopped: false,
       timer: null,
@@ -503,6 +504,23 @@ class ComputerLiveStreamManager {
       })
       if (state.stopped) return
 
+      // The stream waits while a protected page is open, and viewers say so until
+      // the next frame. Not "permissions_needed": that ends the stream and
+      // reports this Mac's Screen Recording permission as lost.
+      if (frame?.protected) {
+        state.consecutiveEmpty = 0
+        if (!state.protectedPage) {
+          state.protectedPage = true
+          this.send({
+            type: "live.status",
+            streamId: state.streamId,
+            hostId: this.hostId,
+            status: "protected",
+          })
+        }
+        return
+      }
+
       if (!frame || !frame.data || !frame.width || !frame.height) {
         state.consecutiveEmpty += 1
         if (state.consecutiveEmpty >= 3) {
@@ -529,6 +547,7 @@ class ComputerLiveStreamManager {
       }
 
       state.consecutiveEmpty = 0
+      state.protectedPage = false
       state.seq += 1
       this.send({
         type: "live.frame",
@@ -584,7 +603,7 @@ class ComputerLiveStreamManager {
 
   async handlePermissionLapse(state, code, message) {
     if (state.stopped || this.streams.get(state.streamId) !== state) return
-    if (code === "computer_use_unavailable") {
+    if (code === "computer_use_unavailable" || code === "browser_control_disabled") {
       this.stopStream(state.streamId, code, false)
       this.send({ type: "live.status", streamId: state.streamId, hostId: this.hostId,
         status: "stopped", code, message })

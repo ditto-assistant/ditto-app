@@ -125,13 +125,13 @@ test(
           "--no-skills",
           "--no-themes",
           "--no-extensions",
-          "--approve",
+          "--no-approve",
           "--append-system-prompt",
           context.systemNote || "Synthetic desktop QA.",
           "--",
           context.prompt,
         ],
-        { workspace: root, agentDir, dataDir: root },
+        { workspace: root, agentDir, dataDir: root, sessionFile },
       );
       children.push(child);
       let stderr = "";

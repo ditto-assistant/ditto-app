@@ -12,13 +12,16 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { chromiumInstalled } from "./chromium"
+import { confinementErrors } from "./cli"
 import { parseAt } from "./inspect"
 import {
   applyPatch,
@@ -146,6 +149,145 @@ describe("manifest-patch", () => {
         readFileSync(join(EXAMPLES, dir, "video.json"), "utf8")
       )
       expect({ dir, errors: validateManifest(m) }).toEqual({ dir, errors: [] })
+    }
+  })
+
+  test("window frames take plain names, text and known icons", () => {
+    const check = (chrome: unknown, sceneChrome?: unknown) =>
+      validateManifest({
+        output: "x.mp4",
+        ...(chrome === undefined ? {} : { chrome }),
+        scenes: [
+          {
+            name: "s1",
+            ...(sceneChrome === undefined ? {} : { chrome: sceneChrome }),
+          },
+        ],
+      })
+    const tab = (icon: unknown) => ({ web: { tabs: [{ icon, title: "T" }] } })
+    const profile = (color: unknown) => ({
+      web: { profile: { name: "M", color } },
+    })
+    for (const ok of [
+      undefined,
+      {},
+      { web: {} },
+      tab("ditto"),
+      tab("discord"),
+      tab(undefined),
+      tab("data:image/svg+xml;utf8,<svg/>"),
+      profile("#E8710a"),
+      { web: { app: "ops" } },
+    ])
+      expect(check(ok)).toEqual([])
+    for (const bad of [
+      [],
+      { "../up": {} },
+      { "a/../../b": {} },
+      { "a\\b": {} },
+      { web: "app" },
+      tab("https://example.com/icon.png"),
+      tab("file:///etc/hosts"),
+      tab('x"><i>'),
+      tab("data:text/html,x"),
+      tab(7),
+      profile("red"),
+      profile('#fff"'),
+      { web: { tabs: Array(17).fill({ title: "T" }) } },
+      { web: { tabs: {} } },
+      { web: { url: "x".repeat(2001) } },
+      { web: { app: {} } },
+      Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`v${i}`, {}])),
+    ])
+      expect({ bad, n: check(bad).length }).toEqual({ bad, n: 1 })
+    // build.py opens chrome-<variant>.png even when /chrome is missing.
+    for (const bad of ["../up", "a/b", [{ match: "", variant: "a/../../b" }]])
+      for (const chrome of [undefined, { web: {} }])
+        expect(check(chrome, bad)).toEqual([
+          "/scenes/0/chrome must name variants with letters, digits, - and _",
+        ])
+    expect(check(undefined, "default")).toEqual([])
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "a confined build reads no sound outside the project",
+    () => {
+      const before = process.env.VIDEO_ENGINE_CONFINE
+      process.env.VIDEO_ENGINE_CONFINE = "1"
+      const root = mkdtempSync(join(tmpdir(), "ve-kit-"))
+      try {
+        const project = join(root, "project")
+        const at = { manifest: join(project, "video.json"), work: project }
+        const manifest = { output: "x.mp4", scenes: [], sfx: { kit: "sfx" } }
+        mkdirSync(join(project, "sfx"), { recursive: true })
+        writeFileSync(join(root, "private.wav"), "")
+        writeFileSync(join(project, "sfx/click_1.wav"), "")
+        symlinkSync("click_1.wav", join(project, "sfx/click_2.wav"))
+        expect(confinementErrors(at, manifest)).toEqual([])
+        symlinkSync(join(root, "private.wav"), join(project, "sfx/click_3.wav"))
+        expect(confinementErrors(at, manifest)).toEqual([
+          "/sfx/kit resolves outside the project",
+        ])
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+        if (before === undefined) delete process.env.VIDEO_ENGINE_CONFINE
+        else process.env.VIDEO_ENGINE_CONFINE = before
+      }
+    }
+  )
+
+  test("a confined build refuses the same window frames", () => {
+    const before = process.env.VIDEO_ENGINE_CONFINE
+    process.env.VIDEO_ENGINE_CONFINE = "1"
+    try {
+      const at = { manifest: "/nowhere/video.json", work: "/nowhere/work" }
+      const manifest = {
+        output: "x.mp4",
+        scenes: [{ name: "s1", chrome: "a/b" }],
+      }
+      expect(confinementErrors(at, manifest)).toHaveLength(1)
+      expect(
+        confinementErrors(at, { ...manifest, chrome: { "a/b": {} } })
+      ).toHaveLength(2)
+      expect(
+        confinementErrors(at, {
+          output: "x.mp4",
+          chrome: { a: {} },
+          scenes: [{ name: "s1", chrome: "a" }],
+        })
+      ).toEqual([])
+      // Scene and line names are file names in every stage.
+      expect(
+        confinementErrors(at, { output: "x.mp4", scenes: [{ name: "a/b" }] })
+      ).toHaveLength(1)
+      // Two scenes of one name would record over each other.
+      expect(
+        confinementErrors(at, {
+          output: "x.mp4",
+          scenes: [{ name: "a" }, { name: "a" }],
+        })
+      ).toHaveLength(1)
+      expect(
+        confinementErrors(at, {
+          output: "x.mp4",
+          vo: { "a/b": "Hello", "a\n/b": "Hello", ok: "Hello" },
+          scenes: [],
+        })
+      ).toHaveLength(2)
+      expect(
+        confinementErrors(at, {
+          output: "x.mp4",
+          vo: { ok: "Hello" },
+          outroVo: "../up",
+          scenes: [
+            { name: "s1", vo: "../up" },
+            { name: "s2", vo: "ok" },
+          ],
+        })
+      ).toHaveLength(2)
+    } finally {
+      if (before === undefined) delete process.env.VIDEO_ENGINE_CONFINE
+      else process.env.VIDEO_ENGINE_CONFINE = before
     }
   })
 

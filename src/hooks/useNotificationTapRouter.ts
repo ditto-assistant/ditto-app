@@ -6,7 +6,11 @@ import {
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
-import { InboxRowSchema, markNotificationRead } from "@/api/notifications"
+import {
+  InboxRowSchema,
+  markNotificationRead,
+  normalizeInboxRow,
+} from "@/api/notifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
   fileSuggestionTargetFromNotification,
@@ -132,6 +136,9 @@ export function useNotificationTapRouter() {
     createSignal<{ kgID: string } | null>(null)
   const [pendingThreadTarget, setPendingThreadTarget] =
     createSignal<RequestedThread | null>(null)
+  const [pendingNotificationId, setPendingNotificationId] = createSignal<
+    string | null
+  >(null)
 
   const jobTargetFromData = (dataValue: unknown) => {
     const data = notificationData(dataValue)
@@ -423,6 +430,45 @@ export function useNotificationTapRouter() {
     openNotificationFromData(tap.data, parsed.success ? parsed.data : undefined)
   }
 
+  /**
+   * Opens the notification with this id as the signed-in account's inbox has
+   * it. For an id from the address bar, which anyone can write: an id that is
+   * not in the inbox opens the notifications list.
+   */
+  const openNotificationById = (id: string): void => {
+    setPendingNotificationId(id)
+  }
+
+  const openFromInbox = async (id: string, uid: string): Promise<void> => {
+    const tapNumber = ++latestTap
+    suppressForegroundNotification(id)
+    markNotificationSeen(`srv:${id}`)
+    const result = await markNotificationRead(id).catch(() => undefined)
+    void refreshNotificationInbox()
+    if (latestTap !== tapNumber || auth.user()?.uid !== uid) return
+    const row = InboxRowSchema.safeParse(result)
+    if (row.success && row.data.id === id) {
+      const notification = normalizeInboxRow(row.data)
+      const data = {
+        ...notification,
+        ...row.data.metadata,
+        href: workflowCompletionHref(row.data) || notification.href,
+      }
+      if (openNotificationFromData(data, notification)) return
+    }
+    toggleNotificationsPopover(true)
+  }
+
+  // A launch can come before auth has settled.
+  createEffect(
+    () => ({ id: pendingNotificationId(), uid: auth.user()?.uid }),
+    ({ id, uid }) => {
+      if (!id || !uid) return
+      setPendingNotificationId(null)
+      void openFromInbox(id, uid)
+    }
+  )
+
   createEffect(
     () => ({
       target: pendingFileSuggestionTarget(),
@@ -476,5 +522,6 @@ export function useNotificationTapRouter() {
     openJobFromURL,
     openNotificationFromData,
     handleNotificationTap,
+    openNotificationById,
   }
 }
