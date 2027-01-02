@@ -135,6 +135,18 @@ beforeEach(() => {
   mocks.data = data
 })
 afterEach(cleanup)
+it("ignores held Enter on instruction disclosures without changing other keys", async () => {
+  mount()
+  const summary = await screen.findByText("Learn preferences from memories", {
+    selector: "summary",
+  })
+  expect(fireEvent.keyDown(summary, { key: "Enter" })).toBe(true)
+  expect(fireEvent.keyDown(summary, { key: "Enter", repeat: true })).toBe(false)
+  expect(
+    fireEvent.keyDown(summary, { key: "Enter", repeat: true, keyCode: 229 })
+  ).toBe(true)
+  expect(fireEvent.keyDown(summary, { key: " ", repeat: true })).toBe(true)
+})
 it("hydrates proxied query data and restores unsaved edits after remount", async () => {
   const view = mount()
   const input = await screen.findByRole("textbox", { name: "Style" })
