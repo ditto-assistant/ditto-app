@@ -2,7 +2,10 @@ import { createSignal, onCleanup, Show, untrack } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import FileDeleteDialog from "@/components/files/FileDeleteDialog"
 import { previewTitle } from "@/components/files/filePreviewChrome"
-import { focusBesideRow } from "@/components/files/fileRowFocus"
+import {
+  focusBesideRow,
+  focusRowOrBeside,
+} from "@/components/files/fileRowFocus"
 import {
   renamedFile,
   renameSelection,
@@ -69,6 +72,7 @@ export function FileRenameDialog(props: FileRowDialogProps) {
     }
     setError("")
     setBusy(true)
+    const target = focusRowOrBeside(props.trigger())
     try {
       await rename.mutate({
         agentId: file.agentId,
@@ -83,7 +87,10 @@ export function FileRenameDialog(props: FileRowDialogProps) {
       return
     }
     track("files", { action: "rename", entry: "file_row_menu" })
-    if (!disposed) props.onClose()
+    if (disposed) return
+    // The new name can sort the row elsewhere while the dialog closes.
+    holdFocusWhileDropped(target)
+    props.onClose()
   }
 
   return (
