@@ -39,4 +39,33 @@ describe("one focus frame per control", () => {
       /#v2-top-drawer-root\s+button:is\([^)]*\[data-icon-only="true"\]\s*\):focus-visible \{\s*box-shadow: none !important;/
     )
   })
+
+  it("keeps the ring on Settings choice buttons, whose resting style clears shadows", () => {
+    const start = app.indexOf(
+      ':is(button[role="tab"], button[role="radio"], button[aria-pressed]):not('
+    )
+    expect(start).toBeGreaterThan(-1)
+    // The resting rule and the selected rule right after it.
+    const rules = app.slice(start, app.indexOf(".voice-choice-detail", start))
+    expect(rules.match(/box-shadow: none !important;/g)).toHaveLength(2)
+    expect(
+      rules.match(
+        /&:focus-visible \{\s*box-shadow: var\(--app-focus-ring\) !important;/g
+      )
+    ).toHaveLength(2)
+  })
+
+  it("colors a focused field's own border only on touch screens", () => {
+    expect(read("src/styles/global.css")).toContain(
+      "@custom-variant touch (@media (hover: none) and (pointer: coarse));"
+    )
+    expect(read("src/components/ui/input.tsx")).toMatch(
+      /"touch:focus-visible:border-ring /
+    )
+    for (const file of ["button", "badge"]) {
+      expect(read(`src/components/ui/${file}.tsx`)).not.toContain(
+        "focus-visible:border-ring"
+      )
+    }
+  })
 })

@@ -13,6 +13,10 @@
 @import "./brand-kit-fonts.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Touch screens draw no frame around a focused field (app.css, DITTO-2861), so
+   there a field may color its own border instead. Elsewhere that border would
+   be a second line inside the frame (DITTO-5356). */
+@custom-variant touch (@media (hover: none) and (pointer: coarse));
 
 * {
   box-sizing: border-box;
