@@ -3,6 +3,7 @@ import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { armComposerTapGuard } from "@/lib/iosComposerTapGuard"
+import { chatQueueOptions } from "@/lib/chatQueueOptions"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import {
@@ -123,6 +124,7 @@ import {
   reconcileDismissedMentionAtPos,
 } from "@/lib/chat/mentionSearch"
 import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
+import { AccountTransitionPendingError } from "@/lib/principalGate"
 import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import {
   actionDraftRecoveryRevision,
@@ -164,7 +166,6 @@ import {
   isDefinitiveCommandRejection,
   isTurnAlreadyOver,
   isUnknownCommandOutcome,
-  listChatMessagesREST,
   newClientMessageID,
 } from "@/api/chatSocket"
 import {
@@ -368,7 +369,6 @@ import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   activeThreadChatTopicForGraph,
-  chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
   eventGraphID,
@@ -2342,6 +2342,7 @@ export default function SendMessage(props: SendMessageProps) {
           setImages(restoreAsideList(snapshot.images, images()))
           setDocuments(restoreAsideList(snapshot.documents, documents()))
           setAudios(restoreAsideList(snapshot.audios, audios()))
+          if (snapshot.replyTo && !replyingTo()) setReplyingTo(snapshot.replyTo)
         })
       }
     }
@@ -4594,15 +4595,7 @@ export default function SendMessage(props: SendMessageProps) {
   // agent's panel can receive follow-ups while another agent is responding and
   // doesn't vanish the moment a turn finishes.
   const chatQueueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(
-      authUser()?.uid ?? "",
-      activeGraph().kgID,
-      activeAgentId()
-    ),
-    queryFn: () =>
-      listChatMessagesREST(activeAgentId(), activeGraph().kgID).then(
-        (history) => chatHistoryToQueueState(activeAgentId(), history)
-      ),
+    ...chatQueueOptions(authUser(), activeGraph().kgID, activeAgentId()),
     enabled:
       !!authUser()?.uid &&
       activeGraph().ready &&
@@ -5347,7 +5340,8 @@ export default function SendMessage(props: SendMessageProps) {
     turnID: string,
     scope: PendingDeleteScope
   ) => {
-    const uid = authUser()?.uid
+    const owner = authUser()
+    const uid = owner?.uid
     const version = accountScopedStateVersion()
     const agentID = scope.agentID || activeAgentId()
     const graphID = scope.graphID ?? activeKgID()
@@ -5383,6 +5377,7 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       result = await cancelChatQueueMessage({
         client: chatSocket.client(),
+        user: owner,
         topic,
         agentID,
         graphID,
@@ -5520,7 +5515,8 @@ export default function SendMessage(props: SendMessageProps) {
     if (isArtifactAssistantStreamActive() || stoppingHere()) return
     const scope = composerScopeKey()
     const stopRevision = observeComposerRevision()
-    const uid = authUser()?.uid
+    const owner = authUser()
+    const uid = owner?.uid
     const version = accountScopedStateVersion()
     const sameAccount = () =>
       uid === authUser()?.uid && version === accountScopedStateVersion()
@@ -5660,6 +5656,7 @@ export default function SendMessage(props: SendMessageProps) {
         try {
           result = await cancelChatQueueMessage({
             client: chatSocket.client(),
+            user: owner,
             topic,
             agentID,
             graphID,
@@ -7116,11 +7113,14 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     const submissionAccountVersion = accountScopedStateVersion()
-    const sameSubmissionAccount = () =>
-      !composerDisposed &&
+    const submissionAccountActive = () =>
       isCurrentPrincipal() &&
       authUser()?.uid === userID &&
       accountScopedStateVersion() === submissionAccountVersion
+    const sameSubmissionAccount = () =>
+      !composerDisposed && submissionAccountActive()
+    // Where this message's draft belongs, once the composer gave it up.
+    let submittedDraftIdentity = ""
     const sameSubmissionScope = () =>
       sameSubmissionAccount() &&
       composerRevisions.sameScope(submissionRevision, observeComposerRevision())
@@ -7855,6 +7855,7 @@ export default function SendMessage(props: SendMessageProps) {
           throw new WorkspaceChangedDuringSubmitError()
         }
 
+        submittedDraftIdentity = actionDraftIdentity()
         if (messageEdit) {
           let result: Awaited<ReturnType<typeof deleteConversation>>
           try {
@@ -7872,6 +7873,12 @@ export default function SendMessage(props: SendMessageProps) {
               { kgID: messageEdit.kgID, sessionID: messageEdit.agentID }
             )
             throw new MessageEditDeletionError(result, originalGone)
+          }
+
+          // The composer is another account's now, and let go of this edit.
+          if (!submissionAccountActive()) {
+            messageEditDeleted = true
+            throw new WorkspaceChangedDuringSubmitError()
           }
 
           // The destructive half happens only after consent and uploads have
@@ -8165,6 +8172,7 @@ export default function SendMessage(props: SendMessageProps) {
             }
             ownedSubmission.revision = submissionRevision
           }
+          submittedDraftIdentity = actionDraftIdentity()
           if (opensCreatedThread)
             createdThreadDraftMove = {
               from: draftScopeBefore,
@@ -8357,6 +8365,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
+            user: submittedUser,
             topic: targetTopic,
             agentID: targetAgentID,
             graphID: target.kgID,
@@ -8629,6 +8638,28 @@ export default function SendMessage(props: SendMessageProps) {
           promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
         receipt = { status: "completed" }
       } catch (error) {
+        // The account changed after the composer gave the message up, and the
+        // message never left this device: it waits in its chat for the account
+        // that wrote it. One that may have reached the server does not come
+        // back, or it could be sent twice. A card's own answer is not a draft.
+        if (
+          !submissionAccountActive() &&
+          (ownedSubmission.consumed || messageEditDeleted) &&
+          (!ownedSubmission.dispatched ||
+            error instanceof AccountTransitionPendingError) &&
+          !submittedGenUIAction
+        )
+          rememberActionDraftRecovery({
+            identity: submittedDraftIdentity,
+            uid: userID,
+            draft: submittedDraft.messageText,
+            placed: "",
+            images: submittedDraft.images,
+            documents: submittedDraft.documents,
+            audios: submittedDraft.audios,
+            mentions: submittedMentions,
+            replyTo: submittedDraft.replyTo,
+          })
         if (!sameSubmissionAccount())
           return {
             status: "failed",

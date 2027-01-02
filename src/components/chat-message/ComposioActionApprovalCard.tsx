@@ -800,8 +800,7 @@ export const ComposioActionApprovalCard: Component<{
         draftKey(),
       ] as const,
     ([terminal, key]) => {
-      if (terminal && key && genUIDraftFor(key) !== undefined)
-        clearGenUIDraft(key)
+      if (terminal && key) clearGenUIDraft(key)
     }
   )
 
@@ -922,7 +921,7 @@ export const ComposioActionApprovalCard: Component<{
             t(msg("Draft updated. Review and click Send to approve."))
           )
         } else if (originalDraftKey) {
-          clearGenUIDraft(originalDraftKey)
+          clearGenUIDraft(originalDraftKey, userId)
         }
       }
     } catch {

@@ -1,5 +1,6 @@
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { forgetAccountStorage } from "@/lib/accountStorage"
 import {
   canDismissNotification,
   errorDetailFromMetadata,
@@ -82,6 +83,40 @@ describe("notificationList", () => {
       expect(notificationPeekQueue()).toEqual([])
     }
   )
+
+  it("never stores a forgotten account's history again", () => {
+    const note = (id: string) =>
+      upsertNotification({
+        id,
+        kind: "system",
+        title: "Saved",
+        body: id,
+        timestamp: 1,
+        feedback: {
+          status: "info",
+          retention: "history",
+          dismissible: true,
+          duration: 6000,
+        },
+      })
+    const stored = (uid: string) =>
+      localStorage.getItem(`ditto:v2-notifications-history:${uid}`)
+    setNotificationScope("reader")
+    note("private")
+    expect(stored("reader")).toContain("private")
+
+    forgetAccountStorage("reader", "forget")
+    note("late")
+    markAllNotificationsSeen()
+    flush()
+    expect(stored("reader")).toBeNull()
+
+    // The same account signs in again: an empty list, stored as usual.
+    setNotificationScope("reader")
+    expect(notificationList()).toEqual([])
+    note("new")
+    expect(stored("reader")).toContain("new")
+  })
 
   it("keeps a live update actionable in history but never persists it across loads", () => {
     setNotificationScope("reader")

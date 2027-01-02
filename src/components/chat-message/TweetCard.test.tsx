@@ -12,6 +12,7 @@ import type { ToolApproval } from "@/api/chatToolApprovals"
 import { FLAG_TWEET_CARD } from "@/api/features"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
+import { settleUnownedTweetDrafts } from "@/lib/tweetDrafts"
 import {
   containsSensitiveToken,
   type TweetDraftCardProposal,
@@ -644,8 +645,12 @@ describe("TweetCard", () => {
 
   it("resets standalone draft text when proposal draftId changes without overwriting the new draft's saved text", () => {
     sessionStorage.clear()
-    sessionStorage.setItem("ditto:tweet-draft:draft-a", "Saved edit for A")
-    sessionStorage.setItem("ditto:tweet-draft:draft-b", "Saved edit for B")
+    const draftKey = (id: string, uid = api.user()?.uid) =>
+      `ditto:tweet-draft:v2:${JSON.stringify([uid, id])}`
+    sessionStorage.setItem(draftKey("draft-a", "someone-else"), "Not yours")
+    sessionStorage.setItem(draftKey("draft-a"), "Saved edit for A")
+    sessionStorage.setItem("ditto:tweet-draft:draft-a", "Nobody's")
+    sessionStorage.setItem(draftKey("draft-b"), "Saved edit for B")
 
     const makeDraft = (
       draftId: string,
@@ -670,12 +675,33 @@ describe("TweetCard", () => {
     setProposal(makeDraft("draft-b", "Base B"))
     flush()
     expect(textarea().value).toBe("Saved edit for B")
-    expect(sessionStorage.getItem("ditto:tweet-draft:draft-b")).toBe(
-      "Saved edit for B"
-    )
-    expect(sessionStorage.getItem("ditto:tweet-draft:draft-a")).toBe(
-      "Saved edit for A"
-    )
+    expect(sessionStorage.getItem(draftKey("draft-b"))).toBe("Saved edit for B")
+    expect(sessionStorage.getItem(draftKey("draft-a"))).toBe("Saved edit for A")
+    sessionStorage.clear()
+  })
+
+  it("shows a draft that gets its account while the card is open", async () => {
+    sessionStorage.clear()
+    sessionStorage.setItem("ditto:tweet-draft:draft-a", "Written before")
+    render(() => (
+      <TweetDraftCard
+        proposal={{
+          kind: "tweet_draft_card",
+          draftId: "draft-a",
+          action: "post",
+          text: "Base",
+          account: "@heyditto",
+          media: [],
+          status: "draft",
+        }}
+      />
+    ))
+    const text = () =>
+      document.querySelector<HTMLTextAreaElement>("textarea[data-tweet-text]")
+        ?.value
+    expect(text()).toBe("Base")
+    settleUnownedTweetDrafts("user-1", ["user-1"])
+    await waitFor(() => expect(text()).toBe("Written before"))
     sessionStorage.clear()
   })
 

@@ -286,6 +286,7 @@ export function prefetchScopedMentionSources(
         const result = await listAgentArtifactMentions(normalizedAgentId, {
           limit: MENTION_ARTIFACTS_LIMIT,
           kg: kgID || undefined,
+          expectedUserID: uid,
         })
         assertActiveAccount(uid, "mention files")
         return result.items

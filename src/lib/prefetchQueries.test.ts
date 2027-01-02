@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { prefetchQueries } from "./prefetchQueries"
+import { getConversationCount } from "@/api/userContent"
 import { queryClient } from "./queryClient"
 import {
   clearAllAgentsHomeSnapshots,
@@ -458,6 +459,16 @@ describe("prefetchQueries", () => {
       timeRemaining: () => 50,
     })
 
+    // Refused for anyone else, should the account change before a retry.
+    expect(mocks.getUser).toHaveBeenCalledWith("user-1")
+    expect(getConversationCount).toHaveBeenCalledWith("user-1")
+    // Warmed under the account's own key, which is the one the screen reads.
+    expect(
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["memory-count"] })
+        .map((query) => query.queryKey)
+    ).toEqual([["memory-count", "", "user-1"]])
     expect(mocks.prefetchMentionSources).toHaveBeenCalledTimes(1)
     expect(mocks.prefetchMentionSources).toHaveBeenCalledWith({
       uid: "user-1",

@@ -620,6 +620,7 @@ export function useAgentMentionArtifacts(
           limit,
           q: query || undefined,
           kg: kg || undefined,
+          expectedUserID: userId,
         })
         return result.items
       },

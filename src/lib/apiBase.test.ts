@@ -445,12 +445,11 @@ describe("link-supplied API bases", () => {
   })
 
   it("lets credentials reach this origin and production API host only in production", () => {
-    expect(mayCarryDittoCredentials("/api/v2/users/me", "production")).toBe(
-      true
-    )
-    expect(
-      mayCarryDittoCredentials(`${window.location.origin}/x`, "production")
-    ).toBe(true)
+    const page = "https://app.heyditto.ai/chat"
+    for (const url of ["/api/v2/users/me", "https://app.heyditto.ai/x"])
+      expect(mayCarryDittoCredentials(url, "production", undefined, page)).toBe(
+        true
+      )
     expect(
       mayCarryDittoCredentials("https://api.heyditto.ai/x", "production")
     ).toBe(true)
@@ -464,11 +463,115 @@ describe("link-supplied API bases", () => {
       mayCarryDittoCredentials("https://attacker.example/x", "production")
     ).toBe(false)
     expect(mayCarryDittoCredentials("http://localhost:9/x", "production")).toBe(
-      window.location.origin === "http://localhost:9"
+      false
     )
     expect(
       mayCarryDittoCredentials("http://localhost:9/x", "development")
     ).toBe(true)
+  })
+})
+
+// The Android, iOS and extension releases are pinned to production but built in
+// Vite modes of their own.
+describe("apiBase in a build pinned to production", () => {
+  const elsewhere = [
+    "http://127.0.0.1:9999",
+    "http://localhost:3400",
+    "http://[::1]:3400",
+    "https://staging-api.heyditto.ai",
+    "https://pr-123-api.heyditto.ai",
+    "https://be-9-api.heyditto.ai",
+  ]
+
+  it.each([
+    "capacitor",
+    "chrome-extension",
+    "production",
+    "staging",
+    "development",
+  ])("trusts only the production API in %s mode", (mode) => {
+    for (const alias of ["production", "prod", "https://api.heyditto.ai"]) {
+      for (const base of elsewhere) {
+        expect(trustedLinkAPIBaseURL(base, mode, alias)).toBeNull()
+        expect(mayCarryDittoCredentials(`${base}/x`, mode, alias)).toBe(false)
+      }
+      expect(
+        trustedLinkAPIBaseURL("https://api.heyditto.ai/", mode, alias)
+      ).toBe("https://api.heyditto.ai")
+      expect(
+        mayCarryDittoCredentials("https://api.heyditto.ai/x", mode, alias)
+      ).toBe(true)
+    }
+  })
+
+  // Where each release runs, and whether its own origin is a web server.
+  it.each([
+    ["web", "production", undefined, "https://app.heyditto.ai/chat", true],
+    [
+      "staging web",
+      "production",
+      undefined,
+      "https://staging-app.heyditto.ai/",
+      true,
+    ],
+    [
+      "preview",
+      "staging",
+      "prod",
+      "https://ditto-app-dev--pr1-x.web.app/",
+      true,
+    ],
+    ["Desktop", "production", "production", "ditto-desktop://app/chat", false],
+    ["Android", "capacitor", "production", "https://localhost/chat", false],
+    ["iOS", "capacitor", "production", "capacitor://localhost/chat", false],
+    [
+      "extension",
+      "chrome-extension",
+      "production",
+      "chrome-extension://abc/index.html",
+      false,
+    ],
+    ["plain http", "production", "production", "http://localhost:3000/", false],
+    ["dev server", "development", undefined, "http://localhost:3000/", true],
+  ] as const)(
+    "%s: sends credentials to the API, and to its own origin only if that is ours",
+    (_name, mode, alias, here, own) => {
+      const carries = (url: string) =>
+        mayCarryDittoCredentials(url, mode, alias, here)
+      expect(carries("https://api.heyditto.ai/x")).toBe(true)
+      expect(carries("/relative")).toBe(own)
+      expect(carries(new URL("/x", here).href)).toBe(own)
+      // Opaque origins all read "null", whoever they belong to.
+      for (const url of [
+        "custom://attacker.example/x",
+        "capacitor://attacker.example/x",
+        "ditto-desktop://attacker/x",
+        "file:///etc/hosts",
+        "data:text/plain,x",
+        "https://attacker.example/x",
+      ])
+        expect(carries(url)).toBe(false)
+    }
+  )
+
+  it("stays on production whatever host serves it", () => {
+    for (const host of ["pr-12-app.heyditto.ai", STAGING, "localhost"])
+      expect(getAPIBaseURL(host, "production")).toBe("https://api.heyditto.ai")
+    expect(getAPIBaseURL("pr-12-app.heyditto.ai", "")).toBe(
+      "https://pr-12-api.heyditto.ai"
+    )
+  })
+
+  it("leaves local native builds and pinned previews as they were", () => {
+    for (const base of elsewhere) {
+      for (const [mode, alias] of [
+        ["capacitor", undefined],
+        ["capacitor", ""],
+        ["development", undefined],
+        ["staging", "https://pr-123-api.heyditto.ai"],
+      ] as const)
+        expect(trustedLinkAPIBaseURL(base, mode, alias)).toBe(base)
+    }
   })
 })
 
@@ -488,6 +591,9 @@ describe("apiBase on the production app hosts", () => {
       "APP.heyditto.ai",
       "v2.heyditto.ai",
       "ditto-v2.web.app",
+      // Firebase's default names for the live site.
+      "ditto-app-dev.web.app",
+      "ditto-app-dev.firebaseapp.com",
       "app.heyditto.ai.evil.test",
       "staging-app.heyditto.ai.evil.test",
       "ditto-app-dev--pr1.evil.web.app",
@@ -505,8 +611,8 @@ describe("apiBase on the production app hosts", () => {
     for (const host of [
       staging,
       "staging-assistant.heyditto.ai",
-      "ditto-app-dev.web.app",
       "ditto-app-dev--pr12-fix-a1b2c3.web.app",
+      "ditto-v2--pr12-fix-a1b2c3.web.app",
     ]) {
       expect(isDevAPIBaseSelectionEnabled("production", undefined, host)).toBe(
         true
@@ -538,21 +644,24 @@ describe("apiBase on the production app hosts", () => {
       ).toBe(false)
   })
 
-  it.each([production, "v2.heyditto.ai", "app"])(
-    "deletes an override an earlier version stored on %s",
-    (host) => {
-      window.localStorage.setItem(DEV_API_BASE_LOCAL_STORAGE_KEY, preview)
-      try {
-        expect(hydrateDevAPIBaseURLFromQuery(host)).toBeNull()
-        expect(
-          window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
-        ).toBeNull()
-        expect(getAPIBaseURL(host)).toBe(getDefaultAPIBaseURL())
-      } finally {
-        window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
-      }
+  it.each([
+    production,
+    "v2.heyditto.ai",
+    "app",
+    "ditto-app-dev.web.app",
+    "ditto-app-dev.firebaseapp.com",
+  ])("deletes an override an earlier version stored on %s", (host) => {
+    window.localStorage.setItem(DEV_API_BASE_LOCAL_STORAGE_KEY, preview)
+    try {
+      expect(hydrateDevAPIBaseURLFromQuery(host)).toBeNull()
+      expect(
+        window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+      ).toBeNull()
+      expect(getAPIBaseURL(host)).toBe(getDefaultAPIBaseURL())
+    } finally {
+      window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
     }
-  )
+  })
 
   it("ignores ?apiBase= and stores nothing", () => {
     window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)

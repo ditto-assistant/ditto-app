@@ -1,3 +1,4 @@
+import { accountKeyPart } from "@/lib/accountStorage"
 import type { JSX } from "@solidjs/web"
 import {
   createEffect,
@@ -104,7 +105,10 @@ export default function InstructionExtensionsSection() {
     staleTime: 0,
   })
   const storageKey = () =>
-    "ditto:instruction-draft:" + (auth.user()?.uid ?? "") + ":" + agentId()
+    "ditto:instruction-draft:" +
+    accountKeyPart(auth.user()?.uid ?? "") +
+    ":" +
+    agentId()
   let loadedScope = ""
   let editRevision = 0
   let activeAccount = ""
@@ -132,19 +136,6 @@ export default function InstructionExtensionsSection() {
         loadedScope = ""
         saved = null
         editRevision++
-        try {
-          for (let i = localStorage.length - 1; i >= 0; i--) {
-            const key = localStorage.key(i)
-            if (
-              uid &&
-              key?.startsWith("ditto:instruction-draft:") &&
-              !key.startsWith("ditto:instruction-draft:" + uid + ":")
-            )
-              localStorage.removeItem(key)
-          }
-        } catch {
-          /* Storage may be unavailable. */
-        }
       }
       const scope = agentId()
       if (loadedScope && loadedScope !== uid + ":" + scope) {

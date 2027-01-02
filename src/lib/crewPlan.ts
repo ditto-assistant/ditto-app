@@ -1,3 +1,4 @@
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 import { crewLooks, finalRole } from "./crewLooks"
 import { apps, jobs, modes } from "./crewCatalog"
 import { createSignal, untrack } from "solid-js"
@@ -85,6 +86,10 @@ export function pendingCrew(uid?: string) {
     return null
   }
 }
+
+onAccountStorageForgotten((uid, unsavedWork) => {
+  if (unsavedWork === "forget") memory.delete(uid)
+})
 
 export function clearCrew(uid: string) {
   memory.delete(uid)

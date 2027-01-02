@@ -38,10 +38,20 @@ import {
 
 import { createSignal } from "solid-js"
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { getToken } from "@/api/auth"
+import { getActiveAuth } from "@/lib/firebase"
+import {
+  AccountTransitionPendingError,
+  requireAccount,
+  requireCurrentAccount,
+} from "@/lib/principalGate"
 import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import { LAST_EVENTS_STORAGE_PREFIX } from "@/lib/accountStorage"
+import {
+  LAST_EVENTS_STORAGE_PREFIX,
+  onAccountStorageForgotten,
+} from "@/lib/accountStorage"
 import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -531,11 +541,13 @@ export function clearChatSocketLastEventIDs(userID: string) {
  * fetches a fresh Firebase ID token per call — so re-minting on every
  * reconnect also refreshes auth.
  */
-export async function mintChatSocketTicket(): Promise<ChatSocketTicket> {
+export async function mintChatSocketTicket(
+  userID?: string
+): Promise<ChatSocketTicket> {
   const session = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/ws-session",
     ChatSocketTicketSchema,
-    { method: "POST", body: {} }
+    { method: "POST", body: {}, expectedUserID: userID }
   )
   setChatSocketRoutesAvailable(true)
   return session
@@ -569,7 +581,9 @@ export async function executeChatCommandREST(
   const event = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/commands",
     ChatSocketEventSchema,
-    { method: "POST", body: command }
+    // A command that waited (for an ack, a retry or a reconnect) must not run as
+    // whoever is signed in by then.
+    { method: "POST", body: command, expectedUserID: userID }
   )
   if (event.type === "command.nack") throw new ChatCommandError(event)
   if (event.type !== "command.ack") {
@@ -766,7 +780,7 @@ export function createChatSocketClient(
   const {
     userID,
     replayActiveStreams = false,
-    mintTicket = mintChatSocketTicket,
+    mintTicket = () => mintChatSocketTicket(userID),
     webSocketFactory = (url, protocols) =>
       new WebSocket(url, protocols) as unknown as ChatWebSocketLike,
     minReconnectDelayMs = 1_000,
@@ -1012,6 +1026,8 @@ export function createChatSocketClient(
       const token = await getToken(undefined, controller.signal)
       if (token.err) throw token.err
       if (!token.ok) throw new Error("Unable to authenticate chat stream")
+      // This client belongs to one account; another may be signed in by now.
+      if (token.ok.userID !== userID) return
       const headers: Record<string, string> = {
         Authorization: `Bearer ${token.ok.token}`,
         "X-Device-ID": getDeviceID(),
@@ -1088,12 +1104,19 @@ export function createChatSocketClient(
    * once it commits. Ask again with the SAME commandID until it settles.
    */
   async function commandOverRESTUntilSettled(
-    command: ChatCommandRequest
+    command: ChatCommandRequest,
+    maybeSent: boolean
   ): Promise<ChatSocketEvent> {
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await commandOverREST(command)
       } catch (error) {
+        // Refused here, but an earlier try may have reached the server.
+        if (
+          error instanceof AccountTransitionPendingError &&
+          (maybeSent || attempt > 0)
+        )
+          throw new ChatSocketUnavailableError("Chat command outcome unknown")
         if (
           !isCommandInProgress(error) ||
           attempt >= CHAT_COMMAND_IN_PROGRESS_RETRIES ||
@@ -1125,8 +1148,17 @@ export function createChatSocketClient(
     return event
   }
 
+  // The account left this device: closing must not store its record again.
+  let forgotten = false
+  const stopWatchingAccount = onAccountStorageForgotten((uid) => {
+    if (uid !== userID) return
+    forgotten = true
+    if (persistTimer !== null) clearTimeout(persistTimer)
+    persistTimer = null
+  })
+
   function schedulePersist() {
-    if (persistTimer !== null) return
+    if (forgotten || persistTimer !== null) return
     persistTimer = setTimeout(() => {
       persistTimer = null
       writeChatSocketLastEventIDs(userID, lastEventIDs)
@@ -1138,7 +1170,7 @@ export function createChatSocketClient(
       clearTimeout(persistTimer)
       persistTimer = null
     }
-    writeChatSocketLastEventIDs(userID, lastEventIDs)
+    if (!forgotten) writeChatSocketLastEventIDs(userID, lastEventIDs)
   }
 
   function clearReconnectTimer() {
@@ -1608,6 +1640,7 @@ export function createChatSocketClient(
       activeStreams.clear()
       backgrounded = false
       flushPersist()
+      stopWatchingAccount()
       setCapabilities([])
       setStatus("idle")
     },
@@ -1678,8 +1711,10 @@ export function createChatSocketClient(
         commandID: input.commandID || newChatCommandID(),
       }
       const localCommand = musicCommand(command, options.userID)
+      let maybeSent = false
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         try {
+          maybeSent = true
           return await commandOverSocket(localCommand)
         } catch (error) {
           if (
@@ -1695,7 +1730,7 @@ export function createChatSocketClient(
       }
       // Same commandID throughout: a retry of command_in_progress asks about
       // this very command, never submits a new one.
-      return commandOverRESTUntilSettled(localCommand)
+      return commandOverRESTUntilSettled(localCommand, maybeSent)
     },
     enqueue(topic, input) {
       return sendFrame({
@@ -1984,97 +2019,111 @@ function needsSharedOwnerWait(
   return !kgID && !ownerUid && isSharedOwnerPending(agentID)
 }
 
-export function enqueueChatMessageREST(
+/**
+ * The shared agent's owner, waiting for the shared list when it is still
+ * loading. That list belongs to the account on screen, so a wait that outlives
+ * `user` is refused rather than answered from another account's list.
+ */
+async function resolveSharedOwner(
+  agentID: string,
+  kgID: string,
+  ownerUid: string | undefined,
+  user: User
+): Promise<string | undefined> {
+  if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) return ownerUid
+  await waitForSharedOwner(agentID)
+  requireCurrentAccount(user)
+  return getSharedAgentForThread(agentID)?.ownerUid
+}
+
+// Each of these runs as `user` and no other. Left out, that is the account
+// signed in when the call is made; `null` is nobody, and the call is refused.
+const startingUser = (): User | null => getActiveAuth().currentUser
+
+export async function enqueueChatMessageREST(
   agentID: string,
   input: EnqueueChatMessageInput,
   kgID: string,
-  ownerUid?: string
+  ownerUid?: string,
+  user = startingUser()
 ) {
+  requireAccount(user)
   const send = async (resolvedOwner?: string) => {
     // Desktop X accounts belong to the signed-in sender (not ownerUid, which
     // on a shared agent is the agent's owner). Scope them to that uid so a
     // publication left over from an account switch is never sent; with no
     // signed-in uid, send none.
-    const token = await getToken()
+    const url = agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner)
+    const token = await getToken(user)
+    if (token.err instanceof AccountTransitionPendingError) throw token.err
     const senderUid = token.ok?.userID
     const metadata = withDesktopObsidianMetadata(
       withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
       getAPIBaseURL()
     )
-    return fetchDittoAPIOrThrow(
-      () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
-      ChatSocketEventSchema,
-      {
-        method: "POST",
-        body: {
-          ...input,
-          metadata: withXLocalChatAccountsMetadata(metadata, senderUid),
-        },
-      }
-    )
+    return fetchDittoAPIOrThrow(() => url, ChatSocketEventSchema, {
+      method: "POST",
+      user,
+      body: {
+        ...input,
+        metadata: withXLocalChatAccountsMetadata(metadata, senderUid),
+      },
+    })
   }
-  if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
-    return send(ownerUid)
-  }
-  return waitForSharedOwner(agentID).then(() =>
-    send(getSharedAgentForThread(agentID)?.ownerUid)
-  )
+  return send(await resolveSharedOwner(agentID, kgID, ownerUid, user))
 }
 
 export async function listChatMessagesREST(
   agentID: string,
   kgID: string,
-  ownerUid?: string
+  ownerUid?: string,
+  user = startingUser()
 ): Promise<ChatHistory> {
-  let resolvedOwner = ownerUid
-  if (needsSharedOwnerWait(agentID, kgID, ownerUid)) {
-    await waitForSharedOwner(agentID)
-    resolvedOwner = getSharedAgentForThread(agentID)?.ownerUid
-  }
-  const result = await fetchDittoAPI(
-    () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
-    ChatHistorySchema
-  )
+  requireAccount(user)
+  const resolvedOwner = await resolveSharedOwner(agentID, kgID, ownerUid, user)
+  const url = agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner)
+  const result = await fetchDittoAPI(() => url, ChatHistorySchema, { user })
   if (result.err) {
+    // Refused because the account changed: that is not an empty queue.
+    if (result.err.name === "AbortError") throw result.err
     handleChatReadError(`messages:${agentID || "main"}`, result.err)
     return emptyChatHistory
   }
   return result.ok
 }
 
-export function updateChatMessageStatusREST(
+export async function updateChatMessageStatusREST(
   agentID: string,
   messageID: string,
   status: ChatMessageTerminalStatus,
   kgID: string,
-  ownerUid?: string
+  ownerUid?: string,
+  user = startingUser()
 ) {
-  const send = (resolvedOwner?: string) =>
-    fetchDittoAPIOrThrow(
-      () => agentChatMessagesUrl(agentID, kgID, messageID, resolvedOwner),
-      ChatSocketEventSchema,
-      { method: "PATCH", body: { status } }
-    )
-  if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
-    return send(ownerUid)
-  }
-  return waitForSharedOwner(agentID).then(() =>
-    send(getSharedAgentForThread(agentID)?.ownerUid)
-  )
+  requireAccount(user)
+  const resolvedOwner = await resolveSharedOwner(agentID, kgID, ownerUid, user)
+  const url = agentChatMessagesUrl(agentID, kgID, messageID, resolvedOwner)
+  return fetchDittoAPIOrThrow(() => url, ChatSocketEventSchema, {
+    method: "PATCH",
+    body: { status },
+    user,
+  })
 }
 
 export function cancelChatMessageREST(
   agentID: string,
   messageID: string,
   kgID: string,
-  ownerUid?: string
+  ownerUid?: string,
+  user = startingUser()
 ) {
   return updateChatMessageStatusREST(
     agentID,
     messageID,
     "canceled",
     kgID,
-    ownerUid
+    ownerUid,
+    user
   )
 }
 

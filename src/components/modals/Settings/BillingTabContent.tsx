@@ -1,3 +1,4 @@
+import { accountKeyPart } from "@/lib/accountStorage"
 import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { deepData, queryData } from "@/lib/queryData"
 import "./UsageSettings.css"
@@ -248,7 +249,7 @@ const WebBillingTabContent: Component<{
   createEffect(
     () => authUser()?.uid,
     (uid) => {
-      if (uid && peekAutoTopUpSetupHandoff(`${uid}:personal`)) {
+      if (uid && peekAutoTopUpSetupHandoff(`${accountKeyPart(uid)}:personal`)) {
         creditModeUserID = uid
         setCreditMode("auto")
         return

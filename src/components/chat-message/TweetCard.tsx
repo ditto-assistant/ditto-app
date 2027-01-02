@@ -1,4 +1,9 @@
 import {
+  readTweetDraft,
+  tweetDraftsSettled,
+  writeTweetDraft,
+} from "@/lib/tweetDrafts"
+import {
   Check,
   Copy,
   CornerUpLeft,
@@ -28,7 +33,9 @@ import {
   createUniqueId,
   For,
   Show,
+  untrack,
 } from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
 import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
@@ -1170,18 +1177,12 @@ export const TweetDraftCard: Component<{
   >
 }> = (props) => {
   const t = useT()
-  const draftKeyFor = (id: string) => `ditto:tweet-draft:${id}`
+  const { user } = useAuth()
+  const uid = () => user()?.uid ?? ""
+  // No account on purpose: it only says "check before posting again".
   const uncertainKeyFor = (id: string) =>
     `ditto:tweet-draft:${id}:attempt-uncertain`
-  const readStoredDraft = (id: string): string | undefined => {
-    try {
-      return typeof sessionStorage !== "undefined"
-        ? (sessionStorage.getItem(draftKeyFor(id)) ?? undefined)
-        : undefined
-    } catch {
-      return undefined
-    }
-  }
+  const readStoredDraft = (id: string) => readTweetDraft(uid(), id)
   const readStoredAttemptUncertain = (id: string): boolean => {
     try {
       return (
@@ -1192,15 +1193,8 @@ export const TweetDraftCard: Component<{
       return false
     }
   }
-  const writeStoredDraft = (id: string, value: string | undefined) => {
-    try {
-      if (typeof sessionStorage === "undefined") return
-      if (value === undefined) sessionStorage.removeItem(draftKeyFor(id))
-      else sessionStorage.setItem(draftKeyFor(id), value)
-    } catch {
-      // Keep editing available when session storage is unavailable.
-    }
-  }
+  const writeStoredDraft = (id: string, value: string | undefined) =>
+    writeTweetDraft(uid(), id, value)
   const writeStoredAttemptUncertain = (id: string, uncertain: boolean) => {
     try {
       if (typeof sessionStorage === "undefined") return
@@ -1246,11 +1240,23 @@ export const TweetDraftCard: Component<{
   }
 
   let loadedDraftId = initialId
+  let loadedUid = untrack(uid)
   createEffect(
-    () => [props.proposal.draftId, props.proposal.status] as const,
-    ([nextId, nextProposalStatus]) => {
-      if (nextId === loadedDraftId) return
+    () =>
+      [
+        props.proposal.draftId,
+        props.proposal.status,
+        uid(),
+        tweetDraftsSettled(),
+      ] as const,
+    ([nextId, nextProposalStatus, nextUid]) => {
+      if (nextId === loadedDraftId && nextUid === loadedUid) {
+        // Only an untouched card: what is typed here already is newer.
+        setDraftTextSignal((text) => text ?? readStoredDraft(nextId))
+        return
+      }
       loadedDraftId = nextId
+      loadedUid = nextUid
       const uncertain = readStoredAttemptUncertain(nextId)
       setDraftTextSignal(readStoredDraft(nextId))
       setAttemptUncertainSignal(uncertain)

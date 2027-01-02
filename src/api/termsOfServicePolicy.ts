@@ -1,3 +1,4 @@
+import { accountKeyPart } from "@/lib/accountStorage"
 /**
  * Terms of Service acceptance rules, with no fetch client, Firebase or query
  * cache, so the separate auth site (apps/auth) records acceptance exactly as
@@ -32,7 +33,7 @@ export interface SignupEmailChoices {
 const TOS_ACCEPTANCE_STORAGE_PREFIX = "ditto:tos-accepted"
 
 function getTOSAcceptanceStorageKey(userId: string, tosVersion: string) {
-  return `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${userId}:${tosVersion}`
+  return `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${accountKeyPart(userId)}:${tosVersion}`
 }
 
 export function rememberAcceptedTOS(userId: string, tosVersion: string) {
@@ -61,7 +62,7 @@ export function hasLocallyAcceptedTOS(userId: string, tosVersion: string) {
  */
 export function hasAnyLocallyAcceptedTOS(userId: string): boolean {
   if (!userId) return false
-  const prefix = `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${userId}:`
+  const prefix = `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${accountKeyPart(userId)}:`
   try {
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index)

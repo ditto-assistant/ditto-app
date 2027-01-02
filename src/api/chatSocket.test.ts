@@ -1,3 +1,10 @@
+import { AccountTransitionPendingError } from "@/lib/principalGate"
+import type { User } from "firebase/auth"
+import { getActiveAuth } from "@/lib/firebase"
+import {
+  forgetAccountStorage,
+  LAST_EVENTS_STORAGE_PREFIX,
+} from "@/lib/accountStorage"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import {
@@ -184,17 +191,43 @@ describe("topics", () => {
 
 describe("mintChatSocketTicket", () => {
   it("POSTs to the ws-session endpoint", async () => {
-    await mintChatSocketTicket()
+    await mintChatSocketTicket("u1")
 
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
       "/api/v5/agents/chat/ws-session",
       expect.anything(),
-      { method: "POST", body: {} }
+      { method: "POST", body: {}, expectedUserID: "u1" }
     )
   })
 })
 
 describe("createChatSocketClient", () => {
+  it("mints its tickets as its own account only", async () => {
+    const { client } = makeClient({ mintTicket: undefined })
+    client.connect()
+    await flush()
+    client.close()
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/agents/chat/ws-session",
+      expect.anything(),
+      expect.objectContaining({ expectedUserID: "u1" })
+    )
+  })
+
+  it("does not store a forgotten account's record again when it closes", async () => {
+    const key = (uid: string) => LAST_EVENTS_STORAGE_PREFIX + uid
+    for (const uid of ["u1", "u10"])
+      writeChatSocketLastEventIDs(uid, { "agent:main": "evt-1" })
+    const leaving = makeClient().client
+    const staying = makeClient({ userID: "u10" }).client
+    for (const client of [leaving, staying]) client.connect()
+    await flush()
+    forgetAccountStorage("u1", "forget")
+    for (const client of [leaving, staying]) client.close()
+    expect(localStorage.getItem(key("u1"))).toBeNull()
+    expect(localStorage.getItem(key("u10"))).toContain("evt-1")
+  })
+
   it("mints a ticket and dials the ws URL with the ditto-agent-chat subprotocol", async () => {
     const { client, sockets, mintTicket } = makeClient()
 
@@ -1703,7 +1736,62 @@ describe("createChatSocketClient", () => {
   })
 })
 
+// The composer gives a message back only when it was never sent.
+describe("a command refused because the account changed", () => {
+  const ready = async () => {
+    vi.useFakeTimers()
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    await flush()
+    return { client, socket: sockets[0] }
+  }
+  const submit = (client: ReturnType<typeof makeClient>["client"]) =>
+    client
+      .executeCommand({
+        name: "turn.submit",
+        target: { graphID: "", threadID: "main" },
+        payload: { content: "hi" },
+      })
+      .catch((error: unknown) => error)
+
+  it("says so when nothing was tried", async () => {
+    const { client, socket } = await ready()
+    socket.readyState = 3
+    mocks.fetchDittoAPIOrThrow.mockRejectedValueOnce(
+      new AccountTransitionPendingError()
+    )
+    expect(await submit(client)).toBeInstanceOf(AccountTransitionPendingError)
+    client.close()
+  })
+
+  it("does not say so after the socket may have carried it", async () => {
+    const { client } = await ready()
+    mocks.fetchDittoAPIOrThrow.mockRejectedValueOnce(
+      new AccountTransitionPendingError()
+    )
+    const outcome = submit(client)
+    await vi.advanceTimersByTimeAsync(10_000)
+    const error = await outcome
+    expect(error).not.toBeInstanceOf(AccountTransitionPendingError)
+    expect(isUnknownCommandOutcome(error)).toBe(true)
+    client.close()
+  })
+})
+
 describe("REST fallbacks", () => {
+  beforeEach(() => {
+    vi.spyOn(getActiveAuth(), "currentUser", "get").mockReturnValue({
+      uid: "u1",
+    } as User)
+  })
+
   it("sends the canonical kg on non-main queue writes", async () => {
     await enqueueChatMessageREST(
       "thread-1",

@@ -21,6 +21,7 @@ import {
   waitForAuthReady,
 } from "./fetch"
 import { abortable } from "./abortable"
+import { AccountTransitionPendingError } from "./principalGate"
 
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
@@ -40,8 +41,11 @@ export interface FetchDittoAPIOptions {
   signal?: AbortSignal
   /** Cookie policy for cross-origin first-party API surfaces such as iframes. */
   credentials?: RequestCredentials
-  /** Immutable Firebase principal for account-scoped async workflows. */
-  user?: User
+  /**
+   * Immutable Firebase principal for account-scoped async workflows. Left out,
+   * the current user; `null` is nobody, and the request is refused.
+   */
+  user?: User | null
   /** Drop a request if the active account no longer matches its captured URL scope. */
   expectedUserID?: string
   /**
@@ -103,6 +107,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
   schema: TSchema,
   options: FetchDittoAPIOptions = {}
 ): Promise<Result<z.infer<TSchema>>> {
+  if (options.user === null) return { err: new AccountTransitionPendingError() }
   try {
     const resolvedUrl =
       typeof url === "string"
@@ -149,9 +154,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         ? (options.user ?? (await abortable(options.signal, waitForAuthReady)))
         : options.user
     if (options.expectedUserID && principal?.uid !== options.expectedUserID) {
-      const error = new Error("Account scope changed")
-      error.name = "AbortError"
-      throw error
+      return { err: new AccountTransitionPendingError() }
     }
     if (passwordRequest) {
       const base = getAPIBaseURL()
@@ -278,7 +281,10 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     if (!(error instanceof Error && error.name === "AbortError"))
       console.error("[fetchDittoAPI] Error:", error)
     return {
-      err: error instanceof Error ? error : new Error("Unknown error occurred"),
+      err:
+        error instanceof Error || error instanceof DOMException
+          ? error
+          : new Error("Unknown error occurred"),
     }
   }
 }

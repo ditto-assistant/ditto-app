@@ -81,7 +81,22 @@ import {
   forgetAccountQueries,
   queryClient,
 } from "../lib/queryClient"
-import { forgetAccountStorage, isStoredForAccount } from "@/lib/accountStorage"
+import {
+  forgetAccountStorage,
+  isAlwaysKept,
+  isWaitingWork,
+  type UnsavedWork,
+} from "@/lib/accountStorage"
+// Keeps every account's places under one key, so it has to be loaded to let go
+// of one. It does so when forgetAccountStorage runs, as codeThreads does.
+import "@/lib/artifactWorkspaceState"
+import { setCodeThreadAccount } from "@/lib/codeThreads"
+import {
+  setGenUIDraftAccount,
+  settleUnownedGenUIDrafts,
+} from "@/lib/genUIDrafts"
+import { settleUnownedTweetDrafts } from "@/lib/tweetDrafts"
+import { forgetAccountWorkbooks } from "@/components/workbook/workbookDrafts"
 import {
   clearAgentsHomeSnapshot,
   clearAllAgentsHomeSnapshots,
@@ -146,9 +161,10 @@ const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
   WAKE_WORD_STORAGE_KEY,
 ]
 
-function shouldPreserveLogoutStorageKey(key: string, signedInUIDs: string[]) {
+function shouldPreserveLogoutStorageKey(key: string) {
   return (
-    isStoredForAccount(key, signedInUIDs) ||
+    isAlwaysKept(key) ||
+    isWaitingWork(key) ||
     LOGOUT_STORAGE_KEYS_TO_PRESERVE.includes(key) ||
     (key === DEV_API_BASE_LOCAL_STORAGE_KEY &&
       isDevAPIBaseSelectionEnabled()) ||
@@ -157,9 +173,11 @@ function shouldPreserveLogoutStorageKey(key: string, signedInUIDs: string[]) {
   )
 }
 
+/**
+ * Nobody is signed in any more: clear what the accounts here left behind,
+ * including settings. While someone still is, this would take theirs.
+ */
 function clearLogoutStorage() {
-  // The account that leaves is no longer in this list.
-  const signedInUIDs = listAccountSessions().map((account) => account.uid)
   const keys: string[] = []
   for (let index = 0; index < localStorage.length; index += 1) {
     const key = localStorage.key(index)
@@ -167,10 +185,18 @@ function clearLogoutStorage() {
   }
 
   for (const key of keys) {
-    if (!shouldPreserveLogoutStorageKey(key, signedInUIDs)) {
-      localStorage.removeItem(key)
-    }
+    if (!shouldPreserveLogoutStorageKey(key)) localStorage.removeItem(key)
   }
+}
+
+/** Long enough for a large spreadsheet; storage that hangs must not. */
+const LOCAL_CLEANUP_LIMIT_MS = 3_000
+const withinLimit = async (work: Promise<unknown>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise((resolve) => {
+    timer = setTimeout(resolve, LOCAL_CLEANUP_LIMIT_MS)
+  })
+  await Promise.race([work, limit]).finally(() => clearTimeout(timer))
 }
 
 /**
@@ -204,6 +230,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
   let publishedEmail = initialUser?.email ?? null
   // Desktop instant start never runs by itself where anyone signed in.
   if (initialUser) markDeviceSignedIn()
+  setCodeThreadAccount(publishedUID ?? "")
+  setGenUIDraftAccount(publishedUID ?? "")
   const setUser = (next: User | null, options?: { force?: boolean }) => {
     const nextEmailVerified = next?.emailVerified ?? false
     const nextEmail = next?.email ?? null
@@ -216,6 +244,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
       return
     }
     publishedUID = next?.uid ?? null
+    setCodeThreadAccount(publishedUID ?? "")
+    setGenUIDraftAccount(publishedUID ?? "")
     publishedUser = next
     publishedEmailVerified = nextEmailVerified
     publishedEmail = nextEmail
@@ -520,6 +550,16 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
   )
 
+  createEffect(
+    () => (isLoading() ? undefined : (user()?.uid ?? "")),
+    (uid) => {
+      if (uid === undefined) return
+      const accounts = listAccountSessions().map((account) => account.uid)
+      settleUnownedTweetDrafts(uid, accounts)
+      settleUnownedGenUIDrafts(uid, accounts)
+    }
+  )
+
   // Locked subjects lock again whenever the signed-in account changes.
   createEffect(
     () => (isLoading() ? undefined : (user()?.uid ?? null)),
@@ -565,10 +605,44 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
   }
 
-  const clearQueryCachesIfFullySignedOut = () => {
-    if (listAccountSessions().length > 0) return
-    if (getActiveAuth().currentUser) return
+  const nobodyIsSignedIn = () =>
+    listAccountSessions().length === 0 && !getActiveAuth().currentUser
+
+  /** Let go of what this device keeps for an account whose session ended. */
+  const forgetAccountHere = (uid: string, unsavedWork: UnsavedWork) => {
+    forgetSurfaceDrafts(uid)
+    forgetAccountDrafts(uid)
+    void deleteRecordingsForUser(uid)
+    forgetWakeWordPreference(uid)
+    clearMainFeedSnapshot(uid)
+    clearAgentsHomeSnapshot(uid)
+    clearTermsConsentSnapshot(uid)
+    forgetAccountStorage(uid, unsavedWork)
+    forgetAccountQueries(uid)
+  }
+
+  /**
+   * However the last account left, the device ends up the same. Returns whether
+   * that was the last one. Settings, and drafts nobody registered, stay when a
+   * session ended without the person asking.
+   */
+  const clearDeviceIfNobodyIsLeft = (unsavedWork: UnsavedWork): boolean => {
+    if (!nobodyIsSignedIn()) return false
+    if (unsavedWork !== "keep") clearLogoutStorage()
     clearQueryCaches()
+    return true
+  }
+
+  /**
+   * The desktop shell's own sign-ins (provider cookies, chat apps, Plaid, X,
+   * Instagram and its scheduled posts). Never throws: leaving has to finish.
+   */
+  const clearDesktopSession = async () => {
+    await window.dittoDesktop
+      ?.clearAuthSession()
+      .catch((err: unknown) =>
+        console.warn("[desktop] could not clear auth session", err)
+      )
   }
 
   const resetNativeAuthSession = async (action: string) => {
@@ -687,14 +761,25 @@ export const AuthProvider = (props: AuthProviderProps) => {
     void mirrorSwitch(uidForAccount(targetAccountID))
   }
 
-  const removeAccount = async (accountID: string) => {
+  const removeAccount = (accountID: string) => endAccount(accountID)
+
+  const endAccount = async (
+    accountID: string,
+    unsavedWork: UnsavedWork = "forget",
+    knownUID = ""
+  ) => {
     const attempt = ++accountTransitionAttempt
     const removingActiveAccount = accountID === activeAccountID()
     const removedUID =
+      knownUID ||
       uidForAccount(accountID) ||
       (removingActiveAccount ? (user()?.uid ?? "") : "")
+    // The server refuses a revoked credential. Asking anyway reports it revoked
+    // again, and this device's push token is deleted locally in any case.
+    const revoked = unsavedWork === "keep"
     if (removingActiveAccount) {
-      await unregisterNativeNotifications("while removing account")
+      if (!revoked)
+        await unregisterNativeNotifications("while removing account")
       await logOutNativePurchases("while removing account")
     }
     await resetNativeAuthSession("while removing account")
@@ -711,7 +796,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
         () => attempt === accountTransitionAttempt && stillOriginal(),
         stillOriginal
       )
-      if (!prepared) return
+      // Something newer took over, such as a switch or Firebase clearing the
+      // user itself. A revoked account still has to go.
+      if (!prepared && !revoked) return
     }
     const abortPreparation = abortActiveAuthPreparation
     try {
@@ -720,19 +807,20 @@ export const AuthProvider = (props: AuthProviderProps) => {
       abortPreparation?.()
       throw error
     }
-    forgetSurfaceDrafts(removedUID)
-    forgetAccountDrafts(removedUID)
-    void deleteRecordingsForUser(removedUID)
-    forgetWakeWordPreference(removedUID)
-    clearMainFeedSnapshot(removedUID)
-    clearAgentsHomeSnapshot(removedUID)
-    clearTermsConsentSnapshot(removedUID)
-    forgetAccountStorage(removedUID)
+    forgetAccountHere(removedUID, unsavedWork)
+    const workbooksGone =
+      unsavedWork === "forget"
+        ? withinLimit(forgetAccountWorkbooks(removedUID))
+        : undefined
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
-    forgetAccountQueries(removedUID)
+    const wasLast = clearDeviceIfNobodyIsLeft(unsavedWork)
+    await workbooksGone
     await forgetDesktopAccount(removedUID)
+    // It deletes scheduled posts too, which are theirs to keep if they didn't
+    // ask to leave.
+    if (wasLast && unsavedWork !== "keep") await clearDesktopSession()
     // Await so a reload cannot hydrate the removed account back.
     await mirrorRemove(removedUID)
   }
@@ -756,20 +844,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
       toast.error("Couldn't sign out. Please try again.")
       throw err
     }
-    forgetSurfaceDrafts(signedOutUID)
-    forgetAccountDrafts(signedOutUID)
-    void deleteRecordingsForUser(signedOutUID)
-    forgetWakeWordPreference(signedOutUID)
-    clearMainFeedSnapshot(signedOutUID)
-    clearAgentsHomeSnapshot(signedOutUID)
-    clearTermsConsentSnapshot(signedOutUID)
-    clearLogoutStorage()
-    // Drop the account's in-memory data before any network cleanup.
+    // Before any network cleanup. Unsaved spreadsheets are not deleted.
+    forgetAccountHere(signedOutUID, "forget-stored")
     resetAccountScopedState()
-    forgetAccountQueries(signedOutUID)
-    clearQueryCachesIfFullySignedOut()
+    clearDeviceIfNobodyIsLeft("forget-stored")
     await forgetDesktopAccount(signedOutUID)
-    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
+    await clearDesktopSession()
     // Await so a reload cannot hand the signed-out account back from the
     // shared roster.
     await mirrorRemove(signedOutUID)
@@ -791,18 +871,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
       ),
     ]
     const activeUID = user()?.uid
-    const forgetAccounts = async (ended: string[]) => {
-      for (const uid of ended) {
-        forgetSurfaceDrafts(uid)
-        forgetAccountDrafts(uid)
-        void deleteRecordingsForUser(uid)
-        forgetWakeWordPreference(uid)
-        clearMainFeedSnapshot(uid)
-        clearAgentsHomeSnapshot(uid)
-        clearTermsConsentSnapshot(uid)
-        forgetAccountStorage(uid)
-        forgetAccountQueries(uid)
-      }
+    const forgetLocally = (ended: string[]) => {
+      for (const uid of ended) forgetAccountHere(uid, "forget-stored")
+    }
+    const forgetElsewhere = async (ended: string[]) => {
       for (const uid of ended) {
         await forgetDesktopAccount(uid)
         await mirrorRemove(uid)
@@ -825,27 +897,23 @@ export const AuthProvider = (props: AuthProviderProps) => {
       const activeEnded = !!activeUID && !remaining.has(activeUID)
       if (activeEnded) {
         resetAccountScopedState()
-        clearQueryCachesIfFullySignedOut()
       }
-      await forgetAccounts(uids.filter((uid) => !remaining.has(uid)))
-      if (activeEnded && window.dittoDesktop) {
-        // Never let this replace the sign-out error being reported.
-        await window.dittoDesktop
-          .clearAuthSession()
-          .catch((clearErr: unknown) =>
-            console.warn("[desktop] could not clear auth session", clearErr)
-          )
-      }
+      const ended = uids.filter((uid) => !remaining.has(uid))
+      forgetLocally(ended)
+      clearDeviceIfNobodyIsLeft("forget-stored")
+      await forgetElsewhere(ended)
+      if (activeEnded) await clearDesktopSession()
       throw err
     }
+    forgetLocally(uids)
     clearLogoutStorage()
     clearAllMainFeedSnapshots()
     clearAllAgentsHomeSnapshots()
     clearAllTermsConsentSnapshots()
     resetAccountScopedState()
     clearQueryCaches()
-    await forgetAccounts(uids)
-    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
+    await forgetElsewhere(uids)
+    await clearDesktopSession()
   }
 
   /**
@@ -857,12 +925,17 @@ export const AuthProvider = (props: AuthProviderProps) => {
    * can no longer reach. Firebase already revokes the session — the app's job
    * is to stop pretending otherwise.
    */
+  // Every request still on its way reports it too. One sign-out is enough, and a
+  // second would stop the first.
+  const endingRevoked = new Set<string>()
   const handleRevokedCredential = (uid: string, error?: unknown) => {
+    if (endingRevoked.has(uid)) return
     const accountID = listAccountSessions().find(
       (account) => account.uid === uid
     )?.id
     const isActiveUser = user()?.uid === uid
     if (!accountID && !isActiveUser) return
+    endingRevoked.add(uid)
     toast.error(
       t(
         isBlockedAccountError(error)
@@ -872,9 +945,13 @@ export const AuthProvider = (props: AuthProviderProps) => {
             )
       )
     )
-    void (accountID ? removeAccount(accountID) : signOut())
-      .then(clearQueryCachesIfFullySignedOut)
-      .catch((err) => console.error("Failed to remove revoked account:", err))
+    void (
+      // They did not ask to leave, so unsaved files wait for them here. The
+      // active account may not have reached the registry yet.
+      endAccount(accountID ?? activeAccountID(), "keep", uid)
+        .catch((err) => console.error("Failed to remove revoked account:", err))
+        .finally(() => endingRevoked.delete(uid))
+    )
   }
 
   onCleanup(onCredentialRevoked(handleRevokedCredential))

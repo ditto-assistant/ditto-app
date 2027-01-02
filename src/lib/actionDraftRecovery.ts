@@ -1,3 +1,4 @@
+import type { RollbackData } from "@/hooks/useConversationHistory"
 import { createSignal } from "solid-js"
 import type { ComposerContextMention } from "@/lib/contextMentions"
 import { retainPendingSessionDraft } from "@/lib/draftSessionRetention"
@@ -12,6 +13,7 @@ export type ActionDraftRecovery = {
   documents: File[]
   audios: File[]
   mentions: ComposerContextMention[]
+  replyTo?: RollbackData["replyTo"]
 }
 
 type Entry = { data: ActionDraftRecovery; release: () => void }

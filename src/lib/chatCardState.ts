@@ -381,7 +381,7 @@ function patchCardStateIntoQueryCaches(
           response: state.answer.response,
           actionId: state.answer.actionId,
         })
-        clearGenUIDraft(state.cardId)
+        clearGenUIDraft(state.cardId, uid)
       }
       return
     }

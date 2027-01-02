@@ -1,3 +1,4 @@
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 import { removesListItem } from "@/lib/doubleClick"
 import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
@@ -4423,6 +4424,12 @@ export const ArtifactsWorkspace: Component<{
   const [workspaceStates, setWorkspaceStates] = createSignal<
     Record<string, ArtifactWorkspaceState>
   >(readArtifactWorkspaceStates())
+  // Each write stores every account's places, so follow when one is taken out.
+  onCleanup(
+    onAccountStorageForgotten(() =>
+      setWorkspaceStates(readArtifactWorkspaceStates())
+    )
+  )
   const workspaceStateKey = () =>
     artifactWorkspaceStateKey(
       authUser()?.uid,

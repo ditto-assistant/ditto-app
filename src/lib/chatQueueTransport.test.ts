@@ -1,3 +1,4 @@
+import type { User } from "firebase/auth"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   beginSharedAgentsLoading,
@@ -61,9 +62,16 @@ function makeClient(status: "open" | "degraded" = "open") {
   }
 }
 
+const signedIn = vi.hoisted(() => ({ uid: "u1" }))
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => ({ currentUser: { uid: signedIn.uid } }),
+}))
+const sender = { uid: "u1" } as User
+
 describe("chatQueueTransport", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    signedIn.uid = "u1"
   })
 
   it("uses REST for native enqueue even when the socket is open", async () => {
@@ -72,6 +80,7 @@ describe("chatQueueTransport", () => {
 
     const result = await enqueueChatQueueMessage({
       client,
+      user: sender,
       topic: "thread:u1\u0000main",
       agentID: "main",
       graphID: "",
@@ -92,7 +101,9 @@ describe("chatQueueTransport", () => {
         clientMessageID: "cm-1",
         content: "hello",
       },
-      ""
+      "",
+      undefined,
+      sender
     )
   })
 
@@ -101,6 +112,7 @@ describe("chatQueueTransport", () => {
 
     const result = await enqueueChatQueueMessage({
       client,
+      user: sender,
       topic: "thread:u1\u0000main",
       agentID: "main",
       graphID: "app_company_owner",
@@ -120,7 +132,9 @@ describe("chatQueueTransport", () => {
         clientMessageID: "cm-1",
         content: "hello",
       },
-      "app_company_owner"
+      "app_company_owner",
+      undefined,
+      sender
     )
   })
 
@@ -132,6 +146,7 @@ describe("chatQueueTransport", () => {
 
     const result = await enqueueChatQueueMessage({
       client,
+      user: sender,
       topic: "thread:u1\u0000main",
       agentID: "main",
       graphID: "",
@@ -155,6 +170,7 @@ describe("chatQueueTransport", () => {
 
     const result = await enqueueChatQueueMessage({
       client,
+      user: sender,
       topic: "thread:u1\u0000main",
       agentID: "main",
       graphID: "",
@@ -174,6 +190,7 @@ describe("chatQueueTransport", () => {
   it("uses REST fallback for cancel when native socket is unavailable", async () => {
     const common = {
       client: null,
+      user: sender,
       topic: "thread:u1\u0000main",
       agentID: "main",
       graphID: "app_company_owner",
@@ -186,7 +203,9 @@ describe("chatQueueTransport", () => {
     expect(cancelChatMessageREST).toHaveBeenCalledWith(
       "main",
       "row-1",
-      "app_company_owner"
+      "app_company_owner",
+      undefined,
+      sender
     )
   })
 
@@ -217,6 +236,7 @@ describe("chatQueueTransport", () => {
 
     const result = await retryChatQueueMessage({
       client,
+      user: sender,
       topic: "thread:u1\u0000main",
       agentID: "main",
       graphID: "graph-1",
@@ -287,6 +307,7 @@ describe("chatQueueTransport", () => {
 
     await enqueueChatQueueMessage({
       client,
+      user: sender,
       topic: "thread:owner-uid-1\u0000shared-agent-1",
       agentID: "shared-agent-1",
       graphID: "",
@@ -310,6 +331,7 @@ describe("chatQueueTransport", () => {
     client.executeCommand.mockClear()
     await enqueueChatQueueMessage({
       client,
+      user: sender,
       topic: "thread:storage\u0000shared-agent-1",
       agentID: "shared-agent-1",
       graphID: "app_space_owner",
@@ -325,6 +347,96 @@ describe("chatQueueTransport", () => {
         },
       })
     )
+  })
+
+  it("sends nothing when the account changes while it waits", async () => {
+    const client = makeClient("open")
+    client.supports.mockReturnValue(true)
+    const loaded = beginSharedAgentsLoading()
+    const done = cancelChatQueueMessage({
+      client,
+      user: sender,
+      topic: "thread:u1\u0000thread-1",
+      agentID: "thread-1",
+      graphID: "",
+      messageID: "turn-1",
+      allowRestFallback: true,
+    })
+    signedIn.uid = "u2"
+    loaded()
+    await expect(done).rejects.toMatchObject({ name: "AbortError" })
+    expect(client.executeCommand).not.toHaveBeenCalled()
+  })
+
+  it("runs nothing that nobody started", async () => {
+    const target = {
+      client: null,
+      user: null,
+      topic: "",
+      agentID: "main",
+      graphID: "",
+      allowRestFallback: true,
+    }
+    await expect(
+      cancelChatQueueMessage({ ...target, messageID: "turn-1" })
+    ).rejects.toMatchObject({ name: "AbortError" })
+    await expect(
+      enqueueChatQueueMessage({
+        ...target,
+        waitForSocketAck: vi.fn(() => makeAck()),
+        input: { clientMessageID: "c", content: "hi" },
+      })
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(cancelChatMessageREST).not.toHaveBeenCalled()
+    expect(enqueueChatMessageREST).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["nobody", null],
+    ["an account that left", { uid: "u9" } as User],
+  ])("sends no command started by %s over the socket", async (_who, user) => {
+    const client = makeClient("open")
+    client.supports.mockReturnValue(true)
+    const target = {
+      client,
+      user,
+      topic: "",
+      agentID: "main",
+      graphID: "",
+      messageID: "turn-1",
+      allowRestFallback: true,
+    }
+    for (const send of [
+      () => cancelChatQueueMessage(target),
+      () => retryChatQueueMessage(target),
+      () =>
+        enqueueChatQueueMessage({
+          ...target,
+          waitForSocketAck: vi.fn(() => makeAck()),
+          input: { clientMessageID: "c", content: "hi" },
+        }),
+    ])
+      await expect(send()).rejects.toMatchObject({ name: "AbortError" })
+    expect(client.executeCommand).not.toHaveBeenCalled()
+  })
+
+  it("names the account that started it on the REST path", async () => {
+    const target = {
+      client: null,
+      user: sender,
+      topic: "",
+      agentID: "main",
+      graphID: "",
+      allowRestFallback: true,
+    }
+    await cancelChatQueueMessage({ ...target, messageID: "turn-1" })
+    await enqueueChatQueueMessage({
+      ...target,
+      waitForSocketAck: vi.fn(() => makeAck()),
+      input: { clientMessageID: "c", content: "hi" },
+    })
+    expect(vi.mocked(cancelChatMessageREST).mock.calls[0].at(-1)).toBe(sender)
+    expect(vi.mocked(enqueueChatMessageREST).mock.calls[0].at(-1)).toBe(sender)
   })
 
   it("waits for the shared-agents registry when loading before sending cancel/retry commands", async () => {
@@ -355,6 +467,7 @@ describe("chatQueueTransport", () => {
     const release = beginSharedAgentsLoading()
     const cancelPromise = cancelChatQueueMessage({
       client,
+      user: sender,
       topic: "thread:owner-uid-2\u0000shared-agent-loading",
       agentID: "shared-agent-loading",
       graphID: "",

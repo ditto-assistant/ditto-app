@@ -182,8 +182,13 @@ separate origin, so a preview override never leaks into it, and
 `src/lib/apiBase.ts` honours `?apiBase=` only on the staging hosts it lists, on
 Firebase preview channels and on a dev server on this computer or local network. Everywhere else, including
 the hosts customers use, which serve the same unpinned build, it ignores the
-query and deletes a stored override. Desktop, Android and iOS releases are
-pinned to production.
+query and deletes a stored override. Firebase's default names for the live site
+(`ditto-app-dev.web.app`, `ditto-app-dev.firebaseapp.com`) are among those: use
+`staging-app.heyditto.ai`, or a preview's own `--<channel>` name. Desktop,
+Android, iOS and Chrome extension releases are pinned to production: whatever
+Vite mode they are built in, they send credentials only to the production API.
+Local native builds (`cap:run:*`) are not pinned and still accept a local or
+preview backend.
 
 Provision from this repository (GitHub Actions, same `DITTOBOX_*` SSH
 secrets as the PR preview flow):

@@ -1,6 +1,7 @@
 import { spaceTrial, type SpaceTrial } from "./spaceTrial"
 import { createSignal, flush } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { onAccountStorageForgotten } from "@/lib/accountStorage"
 import { TEMPORARY_CHATS_STORAGE_PREFIX } from "@/lib/temporaryChatExpiry"
 import type { ContentV2 } from "@/types/memory"
 
@@ -338,8 +339,8 @@ export function sweepExpiredTemporaryChats(now = Date.now()): boolean {
  */
 export function hydrateTemporaryChats(uid: string): void {
   if (scope() === uid) return
-  clearTimeout(persistTimer)
-  persistTimer = undefined
+  // The last words of a streaming reply may still wait for their write.
+  if (persistTimer) persistNow()
   setScope(uid)
   if (!uid) {
     setStore((state) => {
@@ -378,6 +379,17 @@ export function hydrateTemporaryChats(uid: string): void {
     }, SWEEP_INTERVAL_MS)
   }
 }
+
+// An account that left: drop its chats from memory as well, so that no timer
+// writes them back. A write still waiting is made only when they are kept.
+onAccountStorageForgotten((uid, unsavedWork) => {
+  if (scope() !== uid) return
+  if (unsavedWork !== "keep") {
+    clearTimeout(persistTimer)
+    persistTimer = undefined
+  }
+  hydrateTemporaryChats("")
+})
 
 export function setActiveTemporaryChatID(id: string | null): void {
   setActiveChatIDSignal(id)

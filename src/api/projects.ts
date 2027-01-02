@@ -1,5 +1,11 @@
 import { z } from "zod"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import {
+  type FetchDittoAPIOptions,
+  fetchDittoAPIOrThrow,
+} from "@/lib/fetchDittoAPI"
+
+/** The account a request belongs to, and its query's abort signal. */
+type RequestScope = Pick<FetchDittoAPIOptions, "user" | "signal">
 
 /**
  * Projects (`/api/v5/projects`): what a piece of work is about — one or more
@@ -78,8 +84,11 @@ export function projectsPath(path: string, kg?: string): string {
   return kg && kg !== "main" ? `${path}?kg=${encodeURIComponent(kg)}` : path
 }
 
-export function listProjects(kg?: string): Promise<ProjectList> {
-  return fetchDittoAPIOrThrow(projectsPath(base, kg), ProjectListSchema)
+export function listProjects(
+  kg?: string,
+  scope?: RequestScope
+): Promise<ProjectList> {
+  return fetchDittoAPIOrThrow(projectsPath(base, kg), ProjectListSchema, scope)
 }
 
 /** The project whose repositories are exactly these, created when missing. */
@@ -140,11 +149,13 @@ export type AgentProjects = z.infer<typeof AgentProjectsSchema>
 /** The projects attached to a chat agent. */
 export function listAgentProjects(
   agentId: string,
-  kg?: string
+  kg?: string,
+  scope?: RequestScope
 ): Promise<AgentProjects> {
   return fetchDittoAPIOrThrow(
     projectsPath(`/api/v5/chat-agents/${seg(agentId)}/projects`, kg),
-    AgentProjectsSchema
+    AgentProjectsSchema,
+    scope
   )
 }
 
@@ -152,11 +163,12 @@ export function listAgentProjects(
 export function setAgentProjects(
   agentId: string,
   projectIds: readonly string[],
-  kg?: string
+  kg?: string,
+  scope?: RequestScope
 ): Promise<AgentProjects> {
   return fetchDittoAPIOrThrow(
     projectsPath(`/api/v5/chat-agents/${seg(agentId)}/projects`, kg),
     AgentProjectsSchema,
-    { method: "PUT", body: { projectIds } }
+    { ...scope, method: "PUT", body: { projectIds } }
   )
 }

@@ -830,7 +830,13 @@ export const MentionArtifactsResponseSchema = z.object({
  */
 export function listAgentArtifactMentions(
   agentId: string,
-  options: { q?: string; limit?: number; kg?: string } = {}
+  options: {
+    q?: string
+    limit?: number
+    kg?: string
+    /** Refuse an answer for anyone else. */
+    expectedUserID?: string
+  } = {}
 ) {
   const params = new URLSearchParams()
   if (options.q) params.set("q", options.q)
@@ -840,7 +846,10 @@ export function listAgentArtifactMentions(
   return fetchDittoAPIOrThrow(
     () =>
       `/api/v5/agents/${encodeURIComponent(normalizeAgentId(agentId))}/artifacts/mentions${qs ? `?${qs}` : ""}`,
-    MentionArtifactsResponseSchema
+    MentionArtifactsResponseSchema,
+    ...(options.expectedUserID
+      ? [{ expectedUserID: options.expectedUserID }]
+      : [])
   )
 }
 

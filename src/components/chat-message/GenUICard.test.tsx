@@ -13,7 +13,11 @@ import {
   GEN_UI_SKIP_ACTION_ID,
   registerGenUIAnswer,
 } from "@/lib/genUIAnswers"
-import { clearAllGenUIDrafts, saveGenUIDraft } from "@/lib/genUIDrafts"
+import {
+  clearAllGenUIDrafts,
+  saveGenUIDraft,
+  setGenUIDraftAccount,
+} from "@/lib/genUIDrafts"
 import { type GenUIResponseRequest, onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
 
@@ -1459,6 +1463,45 @@ describe("local card actions", () => {
     await waitFor(() =>
       expect(invokeHost.openSettingsTab).toHaveBeenCalledWith("general")
     )
+  })
+
+  it("asks again when another account confirms", async () => {
+    invokeHost.cancelTask.mockClear()
+    setGenUIDraftAccount("a")
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...reviewCard,
+          actions: [
+            {
+              id: "stop",
+              label: "Stop",
+              kind: "invoke",
+              action: "cancelTask",
+              args: { jobId: "job-1" },
+              style: "destructive",
+            },
+          ],
+        }}
+      />
+    ))
+    // As pressed from the keyboard, so no double-click guard applies.
+    const press = async () => {
+      fireEvent.click(
+        await view.findByRole("button", { name: /^(Stop|Confirm stop)$/ }),
+        { detail: 0 }
+      )
+      await Promise.resolve()
+      flush()
+    }
+    await press()
+    await view.findByRole("button", { name: "Confirm stop" })
+    setGenUIDraftAccount("b")
+    await press()
+    expect(invokeHost.cancelTask).not.toHaveBeenCalled()
+    await press()
+    await waitFor(() => expect(invokeHost.cancelTask).toHaveBeenCalledOnce())
+    setGenUIDraftAccount("")
   })
 
   it("requires a second explicit confirmation before stopping a task", async () => {

@@ -211,7 +211,10 @@ it("hydrates delayed data and hides the previous account while the next loads", 
   await waitFor(() =>
     expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
   )
-  expect(localStorage.getItem("ditto:instruction-draft:u:")).toBeNull()
+  // Hidden from the next account, and still there for its own.
+  expect(localStorage.getItem("ditto:instruction-draft:u:")).toContain(
+    "Private account draft"
+  )
   const other = initial()
   other.scope.userId = "other"
   other.settings.extensions[0].text = "Other account"

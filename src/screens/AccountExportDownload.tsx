@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/useAuth"
 import { useNavigate, useParams } from "@solidjs/router"
 import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 import {
@@ -13,6 +14,7 @@ import { formatBytes } from "@/components/modals/Settings/passport/formatters"
 import { msg, T, useT, Var } from "@/i18n"
 import {
   accountExportLinkToken,
+  claimAccountExportLinkToken,
   forgetAccountExportLinkToken,
 } from "@/lib/accountExportLink"
 import { accountExportRefusalMessage } from "@/lib/accountExportErrors"
@@ -56,6 +58,7 @@ export default function AccountExportDownload() {
   const t = useT()
   const params = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const id = () => params.id ?? ""
   const query = useDittoQuery({
     queryKey: () => ["account-export", id()],
@@ -70,16 +73,17 @@ export default function AccountExportDownload() {
   const [downloadError, setDownloadError] = createSignal<string | null>(null)
 
   const exp = () => queryData(query)
-  const token = () => accountExportLinkToken(id())
+  const uid = () => user()?.uid ?? ""
+  const token = () => accountExportLinkToken(id(), undefined, uid())
   // An export that expired or failed can never be downloaded again, so its
   // link secret has no further use in this tab. A ready export keeps it: the
   // link works as often as needed until it expires.
   createEffect(
-    () => ({ id: id(), status: exp()?.status }),
-    ({ id, status }) => {
+    () => ({ id: id(), status: exp()?.status, uid: uid() }),
+    ({ id, status, uid }) => {
       if (status === "expired" || status === "failed") {
-        forgetAccountExportLinkToken(id)
-      }
+        forgetAccountExportLinkToken(id, undefined, uid)
+      } else if (status) claimAccountExportLinkToken(id, uid)
     }
   )
   const loadError = () => {

@@ -19,6 +19,8 @@
  * This avoids needing to construct a full provider tree.
  */
 import { forgetDeletedChat } from "@/lib/deletedChats"
+import { AccountTransitionPendingError } from "@/lib/principalGate"
+import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
 import { TranslationProvider } from "solid-translate"
 import { requestRetryReply } from "@/lib/retryReply"
 import {
@@ -775,6 +777,17 @@ vi.mock("@/hooks/useConversationHistory", () => ({
   }),
 }))
 
+// Firebase's account is the one on screen, as the auth provider keeps it.
+vi.mock("@/lib/firebase", () => {
+  const auth = {
+    app: { name: "test" },
+    onAuthStateChanged: () => () => {},
+    get currentUser() {
+      return mockAuthUser[0]()
+    },
+  }
+  return { auth, getActiveAuth: () => auth, rememberAccountProfile: vi.fn() }
+})
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isCurrentPrincipal: mockPrincipalCurrent[0],
@@ -2309,6 +2322,8 @@ beforeEach(() => {
       })
   )
   mockDeleteConversation.mockResolvedValue({ success: true })
+  // A message kept for an account that left waits across remounts.
+  forgetAccountDrafts("test-user-123")
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -12032,6 +12047,115 @@ describe("SendMessage", () => {
       )
     }
 
+    describe("when the account changes after the composer let go", () => {
+      const file = createTestFile("notes.pdf", "application/pdf")
+      const reply = {
+        pairID: "pair-1",
+        role: "assistant",
+        preview: "earlier",
+      }
+      const back = async () => {
+        mockSetMessage.mockClear()
+        mockMessage[1]("")
+        mockDocuments[1]([])
+        mockReplyingTo[1](null)
+        flush()
+        mockAuthUser[1]({ uid: "test-user-123" })
+        flush()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      const leave = () => {
+        mockAuthUser[1]({ uid: "another-user" })
+        flush()
+      }
+      const begin = () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Keep this")
+        mockDocuments[1]([file])
+        mockReplyingTo[1](reply as never)
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+      }
+
+      it("keeps a message refused while it is not known whose chat it is", async () => {
+        mockActiveThreadId[1]("thread-1")
+        let loaded = () => {}
+        // Starts once the composer is empty: this is the transport's own wait.
+        mockAddSendingCommandMessage.mockImplementationOnce(() => {
+          loaded = beginSharedAgentsLoading()
+        })
+        begin()
+        await waitFor(() =>
+          expect(mockAddSendingCommandMessage).toHaveBeenCalled()
+        )
+        leave()
+        loaded()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(mockMessage[0]()).not.toBe("Keep this")
+        await back()
+        expect(mockMessage[0]()).toBe("Keep this")
+        expect(mockDocuments[0]()).toEqual([file])
+        expect(mockReplyingTo[0]()).toEqual(reply)
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+      })
+
+      it("keeps a message the client refused before sending it", async () => {
+        mockSocketExecuteCommand.mockImplementationOnce(async () => {
+          leave()
+          throw new AccountTransitionPendingError()
+        })
+        begin()
+        await waitFor(() =>
+          expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+        )
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        await back()
+        expect(mockMessage[0]()).toBe("Keep this")
+        expect(mockDocuments[0]()).toEqual([file])
+      })
+
+      it("does not bring back one that may have reached the server", async () => {
+        mockSocketExecuteCommand.mockImplementationOnce(async () => {
+          leave()
+          throw new Error("Chat command acknowledgement timed out")
+        })
+        begin()
+        await waitFor(() =>
+          expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+        )
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        await back()
+        expect(mockMessage[0]()).toBe("")
+        expect(mockDocuments[0]()).toEqual([])
+      })
+
+      it("keeps an edited message whose original is already deleted", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("revised text")
+        mockEditingMessage[1]({
+          pairID: "pair-edit",
+          originalText: "original text",
+          agentID: "main",
+        })
+        mockDeleteConversation.mockImplementationOnce(async () => {
+          mockEditingMessage[1](null)
+          leave()
+          return { success: true }
+        })
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Save message edit"))
+        await waitFor(() =>
+          expect(mockDeleteConversation).toHaveBeenCalledOnce()
+        )
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(mockFinishMessageEdit).not.toHaveBeenCalled()
+        expect(mockAddSendingCommandMessage).not.toHaveBeenCalled()
+        await back()
+        expect(mockMessage[0]()).toBe("revised text")
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+      })
+    })
+
     it.each(["account", "principal", "lifecycle", "thread", "graph"])(
       "does not upload follow-up attachments after %s changes during consent",
       async (change) => {
@@ -20965,6 +21089,9 @@ describe("local card submission", () => {
 })
 
 describe("local provider context races", () => {
+  // A send still finishing must not run into the next test's account.
+  afterEach(() => new Promise((resolve) => setTimeout(resolve, 0)))
+
   it("recovers a consumed prompt and removes its pending row when stopped during lookup", async () => {
     const lookupResult = createDeferred<null>()
     const lookup = vi.fn(() => lookupResult.promise)

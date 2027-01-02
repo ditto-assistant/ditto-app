@@ -1,3 +1,5 @@
+import type { User } from "firebase/auth"
+import { requireCurrentAccount } from "@/lib/principalGate"
 import {
   getSharedAgentForThread,
   isSharedOwnerPending,
@@ -34,6 +36,8 @@ interface ChatQueueTransportBase {
   agentID: string
   allowRestFallback: boolean
   graphID: string
+  /** Who this is for, from when it was started. It never runs as another. */
+  user: User | null
 }
 
 interface EnqueueChatQueueMessageOptions extends ChatQueueTransportBase {
@@ -73,6 +77,8 @@ async function executeQueueCommand(
   const threadID = options.agentID || "main"
   if (!options.graphID && isSharedOwnerPending(threadID)) {
     await waitForSharedOwner(threadID)
+    // The shared list now answers for whoever is signed in.
+    requireCurrentAccount(options.user)
   }
   const sharedOwner = !options.graphID
     ? getSharedAgentForThread(threadID)?.ownerUid
@@ -114,6 +120,7 @@ function sendFailedError(action: string) {
 export async function enqueueChatQueueMessage(
   options: EnqueueChatQueueMessageOptions
 ): Promise<ChatQueueCommandResult> {
+  requireCurrentAccount(options.user)
   const { client, topic, agentID, input, allowRestFallback, waitForSocketAck } =
     options
   if (client && supportsCommandProtocol(client)) {
@@ -132,13 +139,20 @@ export async function enqueueChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await enqueueChatMessageREST(agentID, input, options.graphID)
+  const event = await enqueueChatMessageREST(
+    agentID,
+    input,
+    options.graphID,
+    undefined,
+    options.user
+  )
   return { event, command: null, transport: "rest" }
 }
 
 export async function cancelChatQueueMessage(
   options: MessageIDChatQueueCommandOptions
 ): Promise<ChatQueueCommandResult> {
+  requireCurrentAccount(options.user)
   const { client, topic, agentID, messageID, allowRestFallback } = options
   if (client && supportsCommandProtocol(client)) {
     return executeQueueCommand(client, options, "turn.cancel", {
@@ -153,17 +167,22 @@ export async function cancelChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await cancelChatMessageREST(agentID, messageID, options.graphID)
+  const event = await cancelChatMessageREST(
+    agentID,
+    messageID,
+    options.graphID,
+    undefined,
+    options.user
+  )
   return { event, command: null, transport: "rest" }
 }
 
-export function retryChatQueueMessage(
+export async function retryChatQueueMessage(
   options: MessageIDChatQueueCommandOptions
 ): Promise<ChatQueueCommandResult> {
+  requireCurrentAccount(options.user)
   if (!supportsFailedTurnRetry(options.client)) {
-    return Promise.reject(
-      new Error("Retry is unavailable while chat reconnects.")
-    )
+    throw new Error("Retry is unavailable while chat reconnects.")
   }
   return executeQueueCommand(options.client, options, "turn.retry", {
     turnID: options.messageID,

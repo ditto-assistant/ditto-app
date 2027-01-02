@@ -9,7 +9,13 @@
  * takes it out of the address bar. After sign-in the page reads it back.
  */
 
+import { accountKeyPart, onAccountStorageForgotten } from "@/lib/accountStorage"
+
 const STORAGE_PREFIX = "ditto.accountExport.link."
+// Where it moves once the server says whose export it is (the link can be
+// opened while another account is signed in). It leaves with that account.
+const ownedID = (exportID: string, uid: string) =>
+  `v2:${accountKeyPart(uid)}:${exportID}`
 
 // sessionStorage can be missing or throw (private windows, blocked storage);
 // the in-memory copy keeps this tab working either way.
@@ -56,9 +62,14 @@ export function accountExportLinkToken(
   exportID: string,
   storage: Pick<Storage, "getItem"> | undefined = typeof window === "undefined"
     ? undefined
-    : window.sessionStorage
+    : window.sessionStorage,
+  uid = ""
 ): string {
   if (!exportID) return ""
+  if (uid) {
+    const owned = accountExportLinkToken(ownedID(exportID, uid), storage)
+    if (owned) return owned
+  }
   try {
     const saved = storage?.getItem(storageKey(exportID))
     if (saved) return saved
@@ -68,14 +79,38 @@ export function accountExportLinkToken(
   return memory.get(exportID) ?? ""
 }
 
+/** The signed-in account owns this export: keep its secret as that account's. */
+export function claimAccountExportLinkToken(
+  exportID: string,
+  uid: string
+): void {
+  const token = accountExportLinkToken(exportID)
+  if (!token || !uid) return
+  const owned = ownedID(exportID, uid)
+  memory.set(owned, token)
+  try {
+    window.sessionStorage.setItem(storageKey(owned), token)
+  } catch {
+    // The in-memory copy covers this tab.
+  }
+  forgetAccountExportLinkToken(exportID)
+}
+
+onAccountStorageForgotten((uid) => {
+  for (const id of [...memory.keys()])
+    if (id.startsWith(ownedID("", uid))) memory.delete(id)
+})
+
 /** Forgets the secret once it is no longer useful (an expired or failed export). */
 export function forgetAccountExportLinkToken(
   exportID: string,
   storage: Pick<Storage, "removeItem"> | undefined = typeof window ===
   "undefined"
     ? undefined
-    : window.sessionStorage
+    : window.sessionStorage,
+  uid = ""
 ): void {
+  if (uid) forgetAccountExportLinkToken(ownedID(exportID, uid), storage)
   memory.delete(exportID)
   try {
     storage?.removeItem(storageKey(exportID))

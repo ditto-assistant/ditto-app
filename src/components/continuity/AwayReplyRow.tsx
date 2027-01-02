@@ -190,7 +190,7 @@ export function AwayReplyRow(props: {
       if (newest.text.trim() === body) {
         attempt = undefined
         setImages([])
-        clearGenUIDraft(key)
+        clearGenUIDraft(key, user.uid)
       }
       refreshChat()
       return
@@ -201,7 +201,7 @@ export function AwayReplyRow(props: {
     }
     attempt = undefined
     setImages([])
-    clearGenUIDraft(key)
+    clearGenUIDraft(key, user.uid)
     // The send is the newest message, whatever the app echoes back.
     setSent({ ...result.ok, isFromSelf: true })
     void client.invalidateQueries({ queryKey: awayLatestKey(session) })

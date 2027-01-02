@@ -1,3 +1,4 @@
+import type { User } from "firebase/auth"
 import { getActiveAuth } from "./firebase"
 
 /**
@@ -13,13 +14,32 @@ import { getActiveAuth } from "./firebase"
  * published account did not change and its principal is that account.
  */
 
-/** Thrown when a held request's account changed before it could run. */
+/**
+ * Thrown when a held request's account changed before it could run. It always
+ * means that nothing was sent: whoever started it may keep what they wrote.
+ */
 export class AccountTransitionPendingError extends DOMException {
   constructor() {
     // Callers already treat an aborted request as a quiet cancellation, and
     // several recognise one only as a DOMException named AbortError.
     super("Account changed while this action was waiting", "AbortError")
   }
+}
+
+/**
+ * For an action that names who started it. Nobody did (`null`): whoever signs in
+ * meanwhile must not finish it. Only an account that was never named may mean
+ * the current one.
+ */
+export function requireAccount(user: User | null): asserts user is User {
+  if (!user) throw new AccountTransitionPendingError()
+}
+
+/** As requireAccount, and that account is still the one signed in. */
+export function requireCurrentAccount(user: User | null): asserts user is User {
+  requireAccount(user)
+  if (getActiveAuth().currentUser?.uid !== user.uid)
+    throw new AccountTransitionPendingError()
 }
 
 let publishedPrincipal: (() => string | null) | undefined

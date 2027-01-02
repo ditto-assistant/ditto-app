@@ -1,3 +1,4 @@
+import { accountKeyPart } from "@/lib/accountStorage"
 import type { ChatAgent } from "@/api/chatAgents"
 
 /**
@@ -39,7 +40,7 @@ export const CHATS_SIDEBAR_DEVICE_KEY = "ditto.v2.chatsSidebar.device"
 
 /** Manual order is graph-scoped and unbounded, so it never leaves the device. */
 export const chatsManualOrderKey = (uid: string, kgID: string): string =>
-  `ditto.v2.chatsSidebar.manualOrder:${uid}:${kgID}`
+  `ditto.v2.chatsSidebar.manualOrder:${accountKeyPart(uid)}:${kgID}`
 
 const ORGANIZE_VALUES = new Set<string>(["by-agent", "by-app", "one-list"])
 const SORT_VALUES = new Set<string>(["priority", "updated", "manual"])
