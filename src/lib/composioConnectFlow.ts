@@ -51,6 +51,8 @@ const COMPOSIO_BUNDLE_RUN_TTL_MS = 15 * 60_000
 export type ComposioBundleStatus = "running" | "done" | "cancelled"
 
 export interface ComposioBundleRun {
+  /** Monotonic run token that distinguishes runs started in the same ms. */
+  runId?: string
   slugs: string[]
   /** Index of the toolkit whose hosted flow is open right now. */
   index: number
@@ -106,6 +108,9 @@ export function readComposioBundleRun(
   if (typeof run.startedAt !== "number") return null
   if (now - run.startedAt > COMPOSIO_BUNDLE_RUN_TTL_MS) return null
   return {
+    ...(typeof run.runId === "string" && run.runId.length > 0
+      ? { runId: run.runId }
+      : {}),
     slugs: run.slugs,
     index: typeof run.index === "number" ? run.index : 0,
     connected: Array.isArray(run.connected) ? run.connected : [],
@@ -134,11 +139,15 @@ export function clearComposioBundleRun(): void {
   removeStorage(COMPOSIO_BUNDLE_RUN_KEY)
 }
 
+let nextComposioBundleRunSeq = 0
+
 export function newComposioBundleRun(
   slugs: string[],
   now = Date.now()
 ): ComposioBundleRun {
+  nextComposioBundleRunSeq += 1
   return {
+    runId: `${now}-${nextComposioBundleRunSeq}`,
     slugs,
     index: 0,
     connected: [],
@@ -148,6 +157,18 @@ export function newComposioBundleRun(
     startedAt: now,
     updatedAt: now,
   }
+}
+
+function isSameActiveBundleRun(
+  live: ComposioBundleRun | null,
+  expected: ComposioBundleRun
+): live is ComposioBundleRun {
+  if (!live || live.status !== "running") return false
+  if (live.startedAt !== expected.startedAt || live.index !== expected.index) {
+    return false
+  }
+  if (expected.runId && live.runId !== expected.runId) return false
+  return true
 }
 
 export function cancelComposioBundleRun(now = Date.now()): void {
@@ -349,11 +370,29 @@ async function authorizeFromIndex(
   while (current.index < current.slugs.length) {
     if (current.status !== "running") break
     const slug = current.slugs[current.index]
+    const hadStoredRun = readComposioBundleRun() !== null
     try {
       const url = await navigator.mintLink(slug, current)
+      // TLA+ invNoNavigateAfterCancelOrSuperseded: beginRun(1) -> cancelRun
+      // (or beginRun(2)) -> mint1Resolve navigated a cancelled/superseded run.
+      if (hadStoredRun) {
+        const live = readComposioBundleRun()
+        if (!isSameActiveBundleRun(live, current)) {
+          return live ?? current
+        }
+      }
       navigator.navigate(url)
       return current
     } catch {
+      // TLA+ invCancelledRunNeverResurrected / invStaleWorkerNeverClobbersNewRun:
+      // beginRun(1) -> cancelRun (or beginRun(2)) -> mint1Reject overwrote
+      // storage from stale `current` and called navigator.close().
+      if (hadStoredRun) {
+        const live = readComposioBundleRun()
+        if (!isSameActiveBundleRun(live, current)) {
+          return live ?? current
+        }
+      }
       current = writeComposioBundleRun({
         ...current,
         failed: [...current.failed, slug],
@@ -448,15 +487,9 @@ export async function resumeNativeComposioBundleRun(
     ? await isConnected(slug).catch(() => undefined)
     : undefined
   const current = readComposioBundleRun()
-  // The person may have stopped the run, or started another, while the check
-  // was in flight; this answer belongs to the run that asked.
-  if (
-    !current ||
-    current.status !== "running" ||
-    current.startedAt !== run.startedAt ||
-    current.index !== run.index
-  )
-    return current
+  // The person may have stopped the run, or started another (even in the same
+  // millisecond), while the check was in flight; this answer belongs to `run`.
+  if (!isSameActiveBundleRun(current, run)) return current
   // Only a successful answer of "not connected" stops the run. A check that
   // could not complete is no evidence of a dismissal either way, so the step
   // advances as unconfirmed and the catalog refresh decides what is connected.

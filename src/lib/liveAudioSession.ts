@@ -203,6 +203,8 @@ export function createLiveAudioSession(
   let releaseWebLock: (() => void) | null = null
   let nativeStarted = false
   let nativeFailed = false
+  let nativeHasActiveService = false
+  let pendingNativeStop = false
   let stateUpdatedDuringStart = false
   let nativeListeners: PluginListenerHandle[] = []
 
@@ -474,9 +476,26 @@ export function createLiveAudioSession(
       nativeListeners = [...localHandles]
       await DittoLiveAudioSession.start(initialState)
       if (!active || generation !== expectedGeneration) {
-        // Only tear down the shared native service if no newer session took over.
-        if (!active) {
+        // TLA+ invNoDualNativeAndWebSession / invNativeStateUpToDate:
+        // 1) start(1) -> start(2) -> start2Reject(nativeFailed) -> start1Resolve
+        //    must stop the late native service instead of running native + web.
+        // 2) start(1) -> start(2) -> start2Resolve -> start1Resolve overwrote OS
+        //    state with stale initialState; re-sync currentState.
+        if (!active || nativeFailed) {
+          nativeHasActiveService = false
+          pendingNativeStop = false
           await DittoLiveAudioSession.stop().catch(() => {})
+        } else {
+          nativeHasActiveService = true
+          if (currentState) {
+            if (nativeStarted) {
+              void DittoLiveAudioSession.update({ ...currentState }).catch(
+                () => {}
+              )
+            } else {
+              stateUpdatedDuringStart = true
+            }
+          }
         }
         if (nativeListeners.some((h) => localHandles.includes(h))) {
           nativeListeners = nativeListeners.filter(
@@ -487,6 +506,7 @@ export function createLiveAudioSession(
         return
       }
       nativeStarted = true
+      nativeHasActiveService = true
       if (currentState && stateUpdatedDuringStart) {
         stateUpdatedDuringStart = false
         void DittoLiveAudioSession.update({ ...currentState }).catch(() => {})
@@ -499,6 +519,8 @@ export function createLiveAudioSession(
       }
       await removeListenerHandles(localHandles)
       if (!active) {
+        nativeHasActiveService = false
+        pendingNativeStop = false
         // stop() ran while start() was pending, so it saw neither
         // nativeStarted nor nativeFailed and skipped the native stop. The
         // Android plugin marks the activity live even when start() rejects,
@@ -507,6 +529,14 @@ export function createLiveAudioSession(
         return
       }
       if (generation === expectedGeneration) {
+        // TLA+ invNoDualNativeAndWebSession: start(1) -> start1Resolve ->
+        // start(2) -> start2Reject leaves prior native service running alongside
+        // web fallback unless stopped before enabling fallback.
+        if (nativeHasActiveService) {
+          nativeHasActiveService = false
+          await DittoLiveAudioSession.stop().catch(() => {})
+          if (!active || generation !== expectedGeneration) return
+        }
         // Older native shells or failed native startup fall back to web keepalive
         // and web MediaSession lock-screen controls.
         nativeFailed = true
@@ -524,8 +554,19 @@ export function createLiveAudioSession(
   async function start(state: LiveAudioSessionState): Promise<void> {
     const nextGeneration = ++generation
     const snapshot: LiveAudioSessionState = { ...state }
+    // TLA+ invNoContradictoryNativeFlags / invNoDualNativeAndWebSession:
+    // preserve active OS service knowledge across restart, clear prior web
+    // fallback before resetting nativeFailed, and reset nativeStarted so a
+    // failed retry cannot leave both nativeStarted and nativeFailed true.
+    if (nativeStarted) nativeHasActiveService = true
+    if (nativeFailed) {
+      clearMediaSession()
+      nativeFailed = false
+      if (!shouldUseWebKeepaliveAudio()) stopKeepaliveAudio()
+    }
     active = true
-    nativeFailed = false
+    nativeStarted = false
+    pendingNativeStop = false
     stateUpdatedDuringStart = false
     currentState = snapshot
     activateWebAudioSession()
@@ -566,13 +607,23 @@ export function createLiveAudioSession(
     freeWebLock()
     clearMediaSession()
     restoreWebAudioSession()
+    // TLA+ invNoOrphanedNativeServiceWhenIdle: start(1) -> stop(2) -> stop(3)
+    // dropped DittoLiveAudioSession.stop() when stop(2) cleared flags before
+    // awaiting removeNativeListeners() and stop(3) bumped generation.
     const shouldStopNative =
-      (nativeStarted || nativeFailed) && isNativePlatform()
+      (nativeStarted ||
+        nativeFailed ||
+        nativeHasActiveService ||
+        pendingNativeStop) &&
+      isNativePlatform()
     nativeStarted = false
     nativeFailed = false
+    pendingNativeStop = shouldStopNative
     stateUpdatedDuringStart = false
     await removeNativeListeners()
     if (shouldStopNative && generation === stopGeneration) {
+      nativeHasActiveService = false
+      pendingNativeStop = false
       await DittoLiveAudioSession.stop().catch(() => {})
     }
   }

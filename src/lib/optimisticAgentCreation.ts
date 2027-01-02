@@ -27,8 +27,15 @@ export function registerOptimisticAgentCreation(
   optimisticId: string,
   promise: Promise<Session>
 ): void {
-  const tracked = promise.then(
+  let tracked!: Promise<Session>
+  tracked = promise.then(
     (session) => {
+      // TLA+ invClearedCreationNeverResurrects / invStalePromiseNeverDeletesNewerPending:
+      // registerP1 -> clearCreation (or registerP2) -> resolveP1 must not
+      // delete a newer pending entry or resurrect a cleared resolution.
+      if (pendingCreations.get(optimisticId) !== tracked) {
+        return session
+      }
       pendingCreations.delete(optimisticId)
       resolvedCreations.set(optimisticId, session)
       if (resolvedCreations.size > MAX_RESOLVED_HISTORY) {
@@ -38,7 +45,9 @@ export function registerOptimisticAgentCreation(
       return session
     },
     (error) => {
-      pendingCreations.delete(optimisticId)
+      if (pendingCreations.get(optimisticId) === tracked) {
+        pendingCreations.delete(optimisticId)
+      }
       throw error
     }
   )
@@ -218,6 +227,14 @@ export function insertOptimisticAgentInCache(
     const alreadyPresent = data.pages.some((page) =>
       page.agents.some((item) => item.id === agent.id)
     )
+    // TLA+ invNoDuplicateAgentIdsAcrossPages: serverPaginatesOptToPage1 ->
+    // insertOptimistic left agent.id duplicated across page 0 and page 1+.
+    const tailPages = data.pages.slice(1).map((page) => {
+      const nextAgents = page.agents.filter((item) => item.id !== agent.id)
+      return nextAgents.length === page.agents.length
+        ? page
+        : { ...page, agents: nextAgents }
+    })
     const nextPages = [
       {
         ...first,
@@ -226,7 +243,7 @@ export function insertOptimisticAgentInCache(
           ? { agentsTotal: first.agentsTotal + 1 }
           : {}),
       },
-      ...data.pages.slice(1),
+      ...tailPages,
     ]
     queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
       ...data,
@@ -264,15 +281,23 @@ export function replaceOptimisticAgentInCache(
     const isUnsearched =
       query.queryKey[4] === "" || query.queryKey[4] === undefined
     let replaced = false
-    const hasRealElsewhere = data.pages.some((page) =>
-      page.agents.some((item) => item.id === realAgent.id)
+    let removedWithoutInsert = 0
+    let hasRealElsewhere = data.pages.some((page) =>
+      page.agents.some(
+        (item) => item.id === realAgent.id && item.id !== optimisticId
+      )
     )
     const pages = data.pages.map((page) => {
       const nextAgents: ChatAgent[] = []
       for (const item of page.agents) {
         if (item.id === optimisticId) {
           replaced = true
-          if (!hasRealElsewhere) nextAgents.push(realAgent)
+          if (!hasRealElsewhere) {
+            nextAgents.push(realAgent)
+            hasRealElsewhere = true
+          } else {
+            removedWithoutInsert += 1
+          }
         } else {
           nextAgents.push(item)
         }
@@ -286,6 +311,22 @@ export function replaceOptimisticAgentInCache(
         agents: insertAtUnpinnedHead(first.agents, realAgent),
         ...(typeof first.agentsTotal === "number"
           ? { agentsTotal: first.agentsTotal + 1 }
+          : {}),
+      }
+    } else if (removedWithoutInsert > 0) {
+      // TLA+ invAgentsTotalMatchesActualCount: insertOptimistic ->
+      // serverHydratesRealOnPage1 -> replaceOptimisticWithReal removed the
+      // optimistic row without inserting a replacement, leaving agentsTotal +1.
+      const first = pages[0]!
+      pages[0] = {
+        ...first,
+        ...(typeof first.agentsTotal === "number"
+          ? {
+              agentsTotal: Math.max(
+                0,
+                first.agentsTotal - removedWithoutInsert
+              ),
+            }
           : {}),
       }
     }
@@ -302,13 +343,18 @@ export function replaceOptimisticAgentInCache(
     if (keyKg !== kgID) continue
     queryClient.setQueryData<{ agents: ChatAgent[] }>(query.queryKey, (old) => {
       if (!old) return old
-      const hasReal = old.agents.some((item) => item.id === realAgent.id)
+      let hasReal = old.agents.some(
+        (item) => item.id === realAgent.id && item.id !== optimisticId
+      )
       let replaced = false
       const nextAgents: ChatAgent[] = []
       for (const item of old.agents) {
         if (item.id === optimisticId) {
           replaced = true
-          if (!hasReal) nextAgents.push(realAgent)
+          if (!hasReal) {
+            nextAgents.push(realAgent)
+            hasReal = true
+          }
         } else {
           nextAgents.push(item)
         }

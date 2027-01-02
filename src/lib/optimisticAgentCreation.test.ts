@@ -428,4 +428,89 @@ describe("optimisticAgentCreation", () => {
         ?.prompt ?? ""
     ).toBe("")
   })
+
+  it("deduplicates across later directory pages when inserting an optimistic agent (TLA+ invNoDuplicateAgentIdsAcrossPages)", () => {
+    const optId = createOptimisticAgentId()
+    const opt = buildOptimisticChatAgent({
+      optimisticId: optId,
+      name: "Paginated Opt",
+      kgId: "",
+    })
+    const main = makeAgent({ id: "main", kind: "main", name: "Main" })
+    const dirKey = ["sessions", "", "user-1", "agent-directory", ""]
+    queryClient.setQueryData(dirKey, {
+      pages: [
+        { ...makeDirectoryPage([main]), agentsTotal: 2 },
+        makeDirectoryPage([opt]),
+      ],
+      pageParams: [undefined, "cursor-1"],
+    })
+
+    insertOptimisticAgentInCache(queryClient, { kgID: "", uid: "user-1" }, opt)
+
+    const updated = queryClient.getQueryData<{ pages: ChatSidebarList[] }>(
+      dirKey
+    )!
+    const allIds = updated.pages.flatMap((page) => page.agents.map((a) => a.id))
+    expect(allIds).toEqual(["main", optId])
+    expect(updated.pages[0]!.agentsTotal).toBe(2)
+  })
+
+  it("decrements agentsTotal when replacing an optimistic agent whose real entry is already hydrated on another page (TLA+ invAgentsTotalMatchesActualCount)", () => {
+    const optId = createOptimisticAgentId()
+    const opt = buildOptimisticChatAgent({
+      optimisticId: optId,
+      name: "New Bot",
+      kgId: "",
+    })
+    const real = makeAgent({ id: "real-99", name: "New Bot" })
+    const main = makeAgent({ id: "main", kind: "main", name: "Main" })
+    const dirKey = ["sessions", "", "user-1", "agent-directory", ""]
+    queryClient.setQueryData(dirKey, {
+      pages: [
+        { ...makeDirectoryPage([main, opt]), agentsTotal: 3 },
+        makeDirectoryPage([real]),
+      ],
+      pageParams: [undefined, "cursor-1"],
+    })
+
+    replaceOptimisticAgentInCache(
+      queryClient,
+      { kgID: "", uid: "user-1" },
+      optId,
+      real
+    )
+
+    const updated = queryClient.getQueryData<{ pages: ChatSidebarList[] }>(
+      dirKey
+    )!
+    const allIds = updated.pages.flatMap((page) => page.agents.map((a) => a.id))
+    expect(allIds).toEqual(["main", "real-99"])
+    expect(updated.pages[0]!.agentsTotal).toBe(2)
+  })
+
+  it("ignores stale promise settlement after clear or re-registration (TLA+ invClearedCreationNeverResurrects / invStalePromiseNeverDeletesNewerPending)", async () => {
+    const optId = createOptimisticAgentId()
+    const first = Promise.withResolvers<Session>()
+    registerOptimisticAgentCreation(optId, first.promise)
+    clearOptimisticAgentCreation(optId)
+    first.resolve(makeSession({ id: "stale-after-clear" }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(await awaitOptimisticAgentCreation(optId)).toBeNull()
+
+    const optId2 = createOptimisticAgentId()
+    const p1 = Promise.withResolvers<Session>()
+    const p2 = Promise.withResolvers<Session>()
+    registerOptimisticAgentCreation(optId2, p1.promise)
+    registerOptimisticAgentCreation(optId2, p2.promise)
+    p1.resolve(makeSession({ id: "stale-session" }))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(isOptimisticAgentCreationPending(optId2)).toBe(true)
+    const awaiting = awaitOptimisticAgentCreation(optId2)
+    p2.resolve(makeSession({ id: "fresh-session" }))
+    expect((await awaiting)?.id).toBe("fresh-session")
+  })
 })
