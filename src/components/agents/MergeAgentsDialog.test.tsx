@@ -411,6 +411,20 @@ describe("MergeAgentsDialog", () => {
     expect(mocks.merge.mock.calls[0][0].targetAgentId).toBe(second.id)
   })
 
+  it("finds the main agent by the name shown in the list", async () => {
+    const computer = agent("computer", { name: "Ditto Computer" })
+    // The server knows the main agent as "Main Agent", so it misses it here.
+    mocks.searchAgents.mockReturnValue([computer])
+    renderDialog()
+    const search = screen.getByLabelText("Search agents")
+    await fireEvent.input(search, { target: { value: "ditto" } })
+    expect(names()).toEqual(["Ditto", "Ditto Computer"])
+
+    mocks.searchAgents.mockReturnValue([main])
+    await fireEvent.input(search, { target: { value: "main" } })
+    expect(names()).toEqual(["Ditto"])
+  })
+
   it("never offers a Router endpoint or an app's inbox in search results", async () => {
     mocks.searchAgents.mockReturnValue([
       agent("external:inference-abcdef012345", {
@@ -424,7 +438,7 @@ describe("MergeAgentsDialog", () => {
     ])
     renderDialog()
     await fireEvent.input(screen.getByLabelText("Search agents"), {
-      target: { value: "o" },
+      target: { value: "r" },
     })
     expect(names()).toEqual(["Work"])
   })
