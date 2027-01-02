@@ -710,7 +710,7 @@ function StudioSidebarSettings(props: {
  * Settings, appearance and sign-out live in its menu instead of competing
  * with navigation for the bottom of the rail.
  */
-function StudioAccount(props: {
+export function StudioAccount(props: {
   collapsed?: boolean
   /** The phone home's header: just the avatar, its menu dropping down. */
   compact?: boolean

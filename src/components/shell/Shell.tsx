@@ -147,6 +147,11 @@ import {
   panelShowsChats,
 } from "@/lib/shell"
 import { isMobileHomePath } from "@/lib/viewRoutes"
+import SidebarPrototype, {
+  followSidebarDrag,
+  PROTOTYPE_MOTION_MS,
+  sidebarVariant,
+} from "./SidebarPrototype"
 export { isMobileHomePath }
 import {
   loadDesktopSidebarCollapsed,
@@ -277,7 +282,46 @@ export default function Shell(props: ShellProps) {
   // Cold launch on mobile starts already on the Agents home screen with no
   // initial slide-in animation or 1-frame flash of Main Ditto underneath.
   const mountNavigationRequests = untrack(surfaceNavigationRequests)
+  const proto = sidebarVariant()
+  const [protoOpen, setProtoOpen] = createSignal(false)
+  const [protoSettled, setProtoSettled] = createSignal(false)
+  let protoTimer: ReturnType<typeof setTimeout> | undefined
+  // The attribute moves the panel in the tap's own frame; the signals, which
+  // can wait on other work, only carry accessibility state.
+  const showProto = (open: boolean): void => {
+    if (!shellRef) return
+    const nav = shellRef.querySelector<HTMLElement>("#proto-nav")
+    if (!nav) return
+    // Off screen, the panel must not take focus. Lifting that restyles it, so
+    // the press does it and the release only has to move the panel.
+    prepareProto()
+    shellRef.toggleAttribute("data-proto-open", open)
+    setProtoOpen(open)
+    clearTimeout(protoTimer)
+    protoTimer = setTimeout(() => {
+      setProtoSettled(open)
+      nav.inert = !open
+    }, PROTOTYPE_MOTION_MS + 40)
+  }
+  const prepareProto = (): void => {
+    const nav = shellRef?.querySelector<HTMLElement>("#proto-nav")
+    if (!nav) return
+    if (nav.inert) {
+      nav.inert = false
+      // The agents scroll themselves to the open one; a menu starts at its top.
+      const places = nav.querySelector(".proto-cover .studio-sidebar-scroll")
+      if (places) places.scrollTop = 0
+    }
+    const corner = shellRef
+      ?.querySelector(".studio-header-leading .studio-icon-button")
+      ?.getBoundingClientRect()
+    // Match the corner button once; it does not move afterwards.
+    if (!corner?.width || nav.style.getPropertyValue("--proto-toggle-x")) return
+    nav.style.setProperty("--proto-toggle-x", `${corner.left}px`)
+    nav.style.setProperty("--proto-toggle-y", `${corner.top}px`)
+  }
   const initialMobileHomeOpen =
+    !proto &&
     Boolean(props.landOnMobileHome) &&
     !untrack(isDesktop) &&
     untrack(sidebarShown) &&
@@ -432,6 +476,26 @@ export default function Shell(props: ShellProps) {
   let sidebarRevealWidth = 0
   let shellRef: HTMLDivElement | undefined
   let sidebarTouchOpenGesture: SidebarTouchOpenGesture | null = null
+  onSettled(() => {
+    if (!proto || !shellRef) return
+    const shell = shellRef
+    const press = (event: Event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".studio-header-leading")
+      )
+        prepareProto()
+    }
+    shell.addEventListener("pointerdown", press, { passive: true })
+    const release =
+      proto === "push"
+        ? followSidebarDrag(shell, () => protoOpen(), showProto)
+        : undefined
+    return () => {
+      shell.removeEventListener("pointerdown", press)
+      release?.()
+    }
+  })
 
   const clearSidebarCloseTimer = (): void => {
     if (sidebarCloseTimer === undefined) return
@@ -443,6 +507,10 @@ export default function Shell(props: ShellProps) {
     options?: { fromHistory?: boolean }
   ): void => {
     if (!sidebarShown()) return
+    if (proto && !isDesktop()) {
+      showProto(true)
+      return
+    }
     if (isDesktop()) {
       if (desktopSidebarCollapsed()) {
         setDesktopSidebarCollapsed(false)
@@ -531,7 +599,13 @@ export default function Shell(props: ShellProps) {
   createEffect(
     () => [isDesktop(), sidebarShown()] as const,
     ([desktop, shown]) => {
-      if (!props.landOnMobileHome || mobileHomeLanded || desktop || !shown)
+      if (
+        proto ||
+        !props.landOnMobileHome ||
+        mobileHomeLanded ||
+        desktop ||
+        !shown
+      )
         return
       mobileHomeLanded = true
       // Someone who already opened something while the app loaded stays
@@ -869,6 +943,8 @@ export default function Shell(props: ShellProps) {
   }
 
   const beginSidebarTouchOpenGesture = (event: TouchEvent): void => {
+    // The push option tracks the finger itself.
+    if (proto === "push") return
     if (
       isDesktop() ||
       sidebarMounted() ||
@@ -1353,6 +1429,7 @@ export default function Shell(props: ShellProps) {
               }),
         }}
         data-app-shell="v2"
+        data-sidebar-proto={proto && !isDesktop() ? proto : undefined}
       >
         {/* Skip links set aria-current="false" on purpose. The router marks
             every plain anchor whose href resolves to the current location as
@@ -1512,6 +1589,21 @@ export default function Shell(props: ShellProps) {
           </aside>
         </Show>
 
+        <Show when={proto && !isDesktop() && sidebarShown() ? proto : null}>
+          {(variant) => (
+            <SidebarPrototype
+              variant={variant()}
+              open={protoOpen()}
+              settled={protoSettled()}
+              onClose={() => showProto(false)}
+              onSearch={() => {
+                showProto(false)
+                openQuickSearch("header")
+              }}
+            />
+          )}
+        </Show>
+
         <Show when={sidebarMounted()}>
           <MobileSidebar
             returningToAgents={returningToAgents()}
@@ -1547,7 +1639,11 @@ export default function Shell(props: ShellProps) {
             "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
           }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
-          inert={sidebarMounted() ? true : undefined}
+          inert={
+            sidebarMounted() || (protoSettled() && proto !== "rail")
+              ? true
+              : undefined
+          }
         >
           <ShellHeader
             docked={docked()}
@@ -2574,7 +2670,7 @@ function ShellHeader(props: {
           >
             {/* Phones: the agents list is home, so this is a way back to it. */}
             <Show
-              when={!props.isDesktop && !reviewingPR()}
+              when={!props.isDesktop && !reviewingPR() && !sidebarVariant()}
               fallback={<BrandIcon name="sidebar" />}
             >
               <ChevronLeft aria-hidden="true" />
