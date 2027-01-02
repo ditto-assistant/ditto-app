@@ -45,11 +45,11 @@ export function SpaceSkills(props: {
   const [files, setFiles] = createSignal<Record<string, string>>({
     "SKILL.md": "",
   })
+  const hasDraft = (value: Record<string, string>) =>
+    Object.keys(value).length > 1 || !!value["SKILL.md"]?.trim()
   const updateFiles = (next: Record<string, string>) => {
     setFiles(next)
-    props.onNewFolderDirtyChange?.(
-      Object.keys(next).length > 1 || !!next["SKILL.md"]?.trim()
-    )
+    props.onNewFolderDirtyChange?.(hasDraft(next))
   }
   const uid = untrack(() => props.principal().uid)
   const home = untrack(() => props.kg) || "user_memories_" + uid
@@ -122,15 +122,20 @@ export function SpaceSkills(props: {
           type="button"
           variant="outline"
           disabled={pending()}
+          aria-expanded={creating() ? "true" : "false"}
           onKeyDown={preventRepeatedEnter}
           onClick={() => {
             setNotice("")
             setCreating(!creating())
           }}
         >
-          <Show when={creating()} fallback={<T>New skill folder</T>}>
-            <T>Cancel</T>
-          </Show>
+          {hasDraft(files())
+            ? creating()
+              ? t(msg("Hide"))
+              : t(msg("Resume draft"))
+            : creating()
+              ? t(msg("Cancel"))
+              : t(msg("New skill folder"))}
         </Button>
       </div>
       <p class="text-sm text-muted-foreground">
