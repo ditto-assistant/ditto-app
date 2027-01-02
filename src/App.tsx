@@ -35,7 +35,6 @@ import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
 import { ONBOARDING_ENTRY } from "@/lib/onboardingEntry"
 import { startTemporaryChatCleanup } from "@/lib/temporaryChatExpiry"
 import { keepInvalidationsThroughRestore } from "./lib/invalidationsDuringRestore"
-import { guardDoubleClicks } from "./lib/doubleClick"
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
@@ -110,12 +109,19 @@ function applySnapshotThemeOverride() {
 
 function App() {
   applySnapshotThemeOverride()
-  onSettled(guardDoubleClicks)
 
   // Not needed for the first screen, so it stays out of the startup bundle.
   onSettled(() => {
     let disposed = false
     let uninstall: (() => void) | undefined
+    let unguard: (() => void) | undefined
+    void import("@/lib/guardDoubleClicks").then(
+      ({ guardDoubleClicks }) => {
+        if (!disposed) unguard = guardDoubleClicks()
+      },
+      // Without it, the buttons with a guard of their own still have that.
+      () => {}
+    )
     void import("@/lib/connectionRecovery").then(
       ({ checkServerReady, installConnectionRecovery }) => {
         if (!disposed)
@@ -129,6 +135,7 @@ function App() {
     return () => {
       disposed = true
       uninstall?.()
+      unguard?.()
     }
   })
 
