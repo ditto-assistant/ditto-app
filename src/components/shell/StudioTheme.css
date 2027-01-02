@@ -95,6 +95,12 @@ html
     .icon-action,
     .file-row-menu,
     .memory-file-share,
+    .create-control,
+    .tab-button,
+    .header-back,
+    .header-search-trigger,
+    .response-actions > *,
+    :is(.create-sheet, .agent-sheet) > header > *,
     [data-button-size="icon"],
     [data-icon-only="true"]
   ):focus-visible:not(
