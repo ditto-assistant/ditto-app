@@ -519,14 +519,19 @@ function ThreadEditor() {
       kg,
     }).catch(() => undefined)
     if (disposed || !details?.ok) return
-    const found = Object.entries(details.ok).map(
-      ([id, detail]) =>
-        [
-          id,
-          { name: attachedMemoryName(detail), when: detail.timestampFormatted },
-        ] as const
-    )
-    setMemoryNames((prev) => ({ ...Object.fromEntries(found), ...prev }))
+    const found = Object.entries(details.ok)
+      .map(
+        ([id, detail]) =>
+          [
+            id,
+            {
+              name: attachedMemoryName(detail),
+              when: detail.timestampFormatted,
+            },
+          ] as const
+      )
+      .filter(([, { name }]) => name)
+    setMemoryNames((prev) => ({ ...prev, ...Object.fromEntries(found) }))
   }
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0

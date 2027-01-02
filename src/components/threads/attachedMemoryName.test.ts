@@ -28,6 +28,15 @@ describe("attachedMemoryName", () => {
     expect(attachedMemoryName(undefined)).toBe("")
   })
 
+  it.each(["MEMORY", "Untitled", " memory pair "])(
+    "takes %j for no title",
+    (title) => {
+      expect(attachedMemoryName(detail({ title, input: text("Hello") }))).toBe(
+        "Hello"
+      )
+    }
+  )
+
   it("never shows a connector record it can't read", () => {
     expect(
       attachedMemoryName(

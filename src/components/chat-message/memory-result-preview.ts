@@ -47,7 +47,8 @@ function looksLikeIdentifier(value: string): boolean {
   )
 }
 
-function usefulTitle(value: string | undefined): string {
+/** A memory's title, or "" when it is a placeholder or an id. */
+export function usefulTitle(value: string | undefined): string {
   const cleaned = cleanMemoryText(value)
   if (
     !cleaned ||
