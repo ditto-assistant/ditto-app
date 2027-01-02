@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep files in view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Follow files after moving or renaming",
+          "description": "When a renamed or moved file changes position in the Library, the list now scrolls to keep that file in view."
+        }
+      ]
+    }
+  ]
+}

@@ -100785,6 +100785,42 @@
     "The Library now shows a file's new name as soon as you rename it, including when you use Smart name. Focus also moves to the renamed file if its new sort position changes while the dialog closes.": {
       "hash": "1eea82373adaaa91",
       "source": "The Library now shows a file's new name as soon as you rename it, including when you use Smart name. Focus also moves to the renamed file if its new sort position changes while the dialog closes."
+    },
+    "Browse Library folders": {
+      "source": "Browse Library folders",
+      "hash": "826e57c6e79d5f7e"
+    },
+    "If opening a Library folder fails, retrying now keeps keyboard focus in the folder list so you can continue browsing.": {
+      "source": "If opening a Library folder fails, retrying now keeps keyboard focus in the folder list so you can continue browsing.",
+      "hash": "551f174e61b734e7"
+    },
+    "Keep keyboard focus after retrying a folder": {
+      "source": "Keep keyboard focus after retrying a folder",
+      "hash": "81be30d29f2dc827"
+    },
+    "Navigate agent memories more easily": {
+      "source": "Navigate agent memories more easily",
+      "hash": "70650d2f6283748d"
+    },
+    "Return to memory search results": {
+      "source": "Return to memory search results",
+      "hash": "4c854135d1cf2c00"
+    },
+    "When you open a subject from agent memory search, Back now returns you to your search and its results. Group labels stay with the correct groups, and chat details use consistent loading text.": {
+      "source": "When you open a subject from agent memory search, Back now returns you to your search and its results. Group labels stay with the correct groups, and chat details use consistent loading text.",
+      "hash": "6a0ea0d840e29fbd"
+    },
+    "Follow files after moving or renaming": {
+      "hash": "a90d89e195b5c2eb",
+      "source": "Follow files after moving or renaming"
+    },
+    "Keep files in view": {
+      "hash": "67503b5435b99937",
+      "source": "Keep files in view"
+    },
+    "When a renamed or moved file changes position in the Library, the list now scrolls to keep that file in view.": {
+      "hash": "e5a08e8250774831",
+      "source": "When a renamed or moved file changes position in the Library, the list now scrolls to keep that file in view."
     }
   }
 }
