@@ -100901,6 +100901,42 @@
     "You can now navigate the model menu with the keyboard, and Fusion gets a clear screen-reader label when you select it.": {
       "hash": "6501983a9259c9f6",
       "source": "You can now navigate the model menu with the keyboard, and Fusion gets a clear screen-reader label when you select it."
+    },
+    "Open agent menus with the keyboard": {
+      "source": "Open agent menus with the keyboard",
+      "hash": "721f2bd2ae6fefb3"
+    },
+    "Open an agent menu with Shift+F10": {
+      "source": "Open an agent menu with Shift+F10",
+      "hash": "59940e444475b069"
+    },
+    "You can now press Shift+F10 to open an expanded agent’s menu in the sidebar, making its actions available without a mouse.": {
+      "source": "You can now press Shift+F10 to open an expanded agent’s menu in the sidebar, making its actions available without a mouse.",
+      "hash": "7e0510bae7dd684a"
+    },
+    "A single press now triggers a delete only once, and banners and to-do links show when they’re working so you know your action was received.": {
+      "hash": "f56557b0e7f6c231",
+      "source": "A single press now triggers a delete only once, and banners and to-do links show when they’re working so you know your action was received."
+    },
+    "Clearer feedback when you take action": {
+      "hash": "b72c13dc9597089a",
+      "source": "Clearer feedback when you take action"
+    },
+    "Know when a task action is underway": {
+      "hash": "7c519f2841d57501",
+      "source": "Know when a task action is underway"
+    },
+    "Refresh the archived workflow list": {
+      "hash": "a00e0f897a499754",
+      "source": "Refresh the archived workflow list"
+    },
+    "See the latest archived workflows": {
+      "hash": "7e1ac72b5ddd492d",
+      "source": "See the latest archived workflows"
+    },
+    "When you open the archived workflows list, Ditto now waits for the latest results and shows loading or error feedback instead of relying on an outdated list. Newly archived workflows also appear when your browser has an older copy of the list.": {
+      "hash": "f798635f82f74526",
+      "source": "When you open the archived workflows list, Ditto now waits for the latest results and shows loading or error feedback instead of relying on an outdated list. Newly archived workflows also appear when your browser has an older copy of the list."
     }
   }
 }
