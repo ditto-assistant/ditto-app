@@ -244,6 +244,21 @@ describe("AgentMemoryView", () => {
     expect(screen.getByRole("heading", { name: "Warranty" })).toBeTruthy()
   })
 
+  it.each([0, 1])(
+    "restores search only for keyboard retry (detail %i)",
+    async (detail) => {
+      mountView()
+      const input = await screen.findByRole("searchbox")
+      mocks.fetch.mockRejectedValueOnce(new Error("offline"))
+      fireEvent.input(input, { target: { value: "panel" } })
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail })
+      await screen.findByText("Panel count")
+      expect(document.activeElement === input).toBe(detail === 0)
+    }
+  )
+
   it("searches memories and says when there is nothing", async () => {
     mountView()
     const input = await screen.findByRole("searchbox")
