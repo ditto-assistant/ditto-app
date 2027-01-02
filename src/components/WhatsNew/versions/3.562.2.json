@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep browser actions within site permissions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Apply site permissions across pages and frames",
+          "description": "Ditto Browser now checks site permissions before interacting with pages and frames, including when clicking, typing, viewing pages, or downloading files. Protected dialogs stay available for you to handle, and downloads follow the strictest permission in the tab."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep desktop work in its place",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep files within their folders",
+          "description": "Ditto checks file paths used by Obsidian, video projects, and workspaces to keep actions within the folders you selected. Browser pages used for recordings are also limited to their approved address."
+        }
+      ]
+    },
+    {
+      "title": "Recover text from deleted to-dos",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep unsent text if a to-do disappears",
+          "description": "If someone deletes a to-do elsewhere while you are editing it, its unsent text stays available until you copy or dismiss it. Ditto also refreshes the list when someone has already removed a to-do."
+        }
+      ]
+    }
+  ]
+}
