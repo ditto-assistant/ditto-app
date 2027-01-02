@@ -139,7 +139,16 @@ export default function ConnectionAccountIdentity(props: {
             }}
             onClick={() => setEmailRevealed((value) => !value)}
           >
-            <span class="min-w-0 truncate">{privateEmail()}</span>
+            <span
+              class={cn(
+                "min-w-0",
+                emailRevealed()
+                  ? "whitespace-normal [overflow-wrap:anywhere]"
+                  : "truncate"
+              )}
+            >
+              {privateEmail()}
+            </span>
             <Show
               when={emailRevealed()}
               fallback={<Eye class="h-3.5 w-3.5 shrink-0" />}

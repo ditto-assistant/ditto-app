@@ -67,6 +67,28 @@ describe("shared connection identity", () => {
     expect(screen.getByText("t•••••@example.com")).toBeInTheDocument()
   })
 
+  it("wraps a long address only while it is revealed", async () => {
+    const email = `maya.${"w".repeat(50)}@example.invalid`
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{ id: "ca_a", alias: email, status: "ACTIVE" }}
+        fallbackLabel="Account"
+      />
+    ))
+    const toggle = screen.getByRole("button", { name: "Reveal account email" })
+    const masked = toggle.textContent!
+    expect(screen.getByText(masked)).toHaveClass("truncate")
+    await fireEvent.click(toggle)
+    flush()
+    const shown = screen.getByText(email)
+    expect(shown).not.toHaveClass("truncate")
+    expect(shown).toHaveClass("whitespace-normal", "[overflow-wrap:anywhere]")
+    await fireEvent.click(toggle)
+    flush()
+    expect(screen.queryByText(email)).not.toBeInTheDocument()
+    expect(screen.getByText(masked)).toHaveClass("truncate")
+  })
+
   it("prevents held Enter from revealing an account email again after hiding it", async () => {
     render(() => (
       <ConnectionAccountIdentity
