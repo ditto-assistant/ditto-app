@@ -261,6 +261,32 @@ describe("AgentSkillsDialog", () => {
     await fireEvent.click(summary)
     expect(details.open).toBe(true)
   })
+  it.each(["collapsed", "expanded"])(
+    "keeps the %s folder with unbroken text inside the Skills dialog",
+    async (state) => {
+      const name = "w".repeat(64)
+      const markdown = "x".repeat(200)
+      initial.folders = [
+        {
+          id: "report",
+          owner: "user-a",
+          home: "user_memories_user-a",
+          revision: 1,
+          skill: { ...initial.skills[0], name },
+          files: { "SKILL.md": markdown },
+        },
+      ]
+      show()
+      const summary = await screen.findByText(new RegExp("/" + name))
+      if (state === "expanded") {
+        await fireEvent.click(summary)
+        expect(screen.getByText(markdown)).toHaveClass("wrap-anywhere")
+      } else {
+        expect(summary).toHaveClass("wrap-anywhere")
+      }
+      expect(summary.closest("fieldset")).toHaveClass("min-w-0")
+    }
+  )
   it("lets the Markdown file picker shrink on narrow screens", async () => {
     show()
     await fireEvent.click(await screen.findByText("Import a SKILL.md"))
