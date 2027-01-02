@@ -13981,6 +13981,7 @@
   "No threads yet.": "아직 스레드가 없습니다.",
   "No tool-capable {{provider}} models are available right now.": "현재 도구를 지원하는 {{provider}} 모델이 없습니다.",
   "No tool-capable models match your search.": "검색과 일치하는 도구 사용 가능 모델이 없습니다.",
+  "No tools allowed": "허용된 도구 없음",
   "No tools available": "사용 가능한 도구가 없습니다.",
   "No tools match \"{0}\".": "\"{0}\"과 일치하는 도구가 없습니다.",
   "No tools match your filter.": "필터와 일치하는 도구가 없습니다.",

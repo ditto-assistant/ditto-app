@@ -55,7 +55,11 @@ import {
 } from "@/api/recipes"
 import { msg, T, useT } from "@/i18n"
 import { useFormDraft } from "@/hooks/useFormDraft"
-import { type AutomationTool, completeCodeModeScript } from "@/api/automations"
+import {
+  type AutomationTool,
+  completeCodeModeScript,
+  NO_TOOLS,
+} from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -3913,14 +3917,11 @@ const StepTools: Component<{
   onAllowedChange: (v: string) => void
   onAutoApproveChange: (v: string) => void
 }> = (props) => {
-  const [allowMode, setAllowMode] = createSignal<"all" | "specific">(
-    props.allowed ? "specific" : "all"
-  )
   const [showAutoRun, setShowAutoRun] = createSignal(false)
-  const chooseAllowMode = (mode: "all" | "specific") => {
-    setAllowMode(mode)
-    if (mode === "all") props.onAllowedChange("") // all tools allowed
-  }
+  // An empty list means every tool, so "Only specific tools" starts from none.
+  const allowMode = () => (props.allowed ? "specific" : "all")
+  const chooseAllowMode = (mode: "all" | "specific") =>
+    props.onAllowedChange(mode === "all" ? "" : props.allowed || NO_TOOLS)
   const autoRunCount = () => csv(props.autoApprove).length
   return (
     <div class="flex flex-col gap-2">

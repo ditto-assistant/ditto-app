@@ -13981,6 +13981,7 @@
   "No threads yet.": "还没有线程。",
   "No tool-capable {{provider}} models are available right now.": "目前没有支持工具的 {{provider}} 模型。",
   "No tool-capable models match your search.": "没有支持工具的模型符合您的搜索条件。",
+  "No tools allowed": "未允许任何工具",
   "No tools available": "无可用工具",
   "No tools match \"{0}\".": "没有工具与“{0}”匹配。",
   "No tools match your filter.": "没有工具符合您的筛选条件。",

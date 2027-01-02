@@ -11666,6 +11666,10 @@
       "hash": "8a6390401f31abb4",
       "source": "No tool-capable {{provider}} models are available right now."
     },
+    "No tools allowed": {
+      "hash": "e8e116ae120d1102",
+      "source": "No tools allowed"
+    },
     "No tools available": {
       "hash": "0ec9813e343bb4e3",
       "source": "No tools available"
