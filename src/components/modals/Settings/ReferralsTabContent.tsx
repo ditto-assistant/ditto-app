@@ -1,4 +1,16 @@
-import { type Component, For, Match, Show, Switch } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
+import {
+  ignoreHeldEnter,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { FLAG_REFERRALS } from "@/api/features"
 import type { Referral, ReferralReward, ReferralsMe } from "@/api/referrals"
@@ -37,6 +49,40 @@ const ReferralsTabContent: Component = () => {
   const flagOn = useFeature(FLAG_REFERRALS)
   const { query, data } = useReferrals({ enabled: flagOn })
 
+  // Retrying removes the focused button. Land on the link text, not Copy
+  // or Share, so holding Enter cannot trigger an action after recovery.
+  let unavailable: HTMLSpanElement | undefined
+  let retry: HTMLButtonElement | undefined
+  let link: HTMLSpanElement | undefined
+  let restoreRetry = false
+  let cancelRestore: (() => void) | undefined
+  onCleanup(() => cancelRestore?.())
+  createEffect(
+    () => !flagOn() || query.isError || !!data(),
+    (ready) => {
+      if (!ready || !restoreRetry) return
+      restoreRetry = false
+      cancelRestore = scheduleRestoreFocusIfDropped(() => {
+        const target = retry?.isConnected
+          ? retry
+          : link?.isConnected
+            ? link
+            : unavailable
+        if (!target?.closest("[hidden], [inert]")) return target
+      })
+    }
+  )
+
+  const Unavailable = () => (
+    <SettingsEmpty
+      title={
+        <span ref={unavailable} tabindex={-1}>
+          {t(msg("Referrals aren't enabled for your account yet"))}
+        </span>
+      }
+    />
+  )
+
   return (
     <SettingsPage>
       <SettingsIntro
@@ -47,14 +93,7 @@ const ReferralsTabContent: Component = () => {
           )
         )}
       />
-      <Show
-        when={flagOn()}
-        fallback={
-          <SettingsEmpty
-            title={t(msg("Referrals aren't enabled for your account yet"))}
-          />
-        }
-      >
+      <Show when={flagOn()} fallback={<Unavailable />}>
         <Switch>
           <Match when={query.isError && !data()}>
             <SettingsGroup>
@@ -71,7 +110,15 @@ const ReferralsTabContent: Component = () => {
                     variant="outline"
                     size="sm"
                     class="min-h-11"
-                    onClick={() => void query.refetch()}
+                    ref={retry}
+                    onKeyDown={ignoreHeldEnter}
+                    onClick={(event) => {
+                      cancelRestore?.()
+                      restoreRetry =
+                        event.detail === 0 &&
+                        event.currentTarget === document.activeElement
+                      void query.refetch()
+                    }}
                   >
                     {t(msg("Try again"))}
                   </Button>
@@ -88,12 +135,17 @@ const ReferralsTabContent: Component = () => {
             </SettingsGroup>
           </Match>
           <Match when={data()?.enabled === false}>
-            <SettingsEmpty
-              title={t(msg("Referrals aren't enabled for your account yet"))}
-            />
+            <Unavailable />
           </Match>
           <Match when={data()}>
-            {(me) => <ReferralsProgramme me={me()} />}
+            {(me) => (
+              <ReferralsProgramme
+                me={me()}
+                linkRef={(el) => {
+                  link = el
+                }}
+              />
+            )}
           </Match>
         </Switch>
       </Show>
@@ -101,7 +153,10 @@ const ReferralsTabContent: Component = () => {
   )
 }
 
-const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
+const ReferralsProgramme: Component<{
+  me: ReferralsMe
+  linkRef: (el: HTMLSpanElement) => void
+}> = (props) => {
   const t = useT()
   const canShare = (): boolean =>
     typeof navigator !== "undefined" && typeof navigator.share === "function"
@@ -141,6 +196,8 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
           title={
             <span
               class="block break-all font-mono text-sm select-all"
+              ref={props.linkRef}
+              tabindex={-1}
               data-testid="referral-link"
             >
               {props.me.link}
